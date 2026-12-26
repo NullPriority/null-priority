@@ -3,212 +3,6 @@
     {
       "applicability": {
         "exclusions": [
-          "Devotion and its modifiers, chosen, named, modified, shared-type, top-library, hidden-identity, inverted existence, and ability-presence counts",
-          "dynamic coefficients, base-setting, type, color, two-object comparison, modal, attached-subject, and quoted-rule carriers outside their existing owners",
-          "negative or open arithmetic, nested sums, power/toughness aggregates, historical-event, combat-state, life, emblem, dungeon, party, and unsupported keyword conditions",
-          "ability-addition or ability-removal applicability outside the shared layer-6 ability-presence query"
-        ],
-        "inputs": [
-          "active phased-in battlefield source",
-          "copied typed query-characteristic fragment",
-          "controller, opponent, or global public zone relation",
-          "layer-5 object types, subtypes, colors, token state, source attachments, source counters, or raw controller hand size",
-          "per-object or fixed minimum calculation",
-          "fixed power/toughness amount, supported fixed keywords, or both"
-        ],
-        "outputs": [
-          "controller-correct and multiplayer-correct live quantity",
-          "cycle-safe layer-5 characteristic predicate",
-          "ordinary layer-6 keyword and layer-7c power/toughness effects",
-          "copiable executable fragment",
-          "hidden-identity-free hand count",
-          "noncreature subtype quantity nouns correlate with the existing pinned card-type/subtype vocabulary, preserving zone, controller and printed token restrictions"
-        ],
-        "summary": "Apply copied typed self modifiers in layers 6 and 7c from closed layer-5 public quantities, including explicit distinct values, mana-value reductions, colored mana symbols, fixed nonnegative arithmetic and two leaf sums. Bare creature-subtype queries include Kindred objects; explicit Creature card-type predicates remain separate. Existing explicit collection values also lower complete where-X self modifiers, union card predicates and printed each-collection sums without counting a dual-type card twice in one union. Closed public characteristic quantities compose the existing flat earlier-layer type/subtype union and count each current object once under the quantity source relation; unresolved branch-local references remain unsupported. The versioned controller-turn modifier reads one current basic land subtype count through the same earlier-layer boundary, applies only at or above its fixed minimum, and scales only power. One original entry opponent can supply the public numeric hand count for the exact continuous -1/-1 source modifier. The exact current source can add power equal to its controller's gross current-turn life loss. One exact source modifier adds +2/+2 for each current card in the original source’s associated conditional-exile batches. Another linked source or an object that left exile cannot contribute."
-      },
-      "blockers": [],
-      "dependencies": [],
-      "dependency_fail_closed_rationale": "The fragment consumes a closed typed public quantity through the shared layer-5 characteristic boundary and declares each supported keyword consumer independently.",
-      "dependency_fail_closed_status": "not_applicable",
-      "id": "continuous.characteristics.query_count_modifier",
-      "implementation_components": [
-        "quorune.characteristic_evaluation.evaluate_card_characteristics",
-        "quorune.characteristic_evaluation_host.CharacteristicEvaluationHostMixin",
-        "quorune.characteristic_fragments.QueryCharacteristicModifierSpec",
-        "quorune.compiler.collection_quantity_templates.collection_quantity",
-        "quorune.compiler.collection_quantity_templates.fixed_quantity_arithmetic",
-        "quorune.compiler.noncreature_quantity_subtypes._plural",
-        "quorune.compiler.noncreature_quantity_subtypes.noncreature_quantity_subtype_fields",
-        "quorune.compiler.query_characteristic_templates._self_collection_quantity",
-        "quorune.compiler.query_characteristic_templates.query_self_characteristics_handler",
-        "quorune.compiler.receiver_union_queries.characteristic_quantity_union",
-        "quorune.compiler.receiver_union_queries.relative_characteristic_quantity_query",
-        "quorune.compiler.shared_characteristic_queries.shared_characteristic_quantity",
-        "quorune.continuous_effects.evaluate_continuous_effects",
-        "quorune.dynamic_characteristics.query_characteristic_count",
-        "quorune.public_quantity_reductions.reduce_public_quantity",
-        "quorune.semantic_runtime.ability_fragments.QueryCharacteristicModifierAbilityFragmentHandler",
-        "quorune.characteristic_evaluation._query_characteristic_effects",
-        "quorune.compiler.query_characteristic_templates._linked_opponent_hand_modifier",
-        "quorune.rules.live_modifier_quantities.controller_turn_life_loss_modifier_runtime_dependencies"
-      ],
-      "implementation_mutation_rationale": "Focused compiler and runtime mutations remove or redirect the quantity relation, threshold, layer-5 type feed, layer-6 keyword grant, or layer-7c modifier; exact four-player, copy, projection, replay, and ordering assertions reject each survivor.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_actual_debris_crusher_entry_damage_stat_growth_and_new_incarnation_are_distinct",
-        "test_actual_research_craft_live_artifact_count_and_threshold_cast_trigger_compose",
-        "test_actual_vibranium_mech_stat_activation_expires_after_crew_attack_and_two_tokens",
-        "test_original_self_collection_stats_track_union_sum_and_maximum_with_real_casts",
-        "test_original_upriser_counts_controller_aura_and_counter_modifications_once",
-        "test_overlapping_public_objects_are_counted_once_under_the_shared_controller",
-        "test_query_ability_removal_sibling_withholds_runtime_admission",
-        "test_query_counts_use_layer_five_types_and_compose_in_layer_seven_c",
-        "test_query_fragment_copy_uses_current_source_and_controller",
-        "test_query_gate_recomputes_layer_six_and_seven_characteristics",
-        "test_real_descend_graveyard_exile_removes_both_bonuses_and_block_limit",
-        "test_real_descend_thresholds_accumulate_and_restrict_blocking",
-        "test_real_disturb_aura_keeps_union_keywords_protection_and_exile_after_departure",
-        "test_real_paid_axe_equip_uses_equipment_controller_after_recipient_control_changes",
-        "test_actual_power_tracks_blood_moon_land_entry_and_the_next_active_player",
-        "test_actual_brainstorm_intermediate_hand_changes_do_not_run_state_based_actions_early",
-        "test_actual_attack_reads_live_separate_stats_and_draws_before_losing_life",
-        "test_actual_donate_switches_the_gross_life_loss_lens_on_an_opponents_turn"
-      ],
-      "multiplayer_tests": [
-        "test_actual_debris_crusher_entry_damage_stat_growth_and_new_incarnation_are_distinct",
-        "test_actual_research_craft_live_artifact_count_and_threshold_cast_trigger_compose",
-        "test_actual_vibranium_mech_stat_activation_expires_after_crew_attack_and_two_tokens",
-        "test_original_self_collection_stats_track_union_sum_and_maximum_with_real_casts",
-        "test_original_upriser_counts_controller_aura_and_counter_modifications_once",
-        "test_query_quantities_recompute_controller_correct_characteristics",
-        "test_real_descend_graveyard_exile_removes_both_bonuses_and_block_limit",
-        "test_real_descend_thresholds_accumulate_and_restrict_blocking",
-        "test_real_paid_katilda_counts_enchantment_spirit_once_and_current_controller",
-        "test_real_paid_maraxus_counts_dual_types_once_and_rechecks_tap_and_ability_loss",
-        "test_actual_power_tracks_blood_moon_land_entry_and_the_next_active_player",
-        "test_actual_brainstorm_intermediate_hand_changes_do_not_run_state_based_actions_early",
-        "test_actual_chosen_player_departure_leaves_the_battlefield_source_and_ends_the_count",
-        "test_actual_donate_switches_the_gross_life_loss_lens_on_an_opponents_turn"
-      ],
-      "negative_tests": [
-        "test_actual_debris_crusher_entry_damage_stat_growth_and_new_incarnation_are_distinct",
-        "test_actual_research_craft_live_artifact_count_and_threshold_cast_trigger_compose",
-        "test_actual_vibranium_mech_stat_activation_expires_after_crew_attack_and_two_tokens",
-        "test_canonical_self_labels_bind_complete_fixed_and_live_characteristic_clauses",
-        "test_missing_source_label_vocabulary_mutant_is_killed",
-        "test_originals_have_complete_admission_and_original_source_spans",
-        "test_query_characteristic_descriptors_fail_closed_without_behavior",
-        "test_query_characteristic_grammar_keeps_ambiguous_families_residual",
-        "test_query_gated_grammar_rejects_nonquery_and_open_modifiers",
-        "test_real_descend_graveyard_exile_removes_both_bonuses_and_block_limit",
-        "test_real_descend_thresholds_accumulate_and_restrict_blocking",
-        "test_self_collection_quantity_requires_precise_owner_and_complete_producer",
-        "test_self_label_characteristics_reject_unknown_referents_and_incomplete_bodies",
-        "test_shared_query_producer_mutation_and_unknown_terms_fail_closed",
-        "test_static_labels_preserve_complete_bodies_and_functional_boundaries",
-        "test_union_quantities_reject_hidden_nested_unresolved_and_ambiguous_queries",
-        "test_verified_each_owner_withdrawal_blocks_only_dependent_compositions",
-        "test_complete_original_uses_one_current_basic_land_subtype_for_both_clauses",
-        "test_raw_scope_and_owner_withdrawal_preserve_legacy_fragment_version",
-        "test_actual_power_tracks_blood_moon_land_entry_and_the_next_active_player",
-        "test_raw_linked_quantity_requires_its_paired_hand_scope_and_omission_gate",
-        "test_actual_chosen_player_departure_leaves_the_battlefield_source_and_ends_the_count",
-        "test_raw_attack_cannot_replace_current_self_attack_and_committed_creature_exclusion",
-        "test_actual_donate_switches_the_gross_life_loss_lens_on_an_opponents_turn"
-      ],
-      "official_rules": [
-        "109.2",
-        "109.2a",
-        "205.3m",
-        "604.1",
-        "611.3a",
-        "613.1d",
-        "613.1e",
-        "613.1f",
-        "613.1g",
-        "613.4b",
-        "205.3a",
-        "205.3b",
-        "205.3c",
-        "608.2h"
-      ],
-      "positive_tests": [
-        "test_actual_debris_crusher_entry_damage_stat_growth_and_new_incarnation_are_distinct",
-        "test_actual_research_craft_live_artifact_count_and_threshold_cast_trigger_compose",
-        "test_actual_vibranium_mech_stat_activation_expires_after_crew_attack_and_two_tokens",
-        "test_canonical_self_labels_bind_complete_fixed_and_live_characteristic_clauses",
-        "test_closed_quantity_grammar_preserves_union_domains_and_old_descriptors",
-        "test_missing_source_label_vocabulary_mutant_is_killed",
-        "test_originals_have_complete_admission_and_original_source_spans",
-        "test_originals_have_complete_normal_binding_and_exact_capability_minima",
-        "test_query_characteristic_grammar_compiles_closed_fragments",
-        "test_query_gated_prefix_and_keyword_only_grammar_is_closed",
-        "test_query_quantities_recompute_controller_correct_characteristics",
-        "test_real_descend_graveyard_exile_removes_both_bonuses_and_block_limit",
-        "test_real_descend_thresholds_accumulate_and_restrict_blocking",
-        "test_self_label_characteristics_reject_unknown_referents_and_incomplete_bodies",
-        "test_self_modifiers_compose_existing_collection_values_without_repeating_dual_type_cards",
-        "test_shared_characteristic_queries_preserve_union_exclusion_and_late_layer_boundary",
-        "test_static_labels_preserve_complete_bodies_and_functional_boundaries",
-        "test_complete_original_uses_one_current_basic_land_subtype_for_both_clauses",
-        "test_actual_power_tracks_blood_moon_land_entry_and_the_next_active_player",
-        "test_complete_original_binds_entry_choice_and_exact_current_hand_modifier",
-        "test_actual_brainstorm_intermediate_hand_changes_do_not_run_state_based_actions_early",
-        "test_complete_original_admits_one_current_loss_modifier_and_one_other_creature_choice",
-        "test_actual_attack_reads_live_separate_stats_and_draws_before_losing_life",
-        "test_actual_donate_switches_the_gross_life_loss_lens_on_an_opponents_turn"
-      ],
-      "privacy_tests": [
-        "test_actual_debris_crusher_entry_damage_stat_growth_and_new_incarnation_are_distinct",
-        "test_actual_research_craft_live_artifact_count_and_threshold_cast_trigger_compose",
-        "test_actual_vibranium_mech_stat_activation_expires_after_crew_attack_and_two_tokens",
-        "test_original_self_collection_stats_track_union_sum_and_maximum_with_real_casts",
-        "test_query_hand_count_projects_and_replays_without_hidden_identity",
-        "test_real_descend_graveyard_exile_removes_both_bonuses_and_block_limit",
-        "test_real_descend_thresholds_accumulate_and_restrict_blocking",
-        "test_real_disturb_aura_keeps_union_keywords_protection_and_exile_after_departure",
-        "test_real_paid_axe_equip_uses_equipment_controller_after_recipient_control_changes",
-        "test_actual_power_tracks_blood_moon_land_entry_and_the_next_active_player",
-        "test_actual_brainstorm_intermediate_hand_changes_do_not_run_state_based_actions_early"
-      ],
-      "replay_tests": [
-        "test_actual_debris_crusher_entry_damage_stat_growth_and_new_incarnation_are_distinct",
-        "test_actual_research_craft_live_artifact_count_and_threshold_cast_trigger_compose",
-        "test_actual_vibranium_mech_stat_activation_expires_after_crew_attack_and_two_tokens",
-        "test_original_self_collection_stats_track_union_sum_and_maximum_with_real_casts",
-        "test_original_upriser_counts_controller_aura_and_counter_modifications_once",
-        "test_query_hand_count_projects_and_replays_without_hidden_identity",
-        "test_real_descend_graveyard_exile_removes_both_bonuses_and_block_limit",
-        "test_real_descend_thresholds_accumulate_and_restrict_blocking",
-        "test_real_disturb_aura_keeps_union_keywords_protection_and_exile_after_departure",
-        "test_real_paid_axe_equip_uses_equipment_controller_after_recipient_control_changes",
-        "test_real_paid_katilda_counts_enchantment_spirit_once_and_current_controller",
-        "test_real_paid_maraxus_counts_dual_types_once_and_rechecks_tap_and_ability_loss",
-        "test_actual_power_tracks_blood_moon_land_entry_and_the_next_active_player",
-        "test_actual_brainstorm_intermediate_hand_changes_do_not_run_state_based_actions_early",
-        "test_actual_chosen_player_departure_leaves_the_battlefield_source_and_ends_the_count",
-        "test_actual_attack_reads_live_separate_stats_and_draws_before_losing_life",
-        "test_actual_donate_switches_the_gross_life_loss_lens_on_an_opponents_turn"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 9
-    },
-    {
-      "applicability": {
-        "exclusions": [
           "chosen players, types, colors, names, and private object identities",
           "Devotion and its modifiers, party, sticker, history, tapped, face-down, linked-exile, and aggregate-counter quantities",
           "negative/open arithmetic, nested or more-than-two sums, comparisons, conditional/combat-state and quoted or granted definitions",
@@ -81002,6 +80796,125 @@
       "replay_tests": [
         "test_paid_regeneration_and_redirected_destruction_replay_without_an_extra_token",
         "test_actual_zero_targets_and_a_lost_original_target_never_create_tokens"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Chosen types, other target cardinalities and unrepresented attachment subjects",
+          "Recursive attachment closure, hidden zones, extra followups and implicit regeneration prohibition",
+          "Historical affected-set layouts are unchanged"
+        ],
+        "inputs": [
+          "Closed four-scope AttachmentDestructionSetSpec",
+          "Current effective battlefield rows and reciprocal object/player attachment owner",
+          "Canonical legal creature/land target where specified and APNAP controller view"
+        ],
+        "outputs": [
+          "One deduplicated immutable affected set before any movement",
+          "Existing shield, regeneration, indestructible, replacement ordering and canonical zone transaction"
+        ],
+        "summary": "One explicitly versioned current attachment selected destruction set, including a simultaneous creature-and-attachment union, through the existing destruction transaction."
+      },
+      "blockers": [],
+      "dependencies": [
+        "permanent.destroy.fixed_set"
+      ],
+      "dependency_fail_closed_rationale": "New payload independently requires this fine capability even without coverage; closed version/schema, target relation and compiler-shape checks reject unsupported fields.",
+      "dependency_fail_closed_status": "passed",
+      "id": "permanent.destroy.attached_set",
+      "implementation_components": [
+        "quorune.attachment_destruction_model.AttachmentDestructionSetSpec",
+        "quorune.attachment_destruction_model.current_attachment_destruction_rows",
+        "quorune.attachment_destruction_model.select_attachment_destruction_rows",
+        "quorune.compiler.attached_destruction_sets.attached_destruction_set_template",
+        "quorune.destruction_sets.snapshot_destruction_set",
+        "quorune.rules.destruction_regeneration_capability_shapes.mass_destruction_node_capabilities"
+      ],
+      "implementation_mutation_rationale": "Fresh unrestricted affected-set substitution is rejected by actual Strip Bare source/action and survivor assertions.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_end_hostilities_destroys_one_simultaneous_union_and_preserves_later_death_token",
+        "test_actual_strip_bare_targets_only_the_creature_and_destroys_its_foreign_attachments",
+        "test_actual_witchbane_orb_untargeted_etb_removes_only_own_curses_then_hexproof_rejects_spell",
+        "test_actual_street_sweeper_mandatory_land_target_includes_empty_set_and_survives_source_departure",
+        "test_fault_after_first_attachment_movement_restores_the_entire_set_and_retries",
+        "test_actual_strip_bare_uses_current_attachments_after_a_real_squire_move",
+        "test_actual_strip_bare_allows_empty_set_and_rechecks_anchor_hexproof",
+        "test_actual_competing_replacements_retain_the_new_set_identity_through_pending_replay"
+      ],
+      "multiplayer_tests": [
+        "test_actual_end_hostilities_destroys_one_simultaneous_union_and_preserves_later_death_token",
+        "test_actual_strip_bare_targets_only_the_creature_and_destroys_its_foreign_attachments",
+        "test_actual_witchbane_orb_untargeted_etb_removes_only_own_curses_then_hexproof_rejects_spell",
+        "test_actual_street_sweeper_mandatory_land_target_includes_empty_set_and_survives_source_departure",
+        "test_actual_competing_replacements_retain_the_new_set_identity_through_pending_replay"
+      ],
+      "negative_tests": [
+        "test_unknown_or_incomplete_new_fields_and_target_scope_mismatches_reject",
+        "test_other_attachment_kinds_subjects_followups_and_extra_targets_stay_unrepresented",
+        "test_new_target_schema_cannot_be_withdrawn_or_reinterpreted_as_player_target",
+        "test_fine_dependency_is_owned_by_new_payload_without_coverage_annotations",
+        "test_actual_registered_set_dependency_remains_required_without_coverage"
+      ],
+      "official_rules": [
+        "115.1a",
+        "115.1d",
+        "122.1c",
+        "301.5",
+        "301.5d",
+        "303.4b",
+        "303.4e",
+        "400.7",
+        "608.2b",
+        "608.2c",
+        "608.2h",
+        "700.1",
+        "701.3a",
+        "701.3b",
+        "701.8a",
+        "701.8b",
+        "701.8c",
+        "702.12b",
+        "702.26b",
+        "702.26c",
+        "702.26f"
+      ],
+      "positive_tests": [
+        "test_all_four_exact_clauses_use_existing_destroy_all_and_matching_anchor_targets",
+        "test_four_complete_originals_close_normally_and_unrepresented_choice_neighbors_do_not",
+        "test_actual_end_hostilities_destroys_one_simultaneous_union_and_preserves_later_death_token",
+        "test_actual_strip_bare_targets_only_the_creature_and_destroys_its_foreign_attachments",
+        "test_actual_witchbane_orb_untargeted_etb_removes_only_own_curses_then_hexproof_rejects_spell",
+        "test_actual_street_sweeper_mandatory_land_target_includes_empty_set_and_survives_source_departure"
+      ],
+      "privacy_tests": [
+        "test_actual_end_hostilities_destroys_one_simultaneous_union_and_preserves_later_death_token"
+      ],
+      "replay_tests": [
+        "test_actual_end_hostilities_destroys_one_simultaneous_union_and_preserves_later_death_token",
+        "test_actual_strip_bare_targets_only_the_creature_and_destroys_its_foreign_attachments",
+        "test_actual_witchbane_orb_untargeted_etb_removes_only_own_curses_then_hexproof_rejects_spell",
+        "test_actual_street_sweeper_mandatory_land_target_includes_empty_set_and_survives_source_departure",
+        "test_fault_after_first_attachment_movement_restores_the_entire_set_and_retries",
+        "test_actual_strip_bare_uses_current_attachments_after_a_real_squire_move",
+        "test_actual_strip_bare_allows_empty_set_and_rechecks_anchor_hexproof",
+        "test_actual_competing_replacements_retain_the_new_set_identity_through_pending_replay"
       ],
       "required_evidence": [
         "positive",

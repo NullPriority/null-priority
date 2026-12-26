@@ -8959,53 +8959,105 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Other prices, targets, hand movement, free play, as-though mana, extra land drops and timing exceptions",
+          "Other actors or sources, face-down or redirected arrivals, old incarnations, unrelated exile events and other permission durations"
         ],
         "inputs": [
-          "Compiled card program node gated by activation.energy.exile_top_play_until_next_exile and its trusted dependencies."
+          "The exact untargeted battlefield activation with a tap and two fixed energy symbols",
+          "The original trusted activation program or its stack copy, retained source identity and the resolving controller library"
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_69_amulet_exact_and_fail_closed, test_p2_wire_sa_69_amulet_rulings."
+          "An ordinary respondable activation after payment, with no refund on countering",
+          "One replacement-aware public exile and a handoff to the linked normal-play supplier only on a successful arrival"
         ],
-        "summary": "Hub-verified P2 wiring capability activation.energy.exile_top_play_until_next_exile (P2_wire_sa_69_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "Tap the source and remove two energy counters from the activating player. At resolution exile the then-current library top for that ability controller, with ordinary play access lasting until the next matching actual exile."
       },
       "blockers": [],
       "dependencies": [
         "activation.energy.fixed_payment",
-        "activation.resolution.controller_top_exile"
+        "activation.tap_untap_cost.haste",
+        "zone.change.destination_replacement",
+        "zone.exile.latest_linked_normal_play",
+        "zone.exile.linked_ability_pair"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (activation.energy.fixed_payment, activation.resolution.controller_top_exile) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_69_capabilities.json.",
+      "dependency_fail_closed_rationale": "Remove the individual direct declaration and rebind with a recomputed closure. Independently block each supplier in a validated registry and require the named blocker while preserving an unrelated spell.",
       "dependency_fail_closed_status": "passed",
       "id": "activation.energy.exile_top_play_until_next_exile",
       "implementation_components": [
-        "quorune.rules.p2_sa_69.resolve_unstable_amulet_activation",
-        "quorune.rules.p2_sa_69.can_play_unstable_amulet_exiled_card",
-        "quorune.compiler.p2_wire_specs.sa_57_70"
+        "quorune.compiler.controller_top_exile_activation.controller_top_exile_activation",
+        "quorune.compiler.controller_top_exile_activation.controller_top_exile_activation_gate",
+        "quorune.rules.controller_top_exile_activation.controller_top_exile_activation_dependencies",
+        "quorune.rules.controller_top_exile_activation.controller_top_exile_runtime_dependencies",
+        "quorune.rules.activation.commit.commit_activation",
+        "quorune.effect_runtime.library_top_exile.apply_exile_top_library_card",
+        "quorune.effect_runtime.library_top_exile._apply_latest_exile",
+        "quorune.linked_ability_exile_state.exile_for_linked_ability"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_69_amulet_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "Suppress only the grant or its supersession on two loaded copies of the pending paid activation. The former leaves the new card unavailable, the latter leaves both playable. Restore the real handoff to allow only the new card and verify exact replay.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_69_amulet_rulings"
+        "test_amulet_latest_actual_exile_and_actor_identity",
+        "test_amulet_nonhand_cast_all_opponents_and_copy_filter",
+        "test_amulet_normal_land_and_spell_rules_and_private_views",
+        "test_amulet_replacement_aware_enter_and_charge"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_69_amulet_rulings"
+        "test_amulet_latest_actual_exile_and_actor_identity",
+        "test_amulet_nonhand_cast_all_opponents_and_copy_filter",
+        "test_amulet_replacement_aware_enter_and_charge"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_69_amulet_exact_and_fail_closed"
+        "test_amulet_latest_actual_exile_and_actor_identity",
+        "test_amulet_nonhand_cast_all_opponents_and_copy_filter",
+        "test_amulet_normal_land_and_spell_rules_and_private_views",
+        "test_amulet_permission_withdrawal_and_handoff_omission",
+        "test_amulet_tap_and_two_energy_revalidated_before_result"
       ],
       "official_rules": [
         "107.14",
+        "109.5",
+        "113.7a",
+        "117.1a",
+        "117.1b",
+        "118.3",
+        "120.3a",
+        "122.1",
+        "305.1",
+        "305.2",
+        "305.3",
+        "400.7",
+        "406.3",
+        "601.2",
+        "601.2h",
         "602.2",
-        "608.2c"
+        "602.2b",
+        "603.2",
+        "603.3a",
+        "608.2c",
+        "611.2a",
+        "614.6",
+        "614.17c",
+        "616.1",
+        "707.10",
+        "707.12"
       ],
       "positive_tests": [
-        "test_p2_wire_sa_69_amulet_rulings"
+        "test_amulet_latest_actual_exile_and_actor_identity",
+        "test_amulet_nonhand_cast_all_opponents_and_copy_filter",
+        "test_amulet_normal_land_and_spell_rules_and_private_views",
+        "test_amulet_replacement_aware_enter_and_charge",
+        "test_amulet_tap_and_two_energy_revalidated_before_result"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_69_amulet_exact_and_fail_closed"
+        "test_amulet_normal_land_and_spell_rules_and_private_views"
       ],
       "replay_tests": [
-        "test_p2_wire_sa_69_amulet_rulings"
+        "test_amulet_latest_actual_exile_and_actor_identity",
+        "test_amulet_nonhand_cast_all_opponents_and_copy_filter",
+        "test_amulet_normal_land_and_spell_rules_and_private_views",
+        "test_amulet_permission_withdrawal_and_handoff_omission",
+        "test_amulet_replacement_aware_enter_and_charge",
+        "test_amulet_tap_and_two_energy_revalidated_before_result"
       ],
       "required_evidence": [
         "positive",
@@ -9021,7 +9073,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -11225,58 +11277,100 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Targeting, additional costs, hidden zones, opponents choosing for the controller, allies or players with empty graveyards"
         ],
         "inputs": [
-          "Compiled card program node gated by activation.linked_graveyard_exile_each_opponent_and_optional_self and its trusted dependencies."
+          "An untargeted battlefield tap on a linked Station source and its actual resolving controller",
+          "Public graveyard objects, ordered live players, original teams and previous public selections"
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_08_all_cards_exact_with_caps, test_p2_wire_sa_08_fail_closed_without_caps_or_none, test_p2_wire_sa_08_preserves_exact_nodes_untouched, test_p2_wire_sa_08_ruling_ss_botany_bay_linked_exile_return."
+          "One simultaneous replacement-aware move for the mandatory group and a separate later move only on acceptance by the controller",
+          "Links only to actual exiled incarnations of the same source and pair"
         ],
-        "summary": "Hub-verified P2 wiring capability activation.linked_graveyard_exile_each_opponent_and_optional_self (P2_wire_sa_08_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "On resolving a tap ability, each opponent chooses one available card in their own graveyard in APNAP order, then its controller may make a separate choice."
       },
       "blockers": [],
       "dependencies": [
-        "card.exile.public_graveyard"
+        "card.exile.public_graveyard",
+        "activation.tap_untap_cost.haste",
+        "zone.exile.linked_ability_pair",
+        "zone.change.destination_replacement"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (card.exile.public_graveyard) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_08_capabilities.json.",
+      "dependency_fail_closed_rationale": "A missing current choice owner, authority, catalog price or move supplier must reject the tap program. Stale order, identities and continuation state must not move a card.",
       "dependency_fail_closed_status": "passed",
       "id": "activation.linked_graveyard_exile_each_opponent_and_optional_self",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_01_14",
-        "quorune.rules.p2_sa_08.BotanyBayExiledCard",
-        "quorune.rules.p2_sa_08.resolve_botany_bay_activate"
+        "quorune.compiler.linked_exile_return_templates._station_graveyard_pair",
+        "quorune.rules.linked_graveyard_combat.dependencies",
+        "quorune.rules.linked_graveyard_combat.pair_blockers",
+        "quorune.rules.linked_graveyard_combat.apply_linked_graveyard_combat",
+        "quorune.semantic_choices.linked_graveyard_exile.LinkedGraveyardExileChoiceHandler",
+        "quorune.linked_ability_exile_state.exile_batch_for_linked_ability",
+        "quorune.linked_ability_exile_state.record_linked_ability_exile"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_08_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "Remove the actual link recorder while preserving the paid choice and exile. Compare the current linked set before, during and after omission.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_08_ruling_ss_botany_bay_linked_exile_return"
+        "test_botany_control_and_owner_filter",
+        "test_botany_station_threshold_and_copy",
+        "test_botany_accumulated_links_and_blink"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_08_ruling_ss_botany_bay_linked_exile_return"
+        "test_botany_opponents_apnap_and_own_option",
+        "test_botany_control_and_owner_filter"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_08_fail_closed_without_caps_or_none"
+        "test_botany_station_timing_and_power",
+        "test_botany_withdrawal_and_link_corruption"
       ],
       "official_rules": [
+        "101.4",
+        "101.4b",
+        "113.7a",
+        "302.6",
+        "400.7",
         "406.1",
         "406.2",
+        "406.3",
+        "510.2",
+        "602.1a",
         "602.2",
+        "602.2b",
+        "603.2c",
+        "603.3a",
+        "603.3b",
         "607.1",
-        "607.2a"
+        "607.2a",
+        "607.5",
+        "608.2c",
+        "608.2h",
+        "614.12",
+        "614.6",
+        "616.1",
+        "702.184a",
+        "702.184b",
+        "702.184c",
+        "702.9b",
+        "722.1",
+        "722.2",
+        "722.2a",
+        "722.2b",
+        "722.3",
+        "722.4",
+        "800.4a"
       ],
       "positive_tests": [
-        "test_p2_wire_sa_08_all_cards_exact_with_caps",
-        "test_p2_wire_sa_08_preserves_exact_nodes_untouched",
-        "test_p2_wire_sa_08_ruling_ss_botany_bay_linked_exile_return"
+        "test_botany_paired_source_and_prices",
+        "test_botany_damage_trigger_and_batch_return"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_08_fail_closed_without_caps_or_none"
+        "test_botany_opponents_apnap_and_own_option",
+        "test_botany_choice_recovery_and_replacements"
       ],
       "replay_tests": [
-        "test_p2_wire_sa_08_all_cards_exact_with_caps",
-        "test_p2_wire_sa_08_preserves_exact_nodes_untouched",
-        "test_p2_wire_sa_08_ruling_ss_botany_bay_linked_exile_return"
+        "test_botany_damage_trigger_and_batch_return",
+        "test_botany_choice_recovery_and_replacements",
+        "test_botany_accumulated_links_and_blink"
       ],
       "required_evidence": [
         "positive",
@@ -11292,7 +11386,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -22023,55 +22117,101 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Alternate or variable nonmana prices, mixed costs, granted energy Unearth, duplicate catalog entries or changed source identity",
+          "The ordinary fixed-mana and granted Unearth routes keep their existing separate contracts."
         ],
         "inputs": [
-          "Compiled card program node gated by activation.unearth.energy_payment and its trusted dependencies."
+          "Exact eight-energy keyword price, authenticated printed graveyard descriptor and one matching catalog activation",
+          "Owner, current graveyard object and sorcery timing with eight available energy counters"
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_67_all_cards_exact_with_caps, test_p2_wire_sa_67_fail_closed_without_caps_or_none, test_p2_wire_sa_67_rulings_salvation_colossus."
+          "One paid activated ability, separate from casting the card",
+          "On a successful return, a new battlefield incarnation with haste, independent next-end-step exile and leave replacement"
         ],
-        "summary": "Hub-verified P2 wiring capability activation.unearth.energy_payment (P2_wire_sa_67_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "One printed graveyard Unearth activation costs exactly eight energy. Ordinary activation timing, return, haste and exile rules use the same source incarnation."
       },
       "blockers": [],
       "dependencies": [
         "activation.unearth.fixed_mana",
         "activation.energy.fixed_payment"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (activation.unearth.fixed_mana, activation.energy.fixed_payment) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_67_capabilities.json.",
+      "dependency_fail_closed_rationale": "The dedicated energy price depends on both canonical activation-energy payment and ordinary Unearth lifecycle. Withdrawing either authority, changing one copy of the quoted price, or losing the source and catalog correspondence denies the new activation.",
       "dependency_fail_closed_status": "passed",
       "id": "activation.unearth.energy_payment",
       "implementation_components": [
-        "quorune.rules.p2_sa_67.resolve_salvation_colossus_unearth",
-        "quorune.compiler.p2_wire_specs.sa_57_70"
+        "quorune.unearth.EnergyUnearthAbilitySpec",
+        "quorune.compiler.keyword_templates.keyword_mechanics",
+        "quorune.compiler.unearth_nodes.ordinary_unearth_keyword_node",
+        "quorune.semantic_runtime.unearth.EnergyUnearthAbilityHandler",
+        "quorune.semantic_runtime.unearth.energy_unearth_program_dependencies",
+        "quorune.compiler.activated_ability_catalog._specialized_ability",
+        "quorune.compiled_activated_abilities.compiled_activated_abilities",
+        "quorune.rules.activation.commit._commit_resource_costs",
+        "quorune.semantic_runtime.unearth.UnearthEffectHandler",
+        "quorune.unearth.resolve_unearth_intent",
+        "quorune.unearth.unearthed_leave_replacement"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_67_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "Omit the reached activation payment in a loaded game and detect the retained eight counters. Separately omit the return with a real paid object on the stack and detect the missing return and delayed marker. Require restored payment, identity and replay to match the independent baseline.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_67_rulings_salvation_colossus"
+        "test_colossus_source_leaves_or_ability_countered",
+        "test_colossus_end_step_exile_and_leave_replacement",
+        "test_colossus_attack_excludes_itself_and_rechecks_recipients",
+        "test_colossus_keywords_and_declare_attack"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_67_rulings_salvation_colossus"
+        "test_colossus_attack_excludes_itself_and_rechecks_recipients",
+        "test_colossus_keywords_and_declare_attack",
+        "test_colossus_eight_energy_graveyard_offer_and_atomicity",
+        "test_colossus_end_step_exile_and_leave_replacement"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_67_fail_closed_without_caps_or_none"
+        "test_colossus_price_and_lifecycle_withdrawal",
+        "test_colossus_eight_energy_graveyard_offer_and_atomicity",
+        "test_colossus_source_leaves_or_ability_countered"
       ],
       "official_rules": [
+        "107.14",
+        "118.3",
+        "122.1",
+        "302.6",
+        "400.7",
+        "508.3d",
+        "602.1",
         "602.2",
+        "602.2a",
+        "602.2b",
         "603.7",
+        "603.7a",
+        "603.7b",
+        "608.2c",
+        "611.2c",
         "614.1",
+        "614.6",
+        "616.1",
+        "702.9b",
+        "702.10b",
+        "702.12b",
+        "702.19b",
+        "702.20b",
         "702.84a"
       ],
       "positive_tests": [
-        "test_p2_wire_sa_67_all_cards_exact_with_caps",
-        "test_p2_wire_sa_67_rulings_salvation_colossus"
+        "test_colossus_eight_energy_graveyard_offer_and_atomicity",
+        "test_colossus_keywords_and_declare_attack",
+        "test_colossus_attack_excludes_itself_and_rechecks_recipients"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_67_fail_closed_without_caps_or_none"
+        "test_colossus_eight_energy_graveyard_offer_and_atomicity",
+        "test_colossus_end_step_exile_and_leave_replacement"
       ],
       "replay_tests": [
-        "test_p2_wire_sa_67_all_cards_exact_with_caps",
-        "test_p2_wire_sa_67_rulings_salvation_colossus"
+        "test_colossus_eight_energy_graveyard_offer_and_atomicity",
+        "test_colossus_keywords_and_declare_attack",
+        "test_colossus_attack_excludes_itself_and_rechecks_recipients",
+        "test_colossus_source_leaves_or_ability_countered",
+        "test_colossus_end_step_exile_and_leave_replacement",
+        "test_colossus_price_and_lifecycle_withdrawal"
       ],
       "required_evidence": [
         "positive",
@@ -22087,7 +22227,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -80679,6 +80819,212 @@
         "commander_review"
       ],
       "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Devotion and its modifiers, chosen, named, modified, shared-type, top-library, hidden-identity, inverted existence, and ability-presence counts",
+          "dynamic coefficients, base-setting, type, color, two-object comparison, modal, attached-subject, and quoted-rule carriers outside their existing owners",
+          "negative or open arithmetic, nested sums, power/toughness aggregates, historical-event, combat-state, life, emblem, dungeon, party, and unsupported keyword conditions",
+          "ability-addition or ability-removal applicability outside the shared layer-6 ability-presence query"
+        ],
+        "inputs": [
+          "active phased-in battlefield source",
+          "copied typed query-characteristic fragment",
+          "controller, opponent, or global public zone relation",
+          "layer-5 object types, subtypes, colors, token state, source attachments, source counters, or raw controller hand size",
+          "per-object or fixed minimum calculation",
+          "fixed power/toughness amount, supported fixed keywords, or both"
+        ],
+        "outputs": [
+          "controller-correct and multiplayer-correct live quantity",
+          "cycle-safe layer-5 characteristic predicate",
+          "ordinary layer-6 keyword and layer-7c power/toughness effects",
+          "copiable executable fragment",
+          "hidden-identity-free hand count",
+          "noncreature subtype quantity nouns correlate with the existing pinned card-type/subtype vocabulary, preserving zone, controller and printed token restrictions"
+        ],
+        "summary": "Apply copied typed self modifiers in layers 6 and 7c from closed layer-5 public quantities, including explicit distinct values, mana-value reductions, colored mana symbols, fixed nonnegative arithmetic and two leaf sums. Bare creature-subtype queries include Kindred objects; explicit Creature card-type predicates remain separate. Existing explicit collection values also lower complete where-X self modifiers, union card predicates and printed each-collection sums without counting a dual-type card twice in one union. Closed public characteristic quantities compose the existing flat earlier-layer type/subtype union and count each current object once under the quantity source relation; unresolved branch-local references remain unsupported. The versioned controller-turn modifier reads one current basic land subtype count through the same earlier-layer boundary, applies only at or above its fixed minimum, and scales only power. One original entry opponent can supply the public numeric hand count for the exact continuous -1/-1 source modifier. The exact current source can add power equal to its controller's gross current-turn life loss. One exact source modifier adds +2/+2 for each current card in the original source’s associated conditional-exile batches. Another linked source or an object that left exile cannot contribute."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "The fragment consumes a closed typed public quantity through the shared layer-5 characteristic boundary and declares each supported keyword consumer independently.",
+      "dependency_fail_closed_status": "not_applicable",
+      "id": "continuous.characteristics.query_count_modifier",
+      "implementation_components": [
+        "quorune.characteristic_evaluation.evaluate_card_characteristics",
+        "quorune.characteristic_evaluation_host.CharacteristicEvaluationHostMixin",
+        "quorune.characteristic_fragments.QueryCharacteristicModifierSpec",
+        "quorune.compiler.collection_quantity_templates.collection_quantity",
+        "quorune.compiler.collection_quantity_templates.fixed_quantity_arithmetic",
+        "quorune.compiler.noncreature_quantity_subtypes._plural",
+        "quorune.compiler.noncreature_quantity_subtypes.noncreature_quantity_subtype_fields",
+        "quorune.compiler.query_characteristic_templates._self_collection_quantity",
+        "quorune.compiler.query_characteristic_templates.query_self_characteristics_handler",
+        "quorune.compiler.receiver_union_queries.characteristic_quantity_union",
+        "quorune.compiler.receiver_union_queries.relative_characteristic_quantity_query",
+        "quorune.compiler.shared_characteristic_queries.shared_characteristic_quantity",
+        "quorune.continuous_effects.evaluate_continuous_effects",
+        "quorune.dynamic_characteristics.query_characteristic_count",
+        "quorune.public_quantity_reductions.reduce_public_quantity",
+        "quorune.semantic_runtime.ability_fragments.QueryCharacteristicModifierAbilityFragmentHandler",
+        "quorune.characteristic_evaluation._query_characteristic_effects",
+        "quorune.compiler.query_characteristic_templates._linked_opponent_hand_modifier",
+        "quorune.rules.live_modifier_quantities.controller_turn_life_loss_modifier_runtime_dependencies"
+      ],
+      "implementation_mutation_rationale": "Focused compiler and runtime mutations remove or redirect the quantity relation, threshold, layer-5 type feed, layer-6 keyword grant, or layer-7c modifier; exact four-player, copy, projection, replay, and ordering assertions reject each survivor.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_debris_crusher_entry_damage_stat_growth_and_new_incarnation_are_distinct",
+        "test_actual_research_craft_live_artifact_count_and_threshold_cast_trigger_compose",
+        "test_actual_vibranium_mech_stat_activation_expires_after_crew_attack_and_two_tokens",
+        "test_original_self_collection_stats_track_union_sum_and_maximum_with_real_casts",
+        "test_original_upriser_counts_controller_aura_and_counter_modifications_once",
+        "test_overlapping_public_objects_are_counted_once_under_the_shared_controller",
+        "test_query_ability_removal_sibling_withholds_runtime_admission",
+        "test_query_counts_use_layer_five_types_and_compose_in_layer_seven_c",
+        "test_query_fragment_copy_uses_current_source_and_controller",
+        "test_query_gate_recomputes_layer_six_and_seven_characteristics",
+        "test_real_descend_graveyard_exile_removes_both_bonuses_and_block_limit",
+        "test_real_descend_thresholds_accumulate_and_restrict_blocking",
+        "test_real_disturb_aura_keeps_union_keywords_protection_and_exile_after_departure",
+        "test_real_paid_axe_equip_uses_equipment_controller_after_recipient_control_changes",
+        "test_actual_power_tracks_blood_moon_land_entry_and_the_next_active_player",
+        "test_actual_brainstorm_intermediate_hand_changes_do_not_run_state_based_actions_early",
+        "test_actual_attack_reads_live_separate_stats_and_draws_before_losing_life",
+        "test_actual_donate_switches_the_gross_life_loss_lens_on_an_opponents_turn"
+      ],
+      "multiplayer_tests": [
+        "test_actual_debris_crusher_entry_damage_stat_growth_and_new_incarnation_are_distinct",
+        "test_actual_research_craft_live_artifact_count_and_threshold_cast_trigger_compose",
+        "test_actual_vibranium_mech_stat_activation_expires_after_crew_attack_and_two_tokens",
+        "test_original_self_collection_stats_track_union_sum_and_maximum_with_real_casts",
+        "test_original_upriser_counts_controller_aura_and_counter_modifications_once",
+        "test_query_quantities_recompute_controller_correct_characteristics",
+        "test_real_descend_graveyard_exile_removes_both_bonuses_and_block_limit",
+        "test_real_descend_thresholds_accumulate_and_restrict_blocking",
+        "test_real_paid_katilda_counts_enchantment_spirit_once_and_current_controller",
+        "test_real_paid_maraxus_counts_dual_types_once_and_rechecks_tap_and_ability_loss",
+        "test_actual_power_tracks_blood_moon_land_entry_and_the_next_active_player",
+        "test_actual_brainstorm_intermediate_hand_changes_do_not_run_state_based_actions_early",
+        "test_actual_chosen_player_departure_leaves_the_battlefield_source_and_ends_the_count",
+        "test_actual_donate_switches_the_gross_life_loss_lens_on_an_opponents_turn"
+      ],
+      "negative_tests": [
+        "test_actual_debris_crusher_entry_damage_stat_growth_and_new_incarnation_are_distinct",
+        "test_actual_research_craft_live_artifact_count_and_threshold_cast_trigger_compose",
+        "test_actual_vibranium_mech_stat_activation_expires_after_crew_attack_and_two_tokens",
+        "test_canonical_self_labels_bind_complete_fixed_and_live_characteristic_clauses",
+        "test_missing_source_label_vocabulary_mutant_is_killed",
+        "test_originals_have_complete_admission_and_original_source_spans",
+        "test_query_characteristic_descriptors_fail_closed_without_behavior",
+        "test_query_characteristic_grammar_keeps_ambiguous_families_residual",
+        "test_query_gated_grammar_rejects_nonquery_and_open_modifiers",
+        "test_real_descend_graveyard_exile_removes_both_bonuses_and_block_limit",
+        "test_real_descend_thresholds_accumulate_and_restrict_blocking",
+        "test_self_collection_quantity_requires_precise_owner_and_complete_producer",
+        "test_self_label_characteristics_reject_unknown_referents_and_incomplete_bodies",
+        "test_shared_query_producer_mutation_and_unknown_terms_fail_closed",
+        "test_static_labels_preserve_complete_bodies_and_functional_boundaries",
+        "test_union_quantities_reject_hidden_nested_unresolved_and_ambiguous_queries",
+        "test_verified_each_owner_withdrawal_blocks_only_dependent_compositions",
+        "test_complete_original_uses_one_current_basic_land_subtype_for_both_clauses",
+        "test_raw_scope_and_owner_withdrawal_preserve_legacy_fragment_version",
+        "test_actual_power_tracks_blood_moon_land_entry_and_the_next_active_player",
+        "test_raw_linked_quantity_requires_its_paired_hand_scope_and_omission_gate",
+        "test_actual_chosen_player_departure_leaves_the_battlefield_source_and_ends_the_count",
+        "test_raw_attack_cannot_replace_current_self_attack_and_committed_creature_exclusion",
+        "test_actual_donate_switches_the_gross_life_loss_lens_on_an_opponents_turn"
+      ],
+      "official_rules": [
+        "109.2",
+        "109.2a",
+        "205.3m",
+        "604.1",
+        "611.3a",
+        "613.1d",
+        "613.1e",
+        "613.1f",
+        "613.1g",
+        "613.4b",
+        "205.3a",
+        "205.3b",
+        "205.3c",
+        "608.2h"
+      ],
+      "positive_tests": [
+        "test_actual_debris_crusher_entry_damage_stat_growth_and_new_incarnation_are_distinct",
+        "test_actual_research_craft_live_artifact_count_and_threshold_cast_trigger_compose",
+        "test_actual_vibranium_mech_stat_activation_expires_after_crew_attack_and_two_tokens",
+        "test_canonical_self_labels_bind_complete_fixed_and_live_characteristic_clauses",
+        "test_closed_quantity_grammar_preserves_union_domains_and_old_descriptors",
+        "test_missing_source_label_vocabulary_mutant_is_killed",
+        "test_originals_have_complete_admission_and_original_source_spans",
+        "test_originals_have_complete_normal_binding_and_exact_capability_minima",
+        "test_query_characteristic_grammar_compiles_closed_fragments",
+        "test_query_gated_prefix_and_keyword_only_grammar_is_closed",
+        "test_query_quantities_recompute_controller_correct_characteristics",
+        "test_real_descend_graveyard_exile_removes_both_bonuses_and_block_limit",
+        "test_real_descend_thresholds_accumulate_and_restrict_blocking",
+        "test_self_label_characteristics_reject_unknown_referents_and_incomplete_bodies",
+        "test_self_modifiers_compose_existing_collection_values_without_repeating_dual_type_cards",
+        "test_shared_characteristic_queries_preserve_union_exclusion_and_late_layer_boundary",
+        "test_static_labels_preserve_complete_bodies_and_functional_boundaries",
+        "test_complete_original_uses_one_current_basic_land_subtype_for_both_clauses",
+        "test_actual_power_tracks_blood_moon_land_entry_and_the_next_active_player",
+        "test_complete_original_binds_entry_choice_and_exact_current_hand_modifier",
+        "test_actual_brainstorm_intermediate_hand_changes_do_not_run_state_based_actions_early",
+        "test_complete_original_admits_one_current_loss_modifier_and_one_other_creature_choice",
+        "test_actual_attack_reads_live_separate_stats_and_draws_before_losing_life",
+        "test_actual_donate_switches_the_gross_life_loss_lens_on_an_opponents_turn"
+      ],
+      "privacy_tests": [
+        "test_actual_debris_crusher_entry_damage_stat_growth_and_new_incarnation_are_distinct",
+        "test_actual_research_craft_live_artifact_count_and_threshold_cast_trigger_compose",
+        "test_actual_vibranium_mech_stat_activation_expires_after_crew_attack_and_two_tokens",
+        "test_original_self_collection_stats_track_union_sum_and_maximum_with_real_casts",
+        "test_query_hand_count_projects_and_replays_without_hidden_identity",
+        "test_real_descend_graveyard_exile_removes_both_bonuses_and_block_limit",
+        "test_real_descend_thresholds_accumulate_and_restrict_blocking",
+        "test_real_disturb_aura_keeps_union_keywords_protection_and_exile_after_departure",
+        "test_real_paid_axe_equip_uses_equipment_controller_after_recipient_control_changes",
+        "test_actual_power_tracks_blood_moon_land_entry_and_the_next_active_player",
+        "test_actual_brainstorm_intermediate_hand_changes_do_not_run_state_based_actions_early"
+      ],
+      "replay_tests": [
+        "test_actual_debris_crusher_entry_damage_stat_growth_and_new_incarnation_are_distinct",
+        "test_actual_research_craft_live_artifact_count_and_threshold_cast_trigger_compose",
+        "test_actual_vibranium_mech_stat_activation_expires_after_crew_attack_and_two_tokens",
+        "test_original_self_collection_stats_track_union_sum_and_maximum_with_real_casts",
+        "test_original_upriser_counts_controller_aura_and_counter_modifications_once",
+        "test_query_hand_count_projects_and_replays_without_hidden_identity",
+        "test_real_descend_graveyard_exile_removes_both_bonuses_and_block_limit",
+        "test_real_descend_thresholds_accumulate_and_restrict_blocking",
+        "test_real_disturb_aura_keeps_union_keywords_protection_and_exile_after_departure",
+        "test_real_paid_axe_equip_uses_equipment_controller_after_recipient_control_changes",
+        "test_real_paid_katilda_counts_enchantment_spirit_once_and_current_controller",
+        "test_real_paid_maraxus_counts_dual_types_once_and_rechecks_tap_and_ability_loss",
+        "test_actual_power_tracks_blood_moon_land_entry_and_the_next_active_player",
+        "test_actual_brainstorm_intermediate_hand_changes_do_not_run_state_based_actions_early",
+        "test_actual_chosen_player_departure_leaves_the_battlefield_source_and_ends_the_count",
+        "test_actual_attack_reads_live_separate_stats_and_draws_before_losing_life",
+        "test_actual_donate_switches_the_gross_life_loss_lens_on_an_opponents_turn"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 9
     }
   ]
 }

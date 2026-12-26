@@ -294,7 +294,7 @@
       "mechanic_id": "vanishing"
     }
   ],
-  "capability_count": 4409,
+  "capability_count": 4411,
   "effective_date": "2026-11-06",
   "format": "sharded-v1",
   "profiles": [
@@ -302,44 +302,44 @@
     "commander_duel",
     "commander_review"
   ],
-  "registry_version": 1481,
+  "registry_version": 1482,
   "schema_version": 1,
   "shard_count": 5,
   "shards": [
     {
-      "count": 882,
+      "count": 883,
       "first_id": "ability.grant.attack_double_source_counter_power_draw",
-      "last_id": "continuous.characteristics.other_nonhuman_undying_anthem",
+      "last_id": "continuous.characteristics.query_count_modifier",
       "path": "capability-registry-shards/shard-00.json",
-      "sha256": "f00760b4918f527b3d0faa56fed52305284988a6a8d5be256663126ba581dddc"
+      "sha256": "c0433bf75b4c08db9dc3afc389a3b99b72ffaa9054ac80874abfc01412a921cd"
     },
     {
       "count": 882,
-      "first_id": "continuous.characteristics.query_count_modifier",
-      "last_id": "permanent.destroy.announced_targets_controller_tokens",
+      "first_id": "continuous.characteristics.query_power_toughness_definition",
+      "last_id": "permanent.destroy.attached_set",
       "path": "capability-registry-shards/shard-01.json",
-      "sha256": "6f36cdc3ba5e706c871b03b4a9d2e3b7aecd5b31ef1cf185e1a6051de71e3db0"
+      "sha256": "976cda87e2dfe898b08ccc250c133cf42eed1080e9f096267d09068b8f4384ef"
     },
     {
       "count": 882,
-      "first_id": "permanent.destroy.attached_set",
-      "last_id": "spell.traverse_eternity.draw_greatest_historic_mv",
+      "first_id": "permanent.destroy.chosen_creature_type_set",
+      "last_id": "spell.tricksters_stratagem.tuck_and_connive",
       "path": "capability-registry-shards/shard-02.json",
-      "sha256": "5e2d9e5a5687fc6cbe030f56969d92369b3e2ef764e36266c97847f0fd66b0c2"
+      "sha256": "e672403c4ec59333bf876b5287609470f074780abcf9da8b8a79a691e5af9e30"
     },
     {
       "count": 882,
-      "first_id": "spell.tricksters_stratagem.tuck_and_connive",
+      "first_id": "spell.truth_or_consequences.secret_council_draw_random_damage",
       "last_id": "trigger.etb.royal_guard_legendary_indestructible_while_controlled",
       "path": "capability-registry-shards/shard-03.json",
-      "sha256": "a1c95017daa786ca304e0f85d65cf6663a194395a0ae01b2ecde538f8a6881a1"
+      "sha256": "679e5435a86601729c884378d8d4789e9468eefbf713ea30d35c32511cd31685"
     },
     {
-      "count": 881,
+      "count": 882,
       "first_id": "trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens",
       "last_id": "zone.turn_history.permanent_death",
       "path": "capability-registry-shards/shard-04.json",
-      "sha256": "b56b8323ff995e841bf82418fcd4507ee9e0885b1e2d50ed0bd77eac2573029b"
+      "sha256": "4de882ab537c92286f9c2cd0de4cbb23323582da3f1c02528adb1b1b8745dac7"
     }
   ],
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829"

@@ -3,125 +3,6 @@
     {
       "applicability": {
         "exclusions": [
-          "Chosen types, other target cardinalities and unrepresented attachment subjects",
-          "Recursive attachment closure, hidden zones, extra followups and implicit regeneration prohibition",
-          "Historical affected-set layouts are unchanged"
-        ],
-        "inputs": [
-          "Closed four-scope AttachmentDestructionSetSpec",
-          "Current effective battlefield rows and reciprocal object/player attachment owner",
-          "Canonical legal creature/land target where specified and APNAP controller view"
-        ],
-        "outputs": [
-          "One deduplicated immutable affected set before any movement",
-          "Existing shield, regeneration, indestructible, replacement ordering and canonical zone transaction"
-        ],
-        "summary": "One explicitly versioned current attachment selected destruction set, including a simultaneous creature-and-attachment union, through the existing destruction transaction."
-      },
-      "blockers": [],
-      "dependencies": [
-        "permanent.destroy.fixed_set"
-      ],
-      "dependency_fail_closed_rationale": "New payload independently requires this fine capability even without coverage; closed version/schema, target relation and compiler-shape checks reject unsupported fields.",
-      "dependency_fail_closed_status": "passed",
-      "id": "permanent.destroy.attached_set",
-      "implementation_components": [
-        "quorune.attachment_destruction_model.AttachmentDestructionSetSpec",
-        "quorune.attachment_destruction_model.current_attachment_destruction_rows",
-        "quorune.attachment_destruction_model.select_attachment_destruction_rows",
-        "quorune.compiler.attached_destruction_sets.attached_destruction_set_template",
-        "quorune.destruction_sets.snapshot_destruction_set",
-        "quorune.rules.destruction_regeneration_capability_shapes.mass_destruction_node_capabilities"
-      ],
-      "implementation_mutation_rationale": "Fresh unrestricted affected-set substitution is rejected by actual Strip Bare source/action and survivor assertions.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_actual_end_hostilities_destroys_one_simultaneous_union_and_preserves_later_death_token",
-        "test_actual_strip_bare_targets_only_the_creature_and_destroys_its_foreign_attachments",
-        "test_actual_witchbane_orb_untargeted_etb_removes_only_own_curses_then_hexproof_rejects_spell",
-        "test_actual_street_sweeper_mandatory_land_target_includes_empty_set_and_survives_source_departure",
-        "test_fault_after_first_attachment_movement_restores_the_entire_set_and_retries",
-        "test_actual_strip_bare_uses_current_attachments_after_a_real_squire_move",
-        "test_actual_strip_bare_allows_empty_set_and_rechecks_anchor_hexproof",
-        "test_actual_competing_replacements_retain_the_new_set_identity_through_pending_replay"
-      ],
-      "multiplayer_tests": [
-        "test_actual_end_hostilities_destroys_one_simultaneous_union_and_preserves_later_death_token",
-        "test_actual_strip_bare_targets_only_the_creature_and_destroys_its_foreign_attachments",
-        "test_actual_witchbane_orb_untargeted_etb_removes_only_own_curses_then_hexproof_rejects_spell",
-        "test_actual_street_sweeper_mandatory_land_target_includes_empty_set_and_survives_source_departure",
-        "test_actual_competing_replacements_retain_the_new_set_identity_through_pending_replay"
-      ],
-      "negative_tests": [
-        "test_unknown_or_incomplete_new_fields_and_target_scope_mismatches_reject",
-        "test_other_attachment_kinds_subjects_followups_and_extra_targets_stay_unrepresented",
-        "test_new_target_schema_cannot_be_withdrawn_or_reinterpreted_as_player_target",
-        "test_fine_dependency_is_owned_by_new_payload_without_coverage_annotations",
-        "test_actual_registered_set_dependency_remains_required_without_coverage"
-      ],
-      "official_rules": [
-        "115.1a",
-        "115.1d",
-        "122.1c",
-        "301.5",
-        "301.5d",
-        "303.4b",
-        "303.4e",
-        "400.7",
-        "608.2b",
-        "608.2c",
-        "608.2h",
-        "700.1",
-        "701.3a",
-        "701.3b",
-        "701.8a",
-        "701.8b",
-        "701.8c",
-        "702.12b",
-        "702.26b",
-        "702.26c",
-        "702.26f"
-      ],
-      "positive_tests": [
-        "test_all_four_exact_clauses_use_existing_destroy_all_and_matching_anchor_targets",
-        "test_four_complete_originals_close_normally_and_unrepresented_choice_neighbors_do_not",
-        "test_actual_end_hostilities_destroys_one_simultaneous_union_and_preserves_later_death_token",
-        "test_actual_strip_bare_targets_only_the_creature_and_destroys_its_foreign_attachments",
-        "test_actual_witchbane_orb_untargeted_etb_removes_only_own_curses_then_hexproof_rejects_spell",
-        "test_actual_street_sweeper_mandatory_land_target_includes_empty_set_and_survives_source_departure"
-      ],
-      "privacy_tests": [
-        "test_actual_end_hostilities_destroys_one_simultaneous_union_and_preserves_later_death_token"
-      ],
-      "replay_tests": [
-        "test_actual_end_hostilities_destroys_one_simultaneous_union_and_preserves_later_death_token",
-        "test_actual_strip_bare_targets_only_the_creature_and_destroys_its_foreign_attachments",
-        "test_actual_witchbane_orb_untargeted_etb_removes_only_own_curses_then_hexproof_rejects_spell",
-        "test_actual_street_sweeper_mandatory_land_target_includes_empty_set_and_survives_source_departure",
-        "test_fault_after_first_attachment_movement_restores_the_entire_set_and_retries",
-        "test_actual_strip_bare_uses_current_attachments_after_a_real_squire_move",
-        "test_actual_strip_bare_allows_empty_set_and_rechecks_anchor_hexproof",
-        "test_actual_competing_replacements_retain_the_new_set_identity_through_pending_replay"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
           "Multiple choosers, additional effect clauses, regeneration prohibition, targeted destruction, noncreature permanents, and duration or designation choices"
         ],
         "inputs": [
@@ -53256,52 +53137,82 @@
     {
       "applicability": {
         "exclusions": [
-          "Illegal targets, invalid costs, or phased-out/absent sources."
+          "Single-controller choices, votes, any hidden choice or targeted effect",
+          "Wrong source, stale participant, reordered or repeated seat and malformed or noncanonical subtype"
         ],
         "inputs": [
-          "Stage B verified inputs for spell.harsh_mercy.each_player_creature_type_destroy_no_regen"
+          "An authenticated resolving stack spell, controller and current APNAP order",
+          "One canonical public creature subtype per player. Repeating a previous type is legal."
         ],
         "outputs": [
-          "Canonical CommanderEngine execution for spell.harsh_mercy.each_player_creature_type_destroy_no_regen"
+          "A typed simultaneous destruction set over current creature characteristics excluding all named subtypes",
+          "Ordinary destruction replacements except regeneration, with indestructible and phased-out permanents protected"
         ],
-        "summary": "Stage B verified capability spell.harsh_mercy.each_player_creature_type_destroy_no_regen (p2_sb_69)."
+        "summary": "A single untargeted resolving spell gathers a public creature type from every active player, then destroys creatures outside the union with regeneration prohibited."
       },
       "blockers": [],
-      "dependencies": [],
-      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_69.P2Sb69HarshMercyE2ETests.test_harsh_mercy_rejects_invalid_creature_type_p2_sb_69.",
+      "dependencies": [
+        "permanent.destroy.fixed_set",
+        "permanent.destroy.regeneration_prohibition"
+      ],
+      "dependency_fail_closed_rationale": "Validate the exact wire, the individual spell and both reachable destruction authorities. Withdraw each in turn. A missing, version-changed or responder-less choice owner must also deny live binding.",
       "dependency_fail_closed_status": "passed",
       "id": "spell.harsh_mercy.each_player_creature_type_destroy_no_regen",
       "implementation_components": [
-        "quorune.semantic_runtime.damage_removal_04_runtime"
+        "quorune.rules.closed_effect_program_shapes.direct_resolution_spell_dependencies",
+        "quorune.rules.closed_effect_program_shapes.validate_direct_resolution_handler",
+        "quorune.semantic_choices.damage_removal_02_choices.HarshMercyChoiceHandler",
+        "quorune.semantic_choices.damage_removal_02_choices._harsh_mercy_state",
+        "quorune.semantic_runtime.damage_removal_04_runtime.HarshMercyDestroyIntent",
+        "quorune.semantic_runtime.damage_removal_04_runtime.execute_harsh_mercy_destroy_intent",
+        "quorune.semantic_runtime.damage_removal_04_runtime.bind_p2_b3_09_effect",
+        "quorune.semantic_runtime.destruction_handlers.DestroyPermanentSetHandler",
+        "quorune.destruction_sets.resolve_destruction_set"
       ],
-      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_69.P2Sb69HarshMercyE2ETests.test_harsh_mercy_destroys_nonchosen_and_ignores_regeneration_p2_sb_69.",
+      "implementation_mutation_rationale": "At the reached typed set on the last answer, omit the regeneration prohibition only. A Troll with a paid shield must now regenerate. Restoring the owner must send that same creature to the graveyard while an ordinary shield still protects another creature. The independently resolved baseline and restoration must agree.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_harsh_mercy_destroys_nonchosen_and_ignores_regeneration_p2_sb_69",
-        "test_harsh_mercy_rejects_invalid_creature_type_p2_sb_69",
-        "test_harsh_mercy_compiles_with_spec_p2_sb_69"
+        "test_type_choice_response_and_replay",
+        "test_type_choice_scope_and_withdrawal"
       ],
       "multiplayer_tests": [
-        "test_harsh_mercy_destroys_nonchosen_and_ignores_regeneration_p2_sb_69"
+        "test_type_choice_registered_spell",
+        "test_type_choice_response_and_replay"
       ],
       "negative_tests": [
-        "test_harsh_mercy_rejects_invalid_creature_type_p2_sb_69"
+        "test_type_choice_registered_spell",
+        "test_type_choice_scope_and_withdrawal"
       ],
       "official_rules": [
         "101.4",
+        "101.4b",
         "205.3m",
         "608.2c",
-        "701.7",
-        "701.15"
+        "608.2d",
+        "614.6",
+        "616.1",
+        "701.8",
+        "701.8a",
+        "701.8b",
+        "701.8c",
+        "701.19",
+        "701.19a",
+        "701.19c",
+        "702.12b",
+        "702.26b",
+        "702.73a"
       ],
       "positive_tests": [
-        "test_harsh_mercy_destroys_nonchosen_and_ignores_regeneration_p2_sb_69"
+        "test_type_choice_registered_spell",
+        "test_type_choice_response_and_replay"
       ],
       "privacy_tests": [
-        "test_harsh_mercy_destroys_nonchosen_and_ignores_regeneration_p2_sb_69"
+        "test_type_choice_response_and_replay"
       ],
       "replay_tests": [
-        "test_harsh_mercy_destroys_nonchosen_and_ignores_regeneration_p2_sb_69"
+        "test_type_choice_registered_spell",
+        "test_type_choice_response_and_replay",
+        "test_type_choice_scope_and_withdrawal"
       ],
       "required_evidence": [
         "positive",
@@ -53317,7 +53228,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -60556,53 +60467,128 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "A delayed next-end-step instruction, a target, supplied count or alternate controller",
+          "Announced X, optional selections, unrelated clauses and arbitrary entry or shuffle instructions",
+          "Stale or substituted physical orders, other ordered-exile spells, and caller-supplied cohorts or receipt inputs"
         ],
         "inputs": [
-          "Compiled card program node gated by spell.polymorph.exile_all_creatures_reveal_same_count_shuffle and its trusted dependencies."
+          "One source-bound resolving spell with its original controller and no supplied count, targets, delay or optional choice",
+          "Current affected battlefield objects and the ordered controller library",
+          "Only pending entry or replacement instructions issued by the engine for the committed batch",
+          "An authenticated physical exile order, if needed, precedes any creature reveal. The original resolving stack frame determines the actor, cohort and amount."
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_14_all_cards_exact_with_caps, test_p2_wire_sa_14_fail_closed_without_caps_or_none, test_p2_wire_sa_14_ruling_mass_polymorph."
+          "Committed exile identities and public prefix",
+          "One simultaneous creature entry group before the mandatory shuffle",
+          "Queued triggers in active-player then nonactive-player order after resolution",
+          "Each committed creature is counted once even if it separates into several cards. Command-zone decisions after exile belong to the later state-based action."
         ],
-        "summary": "Hub-verified P2 wiring capability spell.polymorph.exile_all_creatures_reveal_same_count_shuffle (P2_wire_sa_14_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "Untargeted immediate controlled creature exile and reveal. Count actual exiles including tokens, reveal through that many creature cards or exhaustion, enter the entire creature group together and shuffle the remaining library once."
       },
       "blockers": [],
       "dependencies": [
-        "library.reveal.announced_permanent_set"
+        "library.select.battlefield_controller",
+        "library.select.reveal_until_controller",
+        "library.shuffle.fixed_controller",
+        "permanent.exile.effect",
+        "trigger.placement.apnap",
+        "zone.change.destination_replacement",
+        "zone.composition.departure_order",
+        "zone.single_owner_move.fixed_destination"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (library.reveal.announced_permanent_set) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_14_capabilities.json.",
+      "dependency_fail_closed_rationale": "Compile against the live versioned authority and all eight suppliers. Rebuild the exact dependency set from the instruction independently at binding. Altering its controller, cost, count, shape, source scope, continuation or pending handler loses strict binding or a legal response.",
       "dependency_fail_closed_status": "passed",
       "id": "spell.polymorph.exile_all_creatures_reveal_same_count_shuffle",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_01_14",
-        "quorune.rules.p2_sa_14.resolve_mass_polymorph"
+        "quorune.compiler.exile_count_reveal.compile_face",
+        "quorune.rules.exile_count_reveal.closed",
+        "quorune.rules.exile_count_reveal.immediate_payload_dependencies",
+        "quorune.rules.exile_count_reveal.immediate_program_dependencies",
+        "quorune.rules.exile_count_reveal._exile_controlled",
+        "quorune.rules.exile_count_reveal.prepare_immediate",
+        "quorune.rules.exile_count_reveal.CountedCreatureEntry",
+        "quorune.semantic_runtime.stack_instruction_preparation._prepare_staged_and_triggered_effect",
+        "quorune.semantic_choices.revealed_entry_choices.shared_revealed_library_entry_intent",
+        "quorune.semantic_choices.revealed_entry_choices.complete_revealed_entry_choice",
+        "quorune.card_programs.runtime_requirements_domain_resolvers.collect_value_requirements",
+        "quorune.rules.exile_count_reveal._controlled_creatures",
+        "quorune.rules.exile_count_reveal._require_immediate_spell",
+        "quorune.rules.exile_count_reveal.validate_exile_order",
+        "quorune.rules.exile_count_reveal.resume_exile_order",
+        "quorune.composition_ordering.prepare_ordered_exile_batch",
+        "quorune.composition_ordering.validate_original_composition_effect",
+        "quorune.composition_ordering.resume_composition_order"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_14_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "After a real paid cast, intercept only the controlled departure producer. The subject stays, no creature enters and no reveal occurs. Restore the producer in the same starting scenario, then require exile, the matching prefix, entry, shuffle and replay. Withdraw the entry operation after warm binding independently. Withhold the live physical ordering handler separately and restore it after confirming both compiler ownership and strict runtime binding fail closed.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_14_ruling_mass_polymorph"
+        "test_simultaneous_entry_and_trigger_queue",
+        "test_replacement_resume_and_countered_spell",
+        "test_ordered_exile_counts_departures_before_entry_and_commander_choice"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_14_ruling_mass_polymorph"
+        "test_cast_exile_controller_and_token_receipt",
+        "test_simultaneous_entry_and_trigger_queue",
+        "test_replacement_resume_and_countered_spell",
+        "test_ordered_exile_counts_departures_before_entry_and_commander_choice"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_14_fail_closed_without_caps_or_none"
+        "test_reject_delayed_or_submitted_count",
+        "test_authority_and_immediate_omission_restore",
+        "test_ordered_exile_counts_departures_before_entry_and_commander_choice"
       ],
       "official_rules": [
+        "101.4",
+        "111.7",
+        "400.7",
+        "401.4",
         "603.2",
+        "603.3b",
+        "603.6a",
         "608.2c",
-        "701.20a"
+        "608.2h",
+        "609.3",
+        "613.7m",
+        "614.12",
+        "614.6",
+        "616.1",
+        "701.20a",
+        "701.20b",
+        "701.24a",
+        "701.24f",
+        "702.26b",
+        "704.4",
+        "704.6d",
+        "713.8",
+        "713.8b",
+        "713.8e",
+        "731.3",
+        "731.3b",
+        "731.3d",
+        "731.3e",
+        "903.9a",
+        "903.9b",
+        "903.9c"
       ],
       "positive_tests": [
-        "test_p2_wire_sa_14_all_cards_exact_with_caps",
-        "test_p2_wire_sa_14_ruling_mass_polymorph"
+        "test_cast_exile_controller_and_token_receipt",
+        "test_reveal_count_short_zero_and_shuffle",
+        "test_simultaneous_entry_and_trigger_queue",
+        "test_ordered_exile_counts_departures_before_entry_and_commander_choice"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_14_fail_closed_without_caps_or_none"
+        "test_reveal_count_short_zero_and_shuffle",
+        "test_simultaneous_entry_and_trigger_queue",
+        "test_replacement_resume_and_countered_spell",
+        "test_ordered_exile_counts_departures_before_entry_and_commander_choice"
       ],
       "replay_tests": [
-        "test_p2_wire_sa_14_all_cards_exact_with_caps",
-        "test_p2_wire_sa_14_ruling_mass_polymorph"
+        "test_cast_exile_controller_and_token_receipt",
+        "test_reveal_count_short_zero_and_shuffle",
+        "test_simultaneous_entry_and_trigger_queue",
+        "test_replacement_resume_and_countered_spell",
+        "test_authority_and_immediate_omission_restore",
+        "test_ordered_exile_counts_departures_before_entry_and_commander_choice"
       ],
       "required_evidence": [
         "positive",
@@ -60618,7 +60604,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -70273,51 +70259,136 @@
     {
       "applicability": {
         "exclusions": [
-          "Illegal targets, invalid costs, or phased-out/absent sources."
+          "Manual counts or alternative recipients, opponent and nonhistoric permanents, summation, unrelated zone queries and historical choice-only authority."
         ],
         "inputs": [
-          "Stage B verified inputs for spell.traverse_eternity.draw_greatest_historic_mv"
+          "An untargeted controller-only spell on the stack with a complete fixed historic maximum instruction.",
+          "Live controlled battlefield artifacts, legendary permanents and Sagas. Exclude phased-out objects and treat X as zero off the stack."
         ],
         "outputs": [
-          "Canonical CommanderEngine execution for spell.traverse_eternity.draw_greatest_historic_mv"
+          "Capture one maximum at resolution, including zero and ties, and pass the resulting amount to the draw coordinator.",
+          "Handle draw replacements, limits, resumptions and principal-specific visibility through the normal draw sequence."
         ],
-        "summary": "Stage B verified capability spell.traverse_eternity.draw_greatest_historic_mv (p2_sb_65)."
+        "summary": "Draw once for each point of the greatest mana value among the resolving controller's current historic permanents."
       },
       "blockers": [],
       "dependencies": [
         "zone.draw.library_to_hand"
       ],
-      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_65.TestTraverseEternityE2E.test_legendary_permanent_draws_greatest_mv.",
+      "dependency_fail_closed_rationale": "The exact spell effect, template, active zone, controller and both registered dependencies are verified separately from the live handler. Removing either capability or changing the registered executor must deny authority.",
       "dependency_fail_closed_status": "passed",
       "id": "spell.traverse_eternity.draw_greatest_historic_mv",
       "implementation_components": [
-        "quorune.semantic_runtime.draw_library_07_runtime"
+        "quorune.semantic_runtime.draw_library_07_runtime.HistoricMaximumDrawHandler",
+        "quorune.semantic_runtime.draw_library_07_runtime.bind_p2_b3_05_effect",
+        "quorune.semantic_runtime.draw_library_07_runtime._bind_historic_draw",
+        "quorune.semantic_runtime.draw_library_07_runtime.greatest_historic_mana_value",
+        "quorune.semantic_runtime.draw_library_07_runtime.is_historic_permanent",
+        "quorune.semantic_runtime.draw_library_07_runtime.permanent_mana_value",
+        "quorune.semantic_runtime.registry_entries.p2_batch_entries_extended",
+        "quorune.semantic_runtime.draw_resolution.prepare_draw_resolution",
+        "quorune.drawing.coordinator.begin_draw_sequence",
+        "quorune.rules.closed_effect_program_shapes.direct_resolution_spell_dependencies",
+        "quorune.rules.closed_effect_program_shapes.validate_direct_resolution_handler"
       ],
-      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_65.TestTraverseEternityE2E.test_greatest_historic_mv_ignores_nonhistoric_and_opponents.",
+      "implementation_mutation_rationale": "Omitting the resolution-time maximum on the original paid spell must break the five-card draw witness while leaving the live program binding intact. Restoring the calculation restores five actual private draws.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_greatest_historic_mv_ignores_nonhistoric_and_opponents",
-        "test_legendary_permanent_draws_greatest_mv",
-        "test_saga_counts_as_historic"
+        "test_historic_draw_response_and_replay",
+        "test_historic_draw_scope_and_withdrawal"
       ],
       "multiplayer_tests": [
-        "test_greatest_historic_mv_ignores_nonhistoric_and_opponents"
+        "test_historic_draw_registered_spell",
+        "test_historic_draw_response_and_replay"
       ],
       "negative_tests": [
-        "test_legendary_permanent_draws_greatest_mv"
+        "test_historic_draw_scope_and_withdrawal"
+      ],
+      "official_rules": [
+        "121.1",
+        "121.2",
+        "121.2a",
+        "121.2b",
+        "202.3e",
+        "608.2c",
+        "608.2h",
+        "700.6",
+        "702.26b"
+      ],
+      "positive_tests": [
+        "test_historic_draw_registered_spell",
+        "test_historic_draw_response_and_replay"
+      ],
+      "privacy_tests": [
+        "test_historic_draw_registered_spell",
+        "test_historic_draw_response_and_replay"
+      ],
+      "replay_tests": [
+        "test_historic_draw_registered_spell",
+        "test_historic_draw_response_and_replay",
+        "test_historic_draw_scope_and_withdrawal"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 2
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for spell.tricksters_stratagem.tuck_and_connive"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for spell.tricksters_stratagem.tuck_and_connive"
+        ],
+        "summary": "Stage B verified capability spell.tricksters_stratagem.tuck_and_connive (p2_sb_197)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_197.TestP2SB197.test_tricksters_stratagem_tuck_second_from_top_and_connive_nonland_p2_sb_197.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.tricksters_stratagem.tuck_and_connive",
+      "implementation_components": [
+        "quorune.semantic_runtime.combat_triggers_03_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_197.TestP2SB197.test_tricksters_stratagem_tuck_bottom_and_connive_land_no_counter_p2_sb_197.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_tricksters_stratagem_tuck_bottom_and_connive_land_no_counter_p2_sb_197",
+        "test_tricksters_stratagem_tuck_second_from_top_and_connive_nonland_p2_sb_197"
+      ],
+      "multiplayer_tests": [
+        "test_tricksters_stratagem_tuck_bottom_and_connive_land_no_counter_p2_sb_197"
+      ],
+      "negative_tests": [
+        "test_tricksters_stratagem_tuck_second_from_top_and_connive_nonland_p2_sb_197"
       ],
       "official_rules": [
         "603.2",
         "608.2"
       ],
       "positive_tests": [
-        "test_greatest_historic_mv_ignores_nonhistoric_and_opponents"
+        "test_tricksters_stratagem_tuck_bottom_and_connive_land_no_counter_p2_sb_197"
       ],
       "privacy_tests": [
-        "test_greatest_historic_mv_ignores_nonhistoric_and_opponents"
+        "test_tricksters_stratagem_tuck_bottom_and_connive_land_no_counter_p2_sb_197"
       ],
       "replay_tests": [
-        "test_greatest_historic_mv_ignores_nonhistoric_and_opponents"
+        "test_tricksters_stratagem_tuck_bottom_and_connive_land_no_counter_p2_sb_197"
       ],
       "required_evidence": [
         "positive",
