@@ -268,6 +268,34 @@ def fixed_effect_payment_template(
             tuple(dict.fromkeys((FIXED_EFFECT_PAYMENT_MECHANIC,*mechanics))))
 
 
+def target_value_energy_template(text: str, *, source_is_permanent: bool | None) -> Compiled | None:
+    """One announcement, an independent energy gain, then a priced result."""
+    if source_is_permanent or not text.casefold().startswith("choose "):
+        return None
+    from ..semantic_choices.target_value_energy import CONTROL, RETURN, spell_parts
+
+    line = " ".join(text.casefold().replace("’", "'").split())
+    # The material pass may already have removed the parenthetical reminder.
+    line = line.replace("{e} ,", "{e},").replace("{e} .", "{e}.")
+    if line in (
+        "choose target artifact or creature. you get {e}{e}{e}{e}" + reminder
+        + ", then you may pay an amount of {e} equal to that permanent's mana value. "
+        "if you do, gain control of it."
+        for reminder in ("", " (four energy counters)")
+    ):
+        kind = CONTROL
+    elif line in (
+        "choose up to one target artifact or creature card in your graveyard. you get {e}{e}" + reminder
+        + ". then you may pay an amount of {e} equal to that card's mana value. "
+        "if you do, return it from your graveyard to the battlefield."
+        for reminder in ("", " (two energy counters)")
+    ):
+        kind = RETURN
+    else:
+        return None
+    return spell_parts(kind)[0]
+
+
 def fixed_effect_payment_with_mandatory_prefix(
     text: str, *, compile_effect: Callable[[str], Compiled], source_is_permanent: bool | None = None,
 ) -> Compiled | None:
