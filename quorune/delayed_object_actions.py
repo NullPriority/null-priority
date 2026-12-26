@@ -405,8 +405,8 @@ def _bind_artifact_graveyard_return(host, effect, item):
 
 
 def _bind_paid_sacrifice_return(host, effect, item):
-    from .delayed_object_model import PAID_RETURN_CONTEXT, is_closed_paid_sacrifice_return
-    from .rules.sacrifice_battlefield_return import PUBLIC_DESTINATIONS, PaidSacrificeReceipt
+    from .delayed_object_model import PAID_RETURN_CONTEXT, PUBLIC_SACRIFICE_DESTINATIONS, PaidSacrificeReceipt
+    from .rules.sacrifice_battlefield_return import is_closed_paid_sacrifice_return
 
     program = host.semantics.get(item.semantic_key) if item.semantic_key else None
     receipt = PaidSacrificeReceipt.from_dict(item.context.get(PAID_RETURN_CONTEXT))
@@ -423,7 +423,7 @@ def _bind_paid_sacrifice_return(host, effect, item):
         raise ValueError("The original activation and its paid sacrifice receipt disagree")
     # Compare the cost snapshot, not today's version of a card that could have moved in response.
     snapshot = snapshots[0]
-    if snapshot.get("zone") in PUBLIC_DESTINATIONS:
+    if snapshot.get("zone") in PUBLIC_SACRIFICE_DESTINATIONS:
         original = next(((row, owner) for row, owner in zip(receipt.arrivals, receipt.owners, strict=True)
                          if row.object_id == receipt.paid), None)
         counter = snapshot.get("zone_change_counter")
@@ -435,9 +435,8 @@ def _bind_paid_sacrifice_return(host, effect, item):
 
 
 def _schedule_paid_sacrifice_return(host, effect, instruction, actor):
-    from .delayed_object_model import paid_sacrifice_return_effect
+    from .delayed_object_model import PaidSacrificeReceipt, paid_sacrifice_return_effect
     from .replacement.immutable import FrozenMap
-    from .rules.sacrifice_battlefield_return import PaidSacrificeReceipt
     from .trigger_processing import DelayedTriggerOrigin
 
     item, origin = DelayedTriggerOrigin.resolve_parent(host, effect, require_runtime=True)
@@ -464,7 +463,7 @@ def _resolve_paid_sacrifice_return(host, effect, instruction, actor, reason):
     from .entry_counters import capture_prospective_entry_characteristics
     from .external_entry_state_model import PERMANENT_CARD_TYPES
     from .replacement.immutable import FrozenMap
-    from .rules.sacrifice_battlefield_return import PaidSacrificeReceipt
+    from .delayed_object_model import PaidSacrificeReceipt
     from .trigger_processing import validate_delayed_receipt
     from .zone_transitions import ZoneTransitionOwner
 

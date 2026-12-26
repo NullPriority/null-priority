@@ -318,15 +318,21 @@ class PaidSacrificeReturnTests(InheritedNativeFixture, unittest.TestCase):
         from unittest.mock import patch
         from quorune.card_programs.binding import bind_semantic_program_runtime
         from quorune.delayed_object_actions import bind_delayed_object_instruction
-        from quorune.delayed_object_model import PAID_RETURN_CAPABILITY, PAID_RETURN_CONTEXT, PAID_RETURN_DEPENDENCIES
+        from quorune.delayed_object_model import (
+            PAID_RETURN_CAPABILITY, PAID_RETURN_CONTEXT, PAID_RETURN_DEPENDENCIES, PaidSacrificeReceipt,
+        )
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.sacrifice_battlefield_return import PaidSacrificeReceipt
 
         game, source, paid = self._scene(60220123)
         record = self.db.lookup(source.printed_name, fuzzy=False)
         self.assertFalse(self.db.rulings(record))
         ir = self.assert_shared_capability_required(source.oracle_id, PAID_RETURN_CAPABILITY)
         defender, activation = ir.faces[0].nodes
+        self.assert_shared_capability_required(source.oracle_id, "combat.attack.defender")
+        self.assertIn("combat.attack.defender", defender.capability_closure)
+        self.assertNotIn(PAID_RETURN_CAPABILITY, defender.capability_closure)
+        self.assertIn(PAID_RETURN_CAPABILITY, activation.capability_closure)
+        self.assertNotIn("combat.attack.defender", activation.capability_closure)
         self.assertEqual("printed-keyword-list-v1", defender.template_id)
         self.assertEqual(tuple(record.oracle_text.splitlines()), (defender.text, activation.text))
         self.assertEqual((9, len(record.oracle_text)), (activation.span.start, activation.span.end))
@@ -334,6 +340,8 @@ class PaidSacrificeReturnTests(InheritedNativeFixture, unittest.TestCase):
                     if p.event == "activate" and p.effects]
         self.assertTrue(game.engine.semantic_program_is_current_trusted(program))
         self.assertIsNone(program.target_schema)
+        self.assertLessEqual(set(PAID_RETURN_DEPENDENCIES), set(program.capability_dependencies))
+        self.assertNotIn("combat.attack.defender", program.capability_dependencies)
         for cap in PAID_RETURN_DEPENDENCIES:
             with self.subTest(missing=cap):
                 deps = [value for value in program.capability_dependencies if value != cap]

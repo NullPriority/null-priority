@@ -1,5 +1,4 @@
 """Public arrivals of committed sacrifices for triggered and paid returns."""
-from ..value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Mapping
 from contextvars import ContextVar
@@ -8,6 +7,11 @@ from dataclasses import dataclass
 from .dependency_validators import has_plain_battlefield_event
 from .scope_store_common import resolving_stack_item
 from .rdup_5_common import is_closed_native_program
+from ..delayed_object_model import (
+    PAID_RETURN_CAPABILITY, PAID_RETURN_CONTEXT, PAID_RETURN_PRICE, PAID_RETURN_TEMPLATE,
+    PUBLIC_SACRIFICE_DESTINATIONS as PUBLIC_DESTINATIONS, PaidSacrificeReceipt, SacrificedCardArrival,
+    decode_sacrifice_arrivals, delayed_object_node_capabilities, is_paid_sacrifice_return,
+)
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap
 
@@ -23,39 +27,11 @@ GRAVEYARD_VARIANT = "opponent_sacrifice_or_permanent_discard"
 GRAVEYARD_MECHANIC = "optional-opponent-committed-graveyard-return"
 DISCARD_PERMANENT = "known_discarded_permanent"
 VERSION = "sacrifice_return_version"
-PUBLIC_DESTINATIONS = frozenset({"graveyard", "exile", "command"})
 DEPENDENCIES = (
     CAPABILITY, "trigger.event.normalized_zone_change", "trigger.placement.apnap",
     "zone.composition.destination_result", "zone.change.destination_replacement",
     "attachment.aura.simple_object", "attachment.aura.typed_restriction",
 )
-
-
-@dataclass(frozen=True, slots=True)
-class SacrificedCardArrival:
-    object_id: str
-    reference: str
-    logical_object_id: str
-    zone: str
-
-    def __post_init__(self):
-        if (any(type(value) is not str or not value for value in
-                (self.object_id, self.reference, self.logical_object_id, self.zone))
-                or self.zone not in PUBLIC_DESTINATIONS):
-            raise ValueError("Sacrifice return requires an exact public card incarnation")
-
-    def to_dict(self):
-        return _value_record_to_dict(self, __class__)
-
-    @classmethod
-    def from_dict(cls, value):
-        if not isinstance(value, Mapping) or set(value) != {"object_id", "reference", "logical_object_id", "zone"}:
-            raise ValueError("Sacrifice return has a malformed physical arrival")
-        return cls(**value)
-
-    def matches(self, card):
-        return (card is not None and card.ref == self.reference and card.zone == self.zone
-                and card.logical_object_id == self.logical_object_id and card.is_card_object and not card.is_token)
 
 
 def condition():
@@ -106,48 +82,49 @@ def _public_sacrifice_parts(occurrence, parts):
         if part.card_object and not part.token and part.destination in PUBLIC_DESTINATIONS)
 
 
-@dataclass(frozen=True, slots=True)
-class PaidSacrificeReceipt:
-    """One physical departure and all its public component arrivals (CR 400.7j, 731.3c)."""
+def paid_return_price_is_closed(cost):
+    from ..object_predicate import ObjectQuerySpec
+    from .activation.paid_characteristic_price import activation_creature_sacrifice_choice
 
-    source: str
-    source_identity: str
-    controller: str
-    program: str
-    paid: str
-    paid_identity: str
-    ref: str
-    arrivals: tuple[SacrificedCardArrival, ...]
-    owners: tuple[str, ...]
+    if not isinstance(cost, Mapping) or cost.get("text") != PAID_RETURN_PRICE:
+        return False
+    choice = activation_creature_sacrifice_choice(cost)
+    expected = ObjectQuerySpec(zones=("battlefield",), controller="$actor", types_all=("creature",),
+                               token=False, known_to_actor=True)
+    return (choice is not None and choice.another and cost["tap_source"] is False
+            and {k: v for k, v in cost["mana"].items() if v} == {"GENERIC": 4}
+            and choice.fixed_zone_change_cost().predicate == expected)
 
-    def __post_init__(self):
-        if (any(type(v) is not str or not v for v in (
-                self.source, self.source_identity, self.controller, self.program,
-                self.paid, self.paid_identity, self.ref, *self.owners))
-                or self.source == self.paid or len(self.owners) != len(self.arrivals)
-                or len({row.object_id for row in self.arrivals}) != len(self.arrivals)
-                or len({row.reference for row in self.arrivals}) != len(self.arrivals)):
-            raise ValueError("Malformed sacrifice payment or arrival list")
-        for oid, logical in ((self.source, self.source_identity), (self.paid, self.paid_identity),
-                             *((row.object_id, row.logical_object_id) for row in self.arrivals)):
-            physical, sep, counter = logical.rpartition("@")
-            if not sep or physical != oid or not counter.isdecimal():
-                raise ValueError("The sacrifice return lost a physical incarnation")
-        if any(row.object_id == self.source or row.logical_object_id == self.paid_identity for row in self.arrivals):
-            raise ValueError("The ability source or prepayment object cannot be returned")
 
-    def to_dict(self):
-        return {"source": self.source, "source_identity": self.source_identity, "controller": self.controller,
-                "program": self.program, "paid": self.paid, "paid_identity": self.paid_identity, "ref": self.ref,
-                "arrivals": [row.to_dict() for row in self.arrivals], "owners": list(self.owners)}
+def paid_sacrifice_return_program_dependencies(program):
+    if (PAID_RETURN_CAPABILITY not in program.capability_dependencies
+            and (getattr(program, "provenance", None) or {}).get("template_id") != PAID_RETURN_TEMPLATE
+            and not any(is_paid_sacrifice_return(effect) for effect in program.effects)):
+        return ()
+    from ..compiler.activated_costs import activated_ability_cost
+    from ..compiler.delayed_object_templates import paid_sacrifice_return_template
+    from ..semantic_runtime.activated_abilities import activated_abilities_from_descriptors
 
-    @classmethod
-    def from_dict(cls, value):
-        if (not isinstance(value, Mapping) or set(value) != {
-                "source", "source_identity", "controller", "program", "paid", "paid_identity",
-                "ref", "arrivals", "owners"} or not isinstance(value["owners"], (list, tuple))):
-            raise ValueError("Missing the complete sacrifice payment receipt")
-        return cls(**{**value, "arrivals": decode_sacrifice_arrivals(value["arrivals"]), "owners": tuple(value["owners"])})
+    required = delayed_object_node_capabilities(
+        effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+    )
+    if (PAID_RETURN_CAPABILITY not in required or (program.event, program.active_zone) != ("activate", "battlefield")
+            or program.provenance.get("template_id") != PAID_RETURN_TEMPLATE
+            or program.event_condition is not None or program.trigger_limit is not None
+            or len(program.handlers) != 1 or not paid_return_price_is_closed(program.cost_schema)):
+        raise ValueError("A paid return requires a nontargeted battlefield activation with its original price")
+    ability, = activated_abilities_from_descriptors(program.handlers)
+    if (not ability.compiled_cost or ability.builtin_semantic_key != program.key or ability.target_schema is not None
+            or paid_sacrifice_return_template(ability, ability.effect_text, public_timing=None) is None
+            or FrozenMap(activated_ability_cost(ability)) != FrozenMap(program.cost_schema)):
+        raise ValueError("The activation and paid return disagree")
+    return required
+
+
+def is_closed_paid_sacrifice_return(program):
+    from .rdup_4_common import is_closed_redirection_program
+
+    return is_closed_redirection_program(program, paid_sacrifice_return_program_dependencies)
 
 
 @dataclass(slots=True)
@@ -164,8 +141,6 @@ _PAYMENT: ContextVar[_PaidDeparture | None] = ContextVar("paid_sacrifice_departu
 
 
 def pay_delayed_sacrifice(host, proposal, source, ability, response):
-    from ..delayed_object_model import PAID_RETURN_CONTEXT, is_closed_paid_sacrifice_return
-
     program = host.semantics.get(proposal.semantic_key)
     fields = [key for key in ("cost_cards", "cost_objects") if key in response]
     refs = response.get(fields[0]) if len(fields) == 1 else None
@@ -247,15 +222,6 @@ def graveyard_effect_available(effect, query):
                 and current.owner in query.active_seats and bool(set(current.types) & PERMANENT_CARD_TYPES)):
             return True
     return False
-
-
-def decode_sacrifice_arrivals(value):
-    if not isinstance(value, (list, tuple)):
-        raise ValueError("Sacrifice return requires committed arrivals from its exact occurrence")
-    arrivals = tuple(SacrificedCardArrival.from_dict(row) for row in value)
-    if len({row.object_id for row in arrivals}) != len(arrivals):
-        raise ValueError("Sacrifice return cannot repeat a physical card")
-    return arrivals
 
 
 def validate_resolved(effect):

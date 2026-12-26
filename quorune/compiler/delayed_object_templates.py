@@ -22,8 +22,8 @@ def paid_sacrifice_return_gate(*, effects, target_schema, mechanics, active_zone
                                capability_registry, capability_profile):
     from ..delayed_object_model import (
         PAID_RETURN_CAPABILITY, is_paid_sacrifice_return, delayed_object_node_capabilities,
-        paid_return_price_is_closed,
     )
+    from ..rules.sacrifice_battlefield_return import paid_return_price_is_closed
     from .dependency_gate import DependencyGate, explicit_capabilities_gate
 
     if not any(is_paid_sacrifice_return(effect) for effect in effects):
