@@ -405,12 +405,27 @@ def _battalion_spec(material_line: str, *, card_name: str | None) -> FixedPublic
 
 def _artifact_graveyard_spec(material_line: str) -> FixedPublicEventBindingSpec | None:
     if gy_or_exile := re.fullmatch(
-        r"Whenever an artifact is put into a graveyard from the battlefield "
+        r"Whenever (?:an artifact|(?P<including_self>this creature or another nontoken artifact you control)) "
+        r"is put into a graveyard from the battlefield "
         r"or is put into exile from the battlefield, (?P<body>.+)",
         material_line, re.IGNORECASE,
     ):
-        return _zone_spec("permanent.leave", "artifact_leaves_to_graveyard_or_exile", gy_or_exile["body"],
-                          condition={"all": [_eq("from", "battlefield"), _has("types", "artifact"),
+        variant = "artifact_leaves_to_graveyard_or_exile"
+        subject = _has("types", "artifact")
+        if gy_or_exile["including_self"]:
+            # CR 603.10a and 700.7. Only the other permanent must be a nontoken artifact.
+            variant = "source_or_controlled_nontoken_artifact_to_graveyard_or_exile"
+            incarnation = "card_object_identity"
+            subject = {"any": [
+                _all_conditions(_eq("card", _SRC_REF), _eq(incarnation, "$source.logical_object_id")),
+                _all_conditions(
+                    {"field": incarnation, "op": "truthy", "value": True},
+                    _ne(incarnation, "$source.logical_object_id"), _ne("card", _SRC_REF),
+                    _eq("previous_controller", _SRC_CTRL), _eq("token", False), subject,
+                ),
+            ]}
+        return _zone_spec("permanent.leave", variant, gy_or_exile["body"],
+                          condition={"all": [_eq("from", "battlefield"), subject,
                                              {"any": [_eq("to", "graveyard"), _eq("to", "exile")]}]})
     match = re.fullmatch(
         r"Whenever an artifact(?P<controller> an opponent controls)? is put into "

@@ -89,6 +89,7 @@ PUBLIC_EVENT_BINDING_CLOSURE_VARIANTS = frozenset(
         "source_card_graveyard_to_hand",
         "one_or_more_controller_creature_cards_leave_graveyard",
         "source_or_controlled_creature_or_artifact_dies",
+        "source_or_controlled_nontoken_artifact_to_graveyard_or_exile",
         "this_creature_becomes_blocked_by_creature",
         "a_creature_you_control_becomes_blocked",
         "a_creature_you_control_blocks",
