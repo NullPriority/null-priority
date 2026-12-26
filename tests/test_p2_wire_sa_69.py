@@ -10,8 +10,10 @@ import unittest
 from quorune.carddb import CardDatabase
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.controller_top_exile_activation import (
+    LATEST_EXILE_CAPABILITY, LATEST_EXILE_REQUIRED, LATEST_EXILE_TEMPLATE, latest_exile_effect,
+)
 from quorune.rules.p2_sa_69 import (
-    CAP_AMULET_EXILE_PLAY,
     CAP_NULLIFIER_PROCESS,
     CAP_REDEEMER_SCIONS,
     CAP_TWINS_ATTACK,
@@ -20,14 +22,12 @@ from quorune.rules.p2_sa_69 import (
     CAP_WONDERSCAPE_BOUNCE_LOOT,
     ELDRAZI_SCION_ABILITY_TEXT,
     apply_twins_of_discord_bloodthirst_layer,
-    can_play_unstable_amulet_exiled_card,
     count_vile_redeemer_deaths,
     effective_creature_mana_value,
     land_has_nonbasic_land_type,
     resolve_twins_of_discord_attack_trigger,
     resolve_ulalek_copy_stack,
     resolve_ulamogs_nullifier_etb,
-    resolve_unstable_amulet_activation,
     resolve_vile_redeemer_cast_trigger,
     resolve_wonderscape_sage_activation,
     ulalek_should_trigger,
@@ -207,32 +207,40 @@ class P2WireSa69Tests(unittest.TestCase):
         self.assertTrue(res["stayed_in_exile_as_new_object"])
 
     def test_p2_wire_sa_69_amulet_exact_and_fail_closed(self) -> None:
-        ir = self._compile("Unstable Amulet")
+        ir = self._compile("Unstable Amulet", self.base_reg)
         face = ir.faces[0]
         self.assertEqual(ir.status, "exact")
         self.assertEqual(face.nodes[0].template_id, "place-fixed-player-counter-controller-v1")
         self.assertEqual(face.nodes[1].template_id, "fixed-typed-effect-spell-cast-trigger-v1")
-        self.assertTrue(face.nodes[2].exact)
-        self.assertFalse(face.nodes[2].lowerable)
-
-        blocked = self._compile("Unstable Amulet", _registry_without(self.reg, CAP_AMULET_EXILE_PLAY))
-        self.assertIn(
-            f"capability:missing:{CAP_AMULET_EXILE_PLAY}",
-            blocked.faces[0].residuals[0].blockers,
-        )
+        activation = face.nodes[2]
+        self.assertTrue(activation.exact and activation.lowerable)
+        self.assertEqual((LATEST_EXILE_TEMPLATE, "activate", "battlefield"),
+                         (activation.template_id, activation.event, activation.active_zone))
+        self.assertEqual((latest_exile_effect(),), activation.effects)
+        self.assertEqual(2, activation.cost["energy_payment"])
+        self.assertTrue(activation.cost["tap_source"])
+        self.assertLessEqual(set(LATEST_EXILE_REQUIRED), set(activation.capability_dependencies))
+        blocked = self._compile("Unstable Amulet", _registry_without(self.base_reg, LATEST_EXILE_CAPABILITY))
+        self.assertTrue(all(n.exact for n in blocked.faces[0].nodes[:2]))
+        self.assertFalse(blocked.faces[0].nodes[2].exact)
+        self.assertIn(f"capability:missing:{LATEST_EXILE_CAPABILITY}",
+                      {b for residual in blocked.material_residuals for b in residual.blockers})
 
     def test_p2_wire_sa_69_amulet_rulings(self) -> None:
-        res = resolve_unstable_amulet_activation(
-            "p1",
-            3,
-            "c_new",
-            previous_exiled_card_id="c_old",
-        )
-        self.assertEqual(res["energy_remaining"], 1)
-        self.assertEqual(res["revoked_play_card_id"], "c_old")
-        self.assertTrue(res["persists_after_source_leaves"])
-        self.assertTrue(can_play_unstable_amulet_exiled_card("c_new", "c_new", is_still_exiled=True))
-        self.assertFalse(can_play_unstable_amulet_exiled_card("c_old", "c_new", is_still_exiled=True))
+        from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+        from test_controller_creature_keyword_absence import register_card
+
+        card = self.db.lookup("Unstable Amulet", fuzzy=False)
+        self.assertFalse(any(card.name in handler.face_names for handler in discover_p2_face_handlers(refresh=True)))
+        self.assertEqual(3, len(self.db.rulings(card)))
+        report, registry = register_card(self.db, self.base_reg, card.name)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        programs = {p.ability_id: p for p in registry.programs_for_oracle(card.oracle_id)}
+        self.assertEqual({"trigger:front:n1", "trigger:front:n2", "ability:ab3"}, set(programs))
+        self.assertIn({"field": "from", "op": "ne", "value": "hand"},
+                      programs["trigger:front:n2"].event_condition["all"])
+        self.assertEqual([latest_exile_effect()], list(programs["ability:ab3"].effects))
+        self.assertNotIn("without_mana_cost", programs["ability:ab3"].effects[0])
 
     def test_p2_wire_sa_69_redeemer_exact_and_fail_closed(self) -> None:
         ir = self._compile("Vile Redeemer")

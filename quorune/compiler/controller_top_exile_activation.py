@@ -2,6 +2,8 @@
 
 from ..rules.controller_top_exile_activation import (
     CONTROLLER_TOP_EXILE_CAPABILITY,
+    LATEST_EXILE_TEMPLATE,
+    latest_exile_effect,
     CONTROLLER_TOP_EXILE_MECHANIC,
     PAID_TOP_EXILE_COUNTER_CAPABILITY,
     PAID_TOP_EXILE_COUNTER_MECHANIC,
@@ -19,8 +21,21 @@ def controller_top_exile_activation(ability, text, *, source_name, public_timing
         return paid_top_exile_counter_activation(
             ability, text, source_name=source_name, public_timing=public_timing,
         )
+    normalized = " ".join(text.casefold().split())
+    if normalized == (
+        "exile the top card of your library. "
+        "you may play it until you exile another card with this artifact."
+    ):
+        if (public_timing is not None or ability.zones != ("battlefield",) or ability.mana_ability
+                or ability.sorcery_speed or ability.activation_conditions or ability.target_schema is not None):
+            return None
+        effects = (latest_exile_effect(),)
+        cost = activated_ability_cost(ability)
+        if not controller_top_exile_activation_dependencies(effects, None, "battlefield", cost):
+            return None
+        return LATEST_EXILE_TEMPLATE, effects, None, (CONTROLLER_TOP_EXILE_MECHANIC,)
     if (
-        " ".join(text.casefold().split()) != "exile the top card of your library."
+        normalized != "exile the top card of your library."
         or ability.zones != ("battlefield",) or ability.mana_ability or ability.sorcery_speed
         or ability.activation_conditions
     ):

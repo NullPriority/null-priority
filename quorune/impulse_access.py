@@ -375,16 +375,99 @@ def apply_chosen_impulse_access(host, effect, *, actor, reason):
     return card.ref
 
 
+LATEST_PLAY_FIELD = "latest_linked_normal_play_v1"
+
+
+def _normal_exile_permission(card, actor, turn):
+    return {
+        "player": actor, "zone": "exile", "allow_land": True, "allow_spell": True,
+        "without_mana_cost": False, "duration": ImpulseAccessDuration.UNTIL_USED.value,
+        "not_before_turn_sequence": turn, "linked_play_incarnation": card.logical_object_id,
+    }
+
+
 def grant_linked_normal_play(host, *, card, actor):
     """Allow normal play of one actual public exile incarnation until used."""
     if actor not in host.active_seats or card.zone != "exile" or card.face_down or not card.is_card_object:
         raise GameRuleError("Linked normal play requires its public physical exile card")
-    card.annotations["temporary_play_permission"] = {
-        "player": actor, "zone": "exile", "allow_land": True, "allow_spell": True,
-        "without_mana_cost": False, "duration": ImpulseAccessDuration.UNTIL_USED.value,
-        "not_before_turn_sequence": host.state.turn_sequence,
-        "linked_play_incarnation": card.logical_object_id,
+    card.annotations["temporary_play_permission"] = _normal_exile_permission(card, actor, host.state.turn_sequence)
+
+
+def latest_exile_pair(source, actor, ability):
+    from .continuous_effect_model import ContinuousObjectIdentity
+    from .util import stable_json
+
+    if not isinstance(source, ContinuousObjectIdentity) or not all(
+        type(value) is str and value and value.strip() == value for value in (actor, ability)
+    ):
+        raise ValueError("Latest exile requires a specific controller, source and ability")
+    return "latest-normal-play-v1:" + stable_json([source.object_id, actor, ability])
+
+
+def _current_latest_play(state, seat, card, permission):
+    from .continuous_effect_model import ContinuousObjectIdentity
+    from .linked_ability_exile_state import card_has_current_exile_link
+    from .replacement.immutable import immutable_fingerprint
+
+    record = state.cards.get(card.object_id)
+    if (record is None or record.zone != "exile" or record.face_down or not record.is_card_object
+            or record.logical_object_id != card.logical_object_id or record.ref != card.ref or card.face_down
+            or card.zone != "exile" or seat not in state.players or not state.players[seat].in_game):
+        return False
+    saved = record.annotations.get(LATEST_PLAY_FIELD)
+    if not isinstance(saved, Mapping) or not isinstance(permission, Mapping) or saved != permission:
+        return False
+    try:
+        scope = permission[LATEST_PLAY_FIELD]
+        source = ContinuousObjectIdentity.from_dict(scope["source"])
+        pair = latest_exile_pair(source, seat, scope["ability"])
+        turn = permission["not_before_turn_sequence"]
+        if type(turn) is not int or not 0 <= turn <= state.turn_sequence:
+            return False
+        expected = {
+            **_normal_exile_permission(record, seat, turn),
+            LATEST_PLAY_FIELD: {"source": source.to_dict(), "ability": scope["ability"]},
+        }
+        if immutable_fingerprint(expected) != immutable_fingerprint(permission):
+            return False
+    except (KeyError, ValueError, TypeError):
+        return False
+    return card_has_current_exile_link(record, source_incarnation=source.logical_object_id, ability_pair=pair)
+
+
+def _supersede_latest_play(host, arrivals, current):
+    # These arrivals have already been scoped by actor, source incarnation
+    # and ability. Other permissions on the same card are independent.
+    for arrival in arrivals:
+        if arrival != current:
+            host.state.cards[arrival.object_id].annotations.pop(LATEST_PLAY_FIELD, None)
+
+
+def grant_latest_linked_normal_play(host, *, card, actor, source, ability):
+    """Replace a grant only after the exact new face-up exile has committed."""
+    from .linked_ability_exile_state import current_linked_ability_exile
+
+    if actor not in host.active_seats or card.face_down or not card.is_card_object:
+        raise GameRuleError("A latest play grant requires a public physical exile")
+    pair = latest_exile_pair(source, actor, ability)
+    arrivals = current_linked_ability_exile(host, source=source, ability_pair=pair)
+    current = next((arrival for arrival in arrivals if arrival.matches_exiled_card(card)), None)
+    if current is None or host.state.cards.get(card.object_id) is not card:
+        raise GameRuleError("Latest exile has no matching committed incarnation")
+    _supersede_latest_play(host, arrivals, current)
+    card.annotations[LATEST_PLAY_FIELD] = {
+        **_normal_exile_permission(card, actor, host.state.turn_sequence),
+        LATEST_PLAY_FIELD: {"source": source.to_dict(), "ability": ability},
     }
+
+
+def _latest_play_permission(state, seat, card):
+    if card.zone != "exile" or LATEST_PLAY_FIELD not in card.annotations:
+        return None
+    permission = card.annotations[LATEST_PLAY_FIELD]
+    if _current_latest_play(state, seat, card, permission):
+        return permission
+    return None
 
 
 OWNED_NEXT_TURN_EXILE_INCARNATION = "owned_next_turn_exile_incarnation"
@@ -588,10 +671,11 @@ def temporary_play_permission_for_view(host, seat, card):
         types, _, _ = host._type_parts(type_line)
         if not types.intersection(("instant", "sorcery")):
             permission = None
-    if linked_emblem_play_source_for_view(host.state, seat, card) is None:
+    latest = _latest_play_permission(host.state, seat, card)
+    if linked_emblem_play_source_for_view(host.state, seat, card) is None and latest is None:
         return permission
     if permission is None:
-        return {"player": seat, "zone": "exile", "without_mana_cost": False,
+        return latest or {"player": seat, "zone": "exile", "without_mana_cost": False,
                 "allow_land": True, "allow_spell": True, "duration": "while_exiled"}
     return {
         **permission,
@@ -622,7 +706,8 @@ def current_temporary_play_permission(state, seat, card):
 
     from .rules.token_attack_play import current_permission as current_token_attack_permission
 
-    return (current_token_attack_permission(state, seat, card)
+    return (_latest_play_permission(state, seat, card)
+            or current_token_attack_permission(state, seat, card)
             or current_loyalty_graveyard_cast_permission(state, seat, card)
             or committed_milled_play_permission(state, seat, card))
 
@@ -661,6 +746,8 @@ def temporary_play_permission_is_current(
 ) -> bool:
     """Validate one zone-pinned temporary permission at its duration boundary."""
 
+    if LATEST_PLAY_FIELD in permission:
+        return _current_latest_play(state, seat, card, permission)
     source = permission.get("source")
     if isinstance(source, str) and source.startswith("warp:"):
         from dataclasses import replace
