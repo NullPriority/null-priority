@@ -686,13 +686,14 @@ class LinkedGraveyardStationTests(InheritedNativeFixture, unittest.TestCase):
 
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
-    def _ship(self, seed, *, charge=0, arrived=False, seat="A"):
+    def _ship(self, seed, *, charge=0, from_hand=False, seat="A"):
         game = self.session(seed)
-        ship = self.add(game.engine, self.name, seat=seat, ref="linked-spacecraft")
-        if charge:
-            ship.counters["charge"] = charge
-        if not arrived:
+        ship = self.add(game.engine, self.name, seat=seat, ref="linked-spacecraft",
+                        zone="hand" if from_hand else "battlefield")
+        if not from_hand:
             ship.acquired_control_turn_count = -1
+            if charge:
+                ship.counters["charge"] = charge
         game.state.config.semantic_policy = "trusted_only"
         return game, ship
 
@@ -818,17 +819,38 @@ class LinkedGraveyardStationTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(by_id["ability:ab2"].cost_schema["tap_source"])
         for price in ("empty", "counter", "creature"):
             with self.subTest(price=price):
-                game, ship = self._ship(510_001, charge=8 if price == "creature" else 0, arrived=True)
+                game, ship = self._ship(510_001, from_hand=True)
+                if price == "creature":
+                    workers = [self.add(game.engine, "Grizzly Bears", ref=f"station-cost-{n}") for n in range(4)]
                 if price == "counter":
                     stifle = self.add(game.engine, "Stifle", seat="B", zone="hand")
                     body = self.add(game.engine, "Grizzly Bears", zone="graveyard")
                     game.state.players["B"].mana_pool["U"] = 1
-                self._ready(game, ship)
-                identifier = "activate:" + ship.ref + ":ab1"
+                self._ready(game, ship, mana={"C": 3})
+                self.cast_for(game, "A", ship)
+                self.assertIsNone(self.resolve(game))
+                self.priority(game, "A")
+                arrived = self._live(game, ship)
+                self.assertEqual("battlefield", arrived.zone)
+                self.assertEqual(game.state.players["A"].turns_begun, arrived.acquired_control_turn_count)
+                self.assertEqual(game.state.turn_sequence, arrived.entered_battlefield_turn_sequence)
+                identity = arrived.logical_object_id
+                identifier = "activate:" + arrived.ref + ":ab1"
+                self._threshold(game, ship, creature=False)
+                self.assertIn(identifier, self._offers(game, "A"))
                 self._reject(game, "B", identifier)
                 if price == "creature":
+                    for worker in workers:
+                        self._station(game, ship, worker)
+                    self.priority(game, "A")
+                    animated = self._live(game, ship)
+                    self.assertEqual(identity, animated.logical_object_id)
+                    self.assertEqual(8, animated.counters["charge"])
+                    self.assertFalse(animated.tapped)
+                    self._threshold(game, ship, creature=True)
                     self.assertNotIn(identifier, self._offers(game, "A"))
                     self._reject(game, "A", identifier)
+                    self.replay(game, load=True)
                     continue
                 activation = self._activate(game, ship)
                 self.assertFalse(activation.targets)
