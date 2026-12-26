@@ -7579,6 +7579,17 @@
     },
     {
       "card_names": [
+        "Necron Monolith"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The compiler test looks up Necron Monolith by exact name, verifies its Oracle ID and passes that unchanged record name to register_card.",
+      "source": "tests/test_vehicle_self_attack_binding.py",
+      "symbol": "VehicleSelfAttackCompilerTests.test_source_attack_mill_creature_tokens_requires_complete_current_binding"
+    },
+    {
+      "card_names": [
         "Victimize"
       ],
       "deck_files": [],

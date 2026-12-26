@@ -102,6 +102,7 @@ class SemanticChoiceCoordinationMixin(
         stack_item: StackItem | None,
         object_rows: tuple[Any, ...],
     ) -> dict[str, Any]:
+        from ..attack_reselection import reselection_choice_facts
         from ..rules.attacking_card_entry import attacking_card_entry_choice_facts, attacking_choice_candidates
         from ..rules.winota_attack_trigger import WINOTA_VERSION, winota_attack_recipients
         from .one_revealed_card_placement import revealed_card_entry_choice_facts
@@ -128,6 +129,7 @@ class SemanticChoiceCoordinationMixin(
             ),
             **token_creation_choice_facts(self, actor, choice_effect),
             **attacking_card_entry_choice_facts(self, actor, choice_effect),
+            **reselection_choice_facts(self, actor, choice_effect, object_rows),
             **revealed_card_entry_choice_facts(self, actor, choice_effect),
             **exile_land_entry_life_facts(self, actor, choice_effect, object_rows),
             "current_turn_sequence": self.state.turn_sequence,

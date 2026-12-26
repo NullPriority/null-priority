@@ -1072,6 +1072,33 @@ def _try_unified_rust_solver(
     return steps, final_pool, normalize_mana_bundle(None)
 
 
+def _direct_payment_modes(
+    sources: tuple[ManaSource, ...], pref_rank: dict[str, int], *, allow_conditional: bool
+) -> list[tuple[ManaSource, list[ManaMode]]]:
+    """Rank independently usable mana modes before considering ordered funding."""
+    grouped: list[tuple[ManaSource, list[ManaMode]]] = []
+    for source in sources:
+        modes = [
+            mode
+            for mode in source.modes
+            if mode.price is None and not mode.intermediate_only
+            and not mode.requires_choice and (allow_conditional or not mode.conditional)
+        ]
+        if modes:
+            grouped.append((source, modes))
+    providers = {provider for source in sources for mode in source.modes for output in mode.triggered_mana
+                 for provider in (output.provider_id, output.modifier_id)}
+    grouped.sort(key=lambda pair: (
+        pair[0].object_id in providers and any(mode.consumes_source for mode in pair[1]),
+        0 if (pair[0].ref in pref_rank or pair[0].object_id in pref_rank) else 1,
+        min(pref_rank.get(pair[0].ref, len(pref_rank)), pref_rank.get(pair[0].object_id, len(pref_rank))),
+        len(pair[1]),
+        -max(sum(mode.funding_output()[0].values()) for mode in pair[1]),
+        pair[0].ref,
+    ))
+    return grouped
+
+
 def auto_plan_payment(
     requirements: dict[str, int],
     sources: Iterable[ManaSource],
@@ -1189,27 +1216,7 @@ def auto_plan_payment(
                 available, requirements, payment=declared, spending_policy=None,
             )
             return ManaPlan(activations=activations, payment=payment, snow_payment=snow_payment)
-    grouped: list[tuple[ManaSource, list[ManaMode]]] = []
-    for source in sources:
-        modes = [
-            mode
-            for mode in source.modes
-            if mode.price is None and not mode.intermediate_only
-            and not mode.requires_choice and (allow_conditional or not mode.conditional)
-        ]
-        if modes:
-            grouped.append((source, modes))
-    providers = {provider for source in sources for mode in source.modes for output in mode.triggered_mana
-                 for provider in (output.provider_id, output.modifier_id)}
-    grouped.sort(key=lambda pair: (
-        pair[0].object_id in providers and any(mode.consumes_source for mode in pair[1]),
-        0 if (pair[0].ref in pref_rank or pair[0].object_id in pref_rank) else 1,
-        min(pref_rank.get(pair[0].ref, len(pref_rank)), pref_rank.get(pair[0].object_id, len(pref_rank))),
-        len(pair[1]),
-        -max(sum(mode.funding_output()[0].values()) for mode in pair[1]),
-        pair[0].ref,
-    ))
-
+    grouped = _direct_payment_modes(sources, pref_rank, allow_conditional=allow_conditional)
     best = _select_payment_sources(
         grouped,
         starting_pool=starting_pool,

@@ -13,7 +13,13 @@ from .token_destination_plans import legal_attacking_destinations
 
 def _recipients(query, attacker):
     result = {}
+    # Both preparation and completion receive fresh controller-scoped facts.
+    # Retain the established ordering and the public-object incarnation check.
+    candidates = getattr(query, "reselection_candidates", None)
+    allowed = None if candidates is None else frozenset(candidates.get(attacker.controller, ()))
     for ref in legal_attacking_destinations(query, attacker.controller):
+        if allowed is not None and ref not in allowed:
+            continue
         permanent = None if ref in query.active_seats else query.object(ref, zones=("battlefield",))
         result[ref] = AttackingEntryRecipient(ref, permanent.logical_object_id if permanent else None)
     return result

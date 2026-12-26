@@ -289,6 +289,7 @@ class SnapshotSemanticChoiceQuery:
     # CR 701.34b: Two-Headed Giant shared-team poison pairs only.
     shared_poison_groups: tuple[tuple[str, ...], ...] = ()
     target_chooser: str | None = None
+    reselection_candidates: FrozenMap | None = None
 
     def __post_init__(self) -> None:
         if self.team_groups or type(self.team_groups) is not tuple:

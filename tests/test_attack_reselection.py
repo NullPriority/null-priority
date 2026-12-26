@@ -87,6 +87,59 @@ class ReselectionTests(unittest.TestCase):
             ))
             self.assertEqual(expected, previous_defender(game.engine, current.object_id, expected))
 
+    def test_reselection_offer_respects_defender_and_range_after_reload(self):
+        from quorune.rules.variant_spec import Attack, Variant, VariantSpec
+
+        for mode, radius, defender in (
+            (Attack.LEFT, None, "B"), (Attack.RIGHT, None, "D"), (Attack.MULTIPLE, 1, "B"),
+        ):
+            with self.subTest(mode=mode, radius=radius):
+                game = self.session(508704)
+                spec = VariantSpec.resolve(Variant.FREE_FOR_ALL, tuple(game.state.turn_order),
+                                           attack=mode, radius=radius)
+                game.state.config.multiplayer = spec
+                game.state.influence_snapshot = spec.turn_start(spec.seats).influence
+                attacker, = self.attack_with(game, "Generic Bound Body")
+                signpost = self.add(game.engine, "Misleading Signpost", seat=defender, zone="hand")
+
+                def walker(seat):
+                    ref, = game.engine.create_token(seat, name="Boundary walker", characteristics={
+                        "type_line": "Token Planeswalker", "loyalty": "3",
+                    })
+                    return ref
+
+                def siege(seat, protector):
+                    ref, = game.engine.create_token(seat, name="Boundary siege", battle_protector=protector,
+                                                    characteristics={"type_line": "Token Battle — Siege", "defense": "3"})
+                    return ref
+
+                valid_walker, invalid_walker = walker(defender), walker("C")
+                # CR 801.2d and 508.7c–e. The protector, not necessarily the
+                # battle's controller, is the defender.
+                allowed, excluded = siege("C", defender), siege(defender, "C")
+                self.prepare(game)
+                self.declare_attackers(game, {attacker.ref: defender})
+                game.state.players[defender].mana_pool.update({"U": 3})
+                self.checkpoint(game)
+                self.cast(game, defender, signpost)
+                self.assertEqual("semantic.target", self.resolve(game).kind)
+                actor = "pilot:" + defender
+                scenario.accepted_action(self, game.act, actor, {"action_id": "choose", "targets": [attacker.ref]})
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                game = self.replay(game, load=True)
+                options = game.packet(actor, full=True)["decision"]["ctx"]["options"]
+                self.assertCountEqual(["decline", defender, valid_walker, allowed], [o["id"] for o in options])
+                before = authoritative_state_hash(game.state)
+                for denied in ("C", invalid_walker, excluded):
+                    scenario.rejected_action(self, game.act, actor, {"action_id": "choose", "choice": denied})
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                declared = game.state.combat.declared_player_attacks
+                scenario.accepted_action(self, game.act, actor, {"action_id": "choose", "choice": allowed})
+                edge = game.state.combat.attack_target_context[attacker.object_id]
+                self.assertEqual((allowed, "battle", defender), (edge["target"], edge["kind"], edge["defending_player"]))
+                self.assertEqual(declared, game.state.combat.declared_player_attacks)
+                self.replay(game, load=True)
+
     def test_reselection_outside_step_and_stale_identity(self):
         game = self.session(508702)
         attacker, = self.attack_with(game, "Generic Bound Body")
