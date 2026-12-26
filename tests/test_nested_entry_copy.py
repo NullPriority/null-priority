@@ -263,6 +263,7 @@ class NestedEntryCopyRuntimeTests(unittest.TestCase):
         # The added definition applies after the donor's original definition in layer 7a.
         game, source = self._master_game(707966, ())
         model = self.add(game.engine, "Maro", seat="B")
+        echo = self.add(game.engine, "Clone", zone="hand", ref="second-definition-copy")
         stage = self.add(game.engine, "Thespian's Stage", ref="copying-land")
         forest = self.add(game.engine, "Forest", ref="original-forest")
         phased = self.add(game.engine, "Mountain", ref="phased-mountain")
@@ -271,6 +272,11 @@ class NestedEntryCopyRuntimeTests(unittest.TestCase):
         self._master_offer(game, source)
         self.assertIsNone(self.choose_current(game, model))
         self._master_stats(game, source, 2)
+        self._master_offer(game, echo)
+        self.assertIsNone(self.choose_current(game, source))
+        self._master_stats(game, echo, 2)
+        game = self.replay(game, load=True)
+        self._master_stats(game, source, 2)
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         change, = [a for a in actions if a["id"].startswith(f"activate:{stage.ref}:") and a.get("target_schema")]
         scenario.accepted_action(self, game.act, "pilot:A",
@@ -278,6 +284,7 @@ class NestedEntryCopyRuntimeTests(unittest.TestCase):
         self.assertIsNone(self.resolve(game))
         self.assertEqual("Forest", game.engine.display_name(stage.object_id))
         self._master_stats(game, source, 1)
+        self._master_stats(game, echo, 1)
         self.replay(game)
 
     def test_clone_master_copies_current_token_and_nested_forms_without_transient_values(self):
