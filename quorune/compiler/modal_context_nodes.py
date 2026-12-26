@@ -370,23 +370,17 @@ def _dragon_damage_modes(node_id, rows, oracle_text, capability_registry, capabi
     return (node,), tuple(residuals)
 
 
-def _context_node(
+def _specialized_modal_trigger_node(
     *,
     node_id: str,
-    oracle_id: str,
-    face_id: str,
     rows: Sequence[tuple[str, str, SourceSpan]],
     oracle_text: str,
     card_name: str,
-    type_line: str,
-    keywords: Sequence[str],
-    trusted_mechanics: frozenset[str],
     capability_registry: Any,
     capability_profile: str,
     effect_template: Any,
-    activated_or_event_node: NodeCompiler,
-    trigger_node: NodeCompiler,
 ) -> tuple[tuple[OracleNode, ...], tuple[OracleResidual, ...]] | None:
+    """Match complete trigger blocks before composing a header with individual modes."""
     if attack := _sole_player_attack_modes(node_id, rows, oracle_text, capability_registry, capability_profile):
         return attack
     if dragon := _dragon_damage_modes(node_id, rows, oracle_text, capability_registry, capability_profile):
@@ -404,11 +398,39 @@ def _context_node(
     ):
         return tapped_land
 
-    if attack_or_target := _attack_or_opponent_spell_target_modal_node(
+    return _attack_or_opponent_spell_target_modal_node(
         node_id=node_id, rows=rows, oracle_text=oracle_text,
         capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+
+
+def _context_node(
+    *,
+    node_id: str,
+    oracle_id: str,
+    face_id: str,
+    rows: Sequence[tuple[str, str, SourceSpan]],
+    oracle_text: str,
+    card_name: str,
+    type_line: str,
+    keywords: Sequence[str],
+    trusted_mechanics: frozenset[str],
+    capability_registry: Any,
+    capability_profile: str,
+    effect_template: Any,
+    activated_or_event_node: NodeCompiler,
+    trigger_node: NodeCompiler,
+) -> tuple[tuple[OracleNode, ...], tuple[OracleResidual, ...]] | None:
+    if trigger := _specialized_modal_trigger_node(
+        node_id=node_id,
+        rows=rows,
+        oracle_text=oracle_text,
+        card_name=card_name,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        effect_template=effect_template,
     ):
-        return attack_or_target
+        return trigger
 
     from .temporary_quoted_ability_nodes import temporary_land_mana_mode_nodes
     from .modal_token_branches import other_attacker_token_mode
