@@ -83,6 +83,7 @@ export interface Guest {
   display_name: string;
   expires_at: string;
   discord_linked?: boolean;
+  linked_methods?: ("discord" | "google" | "apple" | "email")[];
 }
 
 export interface RecentGame {

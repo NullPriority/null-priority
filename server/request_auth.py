@@ -130,14 +130,21 @@ def _tab_cookie_name(tab_id: str) -> str:
 
 
 def _request_tab_id(request: Request) -> str | None:
-    value = request.headers.get(TAB_HEADER_NAME, "").lower()
-    return value if TAB_ID_RE.fullmatch(value) else None
+    values = request.headers.getlist(TAB_HEADER_NAME)
+    if not values:
+        return None
+    if len(values) != 1 or not TAB_ID_RE.fullmatch(values[0].lower()):
+        # An invalid selector must not select the last player via a shared cookie.
+        raise HTTPException(400, "Invalid browser tab")
+    return values[0].lower()
 
 
 def _bearer(request: Request) -> str | None:
-    authorization = request.headers.get("authorization", "")
-    if authorization.startswith("Bearer "):
-        return authorization[7:]
+    headers = request.headers.getlist("authorization")
+    if headers:
+        if len(headers) != 1 or not headers[0].startswith("Bearer "):
+            return None
+        return headers[0][7:]
     tab_id = _request_tab_id(request)
     if tab_id:
         # A browser tab that presents a valid selector must never fall back to
@@ -177,6 +184,8 @@ def _csrf(
     if (
         not cookie
         or not x_csrf_token
+        or not cookie.isascii()
+        or not x_csrf_token.isascii()
         or not hmac.compare_digest(cookie, x_csrf_token)
     ):
         raise HTTPException(status_code=403, detail="CSRF token mismatch")

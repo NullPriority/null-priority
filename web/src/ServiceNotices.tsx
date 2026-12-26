@@ -9,7 +9,8 @@ function Privacy() {
     <h3>Accounts and activity</h3>
     <p>Even as a guest, you have a server ID and a display name. Other players can see your name and online status.
       New player profiles appear in search by default. Your public profile includes your level and recorded activity. You can turn off discovery in Your profile.
-      If you sign in through Discord, we receive your Discord ID and profile name to link your account.
+      If you choose Discord, Google or Apple, we use your provider ID to recognize your account. Discord also
+      provides your profile name. Email sign-in sends a one-time code to the address you enter.
       Administrators can see your last login and last activity to monitor service use.</p>
     <h3>Cookies and browser storage</h3>
     <p>Cookies keep you signed in and protect requests. Local and tab storage remember settings, room invites and

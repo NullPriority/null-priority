@@ -1,0 +1,163 @@
+"""Tab credentials and same-origin boot from a remembered server session."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import secrets
+from typing import Protocol
+from urllib.parse import urlsplit
+
+from fastapi import HTTPException, Request, Response
+
+from .account_email import EmailSettings
+from .discord_auth import DiscordOAuthSettings
+from .oidc_auth import OIDCSettings
+from .request_auth import (
+    COOKIE_NAME, CSRF_COOKIE_NAME, TAB_COOKIE_PREFIX, RequestRuntime, _COOKIE_SUFFIX,
+    _bearer, _request_tab_id, _tab_cookie_name, no_store, same_http_origin,
+)
+from .store import StoreForbidden
+
+SESSION_AGE = 7 * 24 * 60 * 60
+RESTORE_HEADER = "X-Commander-Restore"
+_PROFILE_SIGNOUT = f"{COOKIE_NAME}_profile_signed_out"
+
+
+class AccountRouteSettings(Protocol):
+    @property
+    def secure_cookies(self) -> bool: ...
+
+    @property
+    def discord_oauth(self) -> DiscordOAuthSettings | None: ...
+
+    @property
+    def google_oidc(self) -> OIDCSettings | None: ...
+
+    @property
+    def apple_oidc(self) -> OIDCSettings | None: ...
+
+    @property
+    def email_auth(self) -> EmailSettings | None: ...
+
+
+def available_providers(settings: AccountRouteSettings) -> dict[str, bool]:
+    return {
+        "discord": settings.discord_oauth is not None,
+        "google": settings.google_oidc is not None,
+        "apple": settings.apple_oidc is not None,
+        "email": settings.email_auth is not None,
+    }
+
+
+def secure_session(request: Request, settings: AccountRouteSettings) -> bool:
+    if settings.secure_cookies or request.url.scheme == "https":
+        return True
+    # TLS may terminate at the site's reverse proxy.
+    host = request.headers.get("host", "")
+    origins = [provider.origin for provider in (settings.google_oidc, settings.apple_oidc, settings.email_auth)
+               if provider is not None]
+    if settings.discord_oauth is not None:
+        callback = urlsplit(settings.discord_oauth.callback)
+        origins.append(f"{callback.scheme}://{callback.netloc}")
+    return any(same_http_origin(origin, "https://" + host) for origin in origins)
+
+
+def _remembered_name(secure: bool) -> str:
+    # Retain deployed Discord cookie names. The bearer is still verified in ServerStore.
+    return ("__Host-" if secure else "") + "commander_discord_session" + _COOKIE_SUFFIX
+
+
+def _signed_out_name(tab_id: str) -> str:
+    return f"{COOKIE_NAME}_signed_out_{tab_id}"
+
+
+def signed_out(request: Request, tab_id: str) -> bool:
+    return bool(request.cookies.get(_signed_out_name(tab_id)) or (
+        not request.cookies.get(_tab_cookie_name(tab_id)) and request.cookies.get(_PROFILE_SIGNOUT)
+    ))
+
+
+def issue_session(
+    response: Response, tab_id: str | None, token: str, *, secure: bool, guest: bool = False,
+) -> str:
+    """Install a newly issued credential. Never overwrite any other tab's cookie."""
+    no_store(response)
+    options = {"secure": secure, "samesite": "strict", "path": "/", "max_age": SESSION_AGE}
+    if guest:
+        response.set_cookie(COOKIE_NAME, token, httponly=True, **options)
+    if tab_id:
+        response.set_cookie(_tab_cookie_name(tab_id), token, httponly=True, **options)
+        response.set_cookie(_remembered_name(secure), token, httponly=True, **options)
+        for marker in (_signed_out_name(tab_id), _PROFILE_SIGNOUT):
+            response.delete_cookie(marker, secure=secure, httponly=True, samesite="strict", path="/")
+    csrf = secrets.token_urlsafe(24)
+    response.set_cookie(CSRF_COOKIE_NAME, csrf, **options)
+    return csrf
+
+
+def clear_session(request: Request, response: Response, tab_id: str | None, token: str, *, secure: bool) -> None:
+    """Remove matching aliases only. Other tabs may have independent valid sessions."""
+    no_store(response)
+    remembered = _remembered_name(secure)
+    for name in (COOKIE_NAME, remembered, _tab_cookie_name(tab_id) if tab_id else None):
+        if name and token and request.cookies.get(name) == token:
+            response.delete_cookie(name, path="/", secure=secure, httponly=True, samesite="strict")
+    if tab_id is None:
+        return
+    options = {"path": "/", "secure": secure, "httponly": True, "samesite": "strict", "max_age": SESSION_AGE}
+    response.set_cookie(_signed_out_name(tab_id), "1", **options)
+    if request.cookies.get(remembered, token) == token:
+        # Do not resurrect a different legacy guest when the selected credential is gone.
+        response.set_cookie(_PROFILE_SIGNOUT, "1", **options)
+    if not any(name.startswith(TAB_COOKIE_PREFIX) and value != token for name, value in request.cookies.items()):
+        response.delete_cookie(CSRF_COOKIE_NAME, path="/", secure=secure, samesite="strict")
+
+
+def _boot_tab(request: Request) -> str | None:
+    if "authorization" in request.headers or request.headers.get("sec-fetch-site") not in (None, "same-origin"):
+        return None
+    if (origin := request.headers.get("origin")) is not None and not same_http_origin(
+        origin, f"{request.url.scheme}://{request.url.netloc}",
+    ):
+        return None
+    return _request_tab_id(request)
+
+
+def current_player(request: Request, response: Response, runtime: RequestRuntime, settings: AccountRouteSettings):
+    request.state.private_response = True
+    no_store(response)
+    tab = _boot_tab(request)
+    secure = secure_session(request, settings)
+    name = _remembered_name(secure)
+    remembered = request.cookies.get(name)
+    token = _bearer(request)
+    restoring = False
+    legacy = False
+    if tab and token is None and not signed_out(request, tab):
+        # A normal API request never uses the browser-wide credential for another tab.
+        intent = request.headers.get(RESTORE_HEADER)
+        if intent == "1" and request.headers.get("sec-fetch-site") == "same-origin":
+            token = remembered or request.cookies.get(COOKIE_NAME)
+        elif intent is None:
+            # Compatibility for Discord clients predating the affirmative restore header.
+            token = remembered
+            legacy = True
+        restoring = bool(token)
+    try:
+        guest = runtime.store.authenticate(token or "")
+    except StoreForbidden as exc:
+        raise HTTPException(401, "Sign in or choose guest play") from exc
+    methods = runtime.store.linked_methods(guest["guest_id"])
+    if legacy and "discord" not in methods:
+        raise HTTPException(401, "This tab has no active session")
+    if tab and token:
+        expires = datetime.fromisoformat(guest["expires_at"])
+        remaining = max(0, int((expires - datetime.now(timezone.utc)).total_seconds()))
+        options = {"secure": secure, "samesite": "strict", "path": "/", "max_age": remaining}
+        if restoring:
+            response.set_cookie(_tab_cookie_name(tab), token, httponly=True, **options)
+        if not remembered and not request.cookies.get(_PROFILE_SIGNOUT):
+            response.set_cookie(name, token, httponly=True, **options)
+        if not request.cookies.get(CSRF_COOKIE_NAME):
+            response.set_cookie(CSRF_COOKIE_NAME, secrets.token_urlsafe(24), **options)
+    return {"guest": {**guest, "discord_linked": "discord" in methods, "linked_methods": methods}}

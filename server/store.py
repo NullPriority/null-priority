@@ -14,6 +14,9 @@ import uuid
 from quorune import DeckDefinition, deck_list_fingerprint
 from quorune.persistence import initialize_sqlite
 
+from .account_identities import (
+    AccountIdentityStore, cancel_tab_attempts, create_linked_guest, initialize_account_identities, issue_linked_session,
+)
 from .codex_seat_config import CodexCallReservation, CodexSeatConfig
 from .community_games import pending_profile_outcomes, profile_game_history, public_game_rows, read_profile_outcome, recent_game_rows, save_profile_outcomes
 from .decision_bookmarks import initialize_decision_bookmarks
@@ -111,12 +114,14 @@ def discord_browser_proof(state: str, verifier: str) -> str:
 
 def _active_session(connection: sqlite3.Connection, credential_hash: str) -> sqlite3.Row:
     # The primary credential belongs to guest creation. Once linked, only
-    # separately issued OAuth credentials authenticate this durable profile.
+    # separately issued sessions authenticate this durable profile.
     row = connection.execute(
         """
         SELECT g.guest_id, g.display_name, g.expires_at, g.revoked_at
         FROM guest_sessions g WHERE g.token_hash = ? AND NOT EXISTS (
             SELECT 1 FROM guest_discord_identities linked WHERE linked.guest_id = g.guest_id
+        ) AND NOT EXISTS (
+            SELECT 1 FROM guest_account_identities linked WHERE linked.guest_id = g.guest_id
         )
         """,
         (credential_hash,),
@@ -143,6 +148,7 @@ def require_session(connection: sqlite3.Connection, guest_id: str, token: str) -
 
 
 def _revoke_session(connection: sqlite3.Connection, credential_hash: str) -> None:
+    connection.execute("DELETE FROM guest_account_attempts WHERE link_credential_hash = ?", (credential_hash,))
     if connection.execute("DELETE FROM guest_extra_sessions WHERE token_hash = ?", (credential_hash,)).rowcount:
         return
     # The primary credential shares a row with the durable player identity.
@@ -152,7 +158,7 @@ def _revoke_session(connection: sqlite3.Connection, credential_hash: str) -> Non
     )
 
 
-class ServerStore(DeckLibraryStore):
+class ServerStore(DeckLibraryStore, AccountIdentityStore):
     """Small SQLite control-plane store; game state stays in Game Record v3."""
 
     def __init__(self, path: str | Path, *, admin_guest_id: str | None = None) -> None:
@@ -165,6 +171,7 @@ class ServerStore(DeckLibraryStore):
         initialize_sqlite(self.path)
         with self._connection(write=True) as connection:
             site_controls.initialize(connection)
+            initialize_account_identities(connection)
             initialize_lobby_lifecycle(connection)
             initialize_codex_backfills(connection)
             initialize_spectator_admission(connection)
@@ -217,7 +224,7 @@ class ServerStore(DeckLibraryStore):
         with self._connection(write=True) as connection:
             site_controls.reserve(connection, "account")
             if discord_tab_id is not None:
-                connection.execute("DELETE FROM discord_oauth_attempts WHERE tab_id = ?", (discord_tab_id,))
+                cancel_tab_attempts(connection, discord_tab_id)
             connection.execute(
                 """
                 INSERT INTO guest_sessions(
@@ -256,7 +263,7 @@ class ServerStore(DeckLibraryStore):
             if token:
                 _revoke_session(connection, token_hash(token))
             if discord_tab_id is not None:
-                connection.execute("DELETE FROM discord_oauth_attempts WHERE tab_id = ?", (discord_tab_id,))
+                cancel_tab_attempts(connection, discord_tab_id)
 
     def discord_linked(self, guest_id: str) -> bool:
         with self._connection() as connection:
@@ -272,10 +279,8 @@ class ServerStore(DeckLibraryStore):
             if link_credential is not None:
                 credential_hash = token_hash(link_credential)
                 guest_id = _active_session(connection, credential_hash)["guest_id"]
-            connection.execute(
-                "DELETE FROM discord_oauth_attempts WHERE expires_at <= ? OR tab_id = ?",
-                (now.isoformat(), tab_id),
-            )
+            cancel_tab_attempts(connection, tab_id)
+            connection.execute("DELETE FROM discord_oauth_attempts WHERE expires_at <= ?", (now.isoformat(),))
             connection.execute(
                 """
                 INSERT INTO discord_oauth_attempts(
@@ -327,7 +332,6 @@ class ServerStore(DeckLibraryStore):
         )
 
     def discord_guest(self, identity: DiscordIdentity, *, attempt: DiscordAttempt) -> str:
-        token = secrets.token_urlsafe(32)
         with self._connection(write=True) as connection:
             now = datetime.now(timezone.utc)
             current = connection.execute(
@@ -347,7 +351,6 @@ class ServerStore(DeckLibraryStore):
                     authorized_guest = None
                 if authorized_guest != link_guest_id:
                     raise StoreForbidden("The session that started Discord linking is unavailable. Try again.")
-            expiry = (now + timedelta(days=7)).isoformat()
             linked = connection.execute(
                 "SELECT guest_id FROM guest_discord_identities WHERE provider_id = ?",
                 (identity.provider_id,),
@@ -356,17 +359,7 @@ class ServerStore(DeckLibraryStore):
                 raise StoreConflict("This Discord account is already linked to another Null Priority player")
             guest_id = linked["guest_id"] if linked is not None else link_guest_id
             if guest_id is None:
-                guest_id = uuid.uuid4().hex
-                created_at = now.isoformat()
-                site_controls.reserve(connection, "account")
-                # Discord-only players have no issued primary credential.
-                connection.execute(
-                    """
-                    INSERT INTO guest_sessions(guest_id, token_hash, display_name, created_at, expires_at)
-                    VALUES (?, ?, ?, ?, ?)
-                    """,
-                    (guest_id, token_hash(secrets.token_urlsafe(32)), identity.display_name, created_at, created_at),
-                )
+                guest_id = create_linked_guest(connection, now, identity.display_name)
             guest = connection.execute("SELECT revoked_at FROM guest_sessions WHERE guest_id = ?", (guest_id,)).fetchone()
             if guest is None or guest["revoked_at"] is not None:
                 raise StoreForbidden("Null Priority account is unavailable")
@@ -380,14 +373,7 @@ class ServerStore(DeckLibraryStore):
                     "INSERT INTO guest_discord_identities(provider_id, guest_id) VALUES (?, ?)",
                     (identity.provider_id, guest_id),
                 )
-            connection.execute("DELETE FROM guest_extra_sessions WHERE expires_at <= ?", (now.isoformat(),))
-            connection.execute(
-                "INSERT INTO guest_extra_sessions(token_hash, guest_id, expires_at) VALUES (?, ?, ?)",
-                (token_hash(token), guest_id, expiry),
-            )
-            if link_guest_id is not None and credential_hash is not None:
-                _revoke_session(connection, credential_hash)
-        return token
+            return issue_linked_session(connection, now, guest_id, credential_hash if link_guest_id else None)
 
     def new_replay_clip(
         self, game_id: str, guest_id: str, draft: ReplayClipRequest, frames: dict[str, Any],

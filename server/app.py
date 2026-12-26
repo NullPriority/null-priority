@@ -108,7 +108,9 @@ from .lesson_checkpoints import fork_lesson
 from .practice import lesson_for_room, practice_game_view
 from .practice_routes import prepare_first_duel, register_practice_routes
 from .practice_seat import attach_practice_runner
+from .account_email import EmailSettings
 from .discord_auth import DiscordOAuthSettings
+from .oidc_auth import OIDCSettings
 from .replay_clip_routes import register_replay_clip_routes
 from .replay_playlist_routes import register_replay_playlist_routes
 from .replay_playlists import initialize_replay_playlists
@@ -192,8 +194,14 @@ class ServerSettings:
     resident_command_games: tuple[str, ...] = ()
     resident_priority_preparations: Mapping[str, bytes] = field(default_factory=dict, repr=False)
     precon_cache: Path | None = None
+    google_oidc: OIDCSettings | None = field(default=None, repr=False)
+    apple_oidc: OIDCSettings | None = field(default=None, repr=False)
+    email_auth: EmailSettings | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
+        for expected, oauth in (("google", self.google_oidc), ("apple", self.apple_oidc)):
+            if oauth is not None and oauth.provider != expected:
+                raise ValueError("Account sign-in settings must match their provider")
         token = self.system_refresh_token
         if token is not None and not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", token):
             raise ValueError("MTG_SYSTEM_REFRESH_TOKEN must be 32 to 128 URL-safe characters")
@@ -245,6 +253,9 @@ class ServerSettings:
             card_image_db=Path(card_image_db) if card_image_db else None,
             auto_pass_empty_priority=os.environ.get("MTG_AUTO_PASS_EMPTY_PRIORITY", "1") == "1",
             discord_oauth=DiscordOAuthSettings.from_environment(os.environ),
+            google_oidc=OIDCSettings.from_env("google", os.environ),
+            apple_oidc=OIDCSettings.from_env("apple", os.environ),
+            email_auth=EmailSettings.from_environment(os.environ),
             artwork_openai=OpenAIArtworkSettings.from_environment(os.environ),
             artwork_codex=_codex_artwork_environment(os.environ),
             system_refresh_token=os.environ.get("MTG_SYSTEM_REFRESH_TOKEN") or None,

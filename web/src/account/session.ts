@@ -1,0 +1,105 @@
+import { useLayoutEffect } from "react";
+import { beginGuestSession, browserTabId, resetEditorSession } from "../api/client.ts";
+import { clearDiscordReturn } from "../tabletop/discordReturn";
+
+const ownerKey = "np:active-profile";
+const presence = "np:account-view:";
+const sessionPrefixes = [
+  "commander-invite:", "quorune:trigger-response:", "quorune:scheduled-concession:",
+  "quorune:deck-selection:v1:", "quorune:table-settings-draft:", "null-priority:template-selection:",
+  "np:chapter:v6:", "np:lesson:free:", "np:priority:v1:",
+];
+
+function clearTab() {
+  clearDiscordReturn();
+  resetEditorSession();
+  for (const key of Object.keys(sessionStorage)) {
+    if (key === ownerKey || key === "commander-room" || sessionPrefixes.some(prefix => key.startsWith(prefix))) {
+      sessionStorage.removeItem(key);
+    }
+  }
+}
+
+function clearLocal(owner: string) {
+  const exact = [
+    "quorune:codex-deck-advice:", "quorune:open-to-invites:", "quorune-table-colors:",
+    "null-priority:hand-width-manual:", "np:analytics:v1:", "np:tabletop:v1:",
+    "np:meridian:sleeve:1:", "np:grove-watcher:",
+  ].map(prefix => prefix + owner);
+  const prefixes = [
+    "quorune:deck-draft:v1:", "quorune:muted-table-emotes:", "np:board:v1:", "np:tutorials:1:",
+  ].map(prefix => prefix + owner + ":");
+  prefixes.push("np:meridian:looks:1:[" + JSON.stringify(owner) + ",");
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (exact.includes(key) || prefixes.some(prefix => key.startsWith(prefix))) localStorage.removeItem(key);
+    }
+  } catch { /* Storage may be disabled. Never block server logout on a cache. */ }
+}
+
+// A public profile ID scopes cleanup only. Only the HttpOnly cookie authenticates.
+export function setProfile(owner?: string) {
+  const previous = sessionStorage.getItem(ownerKey);
+  if (previous && previous !== owner) clearLocal(previous);
+  if (!owner || (previous && previous !== owner)) clearTab();
+  if (owner) sessionStorage.setItem(ownerKey, owner);
+  return Boolean(owner && previous && previous !== owner);
+}
+
+function channel() {
+  try { return new BroadcastChannel(presence); } catch { return null; }
+}
+
+async function openViews(selector: string) {
+  if (navigator.locks?.query) {
+    try {
+      const { held } = await navigator.locks.query();
+      const active = held?.filter(lock => lock.name?.startsWith(presence)) ?? [];
+      return { active: active.length > 0, duplicate: active.some(lock => lock.name === presence + selector) };
+    } catch { /* Fall back to a non-identifying presence message. */ }
+  }
+  const bus = channel();
+  if (!bus) return { active: Boolean(window.opener), duplicate: Boolean(window.opener) };
+  const active = await new Promise<boolean>(resolve => {
+    bus.onmessage = event => { if (event.data === "open") resolve(true); };
+    bus.postMessage("probe");
+    window.setTimeout(() => resolve(false), 100);
+  });
+  bus.close();
+  return { active, duplicate: active && Boolean(window.opener) };
+}
+
+let startup: Promise<boolean> | undefined;
+export function restoreOnBoot() {
+  // Decide once, before even the public system request creates a tab selector.
+  return startup ??= (async () => {
+    const existing = sessionStorage.getItem("commander-browser-tab");
+    const views = await openViews(browserTabId());
+    if (views.duplicate) {
+      // A duplicated tab can inherit the source tab's selector and room.
+      clearTab();
+      beginGuestSession();
+    }
+    return !existing && !views.active;
+  })();
+}
+
+export function useAccountView(owner?: string) {
+  useLayoutEffect(() => {
+    const restore = (event: PageTransitionEvent) => { if (event.persisted) window.location.reload(); };
+    window.addEventListener("pageshow", restore);
+    if (!owner) return () => window.removeEventListener("pageshow", restore);
+    const bus = channel();
+    if (bus) bus.onmessage = event => { if (event.data === "probe") bus.postMessage("open"); };
+    let release!: () => void;
+    const lifetime = new Promise<void>(resolve => { release = resolve; });
+    void navigator.locks?.request(presence + browserTabId(), () => lifetime).catch(() => {});
+    const close = () => { release(); bus?.close(); };
+    window.addEventListener("pagehide", close);
+    return () => {
+      close();
+      window.removeEventListener("pagehide", close);
+      window.removeEventListener("pageshow", restore);
+    };
+  }, [owner]);
+}

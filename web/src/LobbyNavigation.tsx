@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { type Guest } from "./api";
+import { accountLabel } from "./account/auth";
 import { ARTWORK_GALLERY_PATH, isDeckRoute, type LobbyRoute } from "./lobbyRoutes";
 import { InvitationAvailability } from "./RoomSocial";
 import nullMark from "../../docs/design/tabletop-ui-v2/null-mark.svg";
@@ -86,7 +87,7 @@ export function LobbyNavigation({ guest, route, admin, title, onWarmDecks, child
       <div className="np-account">
         <a href="#/profile" aria-label="Your profile" title={guest.display_name} aria-current={route.kind === "profile" ? "page" : undefined}>
           <strong>{guest.display_name}</strong>
-          <small>{guest.discord_linked ? "Discord linked" : "Guest"}</small>
+          <small>{accountLabel(guest)}</small>
         </a>
         <details ref={account} className="np-menu">
           <summary aria-label="Account and tools" title="Account and tools">

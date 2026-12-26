@@ -42801,6 +42801,48 @@
         "test_fixed_optional_effect_choices",
         "test_card_program_trust"
       ]
+    },
+    {
+      "id": "verified-account-session-continuity",
+      "patterns": [
+        "server/__main__.py",
+        "server/account_email.py",
+        "server/account_identities.py",
+        "server/account_routes.py",
+        "server/account_sessions.py",
+        "server/account_signin.py",
+        "server/app.py",
+        "server/oidc_auth.py",
+        "server/request_auth.py",
+        "server/store.py",
+        "server/user_admin.py",
+        "tests/test_account_api.py",
+        "tests/test_oidc_auth.py",
+        "tests/test_system_accounts_and_ai_history.py",
+        "web/src/App.tsx",
+        "web/src/DiscordSignIn.tsx",
+        "web/src/Lobby.tsx",
+        "web/src/LobbyNavigation.tsx",
+        "web/src/ServiceNotices.tsx",
+        "web/src/account/AccountSettings.tsx",
+        "web/src/account/EmailVerification.tsx",
+        "web/src/account/account.css",
+        "web/src/account/auth.ts",
+        "web/src/account/session.ts",
+        "web/src/api/client.ts",
+        "web/src/api/endpoints.ts",
+        "web/src/api/types/profile.ts",
+        "web/src/tabletop/discordReturn.ts",
+        "web/tests/account-persistence.spec.ts",
+        "web/tests/support/accountJourney.ts"
+      ],
+      "test_modules": [
+        "test_account_api",
+        "test_oidc_auth",
+        "test_server_app",
+        "test_server_launcher",
+        "test_system_accounts_and_ai_history"
+      ]
     }
   ],
   "risk_rules": [

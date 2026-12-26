@@ -20,7 +20,7 @@ function newTabId(): string {
   return crypto.randomUUID().replaceAll("-", "");
 }
 
-function browserTabId(): string {
+export function browserTabId(): string {
   const existing = sessionStorage.getItem(TAB_STORAGE_KEY);
   if (existing && /^[0-9a-f]{32}$/.test(existing)) return existing;
   const created = newTabId();
@@ -41,7 +41,13 @@ export function deckEditorHeaders(): { "X-Deck-Editor-Instance": string } {
   return { "X-Deck-Editor-Instance": currentDeckEditorInstance };
 }
 
+export function resetEditorSession() {
+  currentDeckEditorInstance = undefined;
+  sessionStorage.removeItem("quorune:deck-editor-instance");
+}
+
 export function beginGuestSession(): void {
+  resetEditorSession();
   // A duplicated/incognito tab may inherit sessionStorage. Rotating before an
   // explicit login guarantees that this page selects its own HttpOnly cookie.
   sessionStorage.setItem(TAB_STORAGE_KEY, newTabId());

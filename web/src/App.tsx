@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ReactNode, useEffect, useState } from "react";
-import { api, ApiError, beginGuestSession, errorMessage, type Guest, type Room, type SystemStatus } from "./api";
+import { api, ApiError, errorMessage, type Guest, type Room, type SystemStatus } from "./api";
 import { inviteStorageKey, RoomView } from "./RoomView";
 import { SetupScreen } from "./SetupScreen";
 import { Lobby, Welcome } from "./Lobby";
@@ -7,7 +7,9 @@ import type { SavedDeckSelection } from "./PlayLibrary";
 import { useAccountTableSettings } from "./useAccountTableSettings";
 import { RoomSocialScope } from "./RoomSocial";
 import { ARTWORK_GALLERY_PATH, PUBLIC_GALLERY_PATH, clearLobbyRoute, parseLobbyRoute } from "./lobbyRoutes";
-import { applyDiscordReturn, clearDiscordReturn } from "./tabletop/discordReturn";
+import { applyDiscordReturn } from "./tabletop/discordReturn";
+import { linkedMethods, callbackMessage } from "./account/auth";
+import { restoreOnBoot, setProfile, useAccountView } from "./account/session";
 
 import { GameSessionHost } from "./GameSessionHost";
 import { dressRoom } from "./tabletop/deckAppearance";
@@ -52,11 +54,14 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
   const [gameId, setGameId] = useState("");
   const [preferredDeck, setPreferredDeck] = useState<SavedDeckSelection>();
   const [bootProblem, setBootProblem] = useState("");
+  useAccountView(guest?.guest_id);
 
   useEffect(() => {
     let stopped = false;
     async function boot() {
       try {
+        const restore = await restoreOnBoot();
+        if (stopped) return;
         const nextSystem = await api.system();
         if (stopped) return;
         setSystem(nextSystem);
@@ -65,19 +70,20 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
           return;
         }
         try {
-          const result = await api.me();
+          const result = await api.me(restore);
           if (stopped) return;
+          if (setProfile(result.guest.guest_id)) clearLobbyRoute();
           if (publicGallery && window.location.pathname.startsWith("/artwork/")) {
             window.history.replaceState(window.history.state, "", (tabletopEnabled ? "/tabletop" : "/") + window.location.search + ARTWORK_GALLERY_PATH);
           } else {
-            applyDiscordReturn(result.guest.discord_linked === true, tabletopEnabled);
+            applyDiscordReturn(linkedMethods(result.guest).length > 0, tabletopEnabled);
           }
           setRenderer(rendererForPath(window.location.pathname, rendererMode));
           setGuest(result.guest);
           // Room restoration is tab-scoped for the same reason authentication
           // is: localStorage is shared by incognito windows.
           localStorage.removeItem("commander-room");
-          if (parseLobbyRoute(window.location.hash).kind !== "lobby") {
+          if (callbackMessage() || parseLobbyRoute(window.location.hash).kind !== "lobby") {
             setScreen("lobby");
             return;
           }
@@ -109,6 +115,7 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
           if (!(caught instanceof ApiError) || ![401, 403].includes(caught.status)) throw caught;
           if (stopped) return;
           if (!publicGallery) applyDiscordReturn(false, tabletopEnabled);
+          setProfile();
           setRenderer(rendererForPath(window.location.pathname, rendererMode));
           setScreen("welcome");
         }
@@ -154,12 +161,13 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
   }
 
   function finishSignOut() {
-    clearDiscordReturn();
     leaveRoomScreen();
     clearLobbyRoute();
-    beginGuestSession();
+    setProfile();
     setGuest(null);
     setScreen("welcome");
+    // Retain this tab's signed-out selector. A new document drops all in-memory caches.
+    window.location.reload();
   }
 
   const meridian = renderer === "tabletop";
@@ -176,7 +184,7 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
     </section> : <div role="status"><div className="spinner" /><p>Opening Null Priority…</p></div>}
   </main>;
   if (screen === "setup" && system) return <SetupScreen meridian={meridian} initial={system} onReady={() => { setScreen("loading"); setBootNonce((value) => value + 1); }} />;
-  if (screen === "welcome") return <Welcome meridian={meridian} onReady={(value) => { setGuest(value); setScreen("lobby"); }} />;
+  if (screen === "welcome") return <Welcome meridian={meridian} onReady={(value) => { setProfile(value.guest_id); setGuest(value); setScreen("lobby"); }} />;
   if (!guest) return null;
   const tableSettingsScope = room?.room_id ?? (screen === "game" ? gameId : "");
   return <RoomSocialScope key={guest.guest_id} guestId={guest.guest_id} onRoom={enterRoom}>

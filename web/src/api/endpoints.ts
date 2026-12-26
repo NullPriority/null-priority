@@ -91,7 +91,9 @@ export const api = {
       method: "POST", body: JSON.stringify({ proposal_id, approve }),
     }),
   system: () => request<SystemStatus>("/api/v1/system"),
-  me: () => request<{ guest: Guest }>("/api/v1/me"),
+  me: (restore = false) => request<{ guest: Guest }>("/api/v1/me", {
+    cache: "no-store", headers: { "X-Commander-Restore": restore ? "1" : "0" },
+  }),
   signOut: () => request<{ signed_out: boolean }>("/api/v1/auth/logout", { method: "POST" }),
   replayChapters: (gameId: string, signal?: AbortSignal) =>
     request<ReplayChapterIndex>("/api/v1/games/" + encodeURIComponent(gameId) + "/replay-chapters", { cache: "no-store", signal }),
@@ -109,7 +111,7 @@ export const api = {
   dryReplayDelivery: (clipId: string) => requestJson<{ mode: "dry_run"; frames: ReplayClipFrame[] }>(
     "/api/v1/replay-clips/" + encodeURIComponent(clipId) + "/dry-delivery", "POST", {}
   ),
-  authenticationProviders: () => request<{ discord: boolean }>("/api/v1/auth/providers"),
+  authenticationProviders: () => request<Partial<Record<"discord" | "google" | "apple" | "email", boolean>>>("/api/v1/auth/providers", { cache: "no-store" }),
   beginDiscordSignIn: (linkCurrent: boolean) => request<{ authorization_url: string }>("/api/v1/auth/discord/start", {
     method: "POST", body: JSON.stringify({ link_current: linkCurrent }),
   }),

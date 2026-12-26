@@ -10,6 +10,7 @@ from typing import Annotated, Literal, Protocol
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from pydantic import Field
 
+from .account_identities import cancel_account_attempts
 from .site_controls import controls
 from .deck_artwork import erase_account_artwork
 from .permissions import PERMISSIONS, bootstrap_admin, effective_permissions, role_permissions
@@ -60,6 +61,7 @@ def _require(
 def _revoke_credentials(connection: sqlite3.Connection, target: str, now: str) -> None:
     connection.execute("DELETE FROM guest_extra_sessions WHERE guest_id = ?", (target,))
     connection.execute("DELETE FROM discord_oauth_attempts WHERE link_guest_id = ?", (target,))
+    cancel_account_attempts(connection, target)
     connection.execute(
         "UPDATE guest_sessions SET token_hash = ?, expires_at = ? WHERE guest_id = ?",
         (token_hash(secrets.token_urlsafe(32)), now, target),
@@ -86,7 +88,8 @@ def _erase_account(connection: sqlite3.Connection, target: str, now: str) -> Non
         WHERE room_id IN (SELECT room_id FROM rooms WHERE owner_guest_id = ? AND game_id IS NULL)
     """, (target,))
     for table, column in (
-        ("guest_discord_identities", "guest_id"), ("guest_table_settings", "guest_id"),
+        ("guest_account_identities", "guest_id"), ("guest_discord_identities", "guest_id"),
+        ("guest_table_settings", "guest_id"),
         ("profile_social", "guest_id"), ("profile_follows", "follower_guest_id"),
         ("profile_follows", "followed_guest_id"), ("profile_friendships", "first_guest_id"),
         ("profile_friendships", "second_guest_id"), ("game_response_times", "guest_id"),

@@ -1,30 +1,29 @@
 from __future__ import annotations
 
-"""Guest credentials, optional Discord sign-in, and the caller's settings."""
+"""Guest credentials, Discord sign-in, account routes and player settings."""
 
 import asyncio
-from datetime import datetime, timezone
 import hmac
 import re
-import secrets
-from typing import Any, Literal, Protocol
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import Field, field_validator
 
+from .account_sessions import AccountRouteSettings, available_providers, clear_session, current_player, issue_session, secure_session
+from .account_signin import clear_account_proofs, register_sign_in_routes, reserve_auth_action
 from .discord_auth import (
     CALLBACK_PATH as DISCORD_CALLBACK_PATH,
     ISSUER as DISCORD_ISSUER,
     STATE_COOKIE as DISCORD_STATE_COOKIE,
     DiscordOAuthFailure,
-    DiscordOAuthSettings,
     exchange_discord_identity,
 )
 from .request_auth import (
-    COOKIE_NAME, CSRF_COOKIE_NAME, NO_STORE, TAB_ID_RE, RequestRuntime, StrictModel, _COOKIE_SUFFIX,
-    _bearer, _csrf, _guest, _request_tab_id, _runtime, _tab_cookie_name, _translate_store_error, no_store,
+    NO_STORE, TAB_ID_RE, RequestRuntime, StrictModel, _COOKIE_SUFFIX,
+    _bearer, _csrf, _guest, _request_tab_id, _runtime, _translate_store_error, no_store,
 )
 from .store import DiscordAttemptExpired, StoreConflict, StoreForbidden, discord_browser_proof
 from .table_settings import TableSettingsPatch
@@ -32,7 +31,6 @@ from .table_settings import TableSettingsPatch
 _DISCORD_CALLBACK_HEADERS = {"Cache-Control": NO_STORE, "Referrer-Policy": "no-referrer"}
 _DISCORD_STATE_RE = re.compile(r"^[A-Za-z0-9_-]{32,64}$")
 _DISCORD_LEGACY_COOKIE = DISCORD_STATE_COOKIE + _COOKIE_SUFFIX
-_DISCORD_SESSION_MAX_AGE = 7 * 24 * 60 * 60
 DiscordFailure = Literal["unavailable", "invalid", "expired", "canceled", "provider", "account"]
 
 
@@ -46,37 +44,6 @@ def _discord_callback_error(
 
 def _discord_tab_cookie(tab_id: str) -> str:
     return _DISCORD_LEGACY_COOKIE + "_tab_" + tab_id
-
-
-def _signed_out_tab_cookie(tab_id: str) -> str:
-    return f"{COOKIE_NAME}_signed_out_{tab_id}"
-
-
-class AccountRouteSettings(Protocol):
-    @property
-    def secure_cookies(self) -> bool: ...
-
-    @property
-    def discord_oauth(self) -> DiscordOAuthSettings | None: ...
-
-
-def _discord_session_cookie(resolved: AccountRouteSettings) -> tuple[str, bool]:
-    oauth = resolved.discord_oauth
-    secure = resolved.secure_cookies or (oauth is not None and urlsplit(oauth.callback).scheme == "https")
-    prefix = "__Host-" if secure else ""
-    return f"{prefix}commander_discord_session{_COOKIE_SUFFIX}", secure
-
-
-def _restore_tab(request: Request, resolved: AccountRouteSettings) -> str | None:
-    if "authorization" in request.headers or request.headers.get("sec-fetch-site") not in (None, "same-origin"):
-        return None
-    if (origin := request.headers.get("origin")) is not None:
-        if resolved.discord_oauth is None:
-            return None
-        callback = urlsplit(resolved.discord_oauth.callback)
-        if origin != f"{callback.scheme}://{callback.netloc}":
-            return None
-    return _request_tab_id(request)
 
 
 class DiscordStartRequest(StrictModel):
@@ -118,6 +85,10 @@ async def _complete_discord_callback(request: Request, resolved: AccountRouteSet
     if not cookie.isascii() or not hmac.compare_digest(cookie, expected_proof or state):
         return _discord_callback_error(request, 400, "Discord sign-in expired. Try again.", "expired")
     try:
+        reserve_auth_action(runtime, request, tab_id, "verify")
+    except HTTPException:
+        return _discord_callback_error(request, 429, "Please try again later", "unavailable")
+    try:
         attempt = runtime.store.consume_discord_attempt(state)
     except StoreForbidden as exc:
         return _discord_callback_error(request, 400, str(exc), "expired")
@@ -141,13 +112,10 @@ async def _complete_discord_callback(request: Request, resolved: AccountRouteSet
         error = _translate_store_error(exc)
         return _discord_callback_error(request, error.status_code, error.detail, "account")
     response = RedirectResponse("/", status_code=303, headers=_DISCORD_CALLBACK_HEADERS)
-    if cookie_name == _DISCORD_LEGACY_COOKIE:
-        response.delete_cookie(cookie_name, path=DISCORD_CALLBACK_PATH)
-    remembered_name, secure = _discord_session_cookie(resolved)
-    cookie_options = {"secure": secure, "samesite": "strict", "path": "/", "max_age": _DISCORD_SESSION_MAX_AGE}
-    response.set_cookie(_tab_cookie_name(attempt.tab_id), token, httponly=True, **cookie_options)
-    response.set_cookie(remembered_name, token, httponly=True, **cookie_options)
-    response.set_cookie(CSRF_COOKIE_NAME, secrets.token_urlsafe(24), **cookie_options)
+    response.delete_cookie(cookie_name, path=DISCORD_CALLBACK_PATH, httponly=True,
+                           secure=urlsplit(oauth.callback).scheme == "https", samesite="lax")
+    secure = secure_session(request, resolved) or urlsplit(oauth.callback).scheme == "https"
+    issue_session(response, attempt.tab_id, token, secure=secure)
     return response
 
 
@@ -155,7 +123,10 @@ def _register_discord_routes(app: FastAPI, resolved: AccountRouteSettings) -> No
     @app.get("/api/v1/auth/providers")
     async def authentication_providers(response: Response) -> dict[str, bool]:
         no_store(response)
-        return {"discord": resolved.discord_oauth is not None}
+        providers = available_providers(resolved)
+        if not any(providers[k] for k in ("google", "apple", "email")):
+            return {"discord": providers["discord"]}
+        return providers
 
     @app.post("/api/v1/auth/discord/start")
     async def begin_discord_sign_in(
@@ -179,6 +150,7 @@ def _register_discord_routes(app: FastAPI, resolved: AccountRouteSettings) -> No
                 raise HTTPException(403, "Link Discord from the browser session for this player")
             _csrf(request, request.headers.get("X-CSRF-Token"))
             link_credential = _bearer(request) or ""
+        reserve_auth_action(runtime, request, tab_id, "start")
         try:
             state, verifier = runtime.store.create_discord_attempt(tab_id=tab_id, link_credential=link_credential)
         except StoreForbidden as exc:
@@ -228,19 +200,12 @@ def _register_logout_route(app: FastAPI, resolved: AccountRouteSettings) -> None
         tab_id = _request_tab_id(request)
         browser_tab = tab_id if "authorization" not in request.headers else None
         runtime.store.revoke_session(token, discord_tab_id=browser_tab)
-        remembered_name, secure = _discord_session_cookie(resolved)
-        tab_name = _tab_cookie_name(tab_id) if tab_id else None
-        for name in (COOKIE_NAME, remembered_name, tab_name):
-            if name and token and request.cookies.get(name) == token:
-                response.delete_cookie(
-                    name, path="/", secure=secure, httponly=True, samesite="strict",
-                )
-        if browser_tab and token:
-            response.set_cookie(
-                _signed_out_tab_cookie(browser_tab), "1", max_age=_DISCORD_SESSION_MAX_AGE,
-                path="/", secure=secure, httponly=True, samesite="strict",
-            )
-        no_store(response)
+        secure = secure_session(request, resolved)
+        clear_session(request, response, browser_tab, token, secure=secure)
+        if browser_tab:
+            clear_account_proofs(response, browser_tab, secure=secure)
+            response.delete_cookie(_discord_tab_cookie(browser_tab), path=DISCORD_CALLBACK_PATH,
+                                   secure=secure, httponly=True, samesite="lax")
         return {"signed_out": True}
 
 
@@ -248,6 +213,7 @@ def register_account_routes(app: FastAPI, resolved: AccountRouteSettings) -> Non
     _register_discord_routes(app, resolved)
     _register_logout_route(app, resolved)
     _register_table_preference_routes(app)
+    register_sign_in_routes(app, resolved)
 
     @app.post("/api/v1/guests", status_code=201)
     async def create_guest(
@@ -257,41 +223,25 @@ def register_account_routes(app: FastAPI, resolved: AccountRouteSettings) -> Non
         runtime: RequestRuntime = Depends(_runtime),
     ) -> dict[str, Any]:
         tab_id = _request_tab_id(request)
-        guest, token = runtime.store.create_guest(body.display_name, discord_tab_id=tab_id)
-        no_store(response)
-        csrf = secrets.token_urlsafe(24)
-        response.set_cookie(
-            COOKIE_NAME,
-            token,
-            httponly=True,
-            secure=resolved.secure_cookies,
-            samesite="strict",
-            max_age=7 * 24 * 60 * 60,
-            path="/",
-        )
+        if request.headers.get("sec-fetch-site") == "cross-site":
+            raise HTTPException(403, "Start guest play on this site")
         if tab_id:
-            response.set_cookie(
-                _tab_cookie_name(tab_id),
-                token,
-                httponly=True,
-                secure=resolved.secure_cookies,
-                samesite="strict",
-                max_age=7 * 24 * 60 * 60,
-                path="/",
-            )
-        response.set_cookie(
-            CSRF_COOKIE_NAME,
-            csrf,
-            httponly=False,
-            secure=resolved.secure_cookies,
-            samesite="strict",
-            max_age=7 * 24 * 60 * 60,
-            path="/",
-        )
+            if "authorization" in request.headers:
+                raise HTTPException(403, "Start guest play from this browser tab")
+            token = _bearer(request)
+            if token:
+                try:
+                    runtime.store.authenticate(token)
+                except StoreForbidden:
+                    pass
+                else:
+                    raise HTTPException(409, "Sign out before creating a new player")
+        guest, token = runtime.store.create_guest(body.display_name, discord_tab_id=tab_id)
+        csrf = issue_session(response, tab_id, token, secure=secure_session(request, resolved), guest=True)
         payload: dict[str, Any] = {"guest": guest, "csrf_token": csrf}
         # CLI/test clients without a browser-tab selector may explicitly use a
         # bearer. Browser JavaScript receives only the HttpOnly cookie.
-        if tab_id is None:
+        if tab_id is None and "origin" not in request.headers and "sec-fetch-site" not in request.headers:
             payload["access_token"] = token
         return payload
 
@@ -301,29 +251,4 @@ def register_account_routes(app: FastAPI, resolved: AccountRouteSettings) -> Non
         response: Response,
         runtime: RequestRuntime = Depends(_runtime),
     ) -> dict[str, Any]:
-        request.state.private_response = True
-        tab_id = _restore_tab(request, resolved)
-        remembered_name, secure = _discord_session_cookie(resolved)
-        remembered = request.cookies.get(remembered_name)
-        token = _bearer(request)
-        restoring = (tab_id is not None and token is None and bool(remembered)
-                     and not request.cookies.get(_signed_out_tab_cookie(tab_id)))
-        if restoring:
-            token = remembered
-        try:
-            guest = runtime.store.authenticate(token or "")
-        except StoreForbidden as exc:
-            raise HTTPException(401, str(exc)) from exc
-        linked = runtime.store.discord_linked(guest["guest_id"])
-        if restoring and not linked:
-            raise HTTPException(401, "Invalid Discord session")
-        if tab_id and token and linked and (restoring or not remembered):
-            expires = datetime.fromisoformat(guest["expires_at"])
-            max_age = max(0, int((expires - datetime.now(timezone.utc)).total_seconds()))
-            cookie_options = {"secure": secure, "samesite": "strict", "path": "/", "max_age": max_age}
-            name = _tab_cookie_name(tab_id) if restoring else remembered_name
-            response.set_cookie(name, token, httponly=True, **cookie_options)
-            if not request.cookies.get(CSRF_COOKIE_NAME):
-                response.set_cookie(CSRF_COOKIE_NAME, secrets.token_urlsafe(24), **cookie_options)
-        no_store(response)
-        return {"guest": {**guest, "discord_linked": linked}}
+        return current_player(request, response, runtime, resolved)
