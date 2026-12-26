@@ -590,6 +590,10 @@ class LinkedGraveyardAssimilationTests(InheritedNativeFixture, unittest.TestCase
                     self.add(game.engine, "Containment Priest", seat="D")
                 self.exile(game, source)
                 link = self.link(game, source)
+                if case == "redirected":
+                    self.assertEqual({target.ref}, self.linked_refs(game, link))
+                    self.assertNotIn("+1/+1", game.state.cards[target.object_id].counters)
+                    prior = game.state.cards[target.object_id].logical_object_id
                 self.attack(game, [(body if case == "unrelated" else source, "D")])
                 self.assertEqual(0 if case == "unrelated" else 1, self.trigger_count(game, source))
                 if case == "stale":
@@ -609,19 +613,35 @@ class LinkedGraveyardAssimilationTests(InheritedNativeFixture, unittest.TestCase
                 elif case in ("stale", "unrelated", "redirected"):
                     self.assertEqual("exile", game.state.cards[target.object_id].zone)
                     self.assertNotIn("+1/+1", game.state.cards[target.object_id].counters)
+                    if case == "redirected":
+                        # CR 400.8: exiling an exiled card creates a new, unlinked object.
+                        returned = game.state.cards[target.object_id]
+                        self.assertNotEqual(prior, returned.logical_object_id)
+                        self.assertFalse(self.linked_refs(game, link))
+                        self.assertNotIn("borg", game.engine._effective_type_parts(returned)[1])
                 self.replay(game, load=True)
         with patch("quorune.linked_ability_exile_state.current_linked_ability_exile", return_value=()):
             self.assert_mutation_detected(type(self)("test_assessor_attack_choice"))
 
     def test_assessor_link_lifetime(self):
+        def tap_basic(seat, land, color):
+            self.priority(game, seat)
+            actor = "pilot:" + seat
+            actions = game.packet(actor, full=True)["decision"]["ctx"]["legal"]["actions"]
+            mana, = [row for row in actions if row["id"].startswith(f"activate:{land.ref}:")]
+            scenario.accepted_action(self, game.act, actor, {"action_id": mana["id"], "pay": "auto"})
+            self.assertTrue(game.state.cards[land.object_id].tapped)
+            self.assertEqual(1, game.state.players[seat].mana_pool[color])
+
         game, first = self.scene(70172040)
         second = self.add(game.engine, self.name, zone="hand", ref="second-assessor")
         old = self.add(game.engine, "Grizzly Bears", seat="B", zone="graveyard")
         current = self.add(game.engine, "Ornithopter", seat="C", zone="graveyard")
         blink = self.add(game.engine, "Cloudshift", zone="hand")
         bounce = self.add(game.engine, "Unsummon", zone="hand", seat="C")
-        self.add(game.engine, "Island", seat="C", ref="bounce-cost")
-        self.exile(game, first, extra={"C": 8, "B": 2, "W": 1})
+        plains = self.add(game.engine, "Plains", ref="blink-cost")
+        island = self.add(game.engine, "Island", seat="C", ref="bounce-cost")
+        self.exile(game, first, extra={"C": 8, "B": 2})
         original_link = self.link(game, first)
         self.cast_for(game, "A", second)
         self.target(game, "A", ["C"])
@@ -629,6 +649,7 @@ class LinkedGraveyardAssimilationTests(InheritedNativeFixture, unittest.TestCase
         second_link = self.link(game, second)
         self.assertEqual({old.ref}, self.linked_refs(game, original_link))
         self.assertEqual({current.ref}, self.linked_refs(game, second_link))
+        tap_basic("A", plains, "W")
         self.cast_for(game, "A", blink, [first.ref])
         self.target(game, "A", ["D"])
         self.assertIsNone(self.resolve(game))
@@ -639,6 +660,7 @@ class LinkedGraveyardAssimilationTests(InheritedNativeFixture, unittest.TestCase
         game = self.replay(game, load=True)
         self.attack(game, [(first, "B"), (second, "D")])
         self.assertEqual((1, 1), (self.trigger_count(game, first), self.trigger_count(game, second)))
+        tap_basic("C", island, "U")
         self.cast_for(game, "C", bounce, [second.ref])
         self.resolve_top(game)
         self.assertEqual("hand", game.state.cards[second.object_id].zone)
