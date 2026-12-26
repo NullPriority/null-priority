@@ -1,11 +1,11 @@
-"""Choose a linked exiled creature, else use the announced exile target."""
+"""Choose a current linked creature. Only the original Cube has an exile fallback."""
 from dataclasses import dataclass
 from ..native_rules import native
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..linked_exile_return_model import LINKED_EXILE_RETURN_OPERATION,LINKED_ABILITY_TIMING,LinkedExileReturnSpec,ExiledObjectIdentity
 from ..replacement.immutable import FrozenMap,thaw_value
 from ..rules.borg_assimilation import (
-    CAPABILITY, OPERATION, AssimilationLink, AssimilationSubject, incarnation_counter,
+    ATTACK_VERSION, CAPABILITY, OPERATION, AssimilationLink, AssimilationSubject, incarnation_counter,
 )
 from ..semantic_runtime.borg_return_intent import BorgReturnIntent, assimilation_counter
 from .model import ObjectChoice, SemanticChoiceError
@@ -48,10 +48,11 @@ def assimilation_return(actor: str, row, link: AssimilationLink, source_ref: str
 def _parse(effect,actor):
     fields={'op','schema_version','binding_id','cards','player','_source','_eligible','_parent'}
     if (set(effect) != fields or effect.get('op') != OPERATION or type(effect.get('schema_version')) is not int
-            or effect['schema_version'] != 1 or effect.get('player') != actor):
+            or effect['schema_version'] not in (1, ATTACK_VERSION) or effect.get('player') != actor):
         raise SemanticChoiceError('Assimilation lost its bound resolving context')
     targets = effect['cards']
     if (not isinstance(targets, (list, tuple))
+            or effect['schema_version'] == ATTACK_VERSION and targets
             or any(type(ref) is not str or not ref for ref in targets)
             or not isinstance(effect['_eligible'], (list, tuple))):
         raise SemanticChoiceError('Assimilation requires bound target and exile lists')
@@ -67,6 +68,7 @@ def _parse(effect,actor):
            for key in ('ref', 'object_id', 'logical_object_id')):
         raise SemanticChoiceError('Assimilation linked cards must be distinct')
     return link, identities, AssimilationSubject.for_operation(effect['op'])
+
 
 @dataclass(frozen=True,slots=True)
 class BorgAssimilationChoiceHandler:
@@ -93,9 +95,12 @@ class BorgAssimilationChoiceHandler:
         )
         rows = tuple(row for _, row in offered)
         targets = effect['cards']
-        route=native.native_borg_choice_route(len(rows),len(targets))
+        route = native.native_borg_choice_route(len(rows), len(targets))
         if route is None:raise SemanticChoiceError('Assimilation target set changed')
         if route==0:
+            if effect["schema_version"] == ATTACK_VERSION:
+                return automatic_preparation(continuation_effect=FrozenMap(effect),
+                                             reason="No linked creature card can be assimilated.")
             fallback={'op':LINKED_EXILE_RETURN_OPERATION,'phase':'exile','binding_id':effect['binding_id'],
                 'cards':list(targets),'spec':LinkedExileReturnSpec(schema_version=3,timing=LINKED_ABILITY_TIMING).to_dict()}
             return automatic_preparation(continuation_effect=FrozenMap(effect), reason='No linked creature card can be assimilated.', prepend_effects=(FrozenMap(fallback),))
@@ -127,6 +132,11 @@ class BorgAssimilationChoiceHandler:
                 or effect['_parent'] != continuation.stack_ref
                 or continuation.semantic_frame.stack_object != continuation.stack_ref):
             raise SemanticChoiceError('Assimilation stack changed')
+        if effect["schema_version"] == ATTACK_VERSION and (
+            set(response) - {"action", "action_id", "choice_schema", "card"}
+            or type(response.get("card")) is not str
+        ):
+            raise SemanticChoiceError("Choose exactly one linked creature card")
         ref=response.get('card');identity=next((v for v in identities if v.ref==ref),None)
         row = _row(query, identity, subject) if identity is not None else None
         if row is None:raise SemanticChoiceError('Choose one current original linked creature card')

@@ -1,9 +1,49 @@
-"""Compile the exact printed source-entry-or-attack Assimilate ability."""
+"""Source-spanned Assimilate triggers and linked graveyard exile pairs."""
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..native_rules import native
 native_borg_assimilation_line = native.native_borg_assimilation_line
 from ..rules.borg_assimilation import DEPENDENCIES, TEMPLATE, pair, condition, effect, target_schema
 from .gated_node import build_gated_triggered_node
+
+
+def linked_graveyard_assimilation_compiler(fallback, rows):
+    """Reserve both printed slots before the generic single-line graveyard exile."""
+    from ..rules import borg_assimilation as borg
+    from ..rules import linked_death_upkeep as linked
+
+    if len(rows) != 2:
+        return None
+    entry, attack = rows
+    if (entry[1].casefold().replace("’", "'") != "when this creature enters, exile target opponent's graveyard."
+            or attack[1].casefold() != "whenever this creature attacks, assimilate a creature card exiled with it."):
+        return None
+
+    def compile_trigger(**values):
+        span = values["span"]
+        if span not in (entry[2], attack[2]):
+            return fallback(**values)
+        first = span == entry[2]
+        original = entry if first else attack
+        if values["line"] != original[0] or values.get("material_line", original[1]) != original[1]:
+            return fallback(**values)
+        face = values["node_id"].rsplit(":n", 1)[0]
+        binding = borg.graveyard_pair(face, entry[2].line, attack[2].line)
+        result = (linked.instruction(binding, "exile", version=linked.GRAVEYARD_ASSIMILATION_VERSION)
+                  if first else borg.attack_effect(binding))
+        return build_gated_triggered_node(
+            node_id=values["node_id"], line=values["line"], span=span,
+            dependencies=linked.ASSIMILATION_EXILE_DEPENDENCIES if first else borg.ATTACK_DEPENDENCIES,
+            capability_registry=values["capability_registry"], capability_profile=values["capability_profile"],
+            residuals=values["residuals"], event="permanent.enter.self" if first else "creature.attacks",
+            event_condition=None if first else borg.attack_condition(),
+            reason="The graveyard exile and attack must retain the same linked creature-card identities",
+            template_id=borg.EXILE_TEMPLATE if first else borg.ATTACK_TEMPLATE, effects=(result,),
+            target_schema=linked.OPPONENT_GRAVEYARD_TARGET if first else None,
+            mechanics=("cr-603-handling-triggered-abilities", "cr-115-targets" if first else "assimilate"),
+        )
+
+    return compile_trigger
+
 
 def node(*,node_id,line,material_line,span,oracle_id,face_id,capability_registry,capability_profile,residuals):
     if not native_borg_assimilation_line(' '.join(material_line.split())):return None

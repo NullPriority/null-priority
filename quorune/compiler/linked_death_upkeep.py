@@ -20,6 +20,11 @@ _DEATH = re.compile(r"Whenever a nontoken creature you control dies, exile it\."
 def linked_death_upkeep_compiler(fallback, *, material_rows, card_name, permanent, graveyard_pair_only=False):
     if not permanent:
         return fallback
+    from .borg_assimilation import linked_graveyard_assimilation_compiler
+
+    assimilation = linked_graveyard_assimilation_compiler(fallback, material_rows)
+    if assimilation is not None:
+        return assimilation
     from ..rules import linked_death_cast as cast
 
     death = [span.line for _, text, span in material_rows if text.casefold() == cast.DEATH.casefold()]
