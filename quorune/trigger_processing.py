@@ -1994,9 +1994,9 @@ expire_next_cast_copy_triggers = expire_same_turn_spell_cast_triggers
 def expire_target_death_return_triggers(host: TriggerProcessingHost, *, include_current_turn: bool = False) -> None:
     from .delayed_object_model import TARGET_DEATH_RETURN_EVENT
     from .rules.experience_target_death import EVENT as TARGET_DEATH_EXPERIENCE_EVENT
-    from .rules.watched_death_counter_draw import EVENT as WATCHED_DEATH_COUNTER_DRAW_EVENT
+    from .rules.watched_death_counter_draw import EVENT as WATCHED_DEATH_COUNTER_DRAW_EVENT, FIGHT_EVENT
 
-    events = {TARGET_DEATH_RETURN_EVENT, TARGET_DEATH_EXPERIENCE_EVENT, WATCHED_DEATH_COUNTER_DRAW_EVENT}
+    events = {TARGET_DEATH_RETURN_EVENT, TARGET_DEATH_EXPERIENCE_EVENT, WATCHED_DEATH_COUNTER_DRAW_EVENT, FIGHT_EVENT}
     for trigger in host.state.delayed_triggers:
         if (trigger.active and trigger.event_kind in events
                 and _delay_expired(trigger.expires_turn_sequence, host.state.turn_sequence,
