@@ -22,6 +22,7 @@ MANIFEST_CARDS = {
 SCENE_BUILDERS = {
     "assist": ("assist_scene", "build_assist_scene"),
     "attachment": ("attachment_scene", "build_attachment_scene"),
+    "balor": ("mode_scene", "build_balor_scene"),
     "battle": ("battle_scene", "build_battle_scene"),
     "cleanup": ("cleanup_scene", "build_cleanup_scene"),
     "combat": ("combat_scene", "build_combat_scene"),
