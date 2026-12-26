@@ -874,11 +874,13 @@ class FixedCreaturePowerDamageRuntimeTests(InheritedNativeFixture, unittest.Test
         from quorune.rules.variant_spec import Variant, VariantSpec
         from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
-        game, source, first, rival = self._entry_fight_game(70114961)
-        ally = self.add(game.engine, "Grizzly Bears", seat="C", ref="ally")
+        game, source, first, _ = self._entry_fight_game(70114961, rival=None)
+        ally = self.add(game.engine, "Grizzly Bears", seat="B", ref="ally")
+        rival = self.add(game.engine, "Grizzly Bears", seat="C", ref="rival")
         order = tuple(game.state.turn_order)
+        self.assertEqual(("A", "B", "C", "D"), order)
         variant = VariantSpec.resolve(Variant.TEAM_VS_TEAM, order,
-                                      teams=tuple("blue" if seat in "AC" else "red" for seat in order))
+                                      teams=("blue", "blue", "red", "red"))
         game.state.config.multiplayer = variant
         game.state.influence_snapshot = variant.turn_start(order).influence
         self._enter_fight(game, source)
