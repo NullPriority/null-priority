@@ -893,8 +893,9 @@ class BalorNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.assertNotEqual("exact", neighbor.status, new)
 
     def test_rejects_malformed_subscriptions_branches_and_dependencies(self):
+        from copy import deepcopy
+
         from quorune.card_programs.binding import bind_semantic_program_runtime
-        from quorune.replacement.immutable import thaw_value
         from quorune.rules.modal_node_capabilities import modal_schema_runtime_dependencies
 
         game = self.session(603310)
@@ -902,10 +903,11 @@ class BalorNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, source)
         program, = [p for p in game.engine.semantics.programs_for_oracle(source.oracle_id)
                     if p.event == "creature.attacks"]
+        original = deepcopy(program.to_dict())
 
         def denied(**changes):
             result = bind_semantic_program_runtime(
-                replace(program, **changes), capability_registry=self.registry, profile="commander_review",
+                replace(deepcopy(program), **changes), capability_registry=self.registry, profile="commander_review",
             )
             self.assertFalse(result["strict"], changes)
             self.assertTrue(result["blockers"])
@@ -939,13 +941,21 @@ class BalorNativeTests(InheritedNativeFixture, unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "primary event must match"):
             replace(program, event="creature.dies")
         denied(coverage=tuple(c for c in program.coverage if c != "current_ability_fragment_required"))
-        for index in (0, 1):
-            condition = thaw_value(program.event_condition)
-            condition["event_subscriptions"][index]["condition"]["op"] = "ne"
-            denied(event_condition=condition)
-            condition["event_subscriptions"].pop(index)
-            with self.assertRaisesRegex(ValueError, "at least two subscriptions"):
-                replace(program, event_condition=condition)
+        events = ("creature.attacks", "creature.dies")
+        expected = [{"event": event, "condition": {"field": "card", "op": "eq", "value": "$source.ref"}}
+                    for event in events]
+        self.assertEqual({"event_subscriptions": expected}, original["event_condition"])
+        for index, event in enumerate(events):
+            with self.subTest(subscription=event, mutation="wrong source"):
+                condition = deepcopy(original["event_condition"])
+                condition["event_subscriptions"][index]["condition"]["op"] = "ne"
+                blockers = denied(event_condition=condition)
+                self.assertTrue(any(b.startswith("runtime_modal_event:invalid:") for b in blockers), blockers)
+            with self.subTest(subscription=event, mutation="missing"):
+                condition = deepcopy(original["event_condition"])
+                self.assertEqual(expected[index], condition["event_subscriptions"].pop(index))
+                with self.assertRaisesRegex(ValueError, "at least two subscriptions"):
+                    replace(program, event_condition=condition)
         denied(event_condition={"field": "card", "op": "eq", "value": "$source.ref"})
         for path, value in (
             (("globally_distinct",), False), (("min_modes",), 0), (("max_modes",), 2),
@@ -958,15 +968,16 @@ class BalorNativeTests(InheritedNativeFixture, unittest.TestCase):
             (("modes", "mode_3", "effects", 0, "amount"), 3),
         ):
             with self.subTest(path=path):
-                schema = thaw_value(program.target_schema)
+                schema = deepcopy(original["target_schema"])
                 parent = schema
                 for part in path[:-1]:
                     parent = parent[part]
                 parent[path[-1]] = value
                 denied(target_schema=schema)
-        schema = thaw_value(program.target_schema)
+        schema = deepcopy(original["target_schema"])
         del schema["modes"]["mode_3"]
         denied(target_schema=schema)
+        self.assertEqual(original, program.to_dict())
         # An unrelated modal shape gains no authority from adding the flag.
         from quorune.rules.target_announcements import attack_or_opponent_spell_target_modal_schema
         neighbor = attack_or_opponent_spell_target_modal_schema()
