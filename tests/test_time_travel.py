@@ -43,7 +43,12 @@ class ControllerAttackLibrarySuspendTests(InheritedNativeFixture, unittest.TestC
 
     @classmethod
     def setUpClass(cls):
-        native_fixture.finish_native_database(cls, resolve_pinned_card_db(), deck_name="Declared attack")
+        from fixture_db_support import attach_fixture_db_deck
+
+        attach_fixture_db_deck(
+            cls, resolve_pinned_card_db(), "Declared attack",
+            commander="Isamaru, Hound of Konda", land="Plains", land_count=30,
+        )
 
     tearDownClass = native_fixture.native_database_teardown(temporary_attribute=None)
     _assert_suspended = suspension.CastSpellSuspendTests._assert_suspended
