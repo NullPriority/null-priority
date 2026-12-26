@@ -1132,6 +1132,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "ability.activated.self_zone_move",
                 "ability.activated.unearth",
                 "continuous.ability.battlefield_creature_activation_grant",
+                "continuous.ability.controller_graveyard_artifact_activation_grant",
                 "continuous.ability.graveyard_creature_activation_grant",
                 "continuous.ability.opponent_creature_activation_grant",
                 "continuous.ability.graveyard_unearth_grant",
