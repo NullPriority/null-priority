@@ -4,10 +4,13 @@ from copy import deepcopy
 from dataclasses import dataclass
 from . import regex_working_set as re
 
-from ..named_search_model import NamedZoneSearchSpec, NAMED_ZONE_SEARCH_MECHANIC
+from ..named_search_model import (
+    BASIC_OR_NAMED_TEMPLATE, NAMED_ZONE_SEARCH_MECHANIC, NamedZoneSearchSpec,
+)
 
 _SEARCH = re.compile(
-    r"(?P<optional>You may search|Search) your library and/or graveyard for a card named "
+    r"(?P<optional>You may search|Search) your library and/or graveyard for "
+    r"(?P<basic>a basic land card or )?a card named "
     r"(?P<name>.+?), reveal it, (?:and |then )?put it into your hand\. "
     r"If you search(?:ed)? your library this way, shuffle\.", re.I)
 _START = re.compile(r"(?:You may search|Search) your library and/or graveyard\b", re.I)
@@ -18,7 +21,8 @@ class NamedZoneSearchTemplate:
     spec: NamedZoneSearchSpec
 
     def compiled(self):
-        return "named-library-graveyard-search-v1", (self.spec.instruction(),), None, (NAMED_ZONE_SEARCH_MECHANIC,)
+        template = BASIC_OR_NAMED_TEMPLATE if self.spec.basic_land else "named-library-graveyard-search-v1"
+        return template, (self.spec.instruction(),), None, (NAMED_ZONE_SEARCH_MECHANIC,)
 
 
 def named_zone_search_template(text):
@@ -29,7 +33,8 @@ def named_zone_search_template(text):
     if not name[0].isupper() or any(word in name.casefold() for word in (" named ", " or ", "this way", "chosen name")):
         return None
     try:
-        return NamedZoneSearchTemplate(NamedZoneSearchSpec(name, match["optional"].casefold().startswith("you may")))
+        optional = match["optional"].casefold().startswith("you may")
+        return NamedZoneSearchTemplate(NamedZoneSearchSpec(name, optional, basic_land=bool(match["basic"])))
     except ValueError:
         return None
 
@@ -41,7 +46,7 @@ def named_zone_search_sequence_template(text, *, compile_prefix):
         return None
     split = starts[0].start();prefix = text[:split].strip()
     search = named_zone_search_template(text[split:])
-    if search is None or not prefix.endswith("."):
+    if search is None or search.spec.basic_land or not prefix.endswith("."):
         return None
     first = compile_prefix(prefix)
     if first[0] is None or not first[1] or len(first[1]) > 7:

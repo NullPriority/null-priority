@@ -216,7 +216,11 @@ def fixed_power_toughness_anthem_handler(
     if power == 0 and toughness == 0:
         return None
     capability = "continuous.power_toughness.fixed_anthem"
-    if predicate.state_predicate is not None and predicate.state_predicate.face_down is True:
+    if predicate.subtypes_all == ("spacecraft",):
+        if (power, toughness) != (3, 3) or relation != "source_controller" or exclude_source:
+            return None
+        capability = (capability, "static.anthem.spacecraft_creatures_plus_three")
+    elif predicate.state_predicate is not None and predicate.state_predicate.face_down is True:
         from ..object_predicate import FACE_DOWN_CREATURE_QUERY_CAPABILITY
 
         capability = (capability, FACE_DOWN_CREATURE_QUERY_CAPABILITY)

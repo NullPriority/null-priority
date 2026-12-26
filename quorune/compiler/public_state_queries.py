@@ -737,7 +737,12 @@ def fixed_power_toughness_battlefield_query(
     """Apply the closed layer-7c subject policy before parsing its query."""
 
     del oracle_line
-    if " ".join(subject.casefold().split()) == "face-down creatures you control":
+    normalized = " ".join(subject.casefold().split())
+    if normalized == "spacecraft creatures you control":
+        return "source_controller", ObjectQuerySpec(
+            zones=("battlefield",), types_all=("creature",), subtypes_all=("spacecraft",),
+        ), False
+    if normalized == "face-down creatures you control":
         return "source_controller", ObjectQuerySpec(
             zones=("battlefield",), types_all=("creature",),
             state_predicate=PermanentStatePredicateSpec(face_down=True),

@@ -198,7 +198,23 @@ class NamedZoneSearchRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "named-zone-search.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", FIXTURE], path)
+        from fixture_db_support import write_fixture_card_subset
+
+        folder = ROOT / "tests/fixtures"
+        added = (
+            ("pinned-ci-backfill-part-01-cards.json", ("Captain Kirk, Boldly Going",)),
+            ("pinned-ci-backfill-part-02-cards.json", ("Starship Enterprise",)),
+            ("station-symbol-cards.json", ("Galvanizing Sawship",)),
+            ("darksteel-reactor-cards.json", ("Vampire Hexmage", "Stifle")),
+            ("magewright-stone-target-cards.json", ("Ensoul Artifact",)),
+            ("oath-loyalty-usage-cards.json", ("Mirror Gallery",)),
+            ("attacking-card-entry-cards.json", ("Jace Beleren", "Ilharg, the Raze-Boar")),
+            ("additional-combat-and-main-cards.json", ("Relentless Assault",)),
+            ("announced-populate-cards.json", ("Soul Warden",)),
+            ("creature-target-controller-controls-island-cards.json", ("Tropical Island",)),
+        )
+        subsets = [write_fixture_card_subset(folder, path.parent, basename, names) for basename, names in added]
+        build_fixture_database([folder / "bound-effect-program-cards.json", FIXTURE, *subsets], path)
         finish_bound_native_database(cls, path, deck_name="Named search witnesses")
 
     tearDownClass = native_database_teardown()
@@ -236,6 +252,557 @@ class NamedZoneSearchRuntimeTests(unittest.TestCase):
 
     def reject(self, session, principal, response):
         assert_rejected_action_preserves_state_hash(self, session, principal, response)
+
+    def _search_source(self, seed, *, cast=True):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Captain Kirk, Boldly Going", zone="hand" if cast else "battlefield")
+        self.assertEqual("5228fffe-6347-4177-bccb-b15621c7159c", source.oracle_id)
+        return game, source
+
+    def _start_search_game(self, game, source, *controls):
+        for card in controls:
+            self.closed(game, card)
+        self.prepare(game, source, {color: 12 for color in ("C", "W", "U", "B", "R", "G")})
+        self.checkpoint(game)
+
+    def _open_zone_choice(self, game, source):
+        self.cast_offered(game, source)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertEqual(["pilot:A"], game.pending_principals())
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self.assertEqual(1, len(game.state.stack))
+        self.assertEqual(source.object_id, game.state.stack[-1].source_object_id)
+        self.assertFalse(game.state.stack[-1].targets)
+
+    def _search_result(self, game, zones, refs):
+        event = next(e for e in reversed(game.state.events) if e.code == "library.search")
+        self.assertEqual(zones, event.details["searched_zones"])
+        self.assertEqual(refs, event.details["objects"])
+        self.assertEqual(len(refs), event.details["count"])
+        self.assertIs(event.details["revealed"], True)
+        return event
+
+    def _advance_to_attack(self, game):
+        for _ in range(120):
+            kind = game.state.pending_decision.kind
+            if kind == "combat.attackers":
+                self.assertEqual(["pilot:A"], game.pending_principals())
+                return
+            self.assertIn(kind, {"priority", "combat.blockers"})
+            action = {"action_id": "block", "blocks": {}} if kind == "combat.blockers" else {"action_id": "pass"}
+            scenario.accepted_action(self, game.act, game.pending_principals()[0], action)
+        self.fail("The issued decisions never reached the next attack declaration")
+
+    def test_spacecraft_anthem_source_attacks_with_vigilance(self):
+        for index, state in enumerate(("sick", "tapped", "ready")):
+            with self.subTest(state=state):
+                game, source = self._search_source(196001 + index, cast=state == "sick")
+                other = self.add(game.engine, "Grizzly Bears")
+                other.acquired_control_turn_count = -1
+                if state != "sick":
+                    source.acquired_control_turn_count = -1
+                    source.tapped = state == "tapped"
+                self._start_search_game(game, source)
+                if state == "sick":
+                    self._open_zone_choice(game, source)
+                    self.choose_zone(game, "graveyard")
+                    self.take(game, [])
+                live = game.state.cards[source.object_id]
+                self.assertIn("vigilance", game.engine._combat_keywords(live))
+                self.assertEqual((3, 4), self._stats(game, live))
+                self._advance_to_attack(game)
+                attack = {"action_id": "attack", "attackers": {live.ref: "B"}}
+                if state != "ready":
+                    self.reject(game, "pilot:A", attack)
+                    scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "attack", "attackers": {}})
+                else:
+                    scenario.accepted_action(self, game.act, "pilot:A", attack)
+                    self.assertFalse(game.state.cards[source.object_id].tapped)
+                    self.assertEqual("semantic.choice", self.resolve(game).kind)
+                    self.assertEqual([source.object_id], [item.source_object_id for item in game.state.stack])
+                    self.choose_zone(game, "graveyard")
+                    self.take(game, [])
+                self.replay(game, load=True)
+
+    def _stats(self, game, card):
+        return tuple(game.engine._numeric_stat(card.object_id, field) for field in ("power", "toughness"))
+
+    def _activate(self, game, permanent, **fields):
+        self.until(game, lambda: game.pending_principals() == ["pilot:A"])
+        prefix = "activate:" + permanent.ref + ":"
+        action, = [row for row in self.actions(game) if row["id"].startswith(prefix)]
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], **fields})
+        self.assertIsNone(self.resolve(game))
+
+    def test_controlled_spacecraft_bonus_tracks_station_and_type_changes(self):
+        game, source = self._search_source(196010, cast=False)
+        ship = self.add(game.engine, "Galvanizing Sawship")
+        enemy = self.add(game.engine, "Galvanizing Sawship", seat="B", ref="opposing-ship")
+        enemy.counters["charge"] = 3
+        clear = self.add(game.engine, "Vampire Hexmage")
+        artifact = self.add(game.engine, "Generic Bound Mentor")
+        animation = self.add(game.engine, "Ensoul Artifact", zone="hand")
+        remove = self.add(game.engine, "Unsummon", zone="hand")
+        self._start_search_game(game, source, ship, clear, animation, remove)
+        self.assertIsNone(game.engine._effective_card_data(ship)["power"])
+        self.assertEqual((6, 5), self._stats(game, enemy))
+        self.assertEqual((3, 4), self._stats(game, source))
+        printed = self.db.by_oracle_id(artifact.oracle_id)
+        self.assertEqual((int(printed.power), int(printed.toughness)), self._stats(game, artifact))
+        self._activate(game, ship, cost_cards=[source.ref])
+        self.assertEqual({"charge": 3}, game.state.cards[ship.object_id].counters)
+        self.assertEqual((9, 8), self._stats(game, ship))
+        self.assertIn(ship.printed_name, str(game.packet("spectator", full=True)["state"]))
+        self.assertNotIn(remove.ref, str(game.packet("spectator", full=True)["state"]))
+        self._assert_live_receiver_query(game, source)
+        self._activate(game, clear, targets=[ship.ref], pay="auto")
+        self.assertFalse(game.state.cards[ship.object_id].counters)
+        self.assertIsNone(game.engine._effective_card_data(game.state.cards[ship.object_id])["power"])
+        self.cast_offered(game, animation, targets=[ship.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((8, 8), self._stats(game, ship))
+        self.cast_offered(game, remove, targets=[source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        self.assertEqual((5, 5), self._stats(game, ship))
+        self.assertFalse(game.state.cards[ship.object_id].counters)
+        self.replay(game, load=True)
+
+        game, first = self._search_source(196011, cast=False)
+        self.add(game.engine, "Mirror Gallery")
+        second = self.add(game.engine, first.printed_name, ref="second-source")
+        ship = self.add(game.engine, "Galvanizing Sawship")
+        ship.counters.update({"charge": 3, "+1/+1": 1})
+        steal = self.add(game.engine, "Act of Aggression", seat="B", zone="hand")
+        game.state.players["B"].mana_pool.update({"R": 5, "C": 5})
+        self._start_search_game(game, first, second, ship, steal)
+        self.assertEqual((13, 12), self._stats(game, ship))
+        self._reply_to_search(game, steal, second.ref)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("B", game.state.cards[second.object_id].controller)
+        self.assertEqual((10, 9), self._stats(game, ship))
+        self.replay(game, load=True)
+
+    def _assert_live_receiver_query(self, game, source):
+        from quorune.object_predicate import ObjectQuerySpec
+        from quorune.object_query import object_matches_query
+
+        program, = [p for p in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if "static.anthem.spacecraft_creatures_plus_three" in p.capability_dependencies]
+        condition = program.handlers[0]["condition"]
+        self.assertFalse(condition["exclude_source"])
+        query = ObjectQuerySpec.from_dict(condition["predicate"])
+        original = next(row for row in game.engine.affected_permanent_object_rows("A")
+                        if row.object_id == source.object_id)
+        self.assertFalse(object_matches_query(original, query))
+        changed = replace(original, types=("artifact", "creature"), subtypes=("spacecraft",))
+        self.assertTrue(object_matches_query(changed, query))
+        self.assertFalse(object_matches_query(replace(changed, zone="hand"), query))
+        self.assertFalse(object_matches_query(replace(changed, subtypes=("vehicle",)), query))
+
+    def _reply_to_search(self, game, reply, target):
+        self.until(game, lambda: game.pending_principals() == ["pilot:B"])
+        action = next(row for row in self.actions(game, "B") if row["id"] == "cast:" + reply.ref)
+        command = {"action_id": action["id"], "targets": [target], "pay": "auto"}
+        if action.get("cost_options"):
+            command["cost_option"] = action["cost_options"][0]["id"]
+        scenario.accepted_action(self, game.act, "pilot:B", command)
+
+    def test_enter_or_attack_search_uses_original_controller_and_event(self):
+        exercised = set()
+        for index, response in enumerate(("Stifle", "Unsummon", "Act of Aggression")):
+            with self.subTest(response=response):
+                game, source = self._search_source(196020 + index)
+                reply = self.add(game.engine, response, seat="B", zone="hand")
+                found = self.add(game.engine, "Forest", zone="graveyard", ref="original-find")
+                other = self.add(game.engine, "Forest", seat="B", zone="graveyard", ref="opposing-find")
+                game.state.players["B"].mana_pool.update({"R": 5, "C": 5, "U": 1})
+                self._start_search_game(game, source, reply)
+                self.cast_offered(game, source)
+                self.until(game, lambda: game.state.cards[source.object_id].zone == "battlefield"
+                           and bool(game.state.stack))
+                trigger, = game.state.stack
+                self.assertEqual(("triggered_ability", source.object_id, "A"),
+                                 (trigger.kind, trigger.source_object_id, trigger.controller))
+                self._reply_to_search(game, reply, trigger.ref if response == "Stifle" else source.ref)
+                if response == "Stifle":
+                    self.assertIsNone(self.resolve(game))
+                    self.assertFalse(any(e.code == "library.search" for e in game.state.events))
+                else:
+                    self.assertEqual("semantic.choice", self.resolve(game).kind)
+                    current = game.state.cards[source.object_id]
+                    if response == "Unsummon":
+                        self.assertEqual("hand", current.zone)
+                    else:
+                        self.assertEqual("B", current.controller)
+                    self.reject(game, "pilot:B", {"action_id": "choose", "choice": "graveyard"})
+                    self.choose_zone(game, "graveyard")
+                    self.assertEqual([found.ref], self.packet(game)["legal_actions"][0]["choice_schema"]["legal_refs"])
+                    self.take(game, [found.ref])
+                    self.assertEqual("hand", game.state.cards[found.object_id].zone)
+                self.assertEqual("graveyard", game.state.cards[other.object_id].zone)
+                self.replay(game, load=True)
+                exercised.add(response)
+        self.assertEqual({"Stifle", "Unsummon", "Act of Aggression"}, exercised)
+        self._assert_entry_order_and_repeat_attacks()
+
+    def _assert_entry_order_and_repeat_attacks(self):
+        game, source = self._search_source(196023)
+        observer = self.add(game.engine, "Soul Warden", seat="B")
+        self._start_search_game(game, source, observer)
+        self.cast_offered(game, source)
+        self.until(game, lambda: len(game.state.stack) == 2)
+        self.assertEqual([source.object_id, observer.object_id], [it.source_object_id for it in game.state.stack])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertEqual(41, game.state.players["B"].life)
+        self.choose_zone(game, "graveyard")
+        self.take(game, [])
+        self.replay(game, load=True)
+
+        game, source = self._search_source(196024, cast=False)
+        source.acquired_control_turn_count = -1
+        extra = self.add(game.engine, "Relentless Assault", zone="hand")
+        walker = self.add(game.engine, "Jace Beleren", seat="B")
+        walker.counters["loyalty"] = 4
+        self._start_search_game(game, source, extra)
+        self.cast_offered(game, extra)
+        self.assertIsNone(self.resolve(game))
+        for defender in (walker.ref, "C"):
+            self._advance_to_attack(game)
+            scenario.accepted_action(self, game.act, "pilot:A", {
+                "action_id": "attack", "attackers": {source.ref: defender},
+            })
+            self.assertEqual("semantic.choice", self.resolve(game).kind)
+            self.assertEqual(1, len(game.state.stack))
+            self.choose_zone(game, "graveyard")
+            self.take(game, [])
+        self.assertEqual(2, sum(e.code == "library.search" for e in game.state.events))
+        self.replay(game, load=True)
+
+        game, source = self._search_source(196025)
+        attacker = self.add(game.engine, "Ilharg, the Raze-Boar")
+        attacker.acquired_control_turn_count = -1
+        self._start_search_game(game, source, attacker)
+        self._advance_to_attack(game)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "attack", "attackers": {attacker.ref: "B"}})
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "card": source.ref})
+        self.choose_zone(game, "C")
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertEqual("C", game.state.combat.attackers[source.object_id])
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertEqual([source.object_id], [item.source_object_id for item in game.state.stack])
+        self.choose_zone(game, "graveyard")
+        self.take(game, [])
+        self.assertEqual(1, sum(e.code == "library.search" for e in game.state.events))
+        self.replay(game, load=True)
+
+    def test_basic_or_named_search_selects_exact_zones_and_respects_prohibitions(self):
+        for index, restriction in enumerate(("Mindlock Orb", "Aven Mindcensor")):
+            with self.subTest(restriction=restriction):
+                game, source = self._search_source(196030 + index)
+                lock = self.add(game.engine, restriction, seat="B")
+                public = self.add(game.engine, "Starship Enterprise", zone="graveyard")
+                hidden = self.add(game.engine, "Starship Enterprise", zone="library", ref="unseen-search-card")
+                for k in range(4):
+                    self.add(game.engine, "Forest", zone="library", ref=f"land-choice-{k}")
+                self._start_search_game(game, source, lock)
+                before = self.shuffles(game)
+                order = tuple(game.state.players["A"].zones["library"])
+                self._open_zone_choice(game, source)
+                for seat in "ABCD":
+                    self.assertNotIn(hidden.ref, str(game.packet("pilot:" + seat, full=True)))
+                self.reject(game, "pilot:A", {"action_id": "choose", "choice": "decline"})
+                self.reject(game, "pilot:B", {"action_id": "choose", "choice": "graveyard"})
+                if index == 0:
+                    for invalid in ("library", "both"):
+                        self.reject(game, "pilot:A", {"action_id": "choose", "choice": invalid})
+                    self.choose_zone(game, "graveyard")
+                    packet = self.packet(game)
+                    self.assertEqual(["graveyard"], packet["search_spec"]["zone"])
+                    self.assertNotIn("search_window", packet)
+                    self.assertEqual([public.ref], packet["legal_actions"][0]["choice_schema"]["legal_refs"])
+                else:
+                    self.choose_zone(game, "both")
+                    packet = self.packet(game)
+                    self.assertEqual(4, len(packet["search_window"]))
+                    schema = packet["legal_actions"][0]["choice_schema"]
+                    self.assertEqual(1, schema["minimum"])
+                    self.assertEqual({public.ref} | {f"land-choice-{k}" for k in range(4)}, set(schema["legal_refs"]))
+                self.assertNotIn(hidden.ref, str(packet))
+                self.reject(game, "pilot:A", {"action_id": "choose", "search_cards": [hidden.ref]})
+                self.take(game, [public.ref])
+                self.assertEqual("hand", game.state.cards[public.object_id].zone)
+                self.assertEqual(before + index, self.shuffles(game))
+                self.assertCountEqual(order, game.state.players["A"].zones["library"])
+                if index == 0:
+                    self.assertEqual(order, tuple(game.state.players["A"].zones["library"]))
+                self.replay(game, load=True)
+
+    def test_basic_or_named_search_preserves_public_minimum_and_one_card_limit(self):
+        cases = (("both", "graveyard"), ("both", "library"), ("library", None), ("graveyard", "graveyard"))
+        exercised = set()
+        for index, (zones, chosen) in enumerate(cases):
+            with self.subTest(zones=zones, chosen=chosen):
+                game, source = self._search_source(196040 + index)
+                land = self.add(game.engine, "Forest", zone="library", ref="private-forest")
+                ship = self.add(game.engine, "Starship Enterprise", zone="graveyard")
+                misses = [self.add(game.engine, name, zone="graveyard", ref=f"unrelated-{j}")
+                          for j, name in enumerate(("Tropical Island", "Galvanizing Sawship", "Command Tower"))]
+                self._start_search_game(game, source)
+                self._open_zone_choice(game, source)
+                self.choose_zone(game, zones)
+                schema = self.packet(game)["legal_actions"][0]["choice_schema"]
+                refs = schema["legal_refs"]
+                self.assertEqual(1, schema["maximum"])
+                self.assertEqual(int(zones != "library"), schema["minimum"])
+                self.assertEqual(zones != "graveyard", land.ref in refs)
+                self.assertEqual(zones != "library", ship.ref in refs)
+                self.assertFalse({miss.ref for miss in misses}.intersection(refs))
+                if zones != "library":
+                    self.reject(game, "pilot:A", {"action_id": "choose", "search_cards": []})
+                if zones == "both":
+                    self.reject(game, "pilot:A", {"action_id": "choose", "search_cards": [ship.ref, land.ref]})
+                selected = {"library": land, "graveyard": ship}.get(chosen)
+                self.take(game, [selected.ref] if selected else [])
+                for card, original in ((land, "library"), (ship, "graveyard")):
+                    self.assertEqual("hand" if card is selected else original, game.state.cards[card.object_id].zone)
+                self.replay(game, load=True)
+                exercised.add((zones, chosen))
+        self.assertEqual(set(cases), exercised)
+
+        game, source = self._search_source(196044)
+        for oid in list(game.state.players["A"].zones["library"]):
+            game.engine.move_card(oid, "exile", log=False)
+        self._start_search_game(game, source)
+        self._open_zone_choice(game, source)
+        before = self.shuffles(game)
+        self.choose_zone(game, "both")
+        self.assertEqual([], self.packet(game)["legal_actions"][0]["choice_schema"]["legal_refs"])
+        self.take(game, [])
+        self.assertEqual(before + 1, self.shuffles(game))
+        self._search_result(game, ["library", "graveyard"], [])
+        self.replay(game, load=True)
+
+    def test_basic_or_named_search_reveals_before_conditional_shuffle_and_replays(self):
+        cases = (("library", "library"), ("both", "graveyard"), ("graveyard", "graveyard"), ("library", None))
+        for index, (scope, origin) in enumerate(cases):
+            with self.subTest(scope=scope, origin=origin):
+                game, source = self._search_source(196050 + index)
+                hidden = self.add(game.engine, "Forest", zone="library", ref="private-unselected")
+                find = self.add(game.engine, "Starship Enterprise", zone=origin or "library", ref="actual-result")
+                self._start_search_game(game, source)
+                before = self.shuffles(game)
+                self._open_zone_choice(game, source)
+                game = self.replay(game, load=True)
+                self.choose_zone(game, scope)
+                for seat in "BCD":
+                    self.assertNotIn(hidden.ref, str(game.packet("pilot:" + seat, full=True)))
+                self.assertNotIn(hidden.ref, str(game.packet("spectator", full=True)))
+                self.assertEqual(scope != "graveyard", hidden.ref in str(self.packet(game)))
+                game = self.replay(game, load=True)
+                selected = [find.ref] if origin else []
+                offset = len(game.state.events)
+                self.take(game, selected)
+                zones = ["library", "graveyard"] if scope == "both" else [scope]
+                self._search_result(game, zones, selected)
+                relevant = [e.code for e in game.state.events[offset:] if e.code in {"library.search", "library.shuffle"}]
+                searched = "library" in zones
+                self.assertEqual(["library.search"] + ["library.shuffle"] * searched, relevant)
+                self.assertEqual(before + int(searched), self.shuffles(game))
+                self.assertEqual("hand" if origin else "library", game.state.cards[find.object_id].zone)
+                for seat in "BCD":
+                    self.assertNotIn(hidden.ref, str(game.packet("pilot:" + seat, full=True)))
+                self.replay(game, load=True)
+        self._replace_found_card_destination()
+
+    def _replace_found_card_destination(self):
+        game, source = self._search_source(196055)
+        found = self.add(game.engine, "Starship Enterprise", zone="library")
+        for card in game.state.cards.values():
+            if card.owner == "A" and card.is_commander:
+                card.is_commander = False
+                card.commander_designation_id = None
+        found.is_commander = True
+        found.commander_designation_id = "commander:" + found.object_id
+        game.state.commander_oracle_ids["A"] = [found.oracle_id]
+        self._start_search_game(game, source)
+        self._open_zone_choice(game, source)
+        before = self.shuffles(game)
+        self.choose_zone(game, "library")
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "search_cards": [found.ref]})
+        self.assertEqual("replacement.order", game.state.pending_decision.kind)
+        self.assertEqual("library", game.state.cards[found.object_id].zone)
+        self.assertEqual(before, self.shuffles(game))
+        game = self.replay(game, load=True)
+        apply = next(row["id"] for row in self.packet(game)["options"] if not row["id"].startswith("decline:"))
+        command = {"action_id": "choose", "choices": {"replacement": apply}}
+        self.reject(game, "pilot:B", command)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("command", game.state.cards[found.object_id].zone)
+        self.assertEqual(before + 1, self.shuffles(game))
+        self.replay(game, load=True)
+
+    def test_basic_or_named_search_rejects_forged_scopes_and_keeps_all_siblings(self):
+        from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+        from quorune.named_search_model import BASIC_OR_NAMED_CAPABILITY, NamedZoneSearchSpec
+        from quorune.rules.event_subscriptions import FixedEventSubscriptionSet
+
+        game, source = self._search_source(196060)
+        found = self.add(game.engine, "Forest", zone="graveyard", ref="only-eligible")
+        wrong = self.add(game.engine, "Tropical Island", zone="graveyard")
+        self._start_search_game(game, source)
+        record = self.db.by_oracle_id(source.oracle_id)
+        self.assertFalse(self.db.rulings(record))
+        self.assertEqual(("{1}{G}{W}{U}", "3", "4"), (record.mana_cost, record.power, record.toughness))
+        self.assertFalse(any(record.name in handler.face_names for handler in discover_p2_face_handlers()))
+        profile = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(record, **profile)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertFalse(ir.material_residuals)
+        nodes = ir.faces[0].nodes
+        self.assertEqual(record.oracle_text.splitlines(), [node.text for node in nodes])
+        for node in nodes:
+            self.assertTrue(node.exact and node.lowerable)
+            self.assertEqual(node.text, record.oracle_text[node.span.start:node.span.end])
+        keyword, anthem, trigger = nodes
+        self.assertEqual("printed-keyword-list-v1", keyword.template_id)
+        self.assertEqual("continuous-fixed-query-anthem-v2", anthem.template_id)
+        self.assertEqual("permanent.enter", trigger.event)
+        self.assertIsNone(trigger.target_schema)
+        self.assertEqual((NamedZoneSearchSpec("Starship Enterprise", False, basic_land=True).instruction(),),
+                         tuple(trigger.effects))
+        programs = game.engine.semantics.programs_for_oracle(source.oracle_id)
+        search, = [prog for prog in programs if BASIC_OR_NAMED_CAPABILITY in prog.capability_dependencies]
+        subs = FixedEventSubscriptionSet.from_condition(search.event_condition)
+        self.assertEqual(["permanent.enter", "creature.attacks"], [s.event for s in subs.subscriptions])
+        self._assert_search_authority(programs, search, record, profile)
+        self._open_zone_choice(game, source)
+        for illegal in ("exile", "decline", "hand"):
+            self.reject(game, "pilot:A", {"action_id": "choose", "choice": illegal})
+        self.choose_zone(game, "graveyard")
+        self._assert_union_payload(game)
+        self.reject(game, "pilot:B", {"action_id": "choose", "search_cards": [found.ref]})
+        for refs in ([], [wrong.ref], ["stale-incarnation"], [found.ref, found.ref]):
+            self.reject(game, "pilot:A", {"action_id": "choose", "search_cards": refs})
+        self.reject(game, "pilot:A", {"action_id": "choose", "search_cards": [found.ref], "zone": "library"})
+        game = self.replay(game, load=True)
+        self.take(game, [found.ref])
+        self.assertEqual("hand", game.state.cards[found.object_id].zone)
+        self.replay(game, load=True)
+        self._assert_minimum_mutation()
+
+    def _assert_union_payload(self, game):
+        from copy import deepcopy
+        from quorune.errors import GameRuleError
+        from quorune.library_search_model import counted_search_bound_dependencies, is_counted_library_search
+        from quorune.named_search_model import NamedZoneSearchSpec, decode_named_zone_selection
+        from quorune.selection.search_descriptor_validation import (
+            materialize_semantic_search_bound, validate_semantic_search_descriptor,
+        )
+
+        from quorune.object_predicate import ObjectQuerySpec
+        from quorune.object_query import ObjectQueryResult
+        from quorune.selection.search_predicates import search_leaf_matches
+
+        spec = NamedZoneSearchSpec("Starship Enterprise", False, basic_land=True)
+        original = spec.search_instruction("graveyard")
+        named = original["selector"]["alternatives"][1]
+        record = self.db.lookup(spec.name, fuzzy=False)
+        row = ObjectQueryResult("candidate", "ship", record.name, "A", None, "graveyard",
+                                types=("artifact",), subtypes=("spacecraft",))
+        query = ObjectQuerySpec(zones=("graveyard",))
+        self.assertTrue(search_leaf_matches(row, record, query, named))
+        self.assertFalse(search_leaf_matches(row, replace(record, name=spec.name + " II"), query, named))
+        self.assertFalse(is_counted_library_search(original))
+        self.assertEqual((), counted_search_bound_dependencies(original))
+        self.assertEqual((spec, ("graveyard",)), decode_named_zone_selection(original))
+        for key, value in (("schema_version", 6), ("schema_version", 3), ("destination", "battlefield"),
+                           ("reveal", False), ("shuffle_after", True), ("optional", True),
+                           ("zone", ["graveyard", "graveyard"]), ("count", {"minimum": 0, "maximum": 1}),
+                           ("selector", {"names": ["Starship Enterprise"]})):
+            changed = {**original, key: value}
+            with self.subTest(key=key, value=value), self.assertRaises(GameRuleError):
+                validate_semantic_search_descriptor(changed)
+        bad = deepcopy(original)
+        del bad["selector"]["alternatives"][0]["supertypes"]
+        with self.assertRaises(GameRuleError):
+            validate_semantic_search_descriptor(bad)
+        retained = materialize_semantic_search_bound(game.engine, game.state.stack[-1], original, 0)
+        self.assertEqual({"graveyard"}, set(retained["_named_search_window"]))
+        stale = deepcopy(retained)
+        stale["_named_search_window"]["graveyard"][0]["logical_object_id"] += ":stale"
+        with self.assertRaises(GameRuleError):
+            materialize_semantic_search_bound(game.engine, game.state.stack[-1], stale, 0, saved_options=True)
+        for changed in (replace(spec, name="Command Tower"), replace(spec, basic_land=False)):
+            with self.subTest(changed=changed), self.assertRaises(GameRuleError):
+                materialize_semantic_search_bound(game.engine, game.state.stack[-1],
+                                                  changed.search_instruction("graveyard"), 0, saved_options=True)
+
+    def _assert_search_authority(self, programs, search, record, profile):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.named_search_model import BASIC_OR_NAMED_CAPABILITY, NAMED_ZONE_SEARCH_CAPABILITY
+        from quorune.rules.capabilities import CapabilityRegistry
+
+        static = "static.anthem.spacecraft_creatures_plus_three"
+        self.assertEqual(3, len(programs))
+        deps = {cap for program in programs for cap in program.capability_dependencies}
+        self.assertTrue({"combat.attack.vigilance", static, "continuous.power_toughness.fixed_anthem",
+                         BASIC_OR_NAMED_CAPABILITY, NAMED_ZONE_SEARCH_CAPABILITY,
+                         "trigger.subscription.fixed_multi_event", "trigger.event.normalized_public_action",
+                         "trigger.event.normalized_zone_change", "trigger.placement.apnap",
+                         "variant.commander.zone_return", "zone.change.destination_replacement",
+                         "library.search.restriction.static"} <= deps)
+        bonus, = [prog for prog in programs if static in prog.capability_dependencies]
+        descriptor, = bonus.handlers
+        self.assertFalse(descriptor["condition"]["exclude_source"])
+        self.assertEqual("source_controller", descriptor["condition"]["target_controller"])
+        self.assertEqual(("spacecraft",), tuple(descriptor["condition"]["predicate"]["subtypes_all"]))
+        self.assertEqual(("creature",), tuple(descriptor["condition"]["predicate"]["types_all"]))
+        self.assertEqual({"power": 3, "toughness": 3}, dict(descriptor["modifier"]))
+        for cap, program in ((static, bonus), (BASIC_OR_NAMED_CAPABILITY, search),
+                             (NAMED_ZONE_SEARCH_CAPABILITY, search)):
+            with self.subTest(capability=cap):
+                raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+                row = next(r for r in raw["capabilities"] if r["id"] == cap)
+                row.update(status="blocked", blockers=["withheld owner"])
+                registry = CapabilityRegistry(raw)
+                registry.mark_evidence_verified(self.registry.evidence_fingerprint)
+                blocked = compile_oracle_card(record, capability_registry=registry, capability_profile="commander_review")
+                self.assertNotEqual("exact", blocked.status)
+                self.assertTrue(any(cap in b for r in blocked.material_residuals for b in r.blockers))
+                remaining = tuple(key for key in program.capability_dependencies if key != cap)
+                changed = replace(program, capability_dependencies=remaining,
+                                  capability_closure=self.registry.closure(remaining, profile="commander_review").to_dict())
+                bound = bind_semantic_program_runtime(changed, capability_registry=self.registry, profile="commander_review")
+                self.assertFalse(bound["strict"])
+                self.assertIn("capability:undeclared_runtime_dependency:" + cap, bound["blockers"])
+        for dependency in ("quorune.compiler.continuous_templates.fixed_power_toughness_battlefield_query",
+                           "quorune.compiler.named_search_templates.named_zone_search_template"):
+            with self.subTest(owner=dependency), patch(dependency, return_value=None):
+                self.assertNotEqual("exact", compile_oracle_card(record, **profile).status)
+        for old, new in (("a basic land card", "any land card"), ("and/or graveyard", "and/or exile"),
+                         ("get +3/+3", "get +3/+2"), ("search your library", "you may search your library")):
+            changed = replace(record, oracle_text=record.oracle_text.replace(old, new))
+            self.assertNotEqual(changed.oracle_text, record.oracle_text)
+            self.assertNotEqual("exact", compile_oracle_card(changed, **profile).status)
+        for changed in (replace(search, event_condition=None), replace(search, effects=()),
+                        replace(bonus, handlers=[])):
+            check = bind_semantic_program_runtime(changed, capability_registry=self.registry, profile="commander_review")
+            self.assertFalse(check["strict"])
+
+    def _assert_minimum_mutation(self):
+        game, source = self._search_source(196061)
+        self.add(game.engine, "Forest", zone="graveyard", ref="mandatory-public-choice")
+        self._start_search_game(game, source)
+        self._open_zone_choice(game, source)
+        with patch("quorune.rules.named_searches.named_zone_search_minimum", return_value=0):
+            self.choose_zone(game, "both")
+            schema = self.packet(game)["legal_actions"][0]["choice_schema"]
+            self.assertEqual(0, schema["minimum"])
+            scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "search_cards": []})
 
     def test_graveyard_only_and_decline_never_open_or_shuffle_the_library(self):
         for index, choice in enumerate(("graveyard", "decline")):

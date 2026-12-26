@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 from .committed_land_search_model import COMMITTED_LAND_SEARCH_VERSION
+from .named_search_model import BASIC_OR_NAMED_SELECTION_VERSION, NAMED_SELECTION_VERSIONS
 from .object_predicate import ObjectQuerySpec, object_query_capabilities
 from .replacement.immutable import FrozenMap, thaw_value
 from .library_search_selectors import (
@@ -130,7 +131,7 @@ def project_semantic_search_result_publication(
     }
     name_multizone = effect.get("schema_version") in (TARGET_NAME_MULTIZONE_EXILE_VERSION, SACRIFICE_BOUND_CREATURE_SEARCH_VERSION)
     searched_land_untap = effect.get("schema_version") == SEARCHED_LAND_UNTAP_VERSION
-    if effect.get("schema_version") in (6, CAST_X_ZONE_SEARCH_VERSION) or name_multizone:
+    if effect.get("schema_version") in (*NAMED_SELECTION_VERSIONS, CAST_X_ZONE_SEARCH_VERSION) or name_multizone:
         public_details["searched_zones"] = list(effect["zone"])
     if reveal:
         public_details.update(allocation_details)
@@ -309,6 +310,8 @@ def is_counted_library_search(effect: Mapping[str, Any]) -> bool:
 
     from .conditional_search_model import CONDITIONAL_SEARCH_VERSIONS
 
+    if effect.get("schema_version") == BASIC_OR_NAMED_SELECTION_VERSION:
+        return False
     if "land_surplus_opponent" in effect:
         return True
     selector = effect.get("selector")
@@ -332,7 +335,7 @@ def is_counted_library_search(effect: Mapping[str, Any]) -> bool:
 
 def counted_search_bound_dependencies(effect: Mapping[str, Any]) -> tuple[str, ...]:
     """Validate disjunctions and persisted X bounds before search opens."""
-    if effect.get("op") != "search":
+    if effect.get("op") != "search" or effect.get("schema_version") == BASIC_OR_NAMED_SELECTION_VERSION:
         return ()
     if is_repeat_plains_search(effect):
         validate_repeat_plains_search_leaf(effect)
