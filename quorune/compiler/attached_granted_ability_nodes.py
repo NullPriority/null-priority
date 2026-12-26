@@ -45,7 +45,7 @@ from .public_query_effect_amounts import (
 from .granted_program_bounds import granted_effect_values_are_closed
 from .granted_static_costs import compile_static_cost_or_ordinary_inner
 from .granted_characteristic_nodes import granted_characteristic_reference_is_closed
-from .ir_model import OracleNode, OracleResidual, SourceSpan
+from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
 from .static_runtime_nodes import runtime_handler_node
 
 
@@ -395,6 +395,13 @@ def _compile_granted_ability_pair(
         trigger_effect_template=trigger_effect_template,
     )
     if inner is None or not inner.exact or inner_residuals:
+        # A recognized fixed query still depends on its quoted ability. Keep
+        # its dependency failures when the outer grant cannot be constructed.
+        if runtime_coverage == "fixed_query_typed_ability_grant":
+            for issue in inner_residuals:
+                if issue.kind == "dependency_contract" and issue.blockers:
+                    append_residual(residuals, kind=issue.kind, text=line, span=span,
+                                    reason=issue.reason, blockers=issue.blockers)
         return None
     if attachment_count:
         if (inner.event != 'creature.attacks' or inner.target_schema is not None

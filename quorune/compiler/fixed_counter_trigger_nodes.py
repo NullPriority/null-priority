@@ -1202,7 +1202,20 @@ def fixed_typed_event_effect_trigger_node(
         "cr-603-handling-triggered-abilities", FIXED_TYPED_EVENT_EFFECT_TRIGGER_MECHANIC,
         *binding.event_mechanics, *body_mechanics,
     )
+    goad_scope = ()
+    if binding.variant == "controller_attack_batch":
+        from .goad_templates import opposing_goad_block_clause
+
+        if opposing_goad_block_clause(binding):
+            from ..rules.goad_capability_shapes import OPPOSING_GOAD_BLOCK, goad_block_target
+            from ..targets import OPPOSING_CONTROLLER_RELATION
+
+            if not goad_block_target(effects, target_schema, "opponent"):
+                return None
+            target_schema = {**target_schema, "controller_relation": OPPOSING_CONTROLLER_RELATION}
+            goad_scope = (OPPOSING_GOAD_BLOCK,)
     runtime_coverage = (
+        *goad_scope,
         *((SOURCE_ATTACK_SET,) if attack_set_owners else ()),
         *_event_runtime_coverage(
             binding, effect_mechanics=body_mechanics, result_template_id=template,

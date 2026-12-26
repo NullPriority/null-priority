@@ -568,11 +568,15 @@ def _check_bound_choices(host, source, request, delegated, *, role=...):
         raise ActivationProposalError("Delegated activation choices changed", reason="invalid_announcement")
 
 
-def _validate_activation_variables(response):
+def _validate_activation_variables(response, *, ability=None, submitted=None):
     from ...activation_x import has_unbound_cost_variable
 
     if has_unbound_cost_variable(response):
         raise ActivationProposalError("Unsupported activation variable", reason="unsupported_activation_variable")
+    # Validate the declaration before X pricing. A fixed quote can use zero internally.
+    if (ability is not None and ability.energy_payment and not ability.chooses_activation_x
+            and ("x" in response or submitted is not None and "x" in submitted)):
+        raise ActivationProposalError("A fixed energy activation cannot announce X", reason="invalid_activation_x")
 
 
 def _activation_target_submission(
@@ -661,7 +665,7 @@ def validate_activation_announcement(proposal, source, response, *, host, origin
     from ..activation_costs import craft_materials
 
     bound = proposal.delegated.response() if proposal.delegated is not None else response
-    _validate_activation_variables(bound)
+    _validate_activation_variables(bound, ability=original, submitted=response)
     _recheck_activation_targets(host, proposal, source, original, bound)
     if proposal.materials != craft_materials(host, proposal.request.actor, source, original, bound):
         raise ActivationProposalError("Craft materials changed", reason="stale_activation_announcement")
@@ -696,9 +700,8 @@ def build_activation_proposal(
     if request.actor != initial_request.actor:
         raise ActivationProposalError("Announcement changed player", reason="invalid_actor")
     response = request.response()
-    if role is not None:
-        _validate_activation_variables(response)
     ability = _select_ability(host, source, request.ability_selector, actor=request.actor)
+    _validate_activation_variables(response, ability=ability, submitted=submitted)
     from ...object_query import contextual_you
     activator = contextual_you(source, attempting_player=request.actor)
     from ...activation_x import activation_x_binding
