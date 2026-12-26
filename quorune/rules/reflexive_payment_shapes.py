@@ -18,6 +18,8 @@ from .hybrid_resolution_payment import HYBRID_RESOLUTION_PAYMENT_KIND
 
 
 BOUND_DISCARD_ATTACK_CAPABILITY = 'trigger.reflexive.discard_attacking_creature_result'
+BOUND_DISCARD_DEFENDER_STAT_CAPABILITY = "trigger.reflexive.discard_defender_artifact_stat_result"
+BOUND_DISCARD_DEFENDER_STAT_TEMPLATE = "fixed-attack-discard-defender-artifact-stat-v1"
 _BOUND_DISCARD_ATTACK_TARGET = FrozenMap({'zones': ['battlefield'], 'categories': ['permanent'], 'count': 1,
     'types_any': ['creature'], 'combat_state': 'attacking'})
 _BOUND_DISCARD_ATTACK_CHILD = (
@@ -71,10 +73,58 @@ def _bound_discard_attack_child(program):
             and program.effects == _BOUND_DISCARD_ATTACK_CHILD and type(program.effects[0]['amount']) is int)
 
 
+_DEFENDER_STAT_BINDING = "defender-artifact-count"
+
+
+def bound_discard_defender_stat_child(binding_id=_DEFENDER_STAT_BINDING):
+    """The two public pools supply one paired, resolution-time reduction."""
+    from ..characteristic_fragments import (
+        CharacteristicQuantityReduction, CharacteristicQuantityScope, CharacteristicQuantitySpec,
+    )
+    from ..query_effect_amount_model import PublicQueryAmountSpec
+
+    scope = CharacteristicQuantityScope.CONTROLLER_ZONE
+    quantity = CharacteristicQuantitySpec(
+        scope, schema_version=3, reduction=CharacteristicQuantityReduction.SUM_QUANTITIES,
+        terms=(
+            CharacteristicQuantitySpec(scope, schema_version=2,
+                query=ObjectQuerySpec(zones=("battlefield",), types_all=("artifact",))),
+            CharacteristicQuantitySpec(scope, schema_version=2,
+                query=ObjectQuerySpec(zones=("graveyard",), types_all=("artifact",), token=False)),
+        ),
+    )
+    amount = PublicQueryAmountSpec(quantity, coefficient=-1, schema_version=2, binding_id=binding_id).to_dict()
+    return ReflexiveTriggerProgram(
+        schema_version=BOUND_REFLEXIVE_PROGRAM_VERSION,
+        effects=({"op": "modify_stats_until_end_of_turn", "card": "$target.0",
+                  "power": amount, "toughness": amount},),
+        target_schema={"zones": ["battlefield"], "categories": ["permanent"], "count": 1,
+                       "types_any": ["creature"], "controller_seat": "$context.defending_player"},
+        mechanic_ids=("cr-115-targets", "cr-611-continuous-effects", "public-query-effect-amount",
+                      "declared-effect-amount"),
+    )
+
+
+def is_discard_defender_stat_child(program):
+    from ..util import stable_json
+
+    if (program.schema_version != BOUND_REFLEXIVE_PROGRAM_VERSION or program.target_schema is None
+            or len(program.effects) != 1 or not isinstance(program.effects[0].get("power"), Mapping)
+            or program.target_schema.get("controller_seat") != "$context.defending_player"):
+        return False
+    # scope_declared_card_faces prefixes the local declaration with face and
+    # node identity. Both fields of the one instruction must share its key.
+    binding = program.effects[0]["power"].get("binding_id")
+    if type(binding) is not str or binding.split(":")[-1] != _DEFENDER_STAT_BINDING:
+        return False
+    # Exact scalar types matter here (a boolean must never stand for one).
+    return stable_json(program.to_dict()) == stable_json(bound_discard_defender_stat_child(binding).to_dict())
+
+
 def _validate_bound_discard_attack(player, payment, program):
     if (payment.kind != 'discard' or payment.amount != 1
             or payment.predicate != ObjectQuerySpec(zones=('hand',), owner=player, known_to_actor=True)
-            or not _bound_discard_attack_child(program)):
+            or not (_bound_discard_attack_child(program) or is_discard_defender_stat_child(program))):
         raise ValueError('A bound attack discard requires one owned hand card and its closed attacking target')
 
 
@@ -96,7 +146,10 @@ def reflexive_payment_parts(effect):
     if program.schema_version == BOUND_REFLEXIVE_PROGRAM_VERSION:
         if _bound_energy_attack_angel_capabilities(program) and (payment.kind != "energy" or payment.amount != 3):
             raise ValueError("The attacking Angel result requires its exact three-energy payment")
-        if payment.kind == 'discard' or _bound_discard_attack_child(program):
+        defender_stats = is_discard_defender_stat_child(program)
+        if defender_stats and payment.schema_version != 2:
+            raise ValueError("The defender stat result requires a single optional discard")
+        if payment.kind == 'discard' or _bound_discard_attack_child(program) or defender_stats:
             _validate_bound_discard_attack(effect['player'], payment, program)
         elif payment.kind not in {'mana', 'energy', 'source_sacrifice'}:
             raise ValueError('Bound reflexive triggers require a fixed resource payment or original source sacrifice')
@@ -151,6 +204,13 @@ def reflexive_program_capabilities(program):
         return _paid_power_result_capabilities(effects, schema, program.mechanic_ids)
     if _bound_discard_attack_child(program):
         return _BOUND_DISCARD_ATTACK_DEPS
+    if is_discard_defender_stat_child(program):
+        from ..query_effect_amount_model import public_query_amount_runtime_dependencies
+
+        return (BOUND_DISCARD_DEFENDER_STAT_CAPABILITY, "trigger.event.normalized_self_attack",
+                "trigger.effect.fixed_event", "zone.discard.typed_cause", "target.ability_source.current_or_lki",
+                "target.revalidate_resolution", "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                *public_query_amount_runtime_dependencies(program.effects[0]["power"]))
     if angel := _bound_energy_attack_angel_capabilities(program):
         return angel
     from .entry_opponents_destroy_reflexive import entry_opponents_destroy_child_capabilities
@@ -298,7 +358,10 @@ def validate_reflexive_paid_power_scope(effects, values, required_capabilities):
 def reflexive_payment_runtime_dependencies(program):
     """Independently bind the cost and later effect of a reflexive instruction."""
     effects = program.effects
+    defender_stats = BOUND_DISCARD_DEFENDER_STAT_CAPABILITY in getattr(program, "capability_dependencies", ())
     if not any(effect.get('op') == 'offer_optional_mana_payment' and effect.get('schema_version') == 4 for effect in effects):
+        if defender_stats:
+            raise ValueError("Defender stat authority lost its original reflexive payment")
         return ()
     owned = reflexive_payment_node_capabilities(
         effects=effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
@@ -309,6 +372,19 @@ def reflexive_payment_runtime_dependencies(program):
     from .entry_opponents_destroy_reflexive import validate_entry_opponents_destroy_parent
 
     validate_entry_opponents_destroy_parent(program, payment, child)
+    if defender_stats or BOUND_DISCARD_DEFENDER_STAT_CAPABILITY in owned:
+        from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+        node = program.ability_id.removeprefix("trigger:")
+        face = node.partition(":")[0]
+        if (BOUND_DISCARD_DEFENDER_STAT_CAPABILITY not in owned
+                or (program.event, program.active_zone) != ("creature.attacks", "battlefield")
+                or program.event_condition != {"field": "card", "op": "eq", "value": "$source.ref"}
+                or program.handlers or program.cost_schema is not None or program.trigger_limit is not None
+                or child.effects[0]["power"]["binding_id"] != f"{face}:{node}:{_DEFENDER_STAT_BINDING}"
+                or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+                or "one_or_more_event_batch" in program.coverage):
+            raise ValueError("Defender stat payment requires the original individual source attack")
     if child.schema_version in BOUND_REFLEXIVE_PROGRAM_VERSIONS and not program.ability_id.startswith('trigger:'):
         raise ValueError('Bound reflexive payments require an admitted creating trigger')
     if payment.kind == 'source_sacrifice' and program.active_zone != 'battlefield':

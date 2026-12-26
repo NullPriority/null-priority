@@ -4,6 +4,55 @@
   "source": "Pinned scryfall-current.sqlite3 plus explicitly synthetic reflexive rule controls",
   "cards": [
     {
+      "oracle_id": "a1464164-fbda-43b5-988e-6e1da9bd9eef",
+      "name": "Armix, Filigree Thrasher",
+      "mana_cost": "{2}{B}",
+      "type_line": "Legendary Artifact Creature — Golem",
+      "oracle_text": "Whenever Armix attacks, you may discard a card. When you do, target creature defending player controls gets -X/-X until end of turn, where X is the number of artifacts you control plus the number of artifact cards in your graveyard.\nPartner (You can have two commanders if both have partner.)",
+      "power": "3",
+      "toughness": "2",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "B"
+      ],
+      "color_identity": [
+        "B"
+      ],
+      "keywords": [
+        "Partner"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2020-11-20",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "cmc": 3.0
+    },
+    {
       "oracle_id": "00a9bdd0-8a39-4489-bd42-2ac92e550781",
       "name": "Labyrinth Adversary",
       "mana_cost": "{3}{R}",
@@ -1313,6 +1362,78 @@
     }
   ],
   "rulings": [
+    {
+      "oracle_id": "a1464164-fbda-43b5-988e-6e1da9bd9eef",
+      "published_at": "2020-11-10",
+      "source": "wotc",
+      "comment": "An effect that checks whether you control your commander is satisfied if you control one or both of your two commanders."
+    },
+    {
+      "oracle_id": "a1464164-fbda-43b5-988e-6e1da9bd9eef",
+      "published_at": "2020-11-10",
+      "source": "wotc",
+      "comment": "If a creature is attacking a planeswalker, that planeswalker's controller is the defending player."
+    },
+    {
+      "oracle_id": "a1464164-fbda-43b5-988e-6e1da9bd9eef",
+      "published_at": "2020-11-10",
+      "source": "wotc",
+      "comment": "If your Commander deck has two commanders, you can only include cards whose own color identities are also found in your commanders' combined color identities. If Falthis and Kediss are your commanders, your deck may contain cards with black and/or red in their color identity, but not cards with green, white, or blue."
+    },
+    {
+      "oracle_id": "a1464164-fbda-43b5-988e-6e1da9bd9eef",
+      "published_at": "2020-11-10",
+      "source": "wotc",
+      "comment": "Armix's ability goes on the stack without a target. While that ability is resolving, you may discard a card. If you do, a second ability triggers and you pick one target to get -X/-X. This is different from abilities that say \"If you do . . .\" in that players may cast spells and activate abilities after you've discarded a card but before the creature gets -X/-X."
+    },
+    {
+      "oracle_id": "a1464164-fbda-43b5-988e-6e1da9bd9eef",
+      "published_at": "2020-11-10",
+      "source": "wotc",
+      "comment": "The value of X is determined only as Armix's ability resolves. Once that happens, the value of X won't change later in the turn, even if the number of artifacts in your graveyard and under your control changes."
+    },
+    {
+      "oracle_id": "a1464164-fbda-43b5-988e-6e1da9bd9eef",
+      "published_at": "2020-11-10",
+      "source": "wotc",
+      "comment": "Once the game begins, your two commanders are tracked separately. If you cast one, you won't have to pay an additional {2} the first time you cast the other. A player loses the game after having been dealt 21 damage from any one of them, not from both of them combined."
+    },
+    {
+      "oracle_id": "a1464164-fbda-43b5-988e-6e1da9bd9eef",
+      "published_at": "2020-11-10",
+      "source": "wotc",
+      "comment": "If something refers to your commander while you have two commanders, it refers to one of them of your choice. If you are instructed to perform an action on your commander (e.g. put it from the command zone into your hand due to Command Beacon), you choose one of your commanders at the time the effect happens."
+    },
+    {
+      "oracle_id": "a1464164-fbda-43b5-988e-6e1da9bd9eef",
+      "published_at": "2020-11-10",
+      "source": "wotc",
+      "comment": "If the discarded card is an artifact card, it will be counted as you determine the value of X, provided it's still in the graveyard or, optimistically, on the battlefield under your control at that time."
+    },
+    {
+      "oracle_id": "a1464164-fbda-43b5-988e-6e1da9bd9eef",
+      "published_at": "2020-11-10",
+      "source": "wotc",
+      "comment": "You can choose two commanders with partner that are the same color or colors. In Commander Draft, you can even choose two of the same commander with partner if you drafted them. If you do this, make sure you keep the number of times you've cast each from the command zone clear for \"commander tax\" purposes."
+    },
+    {
+      "oracle_id": "a1464164-fbda-43b5-988e-6e1da9bd9eef",
+      "published_at": "2020-11-10",
+      "source": "wotc",
+      "comment": "To have two commanders, both must have the partner ability as the game begins. Losing the ability during the game doesn't cause either to cease to be your commander."
+    },
+    {
+      "oracle_id": "a1464164-fbda-43b5-988e-6e1da9bd9eef",
+      "published_at": "2020-11-10",
+      "source": "wotc",
+      "comment": "While resolving Armix's ability, you can't discard more than one card to give more than one creature -X/-X."
+    },
+    {
+      "oracle_id": "a1464164-fbda-43b5-988e-6e1da9bd9eef",
+      "published_at": "2020-11-10",
+      "source": "wotc",
+      "comment": "Both commanders start in the command zone, and the remaining 98 cards (or 58 cards in a Commander Draft game) of your deck are shuffled to become your library."
+    },
     {
       "oracle_id": "00a9bdd0-8a39-4489-bd42-2ac92e550781",
       "published_at": "2024-07-05",

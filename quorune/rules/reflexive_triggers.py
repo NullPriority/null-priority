@@ -12,7 +12,7 @@ from ..reflexive_trigger_model import (
 )
 from ..replacement.immutable import FrozenMap
 from ..trigger_processing import enqueue_trigger_batch
-from .reflexive_payment_shapes import reflexive_program_capabilities
+from .reflexive_payment_shapes import is_discard_defender_stat_child, reflexive_program_capabilities
 
 
 def _bound_reflexive_context(parent, consequence, source_id):
@@ -287,7 +287,17 @@ def enqueue_reflexive_occurrences(host, parent, consequence, occurrences: Reflex
         from .reflexive_defender_exile import bind_target_schema
 
         try:
-            schema = bind_target_schema(host, parent, consequence, source)
+            if is_discard_defender_stat_child(consequence):
+                from .event_player_targets import bound_event_player_controller_schema
+
+                # The parent retained this attack's defender. Do not consult a
+                # later attack, the current turn order, or a returned source.
+                schema = bound_event_player_controller_schema(consequence.to_dict()["target_schema"], parent.context)
+                if (parent.context.get("event") != "creature.attacks"
+                        or schema["controller_seat"] not in host.state.players):
+                    raise ValueError("The paid discard lost its original defending player")
+            else:
+                schema = bind_target_schema(host, parent, consequence, source)
         except (ValueError, TypeError, KeyError) as exc:
             raise GameRuleError(str(exc)) from exc
         context.update(target_schema_override=schema, trigger_target_selection_pending=True)
