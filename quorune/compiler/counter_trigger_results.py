@@ -110,6 +110,12 @@ def accepts_counter_binding_result(
     from ..rules.source_counter_attacking_tokens import source_counter_attacking_tokens_node_capabilities
     from .room_bindings import OWN_DOOR_VARIANT
 
+    if binding.event.value == "creature.attacks":
+        from ..rules.paid_attack_counter_results import matches_binding, payment_owner, REQUIRED
+
+        result = payment_owner(effects, target_schema, body_mechanics)
+        if result is not None:
+            return any(owner in result and matches_binding(binding, owner) for owner in REQUIRED)
     if {NONDEATH_EXPERIENCE_CAPABILITY, SUBTYPE_ATTACK_DEATH_EXPERIENCE}.intersection(binding.public_capabilities):
         return is_single_experience_reward(effects, target_schema)
     from ..rules.rottenmouth_viper import uses_blight_punisher
