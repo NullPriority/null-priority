@@ -31,7 +31,9 @@ class HubTests(unittest.TestCase):
         (self.repo / ".gitignore").write_text(".venv/\n")
         scripts = Path(hub.__file__).resolve().parent
         source = scripts.parents[3]
-        for path in [scripts / name for name in ("campaign_guard.py", "report_adapter.py", "hub_evidence.py")] + [
+        for path in [scripts / name for name in (
+                "campaign_guard.py", "provider_adapter.py", "report_adapter.py", "hub_evidence.py",
+                "hub_jobs.py", "active_target.py")] + [
                 source / "scripts" / name for name in (
                     "test_shards.py", "shard_result_validation.py", "tooling_io.py"
                 )]:

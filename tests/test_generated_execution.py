@@ -5,7 +5,9 @@ from contextlib import ExitStack, contextmanager, redirect_stdout
 from dataclasses import replace
 from io import StringIO
 from pathlib import Path
+import json
 import shutil
+import sys
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
@@ -123,6 +125,143 @@ class GeneratedExecutionTests(unittest.TestCase):
             self.assertTrue(Path(receipt["cache_path"]).is_relative_to(expected))
             self.assertFalse(Path(receipt["cache_path"]).is_relative_to(root / ".git"))
 
+    @contextmanager
+    def history_repository(self, *, other_output=False):
+        history = replace(spec("harvest-outcome-history", storage="tracked",
+                               outputs=("coverage/harvest-outcome-history.json",)),
+                          write=None, write_policy="manual", execution_class="manual", reuse_policy="noncacheable")
+        stable = spec("unrelated")
+        consumer = spec("rules-scheduler", (history.id,))
+        owners = (stable, history, consumer)
+        with self.repository(owners) as (root, calls):
+            path = root / history.outputs[0]
+            path.parent.mkdir()
+            write_json(path, {"history": []})
+            subprocess.run(["git", "-C", str(root), "add", "-f", history.outputs[0]], check=True)
+            subprocess.run(["git", "-C", str(root), "commit", "-qm", "tracked history"], check=True)
+            receipt = root / cloud._RECEIPT_RELATIVE_ROOT / "owners" / "unrelated.json"
+            for owner in (stable, consumer):
+                finalizer._run_local_owner(owner, None, {}, validate_only=False)
+            before = cloud._owner_receipt_inventory(owners, required=True)
+            parent = cloud._source_commit()
+            write_json(path, {"history": [{"generation": 1}]})
+            if other_output:
+                (root / "coverage/other.txt").write_bytes(b"unrelated tracked output")
+                subprocess.run(["git", "-C", str(root), "add", "-f", "coverage/other.txt"], check=True)
+            subprocess.run(["git", "-C", str(root), "commit", "-qam", "next revision"], check=True)
+            self.assertNotEqual(parent, cloud._source_commit())
+            self.assertEqual(parent, json.loads(receipt.read_bytes())["source_commit"])
+            calls.clear()
+            yield root, owners, receipt, before, calls
+
+    def history_cli(self, root, owners, *args):
+        from functools import partial
+
+        checked = []
+
+        def check(owner_id, command):
+            checked.append(owner_id)
+            if owner_id == "harvest-outcome-history":
+                self.assertEqual({"history": [{"generation": 1}]},
+                                 json.loads((root / "coverage/harvest-outcome-history.json").read_bytes()))
+            elif owner_id in {o.id for o in owners}:
+                cloud._run("check:" + owner_id, command)
+            return 0
+
+        with ExitStack() as stack:
+            stack.enter_context(mock.patch.dict("os.environ", {"MTG_CARD_DB": ""}))
+            stack.enter_context(mock.patch("sys.argv", ["finalize_generated.py", *args]))
+            stack.enter_context(mock.patch.object(finalizer, "write_until_stable",
+                                                  partial(finalizer.write_until_stable, root=root)))
+            for name in ("check_all", "check_assembled"):
+                stack.enter_context(mock.patch.object(finalizer, name,
+                                                      partial(getattr(finalizer, name), runner=check)))
+            captured = stack.enter_context(redirect_stdout(StringIO()))
+            result = finalizer.main()
+            return result, checked, captured.getvalue()
+
+    def test_history_only_resume_renews_unchanged_owner_without_wide_checks(self):
+        with self.history_repository() as (root, owners, receipt, before, calls):
+            stable, history, consumer = owners
+            old = receipt.read_bytes()
+            payload = owner_cache.OwnerArtifactReceipt.from_dict(json.loads(old)["artifact_receipt"])
+            valid = owner_cache.revalidate_owner_receipt(
+                stable, payload, specs=owners, input_groups=cloud.load_input_groups(), root=root,
+            )
+            self.assertEqual(before[stable.id], valid.fingerprint)
+            cache = Path(json.loads(old)["cache_path"])
+            self.assertEqual(payload, owner_cache.verify_owner_artifact(stable, valid, artifact_dir=cache, root=root))
+            self.assertEqual((root / "source.txt").read_bytes(), (root / stable.outputs[0]).read_bytes())
+            rejected, checks, output = self.history_cli(root, owners, "--assemble")
+            self.assertEqual(1, rejected, output)
+            self.assertIn("receipt is stale: unrelated", output)
+            self.assertEqual([], checks)
+            self.assertEqual(old, receipt.read_bytes())
+            result, checks, output = self.history_cli(root, owners, "--write", "--resume-from", history.id)
+            self.assertEqual(0, result, output)
+            self.assertEqual(1, calls.count(consumer.id))
+            self.assertNotIn(stable.id, calls)
+            self.assertNotIn("owner_receipt_fallback", output)
+            self.assertEqual([history.id, *(name for name, _ in finalizer.POST_CHECKS)], checks)
+            refreshed = json.loads(receipt.read_bytes())
+            self.assertEqual(cloud._source_commit(), refreshed["source_commit"])
+            self.assertEqual(payload, owner_cache.OwnerArtifactReceipt.from_dict(refreshed["artifact_receipt"]))
+            current = cloud._owner_receipt_inventory(owners, required=True)
+            self.assertEqual(current[stable.id], before[stable.id])
+            self.assertNotEqual(current[consumer.id], before[consumer.id])
+            finalizer.verify_finalization_receipt(owners, root=root, database=None)
+            accepted = receipt.read_bytes()
+            code, checks, report = self.history_cli(root, owners, "--assemble")
+            self.assertEqual(0, code, report)
+            self.assertEqual([history.id, *(name for name, _ in finalizer.POST_CHECKS)], checks)
+            self.assertEqual(accepted, receipt.read_bytes())
+
+    def test_history_resume_never_repairs_missing_malformed_or_contradictory_evidence(self):
+        with self.history_repository() as (root, owners, receipt, _, calls):
+            stable, history, _ = owners
+            original = receipt.read_bytes()
+            envelope = json.loads(original)
+            payload = Path(envelope["cache_path"]) / stable.outputs[0]
+            output = root / stable.outputs[0]
+            for case, path, damaged in (
+                ("missing envelope", receipt, None),
+                ("malformed envelope", receipt, b"{"),
+                ("wrong owner", receipt, json.dumps({**envelope, "owner": "different"}).encode()),
+                ("wrong source", receipt, json.dumps({**envelope, "source_commit": "0" * 40}).encode()),
+                ("untrusted cache", payload, b"changed cache payload"),
+                ("changed output", output, b"contradictory installed output"),
+            ):
+                with self.subTest(case=case):
+                    before = path.read_bytes()
+                    try:
+                        if damaged is None:
+                            path.unlink()
+                        else:
+                            path.write_bytes(damaged)
+                        code, checks, report = self.history_cli(root, owners, "--write", "--resume-from", history.id)
+                        self.assertEqual(int(path == output), code, report)
+                        self.assertIn(stable.id, checks)
+                        self.assertNotIn(stable.id, calls)
+                        self.assertEqual(damaged, path.read_bytes() if path.exists() else None)
+                        if path != receipt:
+                            self.assertEqual(original, receipt.read_bytes())
+                    finally:
+                        path.write_bytes(before)
+
+    def test_history_resume_never_renews_dirty_or_nonhistory_changes(self):
+        for other_output in (False, True):
+            with self.subTest(other_output=other_output), self.history_repository(
+                other_output=other_output,
+            ) as (root, owners, receipt, _, _):
+                stable, history, _ = owners
+                if not other_output:
+                    (root / "producer.py").write_bytes(b"# uncommitted implementation change\n")
+                before = receipt.read_bytes()
+                code, checks, report = self.history_cli(root, owners, "--write", "--resume-from", history.id)
+                self.assertEqual(0, code, report)
+                self.assertIn(stable.id, checks)
+                self.assertEqual(before, receipt.read_bytes())
+
     def test_assembly_rejects_same_head_dirty_source(self):
         owners = (spec("first"),)
         with self.repository(owners) as (root, _calls):
@@ -165,6 +304,32 @@ class GeneratedExecutionTests(unittest.TestCase):
             canonical.assert_called_once_with(owners, compact_receipt=None, tracked_only=False)
             assembled.assert_not_called()
             acceptance.assert_not_called()
+
+    def test_history_refresh_verifies_consumers_before_reissuing_parent_envelopes(self):
+        from scripts.generated_receipt_refresh import refresh_history_receipts
+
+        with self.history_repository() as (root, owners, receipt, before, _):
+            stable, history, consumer = owners
+            parent = receipt.read_bytes()
+            # The scheduler still binds the old ledger even though its installed bytes match.
+            with self.assertRaises(GeneratedOwnerCacheError):
+                refresh_history_receipts(owners, root=root, database=None)
+            self.assertEqual(parent, receipt.read_bytes())
+            finalizer._run_local_owner(consumer, None, {}, validate_only=False)
+            consumer_path = receipt.with_name(consumer.id + ".json")
+            current = consumer_path.read_bytes()
+            pinned = replace(stable, database_identity="pinned-card-database")
+            with self.assertRaisesRegex(GeneratedOwnerCacheError, "database"):
+                refresh_history_receipts((pinned, history, consumer), root=root, database=None)
+            self.assertEqual(parent, receipt.read_bytes())
+            self.assertEqual((stable.id,), refresh_history_receipts(owners, root=root, database=None))
+            self.assertEqual(current, consumer_path.read_bytes())
+            renewed = receipt.read_bytes()
+            self.assertEqual((), refresh_history_receipts(owners, root=root, database=None))
+            self.assertEqual(renewed, receipt.read_bytes())
+            inventory = cloud._owner_receipt_inventory(owners, required=True)
+            self.assertEqual(before[stable.id], inventory[stable.id])
+            self.assertNotEqual(before[consumer.id], inventory[consumer.id])
 
     def test_stabilization_cache_miss_preserves_derived_command_and_database_identity(self):
         owner = replace(spec("first"), database_identity="pinned-card-database",
@@ -272,13 +437,24 @@ class GeneratedExecutionTests(unittest.TestCase):
 
     def test_local_frontier_rejects_redirected_destination(self):
         owners = (spec("compiler-corpus-coverage"),
-                  spec("card-unlock-frontier", ("compiler-corpus-coverage",)))
+                  spec("card-unlock-frontier", ("compiler-corpus-coverage",),
+                       outputs=("coverage/redirect/card-unlock-frontier.txt",)))
         with self.repository(owners) as (root, _calls):
             producer = cloud.run_owner("compiler-corpus-coverage", "local/stage/corpus", None,
                 frontier_directory="local/shared-frontier")
-            outside = root.parent / "outside.txt"
+            outside = root.parent / "external" / "card-unlock-frontier.txt"
+            outside.parent.mkdir()
             outside.write_text("preserve me\n", encoding="utf-8")
-            (root / owners[1].outputs[0]).symlink_to(outside)
+            destination = root / owners[1].outputs[0]
+            if sys.platform == "win32":
+                # A real redirected ancestor exercises the same containment check
+                # without requiring permission to create Windows file symlinks.
+                import _winapi
+                _winapi.CreateJunction(str(outside.parent), str(destination.parent))
+            else:
+                destination.parent.mkdir()
+                destination.symlink_to(outside)
+            self.assertEqual(outside, destination.resolve())
             with self.assertRaisesRegex(cloud.CloudGeneratedArtifactError, "destination is redirected"):
                 cloud.run_owner("card-unlock-frontier", "local/stage/frontier", None,
                     frontier_transfer=producer["shared_frontier"])

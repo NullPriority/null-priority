@@ -10,6 +10,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import campaign_guard as guard
 import report_adapter as adapter
+from hub_jobs import case_token, partition, reservation_key, reserve, terminal
 from scripts.test_shards import canonical_test_ids
 
 
@@ -25,7 +26,9 @@ def save(root, value):
     return {"path": key, "sha256": key}
 
 
-def snapshot(repo, base, inputs):
+def snapshot(repo, base, inputs, *, measurements=None):
+    started = time.monotonic()
+    streamed = 0
     def git(*args):
         return subprocess.check_output(["git", *args], cwd=repo)
 
@@ -40,8 +43,12 @@ def snapshot(repo, base, inputs):
         if resolved not in digests:
             with resolved.open("rb") as stream:
                 digests[resolved] = hashlib.file_digest(stream, "sha256").hexdigest()
+                streamed += resolved.stat().st_size
         hashes[key] = digests[resolved]
     guard.require(hashes, "missing inputs")
+    if measurements is not None:
+        measurements.update(paths=len(inputs), files=len(digests), bytes_hashed=streamed,
+                            elapsed_seconds=time.monotonic() - started)
     return dict(commit=head, tree=git("rev-parse", "HEAD^{tree}").decode().strip(),
                 diff_sha256=guard.digest(git("diff", "--binary", base, head)),
                 inputs_sha256=guard.digest(json.dumps(hashes, sort_keys=True).encode()),
@@ -51,6 +58,25 @@ def snapshot(repo, base, inputs):
 class Outcomes(unittest.TextTestResult):
     def startTestRun(self):
         self.passed = []
+        self.cases = {}
+        self.elapsed = {}
+
+    def startTest(self, test):
+        self.started = time.monotonic()
+        super().startTest(test)
+
+    def stopTest(self, test):
+        self.elapsed[test.id()] = time.monotonic() - self.started
+        super().stopTest(test)
+
+    def addSubTest(self, test, subtest, err):
+        if not err:
+            seen = self.cases.setdefault(test.id(), [])
+            if test.id() in self.expected_cases:
+                seen.append(case_token(subtest.params))
+            else:
+                seen.append(None)
+        super().addSubTest(test, subtest, err)
 
     def addSuccess(self, test):
         self.passed.append(test.id())
@@ -62,8 +88,19 @@ def produce(root, request):
     suite = unittest.defaultTestLoader.loadTestsFromNames(request["required_selectors"])
     ids = list(canonical_test_ids(suite))
     guard.require(ids and ids == sorted(request["required_selectors"]), "wrong collection")
-    sidecar = save(root, {"ids": ids})
-    result = unittest.TextTestRunner(resultclass=Outcomes).run(suite)
+    expected = request.get("required_subcases", {})
+
+    class RunOutcomes(Outcomes):
+        expected_cases = expected
+
+    result = unittest.TextTestRunner(resultclass=RunOutcomes).run(suite)
+    counts = {k: len(v) for k, v in result.cases.items()}
+    with (root / "execution-stats.json").open("x", encoding="utf8") as stream:
+        json.dump({"methods_seconds": result.elapsed, "subcase_counts": counts}, stream)
+    actual = {name: sorted(result.cases.get(name, ())) for name in expected}
+    guard.require(set(expected) <= set(ids) and all(actual[k] and actual[k] == sorted(expected[k])
+                                                    for k in expected), "parameter obligations incomplete")
+    sidecar = save(root, {"ids": ids, **({"subcases": actual} if expected else {})})
     guard.require(result.wasSuccessful() and not result.skipped and not result.expectedFailures
                   and sorted(result.passed) == ids, "focused tests incomplete")
     report = dict(schema_version=1, backend="focused-unittest", platform=sys.platform,
@@ -85,18 +122,45 @@ def command(repo, root, spec):
     return [*runner(repo), "produce", str(folder), "request.json"]
 
 
-def reservation_key(spec):
-    """Group the selector union by observed candidate and sealed execution configuration."""
-    identity = {key: spec[key] for key in ("candidate", "platform", "backend", "suite")}
-    identity["env"] = spec.get("env", {})
-    return guard.digest(json.dumps(identity, sort_keys=True, allow_nan=False).encode())
+def trace_submissions(repo, base, target, submissions, integrations):
+    """Verify immutable Git facts once. A composition requires its existing separate proof."""
+    from git_facts import GitFacts
+
+    originals = {s["commit"] for s in submissions}
+    guard.require(originals and len(originals) == len(submissions), "missing or duplicate submission")
+    facts = GitFacts(repo, base, target, originals, integrations)
+    result = {}
+    for row in submissions:
+        fact = facts.submission(row)
+        oid = row["commit"]
+        if facts.ancestor(oid, target):
+            result[oid] = {"commit": oid, "delta": fact.patch_sha256}
+            continue
+        matches = [m for m in integrations if m["pinned_input"] == oid and facts.ancestor(m["commit"], target)]
+        guard.require(len(matches) == 1, "missing or ambiguous mapped submission")
+        link, = matches
+        actual = facts.integration(link)
+        guard.require(set(actual.paths) == set(fact.paths), "mapped write paths changed")
+        if actual.patch_sha256 != fact.patch_sha256:
+            guard.require(link.get("form_composition") or link.get("trc_composition"),
+                          "unexplained integration delta")
+        result[oid] = {"commit": link["commit"], "delta": actual.patch_sha256,
+                       "requires_composition_proof": actual.patch_sha256 != fact.patch_sha256}
+    return result
 
 
-def launch(repo, root, dispatch_ref, job_id, observe):
+def launch(repo, root, dispatch_ref, job_id, observe, *, target=None):
     """Reserve globally before launch. Caller drains this job through finish."""
     dispatch = guard.artifact(root, dispatch_ref, True)
     spec = dispatch["jobs"][job_id]
     guard.require(spec["job_id"] == job_id, "job identity mismatch")
+    environment = None
+    if target is not None or "target_revision" in dispatch:
+        import active_target
+        selected = target or active_target.resolve()
+        guard.require(dispatch.get("target_revision") == selected.revision
+                      and Path(selected.workspace) == repo.resolve(), "stale launch target")
+        environment = active_target.launch_env(selected)
     key = guard.digest(spec["execution_id"].encode())
     folder = root / key
     folder.mkdir()
@@ -107,13 +171,11 @@ def launch(repo, root, dispatch_ref, job_id, observe):
     guard.require(spec["command"] == argv, "unsealed command")
     (folder / "request.json").write_text(json.dumps(spec), encoding="utf8")
     # Different execution IDs can request the same work. Reserve before spawning either one.
-    reservation = root / ("reservation-" + reservation_key(spec) + ".json")
-    with reservation.open("x", encoding="utf8") as stream:
-        json.dump({"dispatch": dispatch_ref, "execution_id": spec["execution_id"]}, stream)
+    reservation = reserve(root, spec, dispatch_ref)
     try:
         started = time.time_ns()
         with (folder / "process.log").open("xb") as log:
-            process = subprocess.Popen(argv, cwd=repo, stdout=log, stderr=subprocess.STDOUT)
+            process = subprocess.Popen(argv, cwd=repo, stdout=log, stderr=subprocess.STDOUT, env=environment)
     except OSError:
         # No child started. Preserve the attempted dispatch and log for diagnosis.
         reservation.unlink()
@@ -123,7 +185,9 @@ def launch(repo, root, dispatch_ref, job_id, observe):
 
 def finish(handle, root, spec, observe):
     process, folder, before, started = handle
-    guard.require(process.poll() == 0, "unfinished or failed execution")
+    code = process.poll()
+    terminal(folder, spec, code)
+    guard.require(code == 0, "unfinished or failed execution")
     report = guard.decode((folder / "result.json").read_bytes())
     sidecar = guard.artifact(folder, report["sidecar"])
     save(root, sidecar)
@@ -208,6 +272,9 @@ def summarize(events, baseline, elapsed_seconds):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] not in (["produce"], ["normalize"]):
+        from hub_control import command as controller_command
+        raise SystemExit(controller_command(sys.argv[1:]))
     mode, folder, key = sys.argv[1:]
     root = Path(folder)
     if mode == "normalize":

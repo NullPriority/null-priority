@@ -33,6 +33,8 @@ from scripts.generated_artifacts import (
     write_command,
 )
 from scripts.generated_finalization_receipt import write_finalization_receipt
+from scripts.generated_receipt_refresh import check_validation, owner_envelope
+from scripts import generated_owner_timing as timings
 from scripts.generated_owner_cache import (
     GeneratedOwnerCacheError,
     OwnerArtifactReceipt,
@@ -122,6 +124,7 @@ def _reset_stage_directory(path: Path) -> None:
     path.mkdir(parents=True)
 
 
+@timings.measured("owner_command")
 def _run(
     label: str, command: Sequence[str], *, environment: Mapping[str, str] | None = None,
 ) -> None:
@@ -151,6 +154,7 @@ def _copy_outputs(outputs: Iterable[str], stage: Path) -> dict[str, str]:
         destination = stage / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, destination)
+        timings.byte_count("staged", destination)
         result[relative] = _sha256(destination)
     return result
 
@@ -189,6 +193,7 @@ def _cache_root(raw: str | None) -> Path:
     return _safe_stage_directory(raw)
 
 
+@timings.measured("identity")
 def _owner_identity(
     selected: GeneratorSpec,
     specs: Sequence[GeneratorSpec],
@@ -441,6 +446,7 @@ def _materialize_cacheable_owner(
     return inherited, cache_reason, transfer
 
 
+@timings.measured("envelope_stage")
 def _stage_owner_receipt(
     owner: str,
     selected: GeneratorSpec,
@@ -467,39 +473,20 @@ def _stage_owner_receipt(
         path: digest for path, digest, _blob in artifact_receipt.outputs
     }:
         raise CloudGeneratedArtifactError(f"Owner outputs changed before staging: {owner}")
-    receipt = {
-        "schema_version": SCHEMA_VERSION,
-        "kind": "generated_owner",
-        "owner": owner,
-        "storage": selected.storage,
-        "cache_hit": cache_hit,
-        "input_fingerprint": identity.fingerprint if identity is not None else None,
-        "cache_path": str(artifact_dir) if identity is not None else None,
-        "output_hashes": hashes,
-        "cache_reason": "verified_unaffected_outputs" if inherited and not validate_only else cache_reason,
-        "duration_seconds": round(time.monotonic() - started, 6),
-        "execution": (
-            "forced"
-            if force_reason is not None
-            else "cache"
-            if cache_hit
-            else "inherited"
-            if inherited
-            else "generated"
-        ),
-        "force_reason": force_reason,
-        "source_commit": source_commit,
-        "source_tree_fingerprint": tracked_worktree_source_fingerprint(ROOT),
-        "outputs": hashes,
-        "artifact_receipt": (
-            artifact_receipt.to_dict() if artifact_receipt is not None else None
-        ),
-        "database_builder_input_fingerprint": (
-            database_builder_input_fingerprint(root=ROOT)
-            if selected.database_identity == "pinned-card-database" else None
-        ),
-        **_snapshot_metadata(),
-    }
+    with timings.phase("source_fingerprint"):
+        tree = tracked_worktree_source_fingerprint(ROOT)
+    receipt = owner_envelope(
+        selected, schema=SCHEMA_VERSION, source=source_commit, tree=tree,
+        snapshot=_snapshot_metadata(), identity=identity, artifact_dir=artifact_dir,
+        receipt=artifact_receipt, hashes=hashes,
+        builder=(database_builder_input_fingerprint(root=ROOT)
+                 if selected.database_identity == "pinned-card-database" else None),
+        hit=cache_hit,
+        reason="verified_unaffected_outputs" if inherited and not validate_only else cache_reason,
+        execution=("forced" if force_reason is not None else "cache" if cache_hit
+                   else "inherited" if inherited else "generated"),
+        force_reason=force_reason, duration=time.monotonic() - started,
+    )
     _tooling_write_json(stage / _RECEIPT_RELATIVE_ROOT / "owners" / f"{owner}.json", receipt)
     if transfer is not None:
         frontier = _spec(specs, "card-unlock-frontier")
@@ -560,6 +547,7 @@ def _run_owner_unlocked(
         identity = _owner_identity(selected, specs, database)
         if expected_identity is not None and identity != expected_identity:
             raise CloudGeneratedArtifactError(f"Owner inputs changed while acquiring its cache lease: {owner}")
+        @timings.measured("recheck")
         def unchanged_inputs() -> None:
             if (_source_commit() != source_commit
                     or _owner_identity(selected, specs, database) != identity):
@@ -580,12 +568,12 @@ def _run_owner_unlocked(
             inherited = True
             cache_reason = "tracked_outputs_validated_without_writing"
         elif artifact_dir.exists() and force_reason is None:
-            artifact_receipt = restore_owner_artifact(
-                selected,
-                identity,
-                artifact_dir=artifact_dir,
-                root=ROOT,
-            )
+            with timings.phase("restore"):
+                artifact_receipt = restore_owner_artifact(
+                    selected, identity, artifact_dir=artifact_dir, root=ROOT,
+                )
+            for relative in selected.outputs:
+                timings.byte_count("restored", ROOT / relative)
             cache_hit = True
             cache_reason = "matching_input_fingerprint"
         else:
@@ -613,13 +601,11 @@ def _run_owner_unlocked(
                 frontier_transfer=frontier_transfer,
             )
             unchanged_inputs()
-            artifact_receipt = store_owner_artifact(
-                selected,
-                identity,
-                artifact_dir=artifact_dir,
-                root=ROOT,
-                before_publish=unchanged_inputs,
-            )
+            with timings.phase("publish_cache"):
+                artifact_receipt = store_owner_artifact(
+                    selected, identity, artifact_dir=artifact_dir, root=ROOT,
+                    before_publish=unchanged_inputs,
+                )
     else:
         before = {path: _sha256(ROOT / path) for path in selected.outputs} if validate_only else None
         if not validate_only:
@@ -644,6 +630,7 @@ def _run_owner_unlocked(
     )
 
 
+@timings.trace_owner
 def run_owner(
     owner: str, stage_dir: str, database: str | None, cache_root: str | None = None,
     affected_owners_json: str | None = None, force_reason: str | None = None,
@@ -674,7 +661,7 @@ def run_owner(
     artifact_dir = owner_cache_directory(_cache_root(cache_root), identity)
     if artifact_dir.exists() and force_reason is None:
         return _run_owner_unlocked(*arguments, **options)
-    with owner_cache_lease(artifact_dir):
+    with timings.measured_lease(owner_cache_lease(artifact_dir)):
         return _run_owner_unlocked(*arguments, **options)
 
 
@@ -748,6 +735,8 @@ def _owner_receipt_inventory(
             raise CloudGeneratedArtifactError(
                 f"Assembled bundle owner receipt is stale: {spec.id}"
             )
+        if "validation" in envelope:
+            check_validation(envelope)
         raw_artifact = envelope.get("artifact_receipt")
         if not isinstance(raw_artifact, Mapping):
             raise CloudGeneratedArtifactError(

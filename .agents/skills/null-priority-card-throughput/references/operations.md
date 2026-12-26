@@ -64,6 +64,8 @@ Use bounded SpannerCG queries during wave mapping, before shared-owner edits and
 
 ## Checks, CI and publication
 
+Use the [controller](controller.md) to reconcile the live target, reserve exact configurations, inspect unchanged actions and track owner and history budgets. Distinguish a committed tuple from an explicit preview. Keep CI on its event checkout.
+
 Derive required focused checks/generators from the actual quick-gate dry run and authoritative impact policy. Maintain three related scopes: cumulative delivery/PR effects against the resolved base, checkpoint delta against the preceding accepted checkpoint, and the final wave's combined required behavior at its exact candidate. Before an active PR exists, use only the explicitly resolved delivery base; do not infer one. A narrow checkpoint pass cannot discharge cumulative PR obligations. Track actual head, workflow attempt and pending required gates.
 
 Follow current local breadth limits: exact new behavior and smallest affected owner/interaction witnesses locally; broad regression, operating-system/package matrices, replay/privacy shards and browser certification in exact-head public CI unless an applicable exception authorizes otherwise. Preserve production registration, pinned/compact verification, native parity and applicable architecture, format, documentation, secret/artifact gates in their required execution lane.

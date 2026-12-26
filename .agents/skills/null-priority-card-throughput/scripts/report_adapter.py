@@ -6,6 +6,7 @@ import sys
 
 import campaign_guard as guard
 from campaign_guard import artifact, require
+from provider_adapter import qualify_runtime
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 from scripts.shard_result_validation import validate_result_document
@@ -53,7 +54,9 @@ def normalize_job(root, receipt, spec, target):
         ids = receipt["collected"]
         guard.strings(ids, "focused collection")
         require(ids == sorted(spec["required_selectors"]), "selection changed")
-        require(artifact(root, report["sidecar"], True) == {"ids": ids}, "sidecar mismatch")
+        cases = spec.get("required_subcases", {})
+        expected_cases = {"subcases": {k: sorted(v) for k, v in cases.items()}} if cases else {}
+        require(artifact(root, report["sidecar"], True) == {"ids": ids, **expected_cases}, "sidecar mismatch")
         expected = dict(schema_version=1, backend="focused-unittest", suite=spec["suite"],
                         platform=spec["platform"], execution_id=spec["execution_id"],
                         candidate=target, sidecar=report["sidecar"], passed=ids)
@@ -100,10 +103,8 @@ def normalize(root, plan_ref, capture_ref, dispatch_ref):
         jobs.append(normalize_job(root, receipt, spec, plan["candidate"]))
     review = artifact(root, capture["review"], True)
     raw = artifact(root, capture["runtime"], True)
-    require(plan["reviewer_route"]["provider"] == "openai", "unsupported runtime source")
-    rollout = artifact(root, raw["rollout"])
-    observed = observe_codex(rollout.splitlines(), dispatch)
-    require(raw == dict(observed, rollout=raw["rollout"]), "runtime source mismatch")
+    observed = qualify_runtime(root, plan_ref, dispatch_ref, raw["rollout"])
+    require(raw == observed, "runtime source mismatch")
     for record in (raw, review):
         guard.envelope(record, plan)
         require(record["plan_sha256"] == plan_ref["sha256"] and

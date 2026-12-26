@@ -181,3 +181,7 @@ verification_end, review, accepted, invalidated, repair and cleanup. Pass measur
 duration_ns for review, test, import, repair and observed idle intervals only.
 Use summarize on one ordered wave with a verified baseline and elapsed wall time.
 An absent baseline leaves net gain unknown. Preserve missing observations.
+
+## Prospective policy and evidence
+
+Use the [controller reference](controller.md) for effective snapshots, handoffs, execution reservations, role packets, native collector qualification and target transitions. Preserve every previous plan and its exact contract. A newly requested coordinator or author setting cannot alter an existing review, release an ownership claim or substitute for the observed runtime.

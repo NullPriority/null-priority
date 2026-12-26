@@ -565,16 +565,25 @@ class GeneratedOwnerCacheTests(unittest.TestCase):
             root = Path(raw)
             self._repository(root)
             spec, groups = self._fixture(root)
+            if os.name == "nt":
+                spec = replace(spec, outputs=("redirect/output.txt",))
+                (root / "redirect").mkdir()
+                (root / "output.txt").rename(root / spec.outputs[0])
             identity = owner_input_identity(spec, specs=(spec,), input_groups=groups, root=root, database=None)
             artifact = root / "cache"
             store_owner_artifact(spec, identity, artifact_dir=artifact, root=root)
-            outside = root / "unrelated.txt"
+            outside = root / "unrelated" / "output.txt"
+            outside.parent.mkdir()
             outside.write_text("keep unrelated\n", encoding="utf-8")
-            (root / "output.txt").unlink()
-            try:
-                (root / "output.txt").symlink_to(outside)
-            except OSError:
-                self.skipTest("Creating file symlinks is unavailable on this platform")
+            target = root / spec.outputs[0]
+            target.unlink()
+            if os.name == "nt":
+                import _winapi
+                target.parent.rmdir()
+                _winapi.CreateJunction(str(outside.parent), str(target.parent))
+            else:
+                target.symlink_to(outside)
+            self.assertEqual(outside.resolve(), target.resolve())
             with self.assertRaisesRegex(GeneratedOwnerCacheError, "destination is redirected"):
                 restore_owner_artifact(spec, identity, artifact_dir=artifact, root=root)
             self.assertEqual("keep unrelated\n", outside.read_text(encoding="utf-8"))

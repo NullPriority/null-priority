@@ -51,6 +51,19 @@ def evaluate(cpu, ram, disk, queue, active, limit, streak, reserve=0, quota=Fals
                 max_add=min(2, max(0, limit - active)) if streak >= 2 else 0)
 
 
+def bounded_capacity(capacity, observation):
+    """Apply measured host pressure after support and review reservations."""
+    if (not isinstance(capacity, dict) or not isinstance(observation, dict)
+            or observation.get("state") not in ("red", "amber", "green")
+            or type(observation.get("max_add")) is not int or observation["max_add"] < 0):
+        raise ValueError("Invalid host observation")
+    active, ceiling = capacity.get("active_authors", 0), capacity.get("author_cap")
+    if type(active) is not int or type(ceiling) is not int or min(active, ceiling) < 0:
+        raise ValueError("Invalid slot count")
+    extra = observation["max_add"] if observation["state"] == "green" else 0
+    return {**capacity, "author_cap": min(ceiling, active + extra)}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("active", "limit", "queue"):

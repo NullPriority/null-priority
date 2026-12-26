@@ -477,7 +477,8 @@ def _run_local_owner(
         transfers["frontier"] = receipt["shared_frontier"]
     return {name: receipt.get(name) for name in
             ("owner", "execution", "cache_hit", "cache_reason", "duration_seconds",
-             "input_fingerprint", "cache_path", "output_hashes", "artifact_receipt")}
+             "input_fingerprint", "cache_path", "output_hashes", "artifact_receipt",
+             "timing", "input_summary")}
 
 
 def warm_cache(
@@ -714,6 +715,16 @@ def main() -> int:
             from scripts.cloud_generated_artifacts import _owner_receipt_inventory
 
             try:
+                if args.write and args.resume_from and not args.assemble:
+                    from scripts.generated_receipt_refresh import HISTORY, refresh_history_receipts
+
+                    if set(args.resume_from) == {HISTORY}:
+                        started = time.monotonic()
+                        refreshed = refresh_history_receipts(specs, root=ROOT, database=database)
+                        result["history_envelopes"] = {
+                            "owners": list(refreshed),
+                            "elapsed_seconds": round(time.monotonic() - started, 6),
+                        }
                 inventory = _owner_receipt_inventory(specs, required=args.assemble, database=database)
             except (CloudGeneratedArtifactError, GeneratedOwnerCacheError) as exc:
                 if args.assemble:

@@ -14,6 +14,10 @@ import re
 import sys
 from uuid import UUID
 
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+from provider_adapter import validate_reviewer_route
+
 
 GATES = {"source", "clauses", "binding", "readiness", "behavior", "decks"}
 DISPOSITIONS = {"submitted", "pending", "blocked", "failed", "deferred", "skipped", "interrupted"}
@@ -142,18 +146,10 @@ def validate_plan(plan):
     cards = indexed(plan.get("cards"), "plan")
     require(cards, "empty assigned plan")
     authors = strings(plan.get("author_ids"), "author_ids")
-    route = plan.get("reviewer_route", {})
-    require(isinstance(route, dict), "reviewer route must be an object")
-    route_fields = {"provider", "model_id", "effort"} | ({"family"} if route.get("provider") == "claude" else set())
-    require(set(route) == route_fields, "invalid reviewer route")
-    require(all(isinstance(v, str) and v.strip() and v == v.strip() for v in route.values()), "empty or unnormalized reviewer route")
-    if route["provider"] == "openai":
-        require(route["model_id"] == "gpt-6.3-astra" and route["effort"] == "medium", "OpenAI review requires Astra 6.3 Medium")
-    elif route["provider"] == "gemini":
-        require(route["model_id"] == "gemini-helium" and route["effort"] == "high", "Gemini review requires canonical gemini-helium at high")
-    else:
-        require(route["provider"] == "claude" and route["family"] == "opus", "unsupported reviewer provider/family")
-        require(route["model_id"].lower() not in {"opus", "sonnet", "haiku", "default"}, "Claude review needs a resolved model ID")
+    try:
+        validate_reviewer_route(plan.get("reviewer_route", {}))
+    except ValueError as exc:
+        raise GuardError(str(exc)) from exc
     for card in cards.values():
         require(set(card) == CARD_FIELDS, "plan card has missing or unknown fields")
         require(card.get("worker_id") in authors, "worker missing from author_ids")

@@ -7,40 +7,22 @@ description: Prepare, resume and implement prioritized Null Priority cards in fi
 
 Maximize unique newly accepted Oracle IDs per elapsed hour after regressions. Measure whole-card gains, registration repairs and newly ready decks separately. The main chat coordinates. Preparation covers infrastructure only. Card implementation, behavioral tests and publication require authority in the current task.
 
-## One skill, selected provider
+## Resolve the campaign
 
-Use this canonical skill in every host. Load only the explicit/current host's reference: [OpenAI](references/providers/openai.md), [Gemini Helium](references/providers/gemini.md) or [Claude](references/providers/claude.md). Resolve available models, supported effort and effective runtime settings before dispatch. The main session keeps its selected model and effective settings. Do not copy the skill into provider variants, load every profile, invent future model IDs or assume subscriptions provide a cross-provider bridge.
+Use the [controller commands](references/controller.md). Re-read the authorized target at startup, before dispatch, freeze and publication. Preserve the active lease, ledger, budget history and earlier seals. Check live jobs first. Attach to a healthy generation epoch and record waits. Never start another producer to measure it.
 
-Coordinator and mapper load [wave planning](references/wave-planning.md). Coordinator and integration/test hub load [operations](references/operations.md); the hub loads [campaign state](references/campaign-state.md) and [acceptance](references/acceptance.md). Independent reviewers load acceptance and their exact candidate brief. Workers receive scoped instructions, sealed assignments and applicable gates. Load [code health](references/code-health.md) only for relevant owner reuse or structural work. Keep full reports and maps in files; pass paths, identities and bounded excerpts. Automatic acceptance requires a verified real-report adapter; the skill and structural guard alone do not establish that integration.
+Load only your host reference, [OpenAI](references/providers/openai.md), [Gemini](references/providers/gemini.md) or [Claude](references/providers/claude.md). Check actual controls before admission. A schema-valid reviewer route still needs a qualified native collector. One independent certifier covers each entire cohort. Preserve all legacy contract fields.
 
-## Resume the selected source
+## Select and plan
 
-The delivery branch contains the ongoing changes; its PR base is the merge destination. Resolve the user's selection, valid saved run and live Git/PR metadata without substituting a historical PR, SHA or default branch. Preserve local changes. There may be **at most one active campaign PR**. Private worktrees/task branches share that delivery path. A merged PR is history, not a permanent target; opening the next sole PR requires existing publication authority and a resolved source/base. Do not ask again for choices already established.
+Coordinators and mappers use [wave planning](references/wave-planning.md) and [throughput tuning](references/throughput-tuning.md). Reconcile claimed and blocked IDs first. Prioritize imported and saved decks, newest Commander products, then other eligible legal gaps. Prerequisites inherit priority. Preserve unknowns. Separate new eligibility from repairs of already trusted cards.
 
-Keep one durable campaign ledger, coordinator lease and integration writer across handoffs. Preserve the original start, endpoint and remaining budget. Store evidence outside Git and disposable worktrees. Reconcile actual source and input identities, live jobs, claims and every outstanding Oracle ID on resume. Continue a qualified path without repeating startup.
+Use bounded SpannerCG queries for owners and callers. Record the index source and local delta, share findings and recheck changed consumers. Keep one unsealed portfolio per owner. Prove one complete representative before expanding an unproved route. Aim for ten compatible IDs per proven handoff, soft maximum twenty. Use the measured host capacity and approval limit. Start with three useful authors when possible. Add one at a time toward six after proof and stable downstream service.
 
-## Choose the next families
+## Integrate and verify
 
-During the first hour, recheck outstanding IDs against the selected source, identify previously trusted repairs and prove a representative family through actual gates. Size the next handoff from eligible whole cards, first-pass results and the observed throughput of tests and independent review. Keep unresolved IDs with their owners.
+The single writer uses [operations](references/operations.md) and [campaign state](references/campaign-state.md). Workers receive scoped claims, complete source and test obligations and the [code health](references/code-health.md) guidance when relevant. Combine ready whole handoffs without waiting for unrelated work. Hold generation inputs steady, recording validated or missing owner identities, manual history, scheduler and assembly. Keep one frozen candidate and one successor. One handoff need not cause one build or push.
 
-Use [wave planning](references/wave-planning.md) and [throughput tuning](references/throughput-tuning.md). Give proven mechanics most ready author capacity. Assign 30–60 eligible cards per author, expanding clean families to 60–100. Plan independently sealed 10–20-card handoffs where ownership permits. Give a new foundation a 10–30-card roadmap, with a 1–5-card canary in an earlier wave. Release consumers after the prerequisite passes. These are capacity targets. Preserve priority, exclusive writes and complete cards.
+The hub and independent reviewer follow the canonical [acceptance contract](references/acceptance.md). Keep native provenance, complete coverage, pinned and compact configurations, privacy, replay, rollback and exact-source evidence. Count every parameter case. A skipped, missing or failed obligation cannot pass. Inspect the structured guard result, including partial verdicts. A local verdict, publication, CI-backed acceptance and deck readiness remain separate.
 
-Prioritize P1 imported/saved-deck gaps, P2 Commander precons newest first, then P3 remaining legal cards. Higher-tier prerequisites retain that tier. Keep roughly one wave mapped ahead, reuse existing executable owners and avoid per-card wrappers or duplicated test scaffolding merely to create more parallel lanes.
-
-Use SpannerCG for wave ownership mapping, uncertain consumers, shared-owner reuse and combined test impact. Record indexed SHA, compare with the selected source and inspect the local delta. Cache bounded answers per index/source/owner; requery when ownership, dependencies or candidate inputs change. Graph absence is not proof of dead code. Follow the existing single-writer checkpoint/refresh process.
-
-## Dispatch, combine and verify
-
-Use the approved team size. For a new execution path, start 3–6 authors and qualify a real 5–10-card cohort through production tests, independent review, normalization and guard reconciliation. Ramp immediately after the path works. A smaller ready cohort can qualify the path. One hub schedules heavy jobs and owns integration and publication. Keep the certifier independent. Use spare workers on the measured bottleneck and keep the next eligible family ready.
-
-Workers return precise changes and one disposition per assigned ID. They cannot award acceptance or change inventory, clauses, classifiers or thresholds to close work. Before freezing, check changed fixtures and dynamic lookup sites, test discovery, architecture limits, UI ownership, version alignment, native inputs and shared registrations. Resolve avoidable failures while the candidate can still change.
-
-Combine ready whole batches into rolling verification cohorts, aiming for 60–120 cards when tests and review can keep pace. Flush smaller cohorts for first delivery, prerequisites, aging work, repairs or approaching deadlines. Freeze one candidate and prepare one successor while tests, review, publication or hosted CI run. Run the required test union once per candidate and configuration. Reconcile every intended parameter case. Honor explicit whole-wave mode and always run the final combined gate at the exact final candidate.
-
-## Accept, measure and clean up
-
-Independent review covers the integrated diff, every included card's clauses and relevant shared-owner effects. Required tests, review, inputs, selected submission attempts and runtime receipts must agree. Run the campaign guard before promotion. Any global evidence error or failed included card makes the candidate non-promotable; repair it or assemble a newly sealed smaller candidate. Missing, skipped and blocked work never becomes accepted.
-
-Report the number and age of cards at each stage, net accepted IDs per elapsed hour, rework, host pressure and actual allowance. Use 40 net accepted IDs/hour as an initial performance target when appropriate. Reallocate capacity at the slowest stage. A valid partial guard result may exit 1. Inspect the structured verdict and keep historical acceptance, current validity, final-wave completion, deck readiness, publication, CI and merge distinct.
-
-After exact integration, required checks and review pass, preserve evidence, stop owned processes, inspect tracked/untracked/ignored files and remove disposable worktrees without force. Use normal branch deletion or retain a recovery reference. Cleanup does not wait for final PR merge. Continue within current scope, publish under existing authority/hooks and leave an exact resume point when budget ends.
+Publish only an authorized reviewed SHA through normal protections. Preserve unresolved IDs and recovery references. After verification, inspect all owned worktrees for tracked, untracked and ignored material, stop owned processes and follow the existing cleanup procedure.
