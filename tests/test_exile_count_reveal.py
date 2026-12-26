@@ -59,8 +59,12 @@ class ImmediateCountedExileTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from common import resolve_pinned_card_db
+        from fixture_db_support import attach_fixture_db_deck
 
-        native_fixture.finish_native_database(cls, resolve_pinned_card_db(), deck_name="Counted creature reveal")
+        attach_fixture_db_deck(
+            cls, resolve_pinned_card_db(), "Counted creature reveal",
+            commander="Isamaru, Hound of Konda", land="Plains", land_count=30,
+        )
 
     tearDownClass = native_fixture.native_database_teardown(temporary_attribute=None)
 
