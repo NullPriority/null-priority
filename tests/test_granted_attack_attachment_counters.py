@@ -316,6 +316,97 @@ class GrantedAttackAttachmentCounterTests(AttachmentDamageFixture, unittest.Test
             result = compile_oracle_card(changed, capability_registry=self.registry, capability_profile="commander_review")
             self.assertTrue(result.material_residuals, changed.oracle_text)
 
+    def test_communicator_omitting_host_count_suppresses_draw_and_land_choice_then_restores(self):
+        from unittest.mock import patch
+        from quorune.record import authoritative_state_hash
+        from quorune.rules import communicator_attack
+
+        game, attacker, _, _ = self._communicator_scene(6121190, others=2)
+        lands = [self.add(game.engine, name, zone="library", ref=f"attack-land-{index}")
+                 for index, name in enumerate(("Forest", "Island"))]
+        self.ready(game, {})
+        self.attack(game, [(attacker, "B")])
+        self.assertEqual(1, self.trigger_count(game, attacker))
+        initial = self._drawn(game)
+        omitted = self.replay(game, load=True)
+        restored = self.replay(game, load=True)
+
+        def resolve_and_choose(session):
+            self.assertEqual({land.ref for land in lands}, self._land_choice(session, 2))
+            self.assertEqual(initial + 2, self._drawn(session))
+            self.private(session)
+            self.choose_as(session, "A", cards=[lands[0].ref])
+            self.assertIsNone(self.resolve(session))
+            moved, held = (session.state.cards[land.object_id] for land in lands)
+            self.assertEqual(("battlefield", True, "hand"), (moved.zone, moved.tapped, held.zone))
+            return authoritative_state_hash(session.state)
+
+        expected = resolve_and_choose(game)
+        # Leave the trigger and its two instructions in place but lose the qualifying hosts.
+        with patch.object(communicator_attack, "_count_other_hosts", return_value=0) as missing_count:
+            self.assertIsNone(self.resolve(omitted))
+            missing_count.assert_called_once()
+            self.assertEqual("A", missing_count.call_args.args[1])
+        self.assertFalse(omitted.state.stack)
+        self.assertEqual(initial, self._drawn(omitted))
+        self.assertEqual(["library", "library"], [omitted.state.cards[land.object_id].zone for land in lands])
+        self.assertNotEqual(expected, authoritative_state_hash(omitted.state))
+        self.assertEqual(expected, resolve_and_choose(restored))
+        self.replay(restored, load=True)
+
+    def test_communicator_verified_grant_withdrawals_are_distinct_from_copy_and_equip(self):
+        from copy import deepcopy
+        from capability_evidence_support import build_verified_capability_registry
+        from common import ROOT, resolve_pinned_card_db
+        from quorune.carddb import CardDatabase
+        from quorune.rules.capabilities import DEFAULT_CAPABILITY_REGISTRY, read_capability_registry_document
+        from quorune.rules.evidence_storage import read_evidence_document
+        from scripts.update_capability_evidence import discover_tests
+
+        with CardDatabase(resolve_pinned_card_db()) as db:
+            card = db.lookup(COMMUNICATOR, fuzzy=False)
+        grant = "equipment.grant.attack_draw_and_lands_by_communicators"
+        suppliers = {
+            "attachment.aura.typed_restriction", "continuous.attached.fixed_characteristics",
+            "trigger.placement.apnap", "zone.change.destination_replacement", "zone.draw.library_to_hand",
+            "zone.entry.tapped_state", "zone.move.fixed_private_hand_choice", "zone.move.private_hand_collection",
+        }
+        siblings = {"stack.copy.cast_event_spell": 1, "attachment.equip.fixed_mana": 3}
+        self.assertEqual(suppliers, set(self.registry.capability(grant)["dependencies"]))
+        raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
+        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
+        tests = set(discover_tests(ROOT).values())
+
+        def compile_with(registry):
+            return compile_oracle_card(card, capability_registry=registry, capability_profile="commander_review")
+
+        original = compile_with(self.registry)
+        self.assertEqual("exact", original.status, original.material_residuals)
+        for dependency in sorted({grant, *suppliers, *siblings}):
+            with self.subTest(withdrawn=dependency):
+                changed = deepcopy(raw)
+                row = next(r for r in changed["capabilities"] if r["id"] == dependency)
+                self.assertEqual("trusted", row["status"])
+                row.update(status="blocked", blockers=["Withhold one equipment authority"],
+                           dependency_fail_closed_status="not_run")
+                denied = build_verified_capability_registry(
+                    changed, declaration_source=declarations, discovered_test_ids=tests,
+                )
+                ir = compile_with(denied)
+                self.assertNotEqual("exact", ir.status)
+                marker = f"status:{dependency}:blocked"
+                blocked_lines = {r.span.line for r in ir.material_residuals if any(marker in b for b in r.blockers)}
+                self.assertIn(siblings.get(dependency, 2), blocked_lines, ir.material_residuals)
+                self.assertFalse(any("evidence_index:unverified" in b
+                                     for r in ir.material_residuals for b in r.blockers))
+                if dependency in siblings:
+                    self.assertTrue(denied.closure((grant,), profile="commander_review").trusted)
+                    self.assertEqual(["static_ability", "granted_triggered_ability"],
+                                     [n.kind for n in ir.faces[0].nodes if n.span.line == 2 and n.exact])
+                elif dependency == grant:
+                    self.assertEqual({1, 3}, {n.span.line for n in ir.faces[0].nodes if n.exact})
+        self.assertEqual(original.semantic_hash, compile_with(self.registry).semantic_hash)
+
     def test_communicator_cast_trigger_copies_the_original_spell_without_recasting(self):
         game = self._communicator_game(6121101)
         spell = self.add(game.engine, COMMUNICATOR, zone="hand")
