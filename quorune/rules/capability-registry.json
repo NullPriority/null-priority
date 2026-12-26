@@ -294,7 +294,7 @@
       "mechanic_id": "vanishing"
     }
   ],
-  "capability_count": 4395,
+  "capability_count": 4397,
   "effective_date": "2026-11-06",
   "format": "sharded-v1",
   "profiles": [
@@ -307,39 +307,39 @@
   "shard_count": 5,
   "shards": [
     {
-      "count": 879,
+      "count": 880,
       "first_id": "ability.grant.attack_double_source_counter_power_draw",
-      "last_id": "continuous.characteristics.off_battlefield_self_creature",
+      "last_id": "continuous.characteristics.other_nonhuman_undying_anthem",
       "path": "capability-registry-shards/shard-00.json",
-      "sha256": "dcda9ae2f7083b2996f3b987637b657b063d30f181f2af196675fccebf88768e"
+      "sha256": "38ccd75efa1f69d5a09227ebe7386e5a167f317677a65def9276ef6ce928107f"
     },
     {
-      "count": 879,
-      "first_id": "continuous.characteristics.other_nonhuman_undying_anthem",
-      "last_id": "permanent.destroy.actual_death_copy_tokens",
+      "count": 880,
+      "first_id": "continuous.characteristics.query_count_modifier",
+      "last_id": "permanent.destroy.announced_targets_controller_tokens",
       "path": "capability-registry-shards/shard-01.json",
-      "sha256": "2c2eb9f5ea26437cd32dd160023c83931026ab857124fbb44cadf1088545dd57"
+      "sha256": "fc4c34dbca3afa768c2c1846d40e945d6fb7f2ebd4e2a01dd052d096db2a9e4a"
     },
     {
       "count": 879,
-      "first_id": "permanent.destroy.affected_artifacts_controller_mana_value_life",
-      "last_id": "spell.tokens_and_artifact_creature_protection_choice",
+      "first_id": "permanent.destroy.attached_set",
+      "last_id": "spell.tragic_lesson.draw_two_bounce_land_or_discard",
       "path": "capability-registry-shards/shard-02.json",
-      "sha256": "aa0adae37e5d576b80e2f9a81195af9d68eda656ab9bce74ccdf3ca44b657603"
+      "sha256": "83c3dd534b282296480bc7a3ed5ff14880ef888675d79851246d4b1985acf767"
     },
     {
       "count": 879,
-      "first_id": "spell.too_evil_to_stay_dead.reanimate_mv4_or_teamwork_any",
-      "last_id": "trigger.etb.process_two_opponents_exile_counter_spell",
+      "first_id": "spell.travel_through_caradhras.councils_dilemma_vote",
+      "last_id": "trigger.etb.return_graveyard_creatures_put_this_turn_to_hand",
       "path": "capability-registry-shards/shard-03.json",
-      "sha256": "41406707149a40c2b2c6e65dfd0d908b77d75fe3271ab922dc263af3f9bf7b52"
+      "sha256": "a046b8a3f1338976e439b9acd802aa16bbcf63ec715440e0d0bbef030c276edc"
     },
     {
       "count": 879,
-      "first_id": "trigger.etb.reanimate_mv_le_3_then_counters_per_creature",
+      "first_id": "trigger.etb.return_non_assassin_historic_graveyard_to_hand",
       "last_id": "zone.turn_history.permanent_death",
       "path": "capability-registry-shards/shard-04.json",
-      "sha256": "b036246061138bd65b5ca0799a2dcd242c3cd746c52ec59f6fa317436eca5513"
+      "sha256": "49393bd70c75d3ca73aab7157ee3a0aaa421ef633ac7c0d1fadb092de0390e98"
     }
   ],
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829"

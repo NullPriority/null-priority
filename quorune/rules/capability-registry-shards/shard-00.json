@@ -80201,6 +80201,86 @@
         "commander_review"
       ],
       "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "The source itself, Humans, opponent-controlled creatures, and alternate stat or keyword combinations",
+          "Treating the live +1/+1 bonus as a counter"
+        ],
+        "inputs": [
+          "Current source static ability and typed controlled creature query excluding Human and the source",
+          "Closed typed Undying grant and fixed layer-7c modifier"
+        ],
+        "outputs": [
+          "Ordinary +1/+1 modification and a granted layer-6 Undying fragment for each live recipient",
+          "The recipient’s original qualifying death retains last-known Undying, including simultaneous disappearance of the grant source"
+        ],
+        "summary": "One current battlefield source gives other controlled non-Human creatures +1/+1 and an independently bound Undying trigger over the identical live object query."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.ability.fixed_keyword_event_grant",
+        "continuous.ability.fixed_query_grant",
+        "continuous.power_toughness.fixed_anthem",
+        "counter.producer.undying"
+      ],
+      "dependency_fail_closed_rationale": "Removing the named capability from an otherwise verified program exposes an undeclared runtime dependency. Forged recipient changes, mismatched grant keys, and an exact key attached to a different executable child fail closed.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.characteristics.other_nonhuman_undying_anthem",
+      "implementation_components": [
+        "quorune.compiler.granted_keyword_event_nodes.compile_granted_keyword_event_nodes",
+        "quorune.rules.nonhuman_undying_anthem.nonhuman_undying_anthem_runtime_dependencies",
+        "quorune.semantic_runtime.continuous_components.FixedQueryAbilityGrantHandler",
+        "quorune.semantic_runtime.continuous_components.FixedQueryPowerToughnessAnthemHandler",
+        "quorune.rules.nonhuman_undying_anthem.nonhuman_undying_anthem_linkage_blockers"
+      ],
+      "implementation_mutation_rationale": "Omitting the exact compiler production leaves a material Oracle residual.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_simultaneous_mikaeus_departure_retains_last_known_undying_and_excludes_the_source"
+      ],
+      "multiplayer_tests": [
+        "test_simultaneous_mikaeus_departure_retains_last_known_undying_and_excludes_the_source"
+      ],
+      "negative_tests": [
+        "test_nearby_damage_recipients_and_nonhuman_anthem_wording_stay_outside_the_cases",
+        "test_materialized_recipient_and_shared_receivers_cannot_be_forged"
+      ],
+      "official_rules": [
+        "122.6a",
+        "205.3m",
+        "400.7",
+        "603.10a",
+        "604.1",
+        "611.3b",
+        "613.1f",
+        "613.1g",
+        "613.4c",
+        "702.93a"
+      ],
+      "positive_tests": [
+        "test_exact_human_dealer_and_combined_nonhuman_anthem_keep_their_source_frames",
+        "test_simultaneous_mikaeus_departure_retains_last_known_undying_and_excludes_the_source"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "test_simultaneous_mikaeus_departure_retains_last_known_undying_and_excludes_the_source"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
     }
   ]
 }

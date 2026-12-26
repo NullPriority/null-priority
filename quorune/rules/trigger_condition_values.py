@@ -296,6 +296,7 @@ def source_controller_characteristic_count(host, source: CardInstance, character
         1
         for object_id in host.state.players[source.controller].zones["battlefield"]
         if host.state.cards[object_id].controller == source.controller
+        and not host.state.cards[object_id].phased_out
         and characteristic in host._type_parts(
             str(host._effective_card_data(object_id).get("type_line") or "")
         )[type_part]

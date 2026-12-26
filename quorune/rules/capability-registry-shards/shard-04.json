@@ -6,140 +6,6 @@
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
-          "Compiled card program node gated by trigger.etb.reanimate_mv_le_3_then_counters_per_creature and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_b28_reanim_gy_all_seven_cards_compile_exact_with_caps, test_p2_wire_b28_reanim_gy_all_seven_cards_fail_closed_without_cap, test_p2_wire_b28_reanim_gy_epochrasite_leo_and_lich_rulings."
-        ],
-        "summary": "Hub-verified P2 wiring capability trigger.etb.reanimate_mv_le_3_then_counters_per_creature (P2_wire_b28_reanim_gy_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "target.revalidate_resolution",
-        "trigger.event.normalized_zone_change",
-        "zone.reanimate.fixed_target"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (target.revalidate_resolution, trigger.event.normalized_zone_change, zone.reanimate.fixed_target) are trusted and Hub-verified fail-closed gates passed in P2_wire_b28_reanim_gy_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "trigger.etb.reanimate_mv_le_3_then_counters_per_creature",
-      "implementation_components": [
-        "quorune.rules.p2_b28_reanim_gy.is_legal_general_leo_target",
-        "quorune.rules.p2_b28_reanim_gy.resolve_general_leo_etb",
-        "quorune.compiler.p2_wire_specs.sb_1"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b28_reanim_gy_all_seven_cards_fail_closed_without_cap) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_b28_reanim_gy_epochrasite_leo_and_lich_rulings"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_b28_reanim_gy_epochrasite_leo_and_lich_rulings"
-      ],
-      "negative_tests": [
-        "test_p2_wire_b28_reanim_gy_all_seven_cards_fail_closed_without_cap"
-      ],
-      "official_rules": [
-        "202.3e",
-        "608.2b"
-      ],
-      "positive_tests": [
-        "test_p2_wire_b28_reanim_gy_all_seven_cards_compile_exact_with_caps",
-        "test_p2_wire_b28_reanim_gy_epochrasite_leo_and_lich_rulings"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_b28_reanim_gy_all_seven_cards_fail_closed_without_cap"
-      ],
-      "replay_tests": [
-        "test_p2_wire_b28_reanim_gy_all_seven_cards_compile_exact_with_caps",
-        "test_p2_wire_b28_reanim_gy_epochrasite_leo_and_lich_rulings"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by trigger.etb.return_graveyard_creatures_put_this_turn_to_hand and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_haste_combat_all_cards_compile_exact_and_fail_closed, test_p2_wire_haste_combat_garna_rulings."
-        ],
-        "summary": "Hub-verified P2 wiring capability trigger.etb.return_graveyard_creatures_put_this_turn_to_hand (P2_wire_haste_combat_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "trigger.event.normalized_zone_change",
-        "trigger.placement.apnap",
-        "zone.move.current_turn_graveyard_arrivals"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (trigger.event.normalized_zone_change, trigger.placement.apnap, zone.move.current_turn_graveyard_arrivals) are trusted and Hub-verified fail-closed gates passed in P2_wire_haste_combat_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "trigger.etb.return_graveyard_creatures_put_this_turn_to_hand",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sb_3",
-        "quorune.rules.p2_haste_combat.garna_grants_haste",
-        "quorune.rules.p2_haste_combat.select_garna_return_cards"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_haste_combat_all_cards_compile_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_haste_combat_garna_rulings"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_haste_combat_garna_rulings"
-      ],
-      "negative_tests": [
-        "test_p2_wire_haste_combat_all_cards_compile_exact_and_fail_closed"
-      ],
-      "official_rules": [
-        "603.2",
-        "608.2h"
-      ],
-      "positive_tests": [
-        "test_p2_wire_haste_combat_garna_rulings"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_haste_combat_all_cards_compile_exact_and_fail_closed"
-      ],
-      "replay_tests": [
-        "test_p2_wire_haste_combat_garna_rulings"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
           "Compiled card program node gated by trigger.etb.return_non_assassin_historic_graveyard_to_hand and its trusted dependencies."
         ],
         "outputs": [
@@ -15579,6 +15445,91 @@
     {
       "applicability": {
         "exclusions": [
+          "Any other Haunt result or mode count",
+          "A linked object returning in a different incarnation"
+        ],
+        "inputs": [
+          "Self entry or the linked permanent’s departure to a graveyard",
+          "Two fixed creature-set modifiers"
+        ],
+        "outputs": [
+          "Exactly one announced mode per occurrence",
+          "Fixed creature set changed until cleanup"
+        ],
+        "summary": "Only the matching mandatory paired fixed +1/+1 own and -1/-1 other EOT branches on self entry or exact exiled Haunt target death. Distinct trigger occurrences have independent mode selection."
+      },
+      "blockers": [],
+      "dependencies": [
+        "choice.modal.fixed_nonrepeating",
+        "continuous.resolution.fixed_characteristics_until_end_of_turn",
+        "trigger.effect.fixed_event",
+        "trigger.event.normalized_zone_change",
+        "trigger.keyword.haunt",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Withdrawing modal, linkage or continuous-effect authority blocks the linked mode production.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.haunt.entry_or_linked_death_modes",
+      "implementation_components": [
+        "quorune.compiler.haunt_nodes.add_haunt_context_nodes",
+        "quorune.rules.haunt.haunt_program_dependencies",
+        "quorune.rules.haunt.haunted_departure_holds",
+        "quorune.rules.modal_node_capabilities.modal_schema_runtime_dependencies",
+        "quorune.trigger_targeting.begin_pending_trigger_target_selection",
+        "quorune.effect_runtime.zones_and_attachments._apply_modify_all_matching_permanents_until_end_of_turn"
+      ],
+      "implementation_mutation_rationale": "Removing the linked death predicate or reversing the announced stat branches changes the expected stack or final creature statistics.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_entry_and_linked_death_choose_fresh_modes_and_replay",
+        "test_fixed_creature_sets_expire_and_survive_source_departure"
+      ],
+      "multiplayer_tests": [
+        "test_fixed_creature_sets_expire_and_survive_source_departure"
+      ],
+      "negative_tests": [
+        "test_trigger_targets_previous_controller_and_illegal_responses",
+        "test_departure_reentry_and_no_legal_haunt_target"
+      ],
+      "official_rules": [
+        "603.3c",
+        "603.10a",
+        "611.2c",
+        "700.4",
+        "702.55b",
+        "702.55c"
+      ],
+      "positive_tests": [
+        "test_exact_haunt_programs_and_withdrawn_dependencies",
+        "test_entry_and_linked_death_choose_fresh_modes_and_replay",
+        "test_fixed_creature_sets_expire_and_survive_source_departure"
+      ],
+      "privacy_tests": [
+        "test_trigger_targets_previous_controller_and_illegal_responses"
+      ],
+      "replay_tests": [
+        "test_entry_and_linked_death_choose_fresh_modes_and_replay",
+        "test_fixed_creature_sets_expire_and_survive_source_departure"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -17802,6 +17753,92 @@
         "test_actual_paid_follow_bodies_counts_tokens_and_late_artifact_then_four_uncast_copies_and_printed_clues_privately_replay",
         "test_actual_paid_ominous_harvest_each_copy_chooses_own_target_and_keeps_draw_life_sequence_private_replay",
         "test_actual_second_copy_fault_restores_entire_pass_then_loads_and_retries_without_duplicate_copies"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Instant and sorcery Haunt",
+          "Standalone keyword without a recognized linked ability"
+        ],
+        "inputs": [
+          "Permanent leaving the battlefield for a graveyard with Haunt",
+          "Exactly one legal creature target",
+          "Committed public graveyard arrivals"
+        ],
+        "outputs": [
+          "An APNAP trigger controlled by the previous controller",
+          "A link on each successfully exiled card to the announced creature incarnation"
+        ],
+        "summary": "Only a fully recognized permanent with exactly one creature target, committed public graveyard source identities, successful replacement-aware exile and sealed target link. No free-standing leaf or instant/sorcery promotion."
+      },
+      "blockers": [],
+      "dependencies": [
+        "card.exile.public_graveyard",
+        "target.revalidate_resolution",
+        "trigger.effect.fixed_event",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "zone.change.destination_replacement",
+        "zone.composition.destination_result"
+      ],
+      "dependency_fail_closed_rationale": "Withdrawing target revalidation, event or movement authority blocks the permanent Haunt production.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.keyword.haunt",
+      "implementation_components": [
+        "quorune.compiler.haunt_nodes.add_haunt_context_nodes",
+        "quorune.rules.haunt.haunt_program_dependencies",
+        "quorune.rules.death_battlefield_return.death_battlefield_return_context",
+        "quorune.rules.haunt.apply_haunt_move",
+        "quorune.rules.haunt.create_haunt_link"
+      ],
+      "implementation_mutation_rationale": "Removing successful exile link creation or changing targeted incarnation fails the link and reentry assertions.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_entry_and_linked_death_choose_fresh_modes_and_replay",
+        "test_trigger_targets_previous_controller_and_illegal_responses"
+      ],
+      "multiplayer_tests": [
+        "test_trigger_targets_previous_controller_and_illegal_responses"
+      ],
+      "negative_tests": [
+        "test_trigger_targets_previous_controller_and_illegal_responses",
+        "test_departure_reentry_and_no_legal_haunt_target"
+      ],
+      "official_rules": [
+        "115.1d",
+        "603.3b",
+        "603.3d",
+        "603.10a",
+        "608.2b",
+        "702.55a",
+        "702.55b"
+      ],
+      "positive_tests": [
+        "test_exact_haunt_programs_and_withdrawn_dependencies",
+        "test_entry_and_linked_death_choose_fresh_modes_and_replay"
+      ],
+      "privacy_tests": [
+        "test_trigger_targets_previous_controller_and_illegal_responses"
+      ],
+      "replay_tests": [
+        "test_entry_and_linked_death_choose_fresh_modes_and_replay",
+        "test_trigger_targets_previous_controller_and_illegal_responses"
       ],
       "required_evidence": [
         "positive",

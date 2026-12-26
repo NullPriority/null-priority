@@ -9,6 +9,11 @@ maintenance: "hand-maintained"
 
 # Agent project instructions
 
+Before every Windows application launch, restart or cutover, follow the
+[Codex instruction check](docs/operations/local-app.md#codex-deck-and-player-instructions)
+in the actual launcher environment. Verify the deck pilot before declaring the
+release ready. The optional arena harness has a separate operator procedure.
+
 Check the actual worktree, branch, local edits and relevant CI state. Read
 the applicable scoped instructions. Use the [architecture map](ARCHITECTURE.md)
 for ownership boundaries. Code,

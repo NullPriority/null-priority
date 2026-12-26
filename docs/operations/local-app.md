@@ -12,6 +12,9 @@ concern: "local-operations"
 
 ## Start and stop
 
+On Windows, first complete the [Codex instruction check](#codex-deck-and-player-instructions)
+for the account that runs the server. Repeat it for each restart and cutover.
+
 From the repository root in PowerShell:
 
 ```powershell
@@ -121,6 +124,7 @@ staging and rerun the check before deployment.
 | `QUORUNE_ARTWORK_CODEX_WORKERS` | Simultaneous Codex artwork renders, including deck-wide recipe runs. Default is 2. Valid values are 1–500. Each active render starts a local Codex process. Size the pool for available memory and provider quotas. The normal per-user limit remains five. |
 | `QUORUNE_ARTWORK_CODEX_PAIRING_CODE_FILE` | Absolute path to the server's private Codex artwork pairing file. |
 | `QUORUNE_CODEX_PILOT_EXECUTABLE` | Absolute local path to the Codex executable for seats, deck reviews, and primers. |
+| `QUORUNE_CODEX_PILOT_AGENTS_SHA256` | Lowercase SHA-256 of the reviewed global Codex instructions. See the [launcher check](#codex-deck-and-player-instructions). |
 | `QUORUNE_CODEX_PILOT_PAIRING_CODE_FILE` | Absolute path to the server's private Codex pilot pairing file. |
 | `MTG_CARD_DB` | Use an explicit existing card database |
 | `MTG_DATA_ROOT` | Managed card-data root |
@@ -231,6 +235,10 @@ rows, journals, or manifests by hand.
 
 ## Update a Windows source ZIP installation
 
+Check the [Codex instructions](#codex-deck-and-player-instructions) in the
+candidate's real launcher environment before starting it. Repeat the check on
+rollback, even when the previous release files are unchanged.
+
 Stop the Null Priority console with `Ctrl+C`. From a directory outside the installed
 app, run the release's `scripts/update_playtest_windows.ps1` and pass its full
 merged commit. Use the current updater from the repository for this upgrade so it recognizes
@@ -261,10 +269,63 @@ settings and port.
 
 ## Codex deck and player instructions
 
-The operator may set `QUORUNE_CODEX_PILOT_AGENTS_SHA256` to the lowercase SHA-256 of an approved
-global `AGENTS.md` in the Codex home. Review the file before pinning it. The provider accepts
-only that exact regular file up to 32 KiB. Project instructions and additional sources remain
-unsupported. After a file change, review it again and update the pin before restarting.
+Before every Windows launch, managed restart or cutover, check the effective
+environment of the server account. Include the standby and rollback launchers.
+Run the following from the selected release after its launcher has loaded its
+private settings. A separate interactive shell may use a different Codex home.
+
+```powershell
+$python = (Get-Item -LiteralPath .\.venv\Scripts\python.exe).FullName
+$codexHome = & $python -B -c "import os, pathlib as p; print(p.Path(os.getenv('CODEX_HOME') or p.Path.home() / '.codex').resolve(strict=True))"
+if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve the server Codex home' }
+$instructions = Join-Path $codexHome 'AGENTS.md'
+$pin = $env:QUORUNE_CODEX_PILOT_AGENTS_SHA256
+if (Test-Path -LiteralPath $instructions -ErrorAction Stop) {
+    $file = Get-Item -LiteralPath $instructions -Force -ErrorAction Stop
+    if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $file.Length -gt 32768) {
+        throw 'Expected a regular global AGENTS.md of at most 32 KiB'
+    }
+    $observed = (Get-FileHash -LiteralPath $instructions -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
+    if ($pin -cne $observed) {
+        throw 'Review the global instructions before changing the launcher pin'
+    }
+} elseif ($pin) {
+    throw 'The pinned global instructions are missing'
+}
+```
+
+If the file is new or changed, read it in full and review the difference from
+the previously approved copy. Stop if it is unexpected. Only after approval,
+record the lowercase digest of those exact bytes (`$observed`) in the private configuration
+that supplies `QUORUNE_CODEX_PILOT_AGENTS_SHA256` to the real launch command.
+Never automatically trust the hash found at startup. Keep machine paths,
+instruction contents and pins out of Git. If the installation deliberately
+uses no global file, confirm the file is absent and the pin is unset.
+
+Run the check again after loading the approved settings. Make sure the
+supervisor, each replacement worker and any standalone launcher use the same
+`CODEX_HOME` and approved pin. Restart an environment-inheriting supervisor
+under the new settings if restarting only the worker would reuse stale values.
+For a release launcher that reloads settings, verify its selected configuration
+for each generation.
+
+Verify the selected release's provider in this environment before switching
+traffic. For a pinned file this read-only probe must succeed.
+
+```powershell
+if ($pin) {
+    & $python -B -c "import sys; from pathlib import Path; from server.codex_pilot_provider import _approved_instructions; h = Path(sys.argv[1]); sys.exit(0 if _approved_instructions(h) == h / 'AGENTS.md' else 1)" $codexHome
+    if ($LASTEXITCODE -ne 0) { throw 'The deck pilot rejected the launch environment' }
+}
+```
+
+After an authorized launch, use an approved test deck to start a fresh
+**Codex deck review** and confirm it returns a result. Check the provider's
+failure stage if it cannot open the thread. A healthy HTTP endpoint alone
+does not exercise this check. The provider must still reject project
+instructions, overrides, extra sources and changed bytes on start and resume.
+Do not broaden the allowlist to fix a mismatch. The optional arena harness
+does not verify the server's deck pilot.
 
 ## Prioritize coverage requests
 
@@ -279,6 +340,9 @@ The command rechecks Commander support against the supplied catalog, merges save
 with editor requests, and appends remaining EDHREC entries. Repeated checks do not add votes.
 
 ## Graceful operator restart
+
+Complete the [Codex instruction check](#codex-deck-and-player-instructions)
+before requesting a restart or promoting a standby release.
 
 Run the supervisor with the supported Python interpreter for the installed application. Provision `MTG_SERVER_RESTART_TOKEN` as a private operator credential containing 32–128 URL-safe characters. The normal unsupervised launcher keeps the restart routes disabled.
 

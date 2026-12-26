@@ -3,180 +3,6 @@
     {
       "applicability": {
         "exclusions": [
-          "Counting a newly entered artifact",
-          "Filtering the life result to successfully destroyed artifacts",
-          "Using the owner of a departed artifact instead of its controller"
-        ],
-        "inputs": [
-          "Exact original battlefield artifacts selected by the destruction owner",
-          "Current controller and mana value for survivors, last known values for those that leave"
-        ],
-        "outputs": [
-          "Ordinary replacement-aware artifact destruction with regeneration prohibited",
-          "One simultaneous aggregate positive life change for each affected controller"
-        ],
-        "summary": "Use the original affected artifact set for one simultaneous life change per controller after destruction."
-      },
-      "blockers": [],
-      "dependencies": [
-        "permanent.destroy.result_quantity",
-        "life.change.effect",
-        "permanent.destroy.fixed_set",
-        "permanent.destroy.regeneration_prohibition"
-      ],
-      "dependency_fail_closed_rationale": "Withdrawing the affected artifact life owner fails strict binding.",
-      "dependency_fail_closed_status": "passed",
-      "id": "permanent.destroy.affected_artifacts_controller_mana_value_life",
-      "implementation_components": [
-        "quorune.compiler.destruction_followup_templates.affected_artifact_life_template",
-        "quorune.rules.artifact_destruction_life.capture_original_artifact_values",
-        "quorune.rules.artifact_destruction_life.committed_affected_artifact_life",
-        "quorune.rules.artifact_destruction_life.artifact_destruction_life_runtime_dependencies",
-        "quorune.effect_runtime.life_effects._apply_artifact_life_batch"
-      ],
-      "implementation_mutation_rationale": "Omitting the exact affected artifact life grammar restores the original material residual.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_original_affected_set_includes_indestructible_shielded_and_redirected_artifacts",
-        "test_surviving_artifact_uses_current_controller_after_the_control_source_leaves"
-      ],
-      "multiplayer_tests": [
-        "test_original_affected_set_includes_indestructible_shielded_and_redirected_artifacts",
-        "test_surviving_artifact_uses_current_controller_after_the_control_source_leaves"
-      ],
-      "negative_tests": [
-        "test_artifact_life_requires_its_original_scope_and_no_regeneration"
-      ],
-      "official_rules": [
-        "202.3",
-        "608.2c",
-        "608.2f",
-        "608.2h",
-        "614.6",
-        "701.8",
-        "701.19",
-        "702.12b",
-        "119.9"
-      ],
-      "positive_tests": [
-        "test_original_affected_set_includes_indestructible_shielded_and_redirected_artifacts"
-      ],
-      "privacy_tests": [],
-      "replay_tests": [
-        "test_original_affected_set_includes_indestructible_shielded_and_redirected_artifacts",
-        "test_surviving_artifact_uses_current_controller_after_the_control_source_leaves"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "new targets and duplicate objects",
-          "regenerated or indestructible objects",
-          "unrepresented recipient or token alternatives"
-        ],
-        "inputs": [
-          "one original announced creature target set",
-          "the revalidated current subset",
-          "its destruction results and predeparture controllers"
-        ],
-        "outputs": [
-          "ordinary simultaneous destruction",
-          "one simultaneous creator-specific token batch"
-        ],
-        "summary": "Resolve the original any-number creature target set and create one fixed creature token for the previous controller of each successfully destroyed object."
-      },
-      "blockers": [],
-      "dependencies": [
-        "permanent.destroy.effect",
-        "resolution.effect.fixed_homogeneous_target_set",
-        "target.cardinality.any_number",
-        "target.revalidate_resolution",
-        "token.creation.fixed_distributed"
-      ],
-      "dependency_fail_closed_rationale": "The original closed any-number target set, canonical destruction and independent creator-bound token result are all required.",
-      "dependency_fail_closed_status": "passed",
-      "id": "permanent.destroy.announced_targets_controller_tokens",
-      "implementation_components": [
-        "quorune.rules.announced_destruction_controller_tokens.AnnouncedDestructionControllerTokens",
-        "quorune.rules.announced_destruction_controller_tokens.announced_destruction_controller_token_program_dependencies",
-        "quorune.compiler.destruction_followup_templates.announced_destruction_controller_token_template",
-        "quorune.semantic_runtime.fixed_target_set_handlers.DestroyPermanentTargetSetHandler",
-        "quorune.semantic_choices.destruction_intent_identity.destruction_intent_identity",
-        "quorune.semantic_runtime.executor._destroy_target_set_with_followup"
-      ],
-      "implementation_mutation_rationale": "Withdrawing independent authority removes exact admission of the complete target result.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_paid_partial_targets_use_current_controllers_and_one_simultaneous_token_batch",
-        "test_paid_regeneration_and_redirected_destruction_replay_without_an_extra_token"
-      ],
-      "multiplayer_tests": [
-        "test_paid_partial_targets_use_current_controllers_and_one_simultaneous_token_batch",
-        "test_paid_regeneration_and_redirected_destruction_replay_without_an_extra_token"
-      ],
-      "negative_tests": [
-        "test_paid_partial_targets_use_current_controllers_and_one_simultaneous_token_batch",
-        "test_actual_zero_targets_and_a_lost_original_target_never_create_tokens",
-        "test_complete_original_requires_the_announced_set_and_independent_controller_result"
-      ],
-      "official_rules": [
-        "101.4",
-        "111.2",
-        "115.6",
-        "601.2c",
-        "608.2b",
-        "608.2c",
-        "608.2h",
-        "614.6",
-        "701.7a",
-        "701.8a",
-        "701.8c",
-        "702.12b"
-      ],
-      "positive_tests": [
-        "test_paid_partial_targets_use_current_controllers_and_one_simultaneous_token_batch",
-        "test_paid_regeneration_and_redirected_destruction_replay_without_an_extra_token"
-      ],
-      "privacy_tests": [
-        "test_paid_regeneration_and_redirected_destruction_replay_without_an_extra_token"
-      ],
-      "replay_tests": [
-        "test_paid_regeneration_and_redirected_destruction_replay_without_an_extra_token",
-        "test_actual_zero_targets_and_a_lost_original_target_never_create_tokens"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
           "Chosen types, other target cardinalities and unrepresented attachment subjects",
           "Recursive attachment closure, hidden zones, extra followups and implicit regeneration prohibition",
           "Historical affected-set layouts are unchanged"
@@ -70031,6 +69857,131 @@
       "replay_tests": [
         "test_p2_wire_sa_02_all_cards_exact_with_caps",
         "test_p2_wire_sa_02_ruling_borg_incursion"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for spell.too_evil_to_stay_dead.reanimate_mv4_or_teamwork_any"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for spell.too_evil_to_stay_dead.reanimate_mv4_or_teamwork_any"
+        ],
+        "summary": "Stage B verified capability spell.too_evil_to_stay_dead.reanimate_mv4_or_teamwork_any (p2_sb_214)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_214.TestP2Sb214.test_too_evil_to_stay_dead_no_legal_targets_fizzles_p2_sb_214.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.too_evil_to_stay_dead.reanimate_mv4_or_teamwork_any",
+      "implementation_components": [
+        "quorune.semantic_runtime.mana_casting_04_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_214.TestP2Sb214.test_too_evil_to_stay_dead_keyword_and_bind_p2_sb_214.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_too_evil_to_stay_dead_keyword_and_bind_p2_sb_214",
+        "test_too_evil_to_stay_dead_no_legal_targets_fizzles_p2_sb_214",
+        "test_too_evil_to_stay_dead_without_and_with_teamwork_p2_sb_214"
+      ],
+      "multiplayer_tests": [
+        "test_too_evil_to_stay_dead_keyword_and_bind_p2_sb_214"
+      ],
+      "negative_tests": [
+        "test_too_evil_to_stay_dead_no_legal_targets_fizzles_p2_sb_214"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_too_evil_to_stay_dead_keyword_and_bind_p2_sb_214"
+      ],
+      "privacy_tests": [
+        "test_too_evil_to_stay_dead_keyword_and_bind_p2_sb_214"
+      ],
+      "replay_tests": [
+        "test_too_evil_to_stay_dead_keyword_and_bind_p2_sb_214"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for spell.tragic_lesson.draw_two_bounce_land_or_discard"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for spell.tragic_lesson.draw_two_bounce_land_or_discard"
+        ],
+        "summary": "Stage B verified capability spell.tragic_lesson.draw_two_bounce_land_or_discard (p2_sb_293)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_293.TestP2Sb293.test_tragic_lesson_draw_and_return_stolen_land_to_owner_p2_sb_293.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.tragic_lesson.draw_two_bounce_land_or_discard",
+      "implementation_components": [
+        "quorune.semantic_runtime.bounce_exile_04_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_293.TestP2Sb293.test_tragic_lesson_discard_and_forced_discard_no_lands_p2_sb_293.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_tragic_lesson_discard_and_forced_discard_no_lands_p2_sb_293",
+        "test_tragic_lesson_draw_and_return_stolen_land_to_owner_p2_sb_293"
+      ],
+      "multiplayer_tests": [
+        "test_tragic_lesson_discard_and_forced_discard_no_lands_p2_sb_293"
+      ],
+      "negative_tests": [
+        "test_tragic_lesson_draw_and_return_stolen_land_to_owner_p2_sb_293"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_tragic_lesson_discard_and_forced_discard_no_lands_p2_sb_293"
+      ],
+      "privacy_tests": [
+        "test_tragic_lesson_discard_and_forced_discard_no_lands_p2_sb_293"
+      ],
+      "replay_tests": [
+        "test_tragic_lesson_discard_and_forced_discard_no_lands_p2_sb_293"
       ],
       "required_evidence": [
         "positive",
