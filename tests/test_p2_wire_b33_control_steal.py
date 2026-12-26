@@ -112,7 +112,8 @@ class P2WireB33ControlStealCompilerTests(unittest.TestCase):
         )
 
     def test_p2_wire_b33_control_steal_all_cards_exact_with_caps(self) -> None:
-        self.assertEqual(set(FAMILY_CARDS), {name for name, _, _ in _WIRED_CAP_SPECS} | {"Confiscation Coup"})
+        self.assertEqual(set(FAMILY_CARDS),
+                         {name for name, _, _ in _WIRED_CAP_SPECS} | {"Confiscation Coup", "Dreamborn Muse"})
         self.assertNotIn("b33-confiscation-coup", _SB1_B33_HANDLERS)
         for card_name, _, _ in _WIRED_CAP_SPECS:
             with self.subTest(card=card_name):

@@ -453,8 +453,13 @@ def _get_program_accessors():
 
 
 def needs_live_choice_binding(effect) -> bool:
-    """Counted exile relies on separate entry and component ordering choices."""
-    if not isinstance(effect, Mapping) or effect.get("op") != "exile_all":
+    """Recheck choice owners whose registrations are outside the program digest."""
+    if not isinstance(effect, Mapping):
+        return False
+    operation = effect.get("op")
+    if operation == "choose_creature_mana_parity_exile":
+        return True
+    if operation != "exile_all":
         return False
     from ..rules.exile_count_reveal import IMMEDIATE_FIELD
 

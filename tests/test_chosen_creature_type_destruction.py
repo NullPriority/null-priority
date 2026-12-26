@@ -694,7 +694,10 @@ class CreatureManaParityExileTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_source_dependencies_and_executor_omission(self):
         from dataclasses import replace
-        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.card_programs.binding import (
+            bind_semantic_program_runtime, deck_component_binding_snapshot, semantic_program_execution_provenance,
+        )
+        from quorune.card_programs.runtime_requirements import deck_requirement_snapshot
         from quorune.rules import creature_parity_exile as owner
         from quorune.semantic_choices.apnap_commit import APNAP_OBJECT_COMMIT_OPERATION
         from quorune.semantic_choices.defaults import default_semantic_choice_registry
@@ -737,15 +740,34 @@ class CreatureManaParityExileTests(InheritedNativeFixture, unittest.TestCase):
             changed = replace(record, oracle_text=record.oracle_text.replace(old, new))
             ir = compile_oracle_card(changed, capability_registry=self.registry, capability_profile=PROFILE)
             self.assertNotIn(owner.TEMPLATE, [n.template_id for f in ir.faces for n in f.nodes])
+        def fingerprint():
+            return semantic_program_execution_provenance(
+                program, None, capability_registry=self.registry, profile=PROFILE,
+            )["runtime_binding_fingerprint"]
+
         choices = default_semantic_choice_registry()
-        for key in (owner.OPERATION, APNAP_OBJECT_COMMIT_OPERATION):
-            smaller = {k: v for k, v in choices._by_operation.items() if k != key}
-            self.assertEqual(len(choices._by_operation) - 1, len(smaller))
-            with patch.object(choices, "_by_operation", smaller):
-                self.assertFalse(owner.closed(program))
-                self.assertFalse(strict(program))
-            self.assertTrue(owner.closed(program))
-            self.assertTrue(strict(program))
+        with deck_component_binding_snapshot(), deck_requirement_snapshot():
+            warm = fingerprint()
+            self.assertEqual(warm, bind_semantic_program_runtime(
+                program, capability_registry=self.registry, profile=PROFILE,
+            )["fingerprint"])
+            for key in (owner.OPERATION, APNAP_OBJECT_COMMIT_OPERATION):
+                with self.subTest(withdrawn_operation=key):
+                    smaller = {k: v for k, v in choices._by_operation.items() if k != key}
+                    self.assertEqual(len(choices._by_operation) - 1, len(smaller))
+                    with patch.object(choices, "_by_operation", smaller):
+                        self.assertFalse(owner.closed(program))
+                        self.assertFalse(strict(program))
+                        denied = bind_semantic_program_runtime(
+                            program, capability_registry=self.registry, profile=PROFILE,
+                        )
+                        self.assertTrue(any(b.startswith("runtime_creature_parity_exile:invalid:")
+                                            for b in denied["blockers"]), denied["blockers"])
+                        self.assertNotEqual(warm, fingerprint())
+                        self.assertEqual(denied["fingerprint"], fingerprint())
+                    self.assertTrue(owner.closed(program))
+                    self.assertTrue(strict(program))
+                    self.assertEqual(warm, fingerprint())
 
         def observe(omit):
             game, spell = self._game(7462160)

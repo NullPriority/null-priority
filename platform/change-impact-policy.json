@@ -11850,7 +11850,9 @@
       "id": "resolving-creature-mana-parity-exile",
       "patterns": [
         "quorune/affected_permanents.py",
+        "quorune/card_programs/binding.py",
         "quorune/card_programs/descriptor_requirements.py",
+        "quorune/card_programs/runtime_requirements.py",
         "quorune/card_programs/zone_result_runtime_requirements.py",
         "quorune/compiler/contextual_spell_faces.py",
         "quorune/compiler/nonleaf_effect_closure.py",
