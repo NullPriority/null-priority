@@ -4,6 +4,55 @@
   "source": "Pinned originals for printed Equipment attachment abilities",
   "cards": [
     {
+      "oracle_id": "b3d99ea0-d61f-4394-8913-b4057c38ff3e",
+      "name": "Stonehewer Giant",
+      "mana_cost": "{3}{W}{W}",
+      "cmc": 5.0,
+      "type_line": "Creature — Giant Warrior",
+      "oracle_text": "Vigilance\n{1}{W}, {T}: Search your library for an Equipment card, put it onto the battlefield, attach it to a creature you control, then shuffle.",
+      "power": "4",
+      "toughness": "4",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "W"
+      ],
+      "color_identity": [
+        "W"
+      ],
+      "keywords": [
+        "Vigilance"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2020-08-07",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      }
+    },
+    {
       "oracle_id": "bd0a7a86-a567-4145-b1d8-e0b72091db84",
       "name": "Weapons Vendor",
       "mana_cost": "{3}{W}",
@@ -659,6 +708,18 @@
     }
   ],
   "rulings": [
+    {
+      "comment": "Stonehewer Giant's ability doesn't target a creature. However, the creature must be able to be legally equipped by the Equipment. For example, you could attach the Equipment to a creature with shroud, but not to one with protection from artifacts.",
+      "oracle_id": "b3d99ea0-d61f-4394-8913-b4057c38ff3e",
+      "published_at": "2020-08-07",
+      "source": "wotc"
+    },
+    {
+      "comment": "If there is no legal creature for you to attach the Equipment to, it remains on the battlefield unattached.",
+      "oracle_id": "b3d99ea0-d61f-4394-8913-b4057c38ff3e",
+      "published_at": "2020-08-07",
+      "source": "wotc"
+    },
     {
       "oracle_id": "bd0a7a86-a567-4145-b1d8-e0b72091db84",
       "published_at": "2025-06-06",

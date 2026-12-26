@@ -319,7 +319,10 @@ class SemanticChoiceCandidateQueryMixin:
 
         from ..effect_runtime.controlled_attachment_batch import equipment_choice_candidates
         from .sacrificed_source_inheritance import SELECT as SACRIFICED_SOURCE_EQUIPMENT
+        from ..rules.equipment_search_attachment import OPERATION as EQUIPMENT_SEARCH, eligible_recipients
 
+        if effect.get("op") == EQUIPMENT_SEARCH and effect.get("phase") == "attach":
+            return eligible_recipients(self, actor, effect)
         if effect.get("op") == SACRIFICED_SOURCE_EQUIPMENT:
             from ..rules.sacrificed_source_inheritance import candidates
             return candidates(self, stack_item, effect)

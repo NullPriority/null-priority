@@ -372,6 +372,7 @@ class SemanticChoiceFactsQueryMixin:
         from ..rules.qualified_library_cast import OPERATION as QUALIFIED_LIBRARY_CAST
 
         from ..rules.paid_vehicle_equipment_search import is_paid_equipment_search, qualifying_library_refs
+        from ..rules.equipment_search_attachment import is_equipment_search
 
         search_permissions = optional_search_permissions(self, actor, choice_effect)
         search_refs = {}
@@ -380,7 +381,7 @@ class SemanticChoiceFactsQueryMixin:
             search_permissions[actor]=not library_search_constraint(self,actor).prohibited
             search_refs[actor]=tuple(self.state.cards[oid].ref for oid in library_search_object_ids(self,actor,'library')) if search_permissions[actor] else ()
             return search_permissions,search_refs
-        if is_paid_equipment_search(choice_effect):
+        if is_paid_equipment_search(choice_effect) or is_equipment_search(choice_effect):
             search_permissions[actor] = not library_search_constraint(self, actor).prohibited
             scope = library_search_object_ids(self, actor, "library")
             search_refs[actor] = qualifying_library_refs(self, actor, scope) if search_permissions[actor] else ()

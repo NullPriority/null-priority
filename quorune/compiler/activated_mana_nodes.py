@@ -504,13 +504,14 @@ def _activated_effect_dependency_gate(
     active_zone: str,
     cost_schema: Mapping[str, Any],
 ) -> DependencyGate:
-    from ..rules import all_player_basic_search as collective
+    from ..rules import all_player_basic_search, equipment_search_attachment
 
-    if collective.MECHANIC in mechanics:
-        if not collective.valid_shape(effects, target_schema, cost_schema, active_zone):
-            return DependencyGate(blockers=(f"capability:{collective.CAPABILITY}",))
-        return explicit_capabilities_gate(collective.DEPENDENCIES, capability_registry=capability_registry,
-                                          capability_profile=capability_profile)
+    for search in (all_player_basic_search, equipment_search_attachment):
+        if search.MECHANIC in mechanics:
+            if not search.valid_shape(effects, target_schema, cost_schema, active_zone):
+                return DependencyGate(blockers=(f"capability:{search.CAPABILITY}",))
+            return explicit_capabilities_gate(search.DEPENDENCIES, capability_registry=capability_registry,
+                                              capability_profile=capability_profile)
 
     from ..rules.revealed_library_cast import ENERGY_LOOK_DEPENDENCIES, energy_library_look_instruction, uses_energy_library_look
 
@@ -976,12 +977,15 @@ def _compiled_activation_payload(ability, *, card_name, type_line, effect_templa
 
     source_is_land = "land" in type_line.casefold().partition("—")[0].split()
     from ..rules.all_player_basic_search import template as collective_search_template
+    from ..rules.equipment_search_attachment import template as equipment_search_template
 
     if ability.zones == ("battlefield",) and not ability.mana_ability and public_timing is not None and public_timing.opponents_only:
         from ..rules.opponents_only_activations import compile_result as compile_opponents_only
         if (opp_result := compile_opponents_only(ability.effect_text, public_timing=public_timing)) is not None:
             return ability, *opp_result, ()
     if source_is_land and public_timing is None and (result := collective_search_template(ability)):
+        return ability, *result, ()
+    if public_timing is None and (result := equipment_search_template(ability)):
         return ability, *result, ()
 
     self_zone_move = compile_self_zone_move(ability, source_is_land=source_is_land, source_name=card_name)
