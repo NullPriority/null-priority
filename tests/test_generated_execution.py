@@ -16,6 +16,7 @@ from scripts import finalize_generated as finalizer
 from scripts import generated_owner_cache as owner_cache
 from scripts.generated_artifacts import GeneratedArtifactInputGroups, GeneratorSpec
 from scripts.generated_owner_cache import GeneratedOwnerCacheError
+from scripts.tooling_io import write_json
 
 
 def spec(name, dependencies=(), *, storage="artifact", outputs=None):
@@ -313,7 +314,7 @@ class GeneratedExecutionTests(unittest.TestCase):
             promote.assert_not_called()
             self.assertIsNone(result["finalization_receipt"])
             receipt["owner_input_fingerprints"]["first"] = "0" * 64
-            cloud._write_json(bundle / "local/cloud-receipts/bundle.json", receipt)
+            write_json(bundle / "local/cloud-receipts/bundle.json", receipt)
             result = cloud.install_bundle(str(bundle), receipt["source_commit"])
             self.assertEqual("deferred", result["cache_promotions"][0]["status"])
             self.assertIn("do_not_match", result["cache_promotions"][0]["reason"])

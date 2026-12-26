@@ -61,8 +61,10 @@ class GeneratedRefreshTests(unittest.TestCase):
         report = self.root / self.spec.outputs[0]
         report.parent.mkdir(parents=True, exist_ok=True)
         report.write_text((self.root / "src/value.py").read_text(encoding="utf-8"), encoding="utf-8")
+        # Match run_owner: a process-wide database is only an input to owners that declare it.
+        owner_db = database if self.spec.database_identity == "pinned-card-database" else None
         identity = owner_input_identity(self.spec, specs=(self.spec,), input_groups=self.groups,
-                                        root=self.root, database=database)
+                                        root=self.root, database=owner_db)
         self.artifact = owner_cache_directory(repository_owner_cache_root(root=self.root), identity)
         receipt = store_owner_artifact(self.spec, identity, artifact_dir=self.artifact, root=self.root)
         envelope = self.root / "local/cloud-receipts/owners" / f"{self.spec.id}.json"
@@ -241,9 +243,17 @@ class GeneratedRefreshTests(unittest.TestCase):
 
     def test_cli_writes_structured_result_separately_from_logs(self):
         result_path = self.root / "local/controller/result.json"
-        with mock.patch("sys.argv", ["refresh_generated_cache.py", "--expected-head", self.head,
-                                    "--result-file", str(result_path)]), redirect_stdout(io.StringIO()):
+        database = self.root / "data/test-ci.sqlite3"
+        with (
+            mock.patch.dict(os.environ, {"MTG_CARD_DB": str(database)}),
+            mock.patch("sys.argv", ["refresh_generated_cache.py", "--expected-head", self.head,
+                                   "--result-file", str(result_path)]),
+            redirect_stdout(io.StringIO()),
+        ):
             self.assertEqual(0, refresh.main())
+        self.assertEqual(database, self.warmer.call_args.kwargs["database"])
+        checkpoint, = self.state_paths()
+        self.assertIsNone(json.loads(checkpoint.read_text(encoding="utf-8"))["database_fingerprint"])
         result = json.loads(result_path.read_text(encoding="utf-8"))
         self.assertEqual("generated_cache_refresh", result["kind"])
         self.assertEqual(self.head, result["expected_head"])
