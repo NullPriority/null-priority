@@ -267,7 +267,7 @@ class GraveyardCreatureActivationGrantTests(InheritedNativeFixture, unittest.Tes
             "targeted-same-turn-graveyard-return-cards.json",
             "ability-source-counter-cards.json", "target-source-next-damage-cards.json",
             "activation-result-views-cards.json", "announced-target-cardinality-cards.json",
-            "activated-self-transform-cards.json", "bound-static-declaration-cards.json",
+            "activation-target-view-cards.json", "bound-static-declaration-cards.json",
             "public-value-cost-cards.json", "crew-power-bonus-cards.json", "hybrid-cycling-cards.json",
             "fixed-attachment-actions-cards.json",
         )], path)
