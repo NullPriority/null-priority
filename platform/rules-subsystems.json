@@ -11023,14 +11023,39 @@
       ]
     },
     "semantic_transition_declaration": {
-      "transition_id": "oracle-ir-v1274-owner-reuse",
-      "compiler_version": "oracle-ir-v1274",
-      "bundle_id": null,
-      "candidate_ids": [],
-      "family_ids": [],
-      "capability_ids": [],
+      "transition_id": "oracle-ir-v1275-commander-source-registration",
+      "compiler_version": "oracle-ir-v1275",
+      "bundle_id": "bundle:commander-source-registration",
+      "candidate_ids": [
+        "bundle:commander-source-registration"
+      ],
+      "family_ids": [
+        "activated_effect:add-mana",
+        "activated_effect:draw",
+        "effect_clause:add-mana"
+      ],
+      "capability_ids": [
+        "activation.condition.public_query",
+        "activation.cycling.hand",
+        "effect.choice.optional_fixed",
+        "library.surveil.fixed_controller",
+        "life.change.effect",
+        "mana.activated.fixed_output",
+        "mana.activated.fixed_result",
+        "mana.activated.restricted_fixed_output",
+        "mana.intrinsic.basic_land_type",
+        "target.revalidate_resolution",
+        "trigger.effect.fixed_event",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "zone.draw.library_to_hand",
+        "zone.entry.reveal_hand_or_tapped",
+        "zone.entry.tapped_state",
+        "zone.entry.tapped_state.fixed_condition",
+        "zone.single_owner_move.fixed_destination"
+      ],
       "expected_complete_card_gain": null,
-      "non_harvest_reason": "Consolidate duplicated compiler descriptors, gate diagnostics and semantic source adapters while preserving compiled behavior."
+      "non_harvest_reason": null
     },
     "forecast_corrections": [
       {

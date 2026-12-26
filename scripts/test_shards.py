@@ -124,6 +124,7 @@ class _TestModuleFacts:
     missing_ability_id_lines: tuple[int, ...]
     test_case_classes: frozenset[str]
     imported_names: tuple[tuple[str, str, str, int], ...]
+    standalone_tests: tuple[tuple[str, int], ...]
 
 
 def _analyze_test_module(text, filename, parse_source, walk_tree, syntax_types):
@@ -160,7 +161,11 @@ def _analyze_test_module(text, filename, parse_source, walk_tree, syntax_types):
         for node in tree.body if isinstance(node, ImportFrom) and node.module
         for alias in node.names
     )
-    return Facts(checked, tuple(missing), test_classes, imports)
+    standalone = tuple(
+        (node.name, node.lineno) for node in tree.body
+        if isinstance(node, (FunctionDef, AsyncFunctionDef)) and node.name.startswith("test_")
+    )
+    return Facts(checked, tuple(missing), test_classes, imports, standalone)
 
 
 # Retain a full current test inventory and room for edited or isolated cases.
@@ -265,6 +270,15 @@ def validate_partition(
             )
         )
     modules = _test_module_inventory(paths)
+    # Parallel shards reconcile pytest items against stable unittest identities.
+    standalone = [
+        f"{module}.py:{line} {name}" for module, facts in modules.items()
+        for name, line in facts.standalone_tests
+    ]
+    if standalone:
+        raise TestShardError(
+            "Standalone tests lack unittest.TestCase identities: " + ", ".join(standalone)
+        )
     _validate_semantic_program_fixture_identities(modules)
     _validate_imported_test_case_aliases(modules)
     return {

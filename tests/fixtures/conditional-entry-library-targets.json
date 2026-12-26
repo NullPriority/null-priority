@@ -6,7 +6,7 @@
     {
       "oracle_id": "17b60106-a4c7-410a-8ac3-ec8e74e29a7c",
       "name": "Mystic Sanctuary",
-      "legalities": {"commander": "legal"},
+      "legalities": {"alchemy": "not_legal", "brawl": "legal", "commander": "legal", "competitivebrawl": "legal", "duel": "legal", "future": "not_legal", "gladiator": "legal", "historic": "legal", "legacy": "legal", "modern": "banned", "oathbreaker": "legal", "oldschool": "not_legal", "pauper": "banned", "paupercommander": "legal", "penny": "not_legal", "pioneer": "legal", "predh": "not_legal", "premodern": "not_legal", "standard": "not_legal", "standardbrawl": "not_legal", "timeless": "legal", "tlr": "legal", "vintage": "legal"},
       "mana_cost": "",
       "type_line": "Land \u2014 Island",
       "oracle_text": "({T}: Add {U}.)\nThis land enters tapped unless you control three or more other Islands.\nWhen this land enters untapped, you may put target instant or sorcery card from your graveyard on top of your library.",
@@ -23,7 +23,7 @@
         "U"
       ],
       "layout": "normal",
-      "released_at": "2026-04-24",
+      "released_at": "2019-10-04",
       "cmc": 0.0,
       "card_faces": []
     },
@@ -56,5 +56,19 @@
     {"fixture_card": "Grizzly Bears"},
     {"fixture_card": "Raise Dead"},
     {"fixture_card": "Cremate"}
+  ],
+  "rulings": [
+    {
+      "comment": "If another effect puts these lands onto the battlefield tapped, they enter tapped, even if you control enough lands with the appropriate basic land type.",
+      "oracle_id": "17b60106-a4c7-410a-8ac3-ec8e74e29a7c",
+      "published_at": "2019-10-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "As these lands are entering the battlefield, they check for lands that are already on the battlefield. They won't see lands that are entering the battlefield at the same time (due to Scapeshift, for example).",
+      "oracle_id": "17b60106-a4c7-410a-8ac3-ec8e74e29a7c",
+      "published_at": "2019-10-04",
+      "source": "wotc"
+    }
   ]
 }

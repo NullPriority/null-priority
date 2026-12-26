@@ -65,6 +65,29 @@ class TestModuleSyntaxFactCacheTests(unittest.TestCase):
                 self.assertEqual(4, reads.call_count)
                 self.assertEqual(1, observed.call_count)
 
+    def test_partition_rejects_module_level_tests_before_parallel_collection(self):
+        with TemporaryDirectory() as raw:
+            root = Path(raw)
+            source = root / "test_example.py"
+            manifest = self.manifest("test_example")
+            methods = (
+                "import unittest\n"
+                "class Example(unittest.TestCase):\n"
+                "    def test_method(self): pass\n"
+                "def helper(): pass\n"
+            )
+            source.write_text(
+                methods + "def test_sync(): pass\nasync def test_async(): pass\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(shard_owner.TestShardError) as raised:
+                validate_partition(manifest, tests_root=root)
+            self.assertIn("test_example.py:5 test_sync", str(raised.exception))
+            self.assertIn("test_example.py:6 test_async", str(raised.exception))
+            self.assertNotIn("test_method", str(raised.exception))
+            source.write_text(methods, encoding="utf-8")
+            self.assertEqual(1, validate_partition(manifest, tests_root=root)["test_modules"])
+
     def test_same_size_and_time_source_changes_cannot_reuse_an_old_verdict(self):
         with TemporaryDirectory() as raw:
             root = Path(raw)
