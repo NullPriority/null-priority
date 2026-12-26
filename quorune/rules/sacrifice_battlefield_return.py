@@ -1,7 +1,8 @@
-"""Return the committed public destination cards of an exact opponent sacrifice."""
+"""Public arrivals of committed sacrifices for triggered and paid returns."""
 from ..value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Mapping
+from contextvars import ContextVar
 from dataclasses import dataclass
 
 from .dependency_validators import has_plain_battlefield_event
@@ -96,21 +97,121 @@ def uses_sacrifice_return(effect):
     return isinstance(effect, Mapping) and (VERSION in effect or ARRIVALS in effect)
 
 
-def capture_sacrifice_arrivals(host, context, occurrence, parts):
+def _public_sacrifice_parts(occurrence, parts):
     from ..event_card_return import committed_departure_arrivals
+
+    return tuple((SacrificedCardArrival(
+        part.object_id, part.card_ref, part.current_logical_object_id, part.destination,
+    ), part.owner) for part in committed_departure_arrivals(occurrence, parts, label="Sacrifice return")
+        if part.card_object and not part.token and part.destination in PUBLIC_DESTINATIONS)
+
+
+@dataclass(frozen=True, slots=True)
+class PaidSacrificeReceipt:
+    """One physical departure and all its public component arrivals (CR 400.7j, 731.3c)."""
+
+    source: str
+    source_identity: str
+    controller: str
+    program: str
+    paid: str
+    paid_identity: str
+    ref: str
+    arrivals: tuple[SacrificedCardArrival, ...]
+    owners: tuple[str, ...]
+
+    def __post_init__(self):
+        if (any(type(v) is not str or not v for v in (
+                self.source, self.source_identity, self.controller, self.program,
+                self.paid, self.paid_identity, self.ref, *self.owners))
+                or self.source == self.paid or len(self.owners) != len(self.arrivals)
+                or len({row.object_id for row in self.arrivals}) != len(self.arrivals)
+                or len({row.reference for row in self.arrivals}) != len(self.arrivals)):
+            raise ValueError("Malformed sacrifice payment or arrival list")
+        for oid, logical in ((self.source, self.source_identity), (self.paid, self.paid_identity),
+                             *((row.object_id, row.logical_object_id) for row in self.arrivals)):
+            physical, sep, counter = logical.rpartition("@")
+            if not sep or physical != oid or not counter.isdecimal():
+                raise ValueError("The sacrifice return lost a physical incarnation")
+        if any(row.object_id == self.source or row.logical_object_id == self.paid_identity for row in self.arrivals):
+            raise ValueError("The ability source or prepayment object cannot be returned")
+
+    def to_dict(self):
+        return {"source": self.source, "source_identity": self.source_identity, "controller": self.controller,
+                "program": self.program, "paid": self.paid, "paid_identity": self.paid_identity, "ref": self.ref,
+                "arrivals": [row.to_dict() for row in self.arrivals], "owners": list(self.owners)}
+
+    @classmethod
+    def from_dict(cls, value):
+        if (not isinstance(value, Mapping) or set(value) != {
+                "source", "source_identity", "controller", "program", "paid", "paid_identity",
+                "ref", "arrivals", "owners"} or not isinstance(value["owners"], (list, tuple))):
+            raise ValueError("Missing the complete sacrifice payment receipt")
+        return cls(**{**value, "arrivals": decode_sacrifice_arrivals(value["arrivals"]), "owners": tuple(value["owners"])})
+
+
+@dataclass(slots=True)
+class _PaidDeparture:
+    state: object
+    subject: str
+    incarnation: str
+    actor: str
+    parts: tuple[tuple[SacrificedCardArrival, str], ...] | None = None
+
+
+# A transaction may be retried for a replacement decision. Never persist a speculative selection.
+_PAYMENT: ContextVar[_PaidDeparture | None] = ContextVar("paid_sacrifice_departure", default=None)
+
+
+def pay_delayed_sacrifice(host, proposal, source, ability, response):
+    from ..delayed_object_model import PAID_RETURN_CONTEXT, is_closed_paid_sacrifice_return
+
+    program = host.semantics.get(proposal.semantic_key)
+    fields = [key for key in ("cost_cards", "cost_objects") if key in response]
+    refs = response.get(fields[0]) if len(fields) == 1 else None
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or not is_closed_paid_sacrifice_return(program)
+            or not isinstance(refs, (list, tuple)) or len(refs) != 1 or type(refs[0]) is not str):
+        raise GameRuleError("The delayed return requires its original activation and one selected sacrifice")
+    card = host._resolve_object(proposal.seat, refs[0], zones={"battlefield"}, controlled_only=True)
+    if card.object_id == source.object_id or card.is_token:
+        raise GameRuleError("Sacrifice another nontoken creature")
+    capture = _PaidDeparture(host.state, card.object_id, card.logical_object_id, proposal.seat)
+    source_identity = source.logical_object_id
+    token = _PAYMENT.set(capture)
+    try:
+        paid = host._pay_ability_choice_costs(proposal.seat, source, ability, response)
+    finally:
+        _PAYMENT.reset(token)
+    if list(paid) != [capture.subject] or capture.parts is None:
+        raise GameRuleError("No matching committed sacrifice for this payment")
+    receipt = PaidSacrificeReceipt(
+        source.object_id, source_identity, proposal.seat, program.key,
+        capture.subject, capture.incarnation, refs[0], tuple(row for row, _ in capture.parts),
+        tuple(owner for _, owner in capture.parts),
+    )
+    return paid, (PAID_RETURN_CONTEXT, receipt.to_dict())
+
+
+def capture_sacrifice_arrivals(host, context, occurrence, parts):
     from .event_subscriptions import event_has_capability_subscriber
 
     unrestricted = event_has_capability_subscriber(host, EVENT, CAPABILITY)
     graveyard_only = event_has_capability_subscriber(host, EVENT, GRAVEYARD_CAPABILITY)
-    if occurrence.token or not (unrestricted or graveyard_only):
+    capture = _PAYMENT.get()
+    paying = (capture is not None and capture.state is host.state and capture.subject == occurrence.object_id
+              and capture.incarnation == occurrence.previous_logical_object_id
+              and capture.actor == occurrence.previous_controller)
+    if occurrence.token or not (unrestricted or graveyard_only or paying):
         return context
-    arrivals = [
-        SacrificedCardArrival(
-            part.object_id, part.card_ref, part.current_logical_object_id, part.destination,
-        ).to_dict()
-        for part in committed_departure_arrivals(occurrence, parts, label="Sacrifice return")
-        if part.card_object and not part.token and part.destination in PUBLIC_DESTINATIONS
-    ]
+    public = _public_sacrifice_parts(occurrence, parts)
+    if paying:
+        if capture.parts is not None:
+            raise GameRuleError("A selected sacrifice cannot depart twice")
+        capture.parts = public
+    if not (unrestricted or graveyard_only):
+        return context
+    arrivals = [row.to_dict() for row, _ in public]
     return {**context, **({ARRIVALS: arrivals} if unrestricted else {}),
             **({GRAVEYARD_ARRIVALS: [row for row in arrivals if row["zone"] == "graveyard"]}
                if graveyard_only else {})}

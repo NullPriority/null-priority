@@ -5,6 +5,36 @@ from ..rules.source_references import SourceReferenceSpec
 from ..damage_recipient_model import DAMAGE_PERMANENT_VARIANT,DAMAGE_PERMANENT_OBJECT
 
 
+def paid_sacrifice_return_template(ability, text, *, public_timing):
+    from ..delayed_object_model import (
+        PAID_RETURN_BODY, PAID_RETURN_PRICE, PAID_RETURN_TEMPLATE, paid_sacrifice_return_effect,
+    )
+
+    if (public_timing is not None or ability.zones != ("battlefield",) or ability.mana_ability
+            or ability.cost_text != PAID_RETURN_PRICE or ability.activation_limit is not None
+            or ability.sorcery_speed or ability.activation_conditions
+            or " ".join(text.replace("’", "'").split()) != PAID_RETURN_BODY):
+        return None
+    return PAID_RETURN_TEMPLATE, (paid_sacrifice_return_effect(),), None, (DELAYED_OBJECT_MECHANIC,)
+
+
+def paid_sacrifice_return_gate(*, effects, target_schema, mechanics, active_zone, cost_schema,
+                               capability_registry, capability_profile):
+    from ..delayed_object_model import (
+        PAID_RETURN_CAPABILITY, is_paid_sacrifice_return, delayed_object_node_capabilities,
+        paid_return_price_is_closed,
+    )
+    from .dependency_gate import DependencyGate, explicit_capabilities_gate
+
+    if not any(is_paid_sacrifice_return(effect) for effect in effects):
+        return None
+    required = delayed_object_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
+    if not required or active_zone != "battlefield" or not paid_return_price_is_closed(cost_schema):
+        return DependencyGate(blockers=(f"capability:{PAID_RETURN_CAPABILITY}",))
+    return explicit_capabilities_gate(required, capability_registry=capability_registry,
+                                      capability_profile=capability_profile)
+
+
 def paid_source_owner_hand_template(ability, text, *, source_name, public_timing):
     if (public_timing is not None or ability.zones != ("battlefield",)
             or ability.cost_text != "{2}{U}{U}" or ability.mana_ability or ability.sorcery_speed

@@ -153,6 +153,10 @@ def _resolve_target_death_return(host, effect, instruction, actor, reason):
 
 def bind_delayed_object_instruction(host,effect,item):
     validate_delayed_object_instruction(effect,compiled=True)
+    from .delayed_object_model import is_paid_sacrifice_return
+
+    if is_paid_sacrifice_return(effect):
+        return _bind_paid_sacrifice_return(host, effect, item)
     from .rules.experience_target_death import bind_experience_schedule, uses_experience_death_schedule
 
     if uses_experience_death_schedule(effect):
@@ -220,6 +224,12 @@ def apply_delayed_object_action(host,effect,*,actor,operation,reason):
     try:validate_delayed_object_instruction(instruction)
     except (ValueError,TypeError,KeyError) as exc:raise GameRuleError(str(exc)) from exc
     if instruction['op']!=operation:raise GameRuleError('Delayed action operation changed')
+    from .delayed_object_model import is_paid_sacrifice_return
+
+    if is_paid_sacrifice_return(instruction):
+        if operation == SCHEDULE_OBJECT_ACTION:
+            return _schedule_paid_sacrifice_return(host, effect, instruction, actor)
+        return _resolve_paid_sacrifice_return(host, effect, instruction, actor, reason)
     from .rules.experience_target_death import schedule_experience_death, uses_experience_death_schedule
 
     if uses_experience_death_schedule(instruction):
@@ -392,6 +402,102 @@ def _bind_artifact_graveyard_return(host, effect, item):
         raise ValueError("Delayed artifact return requires the original committed graveyard incarnation")
     row = DeathBattlefieldArrival(object_id, facts.get("card"), arrival, facts["owner"])
     return {**effect, "object": [row.to_dict()]}
+
+
+def _bind_paid_sacrifice_return(host, effect, item):
+    from .delayed_object_model import PAID_RETURN_CONTEXT, is_closed_paid_sacrifice_return
+    from .rules.sacrifice_battlefield_return import PUBLIC_DESTINATIONS, PaidSacrificeReceipt
+
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    receipt = PaidSacrificeReceipt.from_dict(item.context.get(PAID_RETURN_CONTEXT))
+    snapshots = item.context.get("cost_object_snapshots")
+    if (item.kind != "activated_ability" or program is None or not host.semantic_program_is_current_trusted(program)
+            or not is_closed_paid_sacrifice_return(program) or tuple(program.effects) != (effect,)
+            or item.controller != receipt.controller or item.semantic_key != receipt.program
+            or item.source_object_id != receipt.source
+            or item.context.get("source_logical_object_id") != receipt.source_identity
+            or item.context.get("cost_objects") != [receipt.ref]
+            or not isinstance(snapshots, (tuple, list)) or len(snapshots) != 1
+            or not isinstance(snapshots[0], Mapping) or snapshots[0].get("object_id") != receipt.paid
+            or snapshots[0].get("ref") != receipt.ref):
+        raise ValueError("The original activation and its paid sacrifice receipt disagree")
+    # Compare the cost snapshot, not today's version of a card that could have moved in response.
+    snapshot = snapshots[0]
+    if snapshot.get("zone") in PUBLIC_DESTINATIONS:
+        original = next(((row, owner) for row, owner in zip(receipt.arrivals, receipt.owners, strict=True)
+                         if row.object_id == receipt.paid), None)
+        counter = snapshot.get("zone_change_counter")
+        if (original is None or type(counter) is not int or original[0].reference != receipt.ref
+                or original[0].logical_object_id != f"{receipt.paid}@{counter}"
+                or original[0].zone != snapshot["zone"] or original[1] != snapshot.get("owner")):
+            raise ValueError("The delayed return disagrees with the committed cost arrival")
+    return {**effect, "object": receipt.to_dict()}
+
+
+def _schedule_paid_sacrifice_return(host, effect, instruction, actor):
+    from .delayed_object_model import paid_sacrifice_return_effect
+    from .replacement.immutable import FrozenMap
+    from .rules.sacrifice_battlefield_return import PaidSacrificeReceipt
+    from .trigger_processing import DelayedTriggerOrigin
+
+    item, origin = DelayedTriggerOrigin.resolve_parent(host, effect, require_runtime=True)
+    if origin is None or origin.controller != actor:
+        raise GameRuleError("Sacrifice return requires the resolving activation's controller")
+    try:
+        original = _bind_paid_sacrifice_return(host, paid_sacrifice_return_effect(), item)
+        if FrozenMap(original) != FrozenMap(instruction):
+            raise ValueError("The paid sacrifice changed before scheduling")
+        receipt = PaidSacrificeReceipt.from_dict(original["object"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise GameRuleError(str(exc)) from exc
+    future = {**original, "op": RESOLVE_OBJECT_ACTION}
+    future.pop("timing")
+    return schedule_delayed_trigger(
+        host, origin=origin, label="Return the sacrificed card under its owner's control",
+        event_kind="step.begin", condition=OBJECT_TIMINGS["next_end_step"],
+        stack_template={"context": {"dynamic_effects": [future]}},
+        referred_object_ids=tuple(row.object_id for row in receipt.arrivals), once=True,
+    ).ref
+
+
+def _resolve_paid_sacrifice_return(host, effect, instruction, actor, reason):
+    from .entry_counters import capture_prospective_entry_characteristics
+    from .external_entry_state_model import PERMANENT_CARD_TYPES
+    from .replacement.immutable import FrozenMap
+    from .rules.sacrifice_battlefield_return import PaidSacrificeReceipt
+    from .trigger_processing import validate_delayed_receipt
+    from .zone_transitions import ZoneTransitionOwner
+
+    item = _target_death_return_item(host, effect, actor)
+    validate_delayed_receipt(host.state, item)
+    ref = item.context.get("delayed_trigger_ref")
+    trigger = next((row for row in host.state.delayed_triggers if row.ref == ref), None)
+    original = {k: v for k, v in instruction.items() if k not in {"_replacement_selections", "_aura_target_refs"}}
+    receipt = PaidSacrificeReceipt.from_dict(original["object"])
+    if (not ref or trigger is None or trigger.event_kind != "step.begin" or not trigger.once or trigger.active
+            or trigger.condition != OBJECT_TIMINGS["next_end_step"]
+            or trigger.source_object_id != receipt.source or trigger.source_logical_object_id != receipt.source_identity
+            or trigger.controller != receipt.controller or item.context.get("event") != "step.begin"
+            or trigger.referred_object_ids != [row.object_id for row in receipt.arrivals]
+            or FrozenMap(trigger.stack_template) != FrozenMap({"context": {"dynamic_effects": [original]}})):
+        raise GameRuleError("The return no longer matches its original next-end-step occurrence")
+    controllers = {}
+    for arrival, owner in zip(receipt.arrivals, receipt.owners, strict=True):
+        card = host.state.cards.get(arrival.object_id)
+        if not arrival.matches(card) or card.owner != owner or owner not in host.active_seats:
+            continue
+        _, type_line = capture_prospective_entry_characteristics(host, card=card, enter_face=None)
+        if host._type_parts(type_line)[0] & PERMANENT_CARD_TYPES:
+            controllers[card.object_id] = owner
+    if not controllers:
+        return ()
+    moved = ZoneTransitionOwner(host).move_cards_simultaneously(
+        tuple((oid, "battlefield") for oid in controllers), reason=reason,
+        destination_controllers=controllers, putting_players=dict.fromkeys(controllers, actor),
+        replacement_selections=tuple(instruction.get("_replacement_selections", ())),
+        aura_target_refs=instruction.get("_aura_target_refs"),
+    )
+    return tuple(card.ref for card in moved if card.zone == "battlefield")
 
 
 def _schedule_artifact_graveyard_return(host, effect, instruction, actor):

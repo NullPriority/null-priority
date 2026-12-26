@@ -23,6 +23,17 @@ GRAVEYARD_COUNTER_RETURN_VERSION = 6
 CONTROLLED_ATTACKER_PHASE_OUT_VERSION = 7
 DELAYED_SOURCE_CONVERT_VERSION = 10
 DELAYED_SOURCE_TRANSFORM_VERSION = 16
+PAID_RETURN_VERSION = 17
+PAID_RETURN_TEMPLATE = "paid-nontoken-sacrifice-next-end-step-owner-return-v1"
+PAID_RETURN_CAPABILITY = "activation.sacrifice_nontoken.delayed_end_step_return"
+PAID_RETURN_PRICE = "{4}, Sacrifice another nontoken creature"
+PAID_RETURN_BODY = "Return that card to the battlefield under its owner's control at the beginning of the next end step."
+PAID_RETURN_CONTEXT = "paid_sacrifice_arrivals"
+PAID_RETURN_DEPENDENCIES = (
+    PAID_RETURN_CAPABILITY, DELAYED_OBJECT_CAPABILITY, "activation.selected_zone_change.fixed",
+    "trigger.placement.apnap", "zone.change.destination_replacement", "zone.composition.destination_result",
+    "attachment.aura.simple_object", "attachment.aura.typed_restriction",
+)
 DELAYED_FACE_ACTIONS = {
     DELAYED_SOURCE_CONVERT_VERSION: "convert",
     DELAYED_SOURCE_TRANSFORM_VERSION: "transform",
@@ -74,6 +85,84 @@ _ACTIONS_BY_VERSION = {
 }
 FORCED_BLOCK_STATUS_CAPABILITIES = ("combat.declaration.typed_components",
     "target.revalidate_resolution", "trigger.event.normalized_public_action")
+
+
+def paid_sacrifice_return_effect():
+    return {"op": SCHEDULE_OBJECT_ACTION, "schema_version": PAID_RETURN_VERSION,
+            "action": "return_paid_sacrifice_to_owner", "object": "$context." + PAID_RETURN_CONTEXT,
+            "timing": "next_end_step"}
+
+
+def is_paid_sacrifice_return(effect):
+    return (isinstance(effect, Mapping) and effect.get("op") in (SCHEDULE_OBJECT_ACTION, RESOLVE_OBJECT_ACTION)
+            and effect.get("schema_version") == PAID_RETURN_VERSION)
+
+
+def validate_paid_sacrifice_return(effect, *, compiled):
+    from .rules.sacrifice_battlefield_return import PaidSacrificeReceipt
+
+    expected = paid_sacrifice_return_effect()
+    actual = dict(effect)
+    if not compiled:
+        receipt = PaidSacrificeReceipt.from_dict(actual.get("object"))
+        actual["object"] = expected["object"]
+        if actual.get("op") == RESOLVE_OBJECT_ACTION:
+            expected.update(op=RESOLVE_OBJECT_ACTION)
+            expected.pop("timing")
+            selections = actual.pop("_replacement_selections", ())
+            auras = actual.pop("_aura_target_refs", {})
+            if (not isinstance(selections, (tuple, list)) or not isinstance(auras, Mapping)
+                    or not set(auras) <= {row.object_id for row in receipt.arrivals}
+                    or any(type(ref) is not str or not ref for ref in auras.values())):
+                raise ValueError("Return choices must refer to the paid public arrivals")
+    if type(actual.get("schema_version")) is not int or actual != expected:
+        raise ValueError("Expected the original sacrifice return at the next end step")
+    return effect
+
+
+def paid_return_price_is_closed(cost):
+    from .object_predicate import ObjectQuerySpec
+    from .rules.activation.paid_characteristic_price import activation_creature_sacrifice_choice
+
+    if not isinstance(cost, Mapping) or cost.get("text") != PAID_RETURN_PRICE:
+        return False
+    choice = activation_creature_sacrifice_choice(cost)
+    expected = ObjectQuerySpec(zones=("battlefield",), controller="$actor", types_all=("creature",),
+                               token=False, known_to_actor=True)
+    return (choice is not None and choice.another and cost["tap_source"] is False
+            and {k: v for k, v in cost["mana"].items() if v} == {"GENERIC": 4}
+            and choice.fixed_zone_change_cost().predicate == expected)
+
+
+def paid_sacrifice_return_program_dependencies(program):
+    if (PAID_RETURN_CAPABILITY not in program.capability_dependencies
+            and (getattr(program, "provenance", None) or {}).get("template_id") != PAID_RETURN_TEMPLATE
+            and not any(is_paid_sacrifice_return(effect) for effect in program.effects)):
+        return ()
+    from .compiler.activated_costs import activated_ability_cost
+    from .compiler.delayed_object_templates import paid_sacrifice_return_template
+    from .semantic_runtime.activated_abilities import activated_abilities_from_descriptors
+
+    required = delayed_object_node_capabilities(
+        effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+    )
+    if (PAID_RETURN_CAPABILITY not in required or (program.event, program.active_zone) != ("activate", "battlefield")
+            or program.provenance.get("template_id") != PAID_RETURN_TEMPLATE
+            or program.event_condition is not None or program.trigger_limit is not None
+            or len(program.handlers) != 1 or not paid_return_price_is_closed(program.cost_schema)):
+        raise ValueError("A paid return requires a nontargeted battlefield activation with its original price")
+    ability, = activated_abilities_from_descriptors(program.handlers)
+    if (not ability.compiled_cost or ability.builtin_semantic_key != program.key or ability.target_schema is not None
+            or paid_sacrifice_return_template(ability, ability.effect_text, public_timing=None) is None
+            or FrozenMap(activated_ability_cost(ability)) != FrozenMap(program.cost_schema)):
+        raise ValueError("The activation and paid return disagree")
+    return required
+
+
+def is_closed_paid_sacrifice_return(program):
+    from .rules.rdup_4_common import is_closed_redirection_program
+
+    return is_closed_redirection_program(program, paid_sacrifice_return_program_dependencies)
 
 
 def delayed_source_owner_hand_effect():
@@ -264,6 +353,8 @@ def validate_experience_schedule(effect, *, compiled):
 def validate_delayed_object_instruction(effect,*,compiled=False):
     if not isinstance(effect,Mapping):raise ValueError('Delayed object instruction must be a mapping')
 
+    if is_paid_sacrifice_return(effect):
+        return validate_paid_sacrifice_return(effect, compiled=compiled)
     if uses_experience_death_schedule(effect):
         validate_experience_schedule(effect, compiled=compiled)
         return effect
@@ -430,6 +521,8 @@ def delayed_object_node_capabilities(*,effects,target_schema,mechanic_ids):
         return SOURCE_BOUND_CREATURE_RETURN_DEPENDENCIES
     try:effect=validate_delayed_object_instruction(effects[0],compiled=True)
     except (ValueError,TypeError,KeyError):return ()
+    if is_paid_sacrifice_return(effect):
+        return PAID_RETURN_DEPENDENCIES
     if uses_source_death_hand_return(effect):
         return SOURCE_DEATH_HAND_DEPENDENCIES
     if uses_controlled_death_delayed_return(effect):
