@@ -4,6 +4,8 @@ from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
 
+from ..composition_batch_order_model import CompositionDepartureBatchRequest, CompositionDepartureSubject
+from ..composition_order_model import CompositionOrderChoiceRequired, CompositionOrderRequest
 from .dependency_validators import has_plain_battlefield_event
 from .scope_store_common import resolving_stack_item
 from .rdup_5_common import is_closed_native_program
@@ -140,6 +142,127 @@ class _PaidDeparture:
 _PAYMENT: ContextVar[_PaidDeparture | None] = ContextVar("paid_sacrifice_departure", default=None)
 
 
+PAID_ORDER_FIELD = "_paid_sacrifice_order"
+
+
+class PaidSacrificeOrderRequired(Exception):
+    """Interrupt only this activation price, before it has a resolving stack frame."""
+
+    def __init__(self, request, proposal, source):
+        super().__init__("The physical owner must order a sacrificed composition")
+        self.request = request
+        self.proposal = proposal.fingerprint
+        self.source = source.logical_object_id
+
+
+@dataclass(frozen=True, slots=True)
+class _OrderView:
+    request: CompositionDepartureBatchRequest
+    orders: tuple[tuple[str, ...], ...]
+
+    @property
+    def current_choice(self):
+        return self.request.decisions[len(self.orders)]
+
+
+def _payment_order_view(host, request):
+    if (request.schema_version not in (1, 2, 3, 4) or request.transition_kind != "sacrifice"
+            or request.destination != "graveyard" or request.reason != "activated ability cost"
+            or request.actor != request.root.controller or request.actor != host.state.priority_player
+            or request.chooser not in host.active_seats):
+        raise GameRuleError("Invalid payment departure or priority actor")
+    request.validate_current(host.state)
+    apnap = tuple(host.apnap_order())
+    batch = request.batch_request
+    if batch is None:
+        subject = CompositionDepartureSubject(
+            request.root_state, request.destination, request.current_destination, request.chooser,
+            request.position, request.transition_kind, request.component_destinations,
+        )
+        batch = CompositionDepartureBatchRequest((subject,), apnap)
+    if (batch.apnap_order != apnap or len(request.orders) >= len(batch.decisions)
+            or batch.decisions[len(request.orders)][0][0] != request.chooser):
+        raise GameRuleError("Physical payment order changed")
+    return _OrderView(batch, request.orders)
+
+
+def issue_paid_order(host, seat, payload, required):
+    from ..mana_payment_continuations import priority_payment_frame
+    from ..semantic_choices.physical_ordering import physical_order_payload
+
+    request = required.request
+    if request.actor != seat:
+        raise GameRuleError("The ordering request belongs to another payer")
+    view = _payment_order_view(host, request)
+    saved = {
+        "request": request.to_dict(), "proposal": required.proposal, "source": required.source,
+        "priority": priority_payment_frame(host),
+        "response": {key: value for key, value in payload.items() if key != PAID_ORDER_FIELD},
+    }
+    host.permissions.issue(
+        kind="permanent.composition_order", role="pilot", actors=[request.chooser], allowed_actions=["order"],
+        payload_by_actor={request.chooser: physical_order_payload(view)},
+        continuation={PAID_ORDER_FIELD: saved},
+    )
+
+
+def complete_paid_order(host, decision):
+    from ..mana_payment_continuations import priority_payment_frame, resume_mana_choice_capable_priority_action
+    from ..semantic_choices.physical_ordering import physical_order_response
+
+    try:
+        saved = decision.continuation[PAID_ORDER_FIELD]
+        if (set(decision.continuation) != {PAID_ORDER_FIELD}
+                or set(saved) != {"request", "proposal", "source", "priority", "response"}
+                or FrozenMap(saved["priority"]) != FrozenMap(priority_payment_frame(host))
+                or not isinstance(saved["response"], Mapping) or PAID_ORDER_FIELD in saved["response"]):
+            raise ValueError("Activation payment frame changed")
+        request = CompositionOrderRequest.from_dict(saved["request"])
+        refs = physical_order_response(host, decision, _payment_order_view(host, request))
+        request.validate_order(refs)
+        answer = {"request": request.to_dict(), "cards": list(refs),
+                  "proposal": saved["proposal"], "source": saved["source"]}
+    except (KeyError, TypeError, ValueError) as exc:
+        raise GameRuleError("Invalid activation payment order") from exc
+    resume_mana_choice_capable_priority_action(
+        host, seat=request.actor, action="activate", response={**saved["response"], PAID_ORDER_FIELD: answer},
+    )
+
+
+@dataclass(slots=True)
+class _SelectedPaymentOrder:
+    request: CompositionOrderRequest
+    refs: tuple[str, ...]
+    proposal: str
+    source: str
+    used: bool = False
+
+
+_ORDER: ContextVar[_SelectedPaymentOrder | None] = ContextVar("selected_payment_order", default=None)
+
+
+def resume_ordered_activation(host, seat, payload):
+    # Retain the order in the trusted response journal for any later mana replacement.
+    response = dict(payload)
+    saved = response.pop(PAID_ORDER_FIELD)
+    try:
+        if not isinstance(saved, Mapping) or set(saved) != {"request", "cards", "proposal", "source"}:
+            raise ValueError("Unexpected payment order fields")
+        request = CompositionOrderRequest.from_dict(saved["request"])
+        _payment_order_view(host, request)
+        request.validate_order(saved["cards"])
+        selection = _SelectedPaymentOrder(request, tuple(saved["cards"]), saved["proposal"], saved["source"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise GameRuleError("Invalid selected payment order") from exc
+    token = _ORDER.set(selection)
+    try:
+        host._activate(seat, response)
+        if not selection.used:
+            raise GameRuleError("The activation did not use its original sacrifice")
+    finally:
+        _ORDER.reset(token)
+
+
 def pay_delayed_sacrifice(host, proposal, source, ability, response):
     program = host.semantics.get(proposal.semantic_key)
     fields = [key for key in ("cost_cards", "cost_objects") if key in response]
@@ -153,9 +276,28 @@ def pay_delayed_sacrifice(host, proposal, source, ability, response):
         raise GameRuleError("Sacrifice another nontoken creature")
     capture = _PaidDeparture(host.state, card.object_id, card.logical_object_id, proposal.seat)
     source_identity = source.logical_object_id
+    from contextlib import nullcontext
+    from ..composition_ordering import composition_resolution_actor, selected_composition_order
+
+    selection = _ORDER.get()
+    order = nullcontext()
+    if selection is not None:
+        request = selection.request
+        if (selection.used or selection.proposal != proposal.fingerprint or selection.source != source_identity
+                or request.actor != capture.actor or request.root.object_id != capture.subject
+                or request.root.logical_object_id != capture.incarnation):
+            raise GameRuleError("The ordered payment no longer matches the activation")
+        selection.used = True
+        order = selected_composition_order(request, selection.refs)
     token = _PAYMENT.set(capture)
     try:
-        paid = host._pay_ability_choice_costs(proposal.seat, source, ability, response)
+        with composition_resolution_actor(capture.actor), order:
+            paid = host._pay_ability_choice_costs(capture.actor, source, ability, response)
+    except CompositionOrderChoiceRequired as exc:
+        if (exc.request.actor != capture.actor or exc.request.root.object_id != capture.subject
+                or exc.request.root.logical_object_id != capture.incarnation):
+            raise GameRuleError("The physical order belongs to a different sacrifice") from exc
+        raise PaidSacrificeOrderRequired(exc.request, proposal, source) from exc
     finally:
         _PAYMENT.reset(token)
     if list(paid) != [capture.subject] or capture.parts is None:

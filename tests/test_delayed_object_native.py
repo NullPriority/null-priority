@@ -288,32 +288,66 @@ class PaidSacrificeReturnTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(8, game.state.cards[paid.object_id].counters["+1/+1"])
         self.replay(game)
 
-        game, source, paid = self._scene(73103003)
-        mutant = self.add(game.engine, "Sea-Dasher Octopus", zone="hand")
-        scenario.prepare_checkpoint(self, game, source, mutant, mana={"C": 5, "U": 1})
-        action = self.action(game, "A", mutant)
+        self._merged_guardian_payment(73103003, "A")
+        self._merged_guardian_payment(73103004, "B")
+
+    def _merged_guardian_payment(self, seed, owner):
+        from quorune.delayed_object_model import PAID_RETURN_CONTEXT
+        from quorune.rules.sacrifice_battlefield_return import PAID_ORDER_FIELD
+
+        game, source, paid = self._scene(seed, seat=owner)
+        mutant = self.add(game.engine, "Sea-Dasher Octopus", zone="hand", seat=owner)
+        if owner == "B":
+            theft = self.add(game.engine, "Act of Treason", zone="hand")
+            game.state.players["B"].mana_pool.update({"C": 1, "U": 1})
+            scenario.prepare_checkpoint(self, game, source, mutant, theft, mana={"C": 6, "R": 1})
+            self.priority(game, "B")
+        else:
+            scenario.prepare_checkpoint(self, game, source, mutant, mana={"C": 5, "U": 1})
+        principal = "pilot:" + owner
+        action = self.action(game, owner, mutant)
         option, = [row for row in action["cost_options"] if row["id"].startswith("mutate")]
-        scenario.accepted_action(self, game.act, "pilot:A", {
+        scenario.accepted_action(self, game.act, principal, {
             "action_id": action["id"], "cost_option": option["id"], "targets": [paid.ref], "pay": "auto",
         })
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "bottom"})
+        scenario.accepted_action(self, game.act, principal, {"action_id": "choose", "choice": "bottom"})
         self.assertIsNone(self.resolve(game))
+        if owner == "B":
+            self.cast_for(game, "A", theft, [paid.ref])
+            self.assertIsNone(self.resolve(game))
         self.assertIsNotNone(game.state.cards[paid.object_id].permanent_composition)
+        self.assertEqual("A", game.state.cards[paid.object_id].controller)
+        original = self._price(game, source, paid)
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:A", {**original, PAID_ORDER_FIELD: {}},
+        )
+        mana = dict(game.state.players["A"].mana_pool)
         self._pay(game, source, paid)
-        if game.state.pending_decision.kind == "semantic.choice":
-            ctx = game.packet("pilot:A", full=True)["decision"]["ctx"]
-            self.assertEqual("composition_departure_order", ctx["operation"])
-            game = self.replay(game, load=True)
-            scenario.accepted_action(self, game.act, "pilot:A",
-                                     {"action_id": "choose", "cards": [paid.ref, mutant.ref]})
+        pending = game.state.pending_decision
+        self.assertEqual(("permanent.composition_order", [owner]), (pending.kind, pending.actors))
+        self.assertEqual("A", pending.continuation[PAID_ORDER_FIELD]["request"]["actor"])
+        self.assertFalse(game.state.stack)
+        self.assertEqual(mana, game.state.players["A"].mana_pool)
+        self.assertIsNotNone(game.state.cards[paid.object_id].permanent_composition)
+        self.assertNotIn(PAID_ORDER_FIELD, json.dumps(game.packet("pilot:D", full=True)))
+        refs = [paid.ref, mutant.ref] if owner == "A" else [mutant.ref, paid.ref]
+        answer = {"action_id": "order", "cards": refs}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B" if owner == "A" else "pilot:A", answer)
+        assert_rejected_action_preserves_state_hash(self, game, principal, {**answer, "cards": [paid.ref, paid.ref]})
+        game = self.replay(game, load=True)
+        scenario.accepted_action(self, game.act, principal, answer)
+        self.assertEqual(1, len(game.state.stack))
+        self.assertEqual("A", game.state.stack[-1].controller)
+        self.assertEqual(refs, [game.state.cards[oid].ref for oid in game.state.players[owner].zones["graveyard"]
+                                if oid in {paid.object_id, mutant.object_id}])
         receipt = game.state.stack[-1].context[PAID_RETURN_CONTEXT]
         self.assertCountEqual([paid.object_id, mutant.object_id], [r["object_id"] for r in receipt["arrivals"]])
         self.assertIsNone(self.resolve(game))
         self._next_end(game)
         self.assertIsNone(self.resolve(game))
         returned = [game.state.cards[c.object_id] for c in (paid, mutant)]
-        self.assertTrue(all(c.zone == "battlefield" and c.controller == "A" and c.permanent_composition is None
+        self.assertTrue(all(c.zone == "battlefield" and c.controller == owner and c.permanent_composition is None
                             for c in returned))
         self.assertEqual(1, len({c.zone_timestamp for c in returned}))
         self.replay(game)
