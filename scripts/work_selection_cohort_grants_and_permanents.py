@@ -70,18 +70,16 @@ _ATTACHED_GRANT_HIGH_RISK_CAPABILITY_PAIRS = frozenset(
 )
 
 
-def _attached_quoted_ability_grant_measurement(
-    *,
+def _collect_attached_quoted_ability_carriers(
     frontier: Mapping[str, Any],
-    bundle_id: str,
-    probe_id: str,
     cards_by_oracle_id: Mapping[str, Any],
-    coverage: Mapping[str, Any],
-    cohort_fingerprint: str,
-) -> dict[str, Any]:
-    """Measure only exact inner programs inside accepted attachment shells."""
-
-    legacy_probe = probe_id == _PROBE_ATTACHED_QUOTED_ABILITY_GRANT
+    *,
+    legacy_probe: bool,
+) -> tuple[
+    dict[str, Mapping[str, Any]],
+    dict[str, list[Mapping[str, Any]]],
+    dict[str, list[Mapping[str, Any]]],
+]:
     cards_by_id: dict[str, Mapping[str, Any]] = {}
     quote_carriers_by_card: dict[str, list[Mapping[str, Any]]] = {}
     parsed_by_card: dict[str, list[Mapping[str, Any]]] = {}
@@ -108,8 +106,20 @@ def _attached_quoted_ability_grant_measurement(
                 source_name=str(record.name),
             ) is not None:
                 parsed_by_card.setdefault(oracle_id, []).append(ability)
+    return cards_by_id, quote_carriers_by_card, parsed_by_card
 
-    registry = load_default_capability_registry()
+
+def _compile_attached_quoted_ability_matches(
+    parsed_by_card: Mapping[str, list[Mapping[str, Any]]],
+    cards_by_oracle_id: Mapping[str, Any],
+    registry: Any,
+    *,
+    legacy_probe: bool,
+) -> tuple[
+    dict[str, list[Mapping[str, Any]]],
+    dict[str, Any],
+    dict[str, int],
+]:
     matched_by_card: dict[str, list[Mapping[str, Any]]] = {}
     compiled_by_card: dict[str, Any] = {}
     exact_nodes_by_card: dict[str, int] = {}
@@ -163,6 +173,32 @@ def _attached_quoted_ability_grant_measurement(
             matched_by_card[oracle_id] = represented
             compiled_by_card[oracle_id] = compiled
             exact_nodes_by_card[oracle_id] = exact_node_count
+    return matched_by_card, compiled_by_card, exact_nodes_by_card
+
+
+def _attached_quoted_ability_grant_measurement(
+    *,
+    frontier: Mapping[str, Any],
+    bundle_id: str,
+    probe_id: str,
+    cards_by_oracle_id: Mapping[str, Any],
+    coverage: Mapping[str, Any],
+    cohort_fingerprint: str,
+) -> dict[str, Any]:
+    """Measure only exact inner programs inside accepted attachment shells."""
+
+    legacy_probe = probe_id == _PROBE_ATTACHED_QUOTED_ABILITY_GRANT
+    cards_by_id, quote_carriers_by_card, parsed_by_card = (
+        _collect_attached_quoted_ability_carriers(
+            frontier, cards_by_oracle_id, legacy_probe=legacy_probe,
+        )
+    )
+    registry = load_default_capability_registry()
+    matched_by_card, compiled_by_card, exact_nodes_by_card = (
+        _compile_attached_quoted_ability_matches(
+            parsed_by_card, cards_by_oracle_id, registry, legacy_probe=legacy_probe,
+        )
+    )
 
     affected_carriers = sum(len(values) for values in matched_by_card.values())
     exact_node_gain = sum(exact_nodes_by_card.values())
@@ -1064,6 +1100,40 @@ def _fixed_token_production_measurement(
     )
 
 
+def _count_represented_quoted_grants(
+    compiled: Any,
+    candidates: list[Mapping[str, Any]],
+    template_ids: set[str],
+) -> int:
+    represented = 0
+    for ability in candidates:
+        face_id = str(ability.get("face_id") or "front")
+        source_line = int(ability.get("source_line") or 0)
+        face = next(
+            (value for value in compiled.faces if value.face_id == face_id),
+            None,
+        )
+        if face is None:
+            continue
+        outer = [
+            node
+            for node in face.nodes
+            if node.span.line == source_line
+            and node.exact
+            and node.template_id in template_ids
+        ]
+        inner = [
+            node
+            for node in face.nodes
+            if node.span.line == source_line
+            and node.exact
+            and node.kind.startswith("granted_")
+        ]
+        if len(outer) == 1 and len(inner) == 1:
+            represented += 1
+    return represented
+
+
 def _typed_quoted_ability_grant_measurement(
     *,
     frontier: Mapping[str, Any],
@@ -1117,32 +1187,9 @@ def _typed_quoted_ability_grant_measurement(
             capability_registry=registry,
             capability_profile="commander_review",
         )
-        represented = 0
-        for ability in candidates:
-            face_id = str(ability.get("face_id") or "front")
-            source_line = int(ability.get("source_line") or 0)
-            face = next(
-                (value for value in compiled.faces if value.face_id == face_id),
-                None,
-            )
-            if face is None:
-                continue
-            outer = [
-                node
-                for node in face.nodes
-                if node.span.line == source_line
-                and node.exact
-                and node.template_id in template_ids
-            ]
-            inner = [
-                node
-                for node in face.nodes
-                if node.span.line == source_line
-                and node.exact
-                and node.kind.startswith("granted_")
-            ]
-            if len(outer) == 1 and len(inner) == 1:
-                represented += 1
+        represented = _count_represented_quoted_grants(
+            compiled, candidates, template_ids,
+        )
         if not represented:
             unsupported_grammar_cards.add(oracle_id)
             continue
@@ -1206,6 +1253,38 @@ def _typed_quoted_ability_grant_measurement(
     )
 
 
+def _count_represented_template_pairs(
+    compiled: Any,
+    candidates: list[Mapping[str, Any]],
+    template_ids: set[str],
+) -> int:
+    represented = 0
+    for ability in candidates:
+        face_id = str(ability.get("face_id") or "front")
+        source_line = int(ability.get("source_line") or 0)
+        face = next(
+            (value for value in compiled.faces if value.face_id == face_id),
+            None,
+        )
+        nodes = (
+            [
+                node
+                for node in face.nodes
+                if node.span.line == source_line
+                and node.exact
+                and node.template_id in template_ids
+            ]
+            if face is not None
+            else []
+        )
+        if (
+            len(nodes) == 2
+            and {node.template_id for node in nodes} == template_ids
+        ):
+            represented += 1
+    return represented
+
+
 def _partner_with_measurement(
     *,
     frontier: Mapping[str, Any],
@@ -1259,34 +1338,9 @@ def _partner_with_measurement(
             capability_registry=registry,
             capability_profile="commander_review",
         )
-        represented = 0
-        for ability in candidates:
-            face_id = str(ability.get("face_id") or "front")
-            source_line = int(ability.get("source_line") or 0)
-            face = next(
-                (
-                    value
-                    for value in compiled.faces
-                    if value.face_id == face_id
-                ),
-                None,
-            )
-            nodes = (
-                [
-                    node
-                    for node in face.nodes
-                    if node.span.line == source_line
-                    and node.exact
-                    and node.template_id in template_ids
-                ]
-                if face is not None
-                else []
-            )
-            if (
-                len(nodes) == 2
-                and {node.template_id for node in nodes} == template_ids
-            ):
-                represented += 1
+        represented = _count_represented_template_pairs(
+            compiled, candidates, template_ids,
+        )
         if not represented:
             unsupported_grammar_cards.add(oracle_id)
             continue

@@ -158,6 +158,38 @@ async def _edit_settings(body: TemplateEdit, request: Request, runtime: RequestR
     return settings
 
 
+def _register_template_approvals(admin: APIRouter, artwork: ArtworkStore) -> None:
+    write = [Depends(_csrf)]
+
+    @admin.post("/{template}/approve", dependencies=write)
+    def approve_template(template: _ID, body: Approval, request: Request, guest: dict = Depends(_guest),
+                         runtime: RequestRuntime = Depends(_runtime)) -> JSONResponse:
+        _manager(request, guest, runtime)
+        with artwork.connection(write=True) as db:
+            return _private(_approve_draft(db, template, body))
+
+    @admin.post("/{template}/discard", dependencies=write)
+    def discard_template(template: _ID, body: DraftRevision, request: Request, guest: dict = Depends(_guest),
+                         runtime: RequestRuntime = Depends(_runtime)) -> JSONResponse:
+        _manager(request, guest, runtime)
+        with artwork.connection(write=True) as db:
+            row = _require_version(db, template, body.version)
+            if not row or row["draft"] != body.digest:
+                raise _changed()
+            _discard_drafts(db, template)
+            return _private(_payload(db.execute("SELECT * FROM art_gallery_templates WHERE template=?",
+                                               (template,)).fetchone(), private=True))
+
+    @admin.post("/approve", dependencies=write)
+    def approve_collection(body: CollectionApproval, request: Request, guest: dict = Depends(_guest),
+                           runtime: RequestRuntime = Depends(_runtime)) -> JSONResponse:
+        _manager(request, guest, runtime)
+        if len({entry.template for entry in body.templates}) != len(body.templates):
+            raise HTTPException(422, "Choose each template once.")
+        with artwork.connection(write=True) as db:
+            return _private({"templates": [_approve_draft(db, entry.template, entry) for entry in body.templates]})
+
+
 def _register_template_revisions(
     admin: APIRouter, artwork: ArtworkStore, *, store_draft: Callable[..., str] = _store_draft,
 ) -> None:
@@ -232,33 +264,7 @@ def _register_template_revisions(
 
         return _private(await run_in_threadpool(replace))
 
-    @admin.post("/{template}/approve", dependencies=write)
-    def approve_template(template: _ID, body: Approval, request: Request, guest: dict = Depends(_guest),
-                         runtime: RequestRuntime = Depends(_runtime)) -> JSONResponse:
-        _manager(request, guest, runtime)
-        with artwork.connection(write=True) as db:
-            return _private(_approve_draft(db, template, body))
-
-    @admin.post("/{template}/discard", dependencies=write)
-    def discard_template(template: _ID, body: DraftRevision, request: Request, guest: dict = Depends(_guest),
-                         runtime: RequestRuntime = Depends(_runtime)) -> JSONResponse:
-        _manager(request, guest, runtime)
-        with artwork.connection(write=True) as db:
-            row = _require_version(db, template, body.version)
-            if not row or row["draft"] != body.digest:
-                raise _changed()
-            _discard_drafts(db, template)
-            return _private(_payload(db.execute("SELECT * FROM art_gallery_templates WHERE template=?",
-                                               (template,)).fetchone(), private=True))
-
-    @admin.post("/approve", dependencies=write)
-    def approve_collection(body: CollectionApproval, request: Request, guest: dict = Depends(_guest),
-                           runtime: RequestRuntime = Depends(_runtime)) -> JSONResponse:
-        _manager(request, guest, runtime)
-        if len({entry.template for entry in body.templates}) != len(body.templates):
-            raise HTTPException(422, "Choose each template once.")
-        with artwork.connection(write=True) as db:
-            return _private({"templates": [_approve_draft(db, entry.template, entry) for entry in body.templates]})
+    _register_template_approvals(admin, artwork)
 
 
 def _register_template_images(public: APIRouter, admin: APIRouter, artwork: ArtworkStore) -> None:

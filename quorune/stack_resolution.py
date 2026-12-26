@@ -796,89 +796,89 @@ def _finish_refused_permanent_entry(
     )
 
 
-def _complete_stack_resolution(
+def _attach_permanent_gift_promise(
+    host: StackResolutionCompletionHost,
+    item: StackItem,
+    card: CardInstance,
+) -> tuple[str, Any]:
+    """Validate and annotate a permanent Gift promise before battlefield entry."""
+    from .gift_card_model import GIFT_CARD_PROMISE_FIELD
+
+    if GIFT_CARD_PROMISE_FIELD not in item.context:
+        return GIFT_CARD_PROMISE_FIELD, None
+    from .rules.casting.gift_card_costs import permanent_gift_promise_for_stack_item
+
+    try:
+        permanent_gift_promise = permanent_gift_promise_for_stack_item(host, item)
+    except (TypeError, ValueError) as exc:
+        raise GameRuleError(str(exc)) from exc
+    if permanent_gift_promise is None:
+        raise GameRuleError("Permanent Gift requires an entry trigger, not inline delivery")
+    if permanent_gift_promise.recipient is not None:
+        card.annotations[GIFT_CARD_PROMISE_FIELD] = permanent_gift_promise.to_dict()
+    return GIFT_CARD_PROMISE_FIELD, permanent_gift_promise
+
+
+def _complete_permanent_spell_copy_resolution(
     host: StackResolutionCompletionHost,
     *,
     item: StackItem,
+    prepared_replacement: PreparedZoneChange | None,
+    resolving_spell_control: Any,
+) -> None:
+    """Finish moving a resolving permanent spell copy onto the battlefield."""
+    if not item.card_object_id:
+        raise StateInvariantError(
+            "A permanent spell copy requires a copy object"
+        )
+    card = host.state.cards[item.card_object_id]
+    if not card.is_spell_copy or card.zone != "stack":
+        raise StateInvariantError(
+            "Permanent spell-copy object left the stack early"
+        )
+    characteristics = copy.deepcopy(
+        dict(item.context.get("copy_permanent_characteristics", {}))
+    )
+    card.printed_name = str(
+        item.context.get("copy_permanent_name")
+        or item.label.removesuffix(" " + _COPY_TERM)
+    )
+    card.annotations["copy_overrides"] = characteristics
+    stack_identity = card.logical_object_id
+    # CR 608.3f/707.10f: this same spell-copy object becomes a token
+    # permanent. It is not a newly created token.
+    gift_field, permanent_gift_promise = _attach_permanent_gift_promise(host, item, card)
+    card.object_kind = "token"
+    card.is_token = True
+    with resolving_spell_control(host.state, item):
+        host.move_card(
+            card.object_id,
+            "battlefield",
+            controller=item.controller,
+            putting_player=item.controller,
+            **aura_resolution_move_kwargs(item),
+            prepared_replacement=prepared_replacement,
+            reason="permanent spell copy resolved",
+            log=False,
+            semantic_events=True,
+        )
+    _finish_refused_permanent_entry(host, card, stack_identity, spell_copy=True)
+    if (permanent_gift_promise is not None and permanent_gift_promise.recipient is not None
+            and card.zone != "battlefield"):
+        card.annotations.pop(gift_field, None)
+
+
+def _complete_card_spell_resolution(
+    host: StackResolutionCompletionHost,
+    *,
+    item: StackItem,
+    card: CardInstance,
     destination: str | None,
     prepared_replacement: PreparedZoneChange | None,
-    library_position: str | None = None,
+    library_position: str | None,
+    resolving_spell_control: Any,
 ) -> None:
-    """Commit the final physical stack-object transition once choices end."""
-
-    from .control_effects import resolving_spell_control
-
-    item.context.pop("currently_resolving", None)
-    if item.card_object_id:
-        from .zone_object_state import mark_resolving_cast_facts
-        from .beheld_exile_state import mark_resolving_beheld_exile
-
-        mark_resolving_cast_facts(host.state.cards[item.card_object_id], item)
-        mark_resolving_beheld_exile(host, host.state.cards[item.card_object_id], item)
-    from .rules.event_spell_copy import pin_event_spell_copy_departure
-    pin_event_spell_copy_departure(host,item)
-    host.state.stack.remove(item)
-    cleanup_ninjutsu_reveal(host, item)
-    cleanup_stack_cost_hand_reveals(host,item)
-    if item.context.get("copy_permanent_spell"):
-        if not item.card_object_id:
-            raise StateInvariantError(
-                "A permanent spell copy requires a copy object"
-            )
-        card = host.state.cards[item.card_object_id]
-        if not card.is_spell_copy or card.zone != "stack":
-            raise StateInvariantError(
-                "Permanent spell-copy object left the stack early"
-            )
-        characteristics = copy.deepcopy(
-            dict(item.context.get("copy_permanent_characteristics", {}))
-        )
-        card.printed_name = str(
-            item.context.get("copy_permanent_name")
-            or item.label.removesuffix(" " + _COPY_TERM)
-        )
-        card.annotations["copy_overrides"] = characteristics
-        stack_identity = card.logical_object_id
-        # CR 608.3f/707.10f: this same spell-copy object becomes a token
-        # permanent. It is not a newly created token.
-        from .gift_card_model import GIFT_CARD_PROMISE_FIELD
-
-        permanent_gift_promise = None
-        if GIFT_CARD_PROMISE_FIELD in item.context:
-            from .rules.casting.gift_card_costs import permanent_gift_promise_for_stack_item
-
-            try:
-                permanent_gift_promise = permanent_gift_promise_for_stack_item(host, item)
-            except (TypeError, ValueError) as exc:
-                raise GameRuleError(str(exc)) from exc
-            if permanent_gift_promise is None:
-                raise GameRuleError("Permanent Gift requires an entry trigger, not inline delivery")
-            if permanent_gift_promise.recipient is not None:
-                card.annotations[GIFT_CARD_PROMISE_FIELD] = permanent_gift_promise.to_dict()
-        card.object_kind = "token"
-        card.is_token = True
-        with resolving_spell_control(host.state, item):
-            host.move_card(
-                card.object_id,
-                "battlefield",
-                controller=item.controller,
-                putting_player=item.controller,
-                **aura_resolution_move_kwargs(item),
-                prepared_replacement=prepared_replacement,
-                reason="permanent spell copy resolved",
-                log=False,
-                semantic_events=True,
-            )
-        _finish_refused_permanent_entry(host, card, stack_identity, spell_copy=True)
-        if (permanent_gift_promise is not None and permanent_gift_promise.recipient is not None
-                and card.zone != "battlefield"):
-            card.annotations.pop(GIFT_CARD_PROMISE_FIELD, None)
-        return
-    if not item.card_object_id:
-        return
-    card = host.state.cards[item.card_object_id]
-    if card.zone != "stack":
-        return
+    """Finish moving a resolving physical spell card to its final zone."""
     resolved_logical_object_id = card.logical_object_id
     applied_replacement_effect_ids = (
         prepared_replacement.event.applied_effects
@@ -895,20 +895,11 @@ def _complete_stack_resolution(
     final_destination = fixed_cast_lifecycle_resolution_destination(
         item, destination, replacement_prepared=prepared_replacement is not None,
     ) or "graveyard"
-    from .gift_card_model import GIFT_CARD_PROMISE_FIELD
-
-    permanent_gift_promise = None
-    if final_destination == "battlefield" and GIFT_CARD_PROMISE_FIELD in item.context:
-        from .rules.casting.gift_card_costs import permanent_gift_promise_for_stack_item
-
-        try:
-            permanent_gift_promise = permanent_gift_promise_for_stack_item(host, item)
-        except (TypeError, ValueError) as exc:
-            raise GameRuleError(str(exc)) from exc
-        if permanent_gift_promise is None:
-            raise GameRuleError("Permanent Gift requires an entry trigger, not inline delivery")
-        if permanent_gift_promise.recipient is not None:
-            card.annotations[GIFT_CARD_PROMISE_FIELD] = permanent_gift_promise.to_dict()
+    gift_field, permanent_gift_promise = (
+        _attach_permanent_gift_promise(host, item, card)
+        if final_destination == "battlefield"
+        else (None, None)
+    )
     with (resolving_spell_control(host.state, item) if final_destination == "battlefield" else nullcontext()):
         from .semantic_runtime.draw_library_reverse_river_runtime import try_exile_spell_for_river_songs_diary
         imprinted = (
@@ -961,7 +952,55 @@ def _complete_stack_resolution(
         card.annotations.pop("evoked", None)
     if (permanent_gift_promise is not None and permanent_gift_promise.recipient is not None
             and card.zone != "battlefield"):
-        card.annotations.pop(GIFT_CARD_PROMISE_FIELD, None)
+        card.annotations.pop(gift_field, None)
+
+
+def _complete_stack_resolution(
+    host: StackResolutionCompletionHost,
+    *,
+    item: StackItem,
+    destination: str | None,
+    prepared_replacement: PreparedZoneChange | None,
+    library_position: str | None = None,
+) -> None:
+    """Commit the final physical stack-object transition once choices end."""
+
+    from .control_effects import resolving_spell_control
+
+    item.context.pop("currently_resolving", None)
+    if item.card_object_id:
+        from .zone_object_state import mark_resolving_cast_facts
+        from .beheld_exile_state import mark_resolving_beheld_exile
+
+        mark_resolving_cast_facts(host.state.cards[item.card_object_id], item)
+        mark_resolving_beheld_exile(host, host.state.cards[item.card_object_id], item)
+    from .rules.event_spell_copy import pin_event_spell_copy_departure
+    pin_event_spell_copy_departure(host,item)
+    host.state.stack.remove(item)
+    cleanup_ninjutsu_reveal(host, item)
+    cleanup_stack_cost_hand_reveals(host,item)
+    if item.context.get("copy_permanent_spell"):
+        _complete_permanent_spell_copy_resolution(
+            host,
+            item=item,
+            prepared_replacement=prepared_replacement,
+            resolving_spell_control=resolving_spell_control,
+        )
+        return
+    if not item.card_object_id:
+        return
+    card = host.state.cards[item.card_object_id]
+    if card.zone != "stack":
+        return
+    _complete_card_spell_resolution(
+        host,
+        item=item,
+        card=card,
+        destination=destination,
+        prepared_replacement=prepared_replacement,
+        library_position=library_position,
+        resolving_spell_control=resolving_spell_control,
+    )
 
 
 def shared_resolve_item_source_identity(

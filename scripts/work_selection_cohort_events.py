@@ -65,6 +65,26 @@ _PUBLIC_EVENT_BINDING_HIGH_RISK_CAPABILITY_PAIRS = frozenset(
 )
 
 
+def _represented_all_damage_prevention_lines(compiled: Any) -> set[int]:
+    return {
+        node.span.line
+        for face in compiled.faces
+        for node in face.nodes
+        if node.exact
+        and (
+            any(
+                handler.get("handler_id") == "prevention.damage.all.v1"
+                for handler in node.handlers
+            )
+            or any(
+                effect.get("op") == "create_damage_prevention_shield"
+                and effect.get("scope") is not None
+                for effect in node.effects
+            )
+        )
+    }
+
+
 def _fixed_all_damage_prevention_measurement(
     *,
     frontier: Mapping[str, Any],
@@ -106,23 +126,7 @@ def _fixed_all_damage_prevention_measurement(
             capability_registry=registry,
             capability_profile="commander_review",
         )
-        represented_lines = {
-            node.span.line
-            for face in compiled.faces
-            for node in face.nodes
-            if node.exact
-            and (
-                any(
-                    handler.get("handler_id") == "prevention.damage.all.v1"
-                    for handler in node.handlers
-                )
-                or any(
-                    effect.get("op") == "create_damage_prevention_shield"
-                    and effect.get("scope") is not None
-                    for effect in node.effects
-                )
-            )
-        }
+        represented_lines = _represented_all_damage_prevention_lines(compiled)
         represented = [
             ability
             for ability in parsed
@@ -204,17 +208,15 @@ def _fixed_all_damage_prevention_measurement(
     )
 
 
-def _source_combat_growth_trigger_measurement(
-    *,
+def _collect_source_combat_growth_carriers(
     frontier: Mapping[str, Any],
-    bundle_id: str,
     probe_id: str,
     cards_by_oracle_id: Mapping[str, Any],
-    coverage: Mapping[str, Any],
-    cohort_fingerprint: str,
-) -> dict[str, Any]:
-    """Measure exact source-self combat growth through integrated owners."""
-
+) -> tuple[
+    dict[str, Mapping[str, Any]],
+    dict[str, list[Mapping[str, Any]]],
+    dict[str, list[Mapping[str, Any]]],
+]:
     cards_by_id: dict[str, Mapping[str, Any]] = {}
     broad_carriers: dict[str, list[Mapping[str, Any]]] = {}
     matched_carriers: dict[str, list[Mapping[str, Any]]] = {}
@@ -241,7 +243,55 @@ def _source_combat_growth_trigger_measurement(
                 ability=ability,
             ):
                 matched_carriers.setdefault(oracle_id, []).append(ability)
+    return cards_by_id, broad_carriers, matched_carriers
 
+
+def _represented_source_combat_growth_carriers(
+    compiled: Any,
+    carriers: list[Mapping[str, Any]],
+) -> list[Mapping[str, Any]]:
+    represented: list[Mapping[str, Any]] = []
+    for ability in carriers:
+        face_id = str(ability.get("face_id") or "front")
+        source_line = int(ability["source_line"])
+        face = next(
+            (value for value in compiled.faces if value.face_id == face_id),
+            None,
+        )
+        if face is None:
+            continue
+        nodes = [
+            node
+            for node in face.nodes
+            if node.span.line == source_line
+            and node.exact
+            and len(node.effects) == 1
+            and node.effects[0].get("card") == SOURCE_ZONE_OBJECT
+            and node.effects[0].get("op")
+            in {"modify_stats_until_end_of_turn", "place_counters"}
+            and "current_ability_fragment_required" in node.runtime_coverage
+        ]
+        if len(nodes) == 1:
+            represented.append(ability)
+    return represented
+
+
+def _source_combat_growth_trigger_measurement(
+    *,
+    frontier: Mapping[str, Any],
+    bundle_id: str,
+    probe_id: str,
+    cards_by_oracle_id: Mapping[str, Any],
+    coverage: Mapping[str, Any],
+    cohort_fingerprint: str,
+) -> dict[str, Any]:
+    """Measure exact source-self combat growth through integrated owners."""
+
+    cards_by_id, broad_carriers, matched_carriers = (
+        _collect_source_combat_growth_carriers(
+            frontier, probe_id, cards_by_oracle_id,
+        )
+    )
     registry = load_default_capability_registry()
     represented_by_card: dict[str, list[Mapping[str, Any]]] = {}
     compiled_by_card: dict[str, Any] = {}
@@ -251,29 +301,9 @@ def _source_combat_growth_trigger_measurement(
             capability_registry=registry,
             capability_profile="commander_review",
         )
-        represented: list[Mapping[str, Any]] = []
-        for ability in carriers:
-            face_id = str(ability.get("face_id") or "front")
-            source_line = int(ability["source_line"])
-            face = next(
-                (value for value in compiled.faces if value.face_id == face_id),
-                None,
-            )
-            if face is None:
-                continue
-            nodes = [
-                node
-                for node in face.nodes
-                if node.span.line == source_line
-                and node.exact
-                and len(node.effects) == 1
-                and node.effects[0].get("card") == SOURCE_ZONE_OBJECT
-                and node.effects[0].get("op")
-                in {"modify_stats_until_end_of_turn", "place_counters"}
-                and "current_ability_fragment_required" in node.runtime_coverage
-            ]
-            if len(nodes) == 1:
-                represented.append(ability)
+        represented = _represented_source_combat_growth_carriers(
+            compiled, carriers,
+        )
         if represented:
             represented_by_card[oracle_id] = represented
             compiled_by_card[oracle_id] = compiled
@@ -364,6 +394,38 @@ def _source_combat_growth_trigger_measurement(
     )
 
 
+def _public_event_binding_represented_keys(
+    compiled: Any,
+) -> set[tuple[str, int]]:
+    return {
+        (face.face_id, node.span.line)
+        for face in compiled.faces
+        for node in face.nodes
+        if node.exact
+        and node.template_id
+        in FIXED_TYPED_EVENT_EFFECT_TRIGGER_TEMPLATE_IDS
+        and node.runtime_coverage
+        and CURRENT_ABILITY_FRAGMENT_COVERAGE in node.runtime_coverage
+    }
+
+
+def _public_event_binding_high_risk_pairs(
+    compiled: Any,
+) -> set[tuple[str, str]]:
+    capabilities = {
+        capability
+        for face in compiled.faces
+        for node in face.nodes
+        if node.exact
+        for capability in node.capability_dependencies
+    }
+    return {
+        pair
+        for pair in _PUBLIC_EVENT_BINDING_HIGH_RISK_CAPABILITY_PAIRS
+        if set(pair).issubset(capabilities)
+    }
+
+
 def _public_event_binding_closure_measurement(
     *,
     frontier: Mapping[str, Any],
@@ -415,16 +477,7 @@ def _public_event_binding_closure_measurement(
             capability_registry=registry,
             capability_profile="commander_review",
         )
-        represented_keys = {
-            (face.face_id, node.span.line)
-            for face in compiled.faces
-            for node in face.nodes
-            if node.exact
-            and node.template_id
-            in FIXED_TYPED_EVENT_EFFECT_TRIGGER_TEMPLATE_IDS
-            and node.runtime_coverage
-            and CURRENT_ABILITY_FRAGMENT_COVERAGE in node.runtime_coverage
-        }
+        represented_keys = _public_event_binding_represented_keys(compiled)
         represented = [
             ability
             for ability in potential
@@ -439,17 +492,8 @@ def _public_event_binding_closure_measurement(
             continue
         if len(represented) != len(potential):
             unsupported_grammar_cards.add(oracle_id)
-        capabilities = {
-            capability
-            for face in compiled.faces
-            for node in face.nodes
-            if node.exact
-            for capability in node.capability_dependencies
-        }
         newly_applicable_high_risk_pairs.update(
-            pair
-            for pair in _PUBLIC_EVENT_BINDING_HIGH_RISK_CAPABILITY_PAIRS
-            if set(pair).issubset(capabilities)
+            _public_event_binding_high_risk_pairs(compiled)
         )
         exact_ability_gain += len(represented)
         matched_cards[oracle_id] = len(represented)

@@ -52,6 +52,68 @@ def install_app_middleware_and_handlers(
         )
 
 
+async def _serve_card_image(
+    oracle_prefix: str,
+    request: Request,
+    *,
+    face: int,
+    size: str,
+    printing: str | None,
+    edition: str | None,
+    collector: str | None,
+    language: str | None,
+    token_name: str | None,
+    token_art: str | None,
+    fallback: bool,
+    preview: bool,
+    preview_width: Literal["488", "976"],
+) -> FileResponse:
+    if not re.fullmatch(r"[0-9a-fA-F-]{8,36}", oracle_prefix) and not (oracle_prefix == "token" and token_name):
+        raise HTTPException(status_code=404, detail="Unknown card image")
+    if face < 0 or face > 9 or size not in IMAGE_SIZES:
+        raise HTTPException(status_code=422, detail="Unsupported card image variant")
+    images: CardImageCache = request.app.state.images
+    load_image = images.get_preview if preview else images.get
+    if preview and preview_width == "976":
+        load_image = partial(images.get_preview, width=976)
+    used_default = False
+    try:
+        printed = CardPrinting.from_dict({
+            "scryfall_id": printing, "set_code": edition, "collector_number": collector, "language": language,
+        })
+        if printed is not None and oracle_prefix == "token":
+            raise KeyError("A selected printing requires a card identifier")
+        if printed is None and token_name:
+            path, media_type = await load_image(
+                oracle_prefix, face=face, size=size, token_name=token_name, token_art=token_art,
+            )
+        elif printed is None:
+            path, media_type = await load_image(oracle_prefix, face=face, size=size)
+        else:
+            try:
+                path, media_type = await load_image(oracle_prefix, face=face, size=size, printing=printed)
+            except (KeyError, OSError, ValueError):
+                if not fallback:
+                    raise
+                path, media_type = await load_image(oracle_prefix, face=face, size=size)
+                used_default = True
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    if used_default or (preview and CardImageCache.is_legacy_printing(printed)):
+        cache_control = "public, max-age=300"
+    elif token_name:
+        cache_control = "public, max-age=86400"
+    else:
+        cache_control = "public, max-age=31536000, immutable"
+    return FileResponse(
+        path,
+        media_type=media_type,
+        headers={"Cache-Control": cache_control},
+    )
+
+
 def register_catalog_routes(
     app: FastAPI,
     *,
@@ -118,49 +180,10 @@ def register_catalog_routes(
         preview: bool = False,
         preview_width: Literal["488", "976"] = "488",
     ) -> FileResponse:
-        if not re.fullmatch(r"[0-9a-fA-F-]{8,36}", oracle_prefix) and not (oracle_prefix == "token" and token_name):
-            raise HTTPException(status_code=404, detail="Unknown card image")
-        if face < 0 or face > 9 or size not in IMAGE_SIZES:
-            raise HTTPException(status_code=422, detail="Unsupported card image variant")
-        images: CardImageCache = request.app.state.images
-        load_image = images.get_preview if preview else images.get
-        if preview and preview_width == "976":
-            load_image = partial(images.get_preview, width=976)
-        used_default = False
-        try:
-            printed = CardPrinting.from_dict({
-                "scryfall_id": printing, "set_code": edition, "collector_number": collector, "language": language,
-            })
-            if printed is not None and oracle_prefix == "token":
-                raise KeyError("A selected printing requires a card identifier")
-            if printed is None and token_name:
-                path, media_type = await load_image(
-                    oracle_prefix, face=face, size=size, token_name=token_name, token_art=token_art,
-                )
-            elif printed is None:
-                path, media_type = await load_image(oracle_prefix, face=face, size=size)
-            else:
-                try:
-                    path, media_type = await load_image(oracle_prefix, face=face, size=size, printing=printed)
-                except (KeyError, OSError, ValueError):
-                    if not fallback:
-                        raise
-                    path, media_type = await load_image(oracle_prefix, face=face, size=size)
-                    used_default = True
-        except KeyError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
-        except (OSError, ValueError) as exc:
-            raise HTTPException(status_code=502, detail=str(exc)) from exc
-        if used_default or (preview and CardImageCache.is_legacy_printing(printed)):
-            cache_control = "public, max-age=300"
-        elif token_name:
-            cache_control = "public, max-age=86400"
-        else:
-            cache_control = "public, max-age=31536000, immutable"
-        return FileResponse(
-            path,
-            media_type=media_type,
-            headers={"Cache-Control": cache_control},
+        return await _serve_card_image(
+            oracle_prefix, request, face=face, size=size, printing=printing, edition=edition,
+            collector=collector, language=language, token_name=token_name, token_art=token_art,
+            fallback=fallback, preview=preview, preview_width=preview_width,
         )
 
 

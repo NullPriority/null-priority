@@ -916,289 +916,314 @@ def _owner(relative: str, layer: str) -> str:
 
 
 
+_ADAPTER_ALLOWLIST = frozenset(
+    {
+        "quorune/commander.py",
+        "quorune/commander_pairing.py",
+        "quorune/engine.py",
+        "quorune/mana.py",
+        "quorune/rules_corpus.py",
+    }
+)
+
+# Scoped PR #616 (ADR 0180) integration layer allowances — retire as
+# callers decouple from carddb/rules/application helpers.
+_PR616_LAYER_ALLOWANCES: dict[str, tuple[str, ...]] = {
+    "quorune/battlefield_mana_value_query.py": ("rules",),
+    "quorune/cast_cost_modifiers.py": ("rules",),
+    "quorune/characteristic_evaluation_host.py": ("adapter",),
+    "quorune/composition_batch_order_model.py": ("rules",),
+    "quorune/composition_face_changes.py": ("adapter",),
+    "quorune/continuous_effects.py": ("adapter",),
+    "quorune/copy_value_types.py": ("rules",),
+    "quorune/creature_power_damage_model.py": ("rules",),
+    "quorune/damage_source.py": ("rules",),
+    "quorune/declared_cost_conditions.py": ("rules",),
+    "quorune/designated_construction.py": ("adapter", "rules", "semantics"),
+    "quorune/dungeon_runtime.py": ("adapter",),
+    "quorune/entity_models.py": ("rules",),
+    "quorune/entry_designations.py": ("rules", "semantics"),
+    "quorune/entry_x_amount_model.py": ("rules",),
+    "quorune/evolve.py": ("rules", "semantics"),
+    "quorune/extra_combat_model.py": ("rules",),
+    "quorune/face_down_characteristics_model.py": ("rules",),
+    "quorune/fractional_quantity_model.py": ("rules",),
+    "quorune/library_search_control.py": ("rules", "semantics"),
+    "quorune/library_search_model.py": ("adapter", "rules"),
+    "quorune/library_search_selectors.py": ("adapter", "rules"),
+    "quorune/life_total_setting_model.py": ("rules",),
+    "quorune/mana_value_filter.py": ("rules",),
+    "quorune/model.py": ("rules",),
+    "quorune/modular.py": ("semantics",),
+    "quorune/recipient_modifier_model.py": ("semantics",),
+    "quorune/rules/action_catalog.py": ("adapter",),
+    "quorune/rules/activated_companion.py": ("adapter",),
+    "quorune/sacrifice_prohibition_model.py": ("semantics",),
+    "quorune/rules/attractions.py": ("adapter",),
+    "quorune/rules/composition_faces.py": ("adapter",),
+    "quorune/rules/qualified_library_search.py": ("adapter",),
+    "quorune/rules/variant_setup.py": ("adapter", "application"),
+    "quorune/selection/mana_value_search.py": ("adapter",),
+    "quorune/semantic_choices/clash.py": ("application",),
+    "quorune/semantic_choices/scry.py": ("application",),
+    "quorune/stack_spell_targeting.py": ("rules",),
+    "quorune/stack_target_change_model.py": ("rules",),
+    "quorune/third_quantity_model.py": ("rules",),
+    "quorune/token_copy_faces.py": ("adapter",),
+    "quorune/token_creation_identity.py": ("adapter",),
+    "quorune/trigger_batches.py": ("rules",),
+    "quorune/turn_counter_coordination.py": ("application",),
+    "quorune/turn_history_model.py": ("rules",),
+    "quorune/turn_priority_model.py": ("rules",),
+    "quorune/turn_skip_model.py": ("rules",),
+    "quorune/zone_object_state.py": ("adapter",),
+}
+
+_PRINCIPAL_VISIBILITY_MARKERS = (
+    "projection",
+    "match_hand_display",
+    "game_response_time",
+    "decision_bookmark_boundary",
+    "pilot",
+    "session",
+    "action_explanations",
+    "server/",
+)
+
+_REPLAY_AUTHORITATIVE_MARKERS = (
+    "commander_pairing_model.py",
+    "attachment_references.py",
+    "attachments.py",
+    "attack_transition",
+    "block_transition",
+    "spell_copy_engine_adapter.py",
+    "beheld_exile_state.py",
+    "event_spell_copy",
+    "turn_creature_cast_draw_model.py",
+    "compensated_turn_control.py",
+    "rules/next_creature_cast_entry.py",
+    "spell_mana_payments.py",
+    "copied_aura_entry.py",
+    "ability_fragment_host.py",
+    "ability_fragments.py",
+    "characteristic_fragments.py",
+    "characteristic_evaluation_host.py",
+    "ability_resolution_ordinal.py",
+    "other_spell_history_model.py",
+    "static_component_participation.py",
+    "aura/",
+    "engine.py",
+    "enchant_spec.py",
+    "target_forms.py",
+    "session.py",
+    "semantics.py",
+    "self_cast_reductions.py",
+    "cast_cost_modifiers.py",
+    "next_spell_cost_model.py",
+    "next_spell_costs.py",
+    "graveyard_target_unions.py",
+    "cast_lifecycles.py",
+    "cast_origin_replacement.py",
+    "compiled_cast_lifecycles.py",
+    "card_programs/",
+    "semantic_runtime/",
+    "semantic_choices/",
+    "effect_runtime/",
+    "card_overrides/",
+    "effect_contracts.py",
+    "counter_placement.py",
+    "counter_doubling.py",
+    "counter_placement_events.py",
+    "counter_removal_events.py",
+    "counter_placement_sets.py",
+    "counter_maximums.py",
+    "counter_names.py",
+    "counter_removal.py",
+    "counter_state.py",
+    "controller_public_counter_amount.py",
+    "rad_counter_model.py",
+    "rad_counters.py",
+    "cumulative_upkeep.py",
+    "entry_counter",
+    "commander.py",
+    "combat_damage_",
+    "combat_relationship_state.py",
+    "combat_removal.py",
+    "combat_entry_activations.py",
+    "damage.py",
+    "damage_modifier_state.py",
+    "damage_prevention",
+    "damage_transaction.py",
+    "damage_results.py",
+    "death_return.py",
+    "day_night.py",
+    "declaration_rule_effects.py",
+    "sacrifice_prohibition_model.py",
+    "delayed_triggers.py",
+    "reflexive_trigger_model.py",
+    "reflexive_triggers.py",
+    "drawing/",
+    "dynamic_characteristics.py",
+    "life_change.py",
+    "life_state.py",
+    "leveler_bands.py",
+    "library_search_model.py",
+    "land_mana_potential.py",
+    "quorune/compiler/land_mana_potential_nodes.py",
+    "permanent_transform.py",
+    "mana_activation.py",
+    "mana_provenance.py",
+    "mana_mode_effects.py",
+    "mana_payment_continuations.py",
+    "mana_undo.py",
+    "object_predicate.py",
+    "object_query.py",
+    "query_effect_amount_model.py",
+    "permanent_exile.py",
+    "replacement/",
+    "return_to_hand.py",
+    "stack_counter.py",
+    "stack_resolution.py",
+    "state_planner.py",
+    "tap_state.py",
+    "token_creation.py",
+    "replacement_decisions.py",
+    "prevention_triggers.py",
+    "protection.py",
+    "compiled_ability_fragments.py",
+    "compiled_activated_abilities.py",
+    "crew.py",
+    "cycling_abilities.py",
+    "transmute.py",
+    "fixed_mana_abilities.py",
+    "public_quantity_mana",
+    "chosen_color_mana",
+    "whole_hand_discard",
+    "random_discard.py",
+    "intrinsic_basic_land_mana.py",
+    "intrinsic_land_abilities.py",
+    "impulse_access_model.py",
+    "mana_ability_runtime.py",
+    "trigger_targeting.py",
+    "untap_step",
+    "optional_untap.py",
+    "control_effects.py",
+    "source_continuity.py",
+    "quorune/compiler/counter_prevention_templates.py",
+    "quorune/compiler/keyword_prohibition_templates.py",
+    "quorune/compiler/untap_selection_templates.py",
+    "quorune/counter_prevention.py",
+    "quorune/damage_aftermath_preparation.py",
+    "quorune/keyword_prohibition.py",
+    "quorune/opening_hand.py",
+    "quorune/opening_hand_model.py",
+    "quorune/opening_reveal.py",
+    "quorune/opening_reveal_model.py",
+    "quorune/preparation.py",
+    "quorune/rules/activation/payment_commit.py",
+    "quorune/target_source.py",
+    "quorune/attachment_information.py",
+    "quorune/untap_selection.py",
+    "quorune/zone_devour.py",
+    "quorune/soulbond_model.py",
+    "quorune/ring_model.py",
+    "quorune/ring_state.py",
+    "quorune/ring_effects.py",
+    "quorune/ring_triggers.py",
+    "quorune/ring_delays.py",
+    "quorune/champion_model.py",
+    "quorune/champion_state.py",
+    "quorune/linked_ability_exile_model.py",
+    "quorune/linked_ability_exile_state.py",
+    "quorune/soulbond_state.py",
+    "spell_history_transform.py",
+)
+
+_REPLAY_AUTHORITATIVE_EXACT = frozenset(
+    {
+        "quorune/controller_creature_keyword_absence.py",
+        "quorune/death_keyword_absence.py",
+        "quorune/extra_combat_model.py",
+        "quorune/next_player_untap_model.py",
+        "quorune/record.py",
+        "quorune/record_checkpoint.py",
+        "quorune/record_trust.py",
+        "quorune/rules/multikicker_target_shapes.py",
+        "quorune/rules/token_creation_reflexive.py",
+        "quorune/rules/sacrifice_battlefield_return.py",
+        "quorune/unattachment_triggers.py",
+    }
+)
+
+
+def _allowed_dependencies(relative: str, layer: str) -> list[str]:
+    allowed_dependencies = list(ALLOWED_DEPENDENCIES[layer])
+    if relative in _ADAPTER_ALLOWLIST and "adapter" not in allowed_dependencies:
+        allowed_dependencies.append("adapter")
+        allowed_dependencies.sort()
+    extra_layers = _PR616_LAYER_ALLOWANCES.get(relative, ())
+    if extra_layers:
+        allowed_dependencies = sorted(
+            set(allowed_dependencies) | set(extra_layers)
+        )
+    return allowed_dependencies
+
+
+def _classify_module(
+    relative: str,
+    protected_rules_modules: set[str],
+    mutable: set[str],
+    readers: set[str],
+    model: str,
+) -> dict[str, Any]:
+    layer = _layer(relative, protected_rules_modules)
+    access = (
+        "mutable_owner"
+        if relative in mutable
+        else "read_only"
+        if relative in readers
+        else "model_definition"
+        if relative == model
+        else "none"
+    )
+    visibility = (
+        "principal_scoped"
+        if any(marker in relative for marker in _PRINCIPAL_VISIBILITY_MARKERS)
+        else "authoritative_internal"
+    )
+    replay = (
+        "authoritative"
+        if any(marker in relative for marker in _REPLAY_AUTHORITATIVE_MARKERS)
+        or relative in _REPLAY_AUTHORITATIVE_EXACT
+        else "none"
+    )
+    return {
+        "file": relative,
+        "layer": layer,
+        "owning_subsystem": _owner(relative, layer),
+        "allowed_dependency_layers": _allowed_dependencies(relative, layer),
+        "game_state_access": access,
+        "card_specificity_policy": (
+            "explicit_card_override"
+            if relative.startswith("quorune/card_overrides/")
+            else "generic_no_growth"
+        ),
+        "visibility_sensitivity": visibility,
+        "replay_participation": replay,
+    }
+
+
 def build_classifications() -> dict[str, Any]:
-    source, _paths, analyses = analyze_production()
+    _source, _paths, analyses = analyze_production()
     policy = read_json(POLICY)
     mutable = set(policy["game_state_access"]["mutable_owners"])
     readers = set(policy["game_state_access"]["read_only_consumers"])
     protected_rules_modules = set(policy["protected_rules_modules"])
     model = policy["game_state_access"]["model_definition"]
-    modules = []
-    for relative in sorted(analyses):
-        layer = _layer(relative, protected_rules_modules)
-        allowed_dependencies = list(ALLOWED_DEPENDENCIES[layer])
-        if relative in {
-            "quorune/commander.py",
-            "quorune/commander_pairing.py",
-            "quorune/engine.py",
-            "quorune/mana.py",
-            "quorune/rules_corpus.py",
-        } and "adapter" not in allowed_dependencies:
-            allowed_dependencies.append("adapter")
-            allowed_dependencies.sort()
-        # Scoped PR #616 (ADR 0180) integration layer allowances — retire as
-        # callers decouple from carddb/rules/application helpers.
-        _pr616_layer_allowances = {
-            "quorune/battlefield_mana_value_query.py": ("rules",),
-            "quorune/cast_cost_modifiers.py": ("rules",),
-            "quorune/characteristic_evaluation_host.py": ("adapter",),
-            "quorune/composition_batch_order_model.py": ("rules",),
-            "quorune/composition_face_changes.py": ("adapter",),
-            "quorune/continuous_effects.py": ("adapter",),
-            "quorune/copy_value_types.py": ("rules",),
-            "quorune/creature_power_damage_model.py": ("rules",),
-            "quorune/damage_source.py": ("rules",),
-            "quorune/declared_cost_conditions.py": ("rules",),
-            "quorune/designated_construction.py": ("adapter", "rules", "semantics"),
-            "quorune/dungeon_runtime.py": ("adapter",),
-            "quorune/entity_models.py": ("rules",),
-            "quorune/entry_designations.py": ("rules", "semantics"),
-            "quorune/entry_x_amount_model.py": ("rules",),
-            "quorune/evolve.py": ("rules", "semantics"),
-            "quorune/extra_combat_model.py": ("rules",),
-            "quorune/face_down_characteristics_model.py": ("rules",),
-            "quorune/fractional_quantity_model.py": ("rules",),
-            "quorune/library_search_control.py": ("rules", "semantics"),
-            "quorune/library_search_model.py": ("adapter", "rules"),
-            "quorune/library_search_selectors.py": ("adapter", "rules"),
-            "quorune/life_total_setting_model.py": ("rules",),
-            "quorune/mana_value_filter.py": ("rules",),
-            "quorune/model.py": ("rules",),
-            "quorune/modular.py": ("semantics",),
-            "quorune/recipient_modifier_model.py": ("semantics",),
-            "quorune/rules/action_catalog.py": ("adapter",),
-            "quorune/rules/activated_companion.py": ("adapter",),
-            "quorune/sacrifice_prohibition_model.py": ("semantics",),
-            "quorune/rules/attractions.py": ("adapter",),
-            "quorune/rules/composition_faces.py": ("adapter",),
-            "quorune/rules/qualified_library_search.py": ("adapter",),
-            "quorune/rules/variant_setup.py": ("adapter", "application"),
-            "quorune/selection/mana_value_search.py": ("adapter",),
-            "quorune/semantic_choices/clash.py": ("application",),
-            "quorune/semantic_choices/scry.py": ("application",),
-            "quorune/stack_spell_targeting.py": ("rules",),
-            "quorune/stack_target_change_model.py": ("rules",),
-            "quorune/third_quantity_model.py": ("rules",),
-            "quorune/token_copy_faces.py": ("adapter",),
-            "quorune/token_creation_identity.py": ("adapter",),
-            "quorune/trigger_batches.py": ("rules",),
-            "quorune/turn_counter_coordination.py": ("application",),
-            "quorune/turn_history_model.py": ("rules",),
-            "quorune/turn_priority_model.py": ("rules",),
-            "quorune/turn_skip_model.py": ("rules",),
-            "quorune/zone_object_state.py": ("adapter",),
-        }
-        extra_layers = _pr616_layer_allowances.get(relative, ())
-        if extra_layers:
-            allowed_dependencies = sorted(set(allowed_dependencies) | set(extra_layers))
-        access = (
-            "mutable_owner"
-            if relative in mutable
-            else "read_only"
-            if relative in readers
-            else "model_definition"
-            if relative == model
-            else "none"
-        )
-        modules.append(
-            {
-                "file": relative,
-                "layer": layer,
-                "owning_subsystem": _owner(relative, layer),
-                "allowed_dependency_layers": allowed_dependencies,
-                "game_state_access": access,
-                "card_specificity_policy": (
-                    "explicit_card_override"
-                    if relative.startswith("quorune/card_overrides/")
-                    else "generic_no_growth"
-                ),
-                "visibility_sensitivity": (
-                    "principal_scoped"
-                    if any(
-                        marker in relative
-                        for marker in (
-                            "projection",
-                            "match_hand_display",
-                            "game_response_time",
-                            "decision_bookmark_boundary",
-                            "pilot",
-                            "session",
-                            "action_explanations",
-                            "server/",
-                        )
-                    )
-                    else "authoritative_internal"
-                ),
-                "replay_participation": (
-                    "authoritative"
-                    if any(
-                        marker in relative
-                        for marker in (
-                            "commander_pairing_model.py",
-                            "attachment_references.py",
-                            "attachments.py",
-                            "attack_transition",
-                            "block_transition",
-                            "spell_copy_engine_adapter.py",
-                            "beheld_exile_state.py",
-                            "event_spell_copy",
-                            "turn_creature_cast_draw_model.py",
-                            "compensated_turn_control.py",
-                            "rules/next_creature_cast_entry.py",
-                            "spell_mana_payments.py",
-                            "copied_aura_entry.py",
-                            "ability_fragment_host.py",
-                            "ability_fragments.py",
-                            "characteristic_fragments.py",
-                            "characteristic_evaluation_host.py",
-                            "ability_resolution_ordinal.py",
-                            "other_spell_history_model.py",
-                            "static_component_participation.py",
-                            "aura/",
-                            "engine.py",
-                            "enchant_spec.py",
-                            "target_forms.py",
-                            "session.py",
-                            "semantics.py",
-                            "self_cast_reductions.py",
-                            "cast_cost_modifiers.py",
-                            "next_spell_cost_model.py",
-                            "next_spell_costs.py",
-                            "graveyard_target_unions.py",
-                            "cast_lifecycles.py",
-                            "cast_origin_replacement.py",
-                            "compiled_cast_lifecycles.py",
-                            "card_programs/",
-                            "semantic_runtime/",
-                            "semantic_choices/",
-                            "effect_runtime/",
-                            "card_overrides/",
-                            "effect_contracts.py",
-                            "counter_placement.py",
-                            "counter_doubling.py",
-                            "counter_placement_events.py",
-                            "counter_removal_events.py",
-                            "counter_placement_sets.py",
-                            "counter_maximums.py",
-                            "counter_names.py",
-                            "counter_removal.py",
-                            "counter_state.py",
-                            "controller_public_counter_amount.py",
-                            "rad_counter_model.py",
-                            "rad_counters.py",
-                            "cumulative_upkeep.py",
-                            "entry_counter",
-                            "commander.py",
-                            "combat_damage_",
-                            "combat_relationship_state.py",
-                            "combat_removal.py",
-                            "combat_entry_activations.py",
-                            "damage.py",
-                            "damage_modifier_state.py",
-                            "damage_prevention",
-                            "damage_transaction.py",
-                            "damage_results.py",
-                            "death_return.py",
-                            "day_night.py",
-                            "declaration_rule_effects.py",
-                            "sacrifice_prohibition_model.py",
-                            "delayed_triggers.py",
-                            "reflexive_trigger_model.py",
-                            "reflexive_triggers.py",
-                            "drawing/",
-                            "dynamic_characteristics.py",
-                            "life_change.py",
-                            "life_state.py",
-                            "leveler_bands.py",
-                            "library_search_model.py",
-                            "land_mana_potential.py",
-                            "quorune/compiler/land_mana_potential_nodes.py",
-                            "permanent_transform.py",
-                            "mana_activation.py",
-                            "mana_provenance.py",
-                            "mana_mode_effects.py",
-                            "mana_payment_continuations.py",
-                            "mana_undo.py",
-                            "object_predicate.py",
-                            "object_query.py",
-                            "query_effect_amount_model.py",
-                            "permanent_exile.py",
-                            "replacement/",
-                            "return_to_hand.py",
-                            "stack_counter.py",
-                            "stack_resolution.py",
-                            "state_planner.py",
-                            "tap_state.py",
-                            "token_creation.py",
-                            "replacement_decisions.py",
-                            "prevention_triggers.py",
-                            "protection.py",
-                            "compiled_ability_fragments.py",
-                            "compiled_activated_abilities.py",
-                            "crew.py",
-                            "cycling_abilities.py",
-                            "transmute.py",
-                            "fixed_mana_abilities.py",
-                            "public_quantity_mana",
-                            "chosen_color_mana",
-                            "whole_hand_discard",
-                            "random_discard.py",
-                            "intrinsic_basic_land_mana.py",
-                            "intrinsic_land_abilities.py",
-                            "impulse_access_model.py",
-                            "mana_ability_runtime.py",
-                            "trigger_targeting.py",
-                            "untap_step",
-                            "optional_untap.py",
-                            "control_effects.py",
-                            "source_continuity.py",
-                            "quorune/compiler/counter_prevention_templates.py",
-                            "quorune/compiler/keyword_prohibition_templates.py",
-                            "quorune/compiler/untap_selection_templates.py",
-                            "quorune/counter_prevention.py",
-                            "quorune/damage_aftermath_preparation.py",
-                            "quorune/keyword_prohibition.py",
-                            "quorune/opening_hand.py",
-                            "quorune/opening_hand_model.py",
-                            "quorune/opening_reveal.py",
-                            "quorune/opening_reveal_model.py",
-                            "quorune/preparation.py",
-                            "quorune/rules/activation/payment_commit.py",
-                            "quorune/target_source.py",
-                            "quorune/attachment_information.py",
-                            "quorune/untap_selection.py",
-                            "quorune/zone_devour.py",
-                            "quorune/soulbond_model.py",
-                            "quorune/ring_model.py",
-                            "quorune/ring_state.py",
-                            "quorune/ring_effects.py",
-                            "quorune/ring_triggers.py",
-                            "quorune/ring_delays.py",
-                            "quorune/champion_model.py",
-                            "quorune/champion_state.py",
-                            "quorune/linked_ability_exile_model.py",
-                            "quorune/linked_ability_exile_state.py",
-                            "quorune/soulbond_state.py",
-                            "spell_history_transform.py",
-                        )
-                    )
-                    or relative in {
-                        "quorune/controller_creature_keyword_absence.py",
-                        "quorune/death_keyword_absence.py",
-                        "quorune/extra_combat_model.py",
-                        "quorune/next_player_untap_model.py",
-                        "quorune/record.py",
-                        "quorune/record_checkpoint.py",
-                        "quorune/record_trust.py",
-                        "quorune/rules/multikicker_target_shapes.py",
-                        "quorune/rules/token_creation_reflexive.py",
-                        "quorune/rules/sacrifice_battlefield_return.py",
-                        "quorune/unattachment_triggers.py",
-                    }
-                    else "none"
-                ),
-            }
-        )
+    modules = [
+        _classify_module(relative, protected_rules_modules, mutable, readers, model)
+        for relative in sorted(analyses)
+    ]
     payload = {
         "schema_version": 1,
         "classification_policy": "default_deny_exact_production_python_v1",

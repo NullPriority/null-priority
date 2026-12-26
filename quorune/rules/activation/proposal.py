@@ -992,6 +992,132 @@ def _activation_announced_cost_choices(host, seat, source, selected, hint, publi
     return choice_schema
 
 
+def _resolve_offer_target_and_cost_schemas(
+    host: ActivationProposalHost,
+    seat: str,
+    source: Any,
+    selected: ActivatedAbility,
+    program: Any,
+    offer_price: ActivatedAbility,
+):
+    target_schema = (
+        thaw_value(selected.target_schema)
+        if selected.target_schema is not None
+        else program.target_schema if program is not None else None
+    )
+    unbound_target_schema = target_schema
+    from ...activation_x import bind_activation_target_cardinality
+    try:
+        target_schema = bind_activation_target_cardinality(selected, target_schema, {}, hint=True,
+            target_limit=len(host.state.cards)+len(host.state.players)+len(host.state.stack))
+    except ValueError:
+        return ActivationProposalResult("unavailable", "invalid_announced_target_count")
+    public_schema = None
+    if target_schema is not None:
+        from .graveyard_copy import activation_public_targets
+
+        public_schema = activation_public_targets(host, seat, source, selected, program, target_schema)
+        if public_schema is None:
+            return ActivationProposalResult("unavailable", "mandatory_target_unavailable")
+    cost_hint = activation_offer_cost_hint(host, seat, source, offer_price, selected=selected)
+    if cost_hint is None:
+        return ActivationProposalResult('unpayable', 'granting_equipment_payment_unpayable')
+    hint, attachment_label = cost_hint
+    from ..matching_discard_counter import available_pairs, is_matching_counter
+
+    pairs = None
+    if is_matching_counter(program):
+        from ...selection.target_validation import public_target_schema_for_witnesses
+
+        choice, = hint["choose_cost"]
+        pairs = available_pairs(host, seat, choice["legal_refs"], public_schema["legal_refs"])
+        if not pairs:
+            return ActivationProposalResult("unpayable", "matching_discard_target_unavailable")
+        group, = public_schema["groups"]
+        public_schema = public_target_schema_for_witnesses(
+            public_schema, ({"targets": {group["id"]: [ref]}} for ref in pairs),
+        )
+        eligible = {ref for refs in pairs.values() for ref in refs}
+        choice["legal_refs"] = [ref for ref in choice["legal_refs"] if ref in eligible]
+    return unbound_target_schema, public_schema, hint, attachment_label, pairs
+
+
+def _populate_offer_cost_options(
+    host: ActivationProposalHost,
+    seat: str,
+    source: Any,
+    offer_price: ActivatedAbility,
+    payload: dict[str, Any],
+) -> None:
+    if offer_price.mana_cost_options:
+        payload["cost_options"] = [
+            {
+                **option.to_dict(),
+                "label": _activation_mana_option_label(option),
+            }
+            for option in payable_activation_mana_options(
+                host,
+                seat,
+                source,
+                offer_price,
+            )
+        ]
+        return
+    from ..casting.optional_life_costs import payable_black_life_activation_options
+    from .x_costs import activation_requirements
+
+    try:
+        requirements, _ = activation_requirements(host, seat, source, offer_price)
+        black_options = payable_black_life_activation_options(
+            host, seat, source, offer_price, requirements,
+            exclude_sources={source.object_id} if offer_price.tap_source else (),
+        )
+    except ValueError:
+        black_options = ()
+    if black_options:
+        payload["cost_options"] = [
+            {**option.to_dict(), "label": _activation_mana_option_label(option)}
+            for option in black_options
+        ]
+
+
+def _build_offer_choice_schema(
+    host: ActivationProposalHost,
+    seat: str,
+    source: Any,
+    selected: ActivatedAbility,
+    offer_price: ActivatedAbility,
+    hint: Mapping[str, Any],
+    public_schema: Mapping[str, Any] | None,
+    pairs: Mapping[str, Any] | None,
+) -> dict[str, Any] | None | ActivationProposalResult:
+    choice_schema = _activation_choice_schema(
+        host, seat, source, offer_price, hint
+    )
+    if selected.waterbend is not None:
+        from ..waterbend_payments import activation_waterbend_plan
+        from .x_costs import activation_requirements
+        requirements,_=activation_requirements(host,seat,source,selected)
+        payment=activation_waterbend_plan(host,seat,source,selected,requirements,{},hint=True)
+        if payment is None:return ActivationProposalResult('unpayable','waterbend_unpayable')
+        choice_schema={**(choice_schema or {}),**payment[3]}
+    choice_schema = _activation_announced_cost_choices(
+        host, seat, source, selected, hint, public_schema, choice_schema,
+    )
+    if not offer_price.mana_cost_options:
+        from .pricing import activation_price_choice_schema
+        price_choices=activation_price_choice_schema(host,seat,source,offer_price)
+        if price_choices:choice_schema={**(choice_schema or {}),**price_choices}
+    if pairs is not None:
+        choice_schema = {**(choice_schema or {}), "cost_cards": {
+            "type": "object_ref_array", "zone": "hand", "minimum": 1, "maximum": 1,
+            "distinct": True, "legal_refs": hint["choose_cost"][0]["legal_refs"],
+            "label": "Discard a card with the target spell's mana value",
+            "legal_refs_by_target": pairs,
+        }}
+    return choice_schema
+
+
 def _build_priced_activation_offer(
     host: ActivationProposalHost,
     seat: str,
@@ -1034,45 +1160,12 @@ def _build_priced_activation_offer(
     unavailable = _creature_power_damage_offer_result(host, source, program)
     if unavailable is not None:
         return unavailable
-    target_schema = (
-        thaw_value(selected.target_schema)
-        if selected.target_schema is not None
-        else program.target_schema if program is not None else None
+    resolved_schemas = _resolve_offer_target_and_cost_schemas(
+        host, seat, source, selected, program, offer_price,
     )
-    unbound_target_schema = target_schema
-    from ...activation_x import bind_activation_target_cardinality
-    try:
-        target_schema = bind_activation_target_cardinality(selected, target_schema, {}, hint=True,
-            target_limit=len(host.state.cards)+len(host.state.players)+len(host.state.stack))
-    except ValueError:
-        return ActivationProposalResult("unavailable", "invalid_announced_target_count")
-    public_schema = None
-    if target_schema is not None:
-        from .graveyard_copy import activation_public_targets
-
-        public_schema = activation_public_targets(host, seat, source, selected, program, target_schema)
-        if public_schema is None:
-            return ActivationProposalResult("unavailable", "mandatory_target_unavailable")
-    cost_hint = activation_offer_cost_hint(host, seat, source, offer_price, selected=selected)
-    if cost_hint is None:
-        return ActivationProposalResult('unpayable', 'granting_equipment_payment_unpayable')
-    hint, attachment_label = cost_hint
-    from ..matching_discard_counter import available_pairs, is_matching_counter
-
-    pairs = None
-    if is_matching_counter(program):
-        from ...selection.target_validation import public_target_schema_for_witnesses
-
-        choice, = hint["choose_cost"]
-        pairs = available_pairs(host, seat, choice["legal_refs"], public_schema["legal_refs"])
-        if not pairs:
-            return ActivationProposalResult("unpayable", "matching_discard_target_unavailable")
-        group, = public_schema["groups"]
-        public_schema = public_target_schema_for_witnesses(
-            public_schema, ({"targets": {group["id"]: [ref]}} for ref in pairs),
-        )
-        eligible = {ref for refs in pairs.values() for ref in refs}
-        choice["legal_refs"] = [ref for ref in choice["legal_refs"] if ref in eligible]
+    if isinstance(resolved_schemas, ActivationProposalResult):
+        return resolved_schemas
+    unbound_target_schema, public_schema, hint, attachment_label, pairs = resolved_schemas
     random_refs = tuple(public_schema["legal_refs"]) if random_target and public_schema else ()
     from .pricing import activation_priced_offer_payload
     try:
@@ -1081,65 +1174,17 @@ def _build_priced_activation_offer(
         if not random_target:
             raise
         return ActivationProposalResult("unpayable", "random_activation_payment_unavailable")
-    if offer_price.mana_cost_options:
-        payload["cost_options"] = [
-            {
-                **option.to_dict(),
-                "label": _activation_mana_option_label(option),
-            }
-            for option in payable_activation_mana_options(
-                host,
-                seat,
-                source,
-                offer_price,
-            )
-        ]
-    else:
-        from ..casting.optional_life_costs import payable_black_life_activation_options
-        from .x_costs import activation_requirements
-
-        try:
-            requirements, _ = activation_requirements(host, seat, source, offer_price)
-            black_options = payable_black_life_activation_options(
-                host, seat, source, offer_price, requirements,
-                exclude_sources={source.object_id} if offer_price.tap_source else (),
-            )
-        except ValueError:
-            black_options = ()
-        if black_options:
-            payload["cost_options"] = [
-                {**option.to_dict(), "label": _activation_mana_option_label(option)}
-                for option in black_options
-            ]
+    _populate_offer_cost_options(host, seat, source, offer_price, payload)
     if selected.mana_ability:
         payload["mana_ability"] = True
         from ...mana_undo import mana_tag_for_ability
 
         payload["mana_tag"] = mana_tag_for_ability(selected, state=host.state)
-    choice_schema = _activation_choice_schema(
-        host, seat, source, offer_price, hint
+    choice_schema = _build_offer_choice_schema(
+        host, seat, source, selected, offer_price, hint, public_schema, pairs,
     )
-    if selected.waterbend is not None:
-        from ..waterbend_payments import activation_waterbend_plan
-        from .x_costs import activation_requirements
-        requirements,_=activation_requirements(host,seat,source,selected)
-        payment=activation_waterbend_plan(host,seat,source,selected,requirements,{},hint=True)
-        if payment is None:return ActivationProposalResult('unpayable','waterbend_unpayable')
-        choice_schema={**(choice_schema or {}),**payment[3]}
-    choice_schema = _activation_announced_cost_choices(
-        host, seat, source, selected, hint, public_schema, choice_schema,
-    )
-    if not offer_price.mana_cost_options:
-        from .pricing import activation_price_choice_schema
-        price_choices=activation_price_choice_schema(host,seat,source,offer_price)
-        if price_choices:choice_schema={**(choice_schema or {}),**price_choices}
-    if pairs is not None:
-        choice_schema = {**(choice_schema or {}), "cost_cards": {
-            "type": "object_ref_array", "zone": "hand", "minimum": 1, "maximum": 1,
-            "distinct": True, "legal_refs": hint["choose_cost"][0]["legal_refs"],
-            "label": "Discard a card with the target spell's mana value",
-            "legal_refs_by_target": pairs,
-        }}
+    if isinstance(choice_schema, ActivationProposalResult):
+        return choice_schema
     if choice_schema is not None:
         payload["choice_schema"] = choice_schema
     if public_schema is not None:

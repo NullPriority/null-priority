@@ -240,7 +240,34 @@ def _fixed_source_characteristic_measurement(
     )
 
 
-def _characteristic_target_measurement(
+def _characteristic_target_candidate_accounting(
+    *,
+    exact_ability_gain: int,
+    existing_exact_siblings: int,
+    remaining_residual_siblings: int,
+    complete_cards: int,
+    matched_card_count: int,
+    residual_reduction: int,
+    excluded_by_unsupported_sibling: int,
+    excluded_by_unsupported_grammar: int,
+) -> dict[str, int]:
+    """Build shared candidate accounting for characteristic target probes."""
+
+    return {
+        "affected_oracle_carriers": exact_ability_gain,
+        "existing_exact_sibling_nodes": existing_exact_siblings,
+        "remaining_residual_sibling_nodes": remaining_residual_siblings,
+        "trusted_program_transitions": complete_cards,
+        "unresolved_program_transitions": matched_card_count - complete_cards,
+        "expected_oracle_residual_reduction": residual_reduction,
+        "expected_card_program_residual_reduction": residual_reduction,
+        "newly_applicable_high_risk_pairs": 0,
+        "cards_excluded_by_unsupported_sibling": excluded_by_unsupported_sibling,
+        "cards_excluded_by_unsupported_grammar": excluded_by_unsupported_grammar,
+    }
+
+
+def _measure_qualified_characteristic_targets(
     *,
     frontier: Mapping[str, Any],
     bundle_id: str,
@@ -248,9 +275,8 @@ def _characteristic_target_measurement(
     cards_by_oracle_id: Mapping[str, Any],
     coverage: Mapping[str, Any],
     cohort_fingerprint: str,
-    member_ids: set[str] | None = None,
 ) -> dict[str, Any]:
-    """Measure source or qualified-target fixed characteristic effects."""
+    """Measure qualified-target fixed characteristic effects."""
 
     registry = load_default_capability_registry()
     template_ids = {
@@ -266,16 +292,13 @@ def _characteristic_target_measurement(
     residual_reduction = 0
     existing_exact_siblings = 0
     remaining_residual_siblings = 0
-    for card in (() if member_ids is not None else frontier.get("cards", [])):
+    for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
         record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         broad = any(
             "until end of turn" in line.casefold()
             and "target " in line.casefold()
-            and any(
-                marker in line.casefold()
-                for marker in (" gets ", " gains ")
-            )
+            and any(marker in line.casefold() for marker in (" gets ", " gains "))
             for line in str(record.oracle_text).splitlines()
         )
         if not broad or card.get("oracle_ir_status") == "exact":
@@ -305,12 +328,8 @@ def _characteristic_target_measurement(
                     )
                 except (TypeError, ValueError):
                     continue
-                if not (
-                    target.uses_compound_characteristics
-                    or target.source_exclusion
-                ):
-                    continue
-                represented.append(node)
+                if target.uses_compound_characteristics or target.source_exclusion:
+                    represented.append(node)
         if not represented:
             continue
         matched_cards[oracle_id] = len(represented)
@@ -339,49 +358,46 @@ def _characteristic_target_measurement(
             0,
             base_residuals - len(compiled.material_residuals),
         )
-    reaches_floor = _cohort_reaches_floor(coverage, complete_cards, exact_ability_gain, residual_reduction)
-    qualified_measurement = {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": complete_cards,
-        "one_additional_blocker_cards": one_additional,
-        "two_additional_blocker_cards": two_additional,
-        "exact_ability_gain": exact_ability_gain,
-        "material_residual_reduction": residual_reduction,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
+    reaches_floor = _cohort_reaches_floor(
+        coverage, complete_cards, exact_ability_gain, residual_reduction
+    )
+    return _cohort_measurement_row(
+        bundle_id,
+        probe_id,
+        cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=complete_cards,
+        blocker_counts=(one_additional, two_additional),
+        ability_gain=exact_ability_gain,
+        residual_reduction=residual_reduction,
+        reaches_floor=reaches_floor,
+        candidate_accounting=_characteristic_target_candidate_accounting(
+            exact_ability_gain=exact_ability_gain,
+            existing_exact_siblings=existing_exact_siblings,
+            remaining_residual_siblings=remaining_residual_siblings,
+            complete_cards=complete_cards,
+            matched_card_count=len(matched_cards),
+            residual_reduction=residual_reduction,
+            excluded_by_unsupported_sibling=len(matched_cards) - complete_cards,
+            excluded_by_unsupported_grammar=len(broad_cards - set(matched_cards)),
         ),
-        "grants_gameplay_trust": False,
-        "candidate_accounting": {
-            "affected_oracle_carriers": exact_ability_gain,
-            "existing_exact_sibling_nodes": existing_exact_siblings,
-            "remaining_residual_sibling_nodes": remaining_residual_siblings,
-            "trusted_program_transitions": complete_cards,
-            "unresolved_program_transitions": (
-                len(matched_cards) - complete_cards
-            ),
-            "expected_oracle_residual_reduction": residual_reduction,
-            "expected_card_program_residual_reduction": residual_reduction,
-            "newly_applicable_high_risk_pairs": 0,
-            "cards_excluded_by_unsupported_sibling": (
-                len(matched_cards) - complete_cards
-            ),
-            "cards_excluded_by_unsupported_grammar": len(
-                broad_cards - set(matched_cards)
-            ),
-        },
-    }
+    )
 
-    if member_ids is None:
-        return qualified_measurement
+
+def _measure_member_characteristic_targets(
+    *,
+    frontier: Mapping[str, Any],
+    bundle_id: str,
+    probe_id: str,
+    member_ids: set[str],
+    cards_by_oracle_id: Mapping[str, Any],
+    coverage: Mapping[str, Any],
+    cohort_fingerprint: str,
+) -> dict[str, Any]:
+    """Measure member-scoped fixed source and target characteristic effects."""
 
     registry = load_default_capability_registry()
-    matched_cards = {}
+    matched_cards: dict[str, int] = {}
     exact_ability_gain = 0
     complete_cards = 0
     one_additional = 0
@@ -460,29 +476,61 @@ def _characteristic_target_measurement(
             0,
             base_residuals - len(compiled.material_residuals),
         )
-    reaches_floor = _cohort_reaches_floor(coverage, complete_cards, exact_ability_gain, expected_residual_reduction)
+    reaches_floor = _cohort_reaches_floor(
+        coverage, complete_cards, exact_ability_gain, expected_residual_reduction
+    )
     return _cohort_measurement_row(
-        bundle_id, probe_id, cohort_fingerprint,
+        bundle_id,
+        probe_id,
+        cohort_fingerprint,
         affected_cards=len(matched_cards),
         complete_gain=complete_cards,
         blocker_counts=(one_additional, two_additional),
         ability_gain=exact_ability_gain,
         residual_reduction=expected_residual_reduction,
         reaches_floor=reaches_floor,
-        candidate_accounting={
-            "affected_oracle_carriers": exact_ability_gain,
-            "existing_exact_sibling_nodes": existing_exact_sibling_nodes,
-            "remaining_residual_sibling_nodes": remaining_residual_sibling_nodes,
-            "trusted_program_transitions": complete_cards,
-            "unresolved_program_transitions": len(matched_cards) - complete_cards,
-            "expected_oracle_residual_reduction": expected_residual_reduction,
-            "expected_card_program_residual_reduction": expected_residual_reduction,
-            "newly_applicable_high_risk_pairs": 0,
-            "cards_excluded_by_unsupported_sibling": unsupported_sibling_cards,
-            "cards_excluded_by_unsupported_grammar": len(
-                unsupported_grammar_cards
-            ),
-        },
+        candidate_accounting=_characteristic_target_candidate_accounting(
+            exact_ability_gain=exact_ability_gain,
+            existing_exact_siblings=existing_exact_sibling_nodes,
+            remaining_residual_siblings=remaining_residual_sibling_nodes,
+            complete_cards=complete_cards,
+            matched_card_count=len(matched_cards),
+            residual_reduction=expected_residual_reduction,
+            excluded_by_unsupported_sibling=unsupported_sibling_cards,
+            excluded_by_unsupported_grammar=len(unsupported_grammar_cards),
+        ),
+    )
+
+
+def _characteristic_target_measurement(
+    *,
+    frontier: Mapping[str, Any],
+    bundle_id: str,
+    probe_id: str,
+    cards_by_oracle_id: Mapping[str, Any],
+    coverage: Mapping[str, Any],
+    cohort_fingerprint: str,
+    member_ids: set[str] | None = None,
+) -> dict[str, Any]:
+    """Measure source or qualified-target fixed characteristic effects."""
+
+    if member_ids is None:
+        return _measure_qualified_characteristic_targets(
+            frontier=frontier,
+            bundle_id=bundle_id,
+            probe_id=probe_id,
+            cards_by_oracle_id=cards_by_oracle_id,
+            coverage=coverage,
+            cohort_fingerprint=cohort_fingerprint,
+        )
+    return _measure_member_characteristic_targets(
+        frontier=frontier,
+        bundle_id=bundle_id,
+        probe_id=probe_id,
+        member_ids=member_ids,
+        cards_by_oracle_id=cards_by_oracle_id,
+        coverage=coverage,
+        cohort_fingerprint=cohort_fingerprint,
     )
 
 

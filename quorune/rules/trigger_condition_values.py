@@ -58,11 +58,7 @@ def _opponent_event_condition(host, condition, *, source, context):
     return None
 
 
-def _extended_action_condition_actual(host,condition,*,source,context):
-    field = condition.get("field")
-    opponent = _opponent_event_condition(host, condition, source=source, context=context)
-    if opponent is not None:
-        return opponent
+def _source_designation_condition_actual(field, condition, *, source, context):
     from ..fixed_counter_movement_model import SOURCE_HAS_COUNTERS
     from ..permanent_designations import (
         INFINITY_SOURCE_FIELD, InfinityGrant, PermanentDesignationError, current_monstrosity_x,
@@ -91,15 +87,16 @@ def _extended_action_condition_actual(host,condition,*,source,context):
         from ..counter_snapshot import permanent_counter_total
 
         return True, source.zone == "battlefield" and not source.phased_out and permanent_counter_total(source.counters) > 0
+    return None
+
+
+def _extended_board_and_copy_condition_actual(host, field, condition, *, source, context):
     from ..land_entry_condition_model import (
         ENTRANT_LAND_ADVANTAGE_FIELD, OTHER_LAND_ARRIVAL_FIELD,
         entrant_land_advantage_leaf_is_closed, other_land_arrival_leaf_is_closed,
     )
-    from ..block_characteristic_model import BLOCK_CHARACTERISTIC_CONDITION
-    from .attack_batches import attack_declaration_condition_actual
     from .entrant_name_absence import ENTRANT_NAME_ABSENCE_FIELD, entrant_name_absence_actual
     from .defended_attack_draw import DEFENDED_ATTACK_DRAW_FIELD, defended_attack_count_actual
-    from ..spell_history_ordinal_model import QUALIFIED_SPELL_ORDINAL_FIELD
     from ..entry_designations import LINKED_OPPONENT_UPKEEP_FIELD, LINKED_PLAYER_CAST_FIELD
     from .cast_target_copy import CAST_TARGET_COPY_CONDITION_FIELD, cast_target_copy_condition_holds
     from .cast_source_spell_copy import SOURCE_CAST_COPY_CONDITION_FIELD, source_cast_copy_condition_holds
@@ -108,138 +105,163 @@ def _extended_action_condition_actual(host,condition,*,source,context):
     from .cast_creature_set_spell_copy import (
         CAST_CREATURE_SET_COPY_CONDITION, cast_creature_set_copy_condition_value,
     )
+    from .event_subscriptions import LEGENDARY_LAND_PLAY_FIELD, committed_legendary_land_play
+    from .monarch_capability_shapes import OPPONENT_MONARCH_UPKEEP_FIELD, opponent_monarch_condition_holds
+
+    if field == "combat_to_owner_or_walker":
+        return True, (source.zone == "graveyard" and context.get("player") == source.owner
+                      and (context.get("target_kind") == "player" or "planeswalker" in context.get("target_types", ())))
+    if field == "dealt_to_entry_pair":
+        from .paired_damage_loss import condition as pair_condition, other_player
+        if condition != pair_condition() or condition["value"] is not True:
+            raise ValueError("Invalid linked damage observation")
+        return True, other_player(host, source, context) is not None
+    if field == LEGENDARY_LAND_PLAY_FIELD:
+        return True, committed_legendary_land_play(host, condition, source, context)
+    if field == OPPONENT_MONARCH_UPKEEP_FIELD:
+        return True, opponent_monarch_condition_holds(host, condition, source.controller)
+    from .loyalty_permission_programs import LOYALTY_ABSENCE_FIELD, absent_planeswalker_loyalty_value
+
+    if field == LOYALTY_ABSENCE_FIELD:
+        return True, absent_planeswalker_loyalty_value(host, condition, context, source.controller)
+    from .treasure_paid_cast import FIELD as TREASURE_CAST_FIELD, cast_condition_holds
+
+    if field == TREASURE_CAST_FIELD:
+        return True, cast_condition_holds(condition, context)
+    from .owned_commander_occurrences import (
+        ATTACK_FIELD, CONTROLLED_ATTACK_FIELD, CONTROLLED_ENTRY_FIELD, ENTRY_FIELD, owned_commander_occurrence_holds,
+    )
+
+    if field in (ATTACK_FIELD, ENTRY_FIELD, CONTROLLED_ATTACK_FIELD, CONTROLLED_ENTRY_FIELD):
+        return True, owned_commander_occurrence_holds(host, source, condition, context)
+    from .upkeep_other_subtype import FIELD as UPKEEP_SUBTYPE_FIELD, condition_value as upkeep_subtype_value
+
+    if field == UPKEEP_SUBTYPE_FIELD:
+        return True, upkeep_subtype_value(host, condition, source.controller, source.logical_object_id)
+    if field in OCCURRENCE_FIELDS:
+        return True, event_count_advantage_value(host, condition, context, source.controller)
+    if field == ENTRANT_LAND_ADVANTAGE_FIELD:
+        from .event_subscriptions import entrant_land_advantage_holds
+
+        if not entrant_land_advantage_leaf_is_closed(condition):
+            raise ValueError("Invalid entering-opponent land advantage condition")
+        return True, entrant_land_advantage_holds(host, context, trigger_controller=source.controller)
+    if field == OTHER_LAND_ARRIVAL_FIELD:
+        from .event_subscriptions import other_land_arrival_holds
+
+        if not other_land_arrival_leaf_is_closed(condition):
+            raise ValueError("Invalid opponent land history condition")
+        return True, other_land_arrival_holds(host.state, context)
+    if field == ENTRANT_NAME_ABSENCE_FIELD:
+        return True, entrant_name_absence_actual(host, condition, context, source.controller)
+    if field == DEFENDED_ATTACK_DRAW_FIELD:
+        return True, defended_attack_count_actual(condition, context, source.controller)
+    from .attacked_player_life import (
+        GROUPED_OPPONENT_ATTACK_LIFE_FIELD, grouped_opponent_attack_life_condition, grouped_opponent_attack_life_holds,
+    )
+
+    if field == GROUPED_OPPONENT_ATTACK_LIFE_FIELD:
+        if condition != grouped_opponent_attack_life_condition() or condition["value"] is not True:
+            raise ValueError("The grouped attack requires its exact life comparison")
+        return True, grouped_opponent_attack_life_holds(host, context, source.controller, at_declaration=True)
+    if field == CAST_CREATURE_SET_COPY_CONDITION:
+        return True, cast_creature_set_copy_condition_value(host, condition, context, source)
+    if field == CAST_TARGET_COPY_CONDITION_FIELD:
+        return True, cast_target_copy_condition_holds(host, condition, context, source)
+    if field == SOURCE_CAST_COPY_CONDITION_FIELD:
+        return True, source_cast_copy_condition_holds(host, condition, context, source)
+    if field == ATTACK_CAST_COPY_FIELD:
+        return True, attacking_cast_copy_condition_holds(host, condition, context, source)
+    if field == ATTACHED_ACTIVATION_COPY_FIELD:
+        return True, equipped_activation_condition_holds(host, condition, context, source)
+    if field in {LINKED_OPPONENT_UPKEEP_FIELD, LINKED_PLAYER_CAST_FIELD}:
+        from .linked_entry_opponent import current_linked_entry_opponent, current_linked_entry_player
+
+        if set(condition) != {"field", "op", "value"} or condition["op"] != "truthy" or condition["value"] is not True:
+            raise ValueError("A linked entry seat condition requires its closed event comparison")
+        resolve_seat = current_linked_entry_player if field == LINKED_PLAYER_CAST_FIELD else current_linked_entry_opponent
+        seat = resolve_seat(host, source)
+        return True, seat is not None and context.get("player") == seat
+    return None
+
+
+def _extended_spell_and_block_condition_actual(host, field, condition, *, source, context):
+    from ..block_characteristic_model import BLOCK_CHARACTERISTIC_CONDITION
+    from ..spell_history_ordinal_model import QUALIFIED_SPELL_ORDINAL_FIELD
+    from .spell_cast_events import (
+        CONTROLLER_CREATURE_CAST_POWER_FIELD, CREATURE_GROWTH_CAST_FIELD, ENTRY_NUMBER_CAST_FIELD,
+        SOURCE_POWER_CAST_FIELD, controlled_creature_spell_power, controlled_creature_spell_power_five,
+        opponent_cast_matches_entry_number, opposing_noncreature_cast_below_source_power,
+    )
+
+    if field == ENTRY_NUMBER_CAST_FIELD:
+        return True, opponent_cast_matches_entry_number(host, condition, context, source)
+    if field == SOURCE_POWER_CAST_FIELD:
+        return True, opposing_noncreature_cast_below_source_power(host, condition, context, source)
+    if field == CREATURE_GROWTH_CAST_FIELD:
+        return True, controlled_creature_spell_power_five(host, condition, context, source)
+    if field == CONTROLLER_CREATURE_CAST_POWER_FIELD:
+        from .discover_capability_shapes import cast_creature_discover_minimum
+
+        cast_creature_discover_minimum(condition)
+        return True, controlled_creature_spell_power(host, context, source)
+    from .spell_cast_events import SHORTFALL_FIELD, controlled_cast_shortfall, shortfall_condition
+
+    if field == SHORTFALL_FIELD:
+        if condition != shortfall_condition() or condition["value"] is not True:
+            raise ValueError("Unexpected cast shortfall condition")
+        return True, (source.zone == "battlefield" and not source.phased_out
+                      and controlled_cast_shortfall(context, source.controller) is not None)
+    from .increment_condition import PAID_CAST_POWER_FIELD, paid_cast_power_actual
+
+    if field == PAID_CAST_POWER_FIELD:
+        return True, paid_cast_power_actual(host, condition, context, source)
+    from .source_counter_cast_value import SOURCE_THRESHOLD_CAST_FIELD, source_threshold_cast_holds
+
+    if field == SOURCE_THRESHOLD_CAST_FIELD:
+        return True, source_threshold_cast_holds(condition, source, context)
+    if field == 'cast_mana_value_matches_source_counter':
+        from .source_counter_cast_value import SourceCounterCastValueSpec
+        return True, SourceCounterCastValueSpec.from_condition(condition).matches(source, context)
+    if field == BLOCK_CHARACTERISTIC_CONDITION:
+        from .block_characteristics import block_counterpart_matches
+        return True, block_counterpart_matches(condition, context)
+    from .modified_aura_cast import FIELD as MODIFIED_AURA_CAST_FIELD, modified_aura_cast_holds
+
+    if field == MODIFIED_AURA_CAST_FIELD:
+        return True, modified_aura_cast_holds(host, condition, context, source)
+    if field == QUALIFIED_SPELL_ORDINAL_FIELD:
+        from .spell_history_ordinals import qualified_spell_cast_number
+        return True, qualified_spell_cast_number(host.state, condition, context)
+    from ..semantic_runtime.draw_library_02_runtime import (
+        CASE_VISAGE_CAN_SOLVE_FIELD,
+        CASE_VISAGE_SOLVED_NONLEG_CAST_FIELD,
+        case_visage_can_solve,
+        case_visage_solved_nonlegendary_cast,
+    )
+    if field == CASE_VISAGE_CAN_SOLVE_FIELD:
+        return True, case_visage_can_solve(host, source)
+    if field == CASE_VISAGE_SOLVED_NONLEG_CAST_FIELD:
+        return True, case_visage_solved_nonlegendary_cast(host, source, context)
+    return None
+
+
+def _extended_action_condition_actual(host,condition,*,source,context):
+    field = condition.get("field")
+    opponent = _opponent_event_condition(host, condition, source=source, context=context)
+    if opponent is not None:
+        return opponent
+    designation = _source_designation_condition_actual(field, condition, source=source, context=context)
+    if designation is not None:
+        return designation
+    from .attack_batches import attack_declaration_condition_actual
     try:
-        from .event_subscriptions import LEGENDARY_LAND_PLAY_FIELD, committed_legendary_land_play
-        from .monarch_capability_shapes import OPPONENT_MONARCH_UPKEEP_FIELD, opponent_monarch_condition_holds
-
-        if field == "combat_to_owner_or_walker":
-            return True, (source.zone == "graveyard" and context.get("player") == source.owner
-                          and (context.get("target_kind") == "player" or "planeswalker" in context.get("target_types", ())))
-        if field == "dealt_to_entry_pair":
-            from .paired_damage_loss import condition as pair_condition, other_player
-            if condition != pair_condition() or condition["value"] is not True:
-                raise ValueError("Invalid linked damage observation")
-            return True, other_player(host, source, context) is not None
-        if field == LEGENDARY_LAND_PLAY_FIELD:
-            return True, committed_legendary_land_play(host, condition, source, context)
-        if field == OPPONENT_MONARCH_UPKEEP_FIELD:
-            return True, opponent_monarch_condition_holds(host, condition, source.controller)
-        from .loyalty_permission_programs import LOYALTY_ABSENCE_FIELD, absent_planeswalker_loyalty_value
-
-        if field == LOYALTY_ABSENCE_FIELD:
-            return True, absent_planeswalker_loyalty_value(host, condition, context, source.controller)
-        from .treasure_paid_cast import FIELD as TREASURE_CAST_FIELD, cast_condition_holds
-
-        if field == TREASURE_CAST_FIELD:
-            return True, cast_condition_holds(condition, context)
-        from .owned_commander_occurrences import (
-            ATTACK_FIELD, CONTROLLED_ATTACK_FIELD, CONTROLLED_ENTRY_FIELD, ENTRY_FIELD, owned_commander_occurrence_holds,
-        )
-
-        if field in (ATTACK_FIELD, ENTRY_FIELD, CONTROLLED_ATTACK_FIELD, CONTROLLED_ENTRY_FIELD):
-            return True, owned_commander_occurrence_holds(host, source, condition, context)
-        from .upkeep_other_subtype import FIELD as UPKEEP_SUBTYPE_FIELD, condition_value as upkeep_subtype_value
-
-        if field == UPKEEP_SUBTYPE_FIELD:
-            return True, upkeep_subtype_value(host, condition, source.controller, source.logical_object_id)
-        if field in OCCURRENCE_FIELDS:
-            return True, event_count_advantage_value(host, condition, context, source.controller)
-        if field == ENTRANT_LAND_ADVANTAGE_FIELD:
-            from .event_subscriptions import entrant_land_advantage_holds
-
-            if not entrant_land_advantage_leaf_is_closed(condition):
-                raise ValueError("Invalid entering-opponent land advantage condition")
-            return True, entrant_land_advantage_holds(host, context, trigger_controller=source.controller)
-        if field == OTHER_LAND_ARRIVAL_FIELD:
-            from .event_subscriptions import other_land_arrival_holds
-
-            if not other_land_arrival_leaf_is_closed(condition):
-                raise ValueError("Invalid opponent land history condition")
-            return True, other_land_arrival_holds(host.state, context)
-        if field == ENTRANT_NAME_ABSENCE_FIELD:
-            return True, entrant_name_absence_actual(host, condition, context, source.controller)
-        if field == DEFENDED_ATTACK_DRAW_FIELD:
-            return True, defended_attack_count_actual(condition, context, source.controller)
-        from .attacked_player_life import (
-            GROUPED_OPPONENT_ATTACK_LIFE_FIELD, grouped_opponent_attack_life_condition, grouped_opponent_attack_life_holds,
-        )
-
-        if field == GROUPED_OPPONENT_ATTACK_LIFE_FIELD:
-            if condition != grouped_opponent_attack_life_condition() or condition["value"] is not True:
-                raise ValueError("The grouped attack requires its exact life comparison")
-            return True, grouped_opponent_attack_life_holds(host, context, source.controller, at_declaration=True)
-        if field == CAST_CREATURE_SET_COPY_CONDITION:
-            return True, cast_creature_set_copy_condition_value(host, condition, context, source)
-        if field == CAST_TARGET_COPY_CONDITION_FIELD:
-            return True, cast_target_copy_condition_holds(host, condition, context, source)
-        if field == SOURCE_CAST_COPY_CONDITION_FIELD:
-            return True, source_cast_copy_condition_holds(host, condition, context, source)
-        if field == ATTACK_CAST_COPY_FIELD:
-            return True, attacking_cast_copy_condition_holds(host, condition, context, source)
-        if field == ATTACHED_ACTIVATION_COPY_FIELD:
-            return True, equipped_activation_condition_holds(host, condition, context, source)
-        if field in {LINKED_OPPONENT_UPKEEP_FIELD, LINKED_PLAYER_CAST_FIELD}:
-            from .linked_entry_opponent import current_linked_entry_opponent, current_linked_entry_player
-
-            if set(condition) != {"field", "op", "value"} or condition["op"] != "truthy" or condition["value"] is not True:
-                raise ValueError("A linked entry seat condition requires its closed event comparison")
-            resolve_seat = current_linked_entry_player if field == LINKED_PLAYER_CAST_FIELD else current_linked_entry_opponent
-            seat = resolve_seat(host, source)
-            return True, seat is not None and context.get("player") == seat
-        from .spell_cast_events import (
-            CONTROLLER_CREATURE_CAST_POWER_FIELD, CREATURE_GROWTH_CAST_FIELD, ENTRY_NUMBER_CAST_FIELD,
-            SOURCE_POWER_CAST_FIELD, controlled_creature_spell_power, controlled_creature_spell_power_five,
-            opponent_cast_matches_entry_number, opposing_noncreature_cast_below_source_power,
-        )
-        if field == ENTRY_NUMBER_CAST_FIELD:
-            return True, opponent_cast_matches_entry_number(host, condition, context, source)
-        if field == SOURCE_POWER_CAST_FIELD:
-            return True, opposing_noncreature_cast_below_source_power(host, condition, context, source)
-        if field == CREATURE_GROWTH_CAST_FIELD:
-            return True, controlled_creature_spell_power_five(host, condition, context, source)
-        if field == CONTROLLER_CREATURE_CAST_POWER_FIELD:
-            from .discover_capability_shapes import cast_creature_discover_minimum
-
-            cast_creature_discover_minimum(condition)
-            return True, controlled_creature_spell_power(host, context, source)
-        from .spell_cast_events import SHORTFALL_FIELD, controlled_cast_shortfall, shortfall_condition
-
-        if field == SHORTFALL_FIELD:
-            if condition != shortfall_condition() or condition["value"] is not True:
-                raise ValueError("Unexpected cast shortfall condition")
-            return True, (source.zone == "battlefield" and not source.phased_out
-                          and controlled_cast_shortfall(context, source.controller) is not None)
-        from .increment_condition import PAID_CAST_POWER_FIELD, paid_cast_power_actual
-
-        if field == PAID_CAST_POWER_FIELD:
-            return True, paid_cast_power_actual(host, condition, context, source)
-        from .source_counter_cast_value import SOURCE_THRESHOLD_CAST_FIELD, source_threshold_cast_holds
-
-        if field == SOURCE_THRESHOLD_CAST_FIELD:
-            return True, source_threshold_cast_holds(condition, source, context)
-        if field == 'cast_mana_value_matches_source_counter':
-            from .source_counter_cast_value import SourceCounterCastValueSpec
-            return True,SourceCounterCastValueSpec.from_condition(condition).matches(source,context)
-        if field==BLOCK_CHARACTERISTIC_CONDITION:
-            from .block_characteristics import block_counterpart_matches
-            return True,block_counterpart_matches(condition,context)
-        from .modified_aura_cast import FIELD as MODIFIED_AURA_CAST_FIELD, modified_aura_cast_holds
-
-        if field == MODIFIED_AURA_CAST_FIELD:
-            return True, modified_aura_cast_holds(host, condition, context, source)
-        if field==QUALIFIED_SPELL_ORDINAL_FIELD:
-            from .spell_history_ordinals import qualified_spell_cast_number
-            return True,qualified_spell_cast_number(host.state,condition,context)
-        from ..semantic_runtime.draw_library_02_runtime import (
-            CASE_VISAGE_CAN_SOLVE_FIELD,
-            CASE_VISAGE_SOLVED_NONLEG_CAST_FIELD,
-            case_visage_can_solve,
-            case_visage_solved_nonlegendary_cast,
-        )
-        if field == CASE_VISAGE_CAN_SOLVE_FIELD:
-            return True, case_visage_can_solve(host, source)
-        if field == CASE_VISAGE_SOLVED_NONLEG_CAST_FIELD:
-            return True, case_visage_solved_nonlegendary_cast(host, source, context)
+        board = _extended_board_and_copy_condition_actual(host, field, condition, source=source, context=context)
+        if board is not None:
+            return board
+        spell = _extended_spell_and_block_condition_actual(host, field, condition, source=source, context=context)
+        if spell is not None:
+            return spell
         return attack_declaration_condition_actual(host, condition, source=source, context=context)
     except (ValueError,TypeError,KeyError) as exc:raise GameRuleError(str(exc)) from exc
 

@@ -935,114 +935,44 @@ bind_p2_b5_09_effect = make_declarative_op_effect_binder(
 # Executors & lifecycle helpers
 # ---------------------------------------------------------------------------
 
-def _execute_shields_up(
+def _shields_up_fizzle(
     sink: Any,
-    intent: ShieldsUpIntent,
+    actor: str,
+    source_ref: str,
+    source_oid: str,
+    turn_seq: int,
+    reason: str,
+    message: str,
+    target_ref: str | None = None,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    _players = getattr(state, "players", None) or {}
-    actor = intent.actor
-    actor_pstate = _players.get(actor)
-    _source = _card_by_ref(sink, intent.source_ref) if intent.source_ref else None
-    source_oid = str(getattr(_source, "object_id", "") or "") if _source is not None else ""
-    turn_seq = intent.turn_sequence or _current_turn_sequence(sink)
+    details: dict[str, Any] = {
+        "source_ref": source_ref,
+        "source_object_id": source_oid,
+        "controller": actor,
+        "resolved": False,
+        "reason": reason,
+        "turn_sequence": turn_seq,
+    }
+    if target_ref is not None:
+        details["target_ref"] = target_ref
+    _log_event(sink, actor, SHIELDS_UP_EVENT, message, details)
+    return SHIELDS_UP_EVENT, details
 
-    target_ref = intent.target_ref
-    if not target_ref:
-        details = {
-            "source_ref": intent.source_ref,
-            "source_object_id": source_oid,
-            "controller": actor,
-            "resolved": False,
-            "reason": "no_target",
-            "turn_sequence": turn_seq,
-        }
-        _log_event(sink, actor, SHIELDS_UP_EVENT, f"{SHIELDS_UP_NAME} had no target", details)
-        return SHIELDS_UP_EVENT, details
 
-    card = _card_by_ref(sink, target_ref)
-    if card is None or not _on_battlefield(card):
-        details = {
-            "source_ref": intent.source_ref,
-            "source_object_id": source_oid,
-            "controller": actor,
-            "target_ref": target_ref,
-            "resolved": False,
-            "reason": "not_on_battlefield",
-            "turn_sequence": turn_seq,
-        }
-        _log_event(
-            sink,
-            actor,
-            SHIELDS_UP_EVENT,
-            f"{SHIELDS_UP_NAME} fizzled (not on battlefield)",
-            details,
-        )
-        return SHIELDS_UP_EVENT, details
-
-    if _card_controller(card) != actor:
-        details = {
-            "source_ref": intent.source_ref,
-            "source_object_id": source_oid,
-            "controller": actor,
-            "target_ref": target_ref,
-            "resolved": False,
-            "reason": "not_controlled_by_actor",
-            "turn_sequence": turn_seq,
-        }
-        _log_event(
-            sink,
-            actor,
-            SHIELDS_UP_EVENT,
-            f"{SHIELDS_UP_NAME} fizzled (illegal controller)",
-            details,
-        )
-        return SHIELDS_UP_EVENT, details
-
-    is_creature = _is_creature(sink, card)
-    is_artifact = _is_artifact(sink, card)
-    if not (is_artifact or is_creature):
-        details = {
-            "source_ref": intent.source_ref,
-            "source_object_id": source_oid,
-            "controller": actor,
-            "target_ref": target_ref,
-            "resolved": False,
-            "reason": "not_artifact_or_creature",
-            "turn_sequence": turn_seq,
-        }
-        _log_event(
-            sink,
-            actor,
-            SHIELDS_UP_EVENT,
-            f"{SHIELDS_UP_NAME} fizzled (not an artifact or creature)",
-            details,
-        )
-        return SHIELDS_UP_EVENT, details
-
-    if not _is_targetable_by_shields_up(sink, card, actor):
-        details = {
-            "source_ref": intent.source_ref,
-            "source_object_id": source_oid,
-            "controller": actor,
-            "target_ref": target_ref,
-            "resolved": False,
-            "reason": "no_longer_targetable",
-            "turn_sequence": turn_seq,
-        }
-        _log_event(
-            sink,
-            actor,
-            SHIELDS_UP_EVENT,
-            f"{SHIELDS_UP_NAME} fizzled (not targetable)",
-            details,
-        )
-        return SHIELDS_UP_EVENT, details
-
+def _apply_shields_up_protection(
+    state: Any,
+    actor: str,
+    actor_pstate: Any,
+    card: Any,
+    source_ref: str,
+    source_oid: str,
+    turn_seq: int,
+    *,
+    is_artifact: bool,
+    is_creature: bool,
+) -> dict[str, Any]:
     target_oid = str(getattr(card, "object_id", "") or "")
-    source_tag = (
-        f"{SHIELDS_UP_ANNOTATION}:{source_oid or intent.source_ref}:{target_oid}:{turn_seq}"
-    )
+    source_tag = f"{SHIELDS_UP_ANNOTATION}:{source_oid or source_ref}:{target_oid}:{turn_seq}"
     _grant_temp_keyword(card, "hexproof", source_tag)
     _grant_temp_keyword(card, "indestructible", source_tag)
 
@@ -1054,7 +984,7 @@ def _execute_shields_up(
 
     rider = {
         "source_object_id": source_oid,
-        "source_ref": intent.source_ref,
+        "source_ref": source_ref,
         "target_object_id": target_oid,
         "target_ref": str(card.ref),
         "controller": actor,
@@ -1069,15 +999,10 @@ def _execute_shields_up(
     }
     if actor_pstate is not None:
         _ensure_stats_list(actor_pstate, SHIELDS_UP_STATS_KEY).append(rider)
-    _ensure_annotations_list(state).append(
-        {
-            "kind": SHIELDS_UP_ANNOTATION,
-            **rider,
-        }
-    )
+    _ensure_annotations_list(state).append({"kind": SHIELDS_UP_ANNOTATION, **rider})
 
-    details = {
-        "source_ref": intent.source_ref,
+    return {
+        "source_ref": source_ref,
         "source_object_id": source_oid,
         "controller": actor,
         "target_ref": str(card.ref),
@@ -1089,6 +1014,56 @@ def _execute_shields_up(
         "resolved": True,
         "turn_sequence": turn_seq,
     }
+
+
+def _execute_shields_up(
+    sink: Any,
+    intent: ShieldsUpIntent,
+) -> tuple[str, dict[str, Any]]:
+    state = _resolve_state(sink)
+    _players = getattr(state, "players", None) or {}
+    actor = intent.actor
+    actor_pstate = _players.get(actor)
+    _source = _card_by_ref(sink, intent.source_ref) if intent.source_ref else None
+    source_oid = str(getattr(_source, "object_id", "") or "") if _source is not None else ""
+    turn_seq = intent.turn_sequence or _current_turn_sequence(sink)
+
+    target_ref = intent.target_ref
+    if not target_ref:
+        return _shields_up_fizzle(
+            sink, actor, intent.source_ref, source_oid, turn_seq,
+            "no_target", f"{SHIELDS_UP_NAME} had no target",
+        )
+
+    card = _card_by_ref(sink, target_ref)
+    if card is None or not _on_battlefield(card):
+        return _shields_up_fizzle(
+            sink, actor, intent.source_ref, source_oid, turn_seq,
+            "not_on_battlefield", f"{SHIELDS_UP_NAME} fizzled (not on battlefield)", target_ref,
+        )
+    if _card_controller(card) != actor:
+        return _shields_up_fizzle(
+            sink, actor, intent.source_ref, source_oid, turn_seq,
+            "not_controlled_by_actor", f"{SHIELDS_UP_NAME} fizzled (illegal controller)", target_ref,
+        )
+
+    is_creature = _is_creature(sink, card)
+    is_artifact = _is_artifact(sink, card)
+    if not (is_artifact or is_creature):
+        return _shields_up_fizzle(
+            sink, actor, intent.source_ref, source_oid, turn_seq,
+            "not_artifact_or_creature", f"{SHIELDS_UP_NAME} fizzled (not an artifact or creature)", target_ref,
+        )
+    if not _is_targetable_by_shields_up(sink, card, actor):
+        return _shields_up_fizzle(
+            sink, actor, intent.source_ref, source_oid, turn_seq,
+            "no_longer_targetable", f"{SHIELDS_UP_NAME} fizzled (not targetable)", target_ref,
+        )
+
+    details = _apply_shields_up_protection(
+        state, actor, actor_pstate, card, intent.source_ref, source_oid, turn_seq,
+        is_artifact=is_artifact, is_creature=is_creature,
+    )
     _log_event(
         sink,
         actor,
