@@ -369,8 +369,20 @@ def _targeted_bounded_graveyard_library_move(text: str) -> FixedOwnerZoneMoveTem
 
 def _targeted_public_card_owner_move(
     text: str,
+    *,
+    source_is_permanent: bool | None = None,
 ) -> FixedOwnerZoneMoveTemplate | None:
     normalized = " ".join(text.strip().split())
+    if (source_is_permanent is False
+            and normalized.casefold() == "return target exiled card with flashback you own to your hand."):
+        from ..rules.public_zone_move_capability_shapes import owned_exiled_flashback_target
+
+        return FixedOwnerZoneMoveTemplate(
+            reference=FixedOwnerZoneMoveReference.TARGET,
+            destination="hand",
+            subject_id="owned-face-up-exiled-flashback-card",
+            target_schema=owned_exiled_flashback_target(),
+        )
     owned = _targeted_own_graveyard_library_move(normalized)
     if owned is not None:return owned
     graveyard = re.fullmatch(
@@ -607,7 +619,7 @@ def fixed_owner_zone_move_effect_template(
     return (
         _mixed_ordinal_library_move(text, source_is_permanent=source_is_permanent)
         or _targeted_owner_library_move(text)
-        or _targeted_public_card_owner_move(text)
+        or _targeted_public_card_owner_move(text, source_is_permanent=source_is_permanent)
         or _targeted_bounded_graveyard_library_move(text)
         or _targeted_owner_hand_move(text, source_is_permanent=source_is_permanent)
         or _public_choice_owner_hand_move(text)
