@@ -4144,6 +4144,26 @@
     },
     {
       "card_names": [
+        "Forest",
+        "Glacial Floodplain",
+        "Highland Forest",
+        "Island",
+        "Mountain",
+        "Plains",
+        "Rimewood Falls",
+        "Snowfield Sinkhole",
+        "Swamp",
+        "Woodland Chasm"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Look up each snow dual and a matching nonsnow basic for each subtype to distinguish the source of mana spent on a snow cost.",
+      "source": "tests/test_mana_abilities.py",
+      "symbol": "ManaAbilityRuleTests.test_tapped_snow_duals_produce_each_color_with_snow_provenance"
+    },
+    {
+      "card_names": [
         "Vorinclex, Voice of Hunger"
       ],
       "deck_files": [],
@@ -4865,14 +4885,22 @@
     {
       "card_names": [
         "Canyon Slough",
+        "Coastal Peak",
+        "Festering Thicket",
         "Fetid Pools",
+        "Glittering Massif",
         "Indatha Triome",
+        "Irrigated Farmland",
         "Jetmir's Garden",
         "Ketria Triome",
         "Raffine's Tower",
+        "Rain-Slicked Copse",
         "Raugrin Triome",
         "Savai Triome",
+        "Scattered Groves",
+        "Sheltered Thicket",
         "Spara's Headquarters",
+        "Umbral Expanse",
         "Xander's Lounge",
         "Zagoth Triome",
         "Ziatora's Proving Ground"
@@ -4880,7 +4908,7 @@
       "deck_files": [],
       "fixture_files": [],
       "oracle_ids": [],
-      "rationale": "The cycling test looks up the twelve typed lands in its case table to exercise land play, intrinsic mana and cycling from hand.",
+      "rationale": "The cycling table names twenty typed lands. Exercise land play, intrinsic mana and hand-only cycling for each printed price.",
       "source": "tests/test_ordinary_cycling.py",
       "symbol": "OrdinaryCyclingRuntimeTests.test_typed_cycling_lands_entry_mana_and_hand_only_discard_then_draw"
     },
@@ -7435,6 +7463,19 @@
       "rationale": "The original land-entry and replay tests call this helper with Multiversal Passage or Vesuva.",
       "source": "tests/test_typed_land_entry_participation.py",
       "symbol": "ChosenBasicLandEntryTests.play"
+    },
+    {
+      "card_names": [
+        "Flooded Strand",
+        "Prismatic Vista",
+        "Verdant Catacombs"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The private library search table uses one basic-only fetch and two subtype fetches to distinguish the land type from the Basic supertype.",
+      "source": "tests/test_typed_land_entry_participation.py",
+      "symbol": "TypedLandEntryRuntimeTests.test_typed_dual_lands_enter_tapped_then_activate_each_intrinsic_mana_ability"
     },
     {
       "card_names": [

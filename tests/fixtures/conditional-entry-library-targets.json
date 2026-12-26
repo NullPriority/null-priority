@@ -46,9 +46,34 @@
         "B"
       ],
       "layout": "normal",
-      "released_at": "2019-10-04",
+      "released_at": "2026-10-02",
       "cmc": 0.0,
-      "card_faces": []
+      "card_faces": [],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
     },
     {"fixture_card": "Island"},
     {"fixture_card": "Swamp"},
@@ -67,6 +92,18 @@
     {
       "comment": "As these lands are entering the battlefield, they check for lands that are already on the battlefield. They won't see lands that are entering the battlefield at the same time (due to Scapeshift, for example).",
       "oracle_id": "17b60106-a4c7-410a-8ac3-ec8e74e29a7c",
+      "published_at": "2019-10-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "If another effect puts these lands onto the battlefield tapped, they enter tapped, even if you control enough lands with the appropriate basic land type.",
+      "oracle_id": "6c8f276e-4e7b-4974-ab02-9356cc0ffb2b",
+      "published_at": "2019-10-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "As these lands are entering the battlefield, they check for lands that are already on the battlefield. They won't see lands that are entering the battlefield at the same time (due to Scapeshift, for example).",
+      "oracle_id": "6c8f276e-4e7b-4974-ab02-9356cc0ffb2b",
       "published_at": "2019-10-04",
       "source": "wotc"
     }
