@@ -724,7 +724,9 @@ class RedcapUpkeepSacrificeTests(InheritedNativeFixture, unittest.TestCase):
         ):
             with self.subTest(omission=name):
                 changed = self.replay(game, load=True)
-                with patch.object(owner, name, return_value=()) as removed:
+                # The impulse dispatcher returns (player, exiled_refs), unlike the two sink methods.
+                empty = ("A", ()) if owner is impulse_spawn_settlement else ()
+                with patch.object(owner, name, return_value=empty) as removed:
                     self._choose(changed, price)
                     self.assertIsNone(self.resolve(changed))
                 self.assertTrue(removed.called)
@@ -735,7 +737,11 @@ class RedcapUpkeepSacrificeTests(InheritedNativeFixture, unittest.TestCase):
                 elif name == "place_counters_intent":
                     self.assertEqual(("graveyard", expected, "exile"), actual)
                 else:
+                    removed.assert_called_once()
+                    intent = removed.call_args.args[1]
+                    self.assertEqual(("A", 1), (intent.player, intent.count))
                     self.assertEqual(("graveyard", 1, expected), actual)
+                    self.assertFalse(any(e.code == "library.impulse_access" for e in changed.state.events))
                     self.assertNotIn("temporary_play_permission", changed.state.cards[top.object_id].annotations)
         self._choose(game, price)
         self.assertIsNone(self.resolve(game))
