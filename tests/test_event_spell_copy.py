@@ -258,6 +258,52 @@ class EventSpellCopyCompilerTests(unittest.TestCase):
         self.assertEqual(original.ref,EventSpellCopySource.from_dict(context[KEY]).item().ref)
         with self.assertRaises(ValueError):event_spell_copy_trigger_context(host,program,'spell.cast',{'stack':original.ref,'logical_object_id':'different-incarnation'})
 
+    def test_suspension_captures_cast_information_only_for_a_real_copy(self):
+        from quorune.event_spell_copy_model import EVENT_SPELL_COPY_MECHANIC
+        from quorune.rules import cast_spell_suspend as suspend
+        from quorune.rules.event_spell_copy import event_spell_copy_runtime_dependencies
+        from quorune.semantics import SemanticProgram
+
+        host, card, original = copy_host()
+        for version, coverage, expected, events in (
+            (suspend.ATTACK_EXILE_VERSION, "one_or_more_event_batch",
+             suspend.ATTACK_EXILE_DEPENDENCIES, ("creature.attacks",)),
+            (suspend.LIBRARY_EXILE_VERSION, "fixed_multi_event_subscription",
+             suspend.LIBRARY_EXILE_DEPENDENCIES, ("permanent.enter", "creature.attacks")),
+        ):
+            with self.subTest(version=version):
+                effect, target = suspend.suspension_result(version)
+                event, condition = suspend.suspension_trigger(version)
+                program = SemanticProgram(
+                    key="fixture:external-suspension", label="External suspension",
+                    effects=[effect], target_schema=target, event=event, event_condition=condition,
+                    active_zone="battlefield", coverage=["current_ability_fragment_required", coverage],
+                )
+                self.assertEqual(expected, event_spell_copy_runtime_dependencies(program))
+                self.assertNotIn(CAPABILITY, expected)
+                for occurrence in events:
+                    self.assertEqual({}, event_spell_copy_trigger_context(host, program, occurrence, {}))
+                malformed = replace(program, effects=[{**effect, "copy_source": "$context.stack"}])
+                with self.assertRaises(ValueError):
+                    event_spell_copy_trigger_context(host, malformed, event, {})
+
+        copying = SemanticProgram(
+            key="fixture:cast-suspension", label="Copy then suspend",
+            effects=list(suspend.cast_copy_then_suspend_effects()), event="spell.cast",
+            event_condition=suspend.second_controller_cast_condition(), active_zone="battlefield",
+            coverage=[suspend.MECHANIC, EVENT_SPELL_COPY_MECHANIC],
+        )
+        self.assertEqual(suspend.REQUIRED, event_spell_copy_runtime_dependencies(copying))
+        cast = {"stack": original.ref, "logical_object_id": card.logical_object_id}
+        receipt = event_spell_copy_trigger_context(host, copying, "spell.cast", cast)
+        self.assertEqual(original.ref, EventSpellCopySource.from_dict(receipt[KEY]).item().ref)
+        with self.assertRaisesRegex(ValueError, "requires a cast occurrence"):
+            event_spell_copy_trigger_context(host, copying, "creature.attacks", cast)
+        with self.assertRaisesRegex(ValueError, "lost its exact stack spell"):
+            event_spell_copy_trigger_context(host, copying, "spell.cast", {})
+        with self.assertRaisesRegex(ValueError, "cast incarnation disagrees"):
+            event_spell_copy_trigger_context(host, copying, "spell.cast", {**cast, "logical_object_id": "stale"})
+
     def test_omitting_departure_pin_mutant_is_killed(self):
         import quorune.rules.event_spell_copy as owner
         def witness():
@@ -928,7 +974,8 @@ class EventSpellCopyNativeTests(unittest.TestCase):
         def omit_counter(handler, effect, context):
             plan = lower(handler, effect, context)
             attempts.extend(plan.intents)
-            return replace(plan, intents=())
+            # The counter owner uses an empty by-player plan for zero placement.
+            return replace(plan, intents=(), result_shape="by_player")
 
         self._copy_command(no_counter, {"targets": ["C"]})
         self._copy_before_growth(no_counter, source)
