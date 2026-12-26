@@ -10,6 +10,7 @@ from unittest.mock import patch
 import scenario_protocol_fixture as scenario
 
 from common import ROOT
+from fixture_db_support import attach_fixture_db_deck
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.model import CardInstance
 from quorune.characteristic_evaluation import type_parts
@@ -21,7 +22,7 @@ from quorune.next_spell_costs import matching_next_spell_cost_reductions,active_
 from quorune.compiler.next_spell_cost_templates import next_spell_cost_reduction_template
 from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
-from native_database_fixture import finish_bound_native_database, finish_native_database, native_database_teardown
+from native_database_fixture import finish_bound_native_database, native_database_teardown
 
 
 class NextSpellCostModelTests(unittest.TestCase):
@@ -101,7 +102,10 @@ class NextSpellUndauntedTests(InheritedNativeFixture, unittest.TestCase):
     def setUpClass(cls):
         from common import resolve_pinned_card_db
 
-        finish_native_database(cls, resolve_pinned_card_db(), deck_name="Next matching spell")
+        attach_fixture_db_deck(
+            cls, resolve_pinned_card_db(), "Next matching spell",
+            commander="Isamaru, Hound of Konda", land="Plains", land_count=30,
+        )
 
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
