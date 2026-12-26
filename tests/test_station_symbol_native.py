@@ -8,7 +8,153 @@ from quorune.record import authoritative_state_hash
 from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
+FARRAGUT = "U.S.S. Farragut, Bold Explorer"
+
+
 class StationSymbolNativeTests(station_fixtures.StationSymbolFixture, unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        from fixture_db_support import write_fixture_card_subset
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from common import ROOT
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        path = folder / "station-symbols.sqlite3"
+        build_fixture_database([
+            fixtures / "bound-effect-program-cards.json", fixtures / "station-symbol-cards.json",
+            write_fixture_card_subset(fixtures, folder, "pinned-ci-backfill-part-02-cards.json", {FARRAGUT}),
+            write_fixture_card_subset(fixtures, folder, "shared-card-records.json", {"Ensoul Artifact", "Disfigure"}),
+        ], path)
+        native_fixture.finish_native_database(cls, path, deck_name="Station symbols", land="Generic Bound Plains")
+
+    def test_farragut_station_cost_timing_and_current_or_last_power(self):
+        from quorune.station import station_cost_choice
+
+        results = set()
+        for mode, gain in (("current", 5), ("departed", 5), ("zero", 0), ("negative", 0),
+                           ("double", 4), ("lost-source", 0)):
+            with self.subTest(mode=mode):
+                game = self.session(781100)
+                ship = self.add(game.engine, FARRAGUT, ref="station-ship")
+                self.assertEqual("3b2e3deb-1f21-4311-b8a9-4153089ac5ff", ship.oracle_id)
+                ship.counters["charge"] = 1
+                worker = self.add(game.engine, "Ornithopter" if mode in ("zero", "negative") else "Grizzly Bears")
+                worker.acquired_control_turn_count = game.state.players["A"].turns_begun
+                tapped = self.add(game.engine, "Centaur Courser")
+                tapped.tapped = True
+                enemy = self.add(game.engine, "Grizzly Bears", seat="B", ref="foreign-worker")
+                spare = self.add(game.engine, "Shivan Dragon")
+                if mode in ("current", "departed"):
+                    pump = self.add(game.engine, "Giant Growth", zone="hand")
+                if mode == "double":
+                    self.add(game.engine, "Generic Bound Counter Doubler")
+                if mode in ("departed", "negative", "lost-source"):
+                    spell = {"departed": "Murder", "negative": "Disfigure", "lost-source": "Disenchant"}[mode]
+                    removal = self.add(game.engine, spell, zone="hand")
+                self.assert_closed(game, ship)
+                self.ready(game, {"G": 1, "B": 2, "C": 1, "W": 1})
+                station, = (a for a in game.engine._activated_abilities(ship) if station_cost_choice(a) is not None)
+                action_id = f"activate:{ship.ref}:{station.ability_id}"
+                for refs in ([], [tapped.ref], [enemy.ref], [worker.ref, spare.ref]):
+                    assert_rejected_action_preserves_state_hash(
+                        self, game, "pilot:A", {"action_id": action_id, "cost_cards": refs},
+                    )
+                self.station(game, ship, worker, pending=True)
+                self.assertEqual(1, game.state.cards[ship.object_id].counters["charge"])
+                assert_rejected_action_preserves_state_hash(
+                    self, game, "pilot:A", {"action_id": action_id, "cost_cards": [spare.ref]},
+                )
+                if mode in ("current", "departed"):
+                    self.cast_for(game, "A", pump, [worker.ref])
+                    self.resolve_top(game)
+                if mode in ("departed", "negative", "lost-source"):
+                    self.cast_for(game, "A", removal, [ship.ref if mode == "lost-source" else worker.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("graveyard", game.state.cards[
+                        ship.object_id if mode == "lost-source" else worker.object_id].zone)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                live = game.state.cards[ship.object_id]
+                self.assertEqual(0 if mode == "lost-source" else 1 + gain, live.counters.get("charge", 0))
+                self.private(game)
+                self.replay(game, load=True)
+                results.add(mode)
+        self.assertEqual({"current", "departed", "zero", "negative", "double", "lost-source"}, results)
+
+    def test_farragut_charge_threshold_copy_animation_and_attack_timing(self):
+        for cast_now in (False, True):
+            with self.subTest(cast_now=cast_now):
+                game = self.session(781101 + cast_now)
+                ship = self.add(game.engine, FARRAGUT, zone="hand" if cast_now else "battlefield")
+                if not cast_now:
+                    ship.acquired_control_turn_count = -1
+                dragon = self.add(game.engine, "Shivan Dragon")
+                bear = self.add(game.engine, "Grizzly Bears")
+                extra = self.add(game.engine, "Centaur Courser")
+                clear = self.add(game.engine, "Vampire Hexmage")
+                worker = self.add(game.engine, "Gigantosaurus")
+                attacker = self.add(game.engine, "Grizzly Bears", ref="other-attacker")
+                attacker.acquired_control_turn_count = -1
+                self.assert_closed(game, ship)
+                self.ready(game, {"C": 6})
+                self.assertIsNone(game.engine._effective_card_data(ship)["power"])
+                if cast_now:
+                    self.cast(game, "A", ship)
+                    self.settle(game)
+                self.station(game, ship, dragon)
+                self.assertEqual(5, game.state.cards[ship.object_id].counters["charge"])
+                self.assertNotIn("flying", game.engine._combat_keywords(game.state.cards[ship.object_id]))
+                self.animate(game, ship, [bear], 7, (4, 4))
+                self.station(game, ship, extra)
+                current = game.state.cards[ship.object_id]
+                self.assertEqual(10, current.counters["charge"])
+                self.assertTrue({"artifact", "creature"} <= set(game.engine._effective_type_parts(current)[0]))
+                self.assertIn("spacecraft", game.engine._effective_type_parts(current)[1])
+                self.activate(game, "A", clear, [ship.ref])
+                self.settle(game)
+                current = game.state.cards[ship.object_id]
+                self.assertNotIn("creature", game.engine._effective_type_parts(current)[0])
+                self.assertNotIn("flying", game.engine._combat_keywords(current))
+                self.animate(game, ship, [worker], 7, (4, 4))
+                self.until(game, lambda s: s.state.pending_decision.kind == "combat.attackers")
+                if cast_now:
+                    assert_rejected_action_preserves_state_hash(
+                        self, game, "pilot:A", {"action_id": "attack", "attackers": {ship.ref: "B"}},
+                    )
+                    self.attack(game, [])
+                else:
+                    self.attack(game, [(ship, "B")])
+                    self.until(game, lambda s: s.state.players["B"].life == 36)
+                self.replay(game, load=True)
+
+        game = self.session(781104)
+        ship = self.add(game.engine, FARRAGUT, seat="B", ref="copied-ship")
+        ship.counters["charge"] = 9
+        copy = self.add(game.engine, "Clever Impersonator", zone="hand")
+        animate = self.add(game.engine, "Ensoul Artifact", zone="hand")
+        self.ready(game, {"C": 3, "U": 3})
+        self.cast(game, "A", copy)
+        self.assertEqual("replacement.order", self.resolve(game).kind)
+        options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        self.choose(game, replacement=next(row["id"] for row in options if ship.ref in row["id"]))
+        self.settle(game)
+        current = game.state.cards[copy.object_id]
+        self.assertEqual(FARRAGUT, game.engine.display_name(copy.object_id))
+        self.assertFalse(current.counters)
+        self.assertNotIn("creature", game.engine._effective_type_parts(current)[0])
+        self.assertNotIn("flying", game.engine._combat_keywords(current))
+        self.assertTrue(any(station_fixtures.station_cost_choice(a) is not None
+                            for a in game.engine._activated_abilities(current)))
+        self.cast_for(game, "A", animate, [current.ref])
+        self.settle(game)
+        self.assertEqual((5, 5), tuple(game.engine._numeric_stat(copy.object_id, k) for k in ("power", "toughness")))
+        self.assertNotIn("flying", game.engine._combat_keywords(game.state.cards[copy.object_id]))
+        self.replay(game, load=True)
 
     def test_dawnsire_crosses_attack_threshold_and_allows_zero_or_one_recipient(self):
         for outcome in ("below", "skip", "damage"):

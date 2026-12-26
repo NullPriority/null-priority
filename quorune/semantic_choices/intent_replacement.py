@@ -270,6 +270,13 @@ def validate_semantic_intent_identity(
             raise SemanticChoiceError(str(exc)) from exc
     if kind in {"move_objects_simultaneously", "graveyard_library_cost_batch"}:
         return _validate_simultaneous_move_intent_identity(value, kind=kind)
+    if kind == "delayed_bottom_draw":
+        from .zone_move_identity import validate_delayed_bottom_identity
+
+        try:
+            return validate_delayed_bottom_identity(value, _validate_zone_move_intent_identity)
+        except (ValueError, KeyError, TypeError) as exc:
+            raise SemanticChoiceError(str(exc)) from exc
     if kind == "borg_assimilation_return":
         from ..semantic_runtime.borg_return_intent import validate_borg_return_identity
 

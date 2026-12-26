@@ -1164,6 +1164,7 @@ def _decode_semantic_intent_continuation(
             "place_player_counters",
             "proliferate",
             "surveil_library",
+            "delayed_bottom_draw",
             "zone_move",
         }
         or type(intent_index) is not int

@@ -108,6 +108,12 @@ class ZoneIntentMixin:
         replacement_selections = tuple(
             thaw_value(value) for value in intent.replacement_selections
         )
+        from .zone_move_identity import DelayedBottomDrawIntent
+
+        if isinstance(intent, DelayedBottomDrawIntent):
+            from ..rules.reanimation_followup import commit_delayed_bottom_draw
+
+            return commit_delayed_bottom_draw(self, card, intent, replacement_selections)
         prepared_replacement = None
         if intent.entry_enchantment is not None:
             from ..zone_transitions import ZoneTransitionOwner
