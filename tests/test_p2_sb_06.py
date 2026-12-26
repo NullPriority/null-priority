@@ -350,33 +350,61 @@ class P2Sb06CompilerBindingTests(unittest.TestCase):
             self.assertIn(op, cr.operations)
 
     def test_cap_fragment_schema_and_tests_present_p2_sb_06(self) -> None:
-        if not _FRAGMENT_PATH.exists():
-            self.skipTest(f"gitignored local fragment absent: {_FRAGMENT_PATH}")
-        doc = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
-        self.assertEqual(doc["bundle"], "p2-sb-06")
-        caps = {row["id"]: row for row in doc["capabilities"]}
-        self.assertEqual(
-            set(caps),
-            {
-                SHAUN_ATTACK_CAPABILITY,
-                SHAUN_LTB_CAPABILITY,
-                MOTHERLODE_ETB_CAPABILITY,
-                MOTHERLODE_ATTACK_CAPABILITY,
-                ADMIRAL_BRASS_CAPABILITY,
-            },
-        )
-        for cap_id, row in caps.items():
-            self.assertEqual(row["status"], "tested", msg=cap_id)
+        from quorune.rules.evidence import DEFAULT_CAPABILITY_EVIDENCE
+        from quorune.rules.evidence_storage import read_evidence_document
+
+        expected = {
+            SHAUN_ATTACK_CAPABILITY,
+            SHAUN_LTB_CAPABILITY,
+            MOTHERLODE_ETB_CAPABILITY,
+            MOTHERLODE_ATTACK_CAPABILITY,
+            ADMIRAL_BRASS_CAPABILITY,
+        }
+        buckets = ("positive", "negative", "interaction", "multiplayer", "privacy", "replay")
+
+        # A retained authoring draft still has its original, pre-integration contract.
+        if _FRAGMENT_PATH.exists():
+            doc = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
+            self.assertEqual(doc["bundle"], "p2-sb-06")
+            caps = {row["id"]: row for row in doc["capabilities"]}
+            self.assertEqual(set(caps), expected)
+            for cap_id, row in caps.items():
+                self.assertEqual(row["status"], "tested", msg=cap_id)
+                self.assertEqual(row["blockers"], [], msg=cap_id)
+                for bucket in buckets:
+                    self.assertTrue(row[bucket + "_tests"], msg=f"{cap_id}.{bucket}_tests")
+
+        # The committed authority is the verified default registry and its two
+        # sharded evidence documents. Derive membership from actual test links.
+        def linked_rows(path):
+            return [
+                row for row in read_evidence_document(path)["declarations"]
+                if row["test_id"].startswith("tests.test_p2_sb_06.")
+            ]
+
+        declared = linked_rows(_ROOT / "platform" / "capability-evidence-declarations.json")
+        self.assertEqual(linked_rows(DEFAULT_CAPABILITY_EVIDENCE), declared)
+        self.assertEqual({entry["capability_id"] for entry in declared}, expected)
+        closure = self.default_reg.closure(sorted(expected), profile="commander_review")
+        self.assertTrue(closure.trusted, closure.blockers)
+        for cap_id in sorted(expected):
+            row = self.default_reg.capability(cap_id)
+            self.assertIsNotNone(row, cap_id)
+            self.assertEqual(row["status"], "trusted", msg=cap_id)
             self.assertEqual(row["blockers"], [], msg=cap_id)
-            for bucket in (
-                "positive_tests",
-                "negative_tests",
-                "interaction_tests",
-                "multiplayer_tests",
-                "privacy_tests",
-                "replay_tests",
-            ):
-                self.assertTrue(row[bucket], msg=f"{cap_id}.{bucket}")
+            self.assertEqual(row["dependency_fail_closed_status"], "passed", msg=cap_id)
+            self.assertEqual(row["implementation_mutation_status"], "killed", msg=cap_id)
+            for bucket in (*buckets, "mutation"):
+                refs = {
+                    entry["test_id"].rsplit(".", 1)[-1]
+                    for entry in declared
+                    if entry["capability_id"] == cap_id and entry["evidence_class"] == bucket
+                }
+                self.assertTrue(refs, msg=f"{cap_id}.{bucket}")
+                if bucket != "mutation":
+                    cited = row[bucket + "_tests"]
+                    self.assertTrue(cited, msg=f"{cap_id}.{bucket}_tests")
+                    self.assertLessEqual({name.rsplit(".", 1)[-1] for name in cited}, refs, cap_id)
 
     def test_compile_register_bind_all_three_cards_p2_sb_06(self) -> None:
         sreg = SemanticRegistry()
