@@ -433,6 +433,91 @@ class DrawDiscardReplacementNativeTests(InheritedNativeFixture, unittest.TestCas
         self.assertEqual(("hand", 0), (game.state.cards[substitute.object_id].zone, self._draws(game)))
         self.replay(game, load=True)
 
+    def test_chekov_omitting_random_bottom_changes_the_next_card_and_restores(self):
+        from quorune.drawing import library_choice_coordination
+
+        game, source, cards = self._chekov_scene(
+            121073190, ("Divination", "Grizzly Bears", "Island", "Forest", "Plains"), via_hand=True,
+        )
+        first, second, match, next_card, tail = cards
+        spell = self.add(game.engine, "Reach Through Mists", zone="hand", ref="replacement-draw")
+        scenario.prepare_checkpoint(self, game, source, spell, mana={"C": 2, "U": 2, "G": 1})
+        self.cast_for(game, "A", source, reserve={"U": 1})
+        self.assertIsNone(self.resolve(game))
+        self.cast_for(game, "A", spell)
+        self.assertEqual("draw.replacement", self.resolve(game).kind)
+        self._abundance_offer(game)
+        omitted = self.replay(game, load=True)
+        restored = self.replay(game, load=True)
+
+        def finish(session):
+            self._category(session, "land")
+            self.assertFalse(session.state.stack)
+            self.assertEqual([[first.ref, second.ref, match.ref]], self._reveal_rows(session))
+            self.assertEqual("hand", session.state.cards[match.object_id].zone)
+            self.assertEqual(0, self._draws(session))
+            return tuple(session.state.players["A"].zones["library"])
+
+        expected = finish(game)
+        self.assertCountEqual([first.object_id, second.object_id], expected[:2])
+        self.assertEqual((tail.object_id, next_card.object_id), expected[2:])
+        # Omit only the committed bottom move after Chekov's normal optional replacement.
+        with patch.object(library_choice_coordination, "commit_random_library_bottom_order",
+                          return_value=None) as missing_bottom:
+            broken = finish(omitted)
+            missing_bottom.assert_called_once()
+            self.assertEqual([first.object_id, second.object_id],
+                             [card.object_id for card in missing_bottom.call_args.args[3]])
+        self.assertEqual((tail.object_id, next_card.object_id, second.object_id, first.object_id), broken)
+        self.assertNotEqual(next_card.object_id, broken[-1])
+        self.assertEqual(expected, finish(restored))
+        self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(restored.state))
+        self.replay(restored, load=True)
+
+    def test_chekov_random_replacement_requires_each_verified_supplier(self):
+        from copy import deepcopy
+        from capability_evidence_support import build_verified_capability_registry
+        from common import ROOT, resolve_pinned_card_db
+        from quorune.carddb import CardDatabase
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.capabilities import DEFAULT_CAPABILITY_REGISTRY, read_capability_registry_document
+        from quorune.rules.evidence_storage import read_evidence_document
+        from scripts.update_capability_evidence import discover_tests
+
+        with CardDatabase(resolve_pinned_card_db()) as db:
+            card = db.lookup(CHEKOV, fuzzy=False)
+            chosen = db.lookup("Abundance", fuzzy=False)
+        suppliers = {"library.select.reveal_until_controller", "zone.change.destination_replacement",
+                     "zone.draw.result_generated_ordering"}
+        self.assertEqual(suppliers, set(self.registry.capability(RANDOM_BOTTOM)["dependencies"]))
+        raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
+        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
+        tests = set(discover_tests(ROOT).values())
+
+        def compile_with(registry, record=card):
+            return compile_oracle_card(record, capability_registry=registry, capability_profile="commander_review")
+
+        original = compile_with(self.registry)
+        self.assertEqual("exact", original.status, original.material_residuals)
+        for dependency in sorted({RANDOM_BOTTOM, *suppliers}):
+            with self.subTest(withdrawn=dependency):
+                changed = deepcopy(raw)
+                row = next(r for r in changed["capabilities"] if r["id"] == dependency)
+                self.assertEqual("trusted", row["status"])
+                row.update(status="blocked", blockers=["Withhold one random-bottom authority"],
+                           dependency_fail_closed_status="not_run")
+                denied = build_verified_capability_registry(
+                    changed, declaration_source=declarations, discovered_test_ids=tests,
+                )
+                ir = compile_with(denied)
+                self.assertNotEqual("exact", ir.status)
+                blockers = {b for residual in ir.material_residuals for b in residual.blockers}
+                self.assertTrue(any(f"status:{dependency}:blocked" in b for b in blockers), blockers)
+                self.assertFalse(any("evidence_index:unverified" in b for b in blockers), blockers)
+                if dependency == RANDOM_BOTTOM:
+                    self.assertEqual("exact", compile_with(denied, chosen).status)
+        self.assertEqual(original.semantic_hash, compile_with(self.registry).semantic_hash)
+
     def test_revealed_prefix_puts_first_match_in_hand_and_randomizes_only_the_remainder(self):
         from quorune.zone_transitions import ZoneTransitionOwner
 
