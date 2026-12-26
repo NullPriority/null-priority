@@ -516,11 +516,27 @@ def _mixed_land_entry_is_represented(ir, programs: tuple[SemanticProgram, ...]) 
     return reminder and entry
 
 
+def _mixed_saga_chapters_are_represented(ir, programs: tuple[SemanticProgram, ...]) -> bool:
+    """Allow printed chapter triggers and their granted children on one face."""
+    if len(ir.faces) != 1:
+        return False
+    chapter = False
+    for program in programs:
+        if program.trust_level != "trusted" or program.provenance.get("face_id") != ir.faces[0].face_id:
+            return False
+        if program.provenance.get("granted_only") is True:
+            continue
+        if not (program.event or "").startswith("saga.chapter."):
+            return False
+        chapter = True
+    return chapter
+
+
 def retain_card_form_programs(
     db, record, ir, registry, runtime_programs: tuple[SemanticProgram, ...], *,
     capability_registry, capability_profile, existing_programs=None,
 ):
-    """Retain rules-only cards and complete mixed land entry programs."""
+    """Retain rules-only cards and complete mixed land or Saga entry programs."""
     # Registration supplies the group from before reviewed-program retirement.
     # A direct call must likewise preserve existing forms, including partial sets.
     if existing_programs is None:
@@ -529,7 +545,8 @@ def retain_card_form_programs(
         not runtime_programs or any("generated_card_form_rule" in p.coverage for p in existing_programs)
     ):
         return
-    if runtime_programs and not _mixed_land_entry_is_represented(ir, runtime_programs):
+    saga = _mixed_saga_chapters_are_represented(ir, runtime_programs)
+    if runtime_programs and not saga and not _mixed_land_entry_is_represented(ir, runtime_programs):
         return
     if ir.status != "exact" or ir.material_residuals:
         return
@@ -547,7 +564,11 @@ def retain_card_form_programs(
     forms = [a for a in compiled.abilities if "generated_card_form_rule" in a.coverage]
     if not forms:
         return
-    if runtime_programs and any(a.provenance.get("template_id") != "intrinsic_basic_land_mana" for a in forms):
+    if saga:
+        # Only the compiler's inert CR 714.3a form. Read Ahead owns its own entry.
+        if len(forms) != 1 or "saga_entry_counter" not in forms[0].coverage:
+            return
+    elif runtime_programs and any(a.provenance.get("template_id") != "intrinsic_basic_land_mana" for a in forms):
         return
     # Order differs between lowering and CardProgram. Include structural
     # catalogs and compare canonical wire values so 2.0 cannot stand in for 2.
@@ -555,7 +576,11 @@ def retain_card_form_programs(
                 if "generated_card_form_rule" not in a.coverage}
     if len(ordinary) + len(forms) != len(compiled.abilities) or None in ordinary.values():
         return
-    for programs in (runtime_programs, registry.programs_for_oracle(record.oracle_id)):
+    groups = [runtime_programs, registry.programs_for_oracle(record.oracle_id)]
+    if saga and existing_programs:
+        # Filling missing keys during registration cannot certify a partial prior group.
+        groups.append(existing_programs)
+    for programs in groups:
         if len(programs) != len(ordinary) or {p.key: serialized_effect_proof(p) for p in programs} != ordinary:
             return
     for ability in forms:

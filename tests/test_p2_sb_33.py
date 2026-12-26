@@ -290,6 +290,96 @@ class P2Sb33GirlInFireplaceTests(InheritedNativeFixture, unittest.TestCase):
 
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
+    def test_registered_lore_form_matches_direct_compile_and_reload(self):
+        from tempfile import TemporaryDirectory
+
+        from common import register_current_fixture_programs
+        from quorune.card_programs.adapters import compile_card_program
+        from quorune.util import stable_json
+
+        record = self.db.lookup("The Girl in the Fireplace", fuzzy=False)
+        args = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        direct = compile_card_program(self.db, record, trust_level="trusted", **args)
+        self.assertEqual("capability_closed", direct.trust_closure["trust_basis"])
+        self.assertFalse(direct.residuals)
+        self.assertCountEqual((
+            "static:front:intrinsic-entry-lore", "trigger:front:n2", "trigger:front:n3", "trigger:front:n4",
+            "trigger:front:n2:granted:token:1", "trigger:front:n2:granted:token:2", "static:front:n3:token:1",
+        ), [p.ability_id for p in direct.abilities])
+        form, = (p for p in direct.abilities if p.event == "intrinsic_entry")
+        self.assertEqual({
+            "kind": "intrinsic_entry_counter", "required_type": "saga", "rule_id": "714.3a",
+            "counter_name": "lore", "amount": 1,
+        }, form.provenance["card_form_descriptor"])
+        self.assertFalse(form.effects or form.handlers)
+
+        def wire(programs):
+            return sorted(stable_json(p.to_dict()) for p in programs)
+
+        expected = wire(direct.abilities)
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "registry.json"
+            cold = SemanticRegistry(path)
+            register_current_fixture_programs(self.db, cold, (record,), capability_registry=self.registry)
+            snapshot = cold.card_program_for_oracle(GIRL_ORACLE_ID).to_dict()
+            cold.save()
+            for registry in (cold, SemanticRegistry(path)):
+                with self.subTest(reloaded=registry is not cold):
+                    # Inspect the saved group before any registration could conceal a missing form.
+                    self.assertEqual(expected, wire(registry.programs_for_oracle(GIRL_ORACLE_ID)))
+                    self.assertEqual(snapshot, registry.card_program_for_oracle(GIRL_ORACLE_ID).to_dict())
+                    register_current_fixture_programs(self.db, registry, (record,), capability_registry=self.registry)
+                    self.assertEqual(expected, wire(registry.programs_for_oracle(GIRL_ORACLE_ID)))
+                    again = compile_card_program(
+                        self.db, record, semantic_registry=registry, trust_level="trusted", **args,
+                    )
+                    self.assertEqual(expected, wire(again.abilities))
+
+    def test_registered_lore_form_requires_every_current_chapter_and_grant(self):
+        from dataclasses import replace
+
+        from common import register_current_fixture_programs
+        from quorune.card_programs.adapters import compile_card_program, retain_card_form_programs
+        from quorune.util import stable_json
+
+        record = self.db.lookup("The Girl in the Fireplace", fuzzy=False)
+        args = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(record, **args)
+        direct = compile_card_program(self.db, record, trust_level="trusted", **args)
+        form, = (p for p in direct.abilities if p.event == "intrinsic_entry")
+        ordinary = tuple(p for p in direct.abilities if p is not form)
+        chapter, = (p for p in ordinary if p.event == "saga.chapter.3")
+        grant, = (p for p in ordinary if p.key == GIRL_HORSE_STATIC_KEY)
+        stale = replace(grant, provenance={**grant.provenance, "source_rulings_hash": "0" * 64})
+        altered = tuple(stale if p is grant else p for p in ordinary)
+        partial = tuple(p for p in ordinary if p is not grant)
+        for case, lowered, stored in (
+            ("missing chapter", tuple(p for p in ordinary if p is not chapter), ordinary),
+            ("stale grant", altered, ordinary),
+            ("stored stale grant", ordinary, altered),
+            ("stored partial", ordinary, partial),
+            ("duplicate chapter", (*partial, chapter), ordinary),
+        ):
+            with self.subTest(case=case):
+                registry = SemanticRegistry(include_builtin_packs=False)
+                for program in stored:
+                    registry.put(program)
+                before = stable_json({p.key: p.to_dict() for p in stored})
+                retain_card_form_programs(self.db, record, ir, registry, lowered, **args)
+                self.assertEqual(before, stable_json({
+                    p.key: p.to_dict() for p in registry.programs_for_oracle(GIRL_ORACLE_ID)
+                }))
+
+        for prior, retain in ((ordinary, True), (partial, False), (altered, False)):
+            with self.subTest(count=len(prior), retain=retain):
+                registry = SemanticRegistry(include_builtin_packs=False)
+                for program in prior:
+                    registry.put(program)
+                register_current_fixture_programs(self.db, registry, (record,), capability_registry=self.registry)
+                self.assertEqual(retain, registry.get(form.key) is not None)
+                for program in prior:
+                    self.assertEqual(program.to_dict(), registry.get(program.key).to_dict())
+
     def _chapter_game(self, chapter):
         game = self.session(12760500 + chapter)
         saga = self.add(game.engine, "The Girl in the Fireplace", zone="hand")

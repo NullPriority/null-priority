@@ -1095,6 +1095,13 @@ class CardProgramTrustTests(unittest.TestCase):
             runtime_component_ids,
         )
         component_families = {(row["handler_id"], row["family"]) for row in status["runtime_components"]}
+        replicate, = (row for row in status["runtime_components"]
+                      if row["handler_id"] == "casting.replicate.artifact-grant.v1")
+        self.assertEqual("continuous.ability.grant_artifact_spells_replicate_2u", replicate["family"])
+        self.assertCountEqual(
+            ("casting.additional_cost.replicate_fixed_mana", replicate["family"]),
+            replicate["capability_dependencies"],
+        )
         self.assertIn(
             ("modification.cast-cost.untapped-mana-floor.v1", "casting.cost.minimum_mana.untapped_source"),
             component_families,
@@ -1306,6 +1313,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "casting.lifecycle.cipher",
                 "casting.lifecycle.paradigm",
                 "continuous.ability.cipher_encoding",
+                "continuous.ability.grant_artifact_spells_replicate_2u",
                 "casting.madness.trigger",
                 "casting.megamorph.fixed_mana",
                 "casting.morph.fixed_mana",
