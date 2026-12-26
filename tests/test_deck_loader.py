@@ -887,6 +887,38 @@ class DeckLoaderTests(unittest.TestCase):
             second.printing.set_code, second.printing.collector_number, second.printing.finish,
         ))
 
+    def test_manabox_commander_block_and_printings(self):
+        deck = parse_deck_text(
+            "\ufeff// COMMANDER\r\n1 Talrand, Sky Summoner (M13) 72 *E*\r\n\r\n"
+            "2 Island (M21) 265★ *F*\n3 Island (M21) 266★ *F*\n4 Island (M21) 267"
+        )
+        self.assertEqual(["Talrand, Sky Summoner"], deck.commanders)
+        self.assertEqual([
+            ("commander", "Talrand, Sky Summoner", 1, "m13", "72", "etched"),
+            ("mainboard", "Island", 2, "m21", "265★", "foil"),
+            ("mainboard", "Island", 3, "m21", "266★", "foil"),
+            ("mainboard", "Island", 4, "m21", "267", None),
+        ], [
+            (e.board, e.name, e.quantity, e.printing.set_code, e.printing.collector_number, e.printing.finish)
+            for e in deck.entries
+        ])
+
+    def test_manabox_commander_block_respects_comments_and_sections(self):
+        deck = parse_deck_text(
+            "// Commander\n1 Thrasios, Triton Hero\n// note\n; another note\n1 Tymna the Weaver\n \t\n"
+            "// Commander suggestions\n1 Fire // Ice (MH2) 290 *E* #Interaction\n"
+            "Sideboard:\n\n1 Island\n// COMMANDER\nMainboard:\n1 Forest"
+        )
+        self.assertEqual(["Thrasios, Triton Hero", "Tymna the Weaver"], deck.commanders)
+        self.assertEqual(["commander", "commander", "mainboard", "sideboard", "mainboard"],
+                         [e.board for e in deck.entries])
+        split = deck.entries[2]
+        self.assertEqual(("Fire // Ice", "etched", ["#Interaction"]), (split.name, split.printing.finish, split.tags))
+
+        legacy = parse_deck_text("Commander:\n1 Thrasios, Triton Hero\n\n1 Tymna the Weaver\nDeck:\n1 Island")
+        self.assertEqual(deck.commanders, legacy.commanders)
+        self.assertEqual("mainboard", legacy.entries[-1].board)
+
     def test_moxfield_commander_markers_foil_and_tags_round_trip(self):
         text = (
             "Commander:\n1 Thrasios, Triton Hero (C16) 46 *F* *CMDR*\n"

@@ -35,7 +35,7 @@ SET_SUFFIX_RE = re.compile(
     r"\s+(?:\([A-Za-z0-9_]+\)|\[[A-Za-z0-9_]+\])(?:\s+[^#]+)?$"
 )
 TAG_RE = re.compile(r"\s+#!?[-\w]+")
-_LINE_MARKERS_RE = re.compile(r"(?:\s+\*(?:CMDR|F)\*)+$", re.IGNORECASE)
+_LINE_MARKERS_RE = re.compile(r"(?:\s+\*(?:CMDR|F|E)\*)+$", re.IGNORECASE)
 DeckBoard = Literal["commander", "mainboard", "sideboard", "companion", "maybeboard", "tokens"]
 
 
@@ -751,15 +751,15 @@ def _strip_line_annotations(value: str) -> tuple[str, list[str], CardPrinting | 
     suffix = _LINE_MARKERS_RE.search(value)
     markers = suffix.group().upper().split() if suffix else []
     value = value[:suffix.start()] if suffix else value
-    foil = "*F*" in markers
+    finish = "etched" if "*E*" in markers else "foil" if "*F*" in markers else None
     commander = "*CMDR*" in markers
     match = re.fullmatch(r"(.*?)\s+\(([A-Za-z0-9_]+)\)\s+(\S+)", value)
     if not match:
-        return value.strip(), tags, CardPrinting(finish="foil") if foil else None, commander
+        return value.strip(), tags, CardPrinting(finish=finish) if finish else None, commander
     name, set_code, collector = match.groups()
     return name.strip(), tags, CardPrinting.from_dict({
         "set_code": set_code.casefold(), "collector_number": collector,
-        "finish": "foil" if foil else None,
+        "finish": finish,
     }), commander
 
 
@@ -786,12 +786,22 @@ def parse_deck_text(
         "tokens": "tokens",
     }
 
-    for raw_line in text.splitlines():
+    commander_block = False
+    for raw_line in text.removeprefix("\ufeff").splitlines():
         line = raw_line.strip()
-        if not line or line.startswith("//") or line.startswith(";"):
+        # ManaBox ends its commander block with a blank line, unlike named sections.
+        if line.startswith("//") and line[2:].strip().casefold() == "commander":
+            commander_block = True
+            board = "commander"
+            continue
+        if not line and commander_block:
+            commander_block = False
+            board = "mainboard"
+        if not line or line.startswith(("//", ";")):
             continue
         lower = line.rstrip(":").strip().casefold()
         if lower in section_aliases and (line.endswith(":") or not QUANTITY_RE.match(line)):
+            commander_block = False
             board = section_aliases[lower]
             continue
         quantity_match = QUANTITY_RE.match(line)
