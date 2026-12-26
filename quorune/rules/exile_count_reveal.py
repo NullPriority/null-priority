@@ -71,9 +71,10 @@ def immediate_program_dependencies(program):
         return ()
     face = provenance.get("face_id")
     if (provenance.get("template_id") != IMMEDIATE_TEMPLATE or "components" in provenance
+            or not isinstance(face, str) or not face or face != face.strip()
+            or not isinstance(program.ability_id, str) or program.ability_id.split(":") != ["spell", face]
+            or program.key != f"{program.oracle_id}:{program.ability_id}"
             or not is_unconditional_direct_spell_program(program)
-            or not isinstance(face, str) or not face.strip() or ":" in face
-            or program.ability_id != f"spell:{face}" or program.key != f"{program.oracle_id}:{program.ability_id}"
             or program.destination != "graveyard" or program.target_schema is not None
             or program.trigger_limit is not None or len(program.effects) != 1
             or tuple(program.coverage) != ("generated_oracle_ir", "spell_resolution")):

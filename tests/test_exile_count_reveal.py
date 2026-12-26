@@ -479,6 +479,11 @@ class ImmediateCountedExileTests(InheritedNativeFixture, unittest.TestCase):
             ("optional", True), ("targets", []), ("_replacement_selections", []),
         ))
         mutants = [replace(program, effects=[e]) for e in effects]
+        # Even a matching key and provenance cannot supply a second face segment.
+        for face in ("", "  ", " extra ", "other:segment"):
+            ability_id = f"spell:{face}"
+            mutants.append(replace(program, ability_id=ability_id, key=f"{program.oracle_id}:{ability_id}",
+                                   provenance={**program.provenance, "face_id": face}))
         mutants.extend((
             replace(program, effects=[]), replace(program, effects=[*program.effects, owner.EFFECT]),
             replace(program, provenance={**program.provenance, "template_id": owner.TEMPLATE}),
