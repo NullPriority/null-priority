@@ -44,9 +44,9 @@ from quorune.unearth import (
     UnearthError,
     UnearthIntent,
 )
-from fixture_db_support import build_fixture_card_database
+from fixture_db_support import attach_fixture_db_deck, build_fixture_card_database
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import finish_native_database, native_database_teardown
+from native_database_fixture import native_database_teardown
 from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 from common import assert_saved_fixture_replay
 from stack_item_support import make_rules_fixture_session
@@ -701,15 +701,21 @@ class OrdinaryUnearthRuntimeTests(unittest.TestCase):
         self.assertFalse(has_effective_haste(engine, card))
 
 
+SALVATION_COLOSSUS_ID = "8b5c6754-36bd-44ac-b0c0-5a3cd2d9f2c3"
+
+
 class EnergyUnearthNativeTests(InheritedNativeFixture, unittest.TestCase):
     NAME = "Salvation Colossus"
-    ID = "8b5c6754-36bd-44ac-b0c0-5a3cd2d9f2c3"
+    ID = SALVATION_COLOSSUS_ID
 
     @classmethod
     def setUpClass(cls):
         from common import DB_PATH
 
-        finish_native_database(cls, DB_PATH, deck_name="Graveyard energy activation")
+        attach_fixture_db_deck(
+            cls, DB_PATH, "Graveyard energy activation",
+            commander="Isamaru, Hound of Konda", land="Plains", land_count=30,
+        )
 
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
@@ -1018,7 +1024,7 @@ class EnergyUnearthNativeTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.semantic_runtime.unearth import energy_unearth_program_dependencies
 
         game, source = self._scene(70284950)
-        record = self.db.by_oracle_id(self.ID)
+        record = self.db.by_oracle_id(SALVATION_COLOSSUS_ID)
         self.assertEqual(("{6}{W}{W}", "9", "9"), (record.mana_cost, str(record.power), str(record.toughness)))
         rulings = sorted((row.published_at, row.source, row.comment) for row in self.db.rulings(record))
         self.assertEqual(14, len(rulings))
