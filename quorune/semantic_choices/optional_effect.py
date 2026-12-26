@@ -413,6 +413,14 @@ def _try_validate_bound_optional_variant(
     targeted_control: bool,
     shared_source: bool,
 ) -> tuple[str, tuple[FrozenMap, ...]] | None:
+    from ..rules.suspended_time_triggers import optional_child
+
+    try:
+        child = optional_child(effect, player)
+    except ValueError as exc:
+        raise SemanticChoiceError(str(exc)) from exc
+    if child is not None:
+        return player, (FrozenMap(child),)
     from ..rules.entry_creature_type_mana import validate_bound_entry_shared_type_mana
     from ..rules.optional_draw_discard import validate_entry_exempt_draw_discard
 
@@ -672,6 +680,13 @@ def require_cast_reveal_choice_source(host, item, actor, effect):
 
 
 def require_optional_choice_source(host, item, actor, effect):
+    from ..rules.suspended_time_triggers import check_choice
+
+    if effect.get("op") == OPTIONAL_EFFECT_OPERATION:
+        try:
+            check_choice(host, item, actor, effect)
+        except (ValueError, TypeError, KeyError) as exc:
+            raise SemanticChoiceError(str(exc)) from exc
     require_cast_reveal_choice_source(host, item, actor, effect)
     require_cycled_prevention_choice_source(host, item, actor, effect)
     if effect.get("op") == OPTIONAL_EFFECT_OPERATION:
@@ -852,6 +867,10 @@ class OptionalEffectHandler:
         if faces and context.actor != context.stack_controller:
             raise SemanticChoiceError("The resolving controller chooses the entry face")
         prompt = "Reveal the top card of your library?" if cast_reveal else "Apply the optional effect?"
+        from ..rules.suspended_time_triggers import MARKER as TIME_REMOVAL
+
+        if any(TIME_REMOVAL in child for child in effects):
+            prompt = "Remove one time counter from this suspended card?"
         if uses_opponent_creature_entry_loss(effect):
             prompt = f"Have {effects[0]['player']} lose 1 life?"
         return requested_preparation(
@@ -911,6 +930,13 @@ class OptionalEffectHandler:
             actor=actor,
             query=query,
         )
+        from ..rules.suspended_time_triggers import MARKER as TIME_REMOVAL
+
+        if any(TIME_REMOVAL in child for child in effects) and (
+            actor != continuation.semantic_frame.controller
+            or set(response) - {"action", "action_id", "choice_schema", "choice"}
+        ):
+            raise SemanticChoiceError("Only the controller may choose whether to remove one time counter")
         from ..rules.self_death_exile_reflexive import FIELD as SELF_DEATH_EXILE_FIELD
 
         if any(SELF_DEATH_EXILE_FIELD in child for child in effects) and (

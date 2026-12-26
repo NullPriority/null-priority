@@ -954,6 +954,9 @@ def _bind_pre_scope_referenced_results(
         raw_effect = bind_order(host, item, raw_effect)
     if TOKEN_SWEEP_RESULT_FIELD in raw_effect:
         validate_token_sweep_result(host, item, raw_effect)
+    if raw_effect.get("op") == "offer_optional_mana_payment":
+        from ..rules.paid_attack_counter_results import bind_attack_payment
+        raw_effect = bind_attack_payment(host, item, raw_effect)
     raw_effect = bind_paid_entrant_counters(host, item, raw_effect)
     if raw_effect is None:
         return True, (item, None)

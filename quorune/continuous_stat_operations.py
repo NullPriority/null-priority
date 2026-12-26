@@ -13,6 +13,7 @@ from .recipient_modifier_model import (RecipientQuantityKind,validate_recipient_
 from .counter_snapshot import permanent_counter_snapshot
 from .creature_subtypes import canonical_creature_subtype
 from .mana_symbol_counts import colored_mana_symbol_count
+from .linked_exile_characteristic_model import MODIFIER_OPERATION as LINKED_STAT_MODIFIER
 
 type PowerToughness = tuple[int | None, int | None]
 
@@ -59,7 +60,7 @@ def advance_stat_baseline(
             baseline[0] + power if baseline[0] is not None else None,
             baseline[1] + toughness if baseline[1] is not None else None,
         )
-    if op == RECIPIENT_MODIFIER_OPERATION:
+    if op in {RECIPIENT_MODIFIER_OPERATION, LINKED_STAT_MODIFIER}:
         def modified(value: int | None, old: int | None, new: int | None) -> int | None:
             return value + new - old if value is not None and old is not None and new is not None else None
 

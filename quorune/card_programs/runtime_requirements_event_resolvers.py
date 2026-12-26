@@ -227,6 +227,12 @@ def scheduled_and_day_night_dependencies(program: Any, mods: Mapping[str, Any]):
 
 
 def collect_source_event_requirements(program: Any, required: set[str], blockers: set[str], mods: Mapping[str, Any]):
+    from ..rules.suspended_time_triggers import runtime_dependencies as suspended_time_dependencies
+
+    try:
+        required.update(suspended_time_dependencies(program))
+    except (TypeError, ValueError, KeyError) as exc:
+        blockers.add(f"runtime_suspended_time:invalid:{exc}")
     from ..rules.goad_capability_shapes import goaded_damage_treasure_dependencies
 
     try:

@@ -1708,51 +1708,6 @@
       ]
     },
     {
-      "handler_id": "sa-62-aetherstorm-roc",
-      "card_name": "Aetherstorm Roc",
-      "face_name": "Aetherstorm Roc",
-      "source": "p2_wire_sa_62",
-      "expected_node_count": 3,
-      "require_siblings_exact": true,
-      "nodes": [
-        {
-          "match": {
-            "startswith": "Whenever this creature attacks, you may pay {E}{E}."
-          },
-          "node_index": 2,
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "creature.attacks",
-          "template_id": "p2-sa-62-aetherstorm-roc-attack-v1",
-          "effects": [
-            {
-              "op": "p2_sa_62_aetherstorm_roc_attack",
-              "p2_sa_62_version": 1
-            }
-          ],
-          "mechanics": [
-            "p2-sa-62",
-            "energy-counters",
-            "cr-608-2b-illegal-targets"
-          ],
-          "capability_deps": [
-            "activation.energy.fixed_payment",
-            "activation.selected_tap.fixed",
-            "counter.producer.fixed_permanent_set_effect",
-            "trigger.attack.pay_two_energy_counter_and_tap",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap"
-          ],
-          "event_condition": {
-            "field": "card",
-            "op": "eq",
-            "value": "$source.ref"
-          },
-          "reason": "Aetherstorm Roc requires optional {E}{E} attack trigger with optional target tap."
-        }
-      ]
-    },
-    {
       "handler_id": "sa-62-aggressive-biomancy",
       "card_name": "Aggressive Biomancy",
       "face_name": "Aggressive Biomancy",

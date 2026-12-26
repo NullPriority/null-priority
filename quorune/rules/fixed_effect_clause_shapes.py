@@ -317,6 +317,10 @@ def _single_effect_component_route(effects, target_schema, mechanics):
     if len(effects) != 1:
         return None
     effect = effects[0]
+    if effect.get("op") == "choose_option":
+        from .paid_attack_counter_results import CHOICE_FIELD, choice_component
+        if CHOICE_FIELD in effect:
+            return choice_component(effect, target_schema, mechanics)
     from ..extra_combat_model import extra_combat_node_capabilities, uses_paid_attacking_combat
     from .land_play_permissions import TURN_LAND_PLAY_ALLOWANCE_FIELD, turn_land_plays_node_capabilities
     from .library_top_turn_life_play import (

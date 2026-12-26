@@ -649,6 +649,11 @@ def semantic_event_matches(
     )
     if not event_matches or program.active_zone != event_source_zone(event, source_zone or source.zone):
         return False
+    if program.active_zone == "exile" and event in {"spell.cast", "card.enter_graveyard"}:
+        from .rules.suspended_time_triggers import COVERAGE as SUSPENDED_TIME, observes
+
+        if SUSPENDED_TIME in program.coverage:
+            return observes(host, source, program, event, context)
     provenance = getattr(program, "provenance", None)
     linked_paragraph = provenance.get("linked_static_paragraph") if isinstance(provenance, Mapping) else None
     if linked_paragraph is not None:
@@ -727,6 +732,11 @@ def _trigger_controller(
     event: str,
     context: Mapping[str, Any],
 ) -> str:
+    if program.active_zone == "exile":
+        from .rules.suspended_time_triggers import COVERAGE as SUSPENDED_TIME
+
+        if SUSPENDED_TIME in program.coverage:
+            return source.owner
     if (
         program.event.endswith(".self")
         and str(context.get("card") or "") == source.ref
@@ -1349,7 +1359,9 @@ def _new_semantic_trigger_item(host, *, source, program, event, context, active_
             source_characteristics=characteristics,
         ))
         from .rules.destruction_result_model import NEXT_END_STEP_DESTRUCTION_FIELD
+        from .rules.paid_attack_counter_results import SOURCE_TAP
         if (bound_reflexive_has_targets(program.effects)
+            or SOURCE_TAP in program.capability_dependencies
             or any(NEXT_END_STEP_DESTRUCTION_FIELD in effect for effect in program.effects)):
             stack_context[TARGETING_SOURCE_CONTEXT] = capture_targeting_source(
                 host, source, characteristics=characteristics, zone=active_zone, schema_version=BOUND_TARGETING_SOURCE_VERSION,

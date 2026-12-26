@@ -270,6 +270,10 @@ def validate_original_composition_effect(host,item,effect,instruction_pointer,re
         expected=normalize_game_record_v3_effect(host._semantic_value(program.effects[instruction_pointer],item))
         if FrozenMap(expected)==FrozenMap(retained):
             return
+    from .rules.linked_exile_characteristics import matches_optional_exile_order
+
+    if matches_optional_exile_order(host, item, program, retained, instruction_pointer, request):
+        return
     # This registered owner choice inserts its single move before the next instruction.
     if _matches_chosen_owner_library_move(host,item,program,retained,instruction_pointer,request):
         return

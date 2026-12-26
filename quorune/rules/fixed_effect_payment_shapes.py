@@ -25,6 +25,12 @@ def fixed_effect_payment_node_capabilities(*, effects: Sequence[Mapping[str, Any
                                           mechanic_ids: Iterable[str]) -> tuple[str, ...]:
     mechanics = tuple(mechanic_ids)
     owned = FixedPaymentShapes.node(effects, target_schema, mechanics)
+    if owned:
+        from .paid_attack_counter_results import ENERGY_PAYMENT, payment_owner
+        if (counter_payment := payment_owner(effects, target_schema, mechanics)) is not None:
+            if not counter_payment or ENERGY_PAYMENT not in owned:
+                return ()
+            return tuple(sorted({*owned, *counter_payment}))
     if not owned or len(effects) != 1 or not _counter_impulse_pair(effects[0]):
         return owned
     if target_schema is not None or not _exact_counter_impulse(effects[0], mechanics):

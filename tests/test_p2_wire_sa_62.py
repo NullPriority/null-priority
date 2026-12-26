@@ -239,15 +239,27 @@ class P2WireSa62Tests(unittest.TestCase):
             resolve_aether_refinery_activation("p1", current_energy=0, refinery_count=1, energy_to_pay=5)
 
     def test_p2_wire_sa_62_aetherstorm_roc_exact_and_fail_closed(self) -> None:
-        self._assert_exact_and_fail_closed(
-            "Aetherstorm Roc",
-            (CAP_AETHERSTORM_ROC_ATTACK,),
-            expected_node_count=3,
-            preserved_templates={
-                0: "printed-keyword-list-v1",
-                1: "fixed-counter-creature-entry-trigger-v1",
-            },
-        )
+        card = self.db.lookup("Aetherstorm Roc")
+        ir = compile_oracle_card(card, capability_registry=self.base_reg, capability_profile=PROFILE)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        nodes = ir.faces[0].nodes
+        self.assertEqual(3, len(nodes))
+        self.assertTrue(all(n.lowerable and n.exact and not n.residual_ids for n in nodes))
+        self.assertEqual("printed-keyword-list-v1", nodes[0].template_id)
+        self.assertEqual("fixed-counter-creature-entry-trigger-v1", nodes[1].template_id)
+        self.assertEqual("fixed-counter-source-attacks-trigger-v1", nodes[-1].template_id)
+        self.assertIn(CAP_AETHERSTORM_ROC_ATTACK, nodes[-1].capability_dependencies)
+        programs = generated_programs(self.db, card, capability_registry=self.base_reg, capability_profile=PROFILE)
+        self.assertEqual(3, len(programs))
+        missing = registry_without_caps(self.base_reg, CAP_AETHERSTORM_ROC_ATTACK, normalize_dependencies=True)
+        denied = compile_oracle_card(card, capability_registry=missing, capability_profile=PROFILE)
+        self.assertTrue(all(n.exact for n in denied.faces[0].nodes[:-1]))
+        self.assertFalse(denied.faces[0].nodes[-1].exact)
+        blockers = {b for r in denied.faces[0].residuals for b in r.blockers}
+        self.assertIn("capability:missing:" + CAP_AETHERSTORM_ROC_ATTACK, blockers)
+        unregistered = compile_oracle_card(card, capability_registry=None, capability_profile=PROFILE)
+        self.assertIn("capability:" + CAP_AETHERSTORM_ROC_ATTACK,
+                      {b for r in unregistered.faces[0].residuals for b in r.blockers})
 
     def test_p2_wire_sa_62_aetherstorm_roc_rulings(self) -> None:
         # Ruling 2016-09-20: if chosen target becomes illegal, entire ability fizzles and cannot pay {E}{E}.

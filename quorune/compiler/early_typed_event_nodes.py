@@ -284,6 +284,13 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
     )
     if early is not None:
         return early
+    if "if this card is suspended," in material_line.casefold():
+        from .suspended_time_triggers import suspended_time_trigger_node
+
+        if node := suspended_time_trigger_node(
+                node_id=node_id, line=line, material_line=material_line, span=span, residuals=residuals,
+                capability_registry=capability_registry, capability_profile=capability_profile):
+            return node
     if "goaded creatures" in material_line.casefold():
         from .goad_templates import goaded_damage_treasure_node
 

@@ -157,6 +157,9 @@ class Kw2SuspendExternalAndMscTests(unittest.TestCase):
     def test_kw2_p2_registry_has_zero_duplicate_handlers(self) -> None:
         handlers = p2_face_registry.discover_p2_face_handlers()
         self.assertTrue(len(handlers) > 0)
+        names = [name for handler in handlers for name in handler.face_names]
+        self.assertEqual(len(set(names)), len(names))
+        self.assertNotIn("The Tenth Doctor", names)
 
     def test_kw2_alaundo_marker_does_not_grant_keyword_suspend(self) -> None:
         card = SimpleNamespace(zone="exile", object_kind="card", logical_object_id="obj-1", annotations={})
@@ -214,7 +217,18 @@ class Kw2SuspendExternalAndMscTests(unittest.TestCase):
                     ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
                     self.assertEqual(ir.status, "exact", ir.material_residuals)
 
-            # All 18 unwired Suspend external cards lower their Suspend/time-counter nodes with staged caps.
+            # The controller's library scan now lowers alongside its independent activated ability.
+            doctor = db.lookup("The Tenth Doctor", fuzzy=False)
+            ir = compile_oracle_card(doctor, capability_registry=self.registry, capability_profile="commander_review")
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            attack, travel = ir.faces[0].nodes
+            self.assertTrue(attack.lowerable and travel.lowerable)
+            self.assertIn("trigger.attack.exile_until_nonland_suspend_three", attack.capability_dependencies)
+            self.assertEqual(3, attack.effects[0]["then_time_counters"])
+            self.assertEqual("time-travel-3-v1", travel.template_id)
+            self.assertFalse(compile_oracle_card(doctor, capability_registry=None).faces[0].nodes[0].exact)
+
+            # Keep every other staged external suspend authority closed.
             for name in (
                 "Clockspinning", "Fury Charm", "Dust of Moments", "Timecrafting", "Timebender",
                 "Rift Elemental", "Amy Pond", "Jhoira's Timebug", "Venser's Diffusion",
@@ -228,7 +242,7 @@ class Kw2SuspendExternalAndMscTests(unittest.TestCase):
                     self.assertTrue(all(not n.lowerable and not n.exact and CAP_SUSPEND_TIME_COUNTER_MANIPULATION in n.capability_dependencies for n in kw_nodes))
 
             for name in (
-                "Jhoira of the Ghitu", "The Tenth Doctor", "The Face of Boe", "Rory Williams",
+                "Jhoira of the Ghitu", "The Face of Boe", "Rory Williams",
                 "Sinister Concierge", "Gandalf of the Secret Fire", "Alaundo the Seer",
                 "The Eleventh Doctor", "Sibylline Soothsayer",
             ):

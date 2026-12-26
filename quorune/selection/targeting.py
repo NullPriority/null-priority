@@ -1403,6 +1403,12 @@ class TargetSelectionOwnerMixin:
         else:
             from ..rules.event_player_targets import bound_event_player_controller_schema
             schema=bound_event_player_controller_schema(program.target_schema,item.context) if program is not None else None
+        from ..rules.paid_attack_counter_results import SOURCE_TAP, current_defender_schema
+        if program is not None and SOURCE_TAP in program.capability_dependencies:
+            try:
+                schema = current_defender_schema(self, item, schema)
+            except (KeyError, TypeError, ValueError) as exc:
+                raise GameRuleError(str(exc)) from exc
         from ..rules.entry_control_exchange import bind_entry_exchange_target_schema
         from ..rules.controlled_destruction_source_counters import bound_creature_role_schema
         from ..rules.announced_x_modal import bind_announced_x_modal_stack_schema

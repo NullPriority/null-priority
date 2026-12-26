@@ -18,6 +18,10 @@ def _prepare_available_optional_effect(host, item, raw_effect, effect):
     if unavailable_optional_combat_removal(host, raw_effect, effect):
         return None
     try:
+        from ..rules.suspended_time_triggers import unavailable_option
+
+        if unavailable_option(host, item, effect):
+            return None
         from ..rules.self_death_exile_reflexive import unavailable_return_exile
         if unavailable_return_exile(host, item, effect):
             return None

@@ -322,6 +322,12 @@ def _bind_program_effects(
         required.update(_spacecraft_anthem_requirements(program))
     except (ValueError, TypeError, KeyError) as exc:
         blockers.add(f"runtime_spacecraft_anthem:invalid:{exc}")
+    from ..rules.linked_exile_characteristics import modifier_requirements
+
+    try:
+        required.update(modifier_requirements(program))
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        blockers.add(f"runtime_linked_modifier:invalid:{exc}")
     from ..rules.node_capability_shapes import blocker_shrink_requirements
     try:
         required.update(blocker_shrink_requirements(program))
@@ -588,6 +594,12 @@ def bind_card_program_runtime(
 
     blockers.update(linked_death_cast_blockers(card_program.abilities))
     blockers.update(linked_graveyard_combat_pair_blockers(card_program.abilities))
+    from ..rules.linked_exile_characteristics import validate_modifier_pair
+
+    try:
+        validate_modifier_pair(card_program.abilities)
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        blockers.add(f"runtime_linked_modifier:invalid:{exc}")
     from ..rules.linked_graveyard_combat import pair_blockers as station_graveyard_blockers
     blockers.update(station_graveyard_blockers(card_program.abilities))
     from ..rules.linked_entry_vehicle_copy import pair_blockers as linked_vehicle_copy_pair_blockers
@@ -717,6 +729,7 @@ def _runtime_binding_report(ability_bindings, basis, blockers, card_program, com
                 blocker.startswith("trust_basis:")
                 or blocker.startswith("runtime_linked_color_cast_group:")
                 or blocker.startswith(("runtime_linked_hand_mana_group:", "runtime_linked_hand_copy_group:"))
+                or blocker.startswith("runtime_linked_modifier:")
                 or blocker.startswith("runtime_linked_graveyard_station:")
                 or blocker.startswith("runtime_linked_graveyard_mana_group:")
                 or blocker == "compatibility_provenance:missing"

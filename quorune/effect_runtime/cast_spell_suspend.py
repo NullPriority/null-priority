@@ -11,7 +11,8 @@ from ..errors import GameRuleError
 from ..event_spell_copy_model import EVENT_SPELL_COPY_CONTEXT
 from ..replacement.immutable import FrozenMap
 from ..rules.cast_spell_suspend import (
-    ATTACK_EXILE_VERSION, LIBRARY_EXILE_VERSION, suspension_result,
+    ATTACK_EXILE_VERSION, CONTROLLER_LIBRARY_EXILE_VERSION, EXTERNAL_VERSIONS,
+    LIBRARY_EXILE_VERSION, suspension_result,
     FIELD, SELF_SUSPEND_CAPABILITY, SELF_SUSPEND_COUNTERS, SELF_SUSPEND_VERSION, TIME_COUNTERS,
     is_closed_cast_spell_suspend_program,
 )
@@ -65,7 +66,7 @@ def _separate_replacement_selections(selections, counter_event_id):
 
 
 def apply_cast_spell_suspend(host, effect, *, actor, reason):
-    if effect.get(FIELD) in (ATTACK_EXILE_VERSION, LIBRARY_EXILE_VERSION):
+    if effect.get(FIELD) in EXTERNAL_VERSIONS:
         return _apply_external_suspension(host, effect, actor=actor, reason=reason)
     if effect.get(FIELD) == SELF_SUSPEND_VERSION:
         return _apply_self_suspend(host, effect, actor=actor, reason=reason)
@@ -196,14 +197,15 @@ class SuspensionArrival:
 
 def _external_trigger(host, item, actor, version):
     program = host.semantics.get(item.semantic_key) if item and item.semantic_key else None
-    if (item is None or item.kind not in {"triggered_ability", "triggered_ability_copy"}
+    if (type(version) is not int or version not in EXTERNAL_VERSIONS
+            or item is None or item.kind not in {"triggered_ability", "triggered_ability_copy"}
             or item.controller != actor or actor not in host.active_seats
             or item.context.get("currently_resolving") is not True
             or program is None or not host.semantic_program_is_current_trusted(program)
             or not is_closed_cast_spell_suspend_program(program)
             or program.effects[0].get(FIELD) != version):
         raise GameRuleError("External suspension requires its original resolving trigger")
-    events = {"creature.attacks"} if version == ATTACK_EXILE_VERSION else {"permanent.enter", "creature.attacks"}
+    events = {"permanent.enter", "creature.attacks"} if version == LIBRARY_EXILE_VERSION else {"creature.attacks"}
     if (item.context.get("event") not in events
             or len(item.targets) != int(version == ATTACK_EXILE_VERSION)):
         raise GameRuleError("The suspension event no longer matches its producer")
@@ -211,9 +213,15 @@ def _external_trigger(host, item, actor, version):
         from ..attack_transition_model import AttackTransitionEvent
 
         declaration = AttackTransitionEvent.from_dict(item.context.get("attack_transition"))
-        if (declaration.transition_id != item.context.get("event_id")
+        if (not declaration.assignments or declaration.transition_id != item.context.get("event_id")
                 or item.context.get("controller") != declaration.active_player
                 or len(declaration.assignments) != item.context.get("attacker_count")
+                or version == CONTROLLER_LIBRARY_EXILE_VERSION and (
+                    type(item.context.get("attacker_count")) is not int or not item.source_object_id
+                    or item.kind == "triggered_ability" and actor != declaration.active_player
+                    or item.kind == "triggered_ability_copy" and (
+                        type(item.context.get("copied_from_stack")) is not str
+                        or item.context["copied_from_stack"] in ("", item.ref)))
                 or version == LIBRARY_EXILE_VERSION and not any(
                     row.attacker_object_id == item.source_object_id for row in declaration.assignments)):
             raise GameRuleError("The suspension lost its declared attack")
@@ -232,7 +240,7 @@ def bind_suspension_counter_choice(host, item, effect, selection, events):
     """
     version = effect.get(FIELD)
     if (effect.get("op") != "exile" or type(version) is not int
-            or version not in (ATTACK_EXILE_VERSION, LIBRARY_EXILE_VERSION)
+            or version not in EXTERNAL_VERSIONS
             or len(events) != 1 or events[0].kind != "counter.place"):
         return None
     event, = events
@@ -299,7 +307,7 @@ def commit_suspension_arrival(host, arrival, *, card, origin, origin_identity, r
     )
 
 
-def _move_for_suspension(host, item, card, selections, *, with_counters, reason):
+def _move_for_suspension(host, item, card, selections, *, with_counters, reason, then_count=None):
     from ..semantic_runtime.zone_replacements import (
         capture_zone_change_replacement_snapshot, prepare_zone_change_replacement_snapshot,
     )
@@ -332,7 +340,7 @@ def _move_for_suspension(host, item, card, selections, *, with_counters, reason)
     if with_counters:
         record_cast_suspension(host, card)
     elif "land" not in host._effective_type_parts(card)[0]:
-        _settle_exile_suspension(host, card, actor=item.controller, amount=2, reason=reason,
+        _settle_exile_suspension(host, card, actor=item.controller, amount=then_count, reason=reason,
                                  selections=selections.pop(counter, ()), event_id=counter)
     else:
         return None
@@ -347,6 +355,11 @@ def _apply_external_suspension(host, effect, *, actor, reason):
         item = next((row for row in host.state.stack if row.ref == source.stack_ref), None)
         version = effect[FIELD]
         _external_trigger(host, item, actor, version)
+        if version == CONTROLLER_LIBRARY_EXILE_VERSION:
+            from ..semantic_runtime.context import semantic_source_context
+
+            if source.to_dict() != semantic_source_context(item, host.state.cards).to_dict():
+                raise ValueError("The controller scan lost its original resolving source")
         expected, _ = suspension_result(version)
         target = None
         if version == ATTACK_EXILE_VERSION:
@@ -387,7 +400,10 @@ def _apply_external_suspension(host, effect, *, actor, reason):
                 if top.object_id in seen:
                     break
                 seen.add(top.object_id)
-                result = _move_for_suspension(host, item, top, selections, with_counters=False, reason=reason)
+                result = _move_for_suspension(
+                    host, item, top, selections, with_counters=False, reason=reason,
+                    then_count=expected["then_time_counters"],
+                )
         if selections:
             raise GameRuleError("Suspension has an unused or stale replacement choice")
     return result

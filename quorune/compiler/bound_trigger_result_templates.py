@@ -182,6 +182,10 @@ def _bound_trigger_combat_and_end_step_result(binding, body, *, card_name, effec
 
 
 def bound_trigger_effect_template(binding, body, *, card_name, effect_template, source_counter_variants):
+    if binding.event.value == "creature.attacks":
+        from .event_outcome_templates import paid_attack_counter_template
+        if paid := paid_attack_counter_template(binding, body):
+            return paid
     if binding.variant in {"controller_attack_batch", "source_enters_or_attacks"}:
         from .cast_spell_suspend_templates import external_suspension_template
         if suspension := external_suspension_template(binding, body):

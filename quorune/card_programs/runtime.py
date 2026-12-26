@@ -1291,6 +1291,11 @@ def _continuous_component_source_context(
             )[1],
         )
         linked_characteristic_cards = face_up_characteristic_links(state, source, characteristic_link_binding(descriptor))
+    elif handler_id == linked_exile_char_mod.MODIFIER_HANDLER:
+        from ..rules.linked_exile_characteristics import face_up_characteristic_links, modifier_link
+
+        pair, _ = modifier_link(descriptor)
+        linked_characteristic_cards = face_up_characteristic_links(state, source, pair)
 
     linked_ability_pair = None
     if handler_id in {LINKED_EXILE_ACTIVATION_HANDLER, LINKED_SELF_ACTIVATION_HANDLER}:

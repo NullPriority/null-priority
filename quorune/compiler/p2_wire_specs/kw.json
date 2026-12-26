@@ -898,45 +898,6 @@
       ]
     },
     {
-      "handler_id": "kw2-suspend-the-tenth-doctor",
-      "source": "p2_wire_kw2_suspend",
-      "card_name": "The Tenth Doctor",
-      "face_name": "The Tenth Doctor",
-      "nodes": [
-        {
-          "match": {
-            "startswith": "Allons-y! \u2014 Whenever you attack,"
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "combat.attackers_declared",
-          "template_id": "kw2-suspend-tenth-doctor-allonsy-v1",
-          "effects": [
-            {
-              "op": "kw2_suspend_exile_top_nonland_grant",
-              "time_counters": 3
-            }
-          ],
-          "mechanics": [
-            "suspend-external-grant"
-          ],
-          "capability_deps": [
-            "casting.suspend.external_grant",
-            "casting.lifecycle.fixed_public",
-            "casting.lifecycle.fixed_zone_cast",
-            "counter.placement.quantity_replacement",
-            "zone.change.destination_replacement",
-            "trigger.placement.apnap"
-          ],
-          "lowerable": false,
-          "preserve_fields": [
-            "cost"
-          ],
-          "reason": "The Tenth Doctor exiles top nonland card with 3 time counters and suspend"
-        }
-      ]
-    },
-    {
       "handler_id": "kw2-suspend-the-face-of-boe",
       "source": "p2_wire_kw2_suspend",
       "card_name": "The Face of Boe",

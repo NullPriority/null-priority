@@ -39,6 +39,9 @@ def is_graveyard_type_opponent_upkeep_binding(event, condition):
 
 
 def event_player_target_runtime_dependencies(program):
+    from .paid_attack_counter_results import SOURCE_TAP, defender_target_dependencies
+    if SOURCE_TAP in program.capability_dependencies:
+        return defender_target_dependencies(program)
     return EventPlayerTargets.dependencies(program)
 
 

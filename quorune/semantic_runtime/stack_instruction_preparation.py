@@ -81,6 +81,11 @@ def _prepare_marker_and_emblem_effect(host, item, raw_effect, instruction_pointe
         uses_each_opponent_upkeep_damage_emblem,
     )
 
+    from ..rules.suspended_time_triggers import MARKER as TIME_REMOVAL, remove_one_time_counter
+
+    if TIME_REMOVAL in raw_effect:
+        remove_one_time_counter(host, item, raw_effect)
+        return True, None
     if uses_each_opponent_upkeep_damage_emblem(raw_effect):
         try:
             each_opponent_upkeep_damage_emblem_spec(raw_effect, materialized=False)

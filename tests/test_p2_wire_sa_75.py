@@ -215,12 +215,25 @@ class P2WireSa75Tests(unittest.TestCase):
         )
 
     def test_p2_wire_sa_75_assaultron_dominator_exact_and_fail_closed(self) -> None:
-        self._assert_fail_closed_and_exact(
-            "Assaultron Dominator",
-            CAP_ASSAULTRON_DOMINATOR,
-            exact_indices=(0,),
-            wired_indices=(1,),
-        )
+        card = self.db.lookup("Assaultron Dominator")
+        ir = compile_oracle_card(card, capability_registry=self.base_reg, capability_profile=PROFILE)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        nodes = ir.faces[0].nodes
+        self.assertEqual(2, len(nodes))
+        self.assertTrue(all(n.lowerable and n.exact and not n.residual_ids for n in nodes))
+        self.assertEqual("fixed-counter-public-attack-trigger-v1", nodes[-1].template_id)
+        self.assertIn(CAP_ASSAULTRON_DOMINATOR, nodes[-1].capability_dependencies)
+        programs = generated_programs(self.db, card, capability_registry=self.base_reg, capability_profile=PROFILE)
+        self.assertEqual(2, len(programs))
+        missing = registry_without_caps(self.base_reg, CAP_ASSAULTRON_DOMINATOR, normalize_dependencies=True)
+        denied = compile_oracle_card(card, capability_registry=missing, capability_profile=PROFILE)
+        self.assertTrue(all(n.exact for n in denied.faces[0].nodes[:-1]))
+        self.assertFalse(denied.faces[0].nodes[-1].exact)
+        blockers = {b for r in denied.faces[0].residuals for b in r.blockers}
+        self.assertIn("capability:missing:" + CAP_ASSAULTRON_DOMINATOR, blockers)
+        unregistered = compile_oracle_card(card, capability_registry=None, capability_profile=PROFILE)
+        self.assertIn("capability:" + CAP_ASSAULTRON_DOMINATOR,
+                      {b for r in unregistered.faces[0].residuals for b in r.blockers})
 
     def test_p2_wire_sa_75_assaultron_dominator_rulings(self) -> None:
         attacker = {"id": "r1", "controller": "p1", "types": ("Artifact", "Creature"), "subtypes": ("Robot",)}

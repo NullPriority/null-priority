@@ -2730,6 +2730,33 @@
       ]
     },
     {
+      "id": "suspended-source-time-removal",
+      "patterns": [
+        "quorune/card_programs/runtime_requirements_event_resolvers.py",
+        "quorune/compiler/early_typed_event_nodes.py",
+        "quorune/compiler/suspended_time_triggers.py",
+        "quorune/counter_removal.py",
+        "quorune/rules/event_subscriptions.py",
+        "quorune/rules/spell_cast_events.py",
+        "quorune/rules/suspended_time_triggers.py",
+        "quorune/semantic_choices/optional_effect.py",
+        "quorune/semantic_runtime/optional_effect_availability.py",
+        "quorune/semantic_runtime/stack_instruction_preparation.py",
+        "quorune/suspend.py",
+        "quorune/trigger_discovery.py",
+        "quorune/zone_trigger_events.py",
+        "tests/fixtures/p2-support-catalog.json",
+        "tests/test_suspended_time_triggers.py"
+      ],
+      "test_modules": [
+        "test_card_program_trust",
+        "test_cast_spell_suspend",
+        "test_suspend_intervening_condition",
+        "test_suspend_rules",
+        "test_suspended_time_triggers"
+      ]
+    },
+    {
       "id": "fixed-suspend-lifecycle-contract",
       "patterns": [
         "quorune/cast_lifecycles.py",
@@ -7088,12 +7115,32 @@
         "quorune/compiler/fixed_effect_payment_templates.py",
         "quorune/compiler/optional_payment_templates.py",
         "quorune/semantic_choices/fixed_effect_payment.py",
-        "tests/fixtures/fixed-energy-payment-cards.json"
+        "tests/fixtures/fixed-energy-payment-cards.json",
+        "quorune/card_programs/event_subscription_requirements.py",
+        "quorune/compiler/bound_trigger_result_templates.py",
+        "quorune/compiler/counter_trigger_results.py",
+        "quorune/compiler/event_outcome_templates.py",
+        "quorune/compiler/p2_wire_specs/sa_57_70.json",
+        "quorune/compiler/p2_wire_specs/sa_71_80.json",
+        "quorune/rules/event_player_targets.py",
+        "quorune/rules/fixed_effect_clause_shapes.py",
+        "quorune/rules/fixed_effect_payment_shapes.py",
+        "quorune/rules/paid_attack_counter_results.py",
+        "quorune/selection/targeting.py",
+        "quorune/semantic_choices/scalar.py",
+        "quorune/semantic_runtime/stack_effect_binding.py",
+        "quorune/trigger_discovery.py",
+        "tests/test_fixed_energy_payments.py",
+        "tests/test_p2_wire_sa_62.py",
+        "tests/test_p2_wire_sa_75.py"
       ],
       "test_modules": [
         "test_fixed_energy_payments",
         "test_fixed_optional_mana_payment_triggers",
-        "test_card_program_trust"
+        "test_card_program_trust",
+        "test_optional_counter_payments",
+        "test_p2_wire_sa_62",
+        "test_p2_wire_sa_75"
       ]
     },
     {
@@ -30706,14 +30753,24 @@
         "quorune/semantic_runtime/linked_exile_characteristics.py",
         "scripts/update_module_classifications.py",
         "tests/fixtures/linked-exile-characteristics-cards.json",
-        "tests/test_linked_exile_characteristics.py"
+        "tests/test_linked_exile_characteristics.py",
+        "quorune/card_programs/binding.py",
+        "quorune/composition_ordering.py",
+        "quorune/continuous_stat_operations.py",
+        "tests/test_linked_exile_modifiers.py"
       ],
       "test_modules": [
         "test_continuous_effect_components",
         "test_entry_copy_predicates",
         "test_linked_exile_characteristics",
         "test_linked_exile_copy",
-        "test_linked_exile_return"
+        "test_linked_exile_return",
+        "test_card_program_trust",
+        "test_equipped_exiled_target_search",
+        "test_exile_count_reveal",
+        "test_linked_exile_modifiers",
+        "test_p1_wave11_e2e_and_acrobatics",
+        "test_second_landfall_reveal_until_subtype_match"
       ]
     },
     {
@@ -35259,7 +35316,11 @@
         "quorune/zone_object_state.py",
         "quorune/zone_transition_model.py",
         "tests/test_p2_wire_sa_20.py",
-        "tests/test_p2_wire_sa_23.py"
+        "tests/test_p2_wire_sa_23.py",
+        "quorune/compiler/p2_wire_specs/kw.json",
+        "quorune/semantic_choices/time_travel.py",
+        "tests/test_rules_kw2_suspend_goad_msc.py",
+        "tests/test_time_travel.py"
       ],
       "test_modules": [
         "test_p2_wire_sa_20",
@@ -35270,7 +35331,8 @@
         "test_cast_spell_suspend",
         "test_event_spell_copy",
         "test_suspend_rules",
-        "test_rules_kw2_suspend_goad_msc"
+        "test_rules_kw2_suspend_goad_msc",
+        "test_time_travel"
       ]
     },
     {
@@ -35404,14 +35466,18 @@
         "quorune/semantic_choices/payments.py",
         "quorune/token_copy_references.py",
         "tests/fixtures/fixed-qualified-stack-copy-cards.json",
-        "tests/test_fixed_qualified_stack_copy.py"
+        "tests/test_fixed_qualified_stack_copy.py",
+        "quorune/compiler/p2_wire_specs/battlemages_bracers.json",
+        "tests/test_battlemages_bracers.py"
       ],
       "test_modules": [
         "test_card_program_trust",
         "test_fixed_qualified_stack_copy",
         "test_fixed_stack_spell_copy",
         "test_fixed_optional_mana_payment_triggers",
-        "test_event_spell_copy"
+        "test_event_spell_copy",
+        "test_battlemages_bracers",
+        "test_equipped_activation_copy"
       ]
     },
     {

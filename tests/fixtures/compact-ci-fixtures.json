@@ -7352,6 +7352,28 @@
     },
     {
       "card_names": [
+        "The Tenth Doctor"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Read The Tenth Doctor and its rulings in both the selected catalog and the focused comparison database.",
+      "source": "tests/test_time_travel.py",
+      "symbol": "ControllerAttackLibrarySuspendTests._catalog"
+    },
+    {
+      "card_names": [
+        "The Tenth Doctor"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Use the printed name of The Tenth Doctor to register the attack trigger and the time travel activation.",
+      "source": "tests/test_time_travel.py",
+      "symbol": "ControllerAttackLibrarySuspendTests._programs"
+    },
+    {
+      "card_names": [
         "Armageddon Clock",
         "Endbringer's Revel",
         "Excavation",

@@ -1197,6 +1197,11 @@ def _recheck_priority_event_conditions(host, program, *, context, controller, so
 
 def source_event_intervening_recheck(host, program, *, context, controller, source_object_id):
     """Recheck a condition whose source occurrence carries the relevant facts."""
+    from .suspended_time_triggers import COVERAGE as SUSPENDED_TIME, intervening_holds
+
+    if SUSPENDED_TIME in program.coverage:
+        return intervening_holds(host, program, context=context, controller=controller,
+                                 source_object_id=source_object_id)
     from .turned_face_up_fight import COVERAGE as TURN_UP_FIGHT, still_a_creature
 
     if TURN_UP_FIGHT in program.coverage:

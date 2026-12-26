@@ -69,7 +69,6 @@ def default_continuous_effect_component_registry(
     from .attached_commander_protection import AttachedCommanderProtectionHandler
     from .player_outcomes import MatchOutcomeRestrictionHandler
     from .soulbond import SoulbondPairedGrantHandler
-    from .linked_exile_characteristics import LinkedExileCharacteristicsHandler
     from .linked_exile_activations import LinkedExileActivatedGrantHandler, LinkedSelfExileActivatedGrantHandler
     from .fixed_characteristic_settings import (
         FixedCharacteristicSettingsHandler, ConditionalCharacteristicSettingsHandler,
@@ -108,7 +107,7 @@ def default_continuous_effect_component_registry(
             ChosenCharacteristicsHandler(),
             LinkedColorProtectionHandler(),
             LinkedCardTypeProtectionHandler(),
-            LinkedExileCharacteristicsHandler(),
+            *_linked_characteristic_components(),
             LinkedExileActivatedGrantHandler(),
             LinkedSelfExileActivatedGrantHandler(),
             LinkedPlayerProtectionHandler(),
@@ -210,6 +209,16 @@ def _graveyard_grant_components():
         else ()
     )
     return (GraveyardUnearthGrantHandler(), *encore)
+
+
+def _linked_characteristic_components():
+    from ..linked_exile_characteristic_model import MODIFIER_CAPABILITY
+    from .linked_exile_characteristics import LinkedExileCharacteristicsHandler, LinkedExileModifierHandler
+
+    components = (LinkedExileCharacteristicsHandler(),)
+    if load_default_capability_registry().capability(MODIFIER_CAPABILITY) is not None:
+        components += (LinkedExileModifierHandler(),)
+    return components
 
 
 def _attached_type_and_control_components():

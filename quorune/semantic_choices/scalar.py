@@ -623,6 +623,7 @@ class ChooseOptionHandler:
     continuation_fields: tuple[str, ...] = (
         "options",
         "then_by_choice",
+        "paid_attacker_counter_choice",
         "reselect_attack", "_reselection_identity", "_recipients",
         "chosen_opponent_hand_surplus_version",
         "_legal_values",
@@ -694,6 +695,15 @@ class ChooseOptionHandler:
         effect: Mapping[str, Any],
         context: SemanticChoiceContext,
     ) -> SemanticChoicePreparation:
+        from ..rules.paid_attack_counter_results import CHOICE_FIELD, validate_paid_choice
+        if CHOICE_FIELD in effect:
+            if context.actor != context.stack_controller:
+                raise SemanticChoiceError("Only the resolving attack controller can choose")
+            if not validate_paid_choice(effect, context.query, actor=context.actor, stack_ref=context.stack_ref):
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    reason="The declared attacker is no longer present",
+                )
         from ..rules.creature_exchange_payment import FIELD as CREATURE_EXCHANGE, QUOTE as CREATURE_EXCHANGE_QUOTE
         if CREATURE_EXCHANGE in effect or CREATURE_EXCHANGE_QUOTE in effect:
             from .creature_exchange_payment import prepare_creature_exchange, prepare_creature_exchange_payment
@@ -871,6 +881,10 @@ class ChooseOptionHandler:
         response: Mapping[str, Any],
         query: SemanticChoiceQuery,
     ) -> SemanticChoiceCompletion:
+        from ..rules.paid_attack_counter_results import CHOICE_FIELD, validate_paid_choice
+        if CHOICE_FIELD in continuation.effect:
+            validate_paid_choice(continuation.effect, query, actor=continuation.semantic_frame.controller,
+                                 stack_ref=continuation.stack_ref, response=response)
         dispatched = self._dispatch_complete_handler(continuation, response, query)
         if dispatched is not None:
             return dispatched

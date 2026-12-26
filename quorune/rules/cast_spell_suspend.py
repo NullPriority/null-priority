@@ -9,7 +9,7 @@ from ..event_spell_copy_model import (
 )
 from ..replacement.immutable import thaw_value
 from .condition_schema_common import controller_spell_number_condition
-from .effect_shape_walkers import nested_effects
+from .effect_shape_walkers import contains_nested_key, nested_effects
 from .spell_closure_common import is_unconditional_direct_spell_program
 from ..native_rules import native as _native_codecs
 from .rdup_5_common import is_closed_native_program
@@ -113,9 +113,12 @@ def hand_mana_suspend_shape():
 
 
 
-# Separate envelopes for the two public producers. Cast-copy and self-exile remain v1/v2.
+# Distinct external producers. Cast-copy and self-exile remain v1/v2.
 ATTACK_EXILE_VERSION = 3
 LIBRARY_EXILE_VERSION = 4
+CONTROLLER_LIBRARY_EXILE_VERSION = 5
+EXTERNAL_VERSIONS = (ATTACK_EXILE_VERSION, LIBRARY_EXILE_VERSION, CONTROLLER_LIBRARY_EXILE_VERSION)
+CONTROLLER_LIBRARY_EXILE_CAPABILITY = "trigger.attack.exile_until_nonland_suspend_three"
 ATTACK_EXILE_CAPABILITY = "trigger.attack.graveyard_nonland_exile_two_time_suspend"
 LIBRARY_EXILE_CAPABILITY = "trigger.enter_or_attack.exile_until_nonland_suspend_two"
 _EXTERNAL_DEPENDENCIES = (
@@ -130,6 +133,12 @@ LIBRARY_EXILE_DEPENDENCIES = (
     LIBRARY_EXILE_CAPABILITY, "trigger.subscription.fixed_multi_event",
     "trigger.event.normalized_zone_change", *_EXTERNAL_DEPENDENCIES,
 )
+CONTROLLER_LIBRARY_EXILE_DEPENDENCIES = (CONTROLLER_LIBRARY_EXILE_CAPABILITY, *_EXTERNAL_DEPENDENCIES)
+_CONTROLLER_SCAN_COVERAGE = frozenset({
+    "cr-603-handling-triggered-abilities", "fixed-typed-event-effect-trigger",
+    "trigger-event-normalized-public-action", "generated_oracle_ir", "triggered_ability",
+    "current_ability_fragment_required", "one_or_more_event_batch",
+})
 
 
 def suspension_result(version):
@@ -141,11 +150,15 @@ def suspension_result(version):
                 target.to_target_schema())
     if type(version) is int and version == LIBRARY_EXILE_VERSION:
         return ({"op": "exile", FIELD: version, "until": "nonland", "then_time_counters": 2}, None)
+    if type(version) is int and version == CONTROLLER_LIBRARY_EXILE_VERSION:
+        return ({"op": "exile", FIELD: version, "until": "nonland", "then_time_counters": 3}, None)
     raise ValueError("Unknown external suspension instruction")
 
 
 def suspension_trigger(version):
-    if version == ATTACK_EXILE_VERSION:
+    if type(version) is not int or version not in EXTERNAL_VERSIONS:
+        raise ValueError("Unknown external suspension trigger")
+    if version in (ATTACK_EXILE_VERSION, CONTROLLER_LIBRARY_EXILE_VERSION):
         return "creature.attacks", {"field": "controller", "op": "eq", "value": "$source.controller"}
     from .event_subscriptions import FixedEventSubscription, fixed_event_subscription_condition
 
@@ -161,7 +174,7 @@ def _external_capabilities(effects, target_schema):
         return ()
     effect, = effects
     version = effect.get(FIELD)
-    if type(version) is not int or version not in (ATTACK_EXILE_VERSION, LIBRARY_EXILE_VERSION):
+    if type(version) is not int or version not in EXTERNAL_VERSIONS:
         return ()
     expected, target = suspension_result(version)
     placing = "with_time_counters" if target else "then_time_counters"
@@ -169,6 +182,8 @@ def _external_capabilities(effects, target_schema):
             or thaw_value(target_schema) != target
             or target is not None and type(target_schema["count"]) is not int):
         return ()
+    if version == CONTROLLER_LIBRARY_EXILE_VERSION:
+        return CONTROLLER_LIBRARY_EXILE_DEPENDENCIES
     return ATTACK_EXILE_DEPENDENCIES if target else LIBRARY_EXILE_DEPENDENCIES
 
 
@@ -176,19 +191,25 @@ def _external_program_requirements(program, required):
     version = program.effects[0][FIELD]
     event, condition = suspension_trigger(version)
     coverage = set(program.coverage)
+    if version == CONTROLLER_LIBRARY_EXILE_VERSION and coverage != _CONTROLLER_SCAN_COVERAGE:
+        raise ValueError("The controller library scan requires its exact trigger coverage")
     if (program.event != event or program.active_zone != "battlefield"
             or thaw_value(program.event_condition) != condition or program.handlers
             or program.cost_schema is not None or program.trigger_limit is not None
             or "intervening_condition" in coverage or program.provenance.get("granted_only")
             or "current_ability_fragment_required" not in coverage
-            or ("one_or_more_event_batch" in coverage) != (version == ATTACK_EXILE_VERSION)
+            or ("one_or_more_event_batch" in coverage) != (version != LIBRARY_EXILE_VERSION)
             or ("fixed_multi_event_subscription" in coverage) != (version == LIBRARY_EXILE_VERSION)):
         raise ValueError("A suspension trigger lost its exact attack or enter subscription")
     return required
 
 
 def cast_spell_suspend_node_capabilities(*, effects, target_schema, mechanics):
-    if any(row.get(FIELD) in (ATTACK_EXILE_VERSION, LIBRARY_EXILE_VERSION) for row in nested_effects(effects)):
+    if (contains_nested_key(effects, "then_time_counters")
+            or any(row.get(FIELD) in EXTERNAL_VERSIONS for row in nested_effects(effects))):
+        if (len(effects) == 1 and effects[0].get(FIELD) == CONTROLLER_LIBRARY_EXILE_VERSION
+                and set(mechanics) - _CONTROLLER_SCAN_COVERAGE):
+            return ()
         if set(mechanics).intersection({MECHANIC, SELF_SUSPEND_MECHANIC, HAND_MANA_SUSPEND, PROTECTED_SELF_SUSPEND}):
             return ()
         return _external_capabilities(effects, target_schema)
@@ -220,7 +241,7 @@ def cast_spell_suspend_node_capabilities(*, effects, target_schema, mechanics):
                 or thaw_value(tuple(effects)) != list(draw_then_self_suspend_effects())):
             return ()
         return SELF_SUSPEND_DEPENDENCIES
-    if MECHANIC not in mechanics and not any(FIELD in effect for effect in nested_effects(effects)):
+    if MECHANIC not in mechanics and not contains_nested_key(effects, FIELD):
         return None
     if (not {MECHANIC, EVENT_SPELL_COPY_MECHANIC} <= set(mechanics) or target_schema is not None
             or len(effects) != 2 or type(effects[1].get(FIELD)) is not int
@@ -234,11 +255,11 @@ def cast_spell_suspend_runtime_dependencies(program):
         effects=(*program.effects, *program.handlers), target_schema=program.target_schema,
         mechanics=program.coverage,
     )
-    external = {ATTACK_EXILE_CAPABILITY, LIBRARY_EXILE_CAPABILITY}
+    external = {ATTACK_EXILE_CAPABILITY, LIBRARY_EXILE_CAPABILITY, CONTROLLER_LIBRARY_EXILE_CAPABILITY}
     declared = external.intersection(getattr(program, "capability_dependencies", ()))
     if required and external.intersection(required):
         if declared - set(required):
-            raise ValueError("The two external suspension authorities cannot be substituted")
+            raise ValueError("External suspension authorities cannot be substituted")
         return _external_program_requirements(program, required)
     if declared:
         raise ValueError("External suspension requires its exact movement and grant")
