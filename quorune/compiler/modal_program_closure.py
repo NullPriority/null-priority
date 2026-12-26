@@ -75,7 +75,10 @@ def is_closed_fixed_modal_program(program: SemanticProgram) -> bool:
         )
     )
     try:
+        from ..rules.attack_event_results import player_attack_mode_dependencies
+
         required.update(attached_attack_modal_counter_dependencies(program))
+        required.update(player_attack_mode_dependencies(program))
     except ValueError:
         return False
     if program.event == "activate":

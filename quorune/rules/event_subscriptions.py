@@ -1353,6 +1353,11 @@ def _recheck_attack_or_entry_occurrence(host, program, *, context, controller, s
             and program.event_condition.get("field") == "other_creatures_on_battlefield_at_least"):
         return other_creatures_on_battlefield_at_least_holds(host, program.event_condition, context, controller=controller)
     try:
+        from .attack_batches import SOLE_PLAYER_ATTACK_FIELD, sole_player_attack_recheck
+
+        if (isinstance(program.event_condition, Mapping)
+                and program.event_condition.get("field") == SOLE_PLAYER_ATTACK_FIELD):
+            return sole_player_attack_recheck(host, context)
         if DECLARED_ATTACK_POWER_COVERAGE in program.coverage:
             from .attack_batches import declared_attack_power_recheck
             return declared_attack_power_recheck(program, context, controller=controller, source_object_id=source_object_id)

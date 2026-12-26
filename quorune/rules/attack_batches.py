@@ -383,6 +383,53 @@ def seal_attack_declaration(event, characteristic_contexts):
     }) for member, recipient in declared_attack_groups(event).members())
 
 
+SOLE_PLAYER_ATTACK_FIELD = "controlled_sole_attacker_of_player"
+
+
+def sole_player_attack_condition():
+    return {"field": SOLE_PLAYER_ATTACK_FIELD, "op": "eq", "value": True}
+
+
+def _sole_player_attack(context):
+    """CR 508.3a. Use the complete declaration, including teammates' assignments."""
+    transition = AttackTransitionEvent.from_dict(context.get("attack_transition"))
+    groups = declared_attack_groups(transition)
+    member = next(((attacker, recipient) for attacker, recipient in groups.members()
+                   if attacker.reference == context.get("card")), None)
+    if member is None:
+        raise ValueError("The attack occurrence is absent from its declaration")
+    attacker, recipient = member
+    if (transition.transition_id != context.get("event_id")
+            or attacker.controller != context.get("controller")
+            or recipient.reference != context.get("defender")
+            or recipient.defending_player != context.get("defending_player")
+            or context.get("attacked_recipient_kind", recipient.kind.value) != recipient.kind.value):
+        raise ValueError("The player attack lost its original assignment")
+    if recipient.kind is not AttackRecipientKind.PLAYER or any(
+        other.object_id != attacker.object_id for other, _ in groups.members(recipient)
+    ):
+        return None
+    return attacker, recipient.reference
+
+
+def sole_player_attack_recheck(host, context):
+    """CR 603.4. Only the other creatures attacking that player are a live condition."""
+    from ..event_counter_reference import EVENT_COUNTER_CONTEXT
+    from .casting.public_conditions import current_creature_attacking_controller
+
+    occurrence = _sole_player_attack(context)
+    if occurrence is None or context.get("event") != "creature.attacks":
+        raise ValueError("The intervening condition requires the original sole player attack")
+    attacker, defender = occurrence
+    if context.get(EVENT_COUNTER_CONTEXT) != {
+        "reference": attacker.reference, "logical_object_id": attacker.logical_object_id,
+    }:
+        raise ValueError("The player attack lost its declared creature incarnation")
+    return not current_creature_attacking_controller(
+        host, defender, exclude_logical_object_id=attacker.logical_object_id,
+    )
+
+
 def direct_player_attack_facts(
     event: AttackTransitionEvent | DeclaredAttackGroups | None, initiative_holder: str | None,
 ) -> tuple[FrozenMap, ...]:
@@ -664,6 +711,10 @@ def attack_declaration_condition_actual(host, condition, *, source, context):
         return True, declared_attacker_has_equal_power_and_toughness(context)
     if field == ATTACK_BATCH_CONDITION:
         return True, qualified_attack_match_count(source, condition, context)
+    if field == SOLE_PLAYER_ATTACK_FIELD:
+        if condition != sole_player_attack_condition() or condition["value"] is not True:
+            raise ValueError("A sole player attack needs its closed declaration condition")
+        return True, context.get("controller") == source.controller and _sole_player_attack(context) is not None
     from . import source_attack_legendary_coattacker
 
     if field in (source_attack_legendary_coattacker.EQUIPPED_FIELD, source_attack_legendary_coattacker.SOURCE_FIELD):
@@ -839,6 +890,10 @@ def _direct_player_attack_event_dependencies(program, condition):
 
 
 def qualified_attack_batch_runtime_dependencies(program):
+    from .attack_event_results import player_attack_mode_dependencies
+
+    if required := player_attack_mode_dependencies(program):
+        return required
     if required := _attacked_permanent_runtime_dependencies(program):
         return required
     from .source_attack_legendary_coattacker import runtime_dependencies as legendary_coattacker_dependencies

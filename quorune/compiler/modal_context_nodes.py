@@ -311,6 +311,38 @@ def _attack_or_opponent_spell_target_modal_node(*, node_id, rows, oracle_text, c
     return (node,), tuple(residuals)
 
 
+def _sole_player_attack_modes(node_id, rows, oracle_text, capability_registry, capability_profile):
+    if len(rows) != 3 or tuple(" ".join(row[1].split()).replace("’", "'").casefold() for row in rows) != (
+        "whenever a creature you control attacks a player, if no other creatures are attacking that player, choose one —",
+        "• standoff — it gains double strike until end of turn.",
+        "• ghost — it can't be blocked this turn.",
+    ):
+        return None
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..rules.attack_batches import sole_player_attack_condition
+    from ..rules.attack_event_results import (
+        PLAYER_ATTACK_MODE_COVERAGE, PLAYER_ATTACK_MODE_TEMPLATE, player_attack_mode_capabilities, player_attack_modes,
+    )
+    from .gated_node import build_gated_triggered_node
+
+    schema = player_attack_modes()
+    branches = (mechanic for mode in schema["modes"].values() for mechanic in mode["mechanics"])
+    span = SourceSpan(rows[0][2].start, rows[-1][2].end, rows[0][2].line)
+    residuals: list[OracleResidual] = []
+    node = build_gated_triggered_node(
+        node_id=node_id, line=oracle_text[span.start:span.end], span=span, residuals=residuals,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        template_id=PLAYER_ATTACK_MODE_TEMPLATE, dependencies=player_attack_mode_capabilities(schema),
+        event="creature.attacks", event_condition=sole_player_attack_condition(), target_schema=schema,
+        mechanics=tuple(dict.fromkeys(("fixed-nonrepeating-modal", "cr-603-handling-triggered-abilities",
+                                      "fixed-typed-event-effect-trigger", "trigger-event-normalized-public-action",
+                                      *branches))),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", PLAYER_ATTACK_MODE_COVERAGE),
+        reason="Player attack modes require a sole declared attacker, an intervening check and both temporary results",
+    )
+    return (node,), tuple(residuals)
+
+
 def _dragon_damage_modes(node_id, rows, oracle_text, capability_registry, capability_profile):
     if len(rows) != 4 or tuple(" ".join(row[1].split()).replace("’", "'") for row in rows) != (
         "Whenever one or more Dragons you control deal combat damage to an opponent, "
@@ -355,6 +387,8 @@ def _context_node(
     activated_or_event_node: NodeCompiler,
     trigger_node: NodeCompiler,
 ) -> tuple[tuple[OracleNode, ...], tuple[OracleResidual, ...]] | None:
+    if attack := _sole_player_attack_modes(node_id, rows, oracle_text, capability_registry, capability_profile):
+        return attack
     if dragon := _dragon_damage_modes(node_id, rows, oracle_text, capability_registry, capability_profile):
         return dragon
     if reflexive_attack := _reflexive_modal_attack_node(

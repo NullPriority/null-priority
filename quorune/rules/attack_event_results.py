@@ -13,6 +13,92 @@ from .node_capability_shapes import fixed_source_characteristics_node_capabiliti
 from .fixed_stat_multipliers import fixed_stat_multiplier_node_capabilities, is_fixed_stat_multiplier
 
 
+PLAYER_ATTACK_MODE_TEMPLATE = "sole-player-attack-modes-v1"
+PLAYER_ATTACK_MODE_COVERAGE = "sole_player_attack_modes"
+_ATTACK_RESTRICTION_VERSION = "sole_player_attack_restriction_version"
+_RESTRICTION_MECHANICS = ("cr-611-continuous-effects", "cr-509-declare-blockers-step")
+
+
+def _attacker_restriction():
+    return {"op": "grant_declaration_restriction_until_end_of_turn", "card": "$event.permanent_object",
+            "restriction": "unblockable", _ATTACK_RESTRICTION_VERSION: 1}
+
+
+def player_attack_modes():
+    from ..compiler.fixed_target_effect_sequences import FixedSourceCharacteristicsTemplate
+
+    strike = FixedSourceCharacteristicsTemplate(source_kind="creature", keywords=("Double Strike",))
+    return {"mode_count": 1, "min_modes": 1, "max_modes": 1, "modes": {
+        "mode_1": {"groups": [], "mechanics": list(strike.mechanics),
+                   "effects": [{**strike.effects[0], "card": "$event.permanent_object"}]},
+        "mode_2": {"groups": [], "mechanics": list(_RESTRICTION_MECHANICS),
+                   "effects": [_attacker_restriction()]},
+    }}
+
+
+def player_attack_mode_capabilities(schema):
+    from ..qualified_attack_model import QUALIFIED_ATTACK_CAPABILITY
+    from .modal_node_capabilities import modal_schema_runtime_dependencies
+
+    return tuple(sorted({
+        "trigger.effect.fixed_event", "trigger.event.normalized_public_action", "trigger.placement.apnap",
+        "trigger.condition.fixed_public_state", QUALIFIED_ATTACK_CAPABILITY,
+        *modal_schema_runtime_dependencies(schema),
+    }))
+
+
+def player_attack_mode_dependencies(program):
+    """Require the complete occurrence and both modes even if coverage was removed."""
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..replacement.immutable import immutable_fingerprint
+    from .attack_batches import SOLE_PLAYER_ATTACK_FIELD, sole_player_attack_condition
+    from .effect_shape_walkers import contains_nested_key
+
+    condition = program.event_condition or {}
+    schema = getattr(program, "target_schema", None)
+    coverage = getattr(program, "coverage", ())
+    if (not (isinstance(condition, Mapping) and condition.get("field") == SOLE_PLAYER_ATTACK_FIELD)
+            and PLAYER_ATTACK_MODE_COVERAGE not in coverage
+            and getattr(program, "provenance", {}).get("template_id") != PLAYER_ATTACK_MODE_TEMPLATE
+            and not contains_nested_key((schema, getattr(program, "effects", ()), getattr(program, "handlers", ())),
+                                        _ATTACK_RESTRICTION_VERSION)):
+        return ()
+    if ((program.event, program.active_zone) != ("creature.attacks", "battlefield")
+            or program.effects or program.handlers or program.cost_schema is not None or program.trigger_limit is not None
+            or not {CURRENT_ABILITY_FRAGMENT_COVERAGE, "fixed-nonrepeating-modal",
+                    "intervening_condition", PLAYER_ATTACK_MODE_COVERAGE} <= set(coverage)
+            or "one_or_more_event_batch" in coverage
+            or condition != sole_player_attack_condition() or condition["value"] is not True
+            or immutable_fingerprint(schema) != immutable_fingerprint(player_attack_modes())):
+        raise ValueError("Player attack modes need one original attacker, a live recheck and both untargeted modes")
+    return player_attack_mode_capabilities(schema)
+
+
+def bind_player_attack_restriction(host, item, effects):
+    """Bind the untargeted declaration rule to the attacker's original incarnation."""
+    if not any(_ATTACK_RESTRICTION_VERSION in effect for effect in effects):
+        return None
+    from ..errors import GameRuleError
+    from ..event_counter_reference import resolve_event_counter_recipient
+    from .rdup_4_common import validate_bound_trigger_program
+
+    error = "The declaration restriction requires the announced mode of a sole player attack"
+    validate_bound_trigger_program(
+        host, item, effects, program_dependencies_fn=player_attack_mode_dependencies,
+        expected_effects=(_attacker_restriction(),), error_message=error,
+    )
+    if (item.targets or tuple(item.modes) != ("mode_2",) or item.context.get("event") != "creature.attacks"
+            or type(effects[0][_ATTACK_RESTRICTION_VERSION]) is not int):
+        raise GameRuleError(error)
+    try:
+        recipient = resolve_event_counter_recipient(host, item)
+    except ValueError as exc:
+        raise GameRuleError(str(exc)) from exc
+    if recipient is None:
+        return []
+    return [{"op": effects[0]["op"], "restriction": effects[0]["restriction"], "card": recipient}]
+
+
 def is_exact_attack_shared_type_power(effect, field):
     return (
         field == "power"
@@ -41,6 +127,12 @@ def attack_event_characteristic_capabilities(*,effects,target_schema,mechanic_id
         )
     if target_schema is not None or len(effects)!=1:return ()
     effect=effects[0]
+    if _ATTACK_RESTRICTION_VERSION in effect:
+        if (type(effect[_ATTACK_RESTRICTION_VERSION]) is not int or effect != _attacker_restriction()
+                or set(mechanic_ids) != set(_RESTRICTION_MECHANICS)):
+            return ()
+        return ("resolution.event_object.fixed_result", "combat.declaration.typed_components",
+                "continuous.resolution.declaration_rules_until_end_of_turn")
     if effect.get('op')!='apply_source_characteristics_until_end_of_turn' or effect.get('card')!='$event.permanent_object':return ()
     if is_fixed_stat_multiplier(effect):
         return fixed_stat_multiplier_node_capabilities(effects=effects, target_schema=None, mechanic_ids=mechanic_ids)

@@ -176,6 +176,7 @@ def bind_ability_resolution_ordinals(host, item, effects):
         bind_linked_combat_graveyard_exile,
     )
     from .rules.attached_attack_power_unblockable import bind_attached_attack_power_unblockable
+    from .rules.attack_event_results import bind_player_attack_restriction
     from .rules.tap_enchanted_unattach_equipment import bind_tap_enchanted_unattach_equipment
     from .rules.end_step_total_toughness import bind_end_step_total_toughness
 
@@ -200,6 +201,9 @@ def bind_ability_resolution_ordinals(host, item, effects):
     linked_reanimate = bind_counter_put_linked_exile_reanimate(host, item, prepared)
     if linked_reanimate is not None:
         return linked_reanimate
+    player_attack = bind_player_attack_restriction(host, item, prepared)
+    if player_attack is not None:
+        return player_attack
     attached_unblockable = bind_attached_attack_power_unblockable(host, item, prepared)
     if attached_unblockable is not None:
         return attached_unblockable
