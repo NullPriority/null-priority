@@ -133,9 +133,10 @@ class SynthAttackExileChoiceHandler:
         actor = context.actor
         if type(actor) is not str or actor not in context.query.active_seats:
             raise SemanticChoiceError("Synth Eradicator trigger requires an active controller")
-        energy = effect.get("energy", 2)
-        if type(energy) is not int or energy < 1:
-            raise SemanticChoiceError("Synth Eradicator energy amount must be positive")
+        energy = effect.get("energy")
+        if (type(energy) is not int or energy != 2 or type(effect.get("p2_b1_15_version")) is not int
+                or effect["p2_b1_15_version"] != 1):
+            raise SemanticChoiceError("The attack requires the original two-energy instruction")
 
         lib_refs = context.query.library_refs(actor, top_first=True)
         pre_intents: list[ZoneMoveIntent] = []
@@ -145,14 +146,20 @@ class SynthAttackExileChoiceHandler:
             top_ref = lib_refs[0]
             top = context.query.object(top_ref, zones=("library",))
             if top is not None:
+                physical, separator, number = top.logical_object_id.rpartition("@")
+                if not separator or physical != top.object_id or not number.isdecimal():
+                    raise SemanticChoiceError("Missing top-card incarnation")
                 exiled_ref = top.ref
-                exiled_logical = top.logical_object_id
+                # Only the direct transition from this exact library object
+                # can authorize play. A subsequent return to exile cannot.
+                exiled_logical = f"{physical}@{int(number) + 1}"
                 pre_intents.append(
                     ZoneMoveIntent(
                         actor=actor,
                         object_ref=top.ref,
                         expected_zones=("library",),
                         destination="exile",
+                        expected_zone_change_counter=int(number),
                         reason="Synth Eradicator",
                         optional_if_missing=True,
                     )
@@ -198,8 +205,8 @@ class SynthAttackExileChoiceHandler:
     ) -> SemanticChoiceCompletion:
         effect = continuation.effect
         actor = effect.get("_player")
-        energy = effect.get("energy", 2)
-        if type(actor) is not str or actor not in query.active_seats or type(energy) is not int or energy < 1:
+        energy = effect.get("energy")
+        if type(actor) is not str or actor not in query.active_seats or type(energy) is not int or energy != 2:
             raise SemanticChoiceError("Synth Eradicator continuation is invalid")
 
         raw_choice = response.get("get_energy")

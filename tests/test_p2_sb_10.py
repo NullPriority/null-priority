@@ -36,6 +36,11 @@ from dataclasses import replace
 import json
 from pathlib import Path
 import unittest
+
+import scenario_protocol_fixture as scenario
+from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 import uuid
 
 from tests.p2_engine_fixture import engine_fixture_database
@@ -635,10 +640,113 @@ class P2Sb10RexEngineTests(unittest.TestCase):
         self.assertFalse(any("Whenever" in a.oracle_line or "Haste" in a.oracle_line for a in granted))
 
 
-class P2Sb10SynthEradicatorEngineTests(unittest.TestCase):
+class P2Sb10SynthEradicatorEngineTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = engine_fixture_database(cls, "p2-sb10-cards.json")
+        from common import resolve_pinned_card_db
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+
+        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Registered ability", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    tearDownClass = native_database_teardown(temporary_attribute=None)
+
+    def _registered_synth_choice(self, seed, *, empty=False):
+        game = self.session(seed)
+        source = self.add(game.engine, SYNTH_NAME)
+        source.acquired_control_turn_count = game.state.players["A"].turns_begun
+        top = self.add(game.engine, "Plains", ref="private-library-top", zone="library")
+        if empty:
+            for oid in list(game.state.players["A"].zones["library"]):
+                game.engine.move_card(oid, "graveyard", log=False)
+        scenario.prepare_checkpoint(self, game, source, mana={})
+        if not empty:
+            self.assertNotIn(top.ref, json.dumps(game.packet("pilot:B", full=True)))
+        self.attack(game, [(source, "B")])
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.until(game, lambda g: g.state.pending_decision.kind == "semantic.choice")
+        self.assertEqual(["pilot:A"], game.pending_principals())
+        self.assertEqual("graveyard" if empty else "exile", game.state.cards[top.object_id].zone)
+        self.assertEqual(0, _energy(game.engine, "A"))
+        return game, top
+
+    def test_synth_registered_attack_exiles_before_energy_decision(self):
+        for empty in (False, True):
+            with self.subTest(empty=empty):
+                game, top = self._registered_synth_choice(12760201 + empty, empty=empty)
+                request = {"action_id": "choose", "get_energy": True}
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:C", request)
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**request, "get_energy": 1})
+                scenario.accepted_action(self, game.act, "pilot:A", request)
+                self.assertEqual(2, _energy(game.engine, "A"))
+                self.assertNotIn("temporary_play_permission", game.state.cards[top.object_id].annotations)
+                self.replay(game, load=True)
+
+    def test_synth_registered_permission_cost_timing_and_incarnation(self):
+        game, top = self._registered_synth_choice(12760204)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "get_energy": False})
+        game = self.replay(game, load=True)
+        card = game.state.cards[top.object_id]
+        permission = card.annotations["temporary_play_permission"]
+        self.assertTrue(temporary_play_permission_is_current(game.state, "A", card, permission))
+        self.assertFalse(permission["without_mana_cost"])
+        self.assertEqual(0, _energy(game.engine, "A"))
+        command = {"action_id": "play-land:" + card.ref}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
+        self.until(game, lambda g: g.state.phase == "postcombat_main" and g.state.priority_player == "A")
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertEqual("battlefield", game.state.cards[top.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_synth_haste_energy_three_damage_and_target_recheck(self):
+        for energy in (2, 3):
+            with self.subTest(energy=energy):
+                game = self.session(12760210 + energy)
+                source = self.add(game.engine, SYNTH_NAME)
+                source.acquired_control_turn_count = game.state.players["A"].turns_begun
+                _set_energy(game.engine, "A", energy)
+                scenario.prepare_checkpoint(self, game, source, mana={})
+                command = {"action_id": "activate:" + source.ref + ":ab3", "targets": ["B"], "pay": "auto"}
+                if energy == 2:
+                    assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
+                    continue
+                actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                self.assertIn(command["action_id"], [a["id"] for a in actions])
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**command, "targets": []})
+                scenario.accepted_action(self, game.act, "pilot:A", command)
+                self.assertTrue(game.state.cards[source.object_id].tapped)
+                self.assertEqual(0, _energy(game.engine, "A"))
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(37, game.state.players["B"].life)
+                self.replay(game, load=True)
+
+    def test_synth_exile_price_authority_and_branch_omission(self):
+        from quorune.rules.linked_landfall_play import exploration_program_dependencies
+        from quorune.semantic_runtime import tokens_counters_08_runtime as owner
+        from unittest.mock import patch
+
+        self.assert_shared_capability_required(SYNTH_ORACLE_ID, SYNTH_ATTACK_CAPABILITY)
+        game, top = self._registered_synth_choice(12760220)
+        program, = game.engine.semantics.programs_for_oracle(SYNTH_ORACLE_ID, event="creature.attacks")
+        self.assertIn(SYNTH_ATTACK_CAPABILITY, exploration_program_dependencies(program))
+        for change in ({"event": "land.enter"}, {"event_condition": None},
+                       {"effects": [{**program.effects[0], "energy": 1}]}):
+            with self.assertRaises(ValueError):
+                exploration_program_dependencies(replace(program, **change))
+        original = owner.execute_synth_attack_exile_choice_intent
+        with patch.object(owner, "execute_synth_attack_exile_choice_intent", return_value={}) as omitted:
+            scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "get_energy": True})
+            self.assertEqual(1, omitted.call_count)
+            self.assertEqual(0, _energy(game.engine, "A"))
+        self.assertIs(original, owner.execute_synth_attack_exile_choice_intent)
+        self.assertNotIn("temporary_play_permission", game.state.cards[top.object_id].annotations)
+        game, _ = self._registered_synth_choice(12760220)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "get_energy": True})
+        self.assertEqual(2, _energy(game.engine, "A"))
 
     def test_attack_exiles_top_choose_energy_vs_play_this_turn(self) -> None:
         # Branch 1: choose get_energy=True -> +2 energy, NO play permission.

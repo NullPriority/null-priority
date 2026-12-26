@@ -27,6 +27,11 @@ import json
 from pathlib import Path
 import unittest
 
+import scenario_protocol_fixture as scenario
+from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase, CardRecord
@@ -90,7 +95,8 @@ def _is_sb33_program(prog) -> bool:
         for e in (prog.effects or ())
     ):
         return True
-    return MASTER_FORMED_COPY_CAPABILITY in (prog.capability_dependencies or ())
+    return (prog.key in {GIRL_NOBLE_UPKEEP_KEY, GIRL_NOBLE_SACRIFICE_KEY, GIRL_HORSE_STATIC_KEY}
+            or MASTER_FORMED_COPY_CAPABILITY in (prog.capability_dependencies or ()))
 
 
 def _build_session(db: CardDatabase, seed: int = 33001) -> tuple[CommanderSession, CapabilityRegistry]:
@@ -267,10 +273,137 @@ class P2Sb33RegistrationAndSpecTests(unittest.TestCase):
         self.assertEqual(len(frag["capabilities"]), 6)
 
 
-class P2Sb33GirlInFireplaceTests(unittest.TestCase):
+class P2Sb33GirlInFireplaceTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
+        from common import resolve_pinned_card_db
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+
         cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Registered ability", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    tearDownClass = native_database_teardown(temporary_attribute=None)
+
+    def _chapter_game(self, chapter):
+        game = self.session(12760500 + chapter)
+        saga = self.add(game.engine, "The Girl in the Fireplace", zone="hand")
+        scenario.prepare_checkpoint(self, game, saga, mana={"C": 2, "W": 1})
+        pinned = game.engine.semantics.card_program_for_oracle(GIRL_ORACLE_ID).fingerprint
+        for key in (GIRL_NOBLE_UPKEEP_KEY, GIRL_NOBLE_SACRIFICE_KEY, GIRL_HORSE_STATIC_KEY):
+            child = game.engine.semantics.get(key)
+            self.assertTrue(game.engine.semantic_program_is_current_trusted(child))
+            self.assertEqual(GIRL_ORACLE_ID, child.oracle_id)
+            self.assertIs(child.provenance.get("granted_only"), True)
+        self.cast(game, "A", saga)
+        self.resolve_top(game)
+        self.assertEqual(1, game.state.cards[saga.object_id].counters.get("lore"))
+        self.assertEqual(1, self.trigger_count(game, saga))
+        self.assertIsNone(self.resolve(game))
+        noble, = (c for c in game.state.cards.values() if c.zone == "battlefield" and c.is_token
+                  and "Noble" in game.engine._effective_card_data(c)["type_line"])
+        self.assertEqual(3, noble.counters.get("time"))
+        for n in range(2, chapter + 1):
+            self.enter_owner_upkeep(game)
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual(4 - n, game.state.cards[noble.object_id].counters.get("time"))
+            self.until(game, lambda g: g.state.phase == "precombat_main" and bool(g.state.stack))
+            current = game.state.cards[saga.object_id]
+            self.assertEqual(("battlefield", n), (current.zone, current.counters.get("lore")))
+            self.assertEqual(1, self.trigger_count(game, current))
+            self.assertIsNone(self.resolve(game))
+        self.assertEqual(pinned, game.engine.semantics.card_program_for_oracle(GIRL_ORACLE_ID).fingerprint)
+        return game, saga, noble
+
+    def test_registered_saga_order_lore_and_final_sacrifice(self):
+        game, saga, _ = self._chapter_game(3)
+        self.assertEqual("graveyard", game.state.cards[saga.object_id].zone)
+        watch, = (v for v in game.state.delayed_triggers if GIRL_CH3_DELAY_FIELD in v.condition)
+        self.assertEqual("A", watch.controller)
+        self.assertFalse(watch.once)
+        self.assertEqual(game.state.turn_sequence, watch.expires_turn_sequence)
+        self.replay(game, load=True)
+
+    def test_registered_noble_vanishing_and_damage_prevention(self):
+        game, _, noble = self._chapter_game(1)
+        bolt = self.add(game.engine, "Lightning Bolt", seat="B", zone="hand")
+        game.state.players["B"].mana_pool["R"] = 1
+        self.checkpoint(game)
+        self.cast(game, "B", bolt, [noble.ref])
+        self.assertIsNone(self.resolve(game))
+        token = game.state.cards[noble.object_id]
+        self.assertEqual(("battlefield", 0, 3), (token.zone, token.marked_damage, token.counters["time"]))
+        self.assertEqual([1, 1], [game.engine._numeric_stat(token.object_id, v) for v in ("power", "toughness")])
+        self.enter_owner_upkeep(game)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(2, game.state.cards[noble.object_id].counters["time"])
+        self.replay(game, load=True)
+
+    def test_registered_horse_live_doctor_evasion(self):
+        game, _, _ = self._chapter_game(2)
+        horse, = (c for c in game.state.cards.values() if c.zone == "battlefield" and c.is_token
+                  and "Horse" in game.engine._effective_card_data(c)["type_line"])
+        own = self.add(game.engine, "The Tenth Doctor", ref="own-doctor")
+        other = self.add(game.engine, "The Tenth Doctor", ref="other-doctor", seat="B")
+        ordinary = self.add(game.engine, "Grizzly Bears")
+        remove = self.add(game.engine, "Unsummon", zone="hand")
+        self.prepare(game, mana={"U": 1})
+        self.checkpoint(game)
+
+        def evasion(card):
+            return "Horsemanship" in game.engine._effective_card_data(game.state.cards[card.object_id])["keywords"]
+
+        self.assertEqual([True, False, False], [evasion(c) for c in (own, other, ordinary)])
+        self.assertEqual([2, 2], [game.engine._numeric_stat(horse.object_id, v) for v in ("power", "toughness")])
+        self.cast(game, "A", remove, [horse.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(evasion(own))
+        self.replay(game, load=True)
+
+    def test_registered_final_chapter_delayed_combat_and_simultaneous_time(self):
+        game, saga, noble = self._chapter_game(3)
+        clock = self.add(game.engine, "Sol Ring", ref="another-clock")
+        clock.counters["time"] = 1
+        other = self.add(game.engine, "Sol Ring", ref="foreign-clock", seat="C")
+        other.counters["time"] = 1
+        attacker = self.add(game.engine, "Grizzly Bears")
+        attacker.acquired_control_turn_count = -1
+        self.prepare(game, mana={})
+        self.checkpoint(game)
+        self.attack(game, [(attacker, "B")])
+        self.until(game, lambda g: g.state.pending_decision.kind == "semantic.choice")
+        self.assertEqual("graveyard", game.state.cards[saga.object_id].zone)
+        decisions = {clock.ref: "add", noble.ref: "remove"}
+        command = {"action_id": "choose", "decisions": decisions}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A",
+            {**command, "decisions": {**decisions, other.ref: "remove"}})
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertEqual([2, 1], [game.state.cards[c.object_id].counters["time"] for c in (clock, other)])
+        self.assertIsNone(self.resolve(game))
+        departed = game.state.cards.get(noble.object_id)
+        self.assertTrue(departed is None or departed.zone != "battlefield")
+        self.replay(game, load=True)
+
+    def test_delayed_time_travel_withdrawal_and_omission(self):
+        from unittest.mock import patch
+        from quorune.semantic_runtime import tokens_counters_girl_master_runtime as owner
+
+        for cap in (GIRL_CH1_CAPABILITY, "counter.lifecycle.vanishing", GIRL_CH2_CAPABILITY,
+                    "continuous.ability.fixed_query_keyword_grant", "combat.block.horsemanship",
+                    GIRL_CH3_CAPABILITY, "keyword_action.time_travel", "counter.producer.time_travel"):
+            self.assert_shared_capability_required(GIRL_ORACLE_ID, cap)
+        original = owner.execute_girl_chapter_3_intent
+        with patch.object(owner, "execute_girl_chapter_3_intent", return_value="omitted") as omitted:
+            game, _, _ = self._chapter_game(3)
+            self.assertTrue(omitted.called)
+            self.assertFalse(any(GIRL_CH3_DELAY_FIELD in t.condition for t in game.state.delayed_triggers))
+        self.assertIs(owner.execute_girl_chapter_3_intent, original)
+        game, _, _ = self._chapter_game(3)
+        self.assertTrue(any(GIRL_CH3_DELAY_FIELD in t.condition for t in game.state.delayed_triggers))
 
     def test_compile_and_untrusted_fail_closed(self) -> None:
         from common import registry_without_capability

@@ -22,6 +22,11 @@ from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
+import scenario_protocol_fixture as scenario
+from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase, CardRecord
@@ -271,7 +276,115 @@ class P2Sb49FragmentHygieneTests(unittest.TestCase):
         self.assertEqual(desc["operation"], EXTERMINATE_REPLICATE_OP)
 
 
-class P2Sb49RamirezTests(unittest.TestCase):
+class P2Sb49RamirezTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        from common import resolve_pinned_card_db
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+
+        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Registered ability", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    tearDownClass = native_database_teardown(temporary_attribute=None)
+
+    def _registered_pirate_combat(self, *, split=False):
+        game = self.session(12760310 + split)
+        source = self.add(game.engine, RAMIREZ_NAME)
+        pirates = [self.add(game.engine, "Wily Goblin", ref=f"pirate-{i}") for i in range(2)]
+        for p in pirates:
+            p.acquired_control_turn_count = -1
+        prize = self.add(game.engine, "Lightning Bolt", seat="B", zone="library", ref="unrevealed-reward")
+        self.add(game.engine, "Mountain")
+        scenario.prepare_checkpoint(self, game, source, mana={})
+        self.assertNotIn(prize.ref, json.dumps(game.packet("pilot:D", full=True)))
+        self.attack(game, [(pirates[0], "B"), (pirates[1], "C" if split else "B")])
+        self.until(game, lambda g: bool(g.state.stack) or g.state.pending_decision.kind == "trigger.order"
+                   or g.state.phase == "postcombat_main")
+        if game.state.pending_decision.kind == "trigger.order":
+            refs = [item.ref for batch in game.state.pending_trigger_batches for item in batch.items]
+            scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "order", "triggers": refs})
+        return game, source, prize
+
+    def test_registered_pirate_entry_payment_and_treasure_mana(self):
+        game = self.session(12760301)
+        card = self.add(game.engine, RAMIREZ_NAME, zone="hand")
+        spell = self.add(game.engine, "Counterspell", zone="hand")
+        scenario.prepare_checkpoint(self, game, card, mana={"C": 2, "U": 1, "B": 1})
+        self.cast(game, "A", card)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(38, game.state.players["A"].life)
+        treasures = [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"
+                     and c.controller == "A" and "Treasure" in game.engine._effective_card_data(c)["type_line"]]
+        self.assertEqual(2, len(treasures))
+        self.assertTrue(all(not t.tapped for t in treasures))
+        self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+        # The ordinary mana owner must expose the two distinct untapped Treasures.
+        payers = {row.object_id for row in game.engine.available_mana_sources("A")}
+        self.assertTrue({t.object_id for t in treasures} <= payers)
+        self.assertNotIn(spell.ref, json.dumps(game.packet("pilot:B", full=True)))
+        self.replay(game, load=True)
+
+    def test_registered_pirate_damage_groups_hits_by_recipient(self):
+        for split in (True, False):
+            with self.subTest(split=split):
+                game, source, prize = self._registered_pirate_combat(split=split)
+                triggers = [i for i in game.state.stack if i.source_object_id == source.object_id]
+                self.assertCountEqual(["B", "C"] if split else ["B"], [i.context["player"] for i in triggers])
+                self.assertEqual("library", game.state.cards[prize.object_id].zone)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("exile", game.state.cards[prize.object_id].zone)
+                self.assertIn(prize.ref, json.dumps(game.packet("pilot:D", full=True)))
+                self.replay(game, load=True)
+
+    def test_registered_pirate_permission_survives_source_not_exile_identity(self):
+        game, source, prize = self._registered_pirate_combat()
+        self.assertIsNone(self.resolve(game))
+        current = game.state.cards[prize.object_id]
+        self.assertTrue(ramirez_can_cast_exiled(game.engine, current, "A", is_land_card=False))
+        self.assertFalse(ramirez_can_cast_exiled(game.engine, current, "B", is_land_card=False))
+        self.assertFalse(ramirez_can_cast_exiled(game.engine, current, "A", is_land_card=True))
+        self.assertEqual("B", current.owner)
+        game.engine.move_card(source.object_id, "graveyard", log=False)
+        self.assertTrue(ramirez_can_cast_exiled(game.engine, current, "A", is_land_card=False))
+        self.checkpoint(game)
+        command = {"action_id": "cast:" + current.ref, "targets": ["C"], "pay": "auto"}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+        self.cast(game, "A", current, ["C"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(37, game.state.players["C"].life)
+        self.assertEqual("graveyard", game.state.cards[prize.object_id].zone)
+        game = self.replay(game, load=True)
+        game.engine.move_card(prize.object_id, "exile", log=False)
+        self.assertFalse(ramirez_can_cast_exiled(game.engine, game.state.cards[prize.object_id], "A",
+                                                is_land_card=False))
+
+    def test_pirate_access_denies_adjacent_shapes_and_missing_batch_producer(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+        from quorune.rules.combat_damage_library_access import combat_damage_library_program_dependencies
+        from quorune.rules import aggregated_arrival_counters
+
+        self.assert_shared_capability_required(RAMIREZ_ORACLE_ID, RAMIREZ_CAPABILITY)
+        game, source, _ = self._registered_pirate_combat()
+        self.assertEqual(1, self.trigger_count(game, source))
+        program = _ramirez_trigger_prog(game.engine)
+        self.assertIn(RAMIREZ_CAPABILITY, combat_damage_library_program_dependencies(program))
+        for changed in (replace(program, event="damage.dealt.self"), replace(program, event_condition=None),
+                        replace(program, coverage=[k for k in program.coverage if k != "one_or_more_event_batch"])):
+            with self.assertRaises(ValueError):
+                combat_damage_library_program_dependencies(changed)
+        with patch.object(aggregated_arrival_counters, "coalesce_trigger_aggregation", return_value=False) as omitted:
+            game, source, _ = self._registered_pirate_combat()
+            self.assertGreater(omitted.call_count, 0)
+            self.assertEqual(2, self.trigger_count(game, source))
+        game, source, _ = self._registered_pirate_combat()
+        self.assertEqual(1, self.trigger_count(game, source))
+
     def test_ramirez_compile_and_fail_closed_spec_p2_sb_49(self) -> None:
         db = CardDatabase(resolve_pinned_card_db())
         rec = db.lookup(RAMIREZ_NAME)

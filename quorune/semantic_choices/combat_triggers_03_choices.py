@@ -161,16 +161,6 @@ def _row_mana_value(row: Any) -> int:
     return int(shared_row_mana_value_with_cmc(row, coerce_fallback=True, default=0))
 
 
-def _other_battlefield_creatures(query: Any, source_object_id: str) -> FrozenMap:
-    rows: dict[str, str] = {}
-    for row in query.objects(zones=("battlefield",)):
-        if getattr(row, "object_id", None) == source_object_id:
-            continue
-        if _row_has_type(row, "creature"):
-            rows[row.ref] = row.logical_object_id
-    return FrozenMap(rows)
-
-
 def _hand_cards(query: Any, player: str) -> FrozenMap:
     rows: dict[str, str] = {}
     for row in query.objects(zones=("hand",), owner=player):
@@ -214,14 +204,15 @@ class TheRaniMarkTokenChoiceHandler:
     operation: str = THE_RANI_MARK_OP
     handler_id: str = THE_RANI_MARK_HANDLER_ID
     schema_version: int = 1
-    rule_references: tuple[str, ...] = ("303.4", "603.2", "701.6", "701.38")
+    rule_references: tuple[str, ...] = ("303.4", "603.3d", "608.2b", "701.15")
     capability_dependencies: tuple[str, ...] = THE_RANI_MARK_DEPS
     continuation_fields: tuple[str, ...] = (
         "p2_b3_01_version",
         "player",
         "_stack_ref",
         "_source_object_id",
-        "_candidates",
+        "_target_ref",
+        "_target_identity",
     )
     private_data: tuple[str, ...] = ()
     projected_fields: tuple[str, ...] = (
@@ -237,73 +228,20 @@ class TheRaniMarkTokenChoiceHandler:
             raise SemanticChoiceError("The Rani mark token effect version is invalid")
         player = effect.get("player")
         stack_ref = effect.get("_stack_ref")
-        source_object_id = str(effect.get("_source_object_id") or "")
-        if type(player) is not str or type(stack_ref) is not str:
-            raise SemanticChoiceError("The Rani mark token effect is malformed")
-
-        candidates = _other_battlefield_creatures(context.query, source_object_id)
-        if not candidates:
-            return automatic_preparation(
-                continuation_effect=FrozenMap(dict(effect)),
-                reason="No other creatures on the battlefield for Mark of the Rani.",
-            )
-
-        legal_refs = tuple(sorted(candidates))
-        return requested_preparation(
-            prompt=(
-                f"{THE_RANI_NAME} — Choose another target creature to attach "
-                "a Mark of the Rani Aura token (+2/+2 and goaded) to."
-            ),
-            choice=ObjectChoice(
-                "target",
-                legal_refs,
-                ("battlefield",),
-                minimum=1,
-                maximum=1,
-                optional=False,
-            ),
-            public_context=FrozenMap({"source": THE_RANI_NAME}),
-            continuation_effect=FrozenMap(
-                {
-                    **dict(effect),
-                    "_candidates": candidates,
-                }
-            ),
+        ref, identity = effect.get("_target_ref"), effect.get("_target_identity")
+        if type(player) is not str or type(stack_ref) is not str or player != context.actor:
+            raise SemanticChoiceError("The Aura must be created by the trigger controller")
+        if not ref or not identity:
+            return automatic_preparation(continuation_effect=FrozenMap(dict(effect)), reason="No legal Aura target")
+        return automatic_preparation(
+            continuation_effect=FrozenMap(dict(effect)),
+            intent=TheRaniMarkTokenIntent(actor=player, stack_ref=stack_ref, target_ref=ref,
+                                          expected_logical_object_id=identity),
+            reason="Attach to the revalidated trigger target",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        effect = continuation.effect
-        player = effect.get("player")
-        stack_ref = effect.get("_stack_ref")
-        candidates = effect.get("_candidates")
-        if (
-            effect.get("p2_b3_01_version") != 1
-            or type(player) is not str
-            or type(stack_ref) is not str
-            or not isinstance(candidates, Mapping)
-        ):
-            raise SemanticChoiceError("The Rani mark token continuation is malformed")
-
-        if response.get("action", "choose") != "choose":
-            raise SemanticChoiceError("The Rani mark token requires choosing a target creature")
-        target_ref = _extract_selected_ref(response, "target")
-        if target_ref is None or target_ref not in candidates:
-            raise SemanticChoiceError(
-                f"Selected target {target_ref!r} is not another legal battlefield creature"
-            )
-        expected_logical = str(candidates[target_ref])
-        intent = TheRaniMarkTokenIntent(
-            actor=player,
-            stack_ref=stack_ref,
-            target_ref=target_ref,
-            expected_logical_object_id=expected_logical,
-        )
-        return intent_completion(intent=intent)
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("The Aura target is already locked on the stack")
 
 
 # ---------------------------------------------------------------------------

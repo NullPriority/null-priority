@@ -38,6 +38,21 @@ def time_travel_node_capabilities(*, effects, target_schema, mechanic_ids, cost_
 def time_travel_program_dependencies(program):
     from .targeted_time import DAMAGE, DAMAGE_CAP, HAND, HAND_CAP
     from ..semantic_runtime.activated_abilities import ACTIVATED_ABILITY_CATALOG_HANDLER_ID
+    from ..semantic_runtime.tokens_counters_girl_master_runtime import GIRL_CH3_CAPABILITY, GIRL_CH3_OP
+
+    # The chapter schedules a repeating watch. Only its child instruction
+    # travels, so never recognize the scheduler as direct time travel.
+    if (GIRL_CH3_CAPABILITY in program.capability_dependencies
+            or any(e.get("op") == GIRL_CH3_OP for e in program.effects)):
+        if ((program.event, program.active_zone) != ("saga.chapter.3", "battlefield")
+                or not program.ability_id.startswith("trigger:") or program.trigger_limit is not None
+                or program.event_condition != {"field": "card", "op": "eq", "value": "$source.ref"}
+                or program.handlers or program.cost_schema is not None or program.target_schema is not None
+                or tuple(program.effects) != ({"op": GIRL_CH3_OP, "p2_b2_18_version": 1},)
+                or type(program.effects[0]["p2_b2_18_version"]) is not int
+                or {HAND_CAP, DAMAGE_CAP}.intersection(program.capability_dependencies)):
+            raise ValueError("Delayed time travel needs its original third chapter and one controller watch")
+        return (GIRL_CH3_CAPABILITY, "counter.producer.saga_lore", "trigger.event.normalized_damage", *DEPENDENCIES)
     if (not {CAPABILITY, HAND_CAP, DAMAGE_CAP}.intersection(program.capability_dependencies)
             and not {"time-travel", "reciprocal-hand-suspend", "temporary-block-subtype",
                      "shared-creature-type-damage"}.intersection(program.coverage)

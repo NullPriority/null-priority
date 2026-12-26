@@ -94,6 +94,10 @@ class B7W3GiftAndSourceRefTests(unittest.TestCase):
                 )
                 self.assertTrue(node.text.startswith("When this permanent enters, if its gift cost was paid, "))
                 self.assertIn(GIFT_CARD_CAPABILITY, node.capability_dependencies)
+                if expected_kind in {GiftKind.FISH, GiftKind.OCTOPUS}:
+                    self.assertIn("token.creation.fixed_definition", node.capability_dependencies)
+                if expected_kind in {GiftKind.CARD, GiftKind.EXTRA_TURN}:
+                    self.assertNotIn("token.creation.fixed_definition", node.capability_dependencies)
                 effect, = node.effects
                 self.assertEqual(op, effect["op"])
                 if op == "draw":

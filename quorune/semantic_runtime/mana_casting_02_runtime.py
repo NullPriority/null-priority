@@ -545,7 +545,7 @@ RAMIREZ_EXILE_HANDLER_ID = "p2.b2_34.ramirez_pirate_exile_cast.v1"
 RAMIREZ_RUNTIME_DEPS: tuple[str, ...] = (
     "trigger.event.normalized_damage",
     "trigger.placement.apnap",
-    "zone.impulse_access.combat_damage_recipient_cast",
+    "zone.change.destination_replacement",
 )
 
 EXTERMINATE_NAME = "Exterminate!"
@@ -633,7 +633,9 @@ def bind_ramirez_pirate_exile_cast(
     del host
     if item.kind != "triggered_ability" or item.context.get("currently_resolving") is not True:
         raise ValueError("Ramirez trigger requires a resolving triggered ability")
-    damaged_player = item.context.get("damaged_player") or item.context.get("target")
+    damaged_player = item.context.get("damaged_player") or item.context.get("player") or item.context.get("target")
+    if any(item.context.get(key) not in (None, damaged_player) for key in ("target", "player", "damaged_player")):
+        raise ValueError("The grouped damage recipient changed")
     if type(damaged_player) is not str or not damaged_player:
         raise ValueError("Ramirez trigger requires a damaged_player seat string")
     return {

@@ -24,6 +24,11 @@ import json
 from pathlib import Path
 import unittest
 
+import scenario_protocol_fixture as scenario
+from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase, CardRecord
@@ -45,6 +50,7 @@ from quorune.semantic_runtime.combat_triggers_06_runtime import (
     THE_RANI_MARK_HANDLER_ID,
     THE_RANI_MARK_OP,
     THE_RANI_MARK_TOKEN_NAME,
+    THE_RANI_MARK_STATIC_KEY,
     THE_RANI_NAME,
     THE_RANI_ORACLE_ID,
     THE_SEVENTH_DOCTOR_HANDLER_ID,
@@ -76,7 +82,7 @@ _TARGET_ORACLE_IDS = (
 
 
 def _is_sb61_program(prog) -> bool:
-    return any(
+    return prog.key == THE_RANI_MARK_STATIC_KEY or any(
         hasattr(e, "get") and e.get("op") in P2_B3_01_OPS for e in (prog.effects or ())
     )
 
@@ -134,6 +140,7 @@ def _push_trigger(
     *,
     label: str,
     context: dict | None = None,
+    target: CardInstance | None = None,
 ) -> StackItem:
     stack_ref = engine._next_ref("S")
     item = StackItem(
@@ -146,7 +153,9 @@ def _push_trigger(
         card_object_id=None,
         semantic_key=semantic_key,
         visibility=list(engine.seats),
-        context=dict(context or {}),
+        targets=[target.ref] if target is not None else [],
+        context={**(context or {}), **({"target_snapshots": {target.ref: engine._target_snapshot(target.ref)}}
+                                     if target is not None else {})},
     )
     engine.permissions.close_decision()
     engine.state.stack.append(item)
@@ -227,10 +236,138 @@ class P2Sb61MetadataAndFragmentTests(unittest.TestCase):
             self.assertEqual(cap["dependency_fail_closed_status"], "passed")
 
 
-class P2Sb61TheRaniTests(unittest.TestCase):
+class P2Sb61TheRaniTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
+        from common import resolve_pinned_card_db
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+
         cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Registered ability", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    tearDownClass = native_database_teardown(temporary_attribute=None)
+
+    def _mark_game(self, *, attack=False, seed=12760400):
+        game = self.session(seed)
+        rani = self.add(game.engine, THE_RANI_NAME, zone="battlefield" if attack else "hand")
+        rani.acquired_control_turn_count = -1
+        bears = self.add(game.engine, "Grizzly Bears", seat="B")
+        removal = self.add(game.engine, "Disenchant", zone="hand")
+        self.add(game.engine, "Plains")
+        self.add(game.engine, "Wastes")
+        scenario.prepare_checkpoint(self, game, rani, mana={"C": 1, "U": 1, "B": 1, "R": 1})
+        if attack:
+            self.attack(game, [(rani, "C")])
+        else:
+            self.cast(game, "A", rani)
+            self.resolve_top(game)
+        self.until(game, lambda g: g.state.pending_decision.kind == "semantic.target")
+        return game, rani, bears, removal
+
+    def _marks(self, game):
+        return [c for c in game.state.cards.values() if c.zone == "battlefield" and c.is_token
+                and c.printed_name == THE_RANI_MARK_TOKEN_NAME]
+
+    def test_mark_target_is_announced_on_entry_or_attack(self):
+        for attack in (False, True):
+            with self.subTest(attack=attack):
+                game, rani, bears, _ = self._mark_game(attack=attack)
+                assert_rejected_action_preserves_state_hash(
+                    self, game, "pilot:A", {"action_id": "choose", "targets": [rani.ref]},
+                )
+                self.target(game, "A", [bears.ref])
+                trigger = game.state.stack[-1]
+                self.assertEqual([bears.ref], list(trigger.targets))
+                self.assertFalse(self._marks(game))
+                self.assertEqual("priority", game.state.pending_decision.kind)
+                self.assertIsNone(self.resolve(game))
+                mark, = self._marks(game)
+                self.assertEqual(("A", bears.object_id), (mark.controller, mark.attached_to))
+                self.replay(game, load=True)
+
+    def test_mark_attachment_layers_goad_and_departure(self):
+        from quorune.semantic_runtime.combat_metadata import active_goading_players
+
+        game, rani, bears, removal = self._mark_game()
+        child = game.engine.semantics.get(THE_RANI_MARK_STATIC_KEY)
+        self.assertTrue(game.engine.semantic_program_is_current_trusted(child))
+        self.assertEqual(THE_RANI_ORACLE_ID, child.oracle_id)
+        self.assertIs(child.provenance.get("granted_only"), True)
+        fingerprint = game.engine.semantics.card_program_for_oracle(THE_RANI_ORACLE_ID).fingerprint
+        self.assertNotIn(child.key, game.engine._effective_static_component_key_map().get(rani.object_id, ()))
+        self.target(game, "A", [bears.ref])
+        self.assertIsNone(self.resolve(game))
+        game = self.replay(game, load=True)
+        mark, = self._marks(game)
+        subject = game.state.cards[bears.object_id]
+        self.assertIn(child.key, game.engine._effective_static_component_key_map()[mark.object_id])
+        self.assertEqual(fingerprint, game.engine.semantics.card_program_for_oracle(THE_RANI_ORACLE_ID).fingerprint)
+        self.assertIn(mark.object_id, subject.attachments)
+        self.assertIn("Aura", game.engine._effective_card_data(mark)["type_line"])
+        self.assertEqual(["R"], list(game.engine._effective_card_data(mark)["colors"]))
+        self.assertEqual(("A",), active_goading_players(game.engine, subject))
+        self.assertEqual([4, 4], [game.engine._numeric_stat(bears.object_id, v) for v in ("power", "toughness")])
+        self.cast(game, "A", removal, [mark.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(self._marks(game))
+        self.assertFalse(active_goading_players(game.engine, game.state.cards[bears.object_id]))
+        self.assertEqual([2, 2], [game.engine._numeric_stat(bears.object_id, v) for v in ("power", "toughness")])
+        self.replay(game, load=True)
+
+    def test_goaded_combat_event_investigates_for_opponent_only(self):
+        for goaded in (True, False):
+            with self.subTest(goaded=goaded):
+                game = self.session(12760411 + goaded)
+                rani = self.add(game.engine, THE_RANI_NAME)
+                attacker = self.add(game.engine, "Grizzly Bears")
+                attacker.acquired_control_turn_count = -1
+                if goaded:
+                    attacker.goaded_by = [GoadDesignation(
+                        player="B", expires_at_turns_begun=game.state.players["B"].turns_begun + 1,
+                        created_turn_sequence=game.state.turn_sequence,
+                    )]
+                scenario.prepare_checkpoint(self, game, rani, mana={})
+                self.attack(game, [(attacker, "C")])
+                self.until(game, lambda g: bool(g.state.stack) or g.state.phase == "postcombat_main")
+                self.assertEqual(int(goaded), self.trigger_count(game, rani))
+                self.assertIsNone(self.resolve(game))
+                clues = _clue_tokens_controlled_by(game.engine, "A")
+                self.assertEqual(int(goaded), len(clues))
+                self.replay(game, load=True)
+
+    def test_mark_subscription_denial_and_trigger_omission(self):
+        from unittest.mock import patch
+        from quorune.semantic_runtime import combat_triggers_06_runtime as owner
+
+        for capability in ("trigger.subscription.fixed_multi_event", "trigger.event.normalized_zone_change",
+                           "combat.goad.attached_creature", "target.revalidate_resolution",
+                           "continuous.attached.fixed_characteristics", "attachment.aura.simple_object"):
+            self.assert_shared_capability_required(THE_RANI_ORACLE_ID, capability)
+        from dataclasses import replace
+
+        game, _, _, _ = self._mark_game()
+        program, = game.engine.semantics.programs_for_oracle(THE_RANI_ORACLE_ID, event="permanent.enter")
+        self.assertIn("target.revalidate_resolution", owner.attached_goad_trigger_dependencies(program))
+        with self.assertRaises(ValueError):
+            owner.attached_goad_trigger_dependencies(replace(program, target_schema=None))
+        with self.assertRaises(ValueError):
+            owner.attached_goad_trigger_dependencies(replace(program, event_condition=None))
+
+        def observe():
+            game, _, bears, _ = self._mark_game(seed=12760423)
+            self.target(game, "A", [bears.ref])
+            self.assertIsNone(self.resolve(game))
+            return len(self._marks(game))
+
+        self.assertEqual(1, observe())
+        with patch.object(owner, "execute_the_rani_mark_token_intent", return_value=("A", {})) as omitted:
+            self.assertEqual(0, observe())
+            self.assertEqual(1, omitted.call_count)
+        self.assertEqual(1, observe())
 
     def test_the_rani_mark_token_creates_attached_aura_plus2_goad_p2_sb_61(self) -> None:
         session, _ = _build_session(self.db, seed=6110)
@@ -238,7 +375,7 @@ class P2Sb61TheRaniTests(unittest.TestCase):
         rani = _attach_card(engine, self.db.by_oracle_id(THE_RANI_ORACLE_ID), "A", "battlefield")
         bears = _attach_card(engine, self.db.by_oracle_id(_GRIZZLY_BEARS_OID), "B", "battlefield")
         key = _find_program_key(engine, THE_RANI_ORACLE_ID, THE_RANI_MARK_OP)
-        _push_trigger(engine, rani, key, label=THE_RANI_NAME)
+        _push_trigger(engine, rani, key, label=THE_RANI_NAME, target=bears)
 
         def _pick_bears(seat, payload, _dec):
             return {"action_id": "choose", "target": [bears.ref]}
@@ -256,7 +393,10 @@ class P2Sb61TheRaniTests(unittest.TestCase):
         self.assertEqual(marks[0].attached_to, bears.object_id)
         self.assertEqual(marks[0].controller, "A")
         self.assertTrue(is_creature_goaded(engine, bears))
-        self.assertTrue(any(d.player == "A" for d in bears.goaded_by))
+        from quorune.semantic_runtime.combat_metadata import active_attached_goaders
+
+        self.assertIn("A", active_attached_goaders(engine, bears))
+        self.assertFalse(bears.goaded_by)
         self.assertEqual(engine._numeric_stat(bears.object_id, "power"), 4)
         self.assertEqual(engine._numeric_stat(bears.object_id, "toughness"), 4)
 
@@ -290,6 +430,7 @@ class P2Sb61TheRaniTests(unittest.TestCase):
             key,
             label=THE_RANI_NAME,
             context={
+                "goaded_creature_hit_opponent": True,
                 "combat": True,
                 "target_kind": "player",
                 "target": "C",
@@ -331,13 +472,14 @@ class P2Sb61TheRaniTests(unittest.TestCase):
         def _pick(seat, payload, _dec):
             return {"action_id": "choose", "target": [bears.ref]}
 
-        _push_trigger(engine, rani, key, label=THE_RANI_NAME)
+        _push_trigger(engine, rani, key, label=THE_RANI_NAME, target=bears)
         _drive_stack_item(session, _pick)
         h1 = authoritative_state_hash(engine.state)
 
         engine.state = copy.deepcopy(snap)
         engine.permissions = CapabilityManager(engine.state)
-        _push_trigger(engine, engine.state.cards[rani.object_id], key, label=THE_RANI_NAME)
+        _push_trigger(engine, engine.state.cards[rani.object_id], key, label=THE_RANI_NAME,
+                      target=engine.state.cards[bears.object_id])
         _drive_stack_item(session, _pick)
         h2 = authoritative_state_hash(engine.state)
         self.assertEqual(h1, h2)

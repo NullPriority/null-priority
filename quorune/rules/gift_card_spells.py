@@ -52,10 +52,19 @@ def _gift_destruction_dependencies(program, cost):
 
 def gift_card_runtime_dependencies(program):
     from .gift_extra_turn_spells import gift_extra_turn_runtime_dependencies
+    from .casting.gift_card_costs import _permanent_gift_kind
 
     from ..compiler.gift_card_spells import (
         GIFT_ENTRY_DESTROY_CAPABILITY, GIFT_ENTRY_DESTROY_TEMPLATE, PERMANENT_GIFT_ETB_CONDITION,
     )
+
+    # The promise marker, recipient and delivery must describe the same gift.
+    if (kind := _permanent_gift_kind(program)) is not None:
+        if kind in (GiftKind.FISH, GiftKind.OCTOPUS):
+            return GIFT_CARD_CAPABILITY, "token.creation.fixed_definition"
+        if kind is GiftKind.CARD:
+            return GIFT_CARD_CAPABILITY, "zone.draw.library_to_hand"
+        return (GIFT_CARD_CAPABILITY,)
 
     if ((program.provenance or {}).get("template_id") == GIFT_ENTRY_DESTROY_TEMPLATE
             or GIFT_ENTRY_DESTROY_CAPABILITY in getattr(program, "capability_dependencies", ())):

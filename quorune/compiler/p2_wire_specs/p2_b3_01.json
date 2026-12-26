@@ -52,15 +52,35 @@
             "token",
             "cr-303-4",
             "cr-603-2",
-            "cr-701-6",
-            "cr-701-38"
+            "cr-701-15"
           ],
           "capability_deps": [
             "trigger.the_rani.etb_or_attack_mark_aura_token",
-            "combat.goad.attached_creature"
+            "combat.goad.attached_creature",
+            "trigger.event.normalized_zone_change",
+            "trigger.subscription.fixed_multi_event",
+            "trigger.placement.apnap",
+            "target.permanent.characteristic_predicate",
+            "target.revalidate_resolution",
+            "token.creation.fixed_definition",
+            "continuous.attached.fixed_characteristics",
+            "attachment.aura.simple_object"
           ],
           "lowerable": true,
-          "reason": "Stage B runtime wired via TheRaniMarkTokenChoiceHandler creating a red Aura enchantment token named Mark of the Rani attached to another target creature, granting +2/+2 via ContinuousEffect(Layer.POWER_TOUGHNESS, 7c, UNTIL_UNATTACHED) and goading the enchanted creature."
+          "reason": "Announce another creature on entry or attack. Create an attached Aura with current attachment characteristics and goad after target revalidation.",
+          "target_schema": {
+            "zones": [
+              "battlefield"
+            ],
+            "categories": [
+              "permanent"
+            ],
+            "types_any": [
+              "creature"
+            ],
+            "source_exclusion": true,
+            "count": 1
+          }
         },
         {
           "match": {
@@ -71,8 +91,7 @@
           "active_zone": "battlefield",
           "event": "damage.dealt",
           "event_condition": {
-            "op": "and",
-            "conditions": [
+            "all": [
               {
                 "field": "combat",
                 "op": "eq",
@@ -82,6 +101,11 @@
                 "field": "target_kind",
                 "op": "eq",
                 "value": "player"
+              },
+              {
+                "field": "goaded_creature_hit_opponent",
+                "op": "eq",
+                "value": true
               }
             ]
           },
@@ -98,15 +122,17 @@
             "goad",
             "investigate",
             "cr-603-2",
-            "cr-701-35",
-            "cr-701-38"
+            "cr-701-15",
+            "cr-701-16"
           ],
           "capability_deps": [
             "trigger.the_rani.goaded_combat_damage_investigate",
-            "keyword_action.investigate.fixed"
+            "keyword_action.investigate.fixed",
+            "trigger.event.normalized_damage",
+            "trigger.placement.apnap"
           ],
           "lowerable": true,
-          "reason": "Stage B runtime wired via TheRaniInvestigateChoiceHandler auto-continuing to investigate (create a Clue token) when a goaded creature deals combat damage to an opponent of The Rani's controller."
+          "reason": "Use the goad and opponent facts at the actual damage event, independent of later designation changes."
         }
       ]
     },

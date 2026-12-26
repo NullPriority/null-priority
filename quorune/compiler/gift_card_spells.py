@@ -296,8 +296,15 @@ def compile_permanent_gift_etb_trigger_node(
     closure_profile: str | None = None
     closure_fingerprint: str | None = None
     if capability_registry is not None and capability_profile is not None:
+        delivery = ()
+        if kind is GiftKind.CARD:
+            delivery = ("zone.draw.library_to_hand",)
+        elif kind in (GiftKind.FISH, GiftKind.OCTOPUS):
+            from ..rules.token_creation_capability_shapes import token_definition_payload_dependencies
+
+            delivery = token_definition_payload_dependencies(effect)
         gate = explicit_capabilities_gate(
-            (GIFT_CARD_CAPABILITY, "zone.draw.library_to_hand") if kind is GiftKind.CARD else (GIFT_CARD_CAPABILITY,),
+            (GIFT_CARD_CAPABILITY, *delivery),
             capability_registry=capability_registry,
             capability_profile=capability_profile,
         )

@@ -101,7 +101,8 @@ SYNTH_ATTACK_TEMPLATE_ID = "p2-b1-15-synth-attack-exile-energy-or-play-v1"
 SYNTH_ATTACK_DEPS: tuple[str, ...] = (
     "counter.producer.fixed_player_effect",
     "trigger.placement.apnap",
-    "zone.exile.linked_landfall_play",
+    "zone.change.destination_replacement",
+    "trigger.event.normalized_public_action",
 )
 
 P2_B1_15_OPS = frozenset(
@@ -687,8 +688,8 @@ class SynthAttackExileChoiceIntent:
             raise SemanticNodeError("Synth Eradicator intent requires nonempty identities")
         if self.choice not in {"get_energy", "play_card"}:
             raise SemanticNodeError(f"Unsupported Synth Eradicator choice {self.choice!r}")
-        if type(self.energy_amount) is not int or self.energy_amount < 1:
-            raise SemanticNodeError("Synth Eradicator energy amount must be positive")
+        if type(self.energy_amount) is not int or self.energy_amount != 2:
+            raise SemanticNodeError("The attack grants exactly two energy")
 
 
 def execute_synth_attack_exile_choice_intent(
@@ -725,7 +726,8 @@ def execute_synth_attack_exile_choice_intent(
         card is None
         or card.zone != "exile"
         or card.face_down
-        or card.owner != intent.actor
+        or not card.is_card_object
+        or card.logical_object_id != intent.exiled_logical_object_id
     ):
         return {"choice": "play_card", "energy_gained": 0, "play_granted": False}
 
