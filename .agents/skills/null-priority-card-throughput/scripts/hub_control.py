@@ -50,6 +50,7 @@ def plan_for_hub(request, context, snapshot, now, *, previous=None):
     """Caller supplies trusted host limits separately from preferences."""
     context = dict(context)
     context.pop("control", None)
+    context.pop("prospective", None)
     if "governor" in context:
         from governor import bounded_capacity
         context["capacity"] = bounded_capacity(context["capacity"], context.pop("governor"))
@@ -71,9 +72,41 @@ def _check_control(control, artifacts, ledger):
     return assignment["run_id"]
 
 
-def _admitted_input(snapshot, context, configuration):
+def _check_lanes(target, artifacts, control, settings, capabilities, prospective):
+    """Replay any non-default host evidence before recording and applying."""
+    from provider_adapter import resolve_role, role_inventory, verify_prospective_policy
+
+    role = settings["identity"]["role"]
+    policy = settings["effective"]
+    review = resolve_role("certifier", {}, capabilities=capabilities, reviewer_route=policy["reviewer_route"])
+    guard.require(review["available"], "independent review lane unavailable")
+    if review["provider"] != "gemini":
+        guard.require(prospective is None, "unexpected prospective review authority")
+    for job, runtime in ((role, policy["runtime"]), ("certifier", review)):
+        if runtime["provider"] == "openai":
+            continue
+        from native_admission import usable
+
+        inventory = role_inventory(capabilities, job)
+        guard.require(runtime["provider"] == "gemini" and runtime["host"] == "antigravity"
+                      and runtime["available"], "missing native role inventory")
+        ref = inventory["qualification_ref"]
+        evidence = usable(artifacts, ref, job, runtime, target, control["controller_id"])
+        if job == "certifier":
+            guard.require(isinstance(prospective, dict)
+                          and prospective.get("qualification", {}).get("native_ref") == ref,
+                          "missing prospective native authorization")
+            approval = verify_prospective_policy(artifacts, **prospective)
+            successor = guard.artifact(artifacts, prospective["successor_ref"], True)
+            guard.require(approval["qualification"] == evidence
+                          and approval["reviewer_route"] == policy["reviewer_route"]
+                          and successor["assignment_sha256"] == control["assignment_ref"]["sha256"]
+                          and successor["run_id"] == settings["identity"]["run_id"],
+                          "wrong native successor or authority")
+
+
+def _admitted_input(snapshot, context, configuration, *, target, artifacts, control, prospective):
     """A preview is not authority. Fail closed on missing hub measurements."""
-    from provider_adapter import resolve_role
     from governor import bounded_capacity
 
     metrics = snapshot.get("metrics", {})
@@ -85,12 +118,10 @@ def _admitted_input(snapshot, context, configuration):
         guard.require(type(metrics.get(key)) is int and metrics[key] > 0, "missing " + key)
     role = configuration["identity"]["role"]
     policy = configuration["effective"]
-    guard.require(role in {"hub", "author", "bounded_author", "difficult_author"}
+    guard.require(role in {"hub", "mapper", "author", "bounded_author", "difficult_author"}
                   and policy["runtime"]["available"] and configuration["observed_matches_route"] is not False,
                   "unavailable or mismatched operation role")
-    review = resolve_role("certifier", {}, capabilities=context.get("capabilities"),
-                          reviewer_route=policy["reviewer_route"])
-    guard.require(review["available"], "independent review lane unavailable")
+    _check_lanes(target, artifacts, control, configuration, context.get("capabilities"), prospective)
     capacity = context["capacity"]
     guard.require("active_authors" in capacity and "max_heavy_producers" in capacity, "missing occupied capacity")
     bounded_capacity(capacity, context.get("governor"))
@@ -121,6 +152,8 @@ def record_plan(target, request, context, snapshot, now):
     guard.require("prior_state" not in snapshot, "hub owns the resume state")
     context = dict(context)
     control = context.pop("control", None)
+    prospective = context.pop("prospective", None)
+    guard.require(type(target) is active_target.Snapshot and target.revision, "new work requires a committed target")
     with active_target.writer_lease(lease):
         active_target.require_current(target)
         guard.require(_check_control(control, artifacts, ledger) == request["identity"]["run_id"],
@@ -136,7 +169,8 @@ def record_plan(target, request, context, snapshot, now):
         result = plan_for_hub(request, context, state, now)
         settings, plan = result["configuration"], result["decision"]
         try:
-            _admitted_input(snapshot, context, settings)
+            _admitted_input(snapshot, context, settings, target=target, artifacts=artifacts,
+                            control=control, prospective=prospective)
         except ValueError:
             if previous is not None:
                 record(ledger, dict(run_id=identity["run_id"], wave_id="planning", role="hub",
@@ -154,6 +188,13 @@ def record_plan(target, request, context, snapshot, now):
         done = {row["attempt_id"] for row in _rows(ledger) if row.get("phase") == "action_done"}
         plan["actions"] = [a for a in plan["actions"] if _execution_id(target, a["key"]) not in done]
         result.update(target=asdict(target), input=save(artifacts, snapshot), control=control)
+        if any(x["provider"] == "gemini" for x in (settings["effective"]["runtime"],
+                                                    settings["effective"]["reviewer_route"])):
+            result["native_lanes"] = dict(capabilities=context["capabilities"], prospective=prospective)
+            if prospective is not None and snapshot.get("verification_dispatch") is not None:
+                dispatch = guard.artifact(artifacts, snapshot["verification_dispatch"], True)
+                guard.require(dispatch["plan_sha256"] == prospective["successor_ref"]["sha256"],
+                              "dispatch outside prospective review")
         pending = [{"kind": a["kind"], "key": a["key"]} for a in plan["actions"]]
         if previous and result == {k: v for k, v in previous.items() if k != "observed_at"}:
             return {"changed": False, "actions": [], "pending": pending,
@@ -178,6 +219,12 @@ def authorize_action(target, reference, key, expected_kind, *, source):
     current = _previous(root / "phase.jsonl", root / "artifacts", _identity(decision["configuration"]), fresh=True)
     guard.require(current == decision and decision["target"] == asdict(target), "superseded proposal")
     _check_control(decision.get("control"), root / "artifacts", root / "phase.jsonl")
+    config = decision["configuration"]
+    policy = config["effective"]
+    if any(item["provider"] == "gemini" for item in (policy["runtime"], policy["reviewer_route"])):
+        lanes = decision.get("native_lanes")
+        guard.require(isinstance(lanes, dict), "missing live native evidence")
+        _check_lanes(target, root / "artifacts", decision["control"], config, **lanes)
     view = guard.artifact(root / "artifacts", decision["input"], True)
     guard.require(source == view.get("source") == active_target.checkout_commit(target), "stale proposal")
     matches = [a for a in decision["decision"]["actions"] if a["key"] == key and a["kind"] == expected_kind]
@@ -247,7 +294,8 @@ def handoff_packet(target, reference, key, contract, cards, *, evidence, finding
                   and contract.get("owner") == handoff["owner"], "handoff scope changed")
     decision = guard.artifact(Path(target.campaign_root) / "artifacts", reference, True)
     limit = decision["configuration"]["effective"]["control_packet_soft_chars"]
-    return role_packet("author", contract, cards, evidence=evidence, findings=findings, max_chars=limit)
+    role = "mapper" if decision["configuration"]["identity"]["role"] == "mapper" else "author"
+    return role_packet(role, contract, cards, evidence=evidence, findings=findings, max_chars=limit)
 
 
 
@@ -375,7 +423,7 @@ def command(argv):
     p.add_argument("--cursor", type=Path)
     p.add_argument("--snapshot", type=Path)
     p.add_argument("--wave-id")
-    for name in ("packet", "qualify", "trace"):
+    for name in ("packet", "qualify", "trace", "native-issue", "native-capture"):
         p = sub.add_parser(name, allow_abbrev=False)
         p.add_argument("request", type=Path)
     args = parser.parse_args(argv)
@@ -383,6 +431,10 @@ def command(argv):
         if args.mode == "status":
             result = monitor(args.ledger, cursor=_read(args.cursor) if args.cursor else None,
                              snapshot=_read(args.snapshot) if args.snapshot else None, wave_id=args.wave_id)
+        elif args.mode in ("native-issue", "native-capture"):
+            from native_admission import capture, issue
+            handler = issue if args.mode == "native-issue" else capture
+            result = handler(active_target.resolve(), **_read(args.request))
         elif args.mode == "packet":
             data = _read(args.request)
             result = handoff_packet(active_target.resolve(), **data)
@@ -401,6 +453,7 @@ def command(argv):
                 result = plan_for_hub(settings, context, _read(args.snapshot), args.now)
             else:
                 context.pop("control", None)
+                context.pop("prospective", None)
                 if "governor" in context:
                     from governor import bounded_capacity
                     context["capacity"] = bounded_capacity(context["capacity"], context.pop("governor"))

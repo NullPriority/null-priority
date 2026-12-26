@@ -87,6 +87,7 @@ def _collect_module_requirements(
     *,
     root: Path,
     manifest: Mapping[str, object],
+    discovery=None,
 ) -> tuple[tuple[Requirement, ...], list[DynamicSite], list[str], list[str]]:
     declarations = {
         (str(row["source"]), str(row["symbol"])): row
@@ -99,9 +100,12 @@ def _collect_module_requirements(
     discovery_errors: list[str] = []
     sources = DependencySourceScope()
     for module in compact_modules:
-        discovered, dynamic_sites, errors = discover_module_requirements(
-            module, root=root, sources=sources, declared_sites=declared_sites
-        )
+        if discovery is None:
+            discovered, dynamic_sites, errors = discover_module_requirements(
+                module, root=root, sources=sources, declared_sites=declared_sites
+            )
+        else:
+            discovered, dynamic_sites, errors = discovery.discover(module, declared_sites)
         discovery_errors.extend(errors)
         module_requirements = set(discovered)
         for site in dynamic_sites:
@@ -266,8 +270,11 @@ def build_dependency_report(
     manifest_path: Path | None = None,
     shard_path: Path | None = None,
     source_fingerprint: str | None = None,
+    discovery=None,
 ) -> dict[str, object]:
     root = root.resolve()
+    if discovery is not None and discovery.root != root:
+        raise ValueError("Discovery scope belongs to a different root")
     manifest_path = manifest_path or root / "tests/fixtures/compact-ci-fixtures.json"
     shard_path = shard_path or root / "platform/test-shards.json"
     manifest = load_dependency_manifest(manifest_path, root=root)
@@ -284,7 +291,7 @@ def build_dependency_report(
     }
     assigned_exclusions = sorted(set(compact_modules).intersection(excluded))
     all_requirements, unresolved, discovery_errors, stale_declarations = (
-        _collect_module_requirements(compact_modules, root=root, manifest=manifest)
+        _collect_module_requirements(compact_modules, root=root, manifest=manifest, discovery=discovery)
     )
     if not fixture_index["conflicts"]:
         resolutions, missing_cards, missing_decks, missing_fixtures = (

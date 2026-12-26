@@ -192,6 +192,30 @@ class GeneratedOwnerCacheTests(unittest.TestCase):
                     with self.assertRaisesRegex(GeneratedOwnerCacheError, "incomplete.*source batch"):
                         _ref_text_cache(root, "HEAD", ("quorune/oracle_ir.py",))
 
+    def test_repeated_import_analysis_keeps_live_membership_and_exact_text(self):
+        from scripts.generated_owner_cache import _parsed_import_candidates
+
+        _parsed_import_candidates.cache_clear()
+        self.addCleanup(_parsed_import_candidates.cache_clear)
+        s, other = "scripts/a/source.py", "scripts/b/source.py"
+        x, y, sibling = "scripts/a/x.py", "scripts/a/y.py", "scripts/b/x.py"
+        content = {s: "from . import x", other: "from . import x", x: "", y: "", sibling: ""}
+
+        def dependencies(entry, *available):
+            return _python_import_closure(
+                {entry}, available={entry, *available}, read_text=content.__getitem__,
+            )
+
+        self.assertEqual({s, x}, dependencies(s, x, y))
+        self.assertEqual({s}, dependencies(s, y))
+        self.assertGreater(_parsed_import_candidates.cache_info().hits, 0)
+        self.assertEqual({other, sibling}, dependencies(other, x, sibling))
+        content[s] = "from . import y"
+        self.assertEqual({s, y}, dependencies(s, x, y))
+        content[s] = "from ("
+        with self.assertRaises(GeneratedOwnerCacheError):
+            dependencies(s, x, y)
+
     def test_cached_import_candidates_follow_exact_source_and_available_modules(self):
         cache = {}
         root = "scripts/generate.py"

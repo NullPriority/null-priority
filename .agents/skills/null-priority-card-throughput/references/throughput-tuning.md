@@ -66,6 +66,14 @@ Start with one measured candidate. Record the source commit, UTC start and finis
 
 Each row describes a single observation. Measure a new distribution before setting budgets. Compare cold, unchanged, restored, history-only, narrow and semantic changes. Verify canonical outputs and reject altered inputs, missing receipts, changed schemas and damaged caches. Preserve strict assembly and independent review even when timings improve.
 
+### Which results can be reused
+
+A report hit must match the complete input fingerprint including implementation imports, upstream outputs and the database when relevant. Shared compiler edits can still invalidate the entire census. Keep those edits together. Cache import *syntax* by relative path and exact text only. File presence, output hashes, full source identity and test reservations remain current observations.
+
+For compact validation, local verified writes maintain a discovery index under the repository's Git common directory. An unchanged test can reuse its prior lookup locations when all consulted inputs still match. New or missing helper files, imported data, changed code and damaged evidence force rediscovery. Always resolve against the current declarations and fixture database and rebuild the shard verdicts. Hosted checks and independent cold verification ignore the index. Use `QUORUNE_COLD_DISCOVERY=1` to measure a local run without it. Compare the canonical report and full closure, then check the owner receipt. A speedup in discovery alone does not predict overall run time.
+
+For a local full compiler scan set `QUORUNE_CENSUS_WORKERS` to a tested value from 1 to 8 within available CPU and memory. It defaults to 1. The children compile ordered batches of records under the same registry and compiler identity. Only the parent reads the catalog, validates the observations, accumulates the two scopes and publishes reports. Keep one owner reservation. Both census scopes can share the same per-card observation. Separate validation still checks the current contract. The normal push hook reads every tracked file, even after a successful earlier scan.
+
 ## Measure and act
 
 Use the existing phase ledger. At each checkpoint, normally every 20–30 minutes, record the delta, current SHA, unique IDs at each stage, oldest ready age, open failure clusters, live jobs and recovery point. Preserve the original endpoint across resets. Record authored, integrated, reviewed, verified, published, accepted and deck-ready states separately.

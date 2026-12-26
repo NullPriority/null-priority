@@ -363,9 +363,30 @@ def resolve_held(overrides, *, store=None, probe=None):
     _, committed, pending = _history(journal)
     _require(committed is None, "Committed target requires normal reconciliation")
     if pending is not None:
-        _require(pending["previous"] == empty and
-                 pending["target"] == asdict(replace(current, revision=pending["attempt_id"])),
+        prior = _sha(pending["target"].get("head_sha"))
+        expected = replace(current, revision=pending["attempt_id"], head_sha=prior)
+        _require(pending["previous"] == empty and pending["target"] == asdict(expected),
                  "Conflicting pending transition")
+        if prior != current.head_sha:
+            # A normal controller push advances the remote lease in place.
+            # Require its independent hub receipt and the local commit graph.
+            # Never change the journal, Machine tuple or an existing snapshot.
+            def git(*args):
+                return _run(current.workspace, "git", "--no-optional-locks", *args)
+
+            git("merge-base", "--is-ancestor", prior, current.head_sha)
+            git("merge-base", "--is-ancestor", current.head_sha, "HEAD")
+            tree = _sha(git("rev-parse", current.head_sha + "^{tree}"))
+            with journal.open("rb") as stream:
+                witnessed = any(
+                    row.get("phase") == "submitted" and row.get("role") == "hub"
+                    and row.get("batch_id") == "hub" and row.get("commit") == current.head_sha
+                    and row.get("tree") == tree and type(row.get("recorded_ns")) is int
+                    and type(pending.get("recorded_ns")) is int
+                    and row["recorded_ns"] > pending["recorded_ns"]
+                    for row in (_json(line) for line in stream)
+                )
+            _require(witnessed, "Advanced head lacks a matching hub submission")
     _require(_machine(store) == empty and hashlib.sha256(hold.read_bytes()).hexdigest() == lease_digest,
              "Legacy scope changed during validation")
     return HeldSnapshot(**asdict(current), lease_sha256=lease_digest)

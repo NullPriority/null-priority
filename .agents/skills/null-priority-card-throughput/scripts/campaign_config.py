@@ -240,7 +240,7 @@ def resolve_config(request, *, authority, capacity, sealed=None, observed=None, 
         raise ValueError("low watermark must be below high watermark")
     route = resolve_reviewer_route(
         effective["reviewer_route"], sealed_route=locked.get("reviewer_route"),
-        allow_override=authority["allow_reviewer_override"],
+        allow_override=authority["allow_reviewer_override"], capabilities=capabilities,
     )
     effective["reviewer_route"] = route
     runtime = resolve_role(role, {"profile": effective["profile_id"], **effective["runtime"]},

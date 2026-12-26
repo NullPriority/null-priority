@@ -119,6 +119,170 @@ class TemporaryDependencyRepository:
         )
 
 
+class CompactDiscoveryReuseTests(unittest.TestCase):
+    """A local producer can reuse discovery. Fixture resolution is always current."""
+
+    def setUp(self):
+        from scripts.compact_discovery import DiscoveryIndex
+
+        self.index_type = DiscoveryIndex
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve()
+        self.tests = self.root / "tests"
+        self.output = self.root / "verified-report.json.gz"
+        self.cache = self.root / "host-cache"
+        self.primary = self.tests / "test_fixture.py"
+        self.manifest = self.tests / "fixtures/compact-ci-fixtures.json"
+        self.repo = TemporaryDependencyRepository(
+            self.root, cards=[card("Forest", "00000000-0000-4000-8000-000000000001")],
+            source="class Checks:\n    def test_f(self):\n        self.db.lookup('Forest')\n",
+        )
+
+    def scan(self, *, publish=True):
+        index = self.index_type(self.cache, self.output, self.root)
+        report = build_dependency_report(root=self.root, source_fingerprint="0" * 64, discovery=index)
+        index.validate()
+        expected = self.repo.report()
+        self.assertEqual(expected, report)
+        self.assertEqual(dependency_report_bytes(expected), dependency_report_bytes(report))
+        self.assertEqual(report_markdown(expected), report_markdown(report))
+        if publish and report["closed"]:
+            compressed = dependency_report_bytes(report)
+            self.output.write_bytes(compressed)
+            self.assertTrue(index.publish(compressed))
+        return index, report
+
+    def second_module(self):
+        other = self.tests / "test_second.py"
+        other.write_bytes(self.primary.read_bytes())
+        path = self.root / "platform/test-shards.json"
+        shards = json.loads(path.read_bytes())
+        shards["primary_shards"]["generated-validation"].append("test_second")
+        path.write_text(json.dumps(shards), encoding="utf-8")
+        return other
+
+    def test_unchanged_and_narrow_edits_reuse_only_unchanged_modules(self):
+        other = self.second_module()
+        cold, _ = self.scan()
+        self.assertEqual((0, 2), (cold.hits, cold.misses))
+        warm, _ = self.scan()
+        self.assertEqual((2, 0), (warm.hits, warm.misses))
+        before = other.stat()
+        other.write_bytes(other.read_bytes().replace(b"Forest", b"Absent"))
+        os.utime(other, ns=(before.st_atime_ns, before.st_mtime_ns))
+        narrow, report = self.scan()
+        self.assertEqual((1, 1), (narrow.hits, narrow.misses))
+        self.assertFalse(report["closed"])
+        self.assertEqual(["Absent"], [row["value"] for row in report["missing_cards"]])
+
+    def test_shared_helpers_and_new_import_candidates_invalidate_all_readers(self):
+        self.primary.write_text("import shared\n", encoding="utf-8")
+        self.second_module()
+        helper = self.tests / "shared.py"
+        helper.write_text("import optional_support\n", encoding="utf-8")
+        self.scan()
+        index, _ = self.scan()
+        self.assertEqual(2, index.hits)
+        added = self.tests / "optional_support.py"
+        added.write_text("class Helper:\n    def call(self):\n        self.db.lookup('Forest')\n", encoding="utf-8")
+        index, _ = self.scan()
+        self.assertEqual(2, index.misses)
+        added.write_text("class Helper:\n    def call(self):\n        self.db.lookup('Absent')\n", encoding="utf-8")
+        index, report = self.scan()
+        self.assertEqual(2, index.misses)
+        self.assertFalse(report["closed"])
+        helper.unlink()
+        index, _ = self.scan()
+        self.assertEqual(2, index.misses)
+
+    def test_imported_data_and_policy_changes_require_discovery(self):
+        data = self.root / "quorune" / "names.py"
+        data.parent.mkdir()
+        data.write_text("NAME = 'Forest'\n", encoding="utf-8")
+        self.primary.write_text("from quorune.names import NAME\nclass Example:\n"
+                                "    def method(self):\n        self.db.lookup(NAME)\n", encoding="utf-8")
+        self.scan()
+        self.assertEqual(1, self.scan()[0].hits)
+        with mock.patch("scripts.compact_discovery._implementation", return_value="a" * 64):
+            self.assertEqual(1, self.scan(publish=False)[0].misses)
+        data.write_text("NAME = 'Absent'\n", encoding="utf-8")
+        updated, report = self.scan()
+        self.assertEqual(1, updated.misses)
+        self.assertFalse(report["closed"])
+
+    def test_fixture_edits_are_resolved_again_without_reusing_a_verdict(self):
+        self.scan()
+        fixture = self.tests / "fixtures/cards.json"
+        fixture.write_bytes(fixture.read_bytes().replace(b"Forest", b"Island"))
+        warm, report = self.scan()
+        self.assertEqual(1, warm.hits)
+        self.assertFalse(report["closed"])
+        self.assertEqual("Forest", report["missing_cards"][0]["value"])
+
+    def test_only_verified_matching_bytes_can_supply_prior_rows(self):
+        index, _ = self.scan()
+        prior = self.output.read_bytes()
+        for changed in (prior + b"!", b"invalid"):
+            self.output.write_bytes(changed)
+            self.assertEqual(1, self.scan(publish=False)[0].misses)
+        self.output.write_bytes(prior)
+        broken = json.loads(index.path.read_bytes())
+        broken["data"]["modules"].clear()
+        index.path.write_text(json.dumps(broken), encoding="utf-8")
+        self.assertEqual(1, self.scan()[0].misses)
+        index.path.write_bytes(b"{")
+        self.assertEqual(1, self.scan()[0].misses)
+
+    def test_input_change_during_generation_and_hosted_reuse_are_rejected(self):
+        from scripts.compact_discovery import local_discovery
+
+        index, _ = self.scan()
+        self.primary.write_bytes(self.primary.read_bytes().replace(b"Forest", b"Island"))
+        with self.assertRaisesRegex(ValueError, "inputs changed"):
+            index.validate()
+        for key in ("GITHUB_ACTIONS", "CI", "QUORUNE_COLD_DISCOVERY"):
+            with mock.patch.dict(os.environ, {key: "1"}, clear=True):
+                self.assertIsNone(local_discovery(self.root, self.output))
+
+    def test_cached_dynamic_site_uses_current_declaration_contents(self):
+        self.primary.write_text("import os\nclass Example:\n    def method(self):\n"
+                                "        self.db.lookup(os.environ['FAKE'])\n", encoding="utf-8")
+        document = json.loads(self.manifest.read_bytes())
+        declaration = {
+            "source": "tests/test_fixture.py", "symbol": "Example.method", "card_names": ["Forest"],
+            "oracle_ids": [], "deck_files": [], "fixture_files": [], "rationale": "Fixture input.",
+        }
+        document["dynamic_requirements"] = [declaration]
+        self.manifest.write_text(json.dumps(document), encoding="utf-8")
+        self.assertTrue(self.scan()[1]["closed"])
+        index, report = self.scan()
+        self.assertEqual(1, index.hits)
+        self.assertTrue(report["closed"])
+        declaration["card_names"] = ["Absent"]
+        self.manifest.write_text(json.dumps(document), encoding="utf-8")
+        index, report = self.scan()
+        self.assertEqual(1, index.hits)
+        self.assertFalse(report["closed"])
+        self.assertEqual("Absent", report["missing_cards"][0]["value"])
+        document["dynamic_requirements"] = []
+        self.manifest.write_text(json.dumps(document), encoding="utf-8")
+        index, report = self.scan()
+        self.assertEqual(1, index.misses)
+        self.assertEqual(1, len(report["dynamic_unresolved_requirements"]))
+
+    def test_discovery_misses_new_dynamic_calls_and_check_stays_independent(self):
+        self.scan()
+        self.primary.write_text("import os\nclass Example:\n    def method(self):\n"
+                                "        self.db.lookup(os.environ['FAKE'])\n", encoding="utf-8")
+        index, report = self.scan()
+        self.assertFalse(report["closed"])
+        self.assertEqual(1, index.misses)
+        self.assertEqual(1, len(report["dynamic_unresolved_requirements"]))
+        with mock.patch("scripts.compact_discovery.DiscoveryIndex.discover", side_effect=AssertionError):
+            self.assertEqual(report, self.repo.report())
+
+
 class ChangedModuleLookupTests(unittest.TestCase):
     def scan(self, expression, *, declared=False):
         from scripts.quick_gate import changed_compact_lookups

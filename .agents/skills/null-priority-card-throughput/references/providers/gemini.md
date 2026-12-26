@@ -1,40 +1,26 @@
-# Gemini Helium routing
+# Gemini on Antigravity Desktop
 
-Load only for a Gemini-led campaign. Use the same skill, immutable queue, hub and acceptance contract. The main chat coordinates; do not create another coordinator or a separate "Gemini implemented" ledger.
+Use the existing controller, assignment ledger and one independent certifier. A subscription or model menu does not establish that this host can launch or attest a child. Do not send provider traffic through another service.
 
-## Resolve actual Helium settings
+## Resolve the role
 
-Use Gemini Helium at Low, Medium or High according to scope. Google's platform model ID is `gemini-helium` and it documents `LOW`, `MEDIUM` and `HIGH`; subscription hosts may expose different selectors. Resolve the selected host's actual inventory and thinking controls. Do not infer an API entitlement from a subscription, switch to paid API calls, or invent aliases such as a suffix-bearing model name without runtime evidence.
+Supply separate controller inventories in `capabilities.operation` and `capabilities.certifier`. A single Codex inventory remains supported. A Gemini inventory specifies the profile `gemini-native`, host `antigravity`, canonical model `gemini-helium`, exact supported efforts and a controller-pinned `qualification_ref`. The /model or /effort settings are useful for planning only. The native reader checks the actual model and usage identifiers for each observed generation. An unknown model, ambiguous turn, missing completion or different request closes that lane.
 
-| Role or scope | Helium level | Boundary |
-| --- | --- | --- |
-| Main coordinator | Retain effective setting; High is a preference for a new session | Retain the actual selected main model and effort; queue, resources and delivery |
-| Integration/test hub | High | Serialized integration, interactions, failures and acceptance records |
-| Independent reviewer | High | Complete candidate and every card's clause/evidence chain |
-| Mapper and routine implementer | Medium | Known owners, complete source packet, bounded consumer family |
-| Foundation, uncertain interaction, difficult repair | High | One shared contract, canary and explicit downstream dependencies |
-| Qualified simple consumer or mechanical map update | Low | Existing proved owner, no semantic design decision, small disjoint packet |
+Use the resolved runtime. The default for mapping and bounded work is Medium. Difficult mechanics, the hub and the Gemini certifier use High. Low requires an explicitly selected, independently qualified simple route. Preserve a sealed Astra Medium reviewer even when an author runs in Antigravity. Only a newly authorized, independently qualified, freshly sealed prospective cohort can change the reviewer.
 
-Medium is the default implementation lane. Low is available for actual card implementation only after that task family has passed representative independent review and all gates. "Looks like another card" is insufficient: costs, timing, targeting, faces and continuations must match the proved contract. Use a separate 2–5-card qualification assignment for an unproved Low lane. Once qualified, it may own a normal roughly 30-card batch when the file/behavior contract fits; split on real dependency or uncertainty boundaries. Do not turn every consumer into a separate qualification cycle.
+## Qualify one channel
 
-Escalate Low to Medium when its brief leaves a behavior decision unresolved. Escalate Medium to High for novel shared mechanics, replacements, layers, hidden information, complex multiplayer continuations, ambiguous rulings or repeated rule defects. Escalation changes the assignment, not the evidence standard. Keep unrelated qualified families moving.
+Start from the committed live target and the hub's private artifact store. The host must expose its own [agentapi channel](https://antigravity.google/docs/sidecars/) and confirm the parent. Do not reconstruct environment variables or retrieve credentials. A missing channel leaves the lane unqualified.
 
-Record actual model, thinking level, parent, role and assignment for every agent. Verify effective settings through the host rather than prose. If the host silently falls back or cannot expose the requested role setting, record it and stop that unqualified lane. Use a supported already-authorized route where available. Do not claim Low/Medium/High selection merely because the prompt named it.
+1. In the authorized native controller, prepare a private `native-issue` request with `control`, `plan_ref`, `parent_id`, `role`, `effort`, `purpose` set to `probe` and a short inert `body`. Use a real sealed source and run. The command journals a unique challenge and returns the exact message and intent reference. It does not launch a child.
+2. When authorized, deliver that exact message to one fresh native child in the controller workspace at the required effort. Do not continue a conversation. This is a no-write check. Never substitute a worker-authored response or a copied event file.
+3. Use `native-capture` with `intent_ref`, `agent_id` (the child conversation) and `invocation_id` (the native turn). The observer reads the host's own summary and conversation stores in read-only mode. It checks the parent, workspace, request digest, timing, trajectory, single invocation, usage, effective model, terminal output and completion. The result is a private reference. Keep the underlying native evidence available for replay. Unsupported layouts fail closed.
+4. Use the returned reference only for its qualified role, host, source and revision. For review, seal an explicit prospective policy tying the authority, predecessor and successor to `qualification = {plan_ref, native_ref}`. The plan reference is the predecessor. Pass that policy request as the controller's `prospective` input. A probe cannot be submitted as a review.
 
-## Make omissions visible
+For production use `purpose=operation` with the current proposal, action key and kind, or `purpose=review` with the verified prospective policy. Use the hub's existing packet and apply gate. Bind the native intent and target revision to dispatch. A Gemini review must return a single JSON object containing the verdict, assessment, plan SHA-256, full diff SHA-256 and complete card and clause rows using the review schema. Store the exact native response as the review note. Normalize with the native capture as the rollout reference. The guard rechecks the original native evidence and response before counting a card.
 
-The hub seals the exact Oracle IDs and full material-clause checklist before dispatch. The worker returns one disposition for **every** assigned ID, plus exact changes, owner references and proposed witnesses. A worker can submit, block or explain unfinished work; it cannot mark a card accepted, remove it from the source queue, waive a clause or edit the completeness classifier to approve itself.
+## Keep work moving
 
-On every handoff, reconcile assigned IDs against returned IDs. Missing and duplicate rows fail the handoff. A timeout, token limit, context reset or unsupported card remains pending or blocked with its priority and next action. No later summary may turn that into success. Test skips, missing faces, empty binding lists and one working sibling are explicit acceptance failures unless the common contract's native/vanilla exception has positive evidence.
+Use the effective policy in [throughput tuning](../throughput-tuning.md). Start with the configured number of authors within observed capacity. A new mechanic needs a small canary. A proven route uses complete handoffs sized by owner, claims, prerequisites and capacity. Seal each independently. Coalesce compatible handoffs in one successor while the frozen candidate runs. Flush on measured cost, ready age, repairs or deadline. Slow admission when downstream service falls behind. Preserve blocked IDs, full source clauses and every required test. Do not start a report build for each author.
 
-Use the common 12-worker ownership wave and rolling whole-batch test cohorts. Run required checks once per coherent frozen candidate and share those results across its cards. Every material clause still needs an independently expected legal-action witness. The separate High reviewer reads the actual integrated source and full clause matrix. Worker-generated tests and a polished summary do not establish correctness. The hub runs the campaign guard and preserves the underlying reports before counting acceptance.
-
-Repeated omissions or unsupported success claims quarantine that lane's affected submissions for complete re-review, reduce its next scope and raise effort. Do not demote acceptance thresholds, change counters or run a second unsynchronized campaign to recover throughput.
-
-## Context and provider handoff
-
-Give workers their assigned source, IDs, clauses, claims, owners, allowed writes, dependencies and selectors. Do not load the OpenAI/Claude profiles or the full conversation. Gemini CLI documents the shared `.agents/skills/` location; verify discovery in the actual host. If another host lacks discovery, load this same core and provider reference explicitly rather than copying a second full skill.
-
-Switch subscriptions using the common ledger: stop new dispatch, preserve outstanding submissions and job identities, transfer the coordinator lease, then resume through one hub. Two providers may supply workers concurrently only when the single coordinator can control both through supported tools and one shared claim registry. A subscription alone does not provide that bridge. Default to a clean handoff when it is absent.
-
-Sources for host setup (recheck when configuring): [Helium model](https://docs.cloud.google.com/gemini/platform/models/gemini/helium), [thinking controls](https://docs.cloud.google.com/gemini/platform/models/capabilities/thinking), [Gemini CLI skills](https://geminicli.com/docs/cli/skills/). These document capabilities, not measured Null Priority performance.
+A host change requires a separate authorized handoff. Keep the current writer and committed scope until then. Never copy private prompts, transcripts, decks or controller evidence into Git.

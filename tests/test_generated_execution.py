@@ -30,6 +30,94 @@ def spec(name, dependencies=(), *, storage="artifact", outputs=None):
 
 
 class GeneratedExecutionTests(unittest.TestCase):
+    @staticmethod
+    def timings(root, operation="owner"):
+        folder = root / "local/generated-owner-timing"
+        rows = [json.loads(path.read_bytes()) for path in folder.glob("*.json")]
+        return [row for row in rows if row["operation"] == operation]
+
+    def test_phase_sidecar_links_validation_without_changing_receipt(self):
+        with self.repository((spec("first"),)) as (root, _):
+            result = cloud.run_owner("first", "local/stage/first", None)
+            path = root / "local/stage/first" / cloud._RECEIPT_RELATIVE_ROOT / "owners/first.json"
+            receipt = json.loads(path.read_bytes())
+            row, = self.timings(root)
+            self.assertEqual("success", row["status"])
+            self.assertFalse(row["authoritative"])
+            self.assertEqual(result["timing"]["execution_id"], row["execution_id"])
+            self.assertEqual({"first": receipt["validation"]["execution_id"]}, row["validation_ids"])
+            self.assertEqual(receipt["source_commit"], row["source_commit"])
+            self.assertEqual(receipt["input_fingerprint"], row["input_fingerprint"])
+            self.assertNotIn("timing", receipt)
+            self.assertGreater(row["calls"]["identity"], 0)
+            self.assertGreater(row["bytes"]["staged"], 0)
+
+    def test_phase_sidecar_preserves_failures_interruptions_and_missing_termination(self):
+        from scripts import generated_owner_timing as timing
+
+        with self.repository((spec("first"),)) as (root, _):
+            for status, error in (("failed", ValueError("private-token")), ("interrupted", KeyboardInterrupt())):
+                with mock.patch.object(cloud, "_owner_identity", side_effect=error), self.assertRaises(
+                    type(error),
+                ) as caught:
+                    cloud.run_owner("first", "local/stage/first", None)
+                self.assertIs(error, caught.exception)
+                row, = [row for row in self.timings(root) if row["status"] == status]
+                self.assertNotIn("private-token", json.dumps(row))
+                self.assertEqual(type(error).__name__, row["reason"])
+            write = timing.write_json
+
+            def lose_terminal(path, row, **kwargs):
+                if row["status"] == "unknown":
+                    write(path, row, **kwargs)
+                else:
+                    raise OSError("telemetry unavailable")
+
+            with mock.patch.object(timing, "write_json", side_effect=lose_terminal):
+                result = cloud.run_owner("first", "local/stage/first", None)
+                with mock.patch.object(cloud, "_run", side_effect=ValueError("original")), self.assertRaisesRegex(
+                    ValueError, "original",
+                ):
+                    cloud.run_owner("first", "local/stage/first", None)
+            unknown = [row for row in self.timings(root) if row["status"] == "unknown"]
+            self.assertEqual(2, len(unknown))
+            self.assertIn(result["timing"]["execution_id"], {row["execution_id"] for row in unknown})
+            self.assertTrue(all(row["finished_ns"] is None for row in unknown))
+            self.assertTrue(all(row["wall_seconds"] is None for row in unknown))
+            self.assertIsNone(timing._CURRENT.get())
+
+    def test_phase_sidecar_tracks_deferred_and_interrupted_history_refresh(self):
+        from scripts.generated_receipt_refresh import refresh_history_receipts
+
+        with self.history_repository() as (root, owners, receipt, _, _):
+            before = receipt.read_bytes()
+            finalizer._run_local_owner(owners[2], None, {}, validate_only=False)
+            with mock.patch.object(cloud, "_check_reused_owner", side_effect=KeyboardInterrupt()), self.assertRaises(
+                KeyboardInterrupt,
+            ):
+                refresh_history_receipts(owners, root=root, database=None)
+            self.assertEqual(before, receipt.read_bytes())
+            self.assertEqual(("unrelated",), refresh_history_receipts(owners, root=root, database=None))
+            self.assertEqual((), refresh_history_receipts(owners, root=root, database=None))
+            rows = {row["status"]: row for row in self.timings(root, "history_refresh")}
+            self.assertEqual({"success", "deferred", "interrupted"}, set(rows))
+            self.assertEqual("history_owner_check", rows["interrupted"]["failure_phase"])
+            success = rows["success"]
+            self.assertEqual({"unrelated": json.loads(receipt.read_bytes())["validation"]["execution_id"]},
+                             success["validation_ids"])
+            self.assertGreaterEqual(success["wall_seconds"], success["phase_seconds"]["history_preflight"])
+            self.assertEqual(1, success["calls"]["history_owner_check"])
+
+    def test_phase_sidecar_records_dependencies_skipped_before_dispatch(self):
+        owners = (spec("first"), spec("second"), spec("third", ("second",)))
+        with self.repository(owners) as (root, _):
+            result = finalizer.warm_cache(database=None, max_owners=1)
+            rows = {row["owner"]: row for row in self.timings(root)}
+            self.assertEqual({"second", "third"}, set(result["deferred"]))
+            for owner in result["deferred"]:
+                self.assertEqual("deferred", rows[owner]["status"])
+            self.assertEqual("upstream_owner_deferred", rows["third"]["reason"])
+
     @contextmanager
     def repository(self, specs):
         with TemporaryDirectory() as raw, ExitStack() as patches:

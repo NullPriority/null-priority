@@ -335,13 +335,14 @@ class CampaignGuardTests(unittest.TestCase):
                 with self.assertRaisesRegex(guard.GuardError, "canonical gemini-helium at high"):
                     self.fixture.run()
 
-    def test_canonical_gemini_review_preserves_raw_runtime_observation(self):
+    def test_canonical_gemini_shape_alone_cannot_certify_without_native_proof(self):
         route = {"provider": "gemini", "model_id": "gemini-helium", "effort": "high"}
         self.fixture.plan["reviewer_route"] = route
         self.fixture.runtime.update(route)
         self.fixture.runtime["raw_observation"] = self.fixture.ref("raw-runtime.json", {
             "synthetic": True, "host_model_alias": "synthetic-host-helium-alias", "host_effort": "High"})
-        self.assertEqual(self.state(self.fixture.run()), "accepted")
+        guard.validate_reviewer_route(route)
+        self.rejected()
         del self.fixture.runtime["raw_observation"]
         self.rejected()
 

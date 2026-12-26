@@ -3,6 +3,9 @@ from __future__ import annotations
 """Corpus assurance for the closed fixed-target effect grammars."""
 
 from collections import Counter, defaultdict
+from contextlib import contextmanager
+from contextvars import ContextVar
+from copy import deepcopy
 from dataclasses import dataclass
 import hashlib
 import inspect
@@ -1025,9 +1028,9 @@ def _observation(
     face_id: str,
     face_name: str,
     body: str,
+    compiled,
+    cost_capabilities,
 ) -> TargetEffectObservation:
-    compiled, cost_capabilities = _compiled_source_template(body, record=record, node=node,
-        face_index=face_index, face_name=face_name)
     if compiled is None or (
         compiled[0] != node.template_id
         and node.template_id not in COMPOSING_TEMPLATE_IDS
@@ -1123,13 +1126,38 @@ def _observation(
     )
 
 
+_CONTRACT_SCOPE = ContextVar("target_effect_contract_scope", default=None)
+
+
+@contextmanager
+def _paired_target_contracts():
+    """A single synchronous report pair or validation pair. Never span both phases."""
+    token = _CONTRACT_SCOPE.set({})
+    try:
+        yield
+    finally:
+        _CONTRACT_SCOPE.reset(token)
+
+
+def _current_contract(registry, profile, compiler, grammar):
+    scope = _CONTRACT_SCOPE.get()
+    if scope is None:
+        return synthetic_target_effect_contract(registry, capability_profile=profile)
+    key = (id(registry), profile, compiler, grammar, registry.fingerprint, registry.evidence_fingerprint)
+    if key not in scope:
+        scope[key] = (registry, synthetic_target_effect_contract(registry, capability_profile=profile))
+    return deepcopy(scope[key][1])
+
+
 class TargetEffectCorpusCollector:
     """Collect and independently validate promoted target-effect nodes."""
 
     def __init__(self) -> None:
         self._observations: list[TargetEffectObservation] = []
 
-    def observe(self, record: CardRecord, ir: OracleCardIR) -> None:
+    def observe(self, record: CardRecord, ir: OracleCardIR, *, also: TargetEffectCorpusCollector | None = None) -> None:
+        """Share only this observation of the same record and IR, never a prior card's result."""
+        start = len(self._observations)
         for face_index, face in enumerate(ir.faces):
             for node in face.nodes:
                 body = _resolution_body(
@@ -1138,11 +1166,11 @@ class TargetEffectCorpusCollector:
                     face_index=face_index,
                     face_name=face.face_name,
                 )
-                compiled = (
+                compiled, costs = (
                     _compiled_source_template(body, record=record, node=node,
-                        face_index=face_index, face_name=face.face_name)[0]
+                        face_index=face_index, face_name=face.face_name)
                     if body is not None
-                    else None
+                    else (None, ())
                 )
                 expected_template = compiled[0] if compiled is not None else None
                 if expected_template in TARGET_TEMPLATE_IDS and (
@@ -1175,8 +1203,12 @@ class TargetEffectCorpusCollector:
                         face_id=face.face_id,
                         face_name=face.face_name,
                         body=body,
+                        compiled=compiled,
+                        cost_capabilities=costs,
                     )
                 )
+        if also is not None and len(self._observations) > start:
+            also._observations.extend(self._observations[start:])
 
     def report(
         self,
@@ -1245,15 +1277,13 @@ class TargetEffectCorpusCollector:
             ),
             "templates": Counter(value.template_id for value in observations),
         }
-        contract = synthetic_target_effect_contract(
-            capability_registry,
-            capability_profile=capability_profile,
-        )
+        grammar = grammar_source_fingerprint()
+        contract = _current_contract(capability_registry, capability_profile, compiler_version, grammar)
         payload = {
             "schema_version": ASSURANCE_SCHEMA_VERSION,
             "algorithm_version": ASSURANCE_ALGORITHM_VERSION,
             "compiler_version": compiler_version,
-            "grammar_source_fingerprint": grammar_source_fingerprint(),
+            "grammar_source_fingerprint": grammar,
             "capability_profile": capability_profile,
             "capability_registry_fingerprint": capability_registry.fingerprint,
             "capability_evidence_fingerprint": (
@@ -1321,9 +1351,8 @@ def validate_target_effect_assurance(
             raise TargetEffectAssuranceError(
                 f"target-effect corpus assurance {field} is stale"
             )
-    contract = synthetic_target_effect_contract(
-        capability_registry,
-        capability_profile=capability_profile,
+    contract = _current_contract(
+        capability_registry, capability_profile, compiler_version, expected["grammar_source_fingerprint"],
     )
     if value.get("synthetic_contract") != contract:
         raise TargetEffectAssuranceError(

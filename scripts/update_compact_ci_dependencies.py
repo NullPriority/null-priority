@@ -65,8 +65,11 @@ def _open_summary(report: dict[str, Any]) -> str:
     return summary + (" sites=" + ", ".join(sites) if sites else "")
 
 
-def render() -> tuple[bytes, str]:
-    report = build_dependency_report(root=ROOT)
+def render(*, discovery=None) -> tuple[bytes, str]:
+    options = {"discovery": discovery} if discovery is not None else {}
+    report = build_dependency_report(root=ROOT, **options)
+    if discovery is not None:
+        discovery.validate()
     if not report["closed"]:
         raise ValueError(
             "Compact CI card/deck dependency coverage is open; run "
@@ -107,7 +110,12 @@ def main() -> int:
             return 1
         print(stable_json({"closed": True, "verified": "metadata"}))
         return 0
-    compressed, markdown = render()
+    discovery = None
+    if args.write_and_verify:
+        from scripts.compact_discovery import local_discovery
+
+        discovery = local_discovery(ROOT, JSON_OUTPUT)
+    compressed, markdown = render(discovery=discovery)
     stale = []
     if not JSON_OUTPUT.is_file() or JSON_OUTPUT.read_bytes() != compressed:
         stale.append(JSON_OUTPUT.relative_to(ROOT).as_posix())
@@ -129,7 +137,11 @@ def main() -> int:
         ):
             print("Compact-CI dependency write verification failed", file=sys.stderr)
             return 1
-    print(stable_json({"closed": True, "outputs": sorted(stale)}))
+    info = {"closed": True, "outputs": sorted(stale)}
+    if discovery is not None:
+        info["discovery"] = {"hits": discovery.hits, "misses": discovery.misses,
+                             "published": discovery.publish(compressed)}
+    print(stable_json(info))
     return 0
 
 

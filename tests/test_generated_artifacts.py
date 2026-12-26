@@ -65,6 +65,80 @@ from quorune.rules.capabilities import load_default_capability_registry
 
 
 class SharedCompilerCensusTests(unittest.TestCase):
+    def test_parallel_census_preserves_order_and_rejects_wrong_authority(self):
+        from scripts import update_compiler_corpus_coverage as updater
+
+        registry = load_default_capability_registry()
+        samples = tuple(self.database().iter_cards())
+        records = tuple(replace(samples[i % len(samples)], oracle_id=f"ordered-{i}") for i in range(34))
+        before = list(updater._ordered_irs(iter(records), registry, 1))
+        after = list(updater._ordered_irs(iter(records), registry, 2))
+        self.assertEqual(before, after)
+        with self.assertRaisesRegex(CompilerCorpusCoverageError, "authority"):
+            updater._compile_group(records, ("wrong", registry.fingerprint, registry.evidence_fingerprint))
+        for value in (0, -1, True, 9):
+            with self.assertRaises(ValueError):
+                list(updater._ordered_irs(records, registry, value))
+
+    def test_paired_contract_generation_and_validation_remain_independent(self):
+        from quorune.compiler import target_effect_corpus_assurance as assurance
+        from scripts import update_compiler_corpus_coverage as updater
+
+        with mock.patch.object(updater, "CardDatabase", return_value=self.database()), mock.patch.object(
+            assurance, "synthetic_target_effect_contract", wraps=assurance.synthetic_target_effect_contract,
+        ) as contract:
+            reports = updater._generate(Path("unused"))
+            self.assertEqual(1, contract.call_count)
+            full = reports["oracle_full"]["target_effect_corpus_assurance"]
+            legal = reports["oracle_commander"]["target_effect_corpus_assurance"]
+            self.assertIsNot(full["synthetic_contract"], legal["synthetic_contract"])
+            validate_reports(reports)
+            self.assertEqual(2, contract.call_count)
+            legal["synthetic_contract"].clear()
+            legal["fingerprint"] = assurance._sha256({k: v for k, v in legal.items() if k != "fingerprint"})
+            with self.assertRaisesRegex(CompilerCorpusCoverageError, "contract is stale"):
+                validate_reports(reports)
+            self.assertEqual(3, contract.call_count)
+
+    def test_shared_assurance_parses_each_body_once_and_rechecks_changes(self):
+        from quorune.compiler import target_effect_corpus_assurance as assurance
+        from quorune.compiler.corpus_reporting import _OracleCoverageCollector
+        from quorune.oracle_ir import compile_oracle_card
+
+        registry = load_default_capability_registry()
+        profile = "commander_review"
+        db = self.database()
+
+        def collector(scope=profile):
+            return _OracleCoverageCollector(capability_registry=registry, capability_profile=scope)
+
+        full, legal, independent, independent_legal = (collector() for _ in range(4))
+        record = replace(next(db.iter_cards()), oracle_text="Target creature gets +3/+3 until end of turn.")
+        excluded = replace(record, oracle_id="fixture:excluded", legalities={"commander": "banned"})
+        for card in (excluded, record):
+            ir = compile_oracle_card(card, capability_registry=registry, capability_profile=profile)
+            independent.observe(card, ir)
+            if card is record:
+                independent_legal.observe(card, ir)
+            with mock.patch.object(assurance, "_compiled_source_template",
+                                   wraps=assurance._compiled_source_template) as parse:
+                full.observe(card, ir, also=legal if card is record else None)
+                self.assertEqual(1, parse.call_count)
+        for combined, separate, is_legal in ((full, independent, False), (legal, independent_legal, True)):
+            self.assertEqual(separate.report(db, commander_legal_only=is_legal),
+                             combined.report(db, commander_legal_only=is_legal))
+        self.assertEqual(2, len(full.target_effect_assurance._observations))
+        self.assertEqual(1, len(legal.target_effect_assurance._observations))
+        with self.assertRaises(ValueError):
+            full.observe(record, ir, also=collector("traditional"))
+        face, = ir.faces
+        node, = face.nodes
+        for altered in (replace(node, effects=()), replace(node, capability_dependencies=())):
+            changed = replace(ir, faces=(replace(face, nodes=(altered,)),))
+            with self.assertRaises(assurance.TargetEffectAssuranceError):
+                full.observe(record, changed, also=legal)
+        self.assertEqual(1, len(legal.target_effect_assurance._observations))
+
     def test_printed_trigger_scopes_reject_changed_events_and_lost_instructions(self):
         from quorune.oracle_ir import compile_oracle_card
 

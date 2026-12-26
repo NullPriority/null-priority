@@ -6,7 +6,9 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from capability_registry_support import registry_without_cap, build_wired_capability_registry
+from capability_registry_support import (
+    build_wired_capability_registry, registry_without_cap, registry_without_cap_transitive,
+)
 GLORIOUS_PURPOSE_CAPABILITY = 'trigger.connive.plan_counter_and_sixth_sacrifice_exile_four_free_cast'
 GLORIOUS_PURPOSE_CAPS: tuple[str, ...] = ('counter.producer.fixed_effect', 'hand.connive.fixed_count', 'trigger.connive.plan_counter_and_sixth_sacrifice_exile_four_free_cast', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 HEART_SHAPED_HERB_CAPABILITY = 'activation.sacrifice_self_optional_sac_creature_return_three_counters_monarch'
@@ -209,7 +211,8 @@ class P2WireSa22RulingsTests(unittest.TestCase):
             self.assertEqual({"static:front:n1", "trigger:front:n2", "ability:ab3"},
                              {p.ability_id for p in programs})
             for capability in (OPPOSING_DEATH_DRAW_CAPABILITY, SOURCE_DAMAGE_DEATH_CAPABILITY):
-                missing = registry_without_cap(_DEFAULT_REGISTRY_PATH, capability)
+                # Withdrawing the history primitive must also remove its dependent trigger.
+                missing = registry_without_cap_transitive(_DEFAULT_REGISTRY_PATH, capability)
                 denied = compile_oracle_card(card, capability_registry=missing, capability_profile="commander_review")
                 self.assertNotEqual("exact", denied.status)
                 self.assertTrue(denied.faces[0].nodes[0].exact and denied.faces[0].nodes[2].exact)

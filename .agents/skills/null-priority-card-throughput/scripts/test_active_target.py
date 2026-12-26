@@ -81,6 +81,47 @@ class ActiveTargetTests(unittest.TestCase):
     def save_hold(self):
         self.lease.write_text(json.dumps(self.hold), encoding="utf8")
 
+    def test_explicit_hold_follows_verified_hub_push_without_retargeting_a_seal(self):
+        previous = target.resolve_held(self.fields, **self.opts)
+        self.store.denied = 0
+        with self.assertRaises(PermissionError):
+            self.set_target()
+        pending = self.events()[-1]
+        new, tree = "c" * 40, "d" * 40
+        self.hold["base"] = new
+        self.save_hold()
+        event = dict(phase="submitted", role="hub", batch_id="hub", commit=new,
+                     tree=tree, recorded_ns=pending["recorded_ns"] + 1)
+
+        def add(**changes):
+            with self.ledger.open("a", encoding="utf8") as rows:
+                rows.write(json.dumps({**event, **changes}) + "\n")
+
+        with patch.object(target, "_run", return_value=tree) as git:
+            for mismatch in ({"role": "author"}, {"tree": HEAD}, {"recorded_ns": 0}):
+                add(**mismatch)
+                with self.assertRaisesRegex(target.TargetError, "matching hub"):
+                    target.resolve_held(self.fields, **self.opts)
+            add()
+            original = self.ledger.read_bytes()
+            updated = target.resolve_held(self.fields, **self.opts)
+            self.assertEqual((new, ""), (updated.head_sha, updated.revision))
+            self.assertEqual(HEAD, previous.head_sha)
+            git.assert_any_call(str(self.workspace), "git", "--no-optional-locks",
+                                "merge-base", "--is-ancestor", HEAD, new)
+            git.assert_any_call(str(self.workspace), "git", "--no-optional-locks",
+                                "merge-base", "--is-ancestor", new, "HEAD")
+            with patch.object(target, "live_probe", side_effect=observe):
+                with self.assertRaises(target.TargetError):
+                    target.require_held(previous)
+            with self.assertRaises(target.TargetError):
+                target.resolve(**self.opts)
+            git.side_effect = target.TargetError("not a descendant")
+            with self.assertRaisesRegex(target.TargetError, "descendant"):
+                target.resolve_held(self.fields, **self.opts)
+        self.assertEqual(original, self.ledger.read_bytes())
+        self.assertFalse(self.store.writes)
+
     def test_held_legacy_scope_has_no_machine_revision_and_never_uses_pending_as_authority(self):
         held = target.resolve_held(self.fields, **self.opts)
         self.assertFalse(held.revision)

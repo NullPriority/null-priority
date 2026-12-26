@@ -16,6 +16,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import time
 
+from scripts import generated_owner_timing as timings
 from scripts.generated_artifacts import GeneratorSpec
 from scripts.generated_finalization_receipt import database_identity
 from scripts.generated_owner_cache import (
@@ -166,12 +167,20 @@ def refresh_history_receipts(
     if os.environ.get("GITHUB_ACTIONS") == "true" or root.resolve() != cloud.ROOT.resolve():
         return ()
     root = root.resolve()
+    return _refresh_local_history(specs, root=root, database=database)
+
+
+@timings.trace_history
+def _refresh_local_history(specs, *, root, database):
+    from scripts import cloud_generated_artifacts as cloud
+
     history = [spec for spec in specs if spec.id == HISTORY]
     if (len(history) != 1 or history[0].outputs != (_LEDGER,)
             or history[0].storage != "tracked" or history[0].write_policy != "manual"
             or history[0].reuse_policy == "safe"):
         return ()
     source = cloud._source_commit()
+    timings.source_commit(source)
     parent = _history_parent(root, source)
     if not parent:
         return ()
@@ -204,19 +213,22 @@ def refresh_history_receipts(
     with TemporaryDirectory(prefix=".verified-", dir=folder) as temp:
         # Validate the complete chain before spending time on any commands.
         for spec, _, _, old in pending:
-            _verify_owner(spec, specs, root, database, groups, snapshot, tree, old, cache)
+            with timings.phase("history_preflight"):
+                _verify_owner(spec, specs, root, database, groups, snapshot, tree, old, cache)
         for spec, _, _, old in pending:
             if old["source_commit"] == parent:
                 try:
-                    cloud._check_reused_owner(spec)
+                    with timings.phase("history_owner_check"):
+                        cloud._check_reused_owner(spec)
                 except cloud.CloudGeneratedArtifactError as exc:
                     raise ValueError(f"History owner check failed: {spec.id}") from exc
         # An owner check can change an earlier owner's inputs, payload or cache.
         for spec, path, raw, old in pending:
             check_validation(old, folder=folder)
-            identity, receipt, hashes, builder, directory, duration = _verify_owner(
-                spec, specs, root, database, groups, snapshot, tree, old, cache,
-            )
+            with timings.phase("history_recheck"):
+                identity, receipt, hashes, builder, directory, duration = _verify_owner(
+                    spec, specs, root, database, groups, snapshot, tree, old, cache,
+                )
             if old["source_commit"] == source:
                 continue
             fresh = owner_envelope(
@@ -228,7 +240,7 @@ def refresh_history_receipts(
             )
             stage = Path(temp) / path.name
             write_json(stage, fresh)
-            replacements[path] = stage
+            replacements[path] = (stage, fresh)
         if (database_identity(database) != initial_database
                 or cloud._source_commit() != source or _history_parent(root, source) != parent
                 or tracked_worktree_source_fingerprint(root) != tree
@@ -249,7 +261,8 @@ def refresh_history_receipts(
                     stream.write(raw)
             if retained.resolve() != retained or retained.read_bytes() != raw:
                 raise GeneratedOwnerCacheError("Prior owner evidence is unavailable")
-        for path, stage in replacements.items():
+        for path, (stage, fresh) in replacements.items():
             stage.replace(path)
+            timings.link_envelope(fresh)
     # Only the caller's strict current inventory and post-checks can accept the result.
     return tuple(sorted(path.stem for path in replacements))

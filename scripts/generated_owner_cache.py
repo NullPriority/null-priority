@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from contextlib import contextmanager
+from functools import lru_cache
 from dataclasses import dataclass
 import hashlib
 import json
@@ -397,6 +398,23 @@ def _module_candidates(
     return tuple(sorted(candidates))
 
 
+@lru_cache(maxsize=8192)
+def _parsed_import_candidates(relative: str, text: str) -> tuple[str, ...]:
+    """Share only immutable syntax facts, never an owner identity or a live path set.
+
+    Relative imports depend on the file name. Every observation still reads
+    current source text, checks candidate existence, and computes Git-clean
+    blob identities, upstream outputs and catalog provenance independently.
+    """
+    tree = ast.parse(text, filename=relative)
+    return tuple(sorted({
+        candidate
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.Import, ast.ImportFrom))
+        for candidate in _module_candidates(relative, node)
+    }))
+
+
 def _python_import_closure(
     initial: set[str],
     *,
@@ -428,17 +446,7 @@ def _python_import_closure(
                 if content_import_cache is not None:
                     candidates = content_import_cache.get(identity)
                 if candidates is None:
-                    tree = ast.parse(text, filename=relative)
-                    candidates = tuple(
-                        sorted(
-                            {
-                                candidate
-                                for node in ast.walk(tree)
-                                if isinstance(node, (ast.Import, ast.ImportFrom))
-                                for candidate in _module_candidates(relative, node)
-                            }
-                        )
-                    )
+                    candidates = _parsed_import_candidates(relative, text)
                     if content_import_cache is not None:
                         content_import_cache[identity] = candidates
             except (OSError, UnicodeDecodeError, SyntaxError) as exc:

@@ -6,7 +6,9 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from capability_registry_support import registry_without_cap, build_wired_capability_registry
+from capability_registry_support import (
+    build_wired_capability_registry, registry_without_cap, registry_without_cap_transitive,
+)
 from card_setup_support import compile_exact_card_and_programs
 # Migrated to quorune/compiler/p2_wire_specs/sa_29_42.json:
 LOREHOLD_ARCHIVIST_CAPABILITY = 'trigger.upkeep.if_gy_artifact_or_creature_3_become_prepared'
@@ -242,7 +244,8 @@ class P2WireSA35CompilerTests(unittest.TestCase):
                 cap_id = "trigger.event.first_x_cost_spell_cast"
             with self.subTest(card=card_name, cap=cap_id):
                 record = self.db.lookup(card_name)
-                reg_missing = registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id)
+                # Remove dependent capabilities with the withdrawn event, keeping the graph valid.
+                reg_missing = registry_without_cap_transitive(_DEFAULT_REGISTRY_PATH, cap_id)
                 ir_missing = compile_oracle_card(
                     record,
                     capability_registry=reg_missing,

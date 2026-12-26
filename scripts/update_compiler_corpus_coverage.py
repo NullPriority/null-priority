@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from functools import lru_cache
 import json
 import os
 import re
@@ -27,6 +28,7 @@ from quorune.card_programs.adapters import _compile_best_available_card_program_
 from quorune.card_programs.commands import _CardProgramCoverageCollector
 from quorune.compiler.corpus_reporting import _OracleCoverageCollector
 from quorune.compiler.target_effect_corpus_assurance import (
+    _paired_target_contracts,
     TargetEffectAssuranceError,
     validate_target_effect_assurance,
 )
@@ -143,7 +145,68 @@ def validate_trigger_contracts(ir):
                 raise CompilerCorpusCoverageError(f"{ir.oracle_id} {face.face_id} lost optional damage counters")
 
 
-def _generate(database: Path, *, frontier_dir: Path | None = None) -> dict[str, dict[str, Any]]:
+def _compile_one(record, capabilities):
+    try:
+        return compile_oracle_card(
+            record, capability_registry=capabilities, capability_profile="commander_review",
+        )
+    except Exception as error:
+        error.add_note(f"Compiler corpus Oracle ID: {record.oracle_id}")
+        raise
+
+
+@lru_cache(maxsize=1)
+def _worker_registry(identity):
+    # Scoped to a fresh worker process for this census only.
+    capabilities = load_default_capability_registry()
+    actual = (ORACLE_COMPILER_VERSION, capabilities.fingerprint, capabilities.evidence_fingerprint)
+    if actual != identity:
+        raise CompilerCorpusCoverageError("Compiler worker authority differs from the parent")
+    return capabilities
+
+
+def _compile_group(records, identity):
+    capabilities = _worker_registry(identity)
+    return tuple((record.oracle_id, _compile_one(record, capabilities)) for record in records)
+
+
+def _ordered_irs(records, capabilities, workers):
+    """Bound outstanding work and reduce strictly in database order."""
+    if type(workers) is not int or not 1 <= workers <= 8:
+        raise ValueError("Census workers must be in 1..8")
+    if workers == 1:
+        for record in records:
+            yield record, _compile_one(record, capabilities)
+        return
+
+    from collections import deque
+    from concurrent.futures import ProcessPoolExecutor
+    from itertools import batched
+    from multiprocessing import get_context
+
+    identity = (ORACLE_COMPILER_VERSION, capabilities.fingerprint, capabilities.evidence_fingerprint)
+    chunks = iter(batched(records, 16))
+    pending = deque()
+    with ProcessPoolExecutor(max_workers=workers, mp_context=get_context("spawn")) as pool:
+        def submit():
+            if chunk := next(chunks, ()):
+                pending.append((chunk, pool.submit(_compile_group, chunk, identity)))
+
+        for _ in range(2 * workers):
+            submit()
+        while pending:
+            batch, future = pending.popleft()
+            result = future.result()
+            if len(result) != len(batch):
+                raise CompilerCorpusCoverageError("Incomplete compiler batch")
+            for record, (oracle_id, ir) in zip(batch, result, strict=True):
+                if record.oracle_id != oracle_id or ir.oracle_id != oracle_id:
+                    raise CompilerCorpusCoverageError("Reordered compiler result")
+                yield record, ir
+            submit()
+
+
+def _generate(database: Path, *, frontier_dir: Path | None = None, workers: int = 1) -> dict[str, dict[str, Any]]:
     capabilities = load_default_capability_registry()
     semantics = SemanticRegistry()
     oracle = {scope: _OracleCoverageCollector(capability_registry=capabilities,
@@ -155,18 +218,10 @@ def _generate(database: Path, *, frontier_dir: Path | None = None) -> dict[str, 
         if frontier_dir is not None else None
     )
     with CardDatabase(database) as db:
-        for record in db.iter_cards():
+        for record, ir in _ordered_irs(db.iter_cards(), capabilities, workers):
             scopes = (False, True) if record.legalities.get("commander") == "legal" else (False,)
-            try:
-                ir = compile_oracle_card(
-                    record, capability_registry=capabilities, capability_profile="commander_review",
-                )
-            except Exception as error:
-                error.add_note(f"Compiler corpus Oracle ID: {record.oracle_id}")
-                raise
             validate_trigger_contracts(ir)
-            for scope in scopes:
-                oracle[scope].observe(record, ir)
+            oracle[False].observe(record, ir, also=oracle[True] if True in scopes else None)
             program = None
             program_error = None
             try:
@@ -182,12 +237,13 @@ def _generate(database: Path, *, frontier_dir: Path | None = None) -> dict[str, 
                     programs[scope].observe(record, program)
             if frontier is not None and True in scopes:
                 frontier.observe(record, ir, program, program_error)
-        reports = {
-            "oracle_full": oracle[False].report(db, commander_legal_only=False),
-            "oracle_commander": oracle[True].report(db, commander_legal_only=True),
-            "program_full": programs[False].report(db, commander_legal_only=False, limit=None),
-            "program_commander": programs[True].report(db, commander_legal_only=True, limit=None),
-        }
+        with _paired_target_contracts():
+            reports = {
+                "oracle_full": oracle[False].report(db, commander_legal_only=False),
+                "oracle_commander": oracle[True].report(db, commander_legal_only=True),
+                "program_full": programs[False].report(db, commander_legal_only=False, limit=None),
+                "program_commander": programs[True].report(db, commander_legal_only=True, limit=None),
+            }
         if frontier is not None and frontier_dir is not None:
             from scripts import update_card_unlock_frontier as owner
 
@@ -235,6 +291,7 @@ def _status_total(report: Mapping[str, Any]) -> int:
     return sum(statuses.values())
 
 
+@_paired_target_contracts()
 def validate_reports(reports: Mapping[str, Mapping[str, Any]]) -> None:
     if set(reports) != set(OUTPUTS):
         raise CompilerCorpusCoverageError(
@@ -373,7 +430,10 @@ def main() -> int:
         if args.db is None:
             parser.error("--write requires --db")
         shared = os.environ.get("QUORUNE_SHARED_FRONTIER_PATH")
-        reports = _generate(args.db, frontier_dir=Path(shared) if shared else None)
+        workers = os.environ.get("QUORUNE_CENSUS_WORKERS", "1")
+        if workers not in {str(n) for n in range(1, 9)}:
+            parser.error("QUORUNE_CENSUS_WORKERS must be a number in 1..8")
+        reports = _generate(args.db, frontier_dir=Path(shared) if shared else None, workers=int(workers))
         validate_reports(reports)
         for name, path in OUTPUTS.items():
             path.parent.mkdir(parents=True, exist_ok=True)

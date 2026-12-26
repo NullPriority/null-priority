@@ -102,18 +102,26 @@
     },
     {
       "id": "activation.energy.exile_top_play_until_next_exile",
-      "version": 1,
+      "version": 2,
       "status": "ready-to-wire",
-      "official_rules": ["107.14", "602.2", "608.2c"],
+      "official_rules": ["107.14", "109.5", "113.7a", "117.1a", "117.1b", "118.3", "120.3a", "122.1", "305.1", "305.2", "305.3", "400.7", "406.3", "601.2", "601.2h", "602.2", "602.2b", "603.2", "603.3a", "608.2c", "611.2a", "614.6", "614.17c", "616.1", "707.10", "707.12"],
       "supported_profiles": ["traditional", "commander_duel", "commander_review"],
       "dependencies": [
         "activation.energy.fixed_payment",
-        "activation.resolution.controller_top_exile"
+        "activation.tap_untap_cost.haste",
+        "zone.change.destination_replacement",
+        "zone.exile.latest_linked_normal_play",
+        "zone.exile.linked_ability_pair"
       ],
       "implementation_components": [
-        "quorune.rules.p2_sa_69.resolve_unstable_amulet_activation",
-        "quorune.rules.p2_sa_69.can_play_unstable_amulet_exiled_card",
-        "quorune.compiler.p2_wire_sa_69.compile_unstable_amulet_faces"
+        "quorune.compiler.controller_top_exile_activation.controller_top_exile_activation",
+        "quorune.compiler.controller_top_exile_activation.controller_top_exile_activation_gate",
+        "quorune.rules.controller_top_exile_activation.controller_top_exile_activation_dependencies",
+        "quorune.rules.controller_top_exile_activation.controller_top_exile_runtime_dependencies",
+        "quorune.rules.activation.commit.commit_activation",
+        "quorune.effect_runtime.library_top_exile.apply_exile_top_library_card",
+        "quorune.effect_runtime.library_top_exile._apply_latest_exile",
+        "quorune.linked_ability_exile_state.exile_for_linked_ability"
       ],
       "tests": [
         "tests.test_p2_wire_sa_69.P2WireSa69Tests.test_p2_wire_sa_69_amulet_exact_and_fail_closed",

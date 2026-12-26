@@ -262,7 +262,22 @@ def evidence(plan, observations, root, included, authors, planned_jobs, plan_sha
     require(isinstance(invocation, str) and invocation.strip(), "missing review invocation identity")
     require(runtime.get("invocation_id") == invocation, "runtime observation belongs to another review invocation")
     require(all(runtime.get(k) == v for k, v in plan["reviewer_route"].items()), "wrong actual reviewer route or effort")
-    artifact(root, runtime.get("raw_observation"))
+    raw_bytes = artifact(root, runtime.get("raw_observation"))
+    if plan["reviewer_route"]["provider"] == "gemini":
+        from native_admission import reviewer as verify_native
+        raw = decode(raw_bytes)
+        require(isinstance(raw, dict) and {"native_plan", "dispatch_ref", "rollout"} <= raw.keys()
+                and raw["native_plan"]["sha256"] == plan_sha256, "missing Gemini observation chain")
+        observed = verify_native(root, raw["native_plan"], raw["dispatch_ref"], raw["rollout"])
+        require(raw == observed and runtime == dict(raw, raw_observation=runtime["raw_observation"]),
+                "Gemini observation differs from native evidence")
+        message = artifact(root, review.get("note"))
+        require(digest(message) == observed["response_sha256"], "review note not bound to native response")
+        verdict = decode(message)
+        require(isinstance(verdict, dict)
+                and all(verdict.get(k) == review[k] for k in ("verdict", "cards", "full_diff_sha256", "plan_sha256"))
+                and isinstance(verdict.get("assessment"), str) and verdict["assessment"].strip(),
+                "native review does not attest this verdict and scope")
     require(review.get("verdict") == "accept", "independent review did not accept candidate")
     require(review.get("full_diff_sha256") == plan["candidate"]["diff_sha256"], "review does not cover integrated diff")
     artifact(root, review.get("note"))

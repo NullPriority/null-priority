@@ -486,6 +486,7 @@ def warm_cache(
     max_seconds: float | None = None, max_owners: int | None = None,
 ) -> dict[str, object]:
     """Warm reusable owners without changing tracked outputs or claiming acceptance."""
+    from scripts import generated_owner_timing as timings
     from scripts.cloud_generated_artifacts import CloudGeneratedArtifactError
     from scripts.generated_owner_cache import GeneratedOwnerCacheError
 
@@ -513,6 +514,7 @@ def warm_cache(
             reason = "manual_or_noncacheable_owner_requires_explicit_finalization"
         if reason is not None:
             deferred.add(spec.id)
+            timings.deferred(ROOT, spec.id, reason)
             results.append({"owner": spec.id, "status": "deferred", "reason": reason})
             continue
         try:

@@ -41,7 +41,7 @@ def validate_reviewer_route(route):
             raise ValueError("Claude review needs a resolved model ID")
 
 
-def resolve_reviewer_route(requested=None, *, sealed_route=None, allow_override=False):
+def resolve_reviewer_route(requested=None, *, sealed_route=None, allow_override=False, capabilities=None):
     """Resolve one lane before dispatch. Authority comes from the controller."""
     if type(allow_override) is not bool:
         raise ValueError("invalid reviewer override authority")
@@ -56,9 +56,12 @@ def resolve_reviewer_route(requested=None, *, sealed_route=None, allow_override=
     if route != default_reviewer_route():
         if sealed_route is None and not allow_override:
             raise ValueError("prospective reviewer override requires explicit authority")
-        # Enabling a lane requires its own production observer and a new plan
-        # bound to that authorization. A flag or a profile cannot qualify it.
-        raise ValueError("unsupported runtime source for " + route["provider"])
+        # This selects policy only. The leased application gate must replay the
+        # proof and authority against the successor before it can act.
+        caps = role_inventory(capabilities, "certifier")
+        if (route["provider"] != "gemini" or not _native_controls(caps)
+                or route["effort"] not in caps["models"].get(route["model_id"], {}).get("efforts", ())):
+            raise ValueError("unsupported runtime source for " + route["provider"])
     return dict(route)
 
 
@@ -84,6 +87,10 @@ def qualify_runtime(root, plan_ref, dispatch_ref, rollout_ref):
                       "missing or invalid " + field)
     guard.require(dispatch["agent_id"] != plan["controller_id"] and
                   dispatch["agent_id"] not in plan["author_ids"], "reviewer is not independent")
+    if plan["reviewer_route"]["provider"] == "gemini":
+        from native_admission import reviewer
+        guard.require("native_intent" in dispatch, "unsupported runtime source for gemini")
+        return reviewer(root, plan_ref, dispatch_ref, rollout_ref)
     route = resolve_reviewer_route(sealed_route=plan["reviewer_route"])
     rollout = guard.artifact(root, rollout_ref)
     observed = observe_codex(rollout.splitlines(), dispatch)
@@ -135,10 +142,35 @@ def validate_role_settings(role, settings):
         raise ValueError("deterministic bookkeeping takes no model settings")
 
 
+def role_inventory(capabilities, role):
+    """Legacy single-host callers and explicit independently supplied lanes."""
+    if capabilities is None:
+        return None
+    if type(capabilities) is dict and "profile" not in capabilities:
+        _object(capabilities, {"operation", "certifier"})
+        for value in capabilities.values():
+            _inventory(value)
+        return capabilities["certifier" if role == "certifier" else "operation"]
+    _inventory(capabilities)
+    return capabilities
+
+
+def _native_controls(caps):
+    return (caps is not None and caps["profile"] == "gemini-native"
+            and caps.get("host") == "antigravity" and "qualification_ref" in caps)
+
+
 def _inventory(caps):
     import re
 
-    _object(caps, {"profile", "models"}, {"current"})
+    _object(caps, {"profile", "models"}, {"current", "host", "qualification_ref"})
+    if "host" in caps or "qualification_ref" in caps:
+        if not _native_controls(caps):
+            raise ValueError("unsupported native inventory")
+        _object(caps["qualification_ref"], {"path", "sha256"})
+        ref = caps["qualification_ref"]
+        if not _text(ref["path"]) or not re.fullmatch("[0-9a-f]{64}", str(ref["sha256"])):
+            raise ValueError("invalid qualification reference")
     models = caps["models"]
     if not _text(caps["profile"]) or caps["profile"] not in _HOSTS or type(models) is not dict:
         raise ValueError("invalid capability inventory")
@@ -178,13 +210,12 @@ def resolve_role(role, settings, *, capabilities=None, reviewer_route=None):
     describes controls for planning only. It cannot certify an invocation.
     """
     validate_role_settings(role, settings)
-    if capabilities is not None:
-        _inventory(capabilities)
+    capabilities = role_inventory(capabilities, role)
     alias = settings.get("alias", _ALIASES[role][0])
     profile = settings.get("profile", default_profile())
     if role == "certifier":
-        contract = resolve_reviewer_route(sealed_route=reviewer_route)
-        profile = default_profile()
+        contract = resolve_reviewer_route(sealed_route=reviewer_route, capabilities=capabilities)
+        profile = "gemini-native" if contract["provider"] == "gemini" else default_profile()
         if any(k in settings and settings[k] != contract[k] for k in ("model_id", "effort")):
             raise ValueError("role settings conflict with sealed reviewer route")
     provider, host = _HOSTS[profile]
@@ -203,9 +234,19 @@ def resolve_role(role, settings, *, capabilities=None, reviewer_route=None):
         if any(settings[k] != current.get(k) for k in settings.keys() & _CONTROLS):
             return dict(result, reason="requested settings differ from current session")
         return dict(result, available=True)
-    if profile != default_profile():
+    if profile == "gemini-native":
+        if not _native_controls(capabilities):
+            return dict(result, reason="native runtime observer unavailable")
+        result["host"] = capabilities["host"]
+        model = "gemini-helium"
+        effort = contract["effort"] if role == "certifier" else settings.get(
+            "effort", "high" if role in {"hub", "difficult_author"} or alias == "profile-difficult" else "medium")
+        if (settings.get("model_id", model) != model or effort not in {"low", "medium", "high"}
+                or "tier" in settings):
+            raise ValueError("unsupported Antigravity model or effort")
+    elif profile != default_profile():
         return dict(result, reason="native runtime observer unavailable")
-    if role == "certifier":
+    elif role == "certifier":
         model, effort = contract["model_id"], contract["effort"]
     else:
         model, effort = _codex_defaults(models, alias)
@@ -275,8 +316,9 @@ def verify_prospective_policy(root, *, authority_ref, policy_ref, predecessor_re
     guard.require(predecessor_ref["sha256"] != successor_ref["sha256"] and
                   (predecessor["run_id"], predecessor["cohort_id"]) !=
                   (successor["run_id"], successor["cohort_id"]), "fresh prospective seal required")
-    _object(qualification, {"plan_ref", "assignment_ref", "dispatch_ref",
-                            "submissions_ref", "observations_ref"})
+    is_native = successor["reviewer_route"]["provider"] == "gemini"
+    _object(qualification, {"plan_ref", "native_ref"} if is_native else {
+        "plan_ref", "assignment_ref", "dispatch_ref", "submissions_ref", "observations_ref"})
     guard.require(qualification["plan_ref"]["sha256"] != successor_ref["sha256"],
                   "cannot qualify a plan using its own evidence")
     guard.require(authority == {
@@ -292,8 +334,20 @@ def verify_prospective_policy(root, *, authority_ref, policy_ref, predecessor_re
         "successor_sha256": successor_ref["sha256"],
         "qualification": qualification,
     }, "incorrect prospective policy binding")
-    effective = resolve_reviewer_route(route, allow_override=True)
-    observed = qualify_reconciled_lane(root, **qualification)
+    if is_native:
+        from native_admission import replay
+        observed, intent = replay(root, qualification["native_ref"], purpose="probe", role="certifier")
+        guard.require(intent["plan"] == qualification["plan_ref"] == predecessor_ref
+                      and intent["control"]["controller_id"] == successor["controller_id"]
+                      and intent["candidate"] == successor["candidate"]
+                      and observed["agent_id"] not in successor["author_ids"]
+                      and observed["agent_id"] != successor["controller_id"],
+                      "different native qualification scope")
+        validate_reviewer_route(route)
+        effective = route
+    else:
+        effective = resolve_reviewer_route(route, allow_override=True)
+        observed = qualify_reconciled_lane(root, **qualification)
     guard.require(all(observed.get(k) == v for k, v in effective.items()),
                   "qualification belongs to another reviewer lane")
     return {"policy_sha256": policy_ref["sha256"], "authority_sha256": authority_ref["sha256"],

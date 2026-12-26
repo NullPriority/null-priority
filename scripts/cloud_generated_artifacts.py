@@ -526,6 +526,7 @@ def _run_owner_unlocked(
     selected = _spec(specs, owner)
     database = database if selected.database_identity == "pinned-card-database" else None
     source_commit = _source_commit()
+    timings.source_commit(source_commit)
     database_path = Path(database).resolve() if database else None
     command = write_command(
         selected,
@@ -634,7 +635,7 @@ def _run_owner_unlocked(
     )
 
 
-@timings.trace_owner
+@timings.trace_owner(lambda: ROOT)
 def run_owner(
     owner: str, stage_dir: str, database: str | None, cache_root: str | None = None,
     affected_owners_json: str | None = None, force_reason: str | None = None,
