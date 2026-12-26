@@ -8,7 +8,7 @@ from pathlib import Path
 
 RUNTIME = Path(__file__).resolve().parent
 SOURCE = RUNTIME.parents[1] / "schemas/command-envelope.schema.json"
-SERVER = RUNTIME.parents[1] / "server/app.py"
+SERVER = RUNTIME.parents[1] / "server/game_routes.py"
 OUTPUT = RUNTIME / "src/command_schema.rs"
 
 STRING_FIELDS = ("command_id", "game_id", "decision_id", "action_id", "capability")
