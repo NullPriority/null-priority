@@ -129,11 +129,14 @@ def committed_mill_card_template(text):
         ScopedCommittedMill = native.ScopedCommittedMill
 
         if matched := ScopedCommittedMill.filtered_hand(normalized):
-            from ..rules.milled_creature_land_to_hand import FilteredMillHandChoice
+            from ..rules.milled_creature_land_to_hand import (
+                MILL_ATTACK_ARTIFACT_TEMPLATE, FilteredMillHandChoice,
+            )
 
             count, minimum, maximum, selector = matched
             result = FilteredMillHandChoice(count=count, minimum=minimum, maximum=maximum, selector=selector)
-            return "mill-filtered-public-hand-choice-v1", (result.effect(),), None, (MILL_MECHANIC_ID,)
+            template = MILL_ATTACK_ARTIFACT_TEMPLATE if result.attack_only else "mill-filtered-public-hand-choice-v1"
+            return template, (result.effect(),), None, (MILL_MECHANIC_ID,)
     paid = re.fullmatch(
         rf"mill (?P<count>{_MILL_COUNT_PATTERN}) (?P<card_word>cards?)\. then you may pay "
         r"\{(?P<generic>[1-9][0-9]?)\} and (?P<life>[1-9][0-9]?) life\. "

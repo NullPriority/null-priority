@@ -23,6 +23,11 @@ const MECHANIC: &str = "scoped-committed-controller-mill";
 const RESULT: &str = "quorune.rules.committed_quantity_followups";
 const IMM: &str = "quorune.replacement.immutable";
 const CHOICE: &str = "quorune.semantic_choices.model";
+const ARTIFACT_CREATURE_OR_VEHICLE: &str = "artifact creature or vehicle";
+const ATTACK_MILL_HAND_BODY: &str = concat!(
+    "mill three cards. you may put an artifact creature card or vehicle card ",
+    "from among the cards milled this way into your hand."
+);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Scope {
@@ -936,6 +941,9 @@ impl ScopedCommittedMill {
     /// Whole-graveyard, split-quantity and linked outcomes stay with their owners.
     #[staticmethod]
     fn filtered_hand(text: &str) -> Option<(u8, u8, u8, String)> {
+        if text == ATTACK_MILL_HAND_BODY {
+            return Some((3, 0, 1, ARTIFACT_CREATURE_OR_VEHICLE.to_owned()));
+        }
         let rest = text.strip_prefix("mill ")?;
         let (word, rest) = rest.split_once(' ')?;
         let (count, noun) = match word {
@@ -975,6 +983,10 @@ impl ScopedCommittedMill {
                 .or_else(|| rest.strip_prefix("an "))?;
             (u8::from(!optional), 1, body.strip_suffix(" card")?)
         };
+        // The two-noun selector is licensed only by the complete sentence above.
+        if filter == ARTIFACT_CREATURE_OR_VEHICLE {
+            return None;
+        }
         if !Self::valid_hand_filter(count, min, max, filter) {
             return None;
         }
@@ -993,6 +1005,7 @@ impl ScopedCommittedMill {
                     "artifact, creature, or land" | "creature" | "hero or enchantment"
                 )
                 | (3, 0, 1, "artifact or land")
+                | (3, 0, 1, ARTIFACT_CREATURE_OR_VEHICLE)
                 | (4, 0, 2, "land" | "permanent")
                 | (5, 0, 2, "artifact")
                 | (1, 0, 1, "instant or sorcery")
@@ -1027,6 +1040,10 @@ impl ScopedCommittedMill {
             .any(is),
             "artifact, creature, or land" => is("artifact") || is("creature") || is("land"),
             "artifact or land" => is("artifact") || is("land"),
+            // Vehicle is an artifact subtype. Changeling grants only creature types.
+            ARTIFACT_CREATURE_OR_VEHICLE => {
+                (is("artifact") && is("creature")) || subtypes.iter().any(|s| s == "vehicle")
+            }
             "hero or enchantment" => has("hero") || is("enchantment"),
             "instant or sorcery" => is("instant") || is("sorcery"),
             "instant, sorcery, or faerie" => is("instant") || is("sorcery") || has("faerie"),
