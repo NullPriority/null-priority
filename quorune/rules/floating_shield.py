@@ -15,14 +15,23 @@ from ..continuous_effect_model import (
     ContinuousOperation,
     Layer,
 )
-from ..entry_designations import EntryDesignationKind, validate_designation
+from ..designation_prevention import SACRIFICED_COLOR_PROTECTION, source_entry_designation_value
+from ..entry_designations import ENTRY_DESIGNATION_CAPABILITY, EntryDesignationKind, validate_designation
 from ..object_predicate import ObjectQuerySpec
+from ..replacement.immutable import thaw_value
+from ..util import stable_json
 
 CAPABILITY = "activation.sacrifice.lki_chosen_color_target_protection"
 MECHANIC = "floating-shield-lki-chosen-color-protection"
-OPERATION = "grant_target_protection_from_lki_chosen_color_eot"
+OPERATION = "grant_keyword_until_end_of_turn"
 TEMPLATE_ID = "floating-shield-sacrifice-chosen-color-protection-v1"
-DEPENDENCIES = (CAPABILITY,)
+DEPENDENCIES = (
+    CAPABILITY,
+    ENTRY_DESIGNATION_CAPABILITY,
+    "activation.source_zone_change.fixed",
+    "continuous.resolution.fixed_characteristics_until_end_of_turn",
+    "target.revalidate_resolution",
+)
 
 COLOR_LABELS = {
     "W": "White",
@@ -38,23 +47,87 @@ def target_schema() -> dict[str, Any]:
     return {
         "zones": ["battlefield"],
         "categories": ["permanent"],
-        "controller": "any",
         "count": 1,
-        "source_exclusion": False,
-        "types_all": ["creature"],
+        "types_any": ["creature"],
     }
 
 
-def floating_shield_protection_instruction() -> dict[str, Any]:
+def floating_shield_protection_instruction(*, card="$target.0") -> dict[str, Any]:
     """Return the closed semantic instruction for Floating Shield's activated ability."""
     return {
         "op": OPERATION,
-        "schema_version": 1,
-        "target": "$target.0",
-        "color_source": "$source.lki.chosen_color",
-        "duration": ContinuousEffectDuration.UNTIL_END_OF_TURN.value,
-        "layer": int(Layer.ABILITY),
+        "card": card,
+        "keyword": "Protection",
+        SACRIFICED_COLOR_PROTECTION: 1,
     }
+
+
+def _source_only_cost(cost) -> bool:
+    if not isinstance(cost, Mapping) or type(cost.get("text")) is not str or not cost["text"]:
+        return False
+    expected = {
+        "text": cost["text"], "mana": dict.fromkeys((*"WUBRGC", "GENERIC"), 0),
+        "complex_symbols": [], "tap_source": False, "untap_source": False,
+        "discard_source": False, "sacrifice_source": True, "exile_source": False,
+        "life_payment": 0, "energy_payment": 0, "loyalty_delta": None,
+        "source_counter_removal_cost": None, "choices": [], "uncompiled_costs": [],
+    }
+    return stable_json(thaw_value(cost)) == stable_json(expected)
+
+
+def runtime_dependencies(program) -> tuple[str, ...]:
+    """Validate the targeted, sacrifice-only activation and its catalog descriptor."""
+    if (program.provenance.get("template_id") != TEMPLATE_ID and MECHANIC not in program.coverage
+            and CAPABILITY not in program.capability_dependencies
+            and not any(SACRIFICED_COLOR_PROTECTION in effect for effect in program.effects)):
+        return ()
+    from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
+
+    if (program.provenance.get("template_id") != TEMPLATE_ID or MECHANIC not in program.coverage
+            or (program.event, program.active_zone) != ("activate", "battlefield")
+            or program.event_condition is not None or program.trigger_limit is not None
+            or program.provenance.get("granted_only") is True
+            or not _source_only_cost(program.cost_schema) or len(program.handlers) != 1
+            or stable_json(thaw_value(program.target_schema)) != stable_json(target_schema())
+            or stable_json(thaw_value(program.effects)) != stable_json([floating_shield_protection_instruction()])):
+        raise ValueError("Protection requires a source sacrifice and one creature target")
+    ability = ActivatedAbilityCatalogHandler().validate(program.handlers[0])
+    if (ability.mana_ability or not ability.sacrifice_source or ability.builtin_semantic_key != program.key
+            or ability.zones != ("battlefield",) or ability.sorcery_speed or ability.activation_conditions
+            or ability.activation_limit is not None or ability.complex_symbols or ability.mana_cost_options
+            or ability.source_counter_removal_cost is not None or ability.loyalty_delta is not None
+            or ability.tap_source or ability.untap_source or ability.choices or any(ability.mana.values())
+            or ability.life_payment or ability.energy_payment or ability.exile_source or ability.discard_source
+            or ability.uncompiled_costs or thaw_value(ability.target_schema) != target_schema()):
+        raise ValueError("Protection requires the corresponding sacrifice activation")
+    return DEPENDENCIES
+
+
+def bind_sacrificed_color_protection(host, effect, *, actor):
+    """Bind the pre-cost source designation to the normal resolution grant."""
+    from ..continuous_effect_state import resolution_effect_source
+
+    ref = effect.get("card")
+    instruction = {k: value for k, value in effect.items() if k not in {"_runtime_source", "reason"}}
+    if (type(ref) is not str or not ref or ref.startswith("$")
+            or type(instruction.get(SACRIFICED_COLOR_PROTECTION)) is not int
+            or instruction != floating_shield_protection_instruction(card=ref)):
+        raise ValueError("Invalid resolving chosen-color protection grant")
+    source = resolution_effect_source(host, effect)
+    item = next((entry for entry in host.state.stack if entry.ref == source.stack_ref), None)
+    if (item is None or item.controller != actor or item.kind not in {"activated_ability", "activated_ability_copy"}
+            or item.context.get("currently_resolving") is not True
+            or item.context.get("targets_revalidated") is not True or item.targets != [ref]):
+        raise ValueError("Protection requires the revalidated target of its resolving ability")
+    program = host.semantics.get(item.semantic_key)
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or runtime_dependencies(program) != DEPENDENCIES):
+        raise ValueError("Protection requires a trusted sacrifice ability")
+    color = source_entry_designation_value(item, EntryDesignationKind.COLOR)
+    if color is None:
+        raise ValueError("The sacrificed source has no chosen color")
+    fragment = ProtectionSpec(ProtectionQualityKind.COLOR, color)
+    return {**effect, "ability_fragment": ability_fragment_to_dict(fragment)}
 
 
 def capture_chosen_color_lki(source_card: Any) -> str:

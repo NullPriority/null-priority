@@ -15,6 +15,7 @@ DESIGNATION_SCOPE_KIND='source_entry_designation_scope'
 DESIGNATION_LIBRARY_FILTER_KIND='source_entry_designation_library_filter'
 UNAVAILABLE_DESIGNATION_KIND='unavailable_entry_designation'
 DESIGNATION_INFORMATION_FIELD='source_designation_information'
+SACRIFICED_COLOR_PROTECTION = "sacrificed_source_color_protection_version"
 
 
 def designation_predicate_kind(value):
@@ -52,6 +53,11 @@ def designation_predicate_dependencies(value):
 
 def _designation_kinds(value):
     if isinstance(value,Mapping):
+        if SACRIFICED_COLOR_PROTECTION in value:
+            if (value.get("op") != "grant_keyword_until_end_of_turn" or value.get("keyword") != "Protection"
+                    or type(value[SACRIFICED_COLOR_PROTECTION]) is not int or value[SACRIFICED_COLOR_PROTECTION] != 1):
+                raise ValueError("Invalid sacrificed source color designation")
+            return {EntryDesignationKind.COLOR}
         if value.get('predicate') == CHOSEN_CREATURE_TYPE_TARGET_PREDICATE:
             return {EntryDesignationKind.CREATURE_TYPE}
         if value.get('predicate') == CHOSEN_COLOR_TARGET_PREDICATE:

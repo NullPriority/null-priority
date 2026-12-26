@@ -814,8 +814,16 @@ def _apply_grant_keyword_until_end_of_turn(
     operation: str,
     reason: str,
 ) -> Any:
+    from ..designation_prevention import SACRIFICED_COLOR_PROTECTION
     from ..rules import tyvar_elf_emblem
 
+    if SACRIFICED_COLOR_PROTECTION in effect:
+        from ..rules.floating_shield import bind_sacrificed_color_protection
+
+        try:
+            effect = bind_sacrificed_color_protection(host, effect, actor=actor)
+        except (TypeError, KeyError, ValueError) as exc:
+            raise GameRuleError(str(exc)) from exc
     if tyvar_elf_emblem.FIELD in effect:
         return tyvar_elf_emblem.apply(host, effect, actor=actor, operation=operation, reason=reason)
     from ..rules import query_temporary_keywords

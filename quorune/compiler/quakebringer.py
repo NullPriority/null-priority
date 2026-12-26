@@ -4,16 +4,16 @@ from __future__ import annotations
 
 from ..rules.quakebringer import (
     ACTIVE_ZONES,
-    DAMAGE_AMOUNT,
     DEPENDENCIES,
     MECHANIC,
-    REQUIRED_GRAVEYARD_SUBTYPE,
     TEMPLATE_ID,
     quakebringer_damage_instruction,
+    upkeep_condition,
 )
 from . import regex_working_set as re
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .gated_node import build_gated_triggered_node
+from .ir_model import OracleFaceIR
 
 _TRIGGER_PATTERN = re.compile(
     r"At the beginning of your upkeep, Quakebringer deals 2 damage to each opponent\. "
@@ -56,7 +56,6 @@ def compile_quakebringer_faces(
             updated.append(face)
             continue
 
-        span = SourceSpan(nodes[1].span.start, nodes[1].span.end, nodes[1].span.line)
         kept_residual_ids = set(nodes[0].residual_ids) | set(nodes[2].residual_ids)
         residuals = [r for r in face.residuals if r.residual_id in kept_residual_ids]
         gate = explicit_capabilities_gate(
@@ -64,59 +63,32 @@ def compile_quakebringer_faces(
             capability_registry=capability_registry,
             capability_profile=capability_profile,
         )
-        blocked = (
-            (
-                append_residual(
-                    residuals,
-                    kind="dependency_contract",
-                    text=nodes[1].text,
-                    span=span,
-                    reason=(
-                        "Quakebringer requires multi-zone battlefield-or-graveyard "
-                        "Giant-conditioned upkeep damage trigger authority."
-                    ),
-                    blockers=gate.blockers,
-                ),
+        # Each program has one active zone. Both observe the same printed
+        # clause, but only the graveyard subscription checks the subtype.
+        triggers = tuple(
+            build_gated_triggered_node(
+                node_id=f"{nodes[1].node_id}:active-zone:{zone}",
+                line=nodes[1].text,
+                span=nodes[1].span,
+                active_zone=zone,
+                event="step.begin",
+                event_condition=upkeep_condition(zone),
+                template_id=TEMPLATE_ID,
+                lowerable=not gate.blockers,
+                effects=(quakebringer_damage_instruction(),),
+                mechanics=(MECHANIC, "cr-603-handling-triggered-abilities", "cr-113-abilities", "cr-120-damage"),
+                gate=gate,
+                residuals=residuals,
+                reason="The upkeep trigger requires trusted zone, subtype and opponent damage handling.",
             )
-            if gate.blockers
-            else ()
-        )
-        trigger_node = OracleNode(
-            node_id=nodes[1].node_id,
-            kind="triggered_ability",
-            text=nodes[1].text,
-            span=span,
-            active_zone="battlefield|graveyard",
-            event="step.begin",
-            event_condition={
-                "step": "upkeep",
-                "player": "$controller",
-                "active_zones": list(ACTIVE_ZONES),
-                "graveyard_requires_controlled_subtype": REQUIRED_GRAVEYARD_SUBTYPE,
-            },
-            template_id=TEMPLATE_ID,
-            # The rules helper has no registered semantic operation. Keep this
-            # material instruction visible without generating an invalid program.
-            lowerable=False,
-            runtime_coverage=("requires_effect_lowering",),
-            exact=not blocked,
-            effects=(quakebringer_damage_instruction(DAMAGE_AMOUNT),),
-            handlers=(),
-            target_schema=None,
-            mechanics=(
-                MECHANIC,
-                "cr-603-handling-triggered-abilities",
-                "cr-113-abilities",
-            ),
-            residual_ids=blocked,
-            **gate.node_capabilities(),
+            for zone in ACTIVE_ZONES
         )
         updated.append(
             OracleFaceIR(
                 face_id=face.face_id,
                 face_name=face.face_name,
                 oracle_text=face.oracle_text,
-                nodes=(nodes[0], trigger_node, nodes[2]),
+                nodes=(nodes[0], *triggers, nodes[2]),
                 residuals=tuple(residuals),
             )
         )

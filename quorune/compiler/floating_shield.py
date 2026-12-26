@@ -10,8 +10,9 @@ from ..rules.floating_shield import (
     target_schema,
 )
 from . import regex_working_set as re
+from .dependency_gate import explicit_capabilities_gate
 from .gated_node import build_gated_activated_node
-from .ir_model import OracleFaceIR, SourceSpan
+from .ir_model import OracleFaceIR
 
 _ACTIVATED_PATTERN = re.compile(
     r"Sacrifice this Aura: Target creature gains protection from the chosen color until end of turn\.",
@@ -52,30 +53,29 @@ def compile_floating_shield_faces(
             updated.append(face)
             continue
 
-        span = SourceSpan(nodes[3].span.start, nodes[3].span.end, nodes[3].span.line)
         kept_residual_ids = (
             set(nodes[0].residual_ids)
             | set(nodes[1].residual_ids)
             | set(nodes[2].residual_ids)
         )
         residuals = [r for r in face.residuals if r.residual_id in kept_residual_ids]
+        gate = explicit_capabilities_gate(
+            DEPENDENCIES,
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+        )
         activated_node = build_gated_activated_node(
             node_id=nodes[3].node_id,
             line=nodes[3].text,
-            span=span,
-            dependencies=DEPENDENCIES,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
+            span=nodes[3].span,
+            gate=gate,
             residuals=residuals,
             reason=(
                 "Floating Shield requires LKI chosen-color lookup on sacrifice "
                 "and temporary Layer 6 protection grant authority."
             ),
             template_id=TEMPLATE_ID,
-            # The rules helper has no registered semantic operation. Keep this
-            # material instruction visible without generating an invalid program.
-            lowerable=False,
-            runtime_coverage=("requires_effect_lowering",),
+            lowerable=not gate.blockers,
             cost=nodes[3].cost,
             effects=(floating_shield_protection_instruction(),),
             handlers=(),
