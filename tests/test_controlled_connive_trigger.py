@@ -218,11 +218,27 @@ class ControlledConniveTriggerTests(InheritedNativeFixture,unittest.TestCase):
                     loot = self.add(game.engine, "Faithless Looting", zone="hand")
                     choices = [self.add(game.engine, "Forest", zone="hand", ref=f"loot-{i}") for i in range(2)]
                     scenario.prepare_checkpoint(self, game, loot, mana={"R": 1})
+                    before = len(game.state.players["A"].zones["library"])
                     self.cast(game, "A", loot)
-                    self.assertEqual("semantic.choice", self.resolve(game).kind)
-                    scenario.accepted_action(self, game.act, "pilot:A",
-                                             {"action_id": "choose", "cards": [c.ref for c in choices]})
+                    pending = self.resolve(game)
+                    self.assertEqual(("choice.apnap", ["A"]), (pending.kind, pending.actors))
+                    self.assertEqual(["pilot:A"], game.pending_principals())
+                    self.assertEqual(before - 2, len(game.state.players["A"].zones["library"]))
+                    offered = game.packet("pilot:A", full=True)["decision"]["ctx"]
+                    refs = [card.ref for card in choices]
+                    self.assertEqual(2, offered["count"])
+                    self.assertLessEqual(set(refs), set(offered["options"]))
+                    for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                        packet = json.dumps(game.packet(viewer, full=True))
+                        for ref in refs:
+                            self.assertNotIn(ref, packet)
+                    command = {"action_id": "choose", "cards": refs}
+                    reject(self, game, "pilot:B", command)
+                    reject(self, game, "pilot:A", {**command, "cards": refs[:1]})
+                    game = self.replay(game, load=True)
+                    scenario.accepted_action(self, game.act, "pilot:A", command)
                     self.assertIsNone(self.resolve(game))
+                    self.assertTrue(all(game.state.cards[c.object_id].zone == "graveyard" for c in choices))
                     self.assertFalse(any(e.code == "connive.complete" for e in game.state.events))
                     self.assertEqual((0,), self._counters(game, source))
                     self.replay(game, load=True)
@@ -357,6 +373,7 @@ class ControlledConniveTriggerTests(InheritedNativeFixture,unittest.TestCase):
         from dataclasses import replace
         from capability_evidence_support import build_verified_capability_registry
         from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.capabilities import read_capability_registry_document
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import discover_tests
 
