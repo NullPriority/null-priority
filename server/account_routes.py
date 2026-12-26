@@ -104,6 +104,8 @@ async def _complete_discord_callback(request: Request, resolved: AccountRouteSet
             exchange_discord_identity, oauth, code=code, verifier=attempt.verifier,
         )
         token = runtime.store.discord_guest(identity, attempt=attempt)
+        from .account_appearance import sync_identity
+        await asyncio.to_thread(sync_identity, runtime.store, token, "discord", identity)
     except DiscordOAuthFailure as exc:
         return _discord_callback_error(request, 502, str(exc), "provider")
     except DiscordAttemptExpired as exc:
@@ -213,7 +215,9 @@ def register_account_routes(app: FastAPI, resolved: AccountRouteSettings) -> Non
     _register_discord_routes(app, resolved)
     _register_logout_route(app, resolved)
     _register_table_preference_routes(app)
+    from .account_appearance import register_routes
     register_sign_in_routes(app, resolved)
+    register_routes(app)
 
     @app.post("/api/v1/guests", status_code=201)
     async def create_guest(
@@ -238,6 +242,7 @@ def register_account_routes(app: FastAPI, resolved: AccountRouteSettings) -> Non
                     raise HTTPException(409, "Sign out before creating a new player")
         guest, token = runtime.store.create_guest(body.display_name, discord_tab_id=tab_id)
         csrf = issue_session(response, tab_id, token, secure=secure_session(request, resolved), guest=True)
+        guest = {**guest, "avatar_url": None, "banner_url": None}
         payload: dict[str, Any] = {"guest": guest, "csrf_token": csrf}
         # CLI/test clients without a browser-tab selector may explicitly use a
         # bearer. Browser JavaScript receives only the HttpOnly cookie.

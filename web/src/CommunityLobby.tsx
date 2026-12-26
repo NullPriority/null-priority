@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { api, errorMessage, gameOpenBlockLabel, type PlayerProfile, type PublicGame } from "./api";
 import { ProfileActivityView } from "./ProfileActivity";
+import { LobbyProfile, useProfileEditor } from "./profile/ProfileHost";
 import { PrivateProfileCommunity } from "./ProfileCommunity";
 import { useSpectatorRequests } from "./SpectatorAdmission";
 import { nativeDisplayRule } from "./nativeBrowserRules";
@@ -176,6 +177,7 @@ const ProfilePreferences = lazy(() => import("./ProfilePreferences").then(module
 export function PlayerProfileView({ onGame, accountTable, meridian }: {
   onGame: OnGame; accountTable: ReturnType<typeof import("./useAccountTableSettings").useAccountTableSettings>; meridian: boolean;
 }) {
+  const { guest } = useProfileEditor();
   const [profile, setProfile] = useState<PlayerProfile | null>(null);
   const [accessReady, setAccessReady] = useState(false);
   const [problem, setProblem] = useState("");
@@ -208,7 +210,7 @@ export function PlayerProfileView({ onGame, accountTable, meridian }: {
     return () => controller.abort();
   }, [requestNumber]);
   return <section className="panel player-profile personal-profile" aria-labelledby="player-profile-title">
-    <h2 id="player-profile-title">{profile?.guest.display_name ?? "Your profile"}</h2>
+    <LobbyProfile headingId="player-profile-title" />
     {problem && <p role="alert">{problem}</p>}
     {problem && <button type="button" className="secondary-button" onClick={loadProfile}>
       Retry loading profile
@@ -216,7 +218,7 @@ export function PlayerProfileView({ onGame, accountTable, meridian }: {
     {!profile && !problem && <p role="status">Loading your profile…</p>}
     {profile && <>
       <Suspense fallback={<p role="status">Loading preferences…</p>}>
-        <ProfilePreferences key={profile.guest.guest_id} guest={profile.guest} account={accountTable} meridian={meridian} />
+        <ProfilePreferences key={guest.guest_id} guest={guest} account={accountTable} meridian={meridian} />
       </Suspense>
       <PrivateProfileCommunity />
       <div className="profile-results-strip">

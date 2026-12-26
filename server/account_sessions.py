@@ -160,4 +160,6 @@ def current_player(request: Request, response: Response, runtime: RequestRuntime
             response.set_cookie(name, token, httponly=True, **options)
         if not request.cookies.get(CSRF_COOKIE_NAME):
             response.set_cookie(CSRF_COOKIE_NAME, secrets.token_urlsafe(24), **options)
-    return {"guest": {**guest, "discord_linked": "discord" in methods, "linked_methods": methods}}
+    from .account_appearance import guest_fields
+    return {"guest": {**guest, **guest_fields(runtime.store, guest["guest_id"]),
+                      "discord_linked": "discord" in methods, "linked_methods": methods}}

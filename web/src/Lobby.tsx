@@ -1,4 +1,5 @@
 import { LobbyNavigation } from "./LobbyNavigation";
+import { LobbyProfile } from "./profile/ProfileHost";
 import { ServiceNotices } from "./ServiceNotices";
 import { lazy, Suspense, type FormEvent, useLayoutEffect, useRef, useState } from "react";
 import { FullscreenToggle } from "./FullscreenToggle";
@@ -369,6 +370,7 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut, accountTable, 
         {hasAdministrationAccess(access) && <a href="#/admin">Administration</a>}
       </nav>
       </>}
+      {tables && !invited && <LobbyProfile />}
       {meridian && signOutProblem && <p className="error-banner" role="alert">{signOutProblem}</p>}
       {route.kind === "gallery" && <Suspense fallback={<p role="status">Loading artwork gallery…</p>}>
         <ArtworkPublicGallery embedded />

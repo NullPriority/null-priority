@@ -1,0 +1,74 @@
+.profile-banner {
+  isolation: isolate;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: clamp(.75rem, 2vw, 1.35rem);
+  min-width: 0;
+  min-height: clamp(7rem, 12vw, 11rem);
+  padding: clamp(1rem, 2.6vw, 2rem);
+  margin-bottom: 1rem;
+  overflow: hidden;
+  color: #fff;
+  background: #133039 url("/assets/table-surfaces/grove.webp") center / cover;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+}
+.profile-banner::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(100deg, #060e14ed, #09151fc7 36%, #0b181e52 80%);
+}
+.profile-banner-image {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.profile-portrait {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: clamp(4rem, 8vw, 6.25rem);
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  box-shadow: 0 0 0 4px #08161aa8, 0 .3rem 1rem #0006;
+  background: linear-gradient(145deg, #37545b, #142128);
+  color: #f8edcd;
+  font: 600 clamp(1.25rem, 3vw, 2rem) Georgia, serif;
+}
+.profile-portrait img { width: 100%; height: 100%; object-fit: cover; min-height: 0; }
+.profile-banner-copy { min-width: 0; flex: 1; text-shadow: 0 1px 5px #0008; }
+.profile-banner-copy > span {
+  color: #f3dbad; text-transform: uppercase;
+  font-size: .7rem; font-weight: 700; letter-spacing: .12em;
+}
+.profile-banner .profile-banner-copy h2 {
+  color: white;
+  margin: .35rem 0 0;
+  font-size: clamp(1.4rem, 3vw, 2.15rem);
+  line-height: 1.13;
+  overflow-wrap: anywhere;
+}
+.profile-banner button.profile-edit-button {
+  min-height: 2.75rem;
+  padding: .6rem 1rem;
+  background: #0c191fdd;
+  border: 1px solid #ffffff96;
+  color: white;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.profile-banner button.profile-edit-button:hover { background: #23393c; }
+@media (max-width: 540px) {
+  .profile-banner { flex-wrap: wrap; }
+  .profile-banner .profile-edit-button { width: 100%; }
+  .profile-banner::after { background: linear-gradient(95deg, #071316e6, #07131685); }
+}

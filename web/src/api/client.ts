@@ -98,6 +98,14 @@ function requestResponse(path: string, init: RequestInit) {
   });
 }
 
+export async function requestProfileImage(path: string, signal: AbortSignal): Promise<Blob> {
+  const response = await requestResponse(path, { signal, mode: "same-origin", redirect: "error", cache: "no-store" });
+  if (!response.ok || response.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase() !== "image/webp") {
+    throw new ApiError("Couldn’t load the profile image.", response.status, null);
+  }
+  return response.blob();
+}
+
 export async function requestImage(path: string, signal: AbortSignal): Promise<Blob> {
   const response = await requestResponse(path, { signal, cache: "no-store" });
   if (!response.ok || !response.headers.get("Content-Type")?.startsWith("image/")) {

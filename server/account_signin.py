@@ -201,6 +201,8 @@ async def _finish_oidc(request: Request, settings: AccountRouteSettings, oauth: 
             return _redirect("provider")
         # The store rechecks the initiating credential after the provider returns.
         token = runtime.store.account_guest(attempt=attempt, subject=identity.subject, issuer=identity.issuer)
+        from .account_appearance import sync_identity
+        await asyncio.to_thread(sync_identity, runtime.store, token, provider, identity)
     except oidc_auth.OIDCFailure:
         return _redirect("provider")
     except StoreConflict:

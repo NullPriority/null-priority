@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import type { Guest } from "../api";
 import { DiscordSignIn, SignInMethods, useSignInMethods } from "../DiscordSignIn";
 import { isConflict, linkedMethods } from "./auth";
+import { useProfileEditor } from "../profile/ProfileHost";
 import "./account.css";
 
 type Props = {
@@ -15,6 +16,7 @@ type Props = {
 
 export function AccountSettings({ guest, meridian, disabled, signingOut, onSignOut }: Props) {
   const methods = useSignInMethods();
+  const { edit } = useProfileEditor();
   const [open, setOpen] = useState(Boolean(methods.problem));
   const [warning, setWarning] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -80,6 +82,8 @@ export function AccountSettings({ guest, meridian, disabled, signingOut, onSignO
           <button type="button" className="quiet-button account-exit" data-testid="confirm-guest-logout"
             onClick={signOut}>Sign out anyway</button>
         </div> : <>
+          <button className="secondary-button" type="button" disabled={busy} data-testid="account-edit-profile"
+            aria-haspopup="dialog" onClick={() => { close(); edit(); }}>Edit profile</button>
           <div className="account-summary">
             <h3>{linked.length ? "Sign-in methods" : "Keep your guest account"}</h3>
             <p>{linked.length

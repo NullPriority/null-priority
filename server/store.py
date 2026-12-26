@@ -171,7 +171,9 @@ class ServerStore(DeckLibraryStore, AccountIdentityStore):
         initialize_sqlite(self.path)
         with self._connection(write=True) as connection:
             site_controls.initialize(connection)
+            from .account_appearance import initialize as initialize_appearance
             initialize_account_identities(connection)
+            initialize_appearance(connection)
             initialize_lobby_lifecycle(connection)
             initialize_codex_backfills(connection)
             initialize_spectator_admission(connection)

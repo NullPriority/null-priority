@@ -83,6 +83,8 @@ export interface Guest {
   display_name: string;
   expires_at: string;
   discord_linked?: boolean;
+  avatar_url?: string | null;
+  banner_url?: string | null;
   linked_methods?: ("discord" | "google" | "apple" | "email")[];
 }
 

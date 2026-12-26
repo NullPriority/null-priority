@@ -69,6 +69,8 @@ class DiscordOAuthSettings:
 class DiscordIdentity:
     provider_id: str
     display_name: str
+    avatar_url: str | None = field(default=None, repr=False)
+    banner_url: str | None = field(default=None, repr=False)
 
 
 class _NoCredentialRedirect(HTTPRedirectHandler):
@@ -120,4 +122,7 @@ def exchange_discord_identity(
     name = user.get("global_name") or user.get("username")
     display_name = " ".join(name.split())[:40] if isinstance(name, str) else ""
     display_name = "".join(char for char in display_name if char.isprintable()).strip()
-    return DiscordIdentity(provider_id, display_name or "Discord player")
+    from .profile_media import discord_image
+    return DiscordIdentity(provider_id, display_name or "Discord player",
+                           discord_image(provider_id, user.get("avatar"), "avatar"),
+                           discord_image(provider_id, user.get("banner"), "banner"))

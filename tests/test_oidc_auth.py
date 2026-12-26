@@ -112,7 +112,7 @@ class OIDCAuthTests(unittest.TestCase):
         digest = base64.urlsafe_b64encode(hashlib.sha256(self.verifier.encode("ascii")).digest())
         self.assertEqual(["S256"], query["code_challenge_method"])
         self.assertEqual([digest.decode("ascii").rstrip("=")], query["code_challenge"])
-        self.assertEqual(["openid email"], query["scope"])
+        self.assertEqual(["openid email profile"], query["scope"])
         claims = {**self._claims(google), "iss": "accounts.google.com", "azp": google.client_id,
                   "email": "first@example.test", "email_verified": True}
         identity = self._exchange(google, self._sign(google, claims=claims))

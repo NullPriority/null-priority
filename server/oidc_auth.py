@@ -57,6 +57,8 @@ class OIDCIdentity:
     subject: str = field(repr=False)
     email: str | None = field(default=None, repr=False)
     private_relay: bool = False
+    display_name: str | None = field(default=None, repr=False)
+    avatar_url: str | None = field(default=None, repr=False)
 
 
 def _origin(callback: str, provider: str) -> str:
@@ -161,7 +163,7 @@ class OIDCSettings:
         }
         if self.provider == "google":
             digest = hashlib.sha256(_binding(verifier, 43, 128).encode("ascii")).digest()
-            params.update(scope="openid email", code_challenge_method="S256",
+            params.update(scope="openid email profile", code_challenge_method="S256",
                           code_challenge=base64.urlsafe_b64encode(digest).decode("ascii").rstrip("="))
         else:
             params.update(scope="email", response_mode="form_post")
@@ -262,7 +264,10 @@ def _identity(settings: OIDCSettings, token: str, nonce: str) -> OIDCIdentity:
     relay = claims.get("is_private_email")
     private = apple and (relay is True or relay == "true"
                          or (email is not None and email.lower().endswith("@privaterelay.appleid.com")))
-    return OIDCIdentity(provider.issuer, claims["sub"], email, private)
+    name, picture = claims.get("name"), claims.get("picture")
+    return OIDCIdentity(provider.issuer, claims["sub"], email, private,
+                        name if isinstance(name, str) and name.isprintable() else None,
+                        picture if not apple and isinstance(picture, str) else None)
 
 
 def exchange_oidc_identity(

@@ -88,6 +88,7 @@ def _erase_account(connection: sqlite3.Connection, target: str, now: str) -> Non
         WHERE room_id IN (SELECT room_id FROM rooms WHERE owner_guest_id = ? AND game_id IS NULL)
     """, (target,))
     for table, column in (
+        ("guest_appearance_values", "guest_id"), ("guest_appearance", "guest_id"),
         ("guest_account_identities", "guest_id"), ("guest_discord_identities", "guest_id"),
         ("guest_table_settings", "guest_id"),
         ("profile_social", "guest_id"), ("profile_follows", "follower_guest_id"),

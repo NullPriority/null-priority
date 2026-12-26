@@ -21,7 +21,7 @@ from fastapi.testclient import TestClient
 
 from common import DB_PATH
 from server import ServerSettings, create_app
-from server.account_email import EmailSettings
+from server.account_email import EmailSettings, send_verification_code as deliver_code
 from server.discord_auth import DiscordIdentity, DiscordOAuthSettings
 from server.oidc_auth import OIDCFailure, OIDCIdentity, OIDCSettings
 from server.request_auth import CSRF_COOKIE_NAME, TAB_COOKIE_PREFIX
@@ -440,3 +440,104 @@ class AccountAPIIntegrationTests(unittest.TestCase):
                 self.assertTrue(access_filter.filter(record))
                 self.assertEqual(AUTH + path, record.args[2])
                 self.assertTrue(code not in record.getMessage() and address not in record.getMessage())
+
+    def test_profile_custom_fields_remain_private_and_follow_only_chosen_sources(self):
+        from base64 import b64encode
+        from io import BytesIO
+        from PIL import Image
+
+        def png(color):
+            raw = BytesIO()
+            Image.new("RGB", (64, 64), color).save(raw, format="PNG")
+            return raw.getvalue()
+
+        def upload(color):
+            return "data:image/png;base64," + b64encode(png(color)).decode()
+
+        endpoint = ME + "/appearance"
+        client, other = self._browser(), self._browser()
+        owner = self._guest(client)
+        self._guest(other)
+        def profile():
+            response = client.get(endpoint, headers=_headers(client))
+            self.assertEqual(200, response.status_code)
+            self.assertIn("no-store", response.headers["Cache-Control"])
+            return response.json()
+        def save(row, status=200, **updates):
+            body = {"revision": row["revision"], "sources": row["sources"], **updates}
+            response = client.patch(endpoint, headers=_headers(client, csrf=True), json=body)
+            self.assertEqual(status, response.status_code, response.text[:150])
+            return response.json()
+        first = profile()
+        self.assertEqual((owner, 0), (first["guest_id"], first["revision"]))
+        self.assertEqual(403, client.patch(endpoint, headers=_headers(client),
+                         json={"revision": 0, "sources": first["sources"]}).status_code)
+        save(first, 422, avatar_data="data:image/svg+xml;base64,PHN2Zy8+")
+        save(first, 422, sources={**first["sources"], "avatar": "discord"})
+        custom = save(first, display_name="Custom hero", avatar_data=upload("red"), banner_data=upload("blue"))
+        save(first, 409, display_name="Race")
+        for key, size in (("avatar_url", (384, 384)), ("banner_url", (1600, 480))):
+            response = client.get(custom[key], headers=_headers(client))
+            self.assertEqual("image/webp", response.headers["content-type"])
+            self.assertEqual(size, Image.open(BytesIO(response.content)).size)
+            self.assertEqual(404, other.get(custom[key], headers=_headers(other)).status_code)
+        self.discord.return_value = DiscordIdentity("9007199254740992", "From Discord", "avatar", "banner")
+        from server.profile_media import normalize_image
+        with patch("server.account_appearance.provider_image",
+                   side_effect=lambda p, u, kind: normalize_image(png("green"), kind)):
+            self._oauth(client, "discord", link=True)
+        initial = profile()
+        self.assertEqual("Custom hero", initial["display_name"])
+        self.assertIn("discord", initial["providers"])
+        updated = save(initial, sources=dict(display_name="discord", avatar="custom", banner="discord"))
+        self.assertEqual("From Discord", updated["display_name"])
+        self.assertIn("custom/avatar", updated["avatar_url"])
+        self.assertIn("discord/banner", updated["banner_url"])
+        self._logout(client)
+        self.discord.return_value = DiscordIdentity("9007199254740992", "Updated at login", "avatar", "banner")
+        client = self._browser()
+        with patch("server.account_appearance.provider_image",
+                   side_effect=lambda p, u, kind: normalize_image(png("yellow"), kind)):
+            self._oauth(client, "discord", link=False)
+        refreshed = profile()
+        self.assertEqual(owner, refreshed["guest_id"])
+        self.assertEqual("Updated at login", refreshed["display_name"])
+        self.assertEqual("Custom hero", refreshed["custom"]["display_name"])
+        self.assertIn("custom/avatar", refreshed["avatar_url"])
+        self.assertNotEqual(updated["banner_url"], refreshed["banner_url"])
+        self.assertEqual(404, client.get(updated["banner_url"], headers=_headers(client)).status_code)
+        reset = save(refreshed, sources=first["sources"])
+        self.assertEqual("Custom hero", reset["display_name"])
+
+    def test_profile_image_providers_are_closed_and_mail_errors_are_generic(self):
+        from server.profile_media import discord_image, provider_image, decode_upload
+        from server.account_email import normalize_address, EmailDeliveryError
+        from unittest.mock import MagicMock
+
+        self.assertEqual("https://cdn.discordapp.com/avatars/88/" + "a"*32 + ".webp?size=512",
+                         discord_image("88", "a"*32, "avatar"))
+        self.assertIsNone(discord_image("88", "../arbitrary", "avatar"))
+        with patch("server.profile_media.HTTPSConnection") as http:
+            for url in ("http://lh3.googleusercontent.com/a", "https://localhost/secret",
+                        "https://lh3.googleusercontent.com@localhost/profile",
+                        "https://lh3.googleusercontent.com.invalid/portrait"):
+                with self.assertRaises(ValueError):
+                    provider_image("google", url, "avatar")
+            http.assert_not_called()
+        with self.assertRaises(ValueError):
+            decode_upload("data:image/png;base64,YmFk", "avatar")
+        self.assertEqual("My.Name+demo@example.org", normalize_address("My.Name+demo@EXAMPLE.ORG"))
+        for address in ("not-an-address", "a@b.test\\nX-Header: test", "a@example.test,b@example.test"):
+            with self.assertRaises(ValueError):
+                normalize_address(address)
+        secret = secrets.token_urlsafe(32)
+        transport = MagicMock()
+        with patch("server.account_email.smtplib.SMTP_SSL", return_value=transport):
+            deliver_code(self.settings.email_auth, address=ADDRESS, code=secret)
+            sent = transport.send_message.call_args.args[0]
+            self.assertIn(secret, sent.get_content())
+            self.assertNotIn(secret, str(sent["subject"]))
+        with patch("server.account_email.smtplib.SMTP_SSL", side_effect=OSError(secret)):
+            with self.assertRaises(EmailDeliveryError) as caught:
+                deliver_code(self.settings.email_auth, address=ADDRESS, code=secret)
+            self.assertNotIn(secret, str(caught.exception))
