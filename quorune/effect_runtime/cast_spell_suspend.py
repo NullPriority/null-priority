@@ -171,12 +171,12 @@ def _settle_exile_suspension(host, card, *, actor, amount, selections, event_id,
 
 def _place_exile_time_counters(host, card, *, actor, amount, selections, event_id, reason, dispatch_events=True):
     try:
-        counters = prepare_counter_placements(
-            host, (CounterPlacementRequest(
-                subject_kind="permanent", subject_id=card.object_id, counter_name="time",
-                amount=amount, placing_player=actor, source_ref=card.ref, effect_generated=True,
-            ),), selections=selections, event_ids=(event_id,),
+        request = CounterPlacementRequest(
+            subject_kind="permanent", subject_id=card.object_id, counter_name="time",
+            amount=amount, placing_player=actor, source_ref=card.ref, effect_generated=True,
         )
+        selections = _exile_counter_selections(host, request, event_id, selections)
+        counters = prepare_counter_placements(host, (request,), selections=selections, event_ids=(event_id,))
         results = commit_prepared_counter_placements(host, counters, reason=reason, dispatch_events=dispatch_events)
         return counters, results
     except CounterPlacementError as exc:
@@ -221,6 +221,64 @@ def _external_trigger(host, item, actor, version):
 
 def _event_id(kind, stack_ref, identity):
     return f"{kind}:suspend:{stack_ref}:{identity}"
+
+
+def bind_suspension_counter_choice(host, item, effect, selection, events):
+    """Bind one rolled-back external placement to its original zone incarnation.
+
+    These instructions replay the whole move. The saved counter event names
+    the resulting exile object, which only exists again inside that replay.
+    All other counter trees retain their ordinary live-subject check.
+    """
+    version = effect.get(FIELD)
+    if (effect.get("op") != "exile" or type(version) is not int
+            or version not in (ATTACK_EXILE_VERSION, LIBRARY_EXILE_VERSION)
+            or len(events) != 1 or events[0].kind != "counter.place"):
+        return None
+    event, = events
+    subject = event.affected_object
+    card = host.state.cards.get(subject.object_id) if subject is not None else None
+    origin = "graveyard" if version == ATTACK_EXILE_VERSION else "library"
+    if (card is None or card.zone != origin or card.object_kind != "card" or card.owner != item.controller
+            or card.owner != subject.owner or subject.controller is not None
+            or card.object_id not in host.state.players[item.controller].zones[origin]
+            or event.children or event.entry_scope is not None
+            or event.event_id != _event_id("counter.place", item.ref, card.logical_object_id)
+            or not isinstance(selection, Mapping) or selection.get("event_id") != event.event_id
+            or event.payload.get("target_zone") != "exile"
+            or event.payload.get("target_logical_object_id") == card.logical_object_id
+            or version == ATTACK_EXILE_VERSION and tuple(item.targets) != (card.ref,)):
+        raise CounterPlacementError("Suspension counter lost its original movement")
+    return {**selection, "_suspension_counter": event.to_dict()}
+
+
+def _exile_counter_selections(host, request, event_id, selections):
+    """Revalidate the exact saved subject after the move, before placing counters."""
+    from ..counter_placement import counter_placement_event_spec, validate_counter_event_subjects
+    from ..replacement import ReplaceableEvent
+    from ..replacement.immutable import thaw_value
+
+    if not selections or not event_id.startswith("counter.place:suspend:"):
+        return selections
+    expected = counter_placement_event_spec(host, request, event_id=event_id).event()
+    result = []
+    for row in selections:
+        if not isinstance(row, Mapping) or "_suspension_counter" not in row:
+            raise CounterPlacementError("Missing suspension counter receipt")
+        try:
+            saved = ReplaceableEvent.from_dict(thaw_value(row["_suspension_counter"]))
+        except (KeyError, TypeError, ValueError) as exc:
+            raise CounterPlacementError("Invalid suspension counter receipt") from exc
+        if (saved.kind != expected.kind or saved.event_id != event_id
+                or saved.affected_object != expected.affected_object or saved.children or saved.entry_scope is not None
+                or any(saved.payload.get(key) != expected.payload[key] for key in (
+                    "target_kind", "target_zone", "placing_player", "source", "requested_amount",
+                ))):
+            raise CounterPlacementError("Suspension counter receipt changed its subject")
+        validate_counter_event_subjects(host, (saved,))
+        choice = {key: value for key, value in row.items() if key != "_suspension_counter"}
+        result.append(choice["effect_id"] if set(choice) == {"effect_id"} else choice)
+    return tuple(result)
 
 
 def commit_suspension_arrival(host, arrival, *, card, origin, origin_identity, reason):

@@ -609,6 +609,36 @@ class CastSpellSuspendTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("graveyard", game.state.cards[target.object_id].zone)
         self.replay(game, load=True)
 
+    def _check_external_counter_receipt(self, game, target, command, origin):
+        from copy import deepcopy
+
+        original = deepcopy(game.state.pending_decision.continuation)
+        event, = original["replacement_batch"]["events"]
+        current = game.state.cards[target.object_id]
+        self.assertEqual(origin, current.zone)
+        origin_identity = current.logical_object_id
+        self.assertEqual(target.object_id, event["affected_object"]["object_id"])
+        self.assertEqual("counter.place", event["kind"])
+        self.assertEqual(f"counter.place:suspend:{original['stack_ref']}:{current.logical_object_id}",
+                         event["event_id"])
+        self.assertEqual("exile", event["payload"]["target_zone"])
+        destination = event["payload"]["target_logical_object_id"]
+        self.assertNotEqual(current.logical_object_id, destination)
+        for field in ("origin", "destination", "physical"):
+            with self.subTest(changed_receipt=field):
+                saved, = game.state.pending_decision.continuation["replacement_batch"]["events"]
+                if field == "origin":
+                    saved["event_id"] += ":stale"
+                elif field == "destination":
+                    saved["payload"]["target_logical_object_id"] = destination + ":stale"
+                else:
+                    saved["affected_object"]["object_id"] = game.state.stack[-1].source_object_id
+                reject(self, game, "pilot:A", command)
+                game.state.pending_decision.continuation = deepcopy(original)
+                self.assertEqual(origin, game.state.cards[target.object_id].zone)
+                self.assertEqual(origin_identity, game.state.cards[target.object_id].logical_object_id)
+        return destination
+
     def test_time_platform_with_counters_replacement_and_rollback(self):
         from quorune.semantic_runtime import zone_replacements
 
@@ -662,9 +692,11 @@ class CastSpellSuspendTests(InheritedNativeFixture, unittest.TestCase):
             selected = next(x["id"] for x in choices if not x.get("decline") and "external-amount-4" in x["id"])
             command = {"action_id": "choose", "replacement": selected}
             reject(self, game, "pilot:B", command)
+            expected = self._check_external_counter_receipt(game, target, command, "graveyard")
             scenario.accepted_action(self, game.act, "pilot:A", command)
             self.assertIsNone(self.resolve(game))
-            self._assert_suspended(game, target, count=4)
+            arrived = self._assert_suspended(game, target, count=4)
+            self.assertEqual(expected, arrived.logical_object_id)
             self.replay(game, load=True)
 
     def test_time_platform_grant_owner_cast_and_haste(self):
@@ -910,9 +942,11 @@ class CastSpellSuspendTests(InheritedNativeFixture, unittest.TestCase):
                     command = {"action_id": "choose", "replacement": choice}
                     reject(self, game, "pilot:D", command)
                     reject(self, game, "pilot:A", {**command, "replacement": "nonexistent"})
+                    expected = self._check_external_counter_receipt(game, cards[1], command, "library")
                     scenario.accepted_action(self, game.act, "pilot:A", command)
                     self.assertIsNone(self.resolve(game))
-                    self._assert_suspended(game, cards[1], count=amount, printed=True)
+                    arrived = self._assert_suspended(game, cards[1], count=amount, printed=True)
+                    self.assertEqual(expected, arrived.logical_object_id)
                     self.assertEqual([c.object_id for c in cards[:2]], game.state.players["A"].zones["exile"])
                     self.assertEqual("library", game.state.cards[cards[-1].object_id].zone)
                     self.replay(game, load=True)
