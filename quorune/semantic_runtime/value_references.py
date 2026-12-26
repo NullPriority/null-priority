@@ -20,8 +20,6 @@ from ..scalar_effect_amount_model import SCALAR_AMOUNT_KIND
 from ..station import StationAbilityError, station_resolution_power
 from .context import SemanticNodeError
 from .explore import explore_source_controller
-from .query_effect_amounts import resolve_cast_x_amount
-from .value_effect_handlers import _resolve_granting_attachment_sacrifice
 
 if TYPE_CHECKING:
     from .values import SemanticValueHost
@@ -202,7 +200,7 @@ def _resolve_typed_semantic_value(host, value, item):
         if value['kind'] == PUBLIC_QUERY_AMOUNT_KIND:
             return _values.resolve_public_query_amount(host, value, item)
         if value['kind'] == CAST_X_AMOUNT_KIND:
-            return resolve_cast_x_amount(value, item)
+            return _values.resolve_cast_x_amount(value, item)
         if value['kind'] == SCALAR_AMOUNT_KIND:
             from ..counter_placement_sets import is_source_power_combat_counter_amount
 
@@ -229,7 +227,9 @@ def _resolve_string_reference(host: SemanticValueHost, value: str, item: Any) ->
         except ValueError as exc:
             raise SemanticNodeError(str(exc)) from exc
     if value == GRANTING_ATTACHMENT_SACRIFICE_REF:
-        return _resolve_granting_attachment_sacrifice(host, item)
+        from . import values as _values
+
+        return _values._resolve_granting_attachment_sacrifice(host, item)
     if value in ("$source.zone_object", "$source.graveyard_object"):
         zone = "battlefield" if value == "$source.zone_object" else "graveyard"
         object_id = str(getattr(item, "source_object_id", None) or "")

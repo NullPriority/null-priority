@@ -14,7 +14,6 @@ from ..library_bottom_result_model import LIBRARY_BOTTOM_RESULT_OPERATION, Libra
 from ..linked_exile_return_model import SELECTED_EXILE_QUANTITY_KIND, conditional_exile_soldier_token
 from ..rules.combat_point_counters import bind_point_game_loss, uses_point_game_loss
 from .context import SemanticNodeError
-from .query_effect_amounts import resolve_cast_x_amount
 
 if TYPE_CHECKING:
     from .values import SemanticValueHost
@@ -276,6 +275,7 @@ def _bind_ring_damage_outcome(host, value, item):
 
 
 def _bind_target_damage(host, value, item):
+    from . import values as _values
     from ..announced_damage import ANNOUNCED_DAMAGE_EFFECT_FIELD, bind_announced_damage_recipients
     from ..rules.combat_player_creature_damage import (
         uses_combat_player_creature_damage, validate_combat_player_creature_damage_occurrence,
@@ -300,7 +300,7 @@ def _bind_target_damage(host, value, item):
     if SCALED_ANNOUNCED_TARGET_DAMAGE_FIELD in value:
         value = bind_scaled_announced_target_damage(
             host, value, item, amount=(value["amount"] if value[SCALED_ANNOUNCED_TARGET_DAMAGE_FIELD] == 2
-                                       else resolve_cast_x_amount(value["amount"], item)),
+                                       else _values.resolve_cast_x_amount(value["amount"], item)),
         )
     if value.get(ANNOUNCED_DAMAGE_EFFECT_FIELD) is True:
         total, recipients = bind_announced_damage_recipients(host, value, item)

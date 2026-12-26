@@ -8,9 +8,10 @@ Cohesive implementations live in sibling modules:
 - ``value_references`` (string, target-group, attachment, typed, and target-info refs)
 
 Patched module attributes (``resolve_semantic_value``, ``resolve_scalar_effect_amount``,
-``resolve_public_query_amount``, ``was_cast_from_origin``, and
-``bound_mutation_target_overrides``) remain bound here and are looked up through this
-module by sibling helpers so ``unittest.mock.patch`` continues to intercept them.
+``resolve_cast_x_amount``, ``resolve_public_query_amount``, ``was_cast_from_origin``,
+``_resolve_granting_attachment_sacrifice``, and ``bound_mutation_target_overrides``)
+remain bound here and are looked up through this module by sibling helpers so
+``unittest.mock.patch`` continues to intercept them.
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from ..scalar_effect_amounts import resolve_paid_sacrifice_condition, resolve_sc
 from ..spell_mana_conditions import ACTUAL_CAST_MANA_TOTAL_KIND, CAST_MANA_UNITS_KIND
 from .context import SemanticNodeError
 from .direct_target_fields import bound_mutation_target_overrides
-from .query_effect_amounts import resolve_public_query_amount
+from .query_effect_amounts import resolve_cast_x_amount, resolve_public_query_amount
 from .value_effect_handlers import _bind_conditional_exile_token
 from .value_effect_mapping import _resolve_wrapped_effect
 from .value_game_info import (

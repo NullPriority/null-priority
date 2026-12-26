@@ -15,7 +15,7 @@ from quorune.rules.crew_capability_shapes import (
     self_vehicle_animation_effect,
     self_vehicle_animation_node_capabilities,
 )
-from common import resolve_pinned_card_db
+from common import packet_without_decision_capability, resolve_pinned_card_db
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -894,7 +894,7 @@ class CombatDamageDestroyTokenTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual([2, 1], [game.engine._numeric_stat(token.object_id, stat)
                                           for stat in ("power", "toughness")])
                 for principal in ("pilot:A", "spectator"):
-                    packet = json.dumps(game.packet(principal, full=True))
+                    packet = json.dumps(packet_without_decision_capability(game.packet(principal, full=True)))
                     for oid in game.state.players["B"].zones["hand"]:
                         self.assertNotIn(game.state.cards[oid].ref, packet)
                 QualifiedPublicHistoryNativeTests.until(

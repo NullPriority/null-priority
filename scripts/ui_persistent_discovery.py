@@ -13,6 +13,7 @@ import re
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECTION = "quorune/projection.py"
+OBJECTS = "quorune/projection_objects.py"
 INSPECTION = "quorune/card_inspection_projection.py"
 DESIGNATIONS = "quorune/semantic_runtime/player_designation_projection.py"
 
@@ -23,8 +24,13 @@ OWNERS = {
         "_turn_snapshot": {"": "turn"},
         "_hand_summary": {"": "player"},
         "_stack_snapshot": {"row": "stack"},
-        "_obj": {"obj": "card", "": "card"},
         "_emblem_display": {"result": "card"},
+    },
+    OBJECTS: {
+        "project_object": {"obj": "card", "": "card"},
+        "_populate_visible_object": {"obj": "card"},
+        "_populate_face_down_object": {"obj": "card"},
+        "_populate_object_counters_and_relations": {"obj": "card"},
     },
     INSPECTION: {
         "_add_activation_rows": {"obj": "card"},
