@@ -1100,7 +1100,11 @@ class RevealUntilSuspensionTests(InheritedNativeFixture, unittest.TestCase):
             self.add(game.engine, "Island", seat="B", ref=f"blue-{i}")
         self._enter(game, source)
         self.assertIsNone(self.resolve(game))
-        self.until(game, lambda g: g.state.step == "upkeep" and g.state.active_player == "A")
+        for seat in "BCDA":
+            self.until(game, lambda g: g.state.step == "upkeep" and g.state.active_player == seat)
+            if seat != "A":
+                self.assertFalse(any(item.semantic_key == SUSPEND_UPKEEP_SEMANTIC_KEY
+                                     and item.source_object_id == card.object_id for item in game.state.stack))
         upkeep, = game.state.stack
         self.assertEqual(SUSPEND_UPKEEP_SEMANTIC_KEY, upkeep.semantic_key)
         self.cast_for(game, "B", stifles[0], [upkeep.ref])
@@ -1197,6 +1201,7 @@ class RevealUntilSuspensionTests(InheritedNativeFixture, unittest.TestCase):
                        return_value=None) as removed:
                 reject(self, game, "pilot:A", command)
                 removed.assert_called()
+            decision_id = game.state.pending_decision.decision_id
             scenario.accepted_action(self, game.act, "pilot:A", command)
             self.assertIsNone(self.resolve(game))
             live = self._assert_suspended(game, hit, count=4)
@@ -1206,7 +1211,26 @@ class RevealUntilSuspensionTests(InheritedNativeFixture, unittest.TestCase):
             self.assertCountEqual([c.object_id for c in cards[:2]], game.state.players["A"].zones["library"][:2])
             reject(self, game, "pilot:A", command)
             digest = authoritative_state_hash(game.state)
-            history = tuple(e.code for e in game.state.events)
+            # The pending checkpoint already has a standard trace. Only the new
+            # private replacement response is omitted on this second save.
+            self.assertEqual("standard", game.state.config.trace_level)
+            response, = [row for row in game.state.events if row.code == "decision.response"]
+            self.assertEqual(("A", decision_id, "choose"),
+                             (response.actor, response.details["decision"], response.details["action"]))
+            self.assertEqual({"A", "analyst"}, set(response.visibility))
+
+            def history(session):
+                return tuple((row.event_id, row.code, row.actor, tuple(row.visibility))
+                             for row in session.state.events)
+
+            live = history(game)
+            persisted = tuple(row for row in live if row[0] != response.event_id)
+            self.assertEqual(len(live) - 1, len(persisted))
             loaded = self.replay(game, load=True)
+            self.assertEqual(live, history(game))
+            self.assertEqual(persisted, history(loaded))
+            self.assertEqual(digest, authoritative_state_hash(game.state))
             self.assertEqual(digest, authoritative_state_hash(loaded.state))
-            self.assertEqual(history, tuple(e.code for e in loaded.state.events))
+            self.assertEqual([[c.ref for c in cards[:3]]], self._revealed_refs(loaded))
+            for principal in self.VIEWERS:
+                self.assertNotIn(cards[-1].ref, json.dumps(loaded.packet(principal, full=True)))
