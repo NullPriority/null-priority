@@ -1485,13 +1485,11 @@ def register_generated_programs(
                         promoted_exact_fixed_draw_programs += 1
             registry.put(program)
             generated += 1
-        if (ir is not None and capability_registry is not None and promote_exact_capability_declarations
-                and (not existing_programs or runtime_programs and not any(
-                    "generated_card_form_rule" in p.coverage for p in existing_programs
-                ))):
+        if ir is not None and capability_registry is not None and promote_exact_capability_declarations:
             from ..card_programs.adapters import retain_card_form_programs
 
-            retain_card_form_programs(db, record, ir, registry, runtime_programs, **generation_parameters)
+            retain_card_form_programs(db, record, ir, registry, runtime_programs,
+                                      existing_programs=existing_programs, **generation_parameters)
     return {
         "cards_considered": len(cards_seen),
         "programs_generated": generated,

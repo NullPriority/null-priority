@@ -518,9 +518,17 @@ def _mixed_land_entry_is_represented(ir, programs: tuple[SemanticProgram, ...]) 
 
 def retain_card_form_programs(
     db, record, ir, registry, runtime_programs: tuple[SemanticProgram, ...], *,
-    capability_registry, capability_profile,
+    capability_registry, capability_profile, existing_programs=None,
 ):
     """Retain rules-only cards and complete mixed land entry programs."""
+    # Registration supplies the group from before reviewed-program retirement.
+    # A direct call must likewise preserve existing forms, including partial sets.
+    if existing_programs is None:
+        existing_programs = registry.programs_for_oracle(record.oracle_id)
+    if existing_programs and (
+        not runtime_programs or any("generated_card_form_rule" in p.coverage for p in existing_programs)
+    ):
+        return
     if runtime_programs and not _mixed_land_entry_is_represented(ir, runtime_programs):
         return
     if ir.status != "exact" or ir.material_residuals:
