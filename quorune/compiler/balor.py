@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from ..rules.balor import DEPENDENCIES, MECHANIC, target_schema
+from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+from ..rules.balor import DEPENDENCIES, MECHANIC, TEMPLATE, source_condition, target_schema
 from . import regex_working_set as re
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan
+from .gated_node import build_gated_triggered_node
+from .ir_model import OracleFaceIR, SourceSpan
 from .modal_templates import FIXED_NONREPEATING_MODAL_MECHANIC
 
 
@@ -51,56 +52,24 @@ def compile_balor_faces(faces, *, material_line_for, capability_registry, capabi
         span = SourceSpan(nodes[1].span.start, nodes[4].span.end, nodes[1].span.line)
         text = face.oracle_text[span.start:span.end]
         residuals = [r for r in face.residuals if r.residual_id in nodes[0].residual_ids]
-        gate = explicit_capabilities_gate(
-            DEPENDENCIES,
+        # One printed ability, with two independent ways to trigger (CR 603.2c).
+        trigger = build_gated_triggered_node(
+            node_id=nodes[1].node_id, line=text, span=span, residuals=residuals,
+            dependencies=DEPENDENCIES,
             capability_registry=capability_registry,
             capability_profile=capability_profile,
-        )
-        blocked = gate.blocked_residuals(
-            residuals,
-            text=text,
-            span=span,
+            event="creature.attacks", event_condition=source_condition(),
+            template_id=TEMPLATE, target_schema=target_schema(),
             reason="Balor requires distinct-opponent modal attacks-or-dies trigger authority.",
-        )
-        schema = target_schema()
-        mechanics = (
-            MECHANIC,
-            FIXED_NONREPEATING_MODAL_MECHANIC,
-            "cr-603-handling-triggered-abilities",
-            "cr-115-targets",
-        )
-        common = dict(
-            kind="triggered_ability",
-            text=text,
-            span=span,
-            active_zone="battlefield",
-            lowerable=True,
-            exact=not blocked,
-            effects=(),
-            target_schema=schema,
-            mechanics=mechanics,
-            residual_ids=blocked,
-            **gate.node_capabilities(),
-        )
-        attacks_node = OracleNode(
-            node_id=f"{face.face_id}:n2",
-            event="creature.attacks",
-            event_condition={"subject": "$source"},
-            template_id="balor-attacks-distinct-opponent-modal-v1",
-            **common,
-        )
-        dies_node = OracleNode(
-            node_id=f"{face.face_id}:n3",
-            event="creature.dies",
-            event_condition={"subject": "$source"},
-            template_id="balor-dies-distinct-opponent-modal-v1",
-            **common,
+            mechanics=(MECHANIC, FIXED_NONREPEATING_MODAL_MECHANIC,
+                       "cr-603-handling-triggered-abilities", "cr-115-targets"),
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "fixed_multi_event_subscription"),
         )
         updated.append(OracleFaceIR(
             face_id=face.face_id,
             face_name=face.face_name,
             oracle_text=face.oracle_text,
-            nodes=(nodes[0], attacks_node, dies_node),
+            nodes=(nodes[0], trigger),
             residuals=tuple(residuals),
         ))
     return tuple(updated)

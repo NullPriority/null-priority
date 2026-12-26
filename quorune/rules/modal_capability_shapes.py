@@ -173,6 +173,12 @@ def fixed_nonrepeating_modal_branches(
     ):
         return None
     fields = {"mode_count", "min_modes", "max_modes", "modes"}
+    if "globally_distinct" in target_schema:
+        from .balor import distinct_opponent_modes_match
+
+        if not distinct_opponent_modes_match(target_schema):
+            return None
+        fields.add("globally_distinct")
     from .optional_saga_death_returns import FIELD as OPTIONAL_SAGA_DEATH,matches_schema as saga_death_schema
     if saga_death_schema(target_schema):fields.add(OPTIONAL_SAGA_DEATH)
     if conditional_cast_mode_capability(target_schema):

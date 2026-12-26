@@ -135,12 +135,15 @@ def _optional_trigger_mode_dependencies(program, schema):
 
 def modal_event_runtime_dependencies(program):
     """Retain primitive event authority when current modal coverage is removed."""
+    from .balor import distinct_opponent_program_dependencies
     from .conditional_target_preparation import resolution_target_color_program_dependencies
 
     from ..spree_model import tiered_runtime_dependencies
 
     from .plunge_into_darkness import program_dependencies as sacrifice_look_program_dependencies
 
+    if distinct_opponents := distinct_opponent_program_dependencies(program):
+        return distinct_opponents
     if sacrifice_look := sacrifice_look_program_dependencies(program):
         return sacrifice_look
     required = set(resolution_target_color_program_dependencies(program))
@@ -302,6 +305,12 @@ def fixed_modal_capability_dependencies(
         for branch in branches for effect in branch.effects
     ):
         return ()
+    if nonrepeating and target_schema.get("globally_distinct") is True:
+        # The branch extractor checked the complete closed shape, including
+        # all four instructions and their mode-local targets.
+        from .balor import DEPENDENCIES as distinct_opponent_dependencies
+
+        return distinct_opponent_dependencies
     if target_schema.get("max_modes", 1) > 1:
         if any(
             effect.get("op") == GRAVEYARD_LIBRARY_ORDER_OPERATION
