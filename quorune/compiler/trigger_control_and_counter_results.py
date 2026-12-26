@@ -342,7 +342,9 @@ def _bound_control_and_counter_result(binding, body, *, card_name, effect_templa
     from .counter_movement_templates import fixed_counter_movement_trigger_result
     from .opponent_top_exile_templates import opponent_top_exile_trigger_result
     from .fixed_control_templates import attached_temporary_control_trigger_result
-    from .resolution_condition_templates import first_ability_counter_trigger_result, second_ability_trigger_result
+    from .resolution_condition_templates import (
+        first_ability_counter_trigger_result, first_ability_reveal_trigger_result, second_ability_trigger_result,
+    )
     from .opponent_library_exile_templates import (
         controlled_opponent_library_exile_play_result,
         each_opponent_library_top_exile_result,
@@ -420,6 +422,8 @@ def _bound_control_and_counter_result(binding, body, *, card_name, effect_templa
         binding, body, compile_component=lambda text: effect_template(text, card_name=card_name),
     ):
         return counter, False
+    if reveal := first_ability_reveal_trigger_result(binding, body):
+        return reveal, True
     if ordinal := second_ability_trigger_result(binding, body):
         from ..ability_resolution_ordinal import is_second_ability_counter_replacement
 

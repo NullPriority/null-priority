@@ -187,6 +187,40 @@ def first_ability_counter_trigger_result(binding, body, *, compile_component):
     return None
 
 
+def first_ability_reveal_trigger_result(binding, body):
+    from ..ability_resolution_ordinal import FIRST_ABILITY_REVEAL_VERSION
+    from ..rules.ability_resolution_ordinal_shapes import CONTROLLED_LAND_ENTRY, first_ability_reveal_node_capabilities
+    from .draw_templates import fixed_draw_effect_template
+    from .reveal_until_library_selection_templates import reveal_until_library_selection_effect_template
+
+    if ((binding.event.value, binding.variant, binding.active_zone) != ("land.enter", "controlled_land", "battlefield")
+            or body != binding.body or binding.event_condition != CONTROLLED_LAND_ENTRY):
+        return None
+    for prefix, condition, result in _leading_condition_parts(" ".join(body.split())):
+        if (prefix.casefold() != "draw a card."
+                or condition.casefold() != "this is the first time this ability has resolved this turn"
+                or result.casefold() != (
+                    "reveal cards from the top of your library until you reveal a creature card. "
+                    "put that card onto the battlefield and the rest on the bottom of your library in a random order."
+                )):
+            continue
+        draw = fixed_draw_effect_template(prefix)
+        selection = reveal_until_library_selection_effect_template(result)
+        if draw is None or selection is None or draw[2] is not None or selection[2] is not None:
+            return None
+        wrapper = {
+            "op": RESOLUTION_CONDITION_OPERATION, "schema_version": FIRST_ABILITY_REVEAL_VERSION,
+            "player": "$controller", "condition": dict(FIRST_ABILITY_COUNTER_CONDITION),
+            "resolution_ordinal": None, "effects": list(selection[1]),
+            "mechanic_ids": list(selection[3]), "prefix_mechanic_ids": list(draw[3]),
+        }
+        effects = (*draw[1], wrapper)
+        mechanics = (RESOLUTION_CONDITION_MECHANIC, *draw[3], *selection[3])
+        if first_ability_reveal_node_capabilities(effects=effects, target_schema=None, mechanic_ids=mechanics):
+            return "first-land-entry-draw-reveal-until-v1", effects, None, mechanics
+    return None
+
+
 def second_ability_reveal_trigger_result(binding, body):
     from ..rules.ability_resolution_ordinal_shapes import CONTROLLED_LAND_ENTRY, second_ability_reveal_node_capabilities
     from .fixed_resolution_mana import fixed_resolution_mana_effect_template

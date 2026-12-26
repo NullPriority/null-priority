@@ -27,7 +27,8 @@ from ..resolution_conditions import (
 )
 from ..continuous_conditions import FixedPublicStateConditionKind, FixedPublicStateFact
 from ..ability_resolution_ordinal import (
-    is_first_ability_counter, is_second_ability_draw, is_second_ability_reveal, is_second_ability_scry_replacement,
+    is_first_ability_counter, is_first_ability_reveal,
+    is_second_ability_draw, is_second_ability_reveal, is_second_ability_scry_replacement,
     is_second_ability_counter_replacement,
     is_third_ability_result,
 )
@@ -35,6 +36,7 @@ from ..other_spell_history_model import is_other_spell_draw
 from .other_spell_history_shapes import other_spell_draw_node_capabilities, other_spell_draw_runtime_dependencies
 from .ability_resolution_ordinal_shapes import (
     first_ability_counter_node_capabilities, first_ability_counter_runtime_dependencies,
+    first_ability_reveal_node_capabilities, first_ability_reveal_runtime_dependencies,
     second_ability_draw_node_capabilities, second_ability_draw_runtime_dependencies,
     second_ability_reveal_node_capabilities, second_ability_reveal_runtime_dependencies,
     second_ability_scry_replacement_node_capabilities, second_ability_scry_replacement_runtime_dependencies,
@@ -464,6 +466,12 @@ _REVEAL_SCHEMA_ROUTES = (
 
 
 def _reveal_and_paid_condition_dependencies(effects, cost_schema, mechanic_ids, target_schema):
+    if any(is_first_ability_reveal(effect) for effect in effects):
+        if cost_schema is not None:
+            return ()
+        return first_ability_reveal_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+        )
     if any(is_second_ability_reveal(effect) for effect in effects):
         return second_ability_reveal_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
     from .paid_alternative_cast_facts import is_paid_opponent_draw_instruction
@@ -799,6 +807,7 @@ def _end_step_reward_program_dependencies(program):
 
 
 _ORDINAL_PROGRAM_DEPENDENCY_RESOLVERS = (
+    first_ability_reveal_runtime_dependencies,
     first_ability_counter_runtime_dependencies,
     second_ability_reveal_runtime_dependencies,
     other_spell_draw_runtime_dependencies,
