@@ -9,7 +9,7 @@ from .nonmana_activation_copy_model import (
 )
 from ..fixed_effect_payment import FixedEffectPaymentSpec
 from ..native_rules import native
-from ..replacement.immutable import FrozenMap, thaw_value
+from ..replacement.immutable import FrozenMap, immutable_fingerprint, thaw_value
 from .effect_shape_walkers import nested_effects
 
 OPERATION = "offer_optional_mana_payment"
@@ -17,6 +17,14 @@ PAYMENT = FixedEffectPaymentSpec("mana", requirements={"GENERIC": 2, "W": 0, "U"
 ATTACHED_ACTIVATION_COPY_CAPABILITY = "stack.copy.attached_nonmana_activation"
 ATTACHED_ACTIVATION_COPY_FIELD = "equipped_creature_nonmana_activation"
 ATTACHED_ACTIVATION_COPY_MECHANIC = "copy-equipped-creature-nonmana-activation"
+PAID_EQUIPPED_TEMPLATE = "fixed-paid-equipped-nonmana-activation-copy-v1"
+PAID_EQUIPPED_CAPABILITY = "equipment.battlemages_bracers.paid_copy_nonmana_activation"
+PAID_EQUIPPED_SCOPE = "equipped_activation_payment_scope"
+EQUIPPED_PAYMENT = FixedEffectPaymentSpec("mana", requirements={**PAYMENT.requirements, "GENERIC": 1})
+PAID_EQUIPPED_DEPENDENCIES = (
+    PAID_EQUIPPED_CAPABILITY, ATTACHED_ACTIVATION_COPY_CAPABILITY, *EQUIPPED_PAYMENT.capabilities,
+    "stack.copy.fixed_qualified_target", "target.revalidate_resolution",
+)
 QUALIFIED_NONMANA_ACTIVATION_CAPABILITY = "trigger.event.artifact_or_creature_nonmana_activation"
 QUALIFIED_NONMANA_TEMPLATE = "fixed-artifact-or-creature-nonmana-activation-pump-v1"
 OPPOSING_NONMANA_DRAW_CAPABILITY = "trigger.event.opponent_creature_or_land_nonmana_activation_draw"
@@ -149,7 +157,40 @@ def uses_attached_activation_copy(effect):
             and effect.get("copy_source") == "$context." + ACTIVATION_COPY_CONTEXT)
 
 
+def paid_equipped_copy_payment(*, actor="$controller", target="$context.stack",
+                               source="$context." + ACTIVATION_COPY_CONTEXT,
+                               scope="$context." + PAID_EQUIPPED_SCOPE):
+    return {
+        **nonmana_activation_copy_payment(actor=actor, target=target, source=source),
+        PAID_EQUIPPED_SCOPE: scope,
+        "payment": EQUIPPED_PAYMENT.to_dict(), "cost": dict(EQUIPPED_PAYMENT.requirements),
+    }
+
+
+def equipped_copy_scope(program_key, original):
+    """Pin the issuing program and the committed activation before either permanent can leave."""
+    if original.kind != "activated_ability" or not program_key:
+        raise ValueError("The equipped copy requires an original activated ability and observer")
+    return {
+        "program": program_key, "event_id": original.stack_id, "stack": original.ref,
+        "controller": original.controller, "source": original.source_object_id,
+        "ability": original.semantic_key, "modes": list(original.modes), "x": original.x_value,
+    }
+
+
+def validate_equipped_copy_payment(effect, **binding):
+    expected = paid_equipped_copy_payment(**binding)
+    if immutable_fingerprint(effect) != immutable_fingerprint(expected):
+        raise ValueError("The equipped copy requires its exact controller, one-mana price and retained ability")
+
+
 def attached_activation_copy_node_dependencies(effects, target_schema, mechanics):
+    from ..fixed_effect_payment import FIXED_EFFECT_PAYMENT_MECHANIC
+
+    if any(PAID_EQUIPPED_SCOPE in e for e in effects):
+        if ATTACHED_ACTIVATION_COPY_MECHANIC not in mechanics or FIXED_EFFECT_PAYMENT_MECHANIC not in mechanics:
+            return ()
+        return nonmana_activation_copy_node_dependencies(effects, target_schema)
     if (target_schema is None and thaw_value(effects) == [attached_activation_copy_effect()]
             and ATTACHED_ACTIVATION_COPY_MECHANIC in mechanics):
         return (ATTACHED_ACTIVATION_COPY_CAPABILITY,)
@@ -201,6 +242,9 @@ def nonmana_activation_copy_node_dependencies(effects, target_schema):
     if target_schema is not None or len(effects) != 1:
         return ()
     try:
+        if PAID_EQUIPPED_SCOPE in effects[0]:
+            validate_equipped_copy_payment(effects[0])
+            return PAID_EQUIPPED_DEPENDENCIES
         validate_nonmana_activation_payment(effects[0])
     except (TypeError, ValueError, KeyError):
         return ()
@@ -220,7 +264,16 @@ def nonmana_activation_copy_runtime_dependencies(program, subscriptions):
     if (condition == qualified_nonmana_activation_condition()
             or QUALIFIED_NONMANA_ACTIVATION_CAPABILITY in program.capability_dependencies):
         return _qualified_nonmana_activation_dependencies(program, condition)
-    attached = (any(uses_attached_activation_copy(effect) for effect in instructions)
+    paid_equipped = any(PAID_EQUIPPED_SCOPE in effect for effect in instructions)
+    provenance = getattr(program, "provenance", {}) or {}
+    if (paid_equipped or PAID_EQUIPPED_CAPABILITY in program.capability_dependencies
+            or provenance.get("template_id") == PAID_EQUIPPED_TEMPLATE):
+        if (not paid_equipped or provenance.get("template_id") != PAID_EQUIPPED_TEMPLATE
+                or "components" in provenance or nested
+                or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+                or "triggered_ability" not in program.coverage):
+            raise ValueError("The paid equipped copy must be its own nonmana activation observer")
+    attached = (paid_equipped or any(uses_attached_activation_copy(effect) for effect in instructions)
                 or isinstance(condition, Mapping) and condition.get("field") == ATTACHED_ACTIVATION_COPY_FIELD
                 or ATTACHED_ACTIVATION_COPY_MECHANIC in program.coverage)
     marked = any(marks_activation_copy_payment(effect) or ACTIVATION_COPY_CONTEXT in effect for effect in instructions)
@@ -278,4 +331,8 @@ def retained_nonmana_activation_context(host, program, event, context):
     if event != ABILITY_ACTIVATION_COPY_EVENT:
         raise ValueError("An activation copy must retain its actual activation occurrence")
     original = _committed_activation(host, context)
-    return {ACTIVATION_COPY_CONTEXT: capture_activation_copy_source(host, original).to_dict()}
+    receipt = {ACTIVATION_COPY_CONTEXT: capture_activation_copy_source(host, original).to_dict()}
+    if any(PAID_EQUIPPED_SCOPE in effect for effect in program.effects):
+        nonmana_activation_copy_runtime_dependencies(program, None)
+        receipt[PAID_EQUIPPED_SCOPE] = equipped_copy_scope(program.key, original)
+    return receipt
