@@ -268,7 +268,11 @@ def _direct_fight(
         return None
     if match["attacking"]:
         first["combat_state"] = "attacking"
-    template = FixedCreaturePowerDamageTemplate(
+    return _paired_fight(first, second)
+
+
+def _paired_fight(first, second):
+    return FixedCreaturePowerDamageTemplate(
         template_id="fixed-target-creature-fight-v1",
         effects=(
             {
@@ -288,7 +292,48 @@ def _direct_fight(
             "cr-120-damage",
         ),
     )
-    return template
+
+
+_ENTRY_FIGHT_DRAW = re.compile(
+    r"(?:Kal-if-fee — )?When (?P<source>.+?) enters, choose another target creature you control "
+    r"and target creature an opponent controls\. You may have the chosen creatures fight each other\. "
+    r"Whenever a creature that fought this way dies this turn, you draw a card\.", re.I,
+)
+
+
+def entry_fight_draw_template():
+    """Both targets are required at placement. Only the fight is optional."""
+    return _optional(_paired_fight(
+        _creature_group(group_id="fighter", quality="creature", relation="you", source_exclusion=True),
+        _creature_group(group_id="opponent", quality="creature", relation="opponent"),
+    ))
+
+
+def entry_fight_draw_node(*, node_id, line, material_line, span, card_name,
+                          capability_registry, capability_profile, residuals):
+    match = _ENTRY_FIGHT_DRAW.fullmatch(" ".join(material_line.split()))
+    if match is None or not (match["source"].casefold() == "this creature"
+                             or SourceReferenceSpec(card_name).matches(match["source"])):
+        return None
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..rules.creature_power_damage_capability_shapes import (
+        ENTRY_FIGHT_DRAW, entry_fight_draw_node_capabilities,
+    )
+    from .gated_node import build_gated_triggered_node
+
+    body = entry_fight_draw_template()
+    dependencies = entry_fight_draw_node_capabilities(body.effects, body.target_schema, (ENTRY_FIGHT_DRAW,))
+    if not dependencies:
+        return None
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, residuals=residuals,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        event="permanent.enter.self", template_id=ENTRY_FIGHT_DRAW, dependencies=dependencies,
+        effects=body.effects, target_schema=body.target_schema,
+        mechanics=(*body.mechanics, "cr-603-handling-triggered-abilities", "cr-603-7-delayed-trigger"),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, ENTRY_FIGHT_DRAW),
+        reason="A completed optional fight must retain each fighter for its same-turn death draw",
+    )
 
 
 def _direct_combat_fight(

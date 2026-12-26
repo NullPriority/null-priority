@@ -40,6 +40,49 @@ _FIXED_POWER_DAMAGE_DEPENDENCIES = (
     "target.revalidate_resolution",
 )
 
+ENTRY_FIGHT_DRAW = "entry-optional-fight-watched-death-draw-v1"
+ENTRY_FIGHT_DRAW_CAPABILITY = "trigger.etb.optional_fight_delayed_die_draw"
+
+
+def entry_fight_draw_node_capabilities(effects, target_schema, mechanics):
+    """The delayed result belongs only to this complete entry and optional fight."""
+    if ENTRY_FIGHT_DRAW not in mechanics or len(effects) != 1 or not isinstance(target_schema, Mapping):
+        return ()
+    from ..compiler.creature_power_damage_templates import entry_fight_draw_template
+    from ..replacement.immutable import FrozenMap, thaw_value
+
+    body = entry_fight_draw_template()
+    schema = thaw_value(FrozenMap(target_schema))
+    if (schema != body.target_schema or schema.get("globally_distinct") is not True
+            or any(type(group["count"]) is not int for group in schema["groups"])
+            or schema["groups"][0]["source_exclusion"] is not True
+            or thaw_value(FrozenMap(effects[0])) != body.effects[0]):
+        return ()
+    required = fixed_creature_power_damage_node_capabilities(
+        effects=body.effects[0]["effects"], target_schema=schema, mechanic_ids=body.mechanics,
+    )
+    if not required:
+        return ()
+    return (ENTRY_FIGHT_DRAW_CAPABILITY, "effect.choice.optional_fixed", "trigger.effect.fixed_event",
+            "trigger.event.normalized_zone_change", "trigger.placement.apnap",
+            "zone.draw.library_to_hand", *required)
+
+
+def entry_fight_draw_program_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+    template = (getattr(program, "provenance", None) or {}).get("template_id")
+    if (template != ENTRY_FIGHT_DRAW and ENTRY_FIGHT_DRAW not in program.coverage
+            and ENTRY_FIGHT_DRAW_CAPABILITY not in program.capability_dependencies):
+        return ()
+    required = entry_fight_draw_node_capabilities(program.effects, program.target_schema, program.coverage)
+    if (not required or template != ENTRY_FIGHT_DRAW or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+            or (program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
+            or program.event_condition is not None or program.handlers or program.trigger_limit is not None
+            or program.cost_schema is not None):
+        raise ValueError("The death draw requires a complete optional self-entry fight with both original roles")
+    return required
+
 
 OPPONENT_CAST_POWER_DAMAGE_TEMPLATE = "opponent-noncreature-cast-source-power-damage-v1"
 

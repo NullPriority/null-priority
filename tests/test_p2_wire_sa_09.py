@@ -23,7 +23,7 @@ COMMUNICATOR_GRANT_TEMPLATE_ID = 'starfleet-communicator-attack-draw-lands-v1'
 GUARDIAN_RETURN_TEMPLATE_ID = 'guardian-of-forever-sacrifice-return-v1'
 SINS_CH2_TEMPLATE_ID = 'sins-of-the-father-chapter-2-v1'
 SINS_CH3_TEMPLATE_ID = 'sins-of-the-father-chapter-3-v1'
-TPRING_FIGHT_TEMPLATE_ID = 'tpring-kal-if-fee-fight-draw-v1'
+TPRING_FIGHT_TEMPLATE_ID = 'entry-optional-fight-watched-death-draw-v1'
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.p2_sa_09 import (
     BEST_OF_BOTH_WORLDS_NAME,
@@ -125,7 +125,8 @@ class TestP2WireSa09Compiler(unittest.TestCase):
         handlers = discover_p2_face_handlers()
         registered_faces = {name for h in handlers for name in h.face_names}
         self.assertNotIn(SINS_OF_THE_FATHER_NAME, registered_faces)
-        for name in set(P2_SA_09_CAPABILITIES) - {SINS_OF_THE_FATHER_NAME}:
+        self.assertNotIn(TPRING_NAME, registered_faces)
+        for name in set(P2_SA_09_CAPABILITIES) - {SINS_OF_THE_FATHER_NAME, TPRING_NAME}:
             self.assertIn(name, registered_faces)
 
     def test_p2_wire_sa_09_all_cards_compile_exact(self) -> None:
@@ -148,6 +149,11 @@ class TestP2WireSa09Compiler(unittest.TestCase):
             self.assertTrue(all(f.exact for f in ir.faces), f"{card_name} should compile exact")
             self.assertEqual({n.template_id for f in ir.faces for n in f.nodes}, templates)
             programs = generated_programs(self.db, rec, capability_registry=self.reg_with_caps)
+            if card_name == TPRING_NAME:
+                fight, = programs
+                self.assertEqual(("permanent.enter.self", "battlefield"), (fight.event, fight.active_zone))
+                self.assertIn(P2_SA_09_CAPABILITIES[card_name], fight.capability_dependencies)
+                self.assertEqual("offer_optional_effect", fight.effects[0]["op"])
             for prog in programs:
                 self.assertTrue(prog.key)
                 self.assertEqual(prog.oracle_id, P2_SA_09_ORACLE_IDS[card_name])
@@ -173,6 +179,7 @@ class TestP2WireSa09Compiler(unittest.TestCase):
     def test_p2_wire_sa_09_generated_programs_preserve_existing_exact_nodes(self) -> None:
         for card_name in (
             SINS_OF_THE_FATHER_NAME,
+            TPRING_NAME,
             STARFLEET_COMMUNICATOR_NAME,
             BEST_OF_BOTH_WORLDS_NAME,
             BORG_QUEEN_NAME,
