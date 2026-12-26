@@ -1016,15 +1016,6 @@ class ZoneTransitionOwner:
         }:
             return card
         origin_identity_public = origin in PUBLIC_ZONES and not card.face_down
-        if (origin == LIBRARY_ZONE and requested_destination == "hand" and not card.face_down
-                and self.state.players[card.owner].zones[LIBRARY_ZONE][-1:] == [card.object_id]):
-            # Evaluate while this card is still on top. A controller-only
-            # look, or visibility of an unrelated library card, is insufficient.
-            from .semantic_runtime.action_permissions import LibraryTopVisibility, library_top_visibility
-            origin_identity_public = (
-                set(self.state.players).issubset(card.revealed_to)
-                or library_top_visibility(self.host, card.owner, "") is LibraryTopVisibility.PUBLIC
-            )
         if self._departed_token_cannot_move(card, requested_destination):
             journal_prevented_token_move(self.host, card, origin, requested_destination, log=log)
             return card
@@ -1059,6 +1050,16 @@ class ZoneTransitionOwner:
         if replacement.entry_prohibited or self._command_bound(card, replacement.destination):
             return card
         destination = replacement.destination
+        if (origin == LIBRARY_ZONE and "hand" in (requested_destination, destination)
+                and not card.face_down
+                and self.state.players[card.owner].zones[LIBRARY_ZONE][-1:] == [card.object_id]):
+            # Evaluate while this card is still on top. A controller-only
+            # look, or visibility of an unrelated library card, is insufficient.
+            from .semantic_runtime.action_permissions import LibraryTopVisibility, library_top_visibility
+            origin_identity_public = (
+                set(self.state.players).issubset(card.revealed_to)
+                or library_top_visibility(self.host, card.owner, "") is LibraryTopVisibility.PUBLIC
+            )
         copied, entry_characteristics, destination_type_line, aura_enchant_spec = entry_results.with_copy_entry_preview(
             self.host, card, replacement, entry_characteristics, destination_type_line,
             aura_enchant_spec, resolution_entry_enchantment,
