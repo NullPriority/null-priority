@@ -25,7 +25,6 @@ CAPABILITY_WOJEK_INVESTIGATOR = 'trigger.upkeep.investigate_per_opponent_larger_
 SCRAPSHOOTER_DEPS = ('trigger.etb.gift_promised_destroy_opponent_artifact_or_enchantment', 'casting.additional_cost.gift_card_spell', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap', 'permanent.destroy.effect', 'target.revalidate_resolution', 'target.permanent.characteristic_predicate')
 SERRA_AVENGER_DEPS = (CAPABILITY_SERRA_AVENGER, 'casting.restriction.self_fixed_public_condition', 'continuous.characteristics.fixed_public_state')
 TANGLEWEAVE_ARMOR_DEPS = ('continuous.attached.fixed_characteristics', CAPABILITY_TANGLEWEAVE_ARMOR)
-UNDEAD_BUTLER_DEPS = ('trigger.dies.optional_exile_self_reflexive_return_creature', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap')
 WOJEK_INVESTIGATOR_DEPS = ('condition.player.opponent_greater_metric', 'keyword_action.investigate.fixed', 'token.creation.fixed_definition', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', CAPABILITY_WOJEK_INVESTIGATOR)
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
@@ -245,7 +244,7 @@ class P2WireSa13Tests(unittest.TestCase):
         for idx in wired_indices:
             node = ir.faces[0].nodes[idx]
             self.assertTrue(node.exact)
-            self.assertEqual(name in {"Serra Avenger", "Wojek Investigator", "Scrapshooter", "Tangleweave Armor"}, node.lowerable)
+            self.assertEqual(name in {"Serra Avenger", "Wojek Investigator", "Scrapshooter", "Tangleweave Armor", "Undead Butler"}, node.lowerable)
             self.assertEqual(tuple(sorted(deps)), node.capability_dependencies)
             self.assertEqual(PROFILE, node.capability_profile)
             self.assertTrue(node.capability_closure)
@@ -331,14 +330,16 @@ class P2WireSa13Tests(unittest.TestCase):
         self.assertEqual("read-ahead-saga-entry-choice-v1", ir.faces[0].nodes[0].template_id)
 
     def test_p2_wire_sa_13_undead_butler_exact_and_fail_closed(self) -> None:
+        from quorune.rules.self_death_exile_reflexive import RETURN_DEPENDENCIES
+
         self._assert_card_exact_and_fail_closed(
             name="Undead Butler",
             cap_id=CAPABILITY_UNDEAD_BUTLER,
-            deps=UNDEAD_BUTLER_DEPS,
+            deps=RETURN_DEPENDENCIES,
             expected_node_count=2,
             kept_exact_indices=((0, "mill-fixed-controller-v1"),),
             wired_indices=(1,),
-            expected_program_count=1,
+            expected_program_count=2,
         )
 
     def test_p2_wire_sa_13_wojek_investigator_exact_and_fail_closed(self) -> None:
@@ -497,6 +498,456 @@ class P2WireSa13Tests(unittest.TestCase):
         self.assertEqual(2, res["clue_count"])
         self.assertEqual((CLUE_TOKEN_SPEC, CLUE_TOKEN_SPEC), res["tokens_created"])
         self.assertEqual(64, len(sa_13_state_digest(res)))
+
+
+class SelfExileReturnTests(InheritedNativeFixture, unittest.TestCase):
+    NAME = "Undead Butler"
+    OID = "426fa8e8-b0f9-4b6c-b22b-04ec2073187a"
+    REVIEW = "commander_review"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.db = CardDatabase(PINNED_DB)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Death and return", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40),
+        ], ["Isamaru, Hound of Konda"])
+
+    tearDownClass = native_database_teardown(temporary_attribute=None)
+
+    def _scene(self, seed, *, hand=False):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Undead Butler", zone="hand" if hand else "battlefield", ref="butler")
+        kill = self.add(game.engine, "Murder", zone="hand")
+        self.assertEqual(self.OID, source.oracle_id)
+        return game, source, kill
+
+    def _kill(self, game, source, kill, controller="A"):
+        identity = game.state.cards[source.object_id].logical_object_id
+        self.cast_for(game, "A", kill, [source.ref])
+        self.resolve_top(game)
+        arrived = game.state.cards[source.object_id]
+        self.assertEqual("graveyard", arrived.zone)
+        self.assertNotEqual(identity, arrived.logical_object_id)
+        parent, = (item for item in game.state.stack if item.source_object_id == source.object_id)
+        self.assertEqual(("triggered_ability", controller, "creature.dies"),
+                         (parent.kind, parent.controller, parent.context["event"]))
+        self.assertEqual(identity, parent.context["card_object_identity"])
+        self.assertEqual(identity, parent.context["source_logical_object_id"])
+        self.assertEqual(arrived.zone_change_counter, parent.context["card_zone_change_counter"])
+        self.assertFalse(parent.targets)
+        self.assertEqual("priority", game.state.pending_decision.kind)
+        return parent
+
+    def _offer(self, game, actor="A"):
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertEqual(["pilot:" + actor], game.pending_principals())
+        ctx = game.packet("pilot:" + actor, full=True)["decision"]["ctx"]
+        self.assertEqual("offer_optional_effect", ctx["operation"])
+        self.assertEqual({"apply", "decline"}, set(ctx["legal_actions"][0]["choice_schema"]["legal_values"]))
+        self.assertNotIn("target_schema", ctx)
+
+    def _answer(self, game, choice="apply", actor="A"):
+        return scenario.accepted_action(self, game.act, "pilot:" + actor,
+                                        {"action_id": "choose", "choice": choice})
+
+    def _child(self, game, source, parent, target, actor="A"):
+        self.assertEqual("exile", game.state.cards[source.object_id].zone)
+        self.assertEqual("semantic.target", game.state.pending_decision.kind)
+        self.assertEqual(["pilot:" + actor], game.pending_principals())
+        self.target(game, actor, [target.ref])
+        child, = game.state.stack
+        self.assertEqual("priority", game.state.pending_decision.kind)
+        self.assertEqual((actor, "trigger.reflexive", parent.ref, source.object_id, [target.ref]),
+                         (child.controller, child.context["event"], child.context["reflexive_parent"],
+                          child.source_object_id, list(child.targets)))
+        self.assertNotEqual(parent.ref, child.ref)
+        self.assertEqual(game.state.cards[source.object_id].logical_object_id,
+                         child.context["source_logical_object_id"])
+        return child
+
+    def _reject(self, game, seat, **values):
+        before = {who: game.packet(who, full=True) for who in ("pilot:A", "pilot:B", "spectator")}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, {"action_id": "choose", **values})
+        self.assertEqual(before, {who: game.packet(who, full=True) for who in before})
+
+    def _registered(self):
+        from test_controller_creature_keyword_absence import register_card
+        binding, registry = register_card(self.db, self.registry, self.NAME)
+        self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+        self.assertEqual("capability_closed", binding["trust_basis"])
+        programs = registry.programs_for_oracle(self.OID)
+        self.assertEqual(2, len(programs))
+        return {p.event: p for p in programs}
+
+    def test_selfexilereturn_complete_original(self):
+        from quorune.rules import self_death_exile_reflexive as owner
+        record = self.db.lookup(self.NAME, fuzzy=False)
+        self.assertEqual((self.OID, "{1}{B}", "Creature — Zombie"), (record.oracle_id, record.mana_cost, record.type_line))
+        self.assertFalse(self.db.rulings(record))
+        self.assertEqual(
+            "When this creature enters, mill three cards. (Put the top three cards of your library into your graveyard.)\n"
+            "When this creature dies, you may exile it. When you do, return target creature card from your graveyard to your hand.",
+            record.oracle_text,
+        )
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile=self.REVIEW)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertFalse(ir.material_residuals)
+        mill, death = ir.faces[0].nodes
+        self.assertTrue(all(n.exact and n.lowerable for n in (mill, death)))
+        self.assertEqual(("mill-fixed-controller-v1", owner.RETURN_TEMPLATE), (mill.template_id, death.template_id))
+        programs = self._registered()
+        self.assertEqual({"permanent.enter.self", "creature.dies.self"}, set(programs))
+        self.assertEqual({"trigger:front:n1", "trigger:front:n2"}, {p.ability_id for p in programs.values()})
+        for program in programs.values():
+            self.assertFalse(program.requires_arbiter)
+            self.assertIsNone(program.target_schema)
+        self.assertEqual("mill", programs["permanent.enter.self"].effects[0]["op"])
+        parent = programs[owner.EVENT]
+        self.assertEqual([owner.instruction(owner.RETURN_VERSION)], parent.effects)
+        child = parent.effects[0]["effects"][0]["reflexive_program"]
+        self.assertEqual([{"op": "return_graveyard_card_to_owner_hand", "card": "$target.0"}], child["effects"])
+        self.assertEqual({"zones": ["graveyard"], "categories": ["card"], "owner_relation": "you",
+                          "types_any": ["creature"], "count": 1}, child["target_schema"])
+        self.assertEqual(set(owner.RETURN_DEPENDENCIES), set(parent.capability_dependencies))
+
+    def test_selfexilereturn_closed_contract(self):
+        from copy import deepcopy
+        from dataclasses import replace
+        from unittest.mock import patch
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules import self_death_exile_reflexive as owner
+        from test_controller_creature_keyword_absence import register_card
+
+        parent = self._registered()[owner.EVENT]
+        record = self.db.lookup(self.NAME, fuzzy=False)
+
+        def bind(candidate):
+            return bind_semantic_program_runtime(candidate, capability_registry=self.registry, profile=self.REVIEW)
+
+        for capability in owner.RETURN_DEPENDENCIES:
+            with self.subTest(withdraw=capability):
+                retained = [d for d in parent.capability_dependencies if d != capability]
+                altered = replace(parent, capability_dependencies=retained,
+                                  capability_closure=self.registry.closure(retained, profile=self.REVIEW).to_dict())
+                result = bind(altered)
+                self.assertFalse(result["strict"], result)
+                self.assertIn("capability:undeclared_runtime_dependency:" + capability, result["blockers"])
+                without = _registry_without(self.registry, capability)
+                missing = compile_oracle_card(record, capability_registry=without, capability_profile=self.REVIEW)
+                self.assertNotEqual("exact", missing.status)
+                self.assertTrue(missing.material_residuals)
+        for key, value in (("event", "creature.dies"), ("active_zone", "graveyard"),
+                           ("cost_schema", {"mana": "{1}"}), ("target_schema", {"count": 1})):
+            with self.subTest(parent=key):
+                self.assertFalse(bind(replace(parent, **{key: value}))["strict"])
+        for mutation in ("other child", "price", "bool version", "foreign", "optional", "two", "noncreature",
+                         "another zone", "return operation", "earlier target", "second effect"):
+            with self.subTest(mutation=mutation):
+                instructions = deepcopy(parent.effects)
+                paid = instructions[0]["effects"][0]
+                child = paid["reflexive_program"]
+                schema = child["target_schema"]
+                if mutation == "other child":
+                    instructions = [owner.instruction()]
+                elif mutation == "price":
+                    instructions[0]["player"] = "$opponent"
+                elif mutation == "bool version":
+                    paid["schema_version"] = True
+                elif mutation == "foreign":
+                    schema["owner_relation"] = "opponent"
+                elif mutation == "optional":
+                    schema.update(min=0, max=1)
+                    del schema["count"]
+                elif mutation == "two":
+                    schema["count"] = 2
+                elif mutation == "noncreature":
+                    schema["types_any"] = ["land"]
+                elif mutation == "another zone":
+                    schema["zones"] = ["battlefield"]
+                elif mutation == "return operation":
+                    child["effects"][0]["op"] = "exile"
+                elif mutation == "earlier target":
+                    paid["card"] = "$target.0"
+                else:
+                    instructions.append({"op": "draw", "player": "$controller", "count": 1, "private": True})
+                self.assertFalse(bind(replace(parent, effects=instructions))["strict"])
+        self.assertTrue(bind(parent)["strict"])
+        with patch("quorune.compiler.typed_observer_nodes.self_death_exile_reflexive_node", return_value=None) as removed:
+            missing = compile_oracle_card(record, capability_registry=self.registry, capability_profile=self.REVIEW)
+            self.assertTrue(removed.called)
+            self.assertNotEqual("exact", missing.status)
+            self.assertTrue(missing.faces[0].nodes[0].lowerable)
+        report, _ = register_card(self.db, self.registry, self.NAME)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+
+    def test_selfexilereturn_entry_mill(self):
+        for size in (0, 2, 4):
+            with self.subTest(available=size):
+                game, source, _ = self._scene(700410 + size, hand=True)
+                player = game.state.players["A"]
+                for oid in list(player.zones["library"]):
+                    game.engine.move_card(oid, "exile", reason="Prepared short library")
+                cards = [self.add(game.engine, "Forest", zone="library", ref=f"mill-{i}") for i in range(size)]
+                before = tuple(player.zones["graveyard"])
+                scenario.prepare_checkpoint(self, game, source, mana={"B": 1, "C": 1})
+                self.cast_for(game, "A", source)
+                spell, = game.state.stack
+                self.assertFalse(spell.targets)
+                self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+                self.resolve_top(game)
+                trigger, = game.state.stack
+                self.assertEqual((source.object_id, "permanent.enter"), (trigger.source_object_id, trigger.context["event"]))
+                self.assertEqual("trigger:front:n1", game.engine.semantics.get(trigger.semantic_key).ability_id)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                zones = game.state.players["A"].zones
+                self.assertEqual([c.object_id for c in cards[:-3]], zones["library"])
+                self.assertEqual((*before, *(c.object_id for c in reversed(cards[-3:]))), tuple(zones["graveyard"]))
+                self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+                self.replay(game, load=True)
+
+    def test_selfexilereturn_dies_once(self):
+        for i, (name, mana, zone) in enumerate((
+            ("Murder", {"C": 1, "B": 2}, "graveyard"),
+            ("Swords to Plowshares", {"W": 1}, "exile"),
+            ("Unsummon", {"U": 1}, "hand"),
+        )):
+            with self.subTest(destination=zone):
+                game, source, kill = self._scene(700420 + i)
+                other = self.add(game.engine, "Grizzly Bears")
+                spell = kill if name == "Murder" else self.add(game.engine, name, zone="hand")
+                scenario.prepare_checkpoint(self, game, source, spell, mana=mana)
+                victim = other if name == "Murder" else source
+                self.cast_for(game, "A", spell, [victim.ref])
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(zone, game.state.cards[victim.object_id].zone)
+                self.assertEqual("battlefield" if victim is other else zone, game.state.cards[source.object_id].zone)
+                self.assertFalse(game.state.stack)
+                self.replay(game, load=True)
+
+        # The active player's self-death trigger is below the nonactive player's trigger.
+        game, source, kill = self._scene(700423)
+        watcher = self.add(game.engine, "Syr Konrad, the Grim", seat="B")
+        scenario.prepare_checkpoint(self, game, source, watcher, mana={"C": 1, "B": 2})
+        parent = self._kill(game, source, kill)
+        self.assertEqual([source.object_id, watcher.object_id], [item.source_object_id for item in game.state.stack])
+        self.assertEqual(["A", "B"], [item.controller for item in game.state.stack])
+        self.resolve_top(game)
+        self.assertEqual([parent.ref], [item.ref for item in game.state.stack])
+        self._offer(game)
+        self._answer(game, "decline")
+        self.assertIsNone(self.resolve(game))
+        self.replay(game, load=True)
+
+    def test_selfexilereturn_decline_or_commit(self):
+        for index, branch in enumerate(("decline", "no target", "counter parent")):
+            with self.subTest(case=branch):
+                game, source, kill = self._scene(700430 + index)
+                if branch == "counter parent":
+                    counter = self.add(game.engine, "Stifle", seat="B", zone="hand")
+                    game.state.players["B"].mana_pool["U"] = 1
+                scenario.prepare_checkpoint(self, game, source, kill, mana={"C": 1, "B": 2})
+                parent = self._kill(game, source, kill)
+                if branch == "counter parent":
+                    self.cast_for(game, "B", counter, [parent.ref])
+                else:
+                    self._offer(game)
+                    self._answer(game, "decline" if branch == "decline" else "apply")
+                self.assertIsNone(self.resolve(game))
+                self.assertFalse(game.state.stack)
+                self.assertFalse(game.state.pending_trigger_batches)
+                self.assertEqual("exile" if branch == "no target" else "graveyard",
+                                 game.state.cards[source.object_id].zone)
+                self.replay(game, load=True)
+
+    def _remove_and_restore(self, game, card, exile, restore):
+        previous = game.state.cards[card.object_id].logical_object_id
+        self.cast_for(game, "B", exile, [card.ref])
+        self.resolve_top(game)
+        self.assertEqual("exile", game.state.cards[card.object_id].zone)
+        self.cast_for(game, "B", restore, [card.ref])
+        self.resolve_top(game)
+        live = game.state.cards[card.object_id]
+        self.assertEqual("graveyard", live.zone)
+        self.assertNotEqual(previous, live.logical_object_id)
+
+    def _responses(self, game):
+        game.state.players["B"].mana_pool.update({"B": 1, "W": 1})
+        return (self.add(game.engine, "Cremate", seat="B", zone="hand"),
+                self.add(game.engine, "Pull from Eternity", seat="B", zone="hand"))
+
+    def test_selfexilereturn_stale_or_redirected(self):
+        from unittest.mock import patch
+        from quorune.replacement.model import ReplacementClass, ReplacementEffect
+        from quorune.replacement.operations import SetField
+        from quorune.semantic_runtime import zone_replacements
+
+        game, source, kill = self._scene(700440)
+        target = self.add(game.engine, "Grizzly Bears", zone="graveyard")
+        responses = self._responses(game)
+        scenario.prepare_checkpoint(self, game, source, *responses, mana={"C": 1, "B": 2})
+        self._kill(game, source, kill)
+        self._remove_and_restore(game, source, *responses)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[target.object_id].zone)
+        self.replay(game, load=True)
+
+        game, source, kill = self._scene(700441)
+        target = self.add(game.engine, "Grizzly Bears", zone="graveyard")
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 1, "B": 2})
+        self._kill(game, source, kill)
+        self._offer(game)
+        arrival = game.state.cards[source.object_id].logical_object_id
+        original = zone_replacements.collect_zone_change_replacement_effects
+        redirect = ReplacementEffect(
+            effect_id="fixture:replace-graveyard-exile", source_id="fixture:replace-graveyard-exile",
+            event_kind="zone.change", replacement_class=ReplacementClass.OTHER,
+            conditions={"origin": {"eq": "graveyard"}, "destination": {"eq": "exile"},
+                        "logical_object_id": {"eq": arrival}},
+            operations=(SetField("destination", "hand"),),
+        )
+
+        def changed_destination(host, **kwargs):
+            return (*original(host, **kwargs), redirect)
+
+        with patch.object(zone_replacements, "collect_zone_change_replacement_effects", changed_destination):
+            self._answer(game)
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual("hand", game.state.cards[source.object_id].zone)
+            self.assertEqual("graveyard", game.state.cards[target.object_id].zone)
+            self.assertFalse(game.state.stack)
+            self.assertFalse(game.state.pending_trigger_batches)
+            self.replay(game, load=True)
+
+    def test_selfexilereturn_after_exile(self):
+        game, source, kill = self._scene(700450)
+        target = self.add(game.engine, "Grizzly Bears", zone="graveyard")
+        counter = self.add(game.engine, "Stifle", seat="B", zone="hand")
+        game.state.players["B"].mana_pool["U"] = 1
+        scenario.prepare_checkpoint(self, game, source, counter, mana={"C": 1, "B": 2})
+        parent = self._kill(game, source, kill)
+        self._offer(game)
+        self._answer(game)
+        child = self._child(game, source, parent, target)
+        self.cast_for(game, "B", counter, [child.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("exile", game.state.cards[source.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[target.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_selfexilereturn_legal_target(self):
+        game, source, kill = self._scene(700460, hand=True)
+        chosen = self.add(game.engine, "Grizzly Bears", zone="library")
+        others = [self.add(game.engine, "Forest", zone="library", ref=f"entry-land-{i}") for i in range(2)]
+        foreign = self.add(game.engine, "Giant Spider", zone="graveyard", seat="B")
+        scenario.prepare_checkpoint(self, game, source, kill, mana={"C": 2, "B": 3})
+        self.cast_for(game, "A", source, reserve={"C": 1, "B": 2})
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(all(game.state.cards[card.object_id].zone == "graveyard" for card in (chosen, *others)))
+        parent = self._kill(game, source, kill)
+        self._offer(game)
+        self._answer(game)
+        self.assertEqual("semantic.target", game.state.pending_decision.kind)
+        for invalid in ([], [foreign.ref], [others[0].ref], [kill.ref], [source.ref], [chosen.ref, chosen.ref]):
+            self._reject(game, "A", targets=invalid)
+        self._child(game, source, parent, chosen)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("hand", game.state.cards[chosen.object_id].zone)
+        self.replay(game, load=True)
+
+        # The owner is A. The ability, including its new target, is B's.
+        game, source, kill = self._scene(700461)
+        control = self.add(game.engine, "Control Magic", seat="B", zone="hand")
+        theirs = self.add(game.engine, "Giant Spider", seat="B", zone="graveyard")
+        ours = self.add(game.engine, "Grizzly Bears", zone="graveyard")
+        game.state.players["A"].mana_pool.update({"C": 1, "B": 2})
+        scenario.prepare_checkpoint(self, game, source, control, actor="B", active="B", mana={"C": 2, "U": 2})
+        self.cast_for(game, "B", control, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("B", game.state.cards[source.object_id].controller)
+        parent = self._kill(game, source, kill, "B")
+        self._offer(game, "B")
+        self._reject(game, "A", choice="apply")
+        self._answer(game, actor="B")
+        self._reject(game, "B", targets=[ours.ref])
+        self._child(game, source, parent, theirs, "B")
+        self.assertIsNone(self.resolve(game))
+        self.assertIn(theirs.object_id, game.state.players["B"].zones["hand"])
+        self.assertIn(source.object_id, game.state.players["A"].zones["exile"])
+        self.assertEqual("graveyard", game.state.cards[ours.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_selfexilereturn_return_or_fizzle(self):
+        for stale in (False, True):
+            with self.subTest(stale=stale):
+                game, source, kill = self._scene(700470 + int(stale))
+                target = self.add(game.engine, "Grizzly Bears", zone="graveyard")
+                hidden = self.add(game.engine, "Forest", zone="hand", ref="private-return-control")
+                responses = self._responses(game) if stale else ()
+                scenario.prepare_checkpoint(self, game, source, *responses, mana={"C": 1, "B": 2})
+                parent = self._kill(game, source, kill)
+                self._offer(game)
+                self._answer(game)
+                self._child(game, source, parent, target)
+                if stale:
+                    self._remove_and_restore(game, target, *responses)
+                self.assertIsNone(self.resolve(game))
+                game = self.replay(game, load=True)
+                self.assertEqual("graveyard" if stale else "hand", game.state.cards[target.object_id].zone)
+                self.assertEqual("exile", game.state.cards[source.object_id].zone)
+                for principal in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                    packet = game.packet(principal, full=True)
+                    self.assertNotIn(hidden.ref, json.dumps(packet))
+                    self.assertNotIn("hand", packet["state"]["players"]["A"])
+                    if not stale and principal != "spectator":
+                        self.assertIn(target.ref, [r["id"] for r in packet["state"]["players"]["A"]["known_hand"]])
+
+    def test_selfexilereturn_actions_replay(self):
+        from unittest.mock import patch
+        from quorune.rules import reflexive_triggers
+        from quorune.rules.variant_spec import Variant, VariantSpec
+
+        game, source, kill = self._scene(700480)
+        order = tuple(game.state.turn_order)
+        spec = VariantSpec.resolve(Variant.TEAM_VS_TEAM, order, teams=("blue", "blue", "red", "red"))
+        game.state.config.multiplayer = spec
+        game.state.influence_snapshot = spec.turn_start(order).influence
+        own = self.add(game.engine, "Grizzly Bears", zone="graveyard")
+        ally = self.add(game.engine, "Giant Spider", seat="B", zone="graveyard")
+        scenario.prepare_checkpoint(self, game, source, kill, mana={"C": 1, "B": 2})
+        parent = self._kill(game, source, kill)
+        self._offer(game)
+        game = self.replay(game, load=True)
+        self._reject(game, "B", choice="apply")
+        self._reject(game, "A", choice="exile")
+        self._reject(game, "A", choice="apply", targets=[own.ref])
+        self._reject(game, "A", choice="apply", reflexive_program={"effects": []})
+
+        failed = self.replay(game, load=True)
+        with patch.object(reflexive_triggers, "_place_reflexive_trigger", return_value=None) as omit:
+            self._answer(failed)
+            self.assertEqual(1, omit.call_count)
+            self.assertIsNone(self.resolve(failed))
+        self.assertEqual("exile", failed.state.cards[source.object_id].zone)
+        self.assertEqual("graveyard", failed.state.cards[own.object_id].zone)
+
+        self._answer(game)
+        self.assertEqual("semantic.target", game.state.pending_decision.kind)
+        self._reject(game, "A", choice="apply")
+        self._reject(game, "A", targets=[ally.ref])
+        self._reject(game, "B", targets=[own.ref])
+        game = self.replay(game, load=True)
+        self._child(game, source, parent, own)
+        self._reject(game, "A", targets=[own.ref])
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("exile", game.state.cards[source.object_id].zone)
+        self.assertEqual("hand", game.state.cards[own.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[ally.object_id].zone)
+        self.replay(game, load=True)
 
 
 if __name__ == "__main__":
