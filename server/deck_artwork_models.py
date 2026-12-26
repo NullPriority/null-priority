@@ -157,6 +157,7 @@ class DiscardDrafts(RevisionCheck):
 
 
 class QueueRecipeRequest(RevisionCheck):
+    missing_only: bool = Field(default=False, strict=True)
     faces: list[RecipeFace] | None = Field(default=None, min_length=1, max_length=512)
     preview_only: bool = Field(default=False, strict=True)
     scope: RecipeScope
@@ -245,6 +246,7 @@ class SelectFaceArtworkRequest(FaceRequest):
 
 
 class ReadyArtworkDraft(StrictModel):
+    reviewed_image_sha256: _DECK_REVISION | None = None
     candidate: _ID
     attempt: int = Field(ge=1, strict=True)
 

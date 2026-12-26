@@ -628,9 +628,10 @@ class ArtworkStore:
         self, db: sqlite3.Connection, deck: ArtworkDeck, selected_revision: str | None,
     ) -> list[dict]:
         candidates = []
+        active_type = typography.current(db, deck)
         for row in db.execute(
             """SELECT c.id, c.oracle, c.face, c.origin, c.status, c.approved, c.attempt, c.asset,
-                      target.copy_number,
+                      target.copy_number, c.theme, typography.profile AS typography_profile,
                       portrait.kind AS presentation_kind, portrait.display_name,
                       generation.expires_at, generation.failure, queue.queued_at, queue.started_at,
                       blank.candidate IS NOT NULL AS overart_blank,
@@ -676,6 +677,12 @@ class ArtworkStore:
                 value["is_selected"] = True
             if row["presentation_kind"] is not None:
                 value.update(kind=row["presentation_kind"], display_name=row["display_name"])
+            if (row["status"] == "ready" and row["presentation_kind"] == "full_card"
+                    and not row["overart_blank"] and not row["overart_source"] and row["asset"]
+                    and not row["is_selected"] and not row["approved"]):
+                value["image_sha256"] = row["asset"]
+                if row["typography_profile"] and not typography.matches_profile(row, active_type):
+                    value["typography_outdated"] = True
             if row["studio_focus"]:
                 value["studio_focus"] = row["studio_focus"]
             if row["editable_layers"]:
@@ -987,6 +994,7 @@ class ArtworkStore:
         source_png: bytes | None = None, source_printing: dict | None = None, flavor: str = "",
         submission_id: str | None = None, pending_limit: int | None = None, queued: bool = False,
         copy_number: int | None = None,
+        reservation_check: Callable[[sqlite3.Connection], None] | None = None,
     ) -> tuple[str, int, str, str, str]:
         return _revisions.begin_generation(
             self, deck, oracle, face, subject, candidate=candidate, presentation=presentation,
@@ -995,7 +1003,7 @@ class ArtworkStore:
             art_direction=art_direction, layered=layered, studio_adjustment=studio_adjustment,
             source_png=source_png, source_printing=source_printing, flavor=flavor,
             submission_id=submission_id, pending_limit=pending_limit, queued=queued,
-            copy_number=copy_number,
+            copy_number=copy_number, reservation_check=reservation_check,
         )
 
     def studio_flavor(self, deck: ArtworkDeck, candidate: str) -> str:
@@ -1282,11 +1290,12 @@ class ArtworkStore:
     def apply_ready_faces(
         self, deck: ArtworkDeck, revision: str | None, candidates: list[tuple[str, int]],
         face_review: Callable[[str, int, str], tuple[str, bool]], *, override_manual_review: bool = False,
+        reviewed_images: dict[str, str] | None = None,
     ) -> dict:
         """Apply one reviewed draft per face and copy in one immutable revision."""
         return _revisions.apply_ready_faces(
             self, deck, revision, candidates, face_review,
-            override_manual_review=override_manual_review,
+            override_manual_review=override_manual_review, reviewed_images=reviewed_images,
         )
 
     def create_revision(self, deck: ArtworkDeck, name: str, candidates: list[str]) -> str:

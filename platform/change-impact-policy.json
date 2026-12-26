@@ -42843,6 +42843,30 @@
         "test_server_launcher",
         "test_system_accounts_and_ai_history"
       ]
+    },
+    {
+      "id": "artwork-review-and-missing-coverage",
+      "patterns": [
+        "server/artwork_recipe_library.py",
+        "server/deck_artwork.py",
+        "server/deck_artwork_generation_routes.py",
+        "server/deck_artwork_models.py",
+        "server/deck_artwork_revisions.py",
+        "server/deck_artwork_routes.py",
+        "tests/test_artwork_missing.py",
+        "web/src/ArtworkRailWorkbench.tsx",
+        "web/src/ArtworkRecipeShelf.tsx",
+        "web/src/DeckArtwork.tsx",
+        "web/src/artworkRail/ApprovalDialog.tsx",
+        "web/src/artworkRail/DeckCardToolbar.tsx",
+        "web/src/artworkRail/model.ts",
+        "web/src/deckArtworkWorkspace.ts",
+        "web/tests/deck-artwork-studio.spec.ts"
+      ],
+      "test_modules": [
+        "test_artwork_missing",
+        "test_deck_artwork_cancel"
+      ]
     }
   ],
   "risk_rules": [

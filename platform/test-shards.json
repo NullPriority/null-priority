@@ -2057,6 +2057,7 @@
       "test_death_or_exile",
       "test_death_toughness_return",
       "test_decision_opportunities",
+      "test_artwork_missing",
       "test_deck_artwork_cancel",
       "test_declared_effect_amounts",
       "test_defender_optional_controller_draw_combat_removal",

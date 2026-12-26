@@ -716,9 +716,9 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
           refresh={async () => updateWorkspace(await request<ArtworkWorkspace>(path, { cache: "no-store" }))}
           onRecipe={(brief, name, id) => { setDesignOracle(id); setRunRecipe({ brief, name }); }}
           queue={library.run} onStop={() => void library.stop()}
-          onGenerateAll={async (brief, name, sources, faces) => {
+          onGenerateAll={async (brief, name, sources, faces, missingOnly) => {
             setRunRecipe({ brief, name });
-            await library.queueMissing(brief, sources, faces);
+            await library.queueMissing(brief, sources, faces, missingOnly);
           }}
           deckRunUnavailable={library.pending || Boolean(library.run?.active || library.run?.stopping)} deckRunProblem={library.problem}
           onAdvanced={(nextOracle, nextFace, candidate, nextRecipe) => {
@@ -732,6 +732,11 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
             }), false);
           }} />}
       {studioPage === "runs" && <ArtworkDeckRun library={library} cards={data.cards} recipe={runRecipe.brief}
+        draftIds={new Set(data.candidates.filter(row => row.status === "ready" && !row.approved && !row.is_selected).map(row => row.id))}
+        onReviewCards={() => void run(async () => {
+          updateWorkspace(await request<ArtworkWorkspace>(path, { cache: "no-store" }));
+          setStudioPage("cards");
+        }, false)}
         name={runRecipe.name} onChooseTemplate={() => setStudioPage("cards")} onDraft={(draftOracle, draftFace, candidate, copyNumber) => {
           setDeckRunDraft({ oracle: draftOracle, face: draftFace, candidate, copy_number: copyNumber });
           setStudioPage("cards");

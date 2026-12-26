@@ -16,7 +16,9 @@ from starlette.concurrency import run_in_threadpool
 from quorune.carddb import PrintedCardFace
 from quorune.card_printing import CardPrinting
 
-from .artwork_recipe_library import ArtworkRecipeLibrary, IngredientRequest, recipe_matches
+from .artwork_recipe_library import (
+    ArtworkAlreadyCovered, ArtworkRecipeLibrary, IngredientRequest, MissingArtwork, recipe_matches,
+)
 from .artwork_studio_direction import ArtworkDirection
 from .codex_artwork_auth import CodexArtworkPairing, _codex_authorizer
 from .deck_artwork import (
@@ -203,7 +205,9 @@ async def _generate_complete_candidate(
 
 def _resolve_recipe_queue_plan(
     library: ArtworkRecipeLibrary, store: ArtworkStore, owned: OwnedArtworkDeck, body: QueueRecipeRequest,
-) -> tuple[list[tuple[str, int]], dict, set[str], str | None]:
+) -> tuple[list[tuple[str, int]], dict, set[str], str | None, MissingArtwork | None]:
+    if body.missing_only and (body.faces is None or body.selected_recipe is None):
+        raise ArtworkConflict("Select a recipe and the missing faces to generate.")
     assignment = next((row for row in library.assignments(owned.key) if row["scope"] == body.scope), None)
     approved = set()
     if body.selected_recipe is None and assignment and assignment["sample"]:
@@ -249,13 +253,20 @@ def _resolve_recipe_queue_plan(
         if key not in included or key in sources:
             raise ArtworkConflict("Choose one base printing for each face in this run.")
         sources[key] = _source_printing(source.source_printing)
-    return faces, sources, shared_prints, brief
+    missing = None
+    if body.missing_only:
+        for item, face in faces:
+            oracle, number = recipe_destination(item)
+            if number is not None and (oracle, face) in included:
+                raise ArtworkConflict("Choose either a shared image or individual copies for this face.")
+        missing = MissingArtwork(copy_counts, shared_prints)
+    return faces, sources, shared_prints, brief, missing
 
 
 async def _render_recipe_queue_faces(
     library: ArtworkRecipeLibrary, store: ArtworkStore, request: Request, owned: OwnedArtworkDeck,
     runtime: ArtworkRuntime, run: str, lease: str, authorize: Callable[[], None],
-    require_format: Callable[[str, bool], None], dispatch: Callable,
+    require_format: Callable[[str, bool], None], dispatch: Callable, missing: MissingArtwork | None,
 ) -> None:
     while item := await run_in_threadpool(library.next_face, owned.key, run, lease):
         brief, destination, face = item
@@ -271,6 +282,9 @@ async def _render_recipe_queue_faces(
             # A deck recipe transfers styling. Each card retains its own name and game fields.
             presentation = _presentation(oracle, fields, FULL_CARD_KIND, None)
             override = await run_in_threadpool(library.source_printing, run, destination, face)
+            check = None if missing is None else partial(
+                library.require_missing, missing, owned.key, run, lease, destination, face,
+            )
             while True:
                 try:
                     generation = await run_in_threadpool(
@@ -278,6 +292,7 @@ async def _render_recipe_queue_faces(
                         use_original_printing=override is None, art_direction=brief, copy_number=number,
                         source_printing=override.to_dict() if override else None,
                         pending_limit=_artwork_queue_limit(runtime, owned.key.owner), queued=True,
+                        reservation_check=check,
                     )
                 except ArtworkQueueFull:
                     status = await run_in_threadpool(library.queue_status, owned.key)
@@ -290,6 +305,9 @@ async def _render_recipe_queue_faces(
                 state = await run_in_threadpool(store.generation_status, owned.key, candidate)
                 ok = state["status"] == "ready"
                 break
+        except ArtworkAlreadyCovered:
+            await run_in_threadpool(library.settle_face, run, lease, destination, face, None, False, skipped=True)
+            continue
         except HTTPException:
             await run_in_threadpool(library.stop, owned.key)
         except (KeyError, RuntimeError, ValueError):
@@ -326,13 +344,13 @@ def _register_recipe_generation_routes(
         if provider is None or edit_portrait is None:
             raise ArtworkConflict("Complete-card image generation is unavailable.")
         require_format(FULL_CARD_KIND, True)
-        faces, sources, shared_prints, brief = _resolve_recipe_queue_plan(library, store, owned, body)
+        faces, sources, shared_prints, brief, missing = _resolve_recipe_queue_plan(library, store, owned, body)
         if body.preview_only:
             if not brief:
                 raise ArtworkConflict("Select a recipe to preview the missing cards.")
-            return _private(library.preview(owned.key, faces, brief, sources, shared_prints))
+            return _private(library.preview(owned.key, faces, brief, sources, shared_prints, missing=missing))
         run, lease = library.queue(owned.key, body.scope, faces, selected_recipe=brief,
-                                   source_printings=sources, shared_prints=shared_prints)
+                                   source_printings=sources, shared_prints=shared_prints, missing=missing)
         if lease is None:
             return _private({"run": library.queue_status(owned.key)}, status=202)
 
@@ -341,7 +359,7 @@ def _register_recipe_generation_routes(
             workers = render_workers if pending_limit is None else min(render_workers, pending_limit)
             render_faces = partial(
                 _render_recipe_queue_faces, library, store, request, owned, runtime,
-                run, lease, authorize, require_format, dispatch,
+                run, lease, authorize, require_format, dispatch, missing,
             )
             try:
                 await run_recipe_workers(workers, render_faces, partial(library.renew, run, lease),

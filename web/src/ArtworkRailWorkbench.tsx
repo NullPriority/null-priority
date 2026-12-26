@@ -15,7 +15,7 @@ import { usePortrait } from "./artworkRail/PortraitMedia";
 import { RenderList } from "./artworkRail/RenderList";
 import { SelectedCardTools } from "./artworkRail/SelectedCardTools";
 import {
-  boardOrder, copyArtwork, currentArtwork, currentArtworkPath, deckCardTypes, destination, faceTag,
+  boardOrder, copyArtwork, coveredArtwork, currentArtwork, currentArtworkPath, deckCardTypes, destination, faceTag,
   isPending, loadWork, orderFaces, slot, tileTitle, updateJob,
   type AppliedPreview, type ArtworkRailWorkbenchProps, type BulkArtworkResult, type BulkPreview,
   type CardOrder, type CardWork, type Correction, type GenerationPlan, type Job, type LocalWork,
@@ -50,6 +50,12 @@ export function ArtworkRailWorkbench({
   const [bulkAction, setBulkAction] = useState<"generate" | "apply">();
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [pickedOnly, setPickedOnly] = useState(false);
+  const [missingOnly, setMissingOnly] = useState(false);
+  const [approval, setApproval] = useState<{
+    source: string | null; items: { candidate: string; attempt: number; reviewed_image_sha256: string }[];
+    names: string[]; warnings: number;
+  }>();
+  const [manualDrafts, setManualDrafts] = useState(new Set<string>());
   const [plan, setPlan] = useState<GenerationPlan>();
   const [reused, setReused] = useState<{ brief: string; ids: Set<string> }>();
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -59,6 +65,7 @@ export function ArtworkRailWorkbench({
   useEffect(() => {
     if (currentTypography.current === typographyVersion) return;
     currentTypography.current = typographyVersion;
+    setManualDrafts(new Set());
     setBulkAction(action => action === "generate" ? undefined : action);
     setReused(undefined);
     setPlan(undefined);
@@ -191,9 +198,11 @@ export function ArtworkRailWorkbench({
     if (pendingByFace.has(key)) return pendingByFace.get(key);
     if (isPending(localCardJob)) return localCardJob;
     if (preferred) return preferred;
-    if (localCardJob?.status === "ready" && !localCardJob.applied && latestCompleteFaces.has(key)) {
-      if (!candidateRows.some(row => row.id === localCardJob.id)) return localCardJob;
-      return draft?.id === localCardJob.id ? localCardJob : draft;
+    if (localCardJob?.status === "ready" && !localCardJob.applied) {
+      // A discarded or replaced local ID must never hide a server draft after a reload.
+      const row = candidateRows.find(candidate => candidate.id === localCardJob.id);
+      if (!row || row.status !== "ready" || row.approved || row.is_selected) return draft;
+      if (latestCompleteFaces.has(key)) return draft?.id === localCardJob.id ? localCardJob : draft;
     }
     return draft ?? localCardJob;
   }
@@ -234,9 +243,8 @@ export function ArtworkRailWorkbench({
   const reviewJob = reviewFace ? work.cards[reviewFace.key]?.job : undefined;
   const previewRecord = usePortrait(reviewJob ? path + "/candidates/" + reviewJob.id + "/image" : undefined);
   const preview = previewRecord?.portrait;
-  const [checkedTypography, setCheckedTypography] = useState("");
-  const check = candidateRows.find(row => row.id === reviewJob?.id)?.typography_check;
-  const needsTypography = check?.mode === "strict" && check.status !== "pass";
+  const reviewRow = candidateRows.find(row => row.id === reviewJob?.id);
+  const check = reviewRow?.typography_check;
   const requiresManualReview = Boolean(preview?.card.manual_text_review || reviewJob?.warning ||
     candidateRows.find(row => row.id === reviewJob?.id)?.text_check_warning);
   const copyNumber = reviewOneCopy ? Number(reviewCopyNumber) : undefined;
@@ -361,6 +369,7 @@ export function ArtworkRailWorkbench({
     }).then(result => {
       updateFace(printKey, old => old.job?.id !== identifier || !isPending(old.job) ? old : { ...old,
         job: old.job.phase === "rendering" && result.status === "pending" ? old.job : updateJob(old.job, result) });
+      if (result.status === "ready") void refresh().catch(() => setProblem("Refresh the artwork list to review the saved draft."));
     }).catch(error => {
       if (transientArtworkError(error)) return; // The exact submission is still being polled.
       updateFace(printKey, old => old.job?.id !== identifier ? old : { ...old,
@@ -463,14 +472,14 @@ export function ArtworkRailWorkbench({
     }
   }
 
-  async function planGeneration() {
-    if (saving || !selectedBrief || !scope.length) return;
+  async function planGeneration(onlyMissing: boolean) {
+    if (generationBlocked || !scope.length) return;
     setProblem("");
     setBulkNotice("");
     setSaving("plan");
-    const available = scope.filter(face => !isPending(cardJob(face.key)));
+    const available = onlyMissing ? missing : scope.filter(face => !isPending(cardJob(face.key)));
     const input = available.flatMap(face => {
-      const source = artworkInputPrinting(inputPrinting(face.key));
+      const source = canChooseInput && artworkInputPrinting(inputPrinting(face.key));
       return source ? [{ oracle: face.oracle, face: face.card.shared_print ? 0 : face.index, copy_number: face.number, source_printing: source }] : [];
     });
     try {
@@ -478,18 +487,24 @@ export function ArtworkRailWorkbench({
       const requestFaces = available.map(f => ({ oracle: f.oracle, face: f.card.shared_print ? 0 : f.index, copy_number: f.number }));
       const result = await request<{ faces: RunFace[] }>(path + "/recipes/queue", {
         method: "POST", body: JSON.stringify({ deck_revision: workspace.deck_revision, selected_recipe: selectedBrief,
-          scope: "all", faces: requestFaces, source_printings: input, preview_only: true }),
+          scope: "all", faces: requestFaces, source_printings: input, preview_only: true,
+          ...(onlyMissing ? { missing_only: true } : {}) }),
       });
       if (typographyVersion !== currentTypography.current || selectedBrief !== latestBrief.current) return;
       const reusable = result.faces.flatMap(row => row.state === "ready" && row.candidate ? [row.candidate] : []);
       setReused({ brief: selectedBrief, ids: new Set(reusable) });
       const waiting = requestFaces.filter(f => result.faces.some(row => row.state === "waiting" && destination(row) === destination(f)));
       if (!waiting.length) {
+        if (onlyMissing) {
+          setBulkNotice("Nothing missing. Refreshing saved artwork and drafts.");
+          await refresh();
+          return;
+        }
         setBulkNotice("Nothing to generate. " + reusable.length + " matching drafts available. Other cards already use this recipe or are rendering.");
         return;
       }
       const names = waiting.map(f => tileTitle(facesByKey.get(destination(f))!));
-      setPlan({ brief: selectedBrief, name: templateName, waiting, names, skipped: scope.length - waiting.length,
+      setPlan({ missingOnly: onlyMissing, brief: selectedBrief, name: templateName, waiting, names, skipped: scope.length - waiting.length,
         sources: input.filter(p => waiting.some(f => destination(f) === destination(p))) });
       setBulkAction("generate");
     } catch (e) { setProblem(errorMessage(e, "Couldn’t check which cards need rendering.")); }
@@ -522,10 +537,12 @@ export function ArtworkRailWorkbench({
       if (!confirmed || !preview.image_sha256 || preview.card.name !== reviewFace.name || preview.card.index !== reviewFace.index) {
         throw new Error("The draft changed. Reopen it before applying artwork.");
       }
-      if (confirmed.typography_check?.mode === "strict" && confirmed.typography_check.status !== "pass"
-          && checkedTypography !== preview.image_sha256) {
+      if ((confirmed.image_sha256 && confirmed.image_sha256 !== preview.image_sha256)
+          || confirmed.attempt !== reviewRow?.attempt || confirmed.typography_outdated !== reviewRow?.typography_outdated
+          || confirmed.text_check_warning !== reviewRow?.text_check_warning
+          || JSON.stringify(confirmed.typography_check) !== JSON.stringify(check)) {
         await refresh();
-        throw new Error("Check the typography before approving this draft.");
+        throw new Error("The draft or its warnings changed. Reopen it to review the current image.");
       }
       const printedFaces = preview.card.shared_print ? [preview.card, ...(preview.card.related_faces ?? [])].sort((a, b) => a.index - b.index) : [preview.card];
       const shared = preview.card.shared_rules ?? [];
@@ -559,12 +576,25 @@ export function ArtworkRailWorkbench({
     } finally { setSaving(""); }
   }
 
+  const covered = coveredArtwork(workspace.cards, candidateRows, revisions);
+  function needsArtwork(face: WorkFace) {
+    const base = face.card.shared_print ? face.oracle + "/0" : face.base;
+    const key = faceTag(face);
+    if (covered.has(key) || covered.has(base) || isPending(cardJob(face.key)) || isPending(cardJob(base))) return false;
+    if (!face.number && facesByKey.has(slot(face.base, 1))) return false;
+    if (bulkPreview?.refreshing && bulkPreview.candidates.has(face.key)) return false;
+    if (appliedPreview?.refreshing && appliedPreview.key === face.key) return false;
+    return true;
+  }
   const query = search.trim().toLocaleLowerCase();
-  const shown = railFaces.filter(face => (!pickedOnly || picked.has(faceTag(face))) && (!boardFilter || face.boards.includes(boardFilter))
+  const shown = railFaces.filter(face => (!missingOnly || needsArtwork(face)) && (!pickedOnly || picked.has(faceTag(face))) && (!boardFilter || face.boards.includes(boardFilter))
     && (!typeFilter || face.types.includes(typeFilter))
     && ((face.card.shared_print ? face.card.name : face.name) + " " + (face.card.type_lines?.[face.index] ?? "")).toLocaleLowerCase().includes(query))
     .sort((a, b) => orderFaces(a, b, cardOrder));
   const scope = picked.size ? railFaces.filter(face => picked.has(faceTag(face))) : shown;
+  const missing = scope.filter(needsArtwork);
+  const generationBlocked = Boolean(saving || deckRunUnavailable || !readyToRender || !selectedBrief ||
+    (limit !== null && activeJobs >= limit));
   const scopedKeys = new Set(scope.map(faceTag));
   const subset = picked.size > 0;
   const discardIds = candidateRows.filter(row => {
@@ -573,34 +603,43 @@ export function ArtworkRailWorkbench({
       && !row.approved && !row.is_selected && !row.overart_blank && !row.overart_source && row.origin !== "batch";
   }).map(row => row.id);
   let heldForTypography = 0;
+  let warningCount = 0;
   const readyDrafts = scope.flatMap(face => {
     const job = cardJob(face.key);
     if (job?.status !== "ready" || job.applied || bulkPreview?.candidates.get(face.key) === job.id) return [];
     const candidate = candidateRows.find(row => row.id === job.id && destination(row) === face.key && row.status === "ready" &&
-      row.kind === "full_card" && !row.is_selected && !row.overart_blank && !row.overart_source);
-    if (candidate?.typography_check?.mode === "strict" && candidate.typography_check.status !== "pass") {
+      row.kind === "full_card" && !row.approved && !row.is_selected && !row.overart_blank && !row.overart_source);
+    if (!candidate) return [];
+    if (manualDrafts.has(candidate.id + "/" + candidate.attempt) || candidate.typography_outdated ||
+        !candidate.image_sha256 || !/^[a-f0-9]{64}$/.test(candidate.image_sha256)) {
       heldForTypography++;
       return [];
     }
-    return candidate ? [{ candidate: candidate.id, attempt: candidate.attempt }] : [];
+    if (candidate.text_check_warning || (candidate.typography_check && candidate.typography_check.status !== "pass")) warningCount++;
+    return [{ candidate: candidate.id, attempt: candidate.attempt, reviewed_image_sha256: candidate.image_sha256 }];
   });
   async function applyAll() {
-    if (!readyDrafts.length || saving) return;
+    if (!approval?.items.length || saving || reviewChanged) return;
     setSaving("all");
     setProblem("");
     setBulkNotice("");
     try {
       const result = await request<BulkArtworkResult>(path + "/selection/ready-drafts", {
         method: "PUT", body: JSON.stringify({
-          deck_revision: workspace.deck_revision, source: workspace.selected_revision, candidates: readyDrafts,
+          deck_revision: workspace.deck_revision, source: approval.source, candidates: approval.items,
           override_manual_review: true,
         }),
       });
       const count = result.applied.length;
+      if (result.manual_review) {
+        const done = new Set(result.applied.map(row => row.candidate));
+        setManualDrafts(previous => new Set([...previous, ...approval.items
+          .filter(row => !done.has(row.candidate)).map(row => row.candidate + "/" + row.attempt)]));
+      }
       setBulkNotice([
         count ? `Applied ${count} ${count === 1 ? "draft" : "drafts"}.` : "No drafts were applied.",
         result.overridden_review ? `Manual review overridden for ${result.overridden_review} ${result.overridden_review === 1 ? "draft" : "drafts"}.` : "",
-        result.manual_review ? `${result.manual_review} still ${result.manual_review === 1 ? "needs" : "need"} manual review.` : "",
+        result.manual_review ? `${result.manual_review} still ${result.manual_review === 1 ? "needs" : "need"} manual review. Review individually or refresh typography settings.` : "",
       ].filter(Boolean).join(" "));
       if (!result.revision || !count) return;
       const candidates = new Map(result.applied.map(row => [destination(row), row.candidate]));
@@ -615,10 +654,11 @@ export function ArtworkRailWorkbench({
         await refresh();
         setBulkPreview(previous => previous === applied ? { ...applied, refreshing: false } : previous);
       } catch {
-        // The new revision already exists. Keep displaying its applied drafts until the workspace reloads.
+        setProblem("Artwork was applied. Reload to refresh the saved revision before approving more drafts.");
       }
     } catch (error) {
       setProblem(errorMessage(error, "The drafts could not be applied."));
+      await refresh().catch(() => setProblem("Could not confirm the approval. Reload to check the saved artwork."));
     } finally { setSaving(""); }
   }
 
@@ -633,9 +673,18 @@ export function ArtworkRailWorkbench({
   const draftNames = readyDrafts.map(item => {
     const row = candidateRows.find(candidate => candidate.id === item.candidate)!;
     const face = facesByKey.get(destination(row));
-    return (face ? tileTitle(face) : "Card face") + (row.text_check_warning ? " · Check text" : "");
+    const check = row.typography_check;
+    const warning = check && check.status !== "pass" ? " · Typography " + check.status +
+      (check.warnings.length ? " · " + check.warnings.join(" · ") : "") : "";
+    return (face ? tileTitle(face) : "Card face") + (row.text_check_warning ? " · Check text" : "") + warning;
   });
   const filtered = shown.length !== railFaces.length;
+  // A finished render may join the rail during review. Never add it to the confirmed list.
+  const reviewChanged = bulkAction === "apply" && (!approval || approval.source !== workspace.selected_revision ||
+    approval.items.some((item, index) => !readyDrafts.some((row, i) => row.candidate === item.candidate &&
+      row.attempt === item.attempt && row.reviewed_image_sha256 === item.reviewed_image_sha256 &&
+      draftNames[i] === approval.names[index])));
+  const changedPlan = plan?.missingOnly && plan.waiting.some(row => !missing.some(face => faceTag(face) === destination(row)));
   const samples: Sample[] = [];
   function sampleDraft(face: WorkFace, id: string): Sample {
     return { label: tileTitle(face) + " · Draft", url: path + "/candidates/" + id + "/image",
@@ -665,18 +714,25 @@ export function ArtworkRailWorkbench({
       disabled={!readyToRender || !!saving || !!queue?.active || !!queue?.stopping || (limit !== null && activeJobs >= limit)}
       start={key => { const face = facesByKey.get(key); return !!face && generate(face); }}
       onClose={notice => { setSaveTemplate(false); setTemplateNotice(notice ?? ""); }} />}
-    {bulkAction && <ArtworkBatchReview key={bulkAction + JSON.stringify(readyDrafts)}
+    {bulkAction && <ArtworkBatchReview key={bulkAction}
       title={bulkAction === "generate" ? "Generate missing drafts?" : "Approve these drafts?"}
       scope={bulkAction === "generate" ? plan!.name + " · Missing cards" : "Ready drafts"}
-      items={bulkAction === "generate" ? plan!.names : draftNames}
-      detail={(subset ? "Only checked cards, including any hidden by filters. " : filtered ? "Only cards matching your filters. " : "") + (bulkAction === "generate"
-        ? plan!.skipped + " already covered or rendering. Each listed face may use one render. Applied art stays in place until approval."
-        : "All listed drafts will be applied, including those needing text review. Other copies keep their artwork.")}
+      items={bulkAction === "generate" ? plan!.names : approval!.names}
+      detail={reviewChanged || (bulkAction === "generate" && changedPlan)
+        ? "The available artwork changed. Cancel and review the current list."
+        : (subset ? "Only checked cards, including any hidden by filters. " : filtered ? "Only cards matching your filters. " : "") + (bulkAction === "generate"
+        ? plan!.skipped + " already covered or rendering. Each listed face may use one render." +
+          (workspace.generation_provider === "openai" ? " This uses API credits." : "") +
+          (plan!.missingOnly ? " Only missing artwork will be generated, including discarded and failed drafts." :
+            " This can create alternatives to existing artwork. Applied art stays in place until approval.")
+        : (approval!.warnings ? "Check lettering and text on " + approval!.warnings + " flagged drafts. " : "") +
+          "Approve and apply confirms your review of every listed image, including text and layout warnings. Other copies keep their artwork.")}
       action={bulkAction === "generate" ? "Generate missing drafts" : "Approve and apply"}
-      disabled={Boolean(saving || (bulkAction === "generate" && (deckRunUnavailable || !selectedBrief || !readyToRender)))}
+      disabled={Boolean(saving || reviewChanged || (bulkAction === "generate" &&
+        (generationBlocked || changedPlan || plan?.brief !== selectedBrief)))}
       onCancel={() => setBulkAction(undefined)} onConfirm={() => {
         setBulkAction(undefined);
-        if (bulkAction === "generate" && plan) void onGenerateAll(plan.brief, plan.name, plan.sources, plan.waiting);
+        if (bulkAction === "generate" && plan) void onGenerateAll(plan.brief, plan.name, plan.sources, plan.waiting, plan.missingOnly);
         else void applyAll();
       }} />}
     {focused && <SelectedCardTools focused={focused} path={path} deckRevision={workspace.deck_revision}
@@ -703,10 +759,14 @@ export function ArtworkRailWorkbench({
           setSearch(""); setTypeFilter(""); setBoardFilter(""); setPickedOnly(!pickedOnly);
         }}
         onClearPicked={() => { setPickedOnly(false); setPicked(new Set()); }}
-        canChooseInput={canChooseInput} deckRunUnavailable={deckRunUnavailable} saving={saving}
-        discardingAll={discardingAll} onPlanGeneration={() => void planGeneration()}
+        missingCount={missing.length} missingOnly={missingOnly} onToggleMissing={() => setMissingOnly(!missingOnly)}
+        deckRunUnavailable={deckRunUnavailable} saving={saving}
+        discardingAll={discardingAll} onPlanGeneration={onlyMissing => void planGeneration(onlyMissing)}
         heldForTypography={heldForTypography} readyDraftCount={readyDrafts.length}
-        onOpenBulkApply={() => setBulkAction("apply")} discardCount={discardIds.length}
+        onOpenBulkApply={() => {
+          setApproval({ source: workspace.selected_revision, items: readyDrafts, names: draftNames, warnings: warningCount });
+          setBulkAction("apply");
+        }} discardCount={discardIds.length}
         onDiscardAllDrafts={() => void discardAllDrafts()} queue={queue} onStop={onStop}
         bulkNotice={bulkNotice} deckRunProblem={deckRunProblem} unresolvedTokens={workspace.unresolved_tokens}
         limit={limit} activeJobs={activeJobs} />
@@ -802,11 +862,10 @@ export function ArtworkRailWorkbench({
       onReviewOneCopyChange={setReviewOneCopy} reviewCopyNumber={reviewCopyNumber}
       onReviewCopyNumberChange={setReviewCopyNumber} canChooseInput={canChooseInput} saving={saving}
       onOpenPrinting={openPrinting} currentSource={currentSource} currentPreview={currentPreview}
-      previewRecord={previewRecord} preview={preview} check={check} needsTypography={needsTypography}
-      checkedTypography={checkedTypography} onCheckedTypographyChange={setCheckedTypography}
+      previewRecord={previewRecord} preview={preview} check={check} typographyOutdated={reviewRow?.typography_outdated}
       requiresManualReview={requiresManualReview} problem={problem} copyNumber={copyNumber}
       copyNumberValid={copyNumberValid}
-      onClose={() => { setReviewKey(""); setCheckedTypography(""); }}
+      onClose={() => setReviewKey("")}
       onApply={() => void apply()} />
     {printingFace && <ArtworkBaseControls key={printingKey} baseInput name={printingFace.card.name} oracle={printingFace.oracle}
       face={printingFace.index} tokenOracleId={printingFace.card.type_lines?.some(line => /^Token\b/i.test(line)) ? printingFace.oracle : undefined}

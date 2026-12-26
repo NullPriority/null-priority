@@ -22,9 +22,7 @@ type Props = {
   previewRecord?: { portrait?: Portrait };
   preview?: Portrait;
   check: TypographyCheck;
-  needsTypography: boolean;
-  checkedTypography: string;
-  onCheckedTypographyChange: (sha256: string) => void;
+  typographyOutdated?: boolean;
   requiresManualReview: boolean;
   problem: string;
   copyNumber?: number;
@@ -36,7 +34,7 @@ type Props = {
 export function ApprovalDialog({
   dialogRef, reviewFace, reviewOneCopy, onReviewOneCopyChange, reviewCopyNumber, onReviewCopyNumberChange,
   canChooseInput, saving, onOpenPrinting, currentSource, currentPreview, previewRecord, preview, check,
-  needsTypography, checkedTypography, onCheckedTypographyChange, requiresManualReview, problem, copyNumber,
+  typographyOutdated, requiresManualReview, problem, copyNumber,
   copyNumberValid, onClose, onApply,
 }: Props) {
   return <dialog ref={dialogRef} className="workbench-approval" aria-labelledby="workbench-approval-title" onClose={onClose}>
@@ -70,11 +68,9 @@ export function ApprovalDialog({
       </div>
       {preview && <>
         <TypographyResult check={check} />
-        {needsTypography && <label className="deck-artwork-check">
-          <input type="checkbox" checked={checkedTypography === preview.image_sha256}
-            onChange={e => onCheckedTypographyChange(e.currentTarget.checked ? preview.image_sha256 ?? "" : "")} />
-          I reviewed the lettering, spacing and capitalization on this draft.
-        </label>}
+        {typographyOutdated && <p role="alert">This draft uses older deck typography settings.</p>}
+        {(typographyOutdated || (check && check.status !== "pass")) &&
+          <p role="alert"><strong>Check the lettering, spacing and capitalization.</strong> Approving applies this image with the warnings shown.</p>}
         <details className="workbench-canonical-text">
           <summary>Check the printed text against the card</summary>
           {requiresManualReview && <p role="status">This draft needs a manual text check.</p>}
@@ -94,7 +90,7 @@ export function ApprovalDialog({
       {problem && <p className="error-banner" role="alert">{problem}</p>}
       <div className="workbench-card-actions">
         <button type="button" className="secondary-button" disabled={!!saving} onClick={() => dialogRef.current?.close()}>Keep as draft</button>
-        <button type="button" disabled={!preview || !copyNumberValid || !!saving || (needsTypography && checkedTypography !== preview.image_sha256)} onClick={onApply}>
+        <button type="button" disabled={!preview?.image_sha256 || !copyNumberValid || !!saving} onClick={onApply}>
           {saving ? "Applying…" : copyNumber === undefined ? "Approve & apply to deck" : `Approve & apply to copy ${copyNumber}`}</button>
       </div>
     </>}

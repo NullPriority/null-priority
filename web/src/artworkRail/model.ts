@@ -6,7 +6,7 @@ import type { ArtworkGenerationStatus } from "../artworkGeneration";
 import type { ArtworkPixels } from "../artworkPreview";
 import type { ArtworkRecipe, RecipeIngredient } from "../artworkTemplates";
 import { deckBoardLabels } from "../DeckEditor";
-import { selectedImage, type ArtworkCard, type ArtworkRevision, type ArtworkWorkspace } from "../deckArtworkWorkspace";
+import { selectedImage, type ArtworkCard, type Candidate, type ArtworkRevision, type ArtworkWorkspace } from "../deckArtworkWorkspace";
 import { compareDeckCards } from "../deckReviewLayout";
 import { readStorageJson } from "../storageUtils.ts";
 
@@ -32,7 +32,7 @@ export type Correction = { tile: string; oracle: string; face: number; url: stri
 export type AppliedDraft = { copy_number?: number; candidate: string; oracle: string; face: number };
 export type BulkArtworkResult = { revision: string | null; applied: AppliedDraft[]; manual_review: number; overridden_review: number };
 export type QueueFace = { copy_number?: number; oracle: string; face: number };
-export type GenerationPlan = { brief: string; name: string; waiting: QueueFace[]; names: string[]; sources: RecipeSourcePrinting[]; skipped: number };
+export type GenerationPlan = { missingOnly: boolean; brief: string; name: string; waiting: QueueFace[]; names: string[]; sources: RecipeSourcePrinting[]; skipped: number };
 export type ReuseState = { key: string; brief: string; from: string; preset?: string };
 export type ArtworkRailWorkbenchProps = {
   typographyVersion?: number; onTypographySaved: () => void;
@@ -40,7 +40,7 @@ export type ArtworkRailWorkbenchProps = {
   saveIngredient: SaveArtworkIngredient;
   refresh: () => Promise<void>; onUnsaved: (count: number) => void; onRecipe: (brief: string, name: string, oracle?: string) => void;
   onAdvanced: (oracle: string, face: number, candidate?: string, recipe?: ArtworkRecipe) => void;
-  onGenerateAll: (brief: string, name: string, sourcePrintings: RecipeSourcePrinting[], faces: QueueFace[]) => Promise<void>;
+  onGenerateAll: (brief: string, name: string, sourcePrintings: RecipeSourcePrinting[], faces: QueueFace[], missingOnly: boolean) => Promise<void>;
   queue: Run | null;
   onStop: () => void;
   deckRunUnavailable?: boolean;
@@ -123,4 +123,21 @@ export function currentArtworkPath(path: string, revision: ArtworkRevision | und
 export function copyArtwork(revision: ArtworkRevision | undefined, face: WorkFace | undefined) {
   if (!face) return [];
   return revision?.copy_faces?.filter(row => row.oracle === face.oracle && (face.card.shared_print || row.face === face.index)) ?? [];
+}
+
+// A queue result is historical. After discard, only current workspace assets and live jobs count.
+export function coveredArtwork(cards: ArtworkCard[], candidates: Candidate[], revision?: ArtworkRevision) {
+  const shared = new Set(cards.filter(card => card.shared_print).map(card => card.oracle));
+  const covered = new Set<string>();
+  function add(row: QueueFace) {
+    const base = row.oracle + "/" + (shared.has(row.oracle) ? 0 : row.face);
+    covered.add(slot(base, row.copy_number));
+  }
+  revision?.faces.forEach(add);
+  revision?.copy_faces?.forEach(add);
+  for (const row of candidates) {
+    if (row.status === "pending" || row.approved || row.is_selected || row.editable_draft ||
+        (row.status === "ready" && row.kind === "full_card" && !row.overart_blank && !row.overart_source)) add(row);
+  }
+  return covered;
 }

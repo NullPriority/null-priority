@@ -67,10 +67,13 @@ def begin_generation(
     pending_limit: int | None = None,
     queued: bool = False,
     copy_number: int | None = None,
+    reservation_check: Callable[[sqlite3.Connection], None] | None = None,
 ) -> tuple[str, int, str, str, str]:
     from . import deck_artwork as _da
 
     with store.connection(write=True) as db:
+        if reservation_check is not None:
+            reservation_check(db)
         if pending_limit is not None:
             pending = db.execute(
                 "SELECT COUNT(*) FROM art_candidates c JOIN art_generation_progress p ON p.candidate=c.id "
@@ -256,6 +259,7 @@ def apply_ready_faces(
     face_review: Callable[[str, int, str], tuple[str, bool]],
     *,
     override_manual_review: bool = False,
+    reviewed_images: dict[str, str] | None = None,
 ) -> dict:
     """Apply one reviewed draft per face and copy in one immutable revision."""
     from . import deck_artwork as _da
@@ -266,6 +270,14 @@ def apply_ready_faces(
             raise _da.ArtworkConflict("The selected artwork changed. Open the current revision first.")
         if revision is not None:
             store._revision(db, deck, revision)
+        if reviewed_images is not None:
+            if not override_manual_review or len(reviewed_images) != len(candidates):
+                raise _da.ArtworkConflict("Confirm the entire list of reviewed drafts before applying.")
+            eligible = {row["id"]: row["image_sha256"] for row in store._read_candidates(db, deck, revision)
+                        if row.get("image_sha256") and not row.get("typography_outdated")}
+            if any(candidate not in eligible or reviewed_images.get(candidate) != eligible[candidate]
+                   for candidate, _ in candidates):
+                raise _da.ArtworkConflict("A reviewed draft changed. Refresh the list before applying.")
         selected = store._selected_faces(db, revision)
         applied = []
         manual = overridden = 0
@@ -285,7 +297,7 @@ def apply_ready_faces(
             if destination in seen:
                 raise _da.ArtworkConflict("Choose one draft per card face and copy.")
             seen.add(destination)
-            if row["status"] != "ready" or row["attempt"] != attempt or not row["asset"]:
+            if row["status"] != "ready" or row["approved"] or row["attempt"] != attempt or not row["asset"]:
                 raise _da.ArtworkConflict("A draft changed. Refresh the workspace before applying.")
             if row["presentation_kind"] != "full_card" or row["overart_blank"] or row["overart_source"]:
                 raise _da.ArtworkConflict("Apply all requires complete card drafts.")
@@ -295,14 +307,13 @@ def apply_ready_faces(
             if row["typography_profile"] and not _da.typography.matches_profile(row, active_type):
                 manual += 1
                 continue
-            if (
-                row["typography_report"]
-                and _da.typography.needs_review(json.loads(row["typography_report"]))
-                and not row["approved"]
-            ):
+            typography_warning = (
+                row["typography_report"] and _da.typography.needs_review(json.loads(row["typography_report"]))
+            )
+            if typography_warning and reviewed_images is None:
                 manual += 1
                 continue
-            if row["text_check_warning"] or layout_needs_review:
+            if row["text_check_warning"] or layout_needs_review or typography_warning:
                 if not override_manual_review:
                     manual += 1
                     continue

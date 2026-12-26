@@ -99,6 +99,60 @@ def recipe_matches(scope: RecipeScope, type_line: str) -> bool:
     }[scope]
 
 
+class ArtworkAlreadyCovered(ArtworkConflict):
+    """The destination gained art while waiting for a worker."""
+
+
+@dataclass(frozen=True)
+class MissingArtwork:
+    """Match saved destinations independent of a proposed recipe or base printing."""
+
+    copies: dict[str, int]
+    shared: set[str]
+
+    def _key(self, oracle, face):
+        return oracle, 0 if oracle in self.shared else face
+
+    def covered(self, db, deck, faces):
+        # Restrict the worker's last check to the Oracle being reserved.
+        requested = recipe_destination(faces[0][0])[0] if len(faces) == 1 else None
+        rows = db.execute("""
+            SELECT f.oracle, f.face, NULL AS number
+              FROM art_profiles p JOIN art_revision_faces f ON f.revision=p.selected
+             WHERE (p.owner,p.deck,p.digest)=(?1,?2,?3) AND (?5 IS NULL OR f.oracle=?5)
+            UNION ALL
+            SELECT f.oracle, f.face, f.copy_number
+              FROM art_profiles p JOIN art_revision_copy_faces f ON f.revision=p.selected
+             WHERE (p.owner,p.deck,p.digest)=(?1,?2,?3) AND (?5 IS NULL OR f.oracle=?5)
+            UNION ALL
+            SELECT c.oracle, c.face, t.copy_number
+              FROM art_candidates c
+              LEFT JOIN art_candidate_copy_targets t ON t.candidate=c.id
+              LEFT JOIN art_candidate_presentations p ON p.candidate=c.id
+              LEFT JOIN art_generation_progress g ON g.candidate=c.id
+             WHERE (c.owner,c.deck,c.digest)=(?1,?2,?3) AND (?5 IS NULL OR c.oracle=?5) AND (
+                   (c.status='pending' AND g.expires_at>?4)
+                OR (c.asset IS NOT NULL AND (
+                       c.approved OR (c.status='failed' AND g.failure IS NOT NULL
+                                      AND c.origin IN ('generation','feedback'))
+                    OR (c.status='ready' AND p.kind='full_card'
+                        AND NOT EXISTS(SELECT 1 FROM art_overart_blanks b WHERE b.candidate=c.id)
+                        AND NOT EXISTS(SELECT 1 FROM art_overart_sources s WHERE s.candidate=c.id))
+                ))
+             )
+        """, (*deck.key, time(), requested))
+        occupied = {}
+        for oracle, face, number in rows:
+            occupied.setdefault(self._key(oracle, face), set()).add(number)
+        covered = set()
+        for item, face in faces:
+            oracle, number = recipe_destination(item)
+            slots = occupied.get(self._key(oracle, face), set())
+            if None in slots or number in slots or (number is None and len(slots) >= self.copies[oracle]):
+                covered.add((item, face))
+        return covered
+
+
 @dataclass(frozen=True)
 class ArtworkRecipeLibrary:
     store: ArtworkStore
@@ -172,15 +226,20 @@ class ArtworkRecipeLibrary:
                     "active": leased and not bool(run["stopped"]), "stopping": leased and bool(run["stopped"])}
 
     def preview(self, deck: ArtworkDeck, faces: list[tuple[str, int]], brief: str,
-                sources: dict[tuple[str, int], CardPrinting], shared: set[str]) -> dict:
+                sources: dict[tuple[str, int], CardPrinting], shared: set[str], *,
+                missing: MissingArtwork | None = None) -> dict:
         """Use the queue planner without acquiring a lease or dispatching a render."""
         with self.store.connection() as db:
-            rows = self._plan(db, deck, faces, brief, sources, shared, "", brief)
+            rows = self._plan(db, deck, faces, brief, sources, shared, "", brief, missing)
         return {"faces": [_public_face(oracle, face=face, state=state,
                                        **({"candidate": candidate} if candidate else {}))
                           for _, oracle, face, candidate, state in rows]}
 
-    def _plan(self, db, deck, faces, brief, source_printings, shared_prints, run, selected_recipe):
+    def _plan(self, db, deck, faces, brief, source_printings, shared_prints, run, selected_recipe, missing=None):
+        if missing is not None:
+            covered = missing.covered(db, deck, faces)
+            return [(run, item, face, None, "skipped" if (item, face) in covered else "waiting")
+                    for item, face in faces]
         matching = set()
         drafts = {}
         shared = shared_prints or set()
@@ -228,7 +287,10 @@ class ArtworkRecipeLibrary:
     def queue(self, deck: ArtworkDeck, scope: RecipeScope, faces: list[tuple[str, int]], *,
               selected_recipe: str | None = None,
               source_printings: dict[tuple[str, int], CardPrinting] | None = None,
-              shared_prints: set[str] | None = None) -> tuple[str, str | None]:
+              shared_prints: set[str] | None = None,
+              missing: MissingArtwork | None = None) -> tuple[str, str | None]:
+        if missing is not None and not selected_recipe:
+            raise ArtworkConflict("Choose a recipe for the missing cards.")
         self.expire_if_needed(deck)
         with self.store.connection(write=True) as db:
             existing = self.current_run(db, deck)
@@ -260,7 +322,7 @@ class ArtworkRecipeLibrary:
             if not faces or len(faces) > 512:
                 raise ArtworkConflict("Choose a group with 1 to 512 available card faces.")
             run = uuid4().hex
-            planned = self._plan(db, deck, faces, brief, source_printings, shared_prints, run, selected_recipe)
+            planned = self._plan(db, deck, faces, brief, source_printings, shared_prints, run, selected_recipe, missing)
             if all(row[-1] != "waiting" for row in planned):
                 lease = None
             db.execute("INSERT INTO art_recipe_runs VALUES(?,?,?,?,?,?,?,?,0)",
@@ -359,9 +421,18 @@ class ArtworkRecipeLibrary:
                        (run, row["oracle"], row["face"]))
             return current["brief"], row["oracle"], row["face"]
 
-    def settle_face(self, run: str, lease: str, oracle: str, face: int, candidate: str | None, ok: bool) -> None:
+    def require_missing(self, missing, deck, run, lease, item, face, db):
+        """Use the same write transaction that reserves the pending render."""
+        if not self.item_run_active(db, run, lease):
+            raise ArtworkConflict("This recipe run is no longer active.")
+        if missing.covered(db, deck, [(item, face)]):
+            raise ArtworkAlreadyCovered("This card already has artwork or a pending render.")
+
+    def settle_face(self, run: str, lease: str, oracle: str, face: int, candidate: str | None, ok: bool,
+                    *, skipped: bool = False) -> None:
+        state = "skipped" if skipped else "ready" if ok else "failed"
         with self.store.connection(write=True) as db:
-            self.settle_item(db, run, lease, oracle, face, candidate, "ready" if ok else "failed")
+            self.settle_item(db, run, lease, oracle, face, candidate, state)
 
     def stop(self, deck: ArtworkDeck, *, cancel_waiting: bool = False,
              expected: tuple[str, str] | None = None) -> None:

@@ -538,9 +538,11 @@ def _register_adjustment_routes(
             printed = PrintedCardFace.from_view(_face_fields(owned.cards, oracle, index))
             return portrait_face_digest(oracle, printed), _manual_text_review(printed, ArtworkDirection.from_brief(theme))
 
+        reviewed = {row.candidate: row.reviewed_image_sha256 for row in body.candidates
+                    if row.reviewed_image_sha256 is not None}
         return _private(store.apply_ready_faces(
             owned.key, body.source, [(row.candidate, row.attempt) for row in body.candidates], face_review,
-            override_manual_review=body.override_manual_review,
+            override_manual_review=body.override_manual_review, reviewed_images=reviewed or None,
         ))
 
 

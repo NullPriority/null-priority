@@ -32,11 +32,13 @@ type Props = {
   pickedOnly: boolean;
   onTogglePickedOnly: () => void;
   onClearPicked: () => void;
-  canChooseInput: boolean;
+  missingCount: number;
+  missingOnly: boolean;
+  onToggleMissing: () => void;
   deckRunUnavailable?: boolean;
   saving: string;
   discardingAll: boolean;
-  onPlanGeneration: () => void;
+  onPlanGeneration: (missingOnly: boolean) => void;
   heldForTypography: number;
   readyDraftCount: number;
   onOpenBulkApply: () => void;
@@ -55,10 +57,11 @@ export function DeckCardToolbar({
   shownCount, railCount, filtered, readyToRender, selectedBrief, templateName, search, onSearchChange,
   filtersOpen, onToggleFilters, boardFilter, onBoardFilterChange, availableBoards, typeFilter, onTypeFilterChange,
   availableTypes, cardOrder, onCardOrderChange, cardHeight, onCardHeightChange, subset, scopeCount, canSelectShown,
-  onSelectShown, pickedOnly, onTogglePickedOnly, onClearPicked, canChooseInput, deckRunUnavailable, saving,
+  onSelectShown, pickedOnly, onTogglePickedOnly, onClearPicked, missingCount, missingOnly, onToggleMissing, deckRunUnavailable, saving,
   discardingAll, onPlanGeneration, heldForTypography, readyDraftCount, onOpenBulkApply, discardCount,
   onDiscardAllDrafts, queue, onStop, bulkNotice, deckRunProblem, unresolvedTokens, limit, activeJobs,
 }: Props) {
+  const queueBlocked = Boolean(!selectedBrief || deckRunUnavailable || saving || (limit !== null && activeJobs >= limit));
   return <>
     <div className="workbench-toolbar">
       <h3>Deck cards · {shownCount}{filtered && " of " + railCount}</h3>
@@ -91,15 +94,23 @@ export function DeckCardToolbar({
         <strong>{subset ? scopeCount + " selected" : shownCount + (filtered ? " matching" : " in list")}</strong>
         <button type="button" className="quiet-button" disabled={!canSelectShown}
           onClick={onSelectShown}>Select shown</button>
+        <button type="button" className="quiet-button" aria-pressed={missingOnly} onClick={onToggleMissing}>
+          {missingOnly ? "Show all artwork" : "Show missing only"}
+        </button>
         {subset && <>
           <button type="button" className="quiet-button" aria-pressed={pickedOnly}
             onClick={onTogglePickedOnly}>{pickedOnly ? "Show deck" : "Show selected"}</button>
           <button type="button" className="quiet-button" onClick={onClearPicked}>Clear selection</button>
         </>}
       </div>
-      {readyToRender && <button type="button" disabled={!scopeCount || !canChooseInput || !selectedBrief || deckRunUnavailable || !!saving}
-        onClick={onPlanGeneration}>{saving === "plan" ? "Checking…" : subset ? "Generate selected" : "Generate all"}</button>}
-      {heldForTypography > 0 && <small role="status">{heldForTypography} held for individual typography review</small>}
+      {readyToRender && <>
+        <button type="button" disabled={!missingCount || queueBlocked}
+          title="Include discarded or failed drafts with no artwork. Keep existing artwork and pending renders."
+          onClick={() => onPlanGeneration(true)}>Generate missing <span aria-hidden="true">{missingCount}</span></button>
+        {!missingOnly && <button type="button" className="secondary-button" disabled={!scopeCount || queueBlocked}
+          onClick={() => onPlanGeneration(false)}>{subset ? "Generate selected" : "Generate all"}</button>}
+      </>}
+      {heldForTypography > 0 && <small role="status">{heldForTypography} need individual review. Check the image or updated typography settings.</small>}
       {readyDraftCount > 0 && <>
         <button type="button" className="secondary-button" disabled={!!saving} onClick={onOpenBulkApply}>
           {subset ? "Approve selected" : "Approve all"} <span aria-hidden="true">{readyDraftCount}</span>
@@ -112,11 +123,13 @@ export function DeckCardToolbar({
     {queue && (queue.active || queue.stopping || queue.counts.ready || queue.counts.failed || queue.counts.skipped) ?
       <div className="studio-progress">
         <span role="status">{queue.stopping ? "Finishing the current render. " : ""}
-          {queue.counts.ready ?? 0} ready · {queue.counts.skipped ?? 0} skipped · {queue.counts.failed ?? 0} failed
+          {queue.active || queue.stopping ? "Current run · " : "Last run · "}{queue.counts.ready ?? 0} ready · {queue.counts.skipped ?? 0} skipped · {queue.counts.failed ?? 0} failed
           {queue.active && " · " + ((queue.counts.waiting ?? 0) + (queue.counts.working ?? 0)) + " left"}
         </span>
         {queue.active && <button type="button" className="quiet-button" onClick={onStop}>Stop after current card</button>}
       </div> : null}
+    {readyToRender && !selectedBrief && missingCount > 0 && <small>Choose a template before generating missing artwork.</small>}
+    {missingOnly && <small>Includes discarded and failed drafts without artwork. Approved art, existing drafts and pending jobs are kept.</small>}
     {bulkNotice && <p role="status">{bulkNotice}</p>}
     {deckRunProblem && <p role="alert">{deckRunProblem}</p>}
     {Boolean(unresolvedTokens?.length) && <p role="status">
