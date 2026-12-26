@@ -423,7 +423,7 @@ def apply_phase_out_effect(host, effect, *, actor, operation, reason):
         ACTIVATED_BATTLEFIELD_PHASE_OUT_SUBJECT, CONTROLLED_LAND_PHASE_OUT_SUBJECT,
         CONTROLLED_PERMANENT_PHASE_OUT_SUBJECT, BATTLEFIELD_PHASE_OUT_SUBJECT,
         CREATURE_SET_PHASE_HOLD_SUBJECT, PHASE_OUT_TARGET_SET_SUBJECT, PROLIFERATE_PHASE_OUT_SUBJECT,
-        SPELL_TARGET_PHASE_OUT_SUBJECT, TARGET_PLAYER_NONLAND_PHASE_OUT_SUBJECT,
+        SOURCE_ENTRY_PHASE_OUT_VERSION, SPELL_TARGET_PHASE_OUT_SUBJECT, TARGET_PLAYER_NONLAND_PHASE_OUT_SUBJECT,
         TARGET_PLAYER_CREATURE_PHASE_OUT_SUBJECT, validate_phase_out_effect,
     )
     from .rules.proliferate_phase_out import phase_out_selected_counter_recipients
@@ -474,6 +474,14 @@ def apply_phase_out_effect(host, effect, *, actor, operation, reason):
         return _phase_out_controlled_set(host, controller=controller, actor=actor, reason=reason, excluded_types=("land",))
     if subject == PHASE_OUT_TARGET_SET_SUBJECT:
         targets = []
+        if effect["schema_version"] == SOURCE_ENTRY_PHASE_OUT_VERSION:
+            # The source is not a target. If it left, still process any surviving
+            # target, but never include a later incarnation of the source.
+            source = ResolutionEffectSource.from_effect(effect)
+            current = host.state.cards.get(source.object_id)
+            if (current is not None and current.ref == source.card_ref
+                    and current.logical_object_id == source.logical_object_id):
+                targets.append(_identity(current))
         for reference in effect["cards"]:
             try:
                 card = host._resolve_object(actor, reference, zones={"battlefield"})

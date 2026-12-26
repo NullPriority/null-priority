@@ -100,7 +100,16 @@ def _entry_target_effect(body, *, card_name):
 
         return ("opponent-graveyard-targeted-entry-v1", (opponent_graveyard_return_effect(),),
                 opponent_graveyard_target_schema(), (MECHANIC, "cr-115-targets"), None)
-    if " ".join(body.split()).casefold() != "up to one target creature phases out.":
+    normalized = " ".join(body.split()).casefold()
+    if normalized == "it and up to one target creature you control phase out.":
+        from ..phasing_model import (
+            PHASE_OUT_MECHANIC, SOURCE_ENTRY_PHASE_OUT_TEMPLATE,
+            source_entry_phase_out_effect, source_entry_phase_out_schema,
+        )
+
+        return (SOURCE_ENTRY_PHASE_OUT_TEMPLATE, (source_entry_phase_out_effect(),),
+                source_entry_phase_out_schema(), (PHASE_OUT_MECHANIC, "cr-115-targets"), None)
+    if normalized != "up to one target creature phases out.":
         return None
     from ..phasing_model import PHASE_OUT_MECHANIC, optional_entry_phase_out_effect, optional_entry_phase_out_schema
 

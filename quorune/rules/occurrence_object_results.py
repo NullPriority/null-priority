@@ -9,6 +9,8 @@ from ..phasing_model import (
     PHASE_OUT_ANY_NUMBER_SET_CAPABILITY, PHASE_OUT_CAPABILITY, PHASE_OUT_OPERATION,
     PHASE_OUT_TARGET_SET_CAPABILITY, PHASE_OUT_TARGET_SET_SUBJECT, PHASING_CAPABILITY,
     OPTIONAL_ENTRY_PHASE_OUT_CAPABILITY, OPTIONAL_ENTRY_PHASE_OUT_VERSION,
+    SOURCE_ENTRY_PHASE_OUT_CAPABILITY, SOURCE_ENTRY_PHASE_OUT_TEMPLATE, SOURCE_ENTRY_PHASE_OUT_VERSION,
+    source_entry_phase_out_schema,
     any_number_phase_out_schema, optional_entry_phase_out_schema, validate_phase_out_effect,
 )
 from ..replacement.immutable import FrozenMap
@@ -139,13 +141,20 @@ def phase_out_node_capabilities(effects, target_schema, *, cost_schema=None):
     if subject == PHASE_OUT_TARGET_SET_SUBJECT:
         from .casting_additional_cost_groups import fixed_additional_cost_node_capabilities
 
-        if effect["schema_version"] == OPTIONAL_ENTRY_PHASE_OUT_VERSION:
+        if effect["schema_version"] in (OPTIONAL_ENTRY_PHASE_OUT_VERSION, SOURCE_ENTRY_PHASE_OUT_VERSION):
             from .permanent_predicate_capability_shapes import direct_target_predicate_capabilities
 
+            with_source = effect["schema_version"] == SOURCE_ENTRY_PHASE_OUT_VERSION
+            schema = source_entry_phase_out_schema() if with_source else optional_entry_phase_out_schema()
             if (not isinstance(target_schema, Mapping) or type(target_schema.get("up_to")) is not int
-                    or FrozenMap(target_schema) != FrozenMap(optional_entry_phase_out_schema())
+                    or FrozenMap(target_schema) != FrozenMap(schema)
                     or cost_schema is not None):
                 return ()
+            if with_source:
+                return (SOURCE_ENTRY_PHASE_OUT_CAPABILITY, PHASE_OUT_CAPABILITY, PHASING_CAPABILITY,
+                        "trigger.event.normalized_zone_change", "trigger.placement.apnap",
+                        "target.revalidate_resolution", *direct_target_predicate_capabilities(
+                            {**_PHASE_OUT_CREATURE, "controller_relation": "you"}))
             return (OPTIONAL_ENTRY_PHASE_OUT_CAPABILITY, PHASE_OUT_CAPABILITY, PHASING_CAPABILITY,
                     "target.revalidate_resolution", *direct_target_predicate_capabilities(_PHASE_OUT_CREATURE))
         if effect["schema_version"] == 3:
@@ -244,6 +253,18 @@ def phase_out_runtime_dependencies(program):
     from .effect_shape_walkers import nested_effect_operations
     from .next_personal_turn_protection import next_personal_turn_protection_runtime_dependencies
 
+    if (SOURCE_ENTRY_PHASE_OUT_CAPABILITY in getattr(program, "capability_dependencies", ())
+            or getattr(program, "provenance", {}).get("template_id") == SOURCE_ENTRY_PHASE_OUT_TEMPLATE
+            or any(isinstance(effect, Mapping) and effect.get("op") == PHASE_OUT_OPERATION
+                   and effect.get("schema_version") == SOURCE_ENTRY_PHASE_OUT_VERSION
+                   for effect in program.effects)):
+        required = phase_out_node_capabilities(program.effects, program.target_schema, cost_schema=program.cost_schema)
+        if (SOURCE_ENTRY_PHASE_OUT_CAPABILITY not in required
+                or (program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
+                or not program.ability_id.startswith("trigger:") or program.handlers
+                or program.event_condition is not None or program.trigger_limit is not None):
+            raise ValueError("Source and optional controlled creature phasing requires its original entry trigger")
+        return required
     if required := next_personal_turn_protection_runtime_dependencies(program):
         return required
     if len(program.effects) == 2:

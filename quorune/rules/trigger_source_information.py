@@ -181,11 +181,11 @@ def _collect_entry_and_death_source_information(
 def _collect_spell_cast_copy_source_information(
     host, result, *, source, program, event, stack_context, occurrence_context, source_characteristics, active_zone,
 ):
-    from ..phasing_model import phase_out_effect
+    from ..phasing_model import phase_out_effect, source_entry_phase_out_effect
     from ..extra_combat_model import uses_other_creature_extra_combat
     from .source_counter_distribution import uses_source_counter_distribution
 
-    if (tuple(program.effects) == (phase_out_effect(),)
+    if (tuple(program.effects) in ((phase_out_effect(),), (source_entry_phase_out_effect(),))
             or any(uses_source_counter_distribution(effect) or uses_other_creature_extra_combat(effect)
                    for effect in program.effects)):
         result["source_logical_object_id"] = source.logical_object_id

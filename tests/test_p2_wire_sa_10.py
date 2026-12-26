@@ -18,7 +18,10 @@ TRIBBLE_CLUSTER_CAPS = ('token.creation.fixed_definition', 'trigger.dies.create_
 TUVOK_CAPABILITY = 'trigger.etb.declare_attackers_reselect_up_to_two'
 TUVOK_CAPS = ('combat.attack.reselect_batch_recipients', 'combat.attack.reselect_recipient', 'trigger.etb.declare_attackers_reselect_up_to_two', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 USS_DEFIANT_CAPABILITY = 'trigger.etb.phase_out_self_and_up_to_one_creature'
-USS_DEFIANT_CAPS = ('permanent.phasing.fixed_phase_out', 'permanent.phasing.optional_single_creature_entry', 'trigger.etb.phase_out_self_and_up_to_one_creature', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+USS_DEFIANT_CAPS = (
+    'permanent.phasing.fixed_phase_out', 'untap.phasing.keyword', 'target.revalidate_resolution',
+    USS_DEFIANT_CAPABILITY, 'trigger.event.normalized_zone_change', 'trigger.placement.apnap',
+)
 USS_ENTERPRISE_C_CAPABILITY = 'trigger.etb_or_dies.optional_discard_hand_draw_equal'
 USS_ENTERPRISE_C_CAPS = ('choice.hand.optional_apnap_whole_hand_redraw', 'trigger.etb_or_dies.optional_discard_hand_draw_equal', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
@@ -112,7 +115,7 @@ class P2WireSA10CompilerTests(unittest.TestCase):
             if handler.source.startswith("p2_wire_specs.sa_01_14:sa-10-")
             for name in handler.face_names
         }
-        self.assertEqual(claimed, set(FAMILY_CARDS) - {"The Sword of Kahless"})
+        self.assertEqual(claimed, set(FAMILY_CARDS) - {"The Sword of Kahless", "U.S.S. Defiant, Mirror Migrant"})
 
     def test_p2_wire_sa_10_all_cards_exact_with_caps(self) -> None:
         for card_name in FAMILY_CARDS:
@@ -162,18 +165,33 @@ class P2WireSA10CompilerTests(unittest.TestCase):
         self.assertEqual(tuvok_nodes["front:n2"].template_id, "p2-sa-10-tuvok-reselect-v1")
         self.assertTrue(tuvok_nodes["front:n2"].lowerable)
 
-        defiant_ir = compile_oracle_card(
-            self.db.lookup("U.S.S. Defiant, Mirror Migrant"),
-            capability_registry=self.reg_with_caps,
-            capability_profile="commander_review",
-        )
+        from dataclasses import replace
+
+        defiant = self.db.lookup("U.S.S. Defiant, Mirror Migrant", fuzzy=False)
+        options = {"capability_registry": load_default_capability_registry(), "capability_profile": "commander_review"}
+        defiant_ir = compile_oracle_card(defiant, **options)
+        self.assertEqual(("exact", ()), (defiant_ir.status, defiant_ir.material_residuals))
         defiant_nodes = {n.node_id: n for n in defiant_ir.faces[0].nodes}
         self.assertEqual(defiant_nodes["front:n1:flash"].template_id, "printed-flash-cast-permission-v1")
         self.assertEqual(defiant_nodes["front:n3"].template_id, "ordinary-station-activation-v1")
         self.assertEqual(defiant_nodes["front:n4"].template_id, "printed-keyword-list-v1")
         self.assertEqual(defiant_nodes["front:station-symbol-scope"].template_id, "station-symbol-scopes-v1")
-        self.assertEqual(defiant_nodes["front:n2"].template_id, "p2-sa-10-uss-defiant-phase-out-v1")
-        self.assertFalse(defiant_nodes["front:n2"].lowerable)
+        entry = defiant_nodes["front:n2"]
+        self.assertEqual("entry-phase-out-source-and-optional-controlled-creature-v1", entry.template_id)
+        self.assertEqual(("permanent.enter.self", "battlefield", True), (entry.event, entry.active_zone, entry.lowerable))
+        self.assertEqual(defiant.oracle_text.splitlines()[1], defiant.oracle_text[entry.span.start:entry.span.end])
+        self.assertTrue(set(USS_DEFIANT_CAPS) <= set(entry.capability_dependencies))
+        self.assertEqual({"zones": ["battlefield"], "categories": ["permanent"],
+                          "controller_relation": "you", "types_any": ["creature"], "up_to": 1}, entry.target_schema)
+        self.assertEqual(({"op": "phase_out_permanent", "schema_version": 16, "subject": "target_set",
+                           "cards": "$targets", "maximum_targets": 1, "include_source": True},), entry.effects)
+        for text in ("another target creature you control", "up to two target creatures you control",
+                     "up to one target artifact you control", "up to one target creature an opponent controls"):
+            with self.subTest(neighbor=text):
+                altered = replace(defiant, oracle_text=defiant.oracle_text.replace("up to one target creature you control", text))
+                rejected = compile_oracle_card(altered, **options)
+                self.assertNotEqual("exact", rejected.status)
+                self.assertNotIn(entry.template_id, {node.template_id for node in rejected.faces[0].nodes})
 
         enterprise_ir = compile_oracle_card(
             self.db.lookup("U.S.S. Enterprise-C, Time-Tossed"),
@@ -214,6 +232,8 @@ class P2WireSA10CompilerTests(unittest.TestCase):
                 if cap_id == SWORD_OF_KAHLESS_CAPABILITY:
                     self.assertIn("capability:attachment.equip.fixed_mana", blockers_none)
                     self.assertIn("continuous-effect layers and dependencies", blockers_none)
+                elif cap_id == USS_DEFIANT_CAPABILITY:
+                    self.assertIn("mechanic:fixed-phase-out", blockers_none)
                 else:
                     self.assertIn(f"capability:{cap_id}", blockers_none)
 

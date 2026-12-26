@@ -19,6 +19,8 @@ from quorune.rules.evidence_storage import read_evidence_document
 from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from inherited_composition_fixture import InheritedNativeFixture
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class AnyNumberPhaseOutRuntimeTests(unittest.TestCase):
@@ -38,6 +40,13 @@ class AnyNumberPhaseOutRuntimeTests(unittest.TestCase):
     creature = "Filament Watch"
     land = "Generic Bound Plains"
     artifact = "Bonesplitter"
+    spacecraft = "U.S.S. Defiant, Mirror Migrant"
+    cast = witness.cast
+    until = InheritedNativeFixture.until
+    resolve_top = InheritedNativeFixture.resolve_top
+    reject = assert_rejected_action_preserves_state_hash
+    _stage_end_step = witness._stage_end_step
+    _pass_end_step = witness._pass_end_step
 
     @classmethod
     def setUpClass(cls):
@@ -53,6 +62,389 @@ class AnyNumberPhaseOutRuntimeTests(unittest.TestCase):
         finish_bound_native_database(cls, path, deck_name="Any-number phasing")
 
     tearDownClass = native_database_teardown(temporary_attribute='temp')
+
+    def _registered_spacecraft(self, seed, *, zone="hand", seat="A"):
+        from common import resolve_pinned_card_db
+        from native_database_fixture import finish_native_database
+
+        # The generic phase-out fixtures use synthetic cards. These scenarios
+        # must use the original printing and rulings in each selected catalog.
+        if "db" not in vars(self):
+            finish_native_database(self, resolve_pinned_card_db(), deck_name="Entry phasing")
+            self.addCleanup(self.db.close)
+        game = self.session(seed)
+        ship = self.add(game.engine, self.spacecraft, zone=zone, seat=seat, ref="spacecraft")
+        self.assertEqual("c7c529c4-08eb-480b-a699-0d783215419b", ship.oracle_id)
+        return game, ship
+
+    def _entry_choice(self, game, source):
+        self.cast(game, "A", source)
+        self.assertEqual("semantic.target", self.resolve(game).kind)
+        self.assertEqual(["pilot:A"], game.pending_principals())
+        self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
+        ctx = game.packet("pilot:A", full=True)["decision"]["ctx"]
+        self.assertEqual(1, ctx["target_schema"]["up_to"])
+        return set(ctx["target_schema"]["legal_refs"])
+
+    def _announce_entry(self, game, targets):
+        command = {"action_id": "choose", "targets": targets}
+        self.reject(game, "pilot:B", command)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertEqual("priority", game.state.pending_decision.kind)
+        item = game.state.stack[-1]
+        self.assertEqual(targets, list(item.targets))
+        source = game.state.cards[item.source_object_id]
+        self.assertEqual(source.logical_object_id, item.context["source_logical_object_id"])
+        return item.ref
+
+    def test_flash_spacecraft_cast_has_normal_priority(self):
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.preflight import semantic_preflight
+        from quorune.semantics import SemanticRegistry
+
+        game, ship = self._registered_spacecraft(603261)
+        registry = SemanticRegistry()
+        deck = DeckDefinition("Flash and Station", [DeckEntry(self.spacecraft)], [])
+        row, = semantic_preflight(self.db, deck, registry=registry, collect_source_diagnostics=True,
+                                  capability_profile="commander_review")["cards"]
+        self.assertEqual(("fully_playable", [], True), (row["status"], row["unresolved"], row["source_hash_match"]))
+        program = registry.card_program_for_oracle(ship.oracle_id)
+        self.assertEqual(program.fingerprint, row["card_program_fingerprint"])
+        binding = bind_card_program_runtime(program, capability_registry=self.registry, profile="commander_review")
+        self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+        self.assertCountEqual([
+            "static:front:n1:flash", "trigger:front:n2", "ability:ab3",
+            "static:front:n4", "static:front:n4:station-symbol-scope",
+        ], [a["ability_id"] for a in binding["ability_bindings"]])
+        counter = self.add(game.engine, "Counterspell", seat="B", zone="hand")
+        for i in range(2):
+            self.add(game.engine, "Island", seat="B", ref=f"counter-land-{i}")
+        scenario.prepare_checkpoint(self, game, active="B", actor="A", mana={"C": 2})
+        self.assertIsNone(game.engine._effective_card_data(ship)["power"])
+        cast = {"action_id": self.action(game, ship)["id"], "pay": "auto"}
+        self.reject(game, "pilot:B", cast)
+        scenario.accepted_action(self, game.act, "pilot:A", cast)
+        self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+        spell, = game.state.stack
+        self.assertEqual("spell", spell.kind)
+        self.cast(game, "B", counter, [spell.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[ship.object_id].zone)
+        self.assertFalse(any(event.code == "permanent.phase_out" for event in game.state.events))
+        self.replay(game, load=True)
+
+    def test_entry_phase_has_optional_controlled_target_and_fizzles(self):
+        exercised = set()
+        for take in (False, True):
+            with self.subTest(take=take):
+                game, ship = self._registered_spacecraft(603262 + take)
+                ally = self.add(game.engine, "Grizzly Bears")
+                artifact = self.add(game.engine, "Sol Ring")
+                enemy = self.add(game.engine, "Ornithopter", seat="C")
+                bounce = self.add(game.engine, "Unsummon", zone="hand")
+                scenario.prepare_checkpoint(self, game, active="B", actor="A", mana={"C": 2, "U": 1})
+                self.assertEqual({ally.ref}, self._entry_choice(game, ship))
+                for targets in ([enemy.ref], [artifact.ref], [ship.ref], [ally.ref, ally.ref], ["absent"]):
+                    self.reject(game, "pilot:A", {"action_id": "choose", "targets": targets})
+                game = self.replay(game, load=True)
+                trigger = self._announce_entry(game, [ally.ref] if take else [])
+                if take:
+                    self.cast(game, "A", bounce, [ally.ref])
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(not take, game.state.cards[ship.object_id].phased_out)
+                self.assertFalse(game.state.cards[ally.object_id].phased_out)
+                self.assertEqual("hand" if take else "battlefield", game.state.cards[ally.object_id].zone)
+                self.assertEqual(take, any(event.code == "stack.counter" and event.details.get("stack") == trigger
+                                           for event in game.state.events))
+                self.assertEqual(int(not take), sum(e.code == "permanent.phase_out" for e in game.state.events))
+                self.replay(game, load=True)
+                exercised.add(take)
+        self.assertEqual({False, True}, exercised)
+
+    def test_entry_phase_groups_preserve_original_incarnations_and_attachments(self):
+        from quorune.attachments import attach_objects
+
+        game, ship = self._registered_spacecraft(603264)
+        attacker = self.add(game.engine, "Grizzly Bears")
+        attacker.acquired_control_turn_count = -1
+        equipment = self.add(game.engine, "Bonesplitter", seat="C")
+        attach_objects(game.state.cards, equipment, attacker, source_timestamp=equipment.zone_timestamp,
+                       players=game.state.players)
+        for i in range(2):
+            self.add(game.engine, "Plains", ref=f"flash-land-{i}")
+        scenario.prepare_checkpoint(self, game)
+        self.until(game, lambda g: g.state.pending_decision is not None
+                   and g.state.pending_decision.kind == "combat.attackers")
+        scenario.accepted_action(self, game.act, "pilot:A",
+                                 {"action_id": "attack", "attackers": {attacker.ref: "B"}})
+        self.assertIn(attacker.object_id, game.state.combat.attackers)
+        self.assertIn(attacker.ref, self._entry_choice(game, ship))
+        self._announce_entry(game, [attacker.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertNotIn(attacker.object_id, game.state.combat.attackers)
+        group, = [e.details["out"] for e in game.state.events if e.code == "permanent.phase_out"]
+        self.assertCountEqual([ship.ref, attacker.ref, equipment.ref], group)
+        self.assertTrue(game.state.cards[equipment.object_id].phasing_record.indirect)
+        self.assertEqual(attacker.logical_object_id,
+                         game.state.cards[equipment.object_id].phasing_record.attached_object.logical_object_id)
+        self.replay(game, load=True)
+
+        # Return and recast the same physical card before the first trigger
+        # resolves. Its second trigger loses its only target to a response.
+        game, ship = self._registered_spacecraft(603265)
+        ally = self.add(game.engine, "Grizzly Bears")
+        other = self.add(game.engine, "Ornithopter")
+        bounce = self.add(game.engine, "Boomerang", zone="hand")
+        rescue = self.add(game.engine, "Unsummon", zone="hand")
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "U": 3})
+        self.assertIn(ally.ref, self._entry_choice(game, ship))
+        old = game.state.cards[ship.object_id].logical_object_id
+        first = self._announce_entry(game, [ally.ref])
+        self.cast(game, "A", bounce, [ship.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[ship.object_id].zone)
+        self.assertIn(other.ref, self._entry_choice(game, ship))
+        self.assertNotEqual(old, game.state.cards[ship.object_id].logical_object_id)
+        self._announce_entry(game, [other.ref])
+        self.cast(game, "A", rescue, [other.ref])
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.resolve_top(game)
+        self.assertEqual(first, game.state.stack[-1].ref)
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(game.state.cards[ship.object_id].phased_out)
+        self.assertTrue(game.state.cards[ally.object_id].phased_out)
+        self.assertEqual([[ally.ref]], [e.details["out"] for e in game.state.events if e.code == "permanent.phase_out"])
+        self.replay(game, load=True)
+
+    def test_entry_phase_returns_on_untap_without_zone_change(self):
+        from quorune.attachments import attach_objects
+
+        game, ship = self._registered_spacecraft(603266)
+        ally = self.add(game.engine, "Grizzly Bears")
+        ally.acquired_control_turn_count = -1
+        ally.tapped = True
+        ally.counters["+1/+1"] = 1
+        blade = self.add(game.engine, "Bonesplitter", seat="B")
+        attach_objects(game.state.cards, blade, ally, source_timestamp=blade.zone_timestamp, players=game.state.players)
+        for i in range(2):
+            self.add(game.engine, "Plains", ref=f"end-step-land-{i}")
+        before = ally.logical_object_id, ally.zone_timestamp, ally.acquired_control_turn_count
+        self._stage_end_step(game, "D")
+        self.assertIn(ally.ref, self._entry_choice(game, ship))
+        self._announce_entry(game, [ally.ref])
+        self.assertIsNone(self.resolve(game))
+        game = self.replay(game, load=True)
+        for card in (ally, blade, ship):
+            current = game.state.cards[card.object_id]
+            self.assertTrue(current.phased_out)
+            self.assertEqual("battlefield", current.zone)
+        identity = game.state.cards[ship.object_id].logical_object_id
+        self.assertTrue(game.state.cards[ally.object_id].tapped)
+        self._pass_end_step(game, "A")
+        for card in (ally, blade, ship):
+            self.assertFalse(game.state.cards[card.object_id].phased_out)
+        current = game.state.cards[ally.object_id]
+        self.assertEqual(before, (current.logical_object_id, current.zone_timestamp, current.acquired_control_turn_count))
+        self.assertFalse(current.tapped)
+        self.assertEqual(1, current.counters["+1/+1"])
+        self.assertEqual(current.object_id, game.state.cards[blade.object_id].attached_to)
+        self.assertEqual(identity, game.state.cards[ship.object_id].logical_object_id)
+        self.assertFalse(game.state.stack)
+        self.assertEqual(1, sum(e.code == "permanent.phase_out" for e in game.state.events))
+        self.until(game, lambda g: g.state.pending_decision is not None
+                   and g.state.pending_decision.kind == "combat.attackers")
+        scenario.accepted_action(self, game.act, "pilot:A",
+                                 {"action_id": "attack", "attackers": {current.ref: "B"}})
+        self.assertIn(current.object_id, game.state.combat.attackers)
+        self.replay(game, load=True)
+
+    def _station(self, game, ship, worker):
+        from quorune.station import station_cost_choice
+
+        source = game.state.cards[ship.object_id]
+        ability, = [a for a in game.engine._activated_abilities(source) if station_cost_choice(a) is not None]
+        key = f"activate:{source.ref}:{ability.ability_id}"
+        offer, = [action for action in self.actions(game) if action["id"] == key]
+        refs = offer["cost_summary"]["choose_cost"][0]["legal_refs"]
+        self.assertIn(worker.ref, refs)
+        self.assertNotIn(source.ref, refs)
+        command = {"action_id": key, "cost_cards": [worker.ref]}
+        self.reject(game, "pilot:B", command)
+        self.reject(game, "pilot:A", {**command, "cost_cards": [source.ref]})
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        worker = game.state.cards[worker.object_id]
+        self.assertTrue(worker.tapped)
+        self.assertEqual(worker.logical_object_id, game.state.stack[-1].context["station"]["logical_object_id"])
+        self.assertNotIn(key, {row["id"] for row in self.actions(game)})
+        self.reject(game, "pilot:A", command)
+
+    def test_station_rechecks_power_and_remains_available_above_threshold(self):
+        game, ship = self._registered_spacecraft(603267, zone="battlefield")
+        bear = self.add(game.engine, "Grizzly Bears")
+        dragon = self.add(game.engine, "Shivan Dragon")
+        thopter = self.add(game.engine, "Ornithopter")
+        thopter.counters["-1/-1"] = 1
+        grow = self.add(game.engine, "Giant Growth", zone="hand")
+        kill = self.add(game.engine, "Murder", zone="hand")
+        scenario.prepare_checkpoint(self, game, mana={"G": 1, "B": 3})
+        self.assertEqual(-1, game.engine._numeric_stat(thopter.object_id, "power"))
+        self._station(game, ship, bear)
+        self.cast(game, "A", grow, [bear.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(5, game.state.cards[ship.object_id].counters["charge"])
+        self._station(game, ship, dragon)
+        self.cast(game, "A", kill, [dragon.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[dragon.object_id].zone)
+        self.assertEqual(5, game.state.stack[-1].context["station"]["last_known_power"])
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(10, game.state.cards[ship.object_id].counters["charge"])
+        self._station(game, ship, thopter)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(10, game.state.cards[ship.object_id].counters["charge"])
+        self.replay(game, load=True)
+
+    def test_station_flying_and_stats_follow_live_counters_and_copy(self):
+        game, ship = self._registered_spacecraft(603268, zone="battlefield")
+        ship.counters["charge"] = 6
+        bear = self.add(game.engine, "Grizzly Bears")
+        clear = self.add(game.engine, "Vampire Hexmage")
+        animate = self.add(game.engine, "Karn's Touch", zone="hand")
+        scenario.prepare_checkpoint(self, game, mana={"U": 2})
+        self.assertIsNone(game.engine._effective_card_data(ship)["power"])
+        self.assertNotIn("creature", game.engine._effective_type_parts(ship)[0])
+        self._station(game, ship, bear)
+        self.assertIsNone(self.resolve(game))
+        current = game.state.cards[ship.object_id]
+        self.assertEqual(8, current.counters["charge"])
+        self.assertTrue({"creature", "artifact"} <= set(game.engine._effective_type_parts(current)[0]))
+        self.assertIn("flying", game.engine._combat_keywords(current))
+        self.assertEqual((5, 5), tuple(game.engine._numeric_stat(ship.object_id, k) for k in ("power", "toughness")))
+        remove, = [a for a in self.actions(game) if a["id"].startswith(f"activate:{clear.ref}:")]
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": remove["id"], "targets": [current.ref]})
+        self.assertIsNone(self.resolve(game))
+        current = game.state.cards[ship.object_id]
+        self.assertNotIn("charge", current.counters)
+        self.assertNotIn("creature", game.engine._effective_type_parts(current)[0])
+        self.assertNotIn("flying", game.engine._combat_keywords(current))
+        self.assertIsNone(game.engine._effective_card_data(current)["power"])
+        self.cast(game, "A", animate, [current.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((2, 2), tuple(game.engine._numeric_stat(ship.object_id, k) for k in ("power", "toughness")))
+        self.assertNotIn("flying", game.engine._combat_keywords(game.state.cards[ship.object_id]))
+        self.replay(game, load=True)
+
+        # A copy gets the printed trigger and station, not the original's
+        # charge counters or creature status. The original belongs to B.
+        game, original = self._registered_spacecraft(603269, zone="battlefield", seat="B")
+        original.counters["charge"] = 8
+        steel = self.add(game.engine, "Sculpting Steel", zone="hand")
+        worker = self.add(game.engine, "Grizzly Bears")
+        rescue = self.add(game.engine, "Unsummon", zone="hand")
+        target = self.add(game.engine, "Ornithopter")
+        scenario.prepare_checkpoint(self, game, mana={"U": 1, "C": 3})
+        self.cast(game, "A", steel)
+        self.assertEqual("replacement.order", self.resolve(game).kind)
+        options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        choice, = [row for row in options if original.ref in row["id"] and not row["id"].startswith("decline:")]
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "replacement": choice["id"]})
+        self.assertEqual("semantic.target", self.resolve(game).kind)
+        self._announce_entry(game, [target.ref])
+        self.cast(game, "A", rescue, [target.ref])
+        self.assertIsNone(self.resolve(game))
+        copy = game.state.cards[steel.object_id]
+        self.assertFalse(copy.phased_out)
+        self.assertNotIn("charge", copy.counters)
+        self.assertNotIn("creature", game.engine._effective_type_parts(copy)[0])
+        self.assertNotIn("flying", game.engine._combat_keywords(copy))
+        self.assertIsNone(game.engine._effective_card_data(copy)["power"])
+        self._station(game, copy, worker)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(2, game.state.cards[copy.object_id].counters["charge"])
+        self.assertEqual(8, game.state.cards[original.object_id].counters["charge"])
+        self.replay(game, load=True)
+
+        # How long the artifact was controlled matters, not how long it
+        # was a creature. Qualify both ships during this turn's first main.
+        checked = set()
+        for established in (False, True):
+            with self.subTest(established=established):
+                game, ship = self._registered_spacecraft(603271 + established, zone="battlefield")
+                ship.counters["charge"] = 6
+                ship.acquired_control_turn_count = -1 if established else game.state.players["A"].turns_begun
+                worker = self.add(game.engine, "Grizzly Bears")
+                escort = self.add(game.engine, "Shivan Dragon")
+                escort.acquired_control_turn_count = -1
+                scenario.prepare_checkpoint(self, game)
+                self._station(game, ship, worker)
+                self.assertIsNone(self.resolve(game))
+                self.until(game, lambda g: g.state.pending_decision is not None
+                           and g.state.pending_decision.kind == "combat.attackers")
+                attack = {"action_id": "attack", "attackers": {ship.ref: "B"}}
+                if established:
+                    scenario.accepted_action(self, game.act, "pilot:A", attack)
+                    self.assertIn(ship.object_id, game.state.combat.attackers)
+                else:
+                    self.reject(game, "pilot:A", attack)
+                self.replay(game, load=True)
+                checked.add(established)
+        self.assertEqual({False, True}, checked)
+
+    def test_entry_phase_rejects_an_unbound_source_or_widened_contract(self):
+        from dataclasses import replace
+        from types import SimpleNamespace
+
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.phasing_model import (
+            SOURCE_ENTRY_PHASE_OUT_CAPABILITY, optional_entry_phase_out_effect, optional_entry_phase_out_schema,
+        )
+        from quorune.semantic_runtime import default_semantic_handler_registry
+        from quorune.semantic_runtime.context import SemanticNodeError
+
+        game, ship = self._registered_spacecraft(603270, zone="battlefield")
+        program, = [p for p in game.engine.semantics.programs_for_oracle(ship.oracle_id)
+                    if p.event == "permanent.enter.self"]
+        effect, = program.effects
+        schema = program.target_schema
+
+        def binding(changed):
+            return bind_semantic_program_runtime(changed, capability_registry=self.registry,
+                                                 profile="commander_review")
+
+        self.assertTrue(binding(program)["strict"])
+        for out in (SOURCE_ENTRY_PHASE_OUT_CAPABILITY, "permanent.phasing.fixed_phase_out",
+                    "untap.phasing.keyword", "target.revalidate_resolution"):
+            with self.subTest(withdrawn=out):
+                remaining = [key for key in program.capability_dependencies if key != out]
+                closure = self.registry.closure(remaining, profile="commander_review").to_dict()
+                failed = binding(replace(program, capability_dependencies=remaining, capability_closure=closure))
+                self.assertFalse(failed["strict"])
+                self.assertIn("capability:undeclared_runtime_dependency:" + out, failed["blockers"])
+        for change in (
+            {"event": "permanent.leave.self"}, {"active_zone": "stack"},
+            {"target_schema": {**schema, "controller_relation": "opponent"}},
+            {"target_schema": {**schema, "source_exclusion": True}},
+            {"target_schema": {**schema, "up_to": True}},
+            {"target_schema": {**schema, "up_to": 2}},
+            {"effects": [{**effect, "include_source": 1}]},
+            {"effects": [{**effect, "maximum_targets": True}]},
+            {"effects": [{**effect, "cards": "$target.0"}]},
+            {"effects": [optional_entry_phase_out_effect()], "target_schema": optional_entry_phase_out_schema()},
+        ):
+            with self.subTest(change=change):
+                self.assertFalse(binding(replace(program, **change))["strict"])
+        handlers = default_semantic_handler_registry()
+        context = SimpleNamespace(source=None, actor="A", default_reason="Entry phasing")
+        for cards in ([], ["first", "second"], ["first", "first"]):
+            with self.subTest(cards=cards), self.assertRaises(SemanticNodeError):
+                handlers.lower({**effect, "cards": cards}, context)
+        with patch("quorune.compiler.source_self_effect_templates._entry_target_effect", return_value=None):
+            omitted = compile_oracle_card(self.db.lookup(self.spacecraft, fuzzy=False),
+                                          capability_registry=self.registry, capability_profile="commander_review")
+        self.assertNotEqual("exact", omitted.status)
 
     def test_convoke_phases_only_controlled_nonlands_in_one_batch_and_replays(self):
         session = self.session(702_281)
