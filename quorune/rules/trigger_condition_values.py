@@ -47,6 +47,10 @@ def _opponent_event_condition(host, condition, *, source, context):
     field=condition.get('field')
     from .event_damage_sources import GOADED_ATTACK_FIELD, declared_attacker_is_goaded
 
+    from ..source_damage_death import OPPOSING_DEATH_FIELD, previous_controller_is_opponent
+
+    if field == OPPOSING_DEATH_FIELD:
+        return True, previous_controller_is_opponent(host, source, context)
     if field == "opponent_lost_while_source_present":
         from .share_the_spoils import source_survives_opponent_loss
         return True, source_survives_opponent_loss(host, source, context)

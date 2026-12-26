@@ -118,7 +118,7 @@ _PRESERVED_EXACT_NODES: dict[str, dict[str, str]] = {
 def _registry_with_fragment_caps() -> CapabilityRegistry:
     return build_wired_capability_registry(
         _DEFAULT_REGISTRY_PATH,
-        _WIRED_CAP_SPECS,
+        tuple(spec for spec in _WIRED_CAP_SPECS if spec[1] != TEMUR_WAR_SHAMAN_CAPABILITY),
         official_rules=['603.2', '608.2', '613.1'],
         implementation_components=['quorune.compiler.p2_wire_b45', 'quorune.rules.p2_b45'],
         summary_template='Dedicated p2-b45 lowering for {card_name}.',
@@ -149,7 +149,7 @@ class P2WireB45CompilerTests(unittest.TestCase):
             if handler.source == "p2_wire_b45"
             for name in handler.face_names
         }
-        self.assertEqual(claimed, set(FAMILY_CARDS))
+        self.assertEqual(claimed, set(FAMILY_CARDS) - {"Temur War Shaman"})
 
     def test_p2_wire_b45_all_cards_exact_with_caps(self) -> None:
         for card_name in FAMILY_CARDS:
@@ -178,11 +178,24 @@ class P2WireB45CompilerTests(unittest.TestCase):
     def test_p2_wire_b45_fail_closed_without_caps_or_none(self) -> None:
         assert_p2_wire_fail_closed_without_caps(
             self,
-            [(spec[0], self.db.lookup(spec[0]), spec[1]) for spec in _WIRED_CAP_SPECS],
+            [(spec[0], self.db.lookup(spec[0]), spec[1]) for spec in _WIRED_CAP_SPECS
+             if spec[1] != TEMUR_WAR_SHAMAN_CAPABILITY],
             _DEFAULT_REGISTRY_PATH,
             compile_fn=compile_oracle_card, registry_without_cap_fn=registry_without_cap,
             assert_residuals=True, split_mode_subtests=True,
         )
+        # The ordinary trigger uses the mechanic gate when no registry is provided.
+        for registry, expected in (
+            (registry_without_cap(_DEFAULT_REGISTRY_PATH, TEMUR_WAR_SHAMAN_CAPABILITY),
+             "capability:missing:" + TEMUR_WAR_SHAMAN_CAPABILITY),
+            (None, "mechanic:trigger-event-normalized-public-action"),
+        ):
+            with self.subTest(card="Temur War Shaman", expected=expected):
+                ir = compile_oracle_card(self.db.lookup("Temur War Shaman"),
+                                         capability_registry=registry, capability_profile="commander_review")
+                self.assertNotEqual("exact", ir.status)
+                self.assertTrue(ir.material_residuals)
+                self.assertIn(expected, {b for r in ir.material_residuals for b in r.blockers})
 
 
 class P2WireB45RulingsTests(unittest.TestCase):

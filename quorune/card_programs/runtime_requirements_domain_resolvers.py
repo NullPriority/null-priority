@@ -134,6 +134,10 @@ def collect_value_requirements(program: Any, mods: Mapping[str, Any]):
         required.update(mods["_m2_rules_same_turn_life_gain_loss"].runtime_dependencies(program))
     except (ValueError, TypeError) as exc:
         blockers.add(f"runtime_turn_creature_cast_draw:invalid:{exc}")
+    try:
+        required.update(mods["_m2_rules_exile_count_reveal"].immediate_program_dependencies(program))
+    except (KeyError, ValueError, TypeError) as exc:
+        blockers.add(f"runtime_immediate_exile_count_reveal:invalid:{exc}")
     if program.provenance.get("template_id") == mods["_m2_rules_exile_count_reveal"].TEMPLATE or any(mods["_m2_rules_exile_count_reveal"].FIELD in e for e in program.effects):
         if not mods["_m2_rules_exile_count_reveal"].closed(program):
             blockers.add("runtime_exile_count_reveal:invalid")

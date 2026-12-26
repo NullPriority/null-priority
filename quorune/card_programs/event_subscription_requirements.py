@@ -182,10 +182,14 @@ def _collect_remaining_event_dependencies(program, subscriptions, required):
         required.add('trigger.event.normalized_public_action')
     _collect_shared_subscription_dependencies(program, subscriptions, required)
     required.update(upkeep_hand_runtime_dependencies(program), dungeon_completion_dependencies(program, subscriptions))
+    from ..source_damage_death import opposing_death_draw_dependencies
+    required.update(opposing_death_draw_dependencies(program))
     required.update(commander_intervening_runtime_dependencies(program))
     required.update(controller_keyword_absence_runtime_dependencies(program))
     required.update(greatest_artifact_upkeep_runtime_dependencies(program))
     required.update(older_source_end_step_return_dependencies(program))
+    from ..rules.command_source_triggers import command_upkeep_runtime_dependencies
+    required.update(command_upkeep_runtime_dependencies(program))
     required.update(death_keyword_absence_runtime_dependencies(program))
     required.update(face_transition_event_dependencies(program, subscriptions))
 

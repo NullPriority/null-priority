@@ -108,7 +108,8 @@ class P2WireSA25CompilerTests(unittest.TestCase):
 
     def test_p2_wire_sa_25_handlers_discovered(self) -> None:
         assert_p2_wire_handlers_discovered(
-            self, "p2_wire_sa_25", FAMILY_CARDS, ALREADY_EXACT_CARDS, discover_fn=discover_p2_face_handlers,
+            self, "p2_wire_sa_25", set(FAMILY_CARDS) - {"Moonstone, Harsh Mistress"},
+            (*ALREADY_EXACT_CARDS, "Moonstone, Harsh Mistress"), discover_fn=discover_p2_face_handlers,
         )
 
     def test_p2_wire_sa_25_all_cards_exact_with_caps(self) -> None:
@@ -145,14 +146,16 @@ class P2WireSA25CompilerTests(unittest.TestCase):
 
         ms_ir = compile_oracle_card(
             self.db.lookup("Moonstone, Harsh Mistress"),
-            capability_registry=self.reg_with_caps,
+            capability_registry=default_reg,
             capability_profile="commander_review",
         )
         ms_nodes = {n.node_id: n for n in ms_ir.faces[0].nodes}
         self.assertEqual(ms_nodes["front:n1"].template_id, "printed-keyword-list-v1")
         self.assertTrue(ms_nodes["front:n1"].lowerable)
-        self.assertEqual(ms_nodes["front:n2"].template_id, "p2-sa-25-moonstone-discard-impulse-v1")
-        self.assertFalse(ms_nodes["front:n2"].lowerable)
+        self.assertEqual(ms_ir.status, "exact", ms_ir.material_residuals)
+        self.assertTrue(ms_nodes["front:n2"].lowerable)
+        self.assertEqual(ms_nodes["front:n2"].event, "card.discarded")
+        self.assertIn(MOONSTONE_CAPABILITY, ms_nodes["front:n2"].capability_dependencies)
 
         nyami_ir = compile_oracle_card(
             self.db.lookup("N'Yami-Class Mother Ship"),
@@ -171,6 +174,21 @@ class P2WireSA25CompilerTests(unittest.TestCase):
         for card_name, cap_id, _deps in _WIRED_CAP_SPECS:
             with self.subTest(card=card_name, cap=cap_id):
                 record = self.db.lookup(card_name)
+                if cap_id == MOONSTONE_CAPABILITY:
+                    missing = compile_oracle_card(
+                        record, capability_registry=registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id),
+                        capability_profile="commander_review",
+                    )
+                    self.assertNotEqual("exact", missing.status)
+                    self.assertIn(f"capability:missing:{cap_id}",
+                                  {b for r in missing.material_residuals for b in r.blockers})
+                    none = compile_oracle_card(
+                        record, capability_registry=None, capability_profile="commander_review",
+                    )
+                    self.assertNotEqual("exact", none.status)
+                    self.assertIn("mechanic:discarded-card-graveyard-exile",
+                                  {b for r in none.material_residuals for b in r.blockers})
+                    continue
                 assert_wire_card_missing_capability(
                     self, record, cap_id,
                     lambda: compile_oracle_card, lambda: (lambda missing_cap: registry_without_cap(_DEFAULT_REGISTRY_PATH, missing_cap)),

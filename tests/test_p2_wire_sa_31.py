@@ -164,7 +164,8 @@ class P2WireSA31CompilerTests(unittest.TestCase):
             if handler.source == "p2_wire_sa_31"
             for name in handler.face_names
         }
-        self.assertEqual(claimed, set(FAMILY_CARDS))
+        self.assertIn("Redcap Gutter-Dweller", FAMILY_CARDS)
+        self.assertEqual(claimed, set(FAMILY_CARDS) - {"Redcap Gutter-Dweller"})
 
     def test_p2_wire_sa_31_all_cards_exact_with_caps(self) -> None:
         for card_name in FAMILY_CARDS:
@@ -199,11 +200,13 @@ class P2WireSA31CompilerTests(unittest.TestCase):
         self.assertTrue(rc_nodes["front:n1"].lowerable)
         self.assertEqual(rc_nodes["front:n2"].template_id, "create-fixed-creature-token-v2")
         self.assertTrue(rc_nodes["front:n2"].lowerable)
-        self.assertEqual(
-            rc_nodes["front:n3"].template_id,
-            "p2-sa-31-redcap-upkeep-sac-impulse-v1",
-        )
-        self.assertFalse(rc_nodes["front:n3"].lowerable)
+        upkeep = rc_nodes["front:n3"]
+        self.assertEqual("fixed-counter-step-trigger-v1", upkeep.template_id)
+        self.assertTrue(upkeep.exact and upkeep.lowerable)
+        self.assertIn(REDCAP_GUTTER_DWELLER_CAPABILITY, upkeep.capability_dependencies)
+        paid, = upkeep.effects
+        self.assertEqual(6, paid["payment"]["schema_version"])
+        self.assertEqual(["place_counters", "fixed_impulse_access"], [child["op"] for child in paid["effects"]])
 
         rh_ir = compile_oracle_card(
             self.db.lookup("Rundvelt Hordemaster"),
@@ -237,6 +240,24 @@ class P2WireSA31CompilerTests(unittest.TestCase):
         for card_name, cap_id, _deps in _WIRED_CAP_SPECS:
             with self.subTest(card=card_name, cap=cap_id):
                 record = self.db.lookup(card_name)
+                if cap_id == REDCAP_GUTTER_DWELLER_CAPABILITY:
+                    # The counter trigger now lowers through dependency_gate.
+                    for registry, required in (
+                        (registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id), {"capability:missing:" + cap_id}),
+                        (None, {"mechanic:fixed-counter-event-trigger", "mechanic:fixed-optional-mana-payment"}),
+                    ):
+                        with self.subTest(blockers=sorted(required)):
+                            ir = compile_oracle_card(record, capability_registry=registry,
+                                                    capability_profile="commander_review")
+                            self.assertNotEqual("exact", ir.status)
+                            upkeep, = [node for node in ir.faces[0].nodes if node.node_id == "front:n3"]
+                            self.assertEqual("fixed-counter-step-trigger-v1", upkeep.template_id)
+                            self.assertFalse(upkeep.exact)
+                            self.assertTrue(upkeep.residual_ids)
+                            blockers = {b for residual in ir.material_residuals
+                                        if residual.residual_id in upkeep.residual_ids for b in residual.blockers}
+                            self.assertTrue(required <= blockers, blockers)
+                    continue
                 assert_wire_card_missing_capability(
                     self, record, cap_id,
                     lambda: compile_oracle_card, lambda: (lambda missing_cap: registry_without_cap(_DEFAULT_REGISTRY_PATH, missing_cap)),

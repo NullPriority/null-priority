@@ -237,6 +237,12 @@ def _linked_zone_move_requirements(program, required, blockers):
     from ..rules.linked_color_cast_exile import linked_color_cast_exile_dependencies
 
     _library_search_runtime_requirements(program, required, blockers)
+    from ..rules.linked_graveyard_combat import dependencies as station_graveyard_dependencies
+
+    try:
+        required.update(station_graveyard_dependencies(program))
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        blockers.add(f"runtime_linked_graveyard_station:invalid:{exc}")
     try:
         from ..rules.linked_hand_copy_cast import linked_hand_copy_requirements
         from ..rules.linked_hand_mana import linked_hand_mana_program_dependencies

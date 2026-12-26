@@ -223,7 +223,10 @@ def event_source_incarnation_context(source: Any, program: Any) -> dict[str, str
     from .token_entry_resolution_ordinal import TEMPLATE as TOKEN_ENTRY_ORDINAL_TEMPLATE
     from .landfall_resolution_ordinal import TEMPLATE as LANDFALL_ORDINAL_TEMPLATE
     from .tap_enchanted_unattach_equipment import TEMPLATE as TAP_ENCHANTED_UNATTACH_TEMPLATE
-    from .self_death_exile_reflexive import TEMPLATE as SELF_DEATH_EXILE_REFLEXIVE_TEMPLATE
+    from .self_death_exile_reflexive import (
+        TEMPLATE as SELF_DEATH_EXILE_REFLEXIVE_TEMPLATE,
+        RETURN_TEMPLATE as SELF_DEATH_RETURN_TEMPLATE,
+    )
     from .entry_pay_life_counters import TEMPLATE as ENTRY_PAY_LIFE_COUNTERS_TEMPLATE
     from .hit_counter_combat_exile import TEMPLATE as HIT_COUNTER_COMBAT_EXILE_TEMPLATE
     from .sacrifice_reveal_creature_demon import TEMPLATE as SACRIFICE_REVEAL_DEMON_TEMPLATE
@@ -232,6 +235,7 @@ def event_source_incarnation_context(source: Any, program: Any) -> dict[str, str
             or program.provenance.get("template_id") in {
                 TOKEN_ENTRY_ORDINAL_TEMPLATE, LANDFALL_ORDINAL_TEMPLATE,
                 TAP_ENCHANTED_UNATTACH_TEMPLATE, SELF_DEATH_EXILE_REFLEXIVE_TEMPLATE,
+                SELF_DEATH_RETURN_TEMPLATE,
                 ENTRY_PAY_LIFE_COUNTERS_TEMPLATE,
                 HIT_COUNTER_COMBAT_EXILE_TEMPLATE,
                 SACRIFICE_REVEAL_DEMON_TEMPLATE,

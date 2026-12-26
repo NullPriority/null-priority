@@ -18,6 +18,9 @@ def _prepare_available_optional_effect(host, item, raw_effect, effect):
     if unavailable_optional_combat_removal(host, raw_effect, effect):
         return None
     try:
+        from ..rules.self_death_exile_reflexive import unavailable_return_exile
+        if unavailable_return_exile(host, item, effect):
+            return None
         from ..rules.p2_b38 import unavailable_optional_combat_ending
         if unavailable_optional_combat_ending(host, item, raw_effect, effect):
             return None

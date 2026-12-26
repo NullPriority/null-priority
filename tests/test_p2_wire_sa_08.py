@@ -101,7 +101,8 @@ class P2WireSa08CompilerTests(unittest.TestCase):
             if handler.source.startswith("p2_wire_specs.sa_01_14:sa-08-")
             for name in handler.face_names
         }
-        self.assertEqual(claimed, set(RESIDUAL_CARDS))
+        self.assertEqual(claimed, set(RESIDUAL_CARDS) - {"S.S. Botany Bay"})
+        self.assertNotIn("S.S. Botany Bay", claimed)
         self.assertNotIn("Queen's Diamond", claimed)
 
     def test_p2_wire_sa_08_all_cards_exact_with_caps(self) -> None:
@@ -177,8 +178,14 @@ class P2WireSa08CompilerTests(unittest.TestCase):
         self.assertEqual(bb_nodes["front:n3"].template_id, "printed-keyword-list-v1")
         self.assertTrue(bb_nodes["front:n3"].lowerable)
         self.assertEqual(bb_nodes["front:station-symbol-scope"].template_id, "station-symbol-scopes-v1")
-        self.assertFalse(bb_nodes["front:n1"].lowerable)
-        self.assertFalse(bb_nodes["front:n4"].lowerable)
+        from quorune.rules.linked_graveyard_combat import ACTIVATION_TEMPLATE, RETURN_TEMPLATE
+
+        self.assertEqual(len(bb_ir.faces[0].nodes), 5)
+        for node, template in (("front:n1", ACTIVATION_TEMPLATE), ("front:n4", RETURN_TEMPLATE)):
+            self.assertEqual(bb_nodes[node].template_id, template)
+            self.assertTrue(bb_nodes[node].lowerable)
+            self.assertTrue(bb_nodes[node].exact)
+        self.assertEqual(bb_nodes["front:n1"].effects[0]["binding_id"], bb_nodes["front:n4"].effects[0]["binding_id"])
 
         # Shuttlecraft Galileo preserves n1, n2, n3, station-symbol-scope
         sg_record = self.db.lookup("Shuttlecraft Galileo")

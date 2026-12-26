@@ -284,6 +284,27 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
     )
     if early is not None:
         return early
+    if "goaded creatures" in material_line.casefold():
+        from .goad_templates import goaded_damage_treasure_node
+
+        node = goaded_damage_treasure_node(
+            node_id=node_id, line=line, material_line=material_line, span=span,
+            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        )
+        if node is not None:
+            return node
+    ordered = _ordered_typed_event_builders()
+    source = dict(node_id=node_id, line=line, material_line=material_line, span=span,
+                  capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
+    for build, needs_name in ordered:
+        arguments = {**source, "card_name": card_name} if needs_name else source
+        if node := build(**arguments):
+            return node
+    return None
+
+
+def _ordered_typed_event_builders():
+    """Keep the original lazy imports and bind the event builders in precedence order."""
     global _LAZY_IMPORTS_EARLY_TYPED_EVENT_NODE
     if _LAZY_IMPORTS_EARLY_TYPED_EVENT_NODE is None:
         from . import (
@@ -351,8 +372,11 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
     from .scheduled_player_triggers import end_step_greater_land_tokens_node
     from .source_sacrifice_templates import death_source_sacrifice_token_node
 
+    from .command_source_triggers import command_source_upkeep_node
+
     # The first exact producer owns the original clause.
-    ordered = (
+    return (
+        (command_source_upkeep_node, True),
         (death_source_sacrifice_token_node, False),
         (end_step_greater_land_tokens_node, False),
         (death_toughness_return_node, True),
@@ -424,13 +448,6 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
         (_entrant_conditional_exile_node, True),
         (_first_x_spell_copy_node, False),
     )
-    source = dict(node_id=node_id, line=line, material_line=material_line, span=span,
-                  capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
-    for build, needs_name in ordered:
-        arguments = {**source, "card_name": card_name} if needs_name else source
-        if node := build(**arguments):
-            return node
-    return None
 
 
 _MODIFIED_AURA_CAST_DRAW = re.compile(

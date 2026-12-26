@@ -165,7 +165,12 @@ class AttachmentDestructionRegistrationTests(unittest.TestCase):
                             promote_exact_effect_programs=True,promote_exact_capability_declarations=True)
                         program=compile_best_available_card_program(db,card,semantic_registry=semantics,capability_registry=registry,capability_profile='commander_review')
                         bound=bind_card_program_runtime(program,capability_registry=registry,profile='commander_review')
-                        self.assertEqual(name in CANDIDATES,bool(bound['strict_capability_ready'] and bound['trust_basis']=='capability_closed'),bound['blockers'])
+                        self.assertTrue(bound['strict_capability_ready'], bound['blockers'])
+                        self.assertEqual('capability_closed', bound['trust_basis'])
+                        if name == 'Harsh Mercy':
+                            spell, = semantics.programs_for_oracle(card.oracle_id)
+                            self.assertNotIn('permanent.destroy.attached_set', spell.capability_dependencies)
+                            self.assertEqual('p2_b3_09_harsh_mercy_resolve', spell.effects[0]['op'])
 
 
 class AttachmentDestructionGameplayTests(unittest.TestCase):

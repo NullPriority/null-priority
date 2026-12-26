@@ -219,6 +219,13 @@ def bound_trigger_effect_template(binding, body, *, card_name, effect_template, 
     )
 
     if (_is_binding(binding, body, TURN_FACE_UP_EVENT, "controlled_permanent_turned_face_up")):
+        if _norm_quote(body) == "if it's a creature, you may have it fight target creature you don't control.":
+            from ..rules import turned_face_up_fight
+
+            if (binding.event_condition == turned_face_up_fight.condition()
+                    and turned_face_up_fight.CAPABILITY in binding.public_capabilities):
+                return turned_face_up_fight.result(), True
+            return (None, (), None, ()), False
         pump = re.fullmatch(
             r"if it's a creature, it gets (?P<power>[+-]\d+)/(?P<toughness>[+-]\d+) until end of turn\.?",
             _norm(body.replace("’", "'")), re.IGNORECASE,

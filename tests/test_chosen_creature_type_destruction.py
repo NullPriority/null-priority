@@ -199,8 +199,15 @@ class ChosenCreatureTypeDestructionTests(InheritedNativeFixture, unittest.TestCa
                 self.assertLessEqual(set(CREATURE_TYPE_DESTRUCTION_DEPENDENCIES), set(program.capability_dependencies))
                 effect, = program.effects
                 self.assertIs(mode, ChosenCreatureTypeDestruction.from_effect(effect))
-        unrepresented, _ = register_card(self.db, self.registry, "Harsh Mercy")
-        self.assertFalse(unrepresented["strict_capability_ready"], unrepresented)
+        # Harsh Mercy has a separate APNAP round, never the single-controller instruction.
+        mercy, semantics = register_card(self.db, self.registry, "Harsh Mercy")
+        self.assertTrue(mercy["strict_capability_ready"], mercy["blockers"])
+        self.assertEqual("capability_closed", mercy["trust_basis"])
+        spell, = semantics.programs_for_oracle(self.db.lookup("Harsh Mercy", fuzzy=False).oracle_id)
+        self.assertIn("spell.harsh_mercy.each_player_creature_type_destroy_no_regen", spell.capability_dependencies)
+        self.assertNotIn(CREATURE_TYPE_DESTRUCTION_CAPABILITY, spell.capability_dependencies)
+        with self.assertRaises(ValueError):
+            ChosenCreatureTypeDestruction.from_effect(spell.effects[0])
 
     def test_actual_extinction_destroys_matching_players_creatures_and_regeneration_applies(self):
         game = self.session(6494140)

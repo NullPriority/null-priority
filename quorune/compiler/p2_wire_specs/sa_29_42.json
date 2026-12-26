@@ -414,46 +414,6 @@
       ]
     },
     {
-      "handler_id": "sa-31-redcap-gutter-dweller",
-      "card_name": "Redcap Gutter-Dweller",
-      "face_name": "Redcap Gutter-Dweller",
-      "source": "p2_wire_sa_31",
-      "nodes": [
-        {
-          "match": {
-            "equals": "At the beginning of your upkeep, you may sacrifice another creature. If you do, put a +1/+1 counter on this creature and exile the top card of your library. You may play that card this turn."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "template_id": "p2-sa-31-redcap-upkeep-sac-impulse-v1",
-          "effects": [
-            {
-              "op": "p2_sa_31_redcap_upkeep_sac_impulse",
-              "p2_sa_31_version": 1
-            }
-          ],
-          "capability_deps": [
-            "counter.producer.chosen_kind",
-            "trigger.placement.apnap",
-            "trigger.upkeep.may_sacrifice_other_creature_counter_and_impulse_play",
-            "zone.impulse_access.declared_count"
-          ],
-          "reason": "Redcap Gutter-Dweller requires an upkeep trigger that optionally sacrifices another creature to put a +1/+1 counter on itself and exile the top card for play permission this turn.",
-          "event": "step.upkeep",
-          "mechanics": [
-            "upkeep-trigger",
-            "optional-sacrifice",
-            "plus1-counter",
-            "impulse-play"
-          ],
-          "node_id": "front:n3",
-          "preserve_fields": [
-            "event_condition"
-          ]
-        }
-      ]
-    },
-    {
       "handler_id": "sa-31-rundvelt-hordemaster",
       "card_name": "Rundvelt Hordemaster",
       "face_name": "Rundvelt Hordemaster",
@@ -1503,42 +1463,6 @@
             "cr-702-116-myriad"
           ],
           "node_id": "front:n1"
-        }
-      ]
-    },
-    {
-      "handler_id": "sa-35-nev-the-practical-dean",
-      "card_name": "Nev, the Practical Dean",
-      "face_name": "Nev, the Practical Dean",
-      "source": "p2_wire_sa_35",
-      "nodes": [
-        {
-          "match": {
-            "equals": "Whenever you cast your first spell with {X} in its mana cost each turn, put X +1/+1 counters on Nev."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "template_id": "p2-sa-35-nev-first-x-spell-counters-v1",
-          "effects": [
-            {
-              "op": "p2_sa_35_nev_first_x_spell_counters",
-              "p2_sa_35_version": 1
-            }
-          ],
-          "capability_deps": [
-            "counter.producer.dynamic_self_entry",
-            "trigger.event.normalized_public_action",
-            "trigger.first_x_spell_cast.put_x_plus1_counters",
-            "trigger.placement.apnap"
-          ],
-          "reason": "Nev, the Practical Dean requires first-X-spell-each-turn trigger placing X +1/+1 counters.",
-          "event": "spell.cast",
-          "mechanics": [
-            "x-spell-watcher",
-            "plus-one-counters",
-            "cr-107-3-x-costs"
-          ],
-          "node_id": "front:n2"
         }
       ]
     },

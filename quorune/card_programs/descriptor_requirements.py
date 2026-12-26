@@ -621,6 +621,8 @@ def _turn_phase_payload_dependencies(value: Mapping[str, Any]) -> tuple[str, ...
     if not _MODS_LOADED:
         _load_lazy_modules()
 
+    if _m_rules_exile_count_reveal.IMMEDIATE_FIELD in value:
+        return _m_rules_exile_count_reveal.immediate_payload_dependencies(value)
     if _m_rules_exile_count_reveal.FIELD in value:
         if value != _m_rules_exile_count_reveal.EFFECT:
             raise ValueError("Only the original exile instruction may schedule a counted reveal")

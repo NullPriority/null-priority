@@ -2184,50 +2184,6 @@
       "source": "p2_wire_sa_22"
     },
     {
-      "handler_id": "sa-22-hawkeye-avenging-archer",
-      "card_name": "Hawkeye, Avenging Archer",
-      "face_name": "Hawkeye, Avenging Archer",
-      "expected_node_count": 3,
-      "require_siblings_exact": true,
-      "nodes": [
-        {
-          "match": {
-            "equals": "Whenever a creature an opponent controls dies, if Hawkeye dealt damage to it this turn, draw a card."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "creature.dies",
-          "template_id": "p2-sa-22-hawkeye-dies-draw-v1",
-          "effects": [
-            {
-              "op": "p2_sa_22_hawkeye_dies_draw_trigger",
-              "p2_sa_22_version": 1
-            }
-          ],
-          "mechanics": [
-            "p2-sa-22-hawkeye-damaged-this-turn-dies",
-            "cr-603-4-intervening-if",
-            "cr-700-4-dies"
-          ],
-          "capability_deps": [
-            "trigger.dies.opponent_creature_damaged_by_source_this_turn_draw",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap",
-            "zone.draw.library_to_hand"
-          ],
-          "lowerable": false,
-          "reason": "Hawkeye, Avenging Archer requires drawing a card when a creature an opponent controls dies after Hawkeye dealt damage to it this turn.",
-          "node_index": 1,
-          "preserve_fields": [
-            "cost",
-            "event_condition",
-            "target_schema"
-          ]
-        }
-      ],
-      "source": "p2_wire_sa_22"
-    },
-    {
       "handler_id": "sa-22-heart-shaped-herb",
       "card_name": "Heart-Shaped Herb",
       "face_name": "Heart-Shaped Herb",
@@ -2516,51 +2472,6 @@
             "op": "eq",
             "value": "$source.controller"
           }
-        }
-      ],
-      "source": "p2_wire_sa_23"
-    },
-    {
-      "handler_id": "sa-23-iron-monger-sadistic-tycoon",
-      "card_name": "Iron Monger, Sadistic Tycoon",
-      "face_name": "Iron Monger, Sadistic Tycoon",
-      "expected_node_count": 2,
-      "require_siblings_exact": true,
-      "nodes": [
-        {
-          "match": {
-            "equals": "Whenever a creature you control connives, put a +1/+1 counter on each Villain you control."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "creature.connives",
-          "template_id": "p2-sa-23-iron-monger-connive-v1",
-          "effects": [
-            {
-              "op": "p2_sa_23_iron_monger_connive",
-              "p2_sa_23_version": 1
-            }
-          ],
-          "mechanics": [
-            "p2-sa-23-iron-monger-connive-villain-counters",
-            "cr-122-1a-plus-one-counter",
-            "cr-701-50-connive"
-          ],
-          "capability_deps": [
-            "counter.producer.fixed_effect",
-            "hand.connive.fixed_count",
-            "trigger.connive.controlled_creature_counters_each_villain",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap"
-          ],
-          "lowerable": false,
-          "reason": "Iron Monger, Sadistic Tycoon requires putting a +1/+1 counter on each Villain you control whenever a creature you control connives.",
-          "node_index": 1,
-          "preserve_fields": [
-            "cost",
-            "event_condition",
-            "target_schema"
-          ]
         }
       ],
       "source": "p2_wire_sa_23"
@@ -3147,46 +3058,6 @@
       "source": "p2_wire_sa_25"
     },
     {
-      "handler_id": "sa-25-moonstone-harsh-mistress",
-      "card_name": "Moonstone, Harsh Mistress",
-      "face_name": "Moonstone, Harsh Mistress",
-      "nodes": [
-        {
-          "match": {
-            "equals": "Whenever you discard a card, you may exile that card from your graveyard. If you do, until the end of your next turn, you may play that card."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "player.discard",
-          "template_id": "p2-sa-25-moonstone-discard-impulse-v1",
-          "effects": [
-            {
-              "op": "p2_sa_25_moonstone_discard_impulse",
-              "p2_sa_25_version": 1
-            }
-          ],
-          "mechanics": [
-            "discard-trigger",
-            "exile-from-graveyard",
-            "impulse-play-next-turn"
-          ],
-          "capability_deps": [
-            "trigger.discard.may_exile_from_graveyard_play_until_next_turn",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap",
-            "zone.impulse_access.declared_count"
-          ],
-          "lowerable": false,
-          "reason": "Moonstone, Harsh Mistress requires a discard trigger that may exile the discarded card from the graveyard and grant play permission until the end of the controller's next turn.",
-          "node_id": "front:n2",
-          "preserve_fields": [
-            "event_condition"
-          ]
-        }
-      ],
-      "source": "p2_wire_sa_25"
-    },
-    {
       "handler_id": "sa-25-nyami-class-mother-ship",
       "card_name": "N'Yami-Class Mother Ship",
       "face_name": "N'Yami-Class Mother Ship",
@@ -3527,46 +3398,6 @@
         }
       ],
       "source": "p2_wire_sa_26"
-    },
-    {
-      "handler_id": "sa-27-puppet-master-string-puller",
-      "card_name": "Puppet Master, String Puller",
-      "face_name": "Puppet Master, String Puller",
-      "nodes": [
-        {
-          "match": {
-            "equals": "Whenever one or more goaded creatures deal combat damage to one of your opponents, create a Treasure token."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "combat_damage.opponent.goaded_batch",
-          "template_id": "p2-sa-27-puppet-master-goaded-treasure-v1",
-          "effects": [
-            {
-              "op": "p2_sa_27_puppet_master_goaded_treasure",
-              "p2_sa_27_version": 1
-            }
-          ],
-          "mechanics": [
-            "batch-combat-damage-trigger",
-            "goad",
-            "treasure-token"
-          ],
-          "capability_deps": [
-            "combat.goad.fixed_instruction",
-            "trigger.combat_damage_opponent.one_or_more_goaded_create_treasure",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap"
-          ],
-          "lowerable": false,
-          "reason": "Puppet Master, String Puller requires a batch combat-damage trigger creating a Treasure token when one or more goaded creatures deal combat damage to an opponent.",
-          "node_id": "front:n2",
-          "preserve_fields": [
-            "event_condition"
-          ]
-        }
-      ],
-      "source": "p2_wire_sa_27"
     },
     {
       "handler_id": "sa-27-rescue-pepper-potts",

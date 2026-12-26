@@ -327,7 +327,11 @@ def _occurrence_power_damage_capabilities(effect, target_schema, mechanics):
 
 
 def occurrence_power_damage_runtime_dependencies(program):
+    from .turned_face_up_fight import runtime_requirements
+
     leaves = tuple(occurrence_power_damage_in(program.effects))
+    if owners := runtime_requirements(program, leaves):
+        return owners
     if not leaves:
         return ()
     target_schema = program.target_schema

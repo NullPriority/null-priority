@@ -163,8 +163,11 @@ class P2WireSA35CompilerTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_p2_wire_sa_35_handlers_discovered(self) -> None:
+        generated = "Nev, the Practical Dean"
+        self.assertIn(generated, FAMILY_CARDS)
         assert_p2_wire_handlers_discovered(
-            self, "p2_wire_sa_35", FAMILY_CARDS, ALREADY_EXACT_CARDS, discover_fn=discover_p2_face_handlers,
+            self, "p2_wire_sa_35", set(FAMILY_CARDS) - {generated}, (*ALREADY_EXACT_CARDS, generated),
+            discover_fn=discover_p2_face_handlers,
         )
 
     def test_p2_wire_sa_35_all_cards_exact_with_caps(self) -> None:
@@ -211,7 +214,13 @@ class P2WireSA35CompilerTests(unittest.TestCase):
             nev.faces[0].nodes[0].template_id,
             "continuous-fixed-query-keyword-grant-v2",
         )
-        self.assertFalse(nev.faces[0].nodes[1].lowerable)
+        trigger = nev.faces[0].nodes[1]
+        self.assertTrue(trigger.exact and trigger.lowerable)
+        self.assertNotIn(NEV_CAPABILITY, trigger.capability_dependencies)
+        self.assertIn("trigger.event.first_x_cost_spell_cast", trigger.capability_dependencies)
+        self.assertEqual("place_counters", trigger.effects[0]["op"])
+        self.assertEqual("$source.zone_object", trigger.effects[0]["card"])
+        self.assertEqual("committed_cast_spell_x_value", trigger.effects[0]["amount"]["origin"])
 
         quint = compile_oracle_card(
             self.db.lookup("Quintorius, Loremaster"),
@@ -224,6 +233,13 @@ class P2WireSA35CompilerTests(unittest.TestCase):
 
     def test_p2_wire_sa_35_fail_closed_without_caps_or_none(self) -> None:
         for card_name, face_name, cap_id, _deps in _WIRED_CAP_SPECS:
+            if cap_id == NEV_CAPABILITY:
+                # The retired fragment must no longer supply the spell trigger.
+                without_wire = registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id)
+                current = compile_oracle_card(self.db.lookup(card_name), capability_registry=without_wire,
+                                              capability_profile="commander_review")
+                self.assertEqual("exact", current.status, current.material_residuals)
+                cap_id = "trigger.event.first_x_cost_spell_cast"
             with self.subTest(card=card_name, cap=cap_id):
                 record = self.db.lookup(card_name)
                 reg_missing = registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id)
@@ -249,7 +265,16 @@ class P2WireSA35CompilerTests(unittest.TestCase):
                 blockers_none = {
                     b for res in face_none.residuals for b in res.blockers
                 }
-                self.assertIn(f"capability:{cap_id}", blockers_none)
+                if card_name == "Nev, the Practical Dean":
+                    # The ordinary event compiler reports mechanics when no registry is supplied.
+                    denied = face_none.nodes[1]
+                    self.assertFalse(denied.exact)
+                    missing = {b for r in face_none.residuals if r.span.line == denied.span.line
+                               for b in r.blockers}
+                    self.assertIn("mechanic:scalar-effect-amount", missing)
+                    self.assertIn("mechanic:fixed-public-event-source-counter", missing)
+                else:
+                    self.assertIn(f"capability:{cap_id}", blockers_none)
 
     def test_p2_wire_sa_35_fragment_schema(self) -> None:
         data = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))

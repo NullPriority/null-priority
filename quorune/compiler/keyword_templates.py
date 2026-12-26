@@ -254,6 +254,11 @@ def keyword_mechanics(
     if modifier is not None:
         return (modifier.value,)
     known = {keyword.casefold() for keyword in card_keywords}
+    if "unearth" in known:
+        from ..unearth import ENERGY_UNEARTH_MATERIAL
+
+        if text == ENERGY_UNEARTH_MATERIAL:
+            return ("unearth",)
     if "madness" in known and text.casefold().startswith("madness\u2014"):
         from ..madness import life_madness_cost
         if life_madness_cost(text.rstrip(".") + "."):

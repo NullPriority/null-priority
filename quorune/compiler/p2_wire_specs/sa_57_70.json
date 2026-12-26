@@ -3152,41 +3152,6 @@
       ]
     },
     {
-      "handler_id": "sa-67-salvation-colossus",
-      "card_name": "Salvation Colossus",
-      "face_name": "Salvation Colossus",
-      "source": "p2_wire_sa_67",
-      "expected_node_count": 3,
-      "require_siblings_exact": true,
-      "nodes": [
-        {
-          "match": {
-            "startswith": "Unearth—Pay eight {E}."
-          },
-          "node_index": 2,
-          "kind": "activated_ability",
-          "active_zone": "graveyard",
-          "template_id": "p2-sa-67-salvation-colossus-unearth-v1",
-          "effects": [
-            {
-              "op": "p2_sa_67_salvation_unearth",
-              "p2_sa_67_version": 1
-            }
-          ],
-          "mechanics": [
-            "p2-sa-67",
-            "cr-702-84-unearth"
-          ],
-          "capability_deps": [
-            "activation.energy.fixed_payment",
-            "activation.unearth.energy_payment",
-            "activation.unearth.fixed_mana"
-          ],
-          "reason": "Salvation Colossus has Unearth—Pay eight {E}."
-        }
-      ]
-    },
-    {
       "handler_id": "sa-67-satya-aetherflux-genius",
       "card_name": "Satya, Aetherflux Genius",
       "face_name": "Satya, Aetherflux Genius",
@@ -3628,43 +3593,6 @@
             "value": "$source.ref"
           },
           "reason": "Ulamog's Nullifier requires processing two opponents' exiled cards to counter a spell."
-        }
-      ]
-    },
-    {
-      "handler_id": "sa-69-unstable-amulet",
-      "card_name": "Unstable Amulet",
-      "face_name": "Unstable Amulet",
-      "source": "p2_wire_sa_69",
-      "expected_node_count": 3,
-      "require_siblings_exact": true,
-      "nodes": [
-        {
-          "match": {
-            "startswith": "{T}, Pay {E}{E}: Exile the top card of your library."
-          },
-          "node_index": 2,
-          "kind": "activated_ability",
-          "active_zone": "battlefield",
-          "event": "activate",
-          "template_id": "p2-sa-69-unstable-amulet-exile-play-v1",
-          "effects": [
-            {
-              "op": "p2_sa_69_unstable_amulet_exile_play",
-              "p2_sa_69_version": 1
-            }
-          ],
-          "mechanics": [
-            "p2-sa-69",
-            "cr-107-14-energy",
-            "linked-impulse-exile"
-          ],
-          "capability_deps": [
-            "activation.energy.exile_top_play_until_next_exile",
-            "activation.energy.fixed_payment",
-            "activation.resolution.controller_top_exile"
-          ],
-          "reason": "Unstable Amulet requires spending {E}{E} to exile top card playable until next exile."
         }
       ]
     },

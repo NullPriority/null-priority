@@ -84,7 +84,7 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], list[str]], ...] = (
 def _registry_with_fragment_caps() -> CapabilityRegistry:
     return build_wired_capability_registry(
         _DEFAULT_REGISTRY_PATH,
-        _WIRED_CAP_SPECS,
+        tuple(spec for spec in _WIRED_CAP_SPECS if spec[1] != EXTRACTION_INTEGRANT_CAPABILITY),
         implementation_components=['quorune/compiler/p2_wire_specs/sa_01_14.json', 'quorune.rules.p2_sa_04'],
         summary_template='Dedicated sa-04 lowering for {card_name}.',
         inputs=['oracle text matching canonical sa-04 clause'],
@@ -115,7 +115,7 @@ class P2WireSa04CompilerTests(unittest.TestCase):
             if handler.source.startswith("p2_wire_specs.sa_01_14:sa-04-")
             for name in handler.face_names
         }
-        self.assertEqual(claimed, set(FAMILY_CARDS) - {"Grilka, Widowed Warrior"})
+        self.assertEqual(claimed, set(FAMILY_CARDS) - {"Grilka, Widowed Warrior", "Extraction Integrant"})
         for exact_card in ALREADY_EXACT_CARDS:
             self.assertNotIn(exact_card, claimed)
 
@@ -153,7 +153,11 @@ class P2WireSa04CompilerTests(unittest.TestCase):
                 )
                 self.assertNotEqual(ir.status, "exact")
                 blockers = {b for r in ir.material_residuals for b in r.blockers}
-                if cap_id == GRILKA_CAPABILITY:
+                if cap_id == EXTRACTION_INTEGRANT_CAPABILITY:
+                    # Without a registry the inner quotation itself cannot close.
+                    self.assertTrue(ir.material_residuals)
+                    self.assertFalse(any(n.exact or n.lowerable for f in ir.faces for n in f.nodes))
+                elif cap_id == GRILKA_CAPABILITY:
                     self.assertIn("mechanic:cr-603-handling-triggered-abilities", blockers)
                     self.assertIn("mechanic:trigger-event-normalized-damage", blockers)
                 else:

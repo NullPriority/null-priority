@@ -193,6 +193,12 @@ def validate_occurrence_power_snapshot(context, snapshot):
 def occurrence_power_trigger_context(host, program, event, context, departure_characteristics):
     if not any(occurrence_power_damage_in(program.effects)):
         return {}
+    from .rules import turned_face_up_fight
+
+    if turned_face_up_fight.COVERAGE in getattr(program, "coverage", ()):
+        if event != turned_face_up_fight.TURN_FACE_UP_EVENT:
+            raise CreaturePowerDamageError("Turn-up fight cannot use a different occurrence")
+        return turned_face_up_fight.capture_turn_up_fighter(host, context)
     identity = context.get("card_object_identity")
     object_id, _, _ = identity.rpartition("@") if isinstance(identity, str) else ("", "", "")
     if event == "creature.dies":

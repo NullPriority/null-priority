@@ -143,11 +143,13 @@ def _moved_to_exile_as_expected(moved: Any, movement: Mapping[str, Any]) -> bool
 def _apply_discarded_card_play(host, effect, *, actor, operation, reason):
     from ..fixed_top_exile import CHOSEN_IMPULSE_GRANT_FIELD
     from ..impulse_access import apply_chosen_impulse_access
-    from ..impulse_access_model import ImpulseAccessDuration
-    from ..rules.discarded_card_exile import discarded_card_play_movement
+    from ..rules.discarded_card_exile import (
+        DISCARD_PLAY_VERSION, discarded_card_play_duration, discarded_card_play_movement,
+    )
     from ..rules.library_selection import LibrarySelectionObjectIdentity
 
     try:
+        duration = discarded_card_play_duration(effect.get(DISCARD_PLAY_VERSION))
         movement = discarded_card_play_movement(effect, actor=actor)
     except (KeyError, TypeError, ValueError) as exc:
         raise GameRuleError(str(exc)) from exc
@@ -163,7 +165,7 @@ def _apply_discarded_card_play(host, effect, *, actor, operation, reason):
         apply_chosen_impulse_access(host, {
             "op": "grant_cast_permission", "schema_version": 1, "player": actor,
             CHOSEN_IMPULSE_GRANT_FIELD: {
-                "identity": identity.to_dict(), "duration": ImpulseAccessDuration.END_OF_TURN.value,
+                "identity": identity.to_dict(), "duration": duration.value,
             },
         }, actor=actor, reason=reason)
     return moved
@@ -266,6 +268,7 @@ def _move_dispatch_table() -> tuple[tuple[Any, Any, bool], ...]:
     from ..rules.nonland_discard_cast import NONLAND_DISCARD_MOVE_FIELD, apply_nonland_discard_exile_cast
     from ..rules.optional_death_exile_return import FIELD as OPTIONAL_DEATH_EXILE_FIELD, apply as apply_death_exile_return
     from ..rules.haunt import HAUNT_MOVE, apply_haunt_move
+    from ..rules.linked_graveyard_combat import FIELD as STATION_GRAVEYARD, apply_linked_graveyard_combat
     from ..rules.turn_controlled_graveyard_exile_return import COSMIC_INTERVENTION_RETURN_FIELD, apply_cosmic_intervention_return
     from .replacement_shields import REPLACEMENT_SHIELD_OP_FIELD, apply_replacement_shield_effect
 
@@ -283,6 +286,7 @@ def _move_dispatch_table() -> tuple[tuple[Any, Any, bool], ...]:
         (COSMIC_INTERVENTION_RETURN_FIELD, apply_cosmic_intervention_return, False),
         (OPTIONAL_DEATH_EXILE_FIELD, apply_death_exile_return, False),
         (HAUNT_MOVE, apply_haunt_move, False),
+        (STATION_GRAVEYARD, apply_linked_graveyard_combat, False),
         (has_death_source_exile, apply_death_source_exile, False),
         (is_event_hand_return, _apply_event_hand_return, False),
         (is_event_library_move, _apply_event_library_move, True),

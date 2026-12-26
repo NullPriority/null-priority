@@ -16,6 +16,9 @@ from ..semantic_runtime import (
 )
 from ..util import stable_json
 from .runtime_requirements import program_dynamic_runtime_requirements
+from ..rules.closed_effect_program_shapes import (
+    needs_live_resolution_binding, validate_direct_resolution_handler,
+)
 from ..semantic_runtime.effect_handlers import effect_descriptor_capability_dependencies
 from ..semantic_runtime.activated_abilities import (
     is_structural_activated_ability_catalog_program,
@@ -319,6 +322,11 @@ def _bind_program_effects(
         required.update(_spacecraft_anthem_requirements(program))
     except (ValueError, TypeError, KeyError) as exc:
         blockers.add(f"runtime_spacecraft_anthem:invalid:{exc}")
+    from ..rules.node_capability_shapes import blocker_shrink_requirements
+    try:
+        required.update(blocker_shrink_requirements(program))
+    except (ValueError, TypeError, KeyError) as exc:
+        blockers.add(f"runtime_blocker_shrink:invalid:{exc}")
     if BASIC_OR_NAMED_CAPABILITY in program.capability_dependencies:
         try:
             required.update(basic_or_named_program_dependencies(program))
@@ -342,6 +350,23 @@ def _bind_program_effects(
             from ..linked_exile_return_model import CONDITIONAL_EXILE_CAPABILITY
             required.add(CONDITIONAL_EXILE_CAPABILITY)
         descriptor = semantic_handlers.describe(operation)
+        if descriptor is None and operation == "choose_linked_graveyard_exile":
+            from ..rules.linked_graveyard_combat import registered_choice
+            from ..semantic_choices.registry import describe_choice_passthrough
+
+            try:
+                descriptor = describe_choice_passthrough(registered_choice())
+            except (AttributeError, KeyError, TypeError, ValueError) as exc:
+                blockers.add(f"runtime_linked_graveyard_station:choice:{exc}")
+        if needs_live_resolution_binding(operation):
+            from ..semantic_choices.defaults import default_semantic_choice_registry
+
+            try:
+                validate_direct_resolution_handler(
+                    operation, descriptor, choice_registry=default_semantic_choice_registry,
+                )
+            except (KeyError, TypeError, ValueError) as exc:
+                blockers.add(f"runtime_direct_resolution:invalid:{exc}")
         if operation == "fixed_self_counter_keyword_action" and effect.get("action") in {"fading", "vanishing_upkeep", "vanishing_sacrifice"}:
             from ..rules.node_capability_shapes import fixed_self_counter_keyword_action_node_capabilities
             variant = fixed_self_counter_keyword_action_node_capabilities(
@@ -456,6 +481,9 @@ def bind_semantic_program_runtime(
         program, component_handlers, capability_registry, snapshot, required, blockers,
     )
     declared = set(program.capability_dependencies)
+    from ..rules.linked_graveyard_combat import legacy_owners
+    for owner in legacy_owners(capability_registry, required | declared):
+        blockers.add(f"runtime_linked_graveyard_station:legacy:{owner}")
     for dependency in sorted(required - declared):
         blockers.add(f"capability:undeclared_runtime_dependency:{dependency}")
     structural_catalog = is_structural_activated_ability_catalog_program(program)
@@ -560,9 +588,12 @@ def bind_card_program_runtime(
 
     blockers.update(linked_death_cast_blockers(card_program.abilities))
     blockers.update(linked_graveyard_combat_pair_blockers(card_program.abilities))
+    from ..rules.linked_graveyard_combat import pair_blockers as station_graveyard_blockers
+    blockers.update(station_graveyard_blockers(card_program.abilities))
     from ..rules.linked_entry_vehicle_copy import pair_blockers as linked_vehicle_copy_pair_blockers
     blockers.update(linked_vehicle_copy_pair_blockers(card_program.abilities))
     from ..rules.temporary_land_forms import validate_child as validate_land_form_child
+    from ..rules.node_capability_shapes import validate_blocker_shrink_child
     from ..rules.p2_sa_04 import validate_entry_control_child
 
     abilities_by_key = {ability.key: ability for ability in card_program.abilities}
@@ -571,6 +602,7 @@ def bind_card_program_runtime(
             (validate_empower_jace_children, "empower_jace_children"),
             (validate_attached_flashback_trigger, "attached_flashback_trigger"),
             (validate_land_form_child, "land_form_child"),
+            (validate_blocker_shrink_child, "blocker_shrink_child"),
             (validate_entry_control_child, "entry_control_child"),
             (validate_indestructible_damage_counter_child, "indestructible_damage_counter_child"),
         ):
@@ -685,6 +717,7 @@ def _runtime_binding_report(ability_bindings, basis, blockers, card_program, com
                 blocker.startswith("trust_basis:")
                 or blocker.startswith("runtime_linked_color_cast_group:")
                 or blocker.startswith(("runtime_linked_hand_mana_group:", "runtime_linked_hand_copy_group:"))
+                or blocker.startswith("runtime_linked_graveyard_station:")
                 or blocker.startswith("runtime_linked_graveyard_mana_group:")
                 or blocker == "compatibility_provenance:missing"
                 for blocker in blockers
@@ -701,7 +734,10 @@ def _execution_runtime_binding(program, capability_registry, profile):
 
     snapshot = _DECK_COMPONENT_INVENTORY.get()
     cache_key = None
-    if snapshot is not None and type(program) is SemanticProgram and type(capability_registry) is CapabilityRegistry:
+    if (snapshot is not None and type(program) is SemanticProgram
+            and type(capability_registry) is CapabilityRegistry
+            and not any(needs_live_resolution_binding(str(effect.get("op") or ""))
+                        for effect in program.effects)):
         handlers = default_semantic_handler_registry()
         if type(handlers) is SemanticHandlerRegistry and handlers._frozen:
             try:

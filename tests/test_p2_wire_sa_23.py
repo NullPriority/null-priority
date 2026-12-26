@@ -11,7 +11,8 @@ INVISIBLE_WOMAN_CAPS: tuple[str, ...] = ('trigger.attack.optional_pay_rgwu_refle
 IRON_MAN_CAPABILITY = 'trigger.attack.other_attacking_modified_creatures_gain_flying'
 IRON_MAN_CAPS: tuple[str, ...] = ('combat.block.flying', 'trigger.attack.other_attacking_modified_creatures_gain_flying', 'trigger.event.normalized_self_attack', 'trigger.placement.apnap')
 IRON_MONGER_CAPABILITY = 'trigger.connive.controlled_creature_counters_each_villain'
-IRON_MONGER_CAPS: tuple[str, ...] = ('counter.producer.fixed_effect', 'hand.connive.fixed_count', 'trigger.connive.controlled_creature_counters_each_villain', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+IRON_MONGER_CAPS = (IRON_MONGER_CAPABILITY, "hand.connive.fixed_count", "trigger.effect.fixed_event",
+                    "trigger.placement.apnap", "counter.producer.fixed_permanent_set_effect")
 JOCASTA_ATTACK_CAPABILITY = 'trigger.attack.commander_graveyard_return_tapped_attacking'
 JOCASTA_ATTACK_CAPS: tuple[str, ...] = ('state_query.commander.permanent_designation', 'trigger.attack.commander_graveyard_return_tapped_attacking', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'zone.reanimate.fixed_target')
 JOCASTA_DAMAGE_CAPABILITY = 'trigger.combat_damage.commander_self_counter'
@@ -152,7 +153,10 @@ class P2WireSa23CompilerTests(unittest.TestCase):
         covered_faces = {face for h in handlers for face in h.face_names}
         self.assertNotIn("Iron Man, Armored Avenger", covered_faces)
         self.assertNotIn("Kang Prime", covered_faces)
-        self.assertEqual(covered_faces, set(RESIDUAL_CARDS) - {"Iron Man, Armored Avenger", "Kang Prime"})
+        self.assertNotIn("Iron Monger, Sadistic Tycoon", covered_faces)
+        self.assertEqual(covered_faces, set(RESIDUAL_CARDS) - {
+            "Iron Man, Armored Avenger", "Iron Monger, Sadistic Tycoon", "Kang Prime",
+        })
         self.assertEqual(set(FAMILY_CARDS), set(RESIDUAL_CARDS))
 
     def test_p2_wire_sa_23_all_cards_exact_with_caps(self) -> None:
@@ -203,6 +207,11 @@ class P2WireSa23CompilerTests(unittest.TestCase):
             self.assertTrue(node.exact)
             self.assertTrue(node.lowerable)
             self.assertEqual(node.template_id, tmpl)
+            if card_name == "Iron Monger, Sadistic Tycoon":
+                trigger, = [node for node in ir.faces[0].nodes if node.event == "permanent.connives"]
+                self.assertTrue(trigger.exact and trigger.lowerable)
+                self.assertEqual(set(IRON_MONGER_CAPS), set(trigger.capability_dependencies))
+                self.assertEqual(["place_counters_on_set"], [effect["op"] for effect in trigger.effects])
             if card_name == "Iron Man, Armored Avenger":
                 attack = next(n for n in ir.faces[0].nodes if n.event == "creature.attacks")
                 self.assertTrue(attack.lowerable)

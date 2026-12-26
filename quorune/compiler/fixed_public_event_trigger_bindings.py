@@ -1024,6 +1024,16 @@ def _face_transition_spec(material_line: str) -> FixedPublicEventBindingSpec | N
         return _zone_spec("permanent.enter", "controlled_face_down_permanent_enters", entry["body"],
                           template="fixed-counter-face-down-entry-v1",
                           condition={"all": conditions}, capabilities=(FACE_DOWN_ENTRY_CAPABILITY,))
+    if fight := re.fullmatch(
+        r"Whenever a permanent you control is turned face up, "
+        r"(?P<body>if it['\u2019]s a creature, you may have it fight target creature you don['\u2019]t control\.)",
+        material_line, re.IGNORECASE,
+    ):
+        from ..rules import turned_face_up_fight
+
+        return _action_spec(TURN_FACE_UP_EVENT, "controlled_permanent_turned_face_up",
+                            fight["body"], _FACE_UP_TMPL, condition=turned_face_up_fight.condition(),
+                            capabilities=turned_face_up_fight.REQUIREMENTS)
     if other_creature_turned := re.fullmatch(
         r"Whenever another permanent you control is turned face up, if it['’]s a creature, (?P<body>.+)",
         material_line, re.IGNORECASE,

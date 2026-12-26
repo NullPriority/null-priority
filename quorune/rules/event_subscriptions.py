@@ -1169,6 +1169,10 @@ def _recheck_priority_event_conditions(host, program, *, context, controller, so
     )
 
     try:
+        from ..source_damage_death import OPPOSING_DEATH_DRAW_COVERAGE, recheck_opposing_death_draw
+
+        if OPPOSING_DEATH_DRAW_COVERAGE in program.coverage:
+            return recheck_opposing_death_draw(host, program, context, source_object_id)
         if ({OFF_TURN_CAST_DAMAGE_CAPABILITY, OFF_TURN_OPPONENT_TOKEN_CAPABILITY}.intersection(program.capability_dependencies)
                 or any(OFF_TURN_CAST_DRAW_FIELD in effect for effect in program.effects)):
             return recheck_off_turn_cast_damage(host.state, context)
@@ -1193,6 +1197,10 @@ def _recheck_priority_event_conditions(host, program, *, context, controller, so
 
 def source_event_intervening_recheck(host, program, *, context, controller, source_object_id):
     """Recheck a condition whose source occurrence carries the relevant facts."""
+    from .turned_face_up_fight import COVERAGE as TURN_UP_FIGHT, still_a_creature
+
+    if TURN_UP_FIGHT in program.coverage:
+        return still_a_creature(host, context)
     priority = _recheck_priority_event_conditions(
         host, program, context=context, controller=controller, source_object_id=source_object_id,
     )

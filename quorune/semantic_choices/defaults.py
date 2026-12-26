@@ -463,6 +463,7 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
 def _named_selection_and_replacement_handlers():
     """Register early named selection, replacement, and keyword choice handlers."""
     from .combat_triggers_07_choices import MirkoEndStepReanimateChoiceHandler, YaoGuaiEtbDestroyChoiceHandler, FathomFleetCaptainAttackChoiceHandler, HavocEaterEtbChoiceHandler
+    from .linked_graveyard_exile import LinkedGraveyardExileChoiceHandler
     from .tokens_counters_14_choices import BoltbenderRetargetChoiceHandler
     from .tokens_counters_04_choices import AdmiralBrassReanimateChoiceHandler, MotherlodeAttackPayChoiceHandler, MotherlodeEtbEnergyChoiceHandler, MotherlodeReflexiveTargetChoiceHandler, ShaunAttackCopyChoiceHandler, ShaunAttackCopyDestChoiceHandler
     from .tokens_counters_09_choices import SynthAttackExileChoiceHandler
@@ -473,12 +474,14 @@ def _named_selection_and_replacement_handlers():
     from .modal_spells_03_choices import DayOfTheMoonChoiceHandler
     from .combat_triggers_09_choices import LonisRevealPutChoiceHandler
     from .static_control_01_choices import P2_B1_16_CHOICE_HANDLERS
+    from ..rules.exile_count_reveal import CountedCreatureEntry
     from .tokens_counters_13_choices import T45UpkeepPayAndCounterChoiceHandler
     from .draw_library_08_choices import P2_B2_16_CHOICE_HANDLERS
     from .draw_library_02_choices import DispersalBounceAndDiscardChoiceHandler
     from .combat_triggers_01_choices import NacatlWarPrideAttackChoiceHandler, UnexplainedAbsenceChoiceHandler
     from .bounce_exile_01_choices import P2_B2_14_CHOICE_HANDLERS
     return (
+        LinkedGraveyardExileChoiceHandler(),
         Vault112Chapter3ChoiceHandler(),
         Vault11SecretVoteChoiceHandler(),
         CounterpointChoiceHandler(),
@@ -489,6 +492,7 @@ def _named_selection_and_replacement_handlers():
         SynthAttackExileChoiceHandler(),
         PerceptionBobbleheadChoiceHandler(),
         DayOfTheMoonChoiceHandler(),
+        CountedCreatureEntry(),
         T45UpkeepPayAndCounterChoiceHandler(),
         PlayerCounterAllocationHandler(),
         VoyageExileChoiceHandler(),

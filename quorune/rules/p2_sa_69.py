@@ -1,4 +1,4 @@
-"""Rules helpers for the six newest Commander precon cards in Stage A ``sa-69``.
+"""Rules helpers for the remaining Stage A ``sa-69`` Commander precon cards.
 
 Cards covered:
 1. Twins of Discord — Attack trigger chooses odd or even (0 is even) prohibiting
@@ -9,8 +9,6 @@ Cards covered:
    abilities you control (no mana abilities, new legal targets allowed).
 3. Ulamog's Nullifier — ETB may put two cards opponents own from exile into
    their owners' graveyards (processing) to counter target spell.
-4. Unstable Amulet — {T}, Pay {E}{E} exiles the top card of your library; you
-   may play it until you exile another card with this artifact.
 5. Vile Redeemer — Cast trigger may pay {C} to create a 1/1 colorless Eldrazi
    Scion token (with "Sacrifice this token: Add {C}.") for each nontoken
    creature that died under your control this turn.
@@ -30,7 +28,6 @@ CAP_TWINS_ATTACK = "trigger.attack.choose_odd_even_cant_block"
 CAP_TWINS_BLOODTHIRST = "continuous.ability.other_colorless_creatures_bloodthirst_two"
 CAP_ULALEK_COPY = "trigger.cast.eldrazi_pay_cc_copy_spells_and_other_abilities"
 CAP_NULLIFIER_PROCESS = "trigger.etb.process_two_opponents_exile_counter_spell"
-CAP_AMULET_EXILE_PLAY = "activation.energy.exile_top_play_until_next_exile"
 CAP_REDEEMER_SCIONS = "trigger.cast.pay_c_create_eldrazi_scions_per_nontoken_death"
 CAP_WONDERSCAPE_BOUNCE_LOOT = "activation.cost.bounce_land_draw_discard_unless_nonbasic_type"
 
@@ -58,11 +55,6 @@ NULLIFIER_PROCESS_DEPS = (
     "zone.move.fixed_public_set",
     "trigger.event.normalized_zone_change",
     "trigger.placement.apnap",
-)
-AMULET_EXILE_PLAY_DEPS = (
-    CAP_AMULET_EXILE_PLAY,
-    "activation.energy.fixed_payment",
-    "activation.resolution.controller_top_exile",
 )
 REDEEMER_SCIONS_DEPS = (
     CAP_REDEEMER_SCIONS,
@@ -308,50 +300,6 @@ def resolve_ulamogs_nullifier_etb(
 
 
 # ---------------------------------------------------------------------------
-# 4. Unstable Amulet
-# ---------------------------------------------------------------------------
-
-
-def resolve_unstable_amulet_activation(
-    controller: str,
-    energy_available: int,
-    library_top_card_id: str | None,
-    *,
-    previous_exiled_card_id: str | None = None,
-    source_on_battlefield: bool = True,
-    tapped: bool = False,
-) -> dict[str, Any]:
-    """Resolve Unstable Amulet's {T}, Pay {E}{E} impulse-exile ability."""
-    if not source_on_battlefield or tapped:
-        raise ValueError("Unstable Amulet must be untapped on the battlefield to activate")
-    if int(energy_available) < 2:
-        raise ValueError("Unstable Amulet requires at least 2 energy counters")
-    return {
-        "controller": str(controller),
-        "energy_spent": 2,
-        "energy_remaining": int(energy_available) - 2,
-        "exiled_card_id": str(library_top_card_id) if library_top_card_id is not None else None,
-        "revoked_play_card_id": (
-            str(previous_exiled_card_id) if previous_exiled_card_id is not None else None
-        ),
-        "persists_after_source_leaves": True,
-        "follows_normal_timing_and_costs": True,
-    }
-
-
-def can_play_unstable_amulet_exiled_card(
-    card_id: str,
-    linked_exiled_card_id: str | None,
-    *,
-    is_still_exiled: bool,
-) -> bool:
-    """Return True iff ``card_id`` may still be played via Unstable Amulet."""
-    if not is_still_exiled or linked_exiled_card_id is None:
-        return False
-    return str(card_id) == str(linked_exiled_card_id)
-
-
-# ---------------------------------------------------------------------------
 # 5. Vile Redeemer
 # ---------------------------------------------------------------------------
 
@@ -446,9 +394,7 @@ def resolve_wonderscape_sage_activation(
 
 
 __all__ = [
-    "AMULET_EXILE_PLAY_DEPS",
     "BASIC_LAND_TYPES",
-    "CAP_AMULET_EXILE_PLAY",
     "CAP_NULLIFIER_PROCESS",
     "CAP_REDEEMER_SCIONS",
     "CAP_TWINS_ATTACK",
@@ -464,14 +410,12 @@ __all__ = [
     "ULALEK_COPY_DEPS",
     "WONDERSCAPE_BOUNCE_LOOT_DEPS",
     "apply_twins_of_discord_bloodthirst_layer",
-    "can_play_unstable_amulet_exiled_card",
     "count_vile_redeemer_deaths",
     "effective_creature_mana_value",
     "land_has_nonbasic_land_type",
     "resolve_twins_of_discord_attack_trigger",
     "resolve_ulalek_copy_stack",
     "resolve_ulamogs_nullifier_etb",
-    "resolve_unstable_amulet_activation",
     "resolve_vile_redeemer_cast_trigger",
     "resolve_wonderscape_sage_activation",
     "ulalek_should_trigger",

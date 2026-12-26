@@ -352,7 +352,24 @@ def _closed_terminal_price(program, *, recognizers):
 
 def _standalone_effect_closure(program) -> bool | None:
     """Return a decision for a recognized effect, leaving unrelated families to their owners."""
+    from ..rules.closed_effect_program_shapes import (
+        direct_resolution_spell_dependencies, validate_direct_resolution_handler,
+    )
     from ..rules.command_the_dreadhorde import mass_return_dependencies
+
+    try:
+        if direct_resolution_spell_dependencies(program):
+            from ..semantic_choices.defaults import default_semantic_choice_registry
+            from ..semantic_runtime import default_semantic_handler_registry
+
+            operation = program.effects[0]["op"]
+            validate_direct_resolution_handler(
+                operation, default_semantic_handler_registry().describe(operation),
+                choice_registry=default_semantic_choice_registry,
+            )
+            return True
+    except (KeyError, TypeError, ValueError):
+        return False
 
     try:
         if mass_return := mass_return_dependencies(program):
@@ -385,6 +402,13 @@ def _standalone_effect_closure(program) -> bool | None:
     from ..rules.time_travel import is_closed_time_travel_program
     if is_closed_time_travel_program(program):
         return True
+    from ..rules.linked_graveyard_combat import dependencies as station_graveyard_dependencies
+
+    try:
+        if required := station_graveyard_dependencies(program):
+            return set(required) <= set(program.capability_dependencies)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return False
     from ..rules.cast_spell_suspend import is_closed_cast_spell_suspend_program
     if is_closed_cast_spell_suspend_program(program):
         return True

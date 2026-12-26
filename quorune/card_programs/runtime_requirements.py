@@ -840,6 +840,13 @@ def _cost_and_resolution_runtime_requirements(program, required, blockers):
         _load_lazy_modules()
     _mods = globals()
 
+    from ..semantic_runtime.unearth import energy_unearth_program_dependencies
+
+    try:
+        required.update(energy_unearth_program_dependencies(program))
+    except (KeyError, TypeError, ValueError) as exc:
+        blockers.add(f"runtime_energy_unearth:invalid:{exc}")
+
     # An Emerge handler has a common envelope but its sacrifice quality
     # determines the minimum dependencies, even for stored programs.
     try:

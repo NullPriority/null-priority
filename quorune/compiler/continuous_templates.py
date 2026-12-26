@@ -103,6 +103,16 @@ def _fixed_query_quoted_ability_shell(
     quoted = text[quote_start + 1 : quote_end].strip()
     if not quoted or "\n" in quoted:
         return None
+    if text[:quote_start].casefold() == "artifact creatures you control have menace and ":
+        from .qualified_block_pairs import new_blocker_pair_spec
+
+        if text[quote_end + 1:] or new_blocker_pair_spec(quoted) is None:
+            return None
+        # Parse the real keyword separately. No synthetic keyword may reach the grant.
+        compiled = fixed_query_keyword_grant_handler(text[:quote_start - len(" and ")])
+        if compiled is None or compiled[1]["modifier"] != {"add_abilities": ["Menace"]}:
+            return None
+        return quoted, compiled
     for sentinel in _ATTACHED_QUOTED_ABILITY_SENTINELS:
         synthetic = text[:quote_start] + sentinel + text[quote_end + 1 :]
         compiled = fixed_query_keyword_grant_handler(synthetic)
@@ -139,18 +149,30 @@ def fixed_query_quoted_ability_handler(
     condition = compiled[1].get("condition")
     if not isinstance(condition, Mapping):
         return None
+    template = "continuous-fixed-query-granted-ability-v1"
+    modifier = {"add_ability_fragments": [dict(fragment)]}
+    extra = ()
+    if compiled[1]["modifier"].get("add_abilities") == ["Menace"]:
+        from ..rules.node_capability_shapes import BLOCKER_SHRINK_GRANT, BLOCKER_SHRINK_GRANT_TEMPLATE
+
+        if fragment.get("kind") != "granted_triggered" or fragment["value"]["event"] != "creature.becomes_blocked_by":
+            return None
+        template = BLOCKER_SHRINK_GRANT_TEMPLATE
+        modifier["add_abilities"] = ["Menace"]
+        extra = (BLOCKER_SHRINK_GRANT, *compiled[2])
     return (
-        "continuous-fixed-query-granted-ability-v1",
+        template,
         descriptor_envelope(
             "continuous.ability.fixed-query-grant.v1",
             "characteristics.evaluate",
             condition=dict(condition),
-            modifier={"add_ability_fragments": [dict(fragment)]},
+            modifier=modifier,
         ),
         tuple(
             sorted(
                 {
                     "continuous.ability.fixed_query_grant",
+                    *extra,
                     *fragment_capabilities,
                     *(('state_query.commander.designation',) if condition['predicate'].get('commander') is True else ()),
                 }

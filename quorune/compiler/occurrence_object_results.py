@@ -390,6 +390,14 @@ def occurrence_object_result(binding,body,*,effect_template,card_name):
             return (template, ({**effects[0], 'target': BLOCK_COUNTERPART_OBJECT},), None,
                     tuple(mechanic for mechanic in mechanics if mechanic != 'cr-115-targets')), True
         from .fixed_target_effect_sequences import FixedSourceCharacteristicsTemplate
+        if body == binding.body and body.casefold() == "that creature gets -1/-1 until end of turn.":
+            from ..rules.node_capability_shapes import new_blocker_condition
+
+            if binding.event.value != "creature.becomes_blocked_by" or binding.event_condition != new_blocker_condition():
+                return None
+            template, effects, _, mechanics = FixedSourceCharacteristicsTemplate(
+                source_kind="block-counterpart", power=-1, toughness=-1).compiled()
+            return (template, ({**effects[0], "card": BLOCK_COUNTERPART_OBJECT},), None, mechanics), True
         from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORDS
         match = re.fullmatch(r'that creature gains (?P<keyword>[a-z ]+) until end of turn\.', body, re.I)
         keyword = match['keyword'].title() if match is not None else None

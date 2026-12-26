@@ -140,6 +140,11 @@ def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant
     values: list[str] = []
     from ..extra_combat_model import EQUIPPED_FIRST_COMBAT_ALL_ATTACKERS_TEMPLATE, EQUIPPED_FIRST_COMBAT_TEMPLATE
 
+    if binding.variant == "controlled_permanent_turned_face_up":
+        from ..rules import turned_face_up_fight
+
+        if result_template_id == turned_face_up_fight.TEMPLATE:
+            values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", turned_face_up_fight.COVERAGE))
     if result_template_id in {EQUIPPED_FIRST_COMBAT_TEMPLATE, EQUIPPED_FIRST_COMBAT_ALL_ATTACKERS_TEMPLATE}:
         values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"))
     from ..rules.entry_and_death_characteristics import NONHAND_ENTRY_PUMP_COVERAGE, NONHAND_ENTRY_PUMP_VARIANT
@@ -246,6 +251,10 @@ def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant
 def _extend_intervening_trigger_coverage(binding, effect_mechanics, values):
     from ..rules.spell_cast_events import source_kicked_cast_condition_matches
 
+    from ..source_damage_death import OPPOSING_DEATH_DRAW_CAPABILITY, OPPOSING_DEATH_DRAW_COVERAGE
+
+    if OPPOSING_DEATH_DRAW_CAPABILITY in binding.public_capabilities:
+        values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", OPPOSING_DEATH_DRAW_COVERAGE))
     if source_kicked_cast_condition_matches(binding.event_condition):
         values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"))
     if getattr(getattr(binding, "spell_subject", None), "requires_no_mana_spent", False):

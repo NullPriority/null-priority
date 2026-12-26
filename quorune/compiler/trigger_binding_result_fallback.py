@@ -266,6 +266,9 @@ def _binding_result_payment_fallback(
             binding, text, card_name=card_name, effect_template=effect_template,
             _allow_payment=False, source_counter_variants=source_counter_variants,
         )
+    from .optional_payment_templates import controller_upkeep_sacrifice_counter_impulse
+    if result := controller_upkeep_sacrifice_counter_impulse(binding, body, compile_result=compile_payment_result):
+        return result
     required = binding_aware_mandatory_source_counter_followup(binding, body, compile_result=compile_payment_result)
     if required is not None:
         return required

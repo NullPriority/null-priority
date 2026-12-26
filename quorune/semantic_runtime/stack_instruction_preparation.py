@@ -582,6 +582,16 @@ def _prepare_staged_and_triggered_effect(host, item, raw_effect, instruction_poi
         prepared = _prepare_die_resolution(host, item, raw_effect, instruction_pointer)
         if prepared is not None:
             return prepared
+        from ..rules import exile_count_reveal
+        if exile_count_reveal.IMMEDIATE_FIELD in raw_effect or raw_effect.get("op") == exile_count_reveal.ENTRY:
+            from ..composition_order_model import CompositionOrderChoiceRequired
+            from ..replacement.ordering import ReplacementChoiceRequired
+            try:
+                return True, exile_count_reveal.prepare_immediate(
+                    host, item, raw_effect, instruction_pointer=instruction_pointer,
+                )
+            except (ReplacementChoiceRequired, CompositionOrderChoiceRequired) as required:
+                raise StackPreparationChoiceRequired(required, raw_effect) from required
         from ..rules.command_the_dreadhorde import MARKER_FIELD as DREADHORDE_MARKER, execute_command_the_dreadhorde
         if DREADHORDE_MARKER in raw_effect:
             return True, execute_command_the_dreadhorde(host, item, raw_effect, instruction_pointer=instruction_pointer)

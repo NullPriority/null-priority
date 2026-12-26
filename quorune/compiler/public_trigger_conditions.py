@@ -939,6 +939,13 @@ def _controller_step_hand_refill_binding(match, *, card_name, compile_binding):
 def bind_public_intervening_trigger(match, *, card_name, compile_binding, compile_source_binding):
     from .attack_event_results import equipped_first_combat_intervening_binding
 
+    if match["prefix"].casefold() == "whenever a creature an opponent controls dies":
+        from .fixed_counter_trigger_nodes import _public_binding
+        from .source_damage_death_bindings import source_damage_death_binding
+
+        if death := source_damage_death_binding(match.string, card_name=card_name):
+            return _public_binding(death)
+
     if equipped := equipped_first_combat_intervening_binding(match, card_name=card_name, compile_binding=compile_binding):
         return equipped
     if refill := _controller_step_hand_refill_binding(match, card_name=card_name, compile_binding=compile_binding):

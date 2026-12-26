@@ -674,6 +674,15 @@ def require_cast_reveal_choice_source(host, item, actor, effect):
 def require_optional_choice_source(host, item, actor, effect):
     require_cast_reveal_choice_source(host, item, actor, effect)
     require_cycled_prevention_choice_source(host, item, actor, effect)
+    if effect.get("op") == OPTIONAL_EFFECT_OPERATION:
+        from ..rules.self_death_exile_reflexive import unavailable_return_exile
+
+        try:
+            stale = unavailable_return_exile(host, item, effect)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticChoiceError(str(exc)) from exc
+        if stale:
+            raise SemanticChoiceError("The original dying card left its graveyard")
 
 
 def _complete_cast_reveal_counter(continuation, actor, choice, query):
@@ -902,6 +911,13 @@ class OptionalEffectHandler:
             actor=actor,
             query=query,
         )
+        from ..rules.self_death_exile_reflexive import FIELD as SELF_DEATH_EXILE_FIELD
+
+        if any(SELF_DEATH_EXILE_FIELD in child for child in effects) and (
+            actor != continuation.semantic_frame.controller
+            or set(response) - {"action", "action_id", "choice_schema", "choice"}
+        ):
+            raise SemanticChoiceError("Only the resolving controller may choose whether to exile the source")
         choice = response.get("choice")
         if len(effects) == 1 and effects[0].get("entry_face") == "choose":
             if actor != continuation.semantic_frame.controller or choice not in ("up", "down", "decline"):

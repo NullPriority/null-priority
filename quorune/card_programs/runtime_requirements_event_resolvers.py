@@ -227,6 +227,12 @@ def scheduled_and_day_night_dependencies(program: Any, mods: Mapping[str, Any]):
 
 
 def collect_source_event_requirements(program: Any, required: set[str], blockers: set[str], mods: Mapping[str, Any]):
+    from ..rules.goad_capability_shapes import goaded_damage_treasure_dependencies
+
+    try:
+        required.update(goaded_damage_treasure_dependencies(program))
+    except (TypeError, ValueError, KeyError) as exc:
+        blockers.add(f"runtime_goaded_damage_treasure:invalid:{exc}")
     try:
         required.update(mods["_m2_rules_extra_turn_shapes"].compensated_turn_control_runtime_dependencies(program))
     except (TypeError, ValueError, KeyError) as exc:

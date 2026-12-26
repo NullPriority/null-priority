@@ -7,7 +7,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from capability_registry_support import registry_without_cap, build_wired_capability_registry
+from capability_registry_support import registry_without_cap
 # Inlined from declarative spec p2_wire_specs/sa_01_14.json
 FATEHOLD_CHARM_CAPABILITY = 'spell.modal.fatehold_charm_draw_empower_bounce_pump'
 FATEHOLD_CHARM_CAPS = ('keyword_action.empower_jace.fixed', 'spell.modal.fatehold_charm_draw_empower_bounce_pump')
@@ -18,11 +18,10 @@ JACE_ARCHITECT_CAPS = ('activation.loyalty.fixed_spell_results', 'activation.loy
 JHOIRA_CORSAIR_CAPABILITY = 'trigger.etb_or_attack.opponent_reveal_historic_steal_life_loss'
 JHOIRA_CORSAIR_CAPS = ('library.reveal.announced_permanent_set', 'life.change.effect', 'trigger.etb_or_attack.opponent_reveal_historic_steal_life_loss', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 MASS_POLYMORPH_CAPABILITY = 'spell.polymorph.exile_all_creatures_reveal_same_count_shuffle'
-MASS_POLYMORPH_CAPS = ('library.reveal.announced_permanent_set', 'spell.polymorph.exile_all_creatures_reveal_same_count_shuffle')
+from quorune.rules.exile_count_reveal import IMMEDIATE_DEPS as MASS_POLYMORPH_CAPS, IMMEDIATE_TEMPLATE
 NISSA_LEYLINE_CAPABILITY = 'trigger.landfall.draw_first_time_reveal_creature_to_battlefield'
-NISSA_LEYLINE_CAPS = ('library.reveal.announced_permanent_set', 'trigger.event.normalized_public_action', 'trigger.landfall.draw_first_time_reveal_creature_to_battlefield', 'trigger.placement.apnap')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.p2_sa_14 import (
     FAMILY_CARDS,
     GINGERBRUTE_TOKEN_SPEC,
@@ -77,37 +76,14 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         MASS_POLYMORPH_CAPABILITY,
         tuple(c for c in MASS_POLYMORPH_CAPS if c != MASS_POLYMORPH_CAPABILITY),
     ),
-    (
-        "Nissa, Leyline Tamer",
-        NISSA_LEYLINE_CAPABILITY,
-        tuple(c for c in NISSA_LEYLINE_CAPS if c != NISSA_LEYLINE_CAPABILITY),
-    ),
 )
-
-
-def _registry_with_fragment_caps() -> CapabilityRegistry:
-    return build_wired_capability_registry(
-        _DEFAULT_REGISTRY_PATH,
-        _WIRED_CAP_SPECS,
-        official_rules=['603.2', '608.2c', '613.1f'],
-        implementation_components=['quorune/compiler/p2_wire_specs/sa_01_14.json', 'quorune.rules.p2_sa_14'],
-        summary_template='Dedicated sa-14 lowering for {card_name}.',
-        inputs=['oracle text matching canonical sa-14 clause'],
-        positive_tests=['test_p2_wire_sa_14_all_cards_exact_with_caps'],
-        negative_tests=['test_p2_wire_sa_14_fail_closed_without_caps_or_none'],
-        interaction_tests=['test_p2_wire_sa_14_preserves_exact_nodes_untouched'],
-        multiplayer_tests=['test_p2_wire_sa_14_jace_and_jhoira_rules'],
-        privacy_tests=['test_p2_wire_sa_14_ruling_mass_polymorph'],
-        replay_tests=['test_p2_wire_sa_14_all_cards_exact_with_caps'],
-        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.',
-    )
 
 
 class P2WireSA14CompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(_PINNED_DB)
-        cls.reg_with_caps = _registry_with_fragment_caps()
+        cls.reg_with_caps = load_default_capability_registry()
 
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
@@ -119,7 +95,9 @@ class P2WireSA14CompilerTests(unittest.TestCase):
             if handler.source.startswith("p2_wire_specs.sa_01_14:sa-14-")
             for name in handler.face_names
         }
-        self.assertEqual(claimed, set(FAMILY_CARDS))
+        self.assertEqual(claimed, set(FAMILY_CARDS) - {"Mass Polymorph", "Nissa, Leyline Tamer"})
+        self.assertNotIn("Mass Polymorph", claimed)
+        self.assertNotIn("Nissa, Leyline Tamer", claimed)
 
     def test_p2_wire_sa_14_all_cards_exact_with_caps(self) -> None:
         for card_name in FAMILY_CARDS:
@@ -130,6 +108,16 @@ class P2WireSA14CompilerTests(unittest.TestCase):
                 )
 
     def test_p2_wire_sa_14_preserves_exact_nodes_untouched(self) -> None:
+        record = self.db.lookup("Mass Polymorph", fuzzy=False)
+        options = dict(capability_registry=self.reg_with_caps, capability_profile="commander_review")
+        ir = compile_oracle_card(record, **options)
+        node, = ir.faces[0].nodes
+        self.assertEqual((node.template_id, node.lowerable, node.exact), (IMMEDIATE_TEMPLATE, True, True))
+        self.assertEqual(tuple(sorted(MASS_POLYMORPH_CAPS)), node.capability_dependencies)
+        program, = generated_programs(self.db, record, **options)
+        self.assertEqual((record.oracle_id, "spell:front"), (program.oracle_id, program.ability_id))
+        self.assertEqual(IMMEDIATE_TEMPLATE, program.provenance["template_id"])
+
         ginger_ir = compile_oracle_card(
             self.db.lookup("Ginger, Queen of Sweets"),
             capability_registry=self.reg_with_caps,
@@ -163,10 +151,31 @@ class P2WireSA14CompilerTests(unittest.TestCase):
         nissa_nodes = {n.node_id: n for n in nissa_ir.faces[0].nodes}
         self.assertEqual(nissa_nodes["front:n1"].template_id, "printed-keyword-list-v1")
         self.assertTrue(nissa_nodes["front:n1"].lowerable)
-        self.assertEqual(nissa_nodes["front:n2"].template_id, "p2-sa-14-nissa-landfall-v1")
-        self.assertFalse(nissa_nodes["front:n2"].lowerable)
+        from quorune.ability_resolution_ordinal import validate_first_ability_reveal
+
+        landfall = nissa_nodes["front:n2"]
+        self.assertEqual(landfall.template_id, "fixed-typed-effect-controlled-land-entry-trigger-v1")
+        self.assertTrue(landfall.lowerable and landfall.exact)
+        self.assertIn(NISSA_LEYLINE_CAPABILITY, landfall.capability_dependencies)
+        draw, first = landfall.effects
+        self.assertEqual("draw", draw["op"])
+        child, = validate_first_ability_reveal(first)
+        self.assertEqual("battlefield", child["selected_destination"])
+        programs = generated_programs(self.db, self.db.lookup("Nissa, Leyline Tamer"),
+                                      capability_registry=self.reg_with_caps, capability_profile="commander_review")
+        self.assertCountEqual(["static:front:n1", "trigger:front:n2"], [program.ability_id for program in programs])
 
     def test_p2_wire_sa_14_fail_closed_without_caps_or_none(self) -> None:
+        record = self.db.lookup("Nissa, Leyline Tamer")
+        missing = registry_without_cap(_DEFAULT_REGISTRY_PATH, NISSA_LEYLINE_CAPABILITY)
+        for registry, blocker in ((missing, "capability:missing:" + NISSA_LEYLINE_CAPABILITY),
+                                  (None, "mechanic:fixed-typed-event-effect-trigger")):
+            with self.subTest(card=record.name, missing=blocker):
+                ir = compile_oracle_card(record, capability_registry=registry, capability_profile="commander_review")
+                self.assertNotEqual("exact", ir.status)
+                self.assertFalse(next(node for node in ir.faces[0].nodes if node.node_id == "front:n2").exact)
+                self.assertIn(blocker, {b for residual in ir.material_residuals for b in residual.blockers})
+
         for card_name, cap_id, _deps in _WIRED_CAP_SPECS:
             with self.subTest(card=card_name, cap=cap_id):
                 record = self.db.lookup(card_name)

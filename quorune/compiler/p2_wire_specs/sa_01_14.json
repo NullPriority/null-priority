@@ -325,44 +325,6 @@
       ]
     },
     {
-      "handler_id": "sa-04-extraction-integrant",
-      "card_name": "Extraction Integrant",
-      "face_name": "Extraction Integrant",
-      "expected_node_count": 1,
-      "nodes": [
-        {
-          "match": {
-            "exact_material": "Artifact creatures you control have menace and \"Whenever a creature blocks this creature, that creature gets -1/-1 until end of turn.\""
-          },
-          "kind": "static_ability",
-          "active_zone": "battlefield",
-          "event": null,
-          "template_id": "p2-sa-04-extraction-integrant-v1",
-          "effects": [
-            {
-              "op": "extraction_integrant_grant",
-              "p2_sa_04_version": 1
-            }
-          ],
-          "mechanics": [
-            "extraction-integrant",
-            "menace",
-            "cr-613-layers",
-            "cr-603-triggers"
-          ],
-          "capability_deps": [
-            "combat.block.menace",
-            "static.artifact_creatures.menace_and_block_shrink",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap"
-          ],
-          "lowerable": false,
-          "reason": "Extraction Integrant requires artifact creature menace and per-blocker shrink trigger grant.",
-          "node_index": 0
-        }
-      ]
-    },
-    {
       "handler_id": "sa-04-ezri-dax-newly-joined",
       "card_name": "Ezri Dax, Newly Joined",
       "face_name": "Ezri Dax, Newly Joined",
@@ -1032,100 +994,6 @@
       ]
     },
     {
-      "handler_id": "sa-08-s-s-botany-bay",
-      "card_name": "S.S. Botany Bay",
-      "face_name": "S.S. Botany Bay",
-      "expected_node_count": 5,
-      "require_siblings_exact": true,
-      "nodes": [
-        {
-          "match": {
-            "equals": "{T}: Each opponent exiles a card from their graveyard. You may exile a card from your graveyard."
-          },
-          "kind": "activated_ability",
-          "active_zone": "battlefield",
-          "event": null,
-          "template_id": "p2-sa-08-ss-botany-bay-exile-v1",
-          "effects": [
-            {
-              "op": "p2_sa_08_ss_botany_bay_exile",
-              "p2_sa_08_version": 1
-            }
-          ],
-          "mechanics": [
-            "p2-sa-08-ss-botany-bay-linked-exile",
-            "cr-406-1-exile",
-            "cr-607-2a-linked-abilities"
-          ],
-          "capability_deps": [
-            "activation.linked_graveyard_exile_each_opponent_and_optional_self",
-            "card.exile.public_graveyard"
-          ],
-          "lowerable": false,
-          "reason": "S.S. Botany Bay requires each opponent to exile a card from their graveyard and allows its controller to exile one, linked to this incarnation.",
-          "node_index": 0,
-          "preserve_fields": [
-            "cost",
-            "event_condition",
-            "target_schema"
-          ]
-        },
-        {
-          "match": {
-            "equals": "Whenever S.S. Botany Bay deals combat damage to a player, return each creature card you own exiled with it to the battlefield."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "damage.dealt.self",
-          "template_id": "p2-sa-08-ss-botany-bay-return-v1",
-          "effects": [
-            {
-              "op": "p2_sa_08_ss_botany_bay_return",
-              "p2_sa_08_version": 1
-            }
-          ],
-          "mechanics": [
-            "p2-sa-08-ss-botany-bay-linked-return",
-            "cr-400-7-new-object-incarnation",
-            "cr-607-2a-linked-abilities"
-          ],
-          "capability_deps": [
-            "activation.linked_graveyard_exile_each_opponent_and_optional_self",
-            "trigger.combat_damage.linked_exile_return_owned_creatures",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap",
-            "zone.reanimate.fixed_target_set"
-          ],
-          "lowerable": false,
-          "reason": "S.S. Botany Bay requires returning each creature card you own exiled with this incarnation when it deals combat damage to a player.",
-          "node_index": 4,
-          "preserve_fields": [
-            "cost",
-            "target_schema"
-          ],
-          "event_condition": {
-            "all": [
-              {
-                "field": "target_kind",
-                "op": "eq",
-                "value": "player"
-              },
-              {
-                "field": "combat",
-                "op": "truthy",
-                "value": true
-              },
-              {
-                "field": "source_logical_object_id",
-                "op": "eq",
-                "value": "$source.logical_object_id"
-              }
-            ]
-          }
-        }
-      ]
-    },
-    {
       "handler_id": "sa-09-the-best-of-both-worlds",
       "card_name": "The Best of Both Worlds",
       "face_name": "The Best of Both Worlds",
@@ -1581,47 +1449,6 @@
       ]
     },
     {
-      "handler_id": "sa-13-undead-butler",
-      "card_name": "Undead Butler",
-      "face_name": "Undead Butler",
-      "expected_node_count": 2,
-      "nodes": [
-        {
-          "match": {
-            "startswith": "When this creature dies, you may exile it. When you do, return target creature card from your graveyard to your hand."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "creature.dies",
-          "template_id": "p2-undead-butler-dies-reflexive-return-v1",
-          "effects": [
-            {
-              "op": "p2_undead_butler_dies_reflexive",
-              "p2_sa_13_version": 1
-            }
-          ],
-          "mechanics": [
-            "p2-sa-13",
-            "cr-603-12-reflexive-triggered-abilities",
-            "cr-700-4-dies"
-          ],
-          "capability_deps": [
-            "trigger.dies.optional_exile_self_reflexive_return_creature",
-            "trigger.event.normalized_zone_change",
-            "trigger.placement.apnap"
-          ],
-          "lowerable": false,
-          "reason": "Undead Butler requires optional self-exile on death with a reflexive graveyard creature return trigger.",
-          "node_index": 1,
-          "event_condition": {
-            "field": "card",
-            "op": "eq",
-            "value": "$source.ref"
-          }
-        }
-      ]
-    },
-    {
       "handler_id": "sa-13-wojek-investigator",
       "card_name": "Wojek Investigator",
       "face_name": "Wojek Investigator",
@@ -1983,82 +1810,6 @@
           "lowerable": false,
           "reason": "Jhoira, Weatherlight Corsair requires an enters-or-attacks trigger revealing an opponent's library until a historic permanent card, putting it onto the battlefield under your control, and losing life equal to its mana value.",
           "node_id": "front:n1",
-          "preserve_fields": [
-            "event_condition"
-          ]
-        }
-      ]
-    },
-    {
-      "handler_id": "sa-14-mass-polymorph",
-      "card_name": "Mass Polymorph",
-      "face_name": "Mass Polymorph",
-      "nodes": [
-        {
-          "match": {
-            "equals": "Exile all creatures you control, then reveal cards from the top of your library until you reveal that many creature cards. Put all creature cards revealed this way onto the battlefield, then shuffle the rest of the revealed cards into your library."
-          },
-          "kind": "spell_ability",
-          "active_zone": "stack",
-          "event": "spell.resolve",
-          "template_id": "p2-sa-14-mass-polymorph-v1",
-          "effects": [
-            {
-              "op": "p2_sa_14_mass_polymorph",
-              "p2_sa_14_version": 1
-            }
-          ],
-          "mechanics": [
-            "mass-polymorph",
-            "simultaneous-entry",
-            "cr-608-resolving-spells"
-          ],
-          "capability_deps": [
-            "library.reveal.announced_permanent_set",
-            "spell.polymorph.exile_all_creatures_reveal_same_count_shuffle"
-          ],
-          "lowerable": false,
-          "reason": "Mass Polymorph requires exiling all creatures you control, revealing that many creature cards, putting them onto the battlefield simultaneously, and shuffling the rest back into your library.",
-          "node_id": "front:n1",
-          "preserve_fields": [
-            "event_condition"
-          ]
-        }
-      ]
-    },
-    {
-      "handler_id": "sa-14-nissa-leyline-tamer",
-      "card_name": "Nissa, Leyline Tamer",
-      "face_name": "Nissa, Leyline Tamer",
-      "nodes": [
-        {
-          "match": {
-            "equals": "Landfall — Whenever a land you control enters, draw a card. Then if this is the first time this ability has resolved this turn, reveal cards from the top of your library until you reveal a creature card. Put that card onto the battlefield and the rest on the bottom of your library in a random order."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "permanent.land_enters",
-          "template_id": "p2-sa-14-nissa-landfall-v1",
-          "effects": [
-            {
-              "op": "p2_sa_14_nissa_landfall",
-              "p2_sa_14_version": 1
-            }
-          ],
-          "mechanics": [
-            "landfall",
-            "first-resolution-per-turn",
-            "reveal-creature-to-battlefield"
-          ],
-          "capability_deps": [
-            "library.reveal.announced_permanent_set",
-            "trigger.event.normalized_public_action",
-            "trigger.landfall.draw_first_time_reveal_creature_to_battlefield",
-            "trigger.placement.apnap"
-          ],
-          "lowerable": false,
-          "reason": "Nissa, Leyline Tamer requires a Landfall trigger drawing a card and, on its first resolution each turn, revealing until a creature card to put onto the battlefield with the rest on the bottom in a random order.",
-          "node_id": "front:n2",
           "preserve_fields": [
             "event_condition"
           ]

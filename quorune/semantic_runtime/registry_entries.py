@@ -103,6 +103,7 @@ def p2_batch_entries_extended() -> tuple[SemanticNodeHandler, ...]:
     from .combat_triggers_wayta_sergeant_runtime import P2_B2_25_HANDLERS
     from .draw_library_03_runtime import P2_B2_21_HANDLERS
     from .draw_library_05_runtime import P2_B2_37_HANDLERS, P2_B3_14_HANDLERS
+    from .draw_library_07_runtime import HistoricMaximumDrawHandler
     from .mana_casting_02_runtime import P2_B2_34_HANDLERS
     from .mana_casting_03_runtime import P2_B2_47_HANDLERS
     from .mana_casting_08_runtime import P2_B3_17_HANDLERS
@@ -143,6 +144,7 @@ def p2_batch_entries_extended() -> tuple[SemanticNodeHandler, ...]:
         *P2_B2_22_HANDLERS,
         *P2_B2_49_HANDLERS,
         *P2_B2_47_HANDLERS,
+        HistoricMaximumDrawHandler(),
         *P2_B3_07_HANDLERS,
         *P2_B2_36_HANDLERS,
         *P2_B2_41_HANDLERS,
