@@ -660,7 +660,12 @@ class PaidEquippedActivationCopyTests(AttachmentDamageFixture, unittest.TestCase
 
     @classmethod
     def setUpClass(cls):
-        native_fixture.finish_native_database(cls, resolve_pinned_card_db(), deck_name="Equipped activation copy")
+        from fixture_db_support import attach_fixture_db_deck
+
+        attach_fixture_db_deck(
+            cls, resolve_pinned_card_db(), "Equipped activation copy",
+            commander="Isamaru, Hound of Konda", land="Plains", land_count=30,
+        )
 
     tearDownClass = native_fixture.native_database_teardown(temporary_attribute=None)
 
