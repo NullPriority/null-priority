@@ -46,6 +46,9 @@ CONTROLLER_LIFE_LOSS_VERSION = 8
 _OWNED_RETURN = FrozenMap({"kind": "return_owned_committed_creature"})
 _CONTROLLER_LIFE_LOSS = FrozenMap({"kind": "destroyed_creatures_controller_life_loss"})
 _ALL_CREATURES_SCOPE = AffectedPermanentSetSpec(query=ObjectQuerySpec(zones=("battlefield",), types_all=("creature",)))
+NONARTIFACT_CREATURES_SCOPE = AffectedPermanentSetSpec(
+    query=ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), excluded_types=("artifact",)),
+)
 _MANA_ALLOCATION_INTENT = FrozenMap({"kind": "destroyed_permanent_black_green_allocation"})
 
 _CONTROLLER_TOKEN_DESTRUCTION_SCOPES = (
@@ -111,6 +114,12 @@ class DestructionFollowup:
         object.__setattr__(self, "effect", effect)
 
     def _validate_quantity_scope(self) -> None:
+        if self.scope == NONARTIFACT_CREATURES_SCOPE:
+            definition = self.effect.get("characteristics", {})
+            if (self.effect.get("op") != "create_token" or "tapped" in self.effect or definition.get("colors")
+                    or not definition.get("type_line", "").startswith("Token Artifact Creature — ")):
+                raise ValueError("A nonartifact destruction count requires an untapped colorless artifact creature")
+            return
         query = self.scope.query
         if (
             self.scope.controller_relation not in (PermanentControllerRelation.ANY, PermanentControllerRelation.ACTOR)
@@ -172,6 +181,8 @@ class DestructionFollowup:
         return cls(_ALL_CREATURES_SCOPE, _CONTROLLER_LIFE_LOSS, schema_version=CONTROLLER_LIFE_LOSS_VERSION)
 
     def validate_destruction_set(self, spec: AffectedPermanentSetSpec) -> None:
+        if self.scope == NONARTIFACT_CREATURES_SCOPE and spec != _ALL_CREATURES_SCOPE:
+            raise ValueError("Counting destroyed nonartifact creatures requires the complete creature sweep")
         if self.uses_artifact_life and spec != self.scope:
             raise ValueError("Artifact life gain requires its original all-artifact set")
         if self.uses_ordered_return and spec != self.scope:
@@ -223,6 +234,10 @@ class DestructionFollowup:
     @classmethod
     def from_destruction_effect(cls, effect: Mapping[str, Any]) -> DestructionFollowup:
         followup = cls.from_dict(effect["followup"])
+        if followup.scope == NONARTIFACT_CREATURES_SCOPE:
+            if "regeneration_prohibited" in effect:
+                raise ValueError("The counted creature sweep allows regeneration")
+            followup.validate_destruction_set(AffectedPermanentSetSpec.from_dict(effect["set"]))
         if followup.uses_artifact_life and effect.get("regeneration_prohibited") is not True:
             raise ValueError("Affected artifact life gain requires its original regeneration prohibition")
         if followup.uses_zombie_return:
