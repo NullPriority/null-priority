@@ -14,6 +14,7 @@ active target and must retain the original source and obligations.
 """
 
 import argparse
+import hashlib
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 import json
@@ -333,6 +334,48 @@ def resolve(*, ledger=None, lease=None, overrides=None, store=None, probe=None):
     snapshot = replace(current, revision=machine[KEYS["revision"]])
     _require(snapshot.revision and committed == asdict(snapshot), "Selection changed. Reconcile before mutation")
     return snapshot
+
+
+
+@dataclass(frozen=True)
+class HeldSnapshot(Snapshot):
+    """Explicit legacy scope only. There is no committed Machine revision."""
+
+    lease_sha256: str
+
+
+def resolve_held(overrides, *, store=None, probe=None):
+    """Select an existing hold explicitly while Machine initialization is deferred.
+
+    Never a fallback from resolve(). The pending journal can veto an explicit
+    selection, but cannot supply any part of it, including its revision.
+    """
+    _require(not in_ci(), "CI must use its event checkout")
+    _require(isinstance(overrides, dict) and set(overrides) == set(FIELDS),
+             "Explicit legacy scope requires the complete tuple")
+    store = store or WindowsStore()
+    empty = dict.fromkeys(KEYS.values())
+    _require(_machine(store) == empty, "Explicit legacy scope requires absent Machine settings")
+    fields = _settings(empty, overrides)
+    journal, hold = _paths(fields, None, None)
+    lease_digest = hashlib.sha256(hold.read_bytes()).hexdigest()
+    current = _live(fields, hold, probe)
+    _, committed, pending = _history(journal)
+    _require(committed is None, "Committed target requires normal reconciliation")
+    if pending is not None:
+        _require(pending["previous"] == empty and
+                 pending["target"] == asdict(replace(current, revision=pending["attempt_id"])),
+                 "Conflicting pending transition")
+    _require(_machine(store) == empty and hashlib.sha256(hold.read_bytes()).hexdigest() == lease_digest,
+             "Legacy scope changed during validation")
+    return HeldSnapshot(**asdict(current), lease_sha256=lease_digest)
+
+
+def require_held(target):
+    _require(isinstance(target, HeldSnapshot) and not target.revision, "Expected explicit legacy scope")
+    explicit = {k: getattr(target, k) for k in FIELDS}
+    _require(resolve_held(explicit) == target, "Stale legacy scope")
+    return {**_clean(os.environ), **{KEYS[k]: value for k, value in explicit.items()}}
 
 
 def require_current(snapshot, **kwargs):

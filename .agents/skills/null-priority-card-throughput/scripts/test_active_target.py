@@ -81,6 +81,34 @@ class ActiveTargetTests(unittest.TestCase):
     def save_hold(self):
         self.lease.write_text(json.dumps(self.hold), encoding="utf8")
 
+    def test_held_legacy_scope_has_no_machine_revision_and_never_uses_pending_as_authority(self):
+        held = target.resolve_held(self.fields, **self.opts)
+        self.assertFalse(held.revision)
+        with self.assertRaises(target.TargetError):
+            held.child_env()
+        self.store.denied = 0
+        with self.assertRaises(PermissionError):
+            self.set_target()
+        saved = self.ledger.read_bytes()
+        self.assertEqual(held, target.resolve_held(self.fields, **self.opts))
+        with self.assertRaises(target.TargetError):
+            target.resolve(**self.opts)
+        with self.assertRaises(target.TargetError):
+            target.resolve_held({"workspace": str(self.workspace)}, **self.opts)
+        with patch.object(target, "live_probe", side_effect=observe):
+            env = target.require_held(held)
+            self.assertNotIn(target.KEYS["revision"], env)
+            self.assertEqual(BRANCH, env[target.KEYS["branch"]])
+        self.store.values[target.KEYS["branch"]] = BRANCH
+        with self.assertRaises(target.TargetError):
+            target.resolve_held(self.fields, **self.opts)
+        self.store.values[target.KEYS["branch"]] = None
+        with self.assertRaises(target.TargetError):
+            target.resolve_held(self.fields, store=self.store,
+                                probe=lambda f, h: dict(observe(f, h), base_sha="d" * 40))
+        self.assertEqual(saved, self.ledger.read_bytes())
+        self.assertFalse(self.store.writes)
+
     def set_target(self):
         return target.update(overrides=self.fields, reconciled_head=self.hold["base"], **self.opts)
 

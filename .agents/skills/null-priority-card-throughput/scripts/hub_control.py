@@ -5,7 +5,9 @@ import argparse
 from dataclasses import asdict
 import json
 from pathlib import Path
+import re
 import sys
+import time
 
 import active_target
 import campaign_guard as guard
@@ -22,24 +24,32 @@ def _identity(settings):
     return settings["identity"]
 
 
-def _previous(ledger, root, identity):
+def _previous(ledger, root, identity, *, fresh=False):
     latest = None
     with ledger.open("rb") as stream:
         for line in stream:
             guard.require(line.endswith(b"\n"), "incomplete ledger line")
             row = guard.decode(line)
-            if row.get("phase") == "planning" and row.get("identity_key") == identity:
-                latest = row
+            if row.get("identity_key") == identity:
+                if row.get("phase") == "planning":
+                    latest = row
+                elif row.get("phase") == "planning_blocked":
+                    latest = None
     if latest is None:
         return None
     stored = guard.artifact(root, latest["decision"], True)
     guard.require(stored["configuration"]["identity"] == identity, "wrong planning lineage")
+    if fresh:
+        interval = stored["configuration"]["effective"]["progress_interval_seconds"]
+        guard.require(0 <= time.time_ns() - latest["recorded_ns"] < interval * 1_000_000_000,
+                      "planning observation expired; remeasure capacity")
     return stored
 
 
 def plan_for_hub(request, context, snapshot, now, *, previous=None):
     """Caller supplies trusted host limits separately from preferences."""
     context = dict(context)
+    context.pop("control", None)
     if "governor" in context:
         from governor import bounded_capacity
         context["capacity"] = bounded_capacity(context["capacity"], context.pop("governor"))
@@ -53,29 +63,102 @@ def plan_for_hub(request, context, snapshot, now, *, previous=None):
     return {"configuration": config, "decision": outcome}
 
 
+def _check_control(control, artifacts, ledger):
+    guard.require(isinstance(control, dict) and set(control) == {"controller_id", "wave", "assignment_ref"},
+                  "missing leased controller identity")
+    assignment, _ = _legacy_seal(ledger.parent, artifacts, ledger, control["wave"], control["assignment_ref"],
+                                  control["controller_id"])
+    return assignment["run_id"]
+
+
+def _admitted_input(snapshot, context, configuration):
+    """A preview is not authority. Fail closed on missing hub measurements."""
+    from provider_adapter import resolve_role
+    from governor import bounded_capacity
+
+    metrics = snapshot.get("metrics", {})
+    guard.require(isinstance(metrics, dict) and type(metrics.get("observation_id")) is str
+                  and metrics["observation_id"].strip(), "missing current observation")
+    for key in ("review_available", "native_available", "stable_inputs"):
+        guard.require(metrics.get(key) is True, "missing or negative " + key)
+    for key in ("review_capacity", "verification_capacity"):
+        guard.require(type(metrics.get(key)) is int and metrics[key] > 0, "missing " + key)
+    role = configuration["identity"]["role"]
+    policy = configuration["effective"]
+    guard.require(role in {"hub", "author", "bounded_author", "difficult_author"}
+                  and policy["runtime"]["available"] and configuration["observed_matches_route"] is not False,
+                  "unavailable or mismatched operation role")
+    review = resolve_role("certifier", {}, capabilities=context.get("capabilities"),
+                          reviewer_route=policy["reviewer_route"])
+    guard.require(review["available"], "independent review lane unavailable")
+    capacity = context["capacity"]
+    guard.require("active_authors" in capacity and "max_heavy_producers" in capacity, "missing occupied capacity")
+    bounded_capacity(capacity, context.get("governor"))
+    guard.require(context["governor"]["state"] == "green", "host pressure forbids new operations")
+    for card in snapshot.get("cards", []):
+        guard.require(card.get("classification") is not None and
+                      (card["classification"] not in {"new", "repair"} or
+                       card.get("eligible") is True and card.get("source_qualified") is True),
+                      "unqualified demand")
+    if generation := snapshot.get("generation"):
+        guard.require(generation["source"] == snapshot.get("source"), "stale generation source")
+        active = metrics.get("active_heavy_producers")
+        guard.require(type(active) is int and active >= 0, "missing producer occupancy")
+        if any(row["status"] == "missing" for row in generation["owners"]) and not any(
+                row["status"] == "running" for row in generation["owners"]):
+            guard.require(active < policy["max_heavy_producers"], "producer capacity exhausted")
+
+
+def _execution_id(target, key):
+    return guard.digest(json.dumps([target.revision, key]).encode())
+
+
 def record_plan(target, request, context, snapshot, now):
-    """Append only to the established campaign ledger under its current writer lock."""
+    """Only a verified hub can make a plan actionable. Re-propose until acknowledged."""
     from hub_evidence import record, save
 
-    root = Path(target.campaign_root)
-    artifacts = root / "artifacts"
-    ledger = root / "phase.jsonl"
-    lease = Path(target.workspace).parent / "consolidation.json"
-    guard.require(Path.cwd().resolve() == Path(target.workspace) and artifacts.is_dir(), "not the hub")
+    artifacts, ledger, lease = _lineage(target)
     guard.require("prior_state" not in snapshot, "hub owns the resume state")
+    context = dict(context)
+    control = context.pop("control", None)
     with active_target.writer_lease(lease):
         active_target.require_current(target)
+        guard.require(_check_control(control, artifacts, ledger) == request["identity"]["run_id"],
+                      "wrong controller run")
         identity = request["identity"]
         previous = _previous(ledger, artifacts, identity)
-        result = plan_for_hub(request, context, snapshot, now, previous=previous)
+        if previous and (previous["target"] != asdict(target) or previous.get("control") != control):
+            previous = None
+        # Advisory de-duplication must never consume an unexecuted proposal.
+        state = dict(snapshot)
+        if previous:
+            state["prior_state"] = {**previous["decision"]["state"], "action_keys": []}
+        result = plan_for_hub(request, context, state, now)
         settings, plan = result["configuration"], result["decision"]
-        # A source alone cannot authorize a new action on another delivery target.
+        try:
+            _admitted_input(snapshot, context, settings)
+        except ValueError:
+            if previous is not None:
+                record(ledger, dict(run_id=identity["run_id"], wave_id="planning", role="hub",
+                                    cohort_id="blocked", batch_id="hub", attempt_id=settings["snapshot_id"]),
+                       "planning_blocked", identity_key=identity)
+            raise
         guard.require(snapshot.get("source") == active_target.checkout_commit(target), "stale source")
-        if previous and not plan["actions"] and previous["configuration"] == settings and (
-            previous["decision"]["state"] == plan["state"] and previous["target"] == asdict(target)
-        ):
-            return {"changed": False, "actions": [], "snapshot_id": settings["snapshot_id"]}
-        result.update(target=asdict(target), input=save(artifacts, snapshot), observed_at=now)
+        if settings["identity"]["role"] == "hub":
+            plan["actions"] = [a for a in plan["actions"] if a["kind"] != "PROPOSE_HANDOFF"]
+        else:
+            plan["actions"] = [a for a in plan["actions"] if a["kind"] == "PROPOSE_HANDOFF"]
+        if snapshot.get("verification_dispatch") is not None:
+            guard.require(identity["role"] == "hub", "verification requires the hub role")
+            plan["actions"].extend(_test_actions(target, artifacts, snapshot, control, settings))
+        done = {row["attempt_id"] for row in _rows(ledger) if row.get("phase") == "action_done"}
+        plan["actions"] = [a for a in plan["actions"] if _execution_id(target, a["key"]) not in done]
+        result.update(target=asdict(target), input=save(artifacts, snapshot), control=control)
+        pending = [{"kind": a["kind"], "key": a["key"]} for a in plan["actions"]]
+        if previous and result == {k: v for k, v in previous.items() if k != "observed_at"}:
+            return {"changed": False, "actions": [], "pending": pending,
+                    "decision": save(artifacts, previous), "snapshot_id": settings["snapshot_id"]}
+        result["observed_at"] = now
         config_ref = save(artifacts, settings)
         ref = save(artifacts, result)
         active_target.require_current(target)
@@ -83,8 +166,7 @@ def record_plan(target, request, context, snapshot, now):
                      cohort_id="proposed", batch_id=identity.get("assignment_id", identity["role"]),
                      attempt_id=ref["sha256"])
         record(ledger, event, "planning", identity_key=identity, configuration=config_ref, decision=ref)
-        return {"changed": True, "configuration": config_ref, "decision": ref,
-                "actions": [{"kind": a["kind"], "key": a["key"]} for a in plan["actions"]],
+        return {"changed": True, "configuration": config_ref, "decision": ref, "actions": pending,
                 "reasons": plan["reasons"], "unknowns": plan["unknowns"]}
 
 
@@ -93,13 +175,67 @@ def authorize_action(target, reference, key, expected_kind, *, source):
     root = Path(target.campaign_root)
     active_target.require_current(target)
     decision = guard.artifact(root / "artifacts", reference, True)
-    current = _previous(root / "phase.jsonl", root / "artifacts", _identity(decision["configuration"]))
+    current = _previous(root / "phase.jsonl", root / "artifacts", _identity(decision["configuration"]), fresh=True)
     guard.require(current == decision and decision["target"] == asdict(target), "superseded proposal")
+    _check_control(decision.get("control"), root / "artifacts", root / "phase.jsonl")
     view = guard.artifact(root / "artifacts", decision["input"], True)
     guard.require(source == view.get("source") == active_target.checkout_commit(target), "stale proposal")
     matches = [a for a in decision["decision"]["actions"] if a["key"] == key and a["kind"] == expected_kind]
     guard.require(len(matches) == 1, "unplanned action")
     return matches[0]
+
+
+def apply_action(target, reference, key, expected_kind, *, source, operation, controller_id):
+    """Apply a single latest proposal through the trusted operator's own admission gate."""
+    artifacts, ledger, hold = _lineage(target)
+    with active_target.writer_lease(hold):
+        action = authorize_action(target, reference, key, expected_kind, source=source)
+        decision = guard.artifact(artifacts, reference, True)
+        control = decision["control"]
+        guard.require(control["controller_id"] == controller_id, "wrong action controller")
+        guard.require(expected_kind != "WAIT_FOR_EXISTING_OWNER", "observe the existing producer")
+        config = decision["configuration"]
+        identity = dict(run_id=config["identity"]["run_id"], wave_id=control["wave"], role="hub",
+                        cohort_id="planned", batch_id=action.get("batch_id", "hub"),
+                        attempt_id=_execution_id(target, key), controller_id=controller_id, proposal=reference,
+                        action_key=key, source=source, target_revision=target.revision)
+        environment = active_target.launch_env(target)
+        return _apply(artifacts, ledger, identity, action, operation, environment)
+
+
+def _test_actions(target, artifacts, snapshot, control, settings):
+    from hub_jobs import configuration, reservation_key
+
+    ref = snapshot["verification_dispatch"]
+    dispatch = guard.artifact(artifacts, ref, True)
+    guard.require(dispatch.get("target_revision") == target.revision
+                  and dispatch["controller_id"] == control["controller_id"], "wrong dispatch target")
+    digest = dispatch["plan_sha256"]
+    plan = guard.artifact(artifacts, {"path": digest, "sha256": digest}, True)
+    cards, authors, _, included, jobs = guard.validate_plan(plan)
+    assignment = guard.artifact(artifacts, control["assignment_ref"], True)
+    guard.validate_assignment(assignment, control["assignment_ref"]["sha256"], plan, cards, included, jobs)
+    guard.envelope(dispatch, plan)
+    guard.require(plan["reviewer_route"] == settings["effective"]["reviewer_route"], "wrong sealed review lane")
+    guard.require(type(dispatch["agent_id"]) is str and dispatch["agent_id"].strip()
+                  and dispatch["agent_id"] != plan["controller_id"] and dispatch["agent_id"] not in authors,
+                  "reviewer not independent")
+    guard.require(plan["cohort_id"] == dispatch["cohort_id"] == snapshot["frozen_cohort"]
+                  and plan["assignment_sha256"] == control["assignment_ref"]["sha256"]
+                  and plan["candidate"]["commit"] == snapshot["source"], "wrong frozen plan")
+    guard.require(set(jobs) == set(dispatch["jobs"]), "verification job scope changed")
+    result, seen = [], {}
+    for name, selectors in jobs.items():
+        spec = dispatch["jobs"][name]
+        guard.require(spec["job_id"] == name and spec["candidate"] == plan["candidate"]
+                      and set(spec["required_selectors"]) == selectors, "wrong verification selection")
+        group = json.dumps(configuration(spec), sort_keys=True)
+        claimed = seen.setdefault(group, set())
+        guard.require(claimed.isdisjoint(selectors), "overlapping verification partitions")
+        claimed.update(selectors)
+        key = guard.digest(json.dumps([reservation_key(spec), spec.get("retry")], sort_keys=True).encode())
+        result.append(dict(kind="RUN_FOCUSED_TEST", dispatch=ref, job_id=name, key=key))
+    return result
 
 
 def handoff_packet(target, reference, key, contract, cards, *, evidence, findings=()):
@@ -112,6 +248,114 @@ def handoff_packet(target, reference, key, contract, cards, *, evidence, finding
     decision = guard.artifact(Path(target.campaign_root) / "artifacts", reference, True)
     limit = decision["configuration"]["effective"]["control_packet_soft_chars"]
     return role_packet("author", contract, cards, evidence=evidence, findings=findings, max_chars=limit)
+
+
+
+def _lineage(target):
+    root = Path(target.campaign_root)
+    artifacts = active_target._path(root / "artifacts")
+    journal, hold = active_target._paths(asdict(target), None, None)
+    guard.require(Path.cwd().resolve() == Path(target.workspace), "operation requires the held checkout")
+    return artifacts, journal, hold
+
+
+def _rows(ledger):
+    with ledger.open("rb") as stream:
+        for line in stream:
+            guard.require(line.endswith(b"\n"), "incomplete campaign record")
+            yield guard.decode(line)
+
+
+def _apply(artifacts, ledger, identity, action, operation, environment):
+    """Claim before any effect, retain unknown outcomes until explicitly reconciled."""
+    from hub_evidence import record, save
+
+    key = identity["attempt_id"]
+    previous = [r for r in _rows(ledger) if r.get("attempt_id") == key
+                and r.get("phase") in {"action_started", "action_done", "action_retry"}]
+    if previous:
+        last = previous[-1]
+        if last["phase"] == "action_done":
+            return guard.artifact(artifacts, last["receipt"], True)
+        guard.require(last["phase"] == "action_retry", "action already started; reconcile before retry")
+    record(ledger, identity, "action_started", action=save(artifacts, action))
+    receipt = operation(action, environment)
+    guard.require(isinstance(receipt, dict) and receipt, "operation requires a durable receipt")
+    record(ledger, identity, "action_done", receipt=save(artifacts, receipt))
+    return receipt
+
+
+def reconcile_interruption(target, *, attempt_id, controller_id, evidence_ref, verify):
+    """Record an independent terminal observation. Never repeat ambiguous side effects."""
+    from hub_evidence import record, save
+
+    artifacts, ledger, hold = _lineage(target)
+    guard.sha(attempt_id, 64, "operation identity")
+    with active_target.writer_lease(hold):
+        rows = [row for row in _rows(ledger) if row.get("attempt_id") == attempt_id]
+        guard.require(rows and rows[-1]["phase"] == "action_started", "no interrupted action")
+        row = rows[-1]
+        guard.require(row["role"] == "hub" and row["controller_id"] == controller_id, "wrong action owner")
+        if row.get("lease_sha256"):
+            active_target.require_held(target)
+            guard.require(row["lease_sha256"] == target.lease_sha256, "different legacy hold")
+        else:
+            active_target.require_current(target)
+            guard.require(row["target_revision"] == target.revision, "different target")
+        evidence = guard.artifact(artifacts, evidence_ref, True)
+        guard.require(evidence.get("attempt_id") == attempt_id and evidence.get("reason")
+                      and evidence["outcome"] in {"completed", "never_started"}
+                      and verify(row, evidence) is True, "unverified operation outcome")
+        identity = {k: v for k, v in row.items() if k not in {"action", "phase", "recorded_ns"}}
+        if evidence["outcome"] == "completed":
+            result = evidence.get("receipt")
+            guard.require(type(result) is dict and result, "missing completion receipt")
+            record(ledger, identity, "action_done", receipt=save(artifacts, result), recovery=evidence_ref)
+        else:
+            record(ledger, identity, "action_retry", recovery=evidence_ref)
+
+
+def _legacy_seal(root, artifacts, ledger, wave, assignment_ref, controller_id):
+    guard.require(isinstance(wave, str) and re.fullmatch(r"[A-Za-z0-9_-]+", wave), "invalid wave")
+    folder = active_target._path(root / wave)
+    seal = _read(folder / "seal.json")
+    guard.require(assignment_ref == seal["assignment"], "wrong sealed assignment")
+    records = {}
+    for name in ("assignment", "contract"):
+        data = guard.artifact(artifacts, seal[name])
+        guard.require(data == (folder / (name + ".json")).read_bytes(), "sealed inputs changed")
+        records[name] = guard.decode(data)
+    assignment, contract = records["assignment"], records["contract"]
+    guard.require(controller_id and controller_id == assignment["controller_id"]
+                  and contract["key"] == wave, "wrong wave or controller")
+    guard.require(any(
+        row.get("role") == "hub" and row.get("phase") in {"submitted", "sealed", "reconciled_submission"}
+        and row.get("run_id") == assignment["run_id"]
+        and row.get("wave_id") == wave and row.get("assignment_sha256") == assignment_ref["sha256"]
+        for row in _rows(ledger)
+    ), "assignment has no prior hub evidence")
+    return assignment, contract
+
+
+def apply_legacy(target, *, assignment_ref, controller_id, source, work_id, operation, wave):
+    """Continue one already sealed wave. The operator supplies a trusted, noninteractive callback.
+
+    Do not call an external lock-taking publisher inside the callback. Its own
+    controller must recheck the reviewed source and live selection at commit.
+    """
+    artifacts, ledger, hold = _lineage(target)
+    guard.require(type(work_id) is str and work_id.strip() == work_id and work_id, "stable work ID required")
+    with active_target.writer_lease(hold):
+        assignment, contract = _legacy_seal(ledger.parent, artifacts, ledger, wave, assignment_ref, controller_id)
+        env = active_target.require_held(target)
+        base = active_target._sha(contract["base"])
+        guard.require(active_target.checkout_commit(target) == active_target._sha(source), "stale legacy source")
+        active_target._run(target.workspace, "git", "--no-optional-locks", "merge-base", "--is-ancestor", base, source)
+        key = guard.digest(json.dumps([assignment_ref["sha256"], source, work_id]).encode())
+        identity = dict(run_id=assignment["run_id"], wave_id=wave, role="hub", cohort_id="legacy",
+                        batch_id="hub", attempt_id=key, assignment_sha256=assignment_ref["sha256"],
+                        work_id=work_id, source=source, controller_id=controller_id, lease_sha256=target.lease_sha256)
+        return _apply(artifacts, ledger, identity, assignment, operation, env)
 
 
 def command(argv):
@@ -156,6 +400,10 @@ def command(argv):
             elif args.mode == "plan":
                 result = plan_for_hub(settings, context, _read(args.snapshot), args.now)
             else:
+                context.pop("control", None)
+                if "governor" in context:
+                    from governor import bounded_capacity
+                    context["capacity"] = bounded_capacity(context["capacity"], context.pop("governor"))
                 result = resolve_config(settings, **context)
                 if args.mode == "explain":
                     result = explain_config(result)

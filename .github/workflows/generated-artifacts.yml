@@ -112,12 +112,9 @@ jobs:
           path: ${{ runner.temp }}/generation-native
           if-no-files-found: error
           retention-days: 1
+      # The mandatory pre-corpus gate emits the owner plan for this exact base.
       - id: owners
-        name: Resolve affected generated owners
-        run: >-
-          python scripts/cloud_generated_artifacts.py plan
-          --base-ref "${{ steps.source.outputs.base_sha }}"
-      - name: Run pre-corpus sentinels
+        name: Run pre-corpus sentinels
         run: >-
           python scripts/quick_gate.py
           --phase pre-corpus

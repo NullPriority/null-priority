@@ -589,8 +589,14 @@ def plan_next(snapshot, effective_policy, now):
                                 batch_id=row["batch_id"]))
     if snapshot.get("generation"):
         _require(isinstance(snapshot["generation"], dict), "generation")
-        owner = _owner_action(snapshot["generation"], "stable_inputs" not in holds, unknowns)
-        if owner and owner["kind"] == "GENERATE_MISSING_OWNER" and not config["max_heavy_producers"]:
+        generation = snapshot["generation"]
+        same_source = "source" not in snapshot or generation.get("source") == snapshot["source"]
+        owner = _owner_action(generation, same_source and "stable_inputs" not in holds, unknowns)
+        if not same_source:
+            unknowns.append("generation belongs to another source")
+        active_producers = _number(metrics.get("active_heavy_producers", 0), "active producers", integer=True)
+        if (owner and owner["kind"] == "GENERATE_MISSING_OWNER"
+                and active_producers >= config["max_heavy_producers"]):
             holds.append("producer_capacity")
         elif owner:
             actions.append(owner)

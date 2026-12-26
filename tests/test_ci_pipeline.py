@@ -954,6 +954,43 @@ runpy.run_path(path, run_name='__main__')
             with self.assertRaisesRegex(NightlyCertificationError, "incomplete"):
                 validate_nightly_results(root)
 
+    def test_generated_path_separates_dispatch_and_tail_from_prerequisites(self):
+        prefix = "PR / Generated and architecture / Generated / "
+
+        def observed(name, created, start, end):
+            def time(value):
+                return "2026-01-01T" + value + "Z" if value else None
+
+            return {"name": name, "created_at": time(created), "started_at": time(start),
+                    "completed_at": time(end), "conclusion": "success", "steps": [
+                        {"name": "work", "conclusion": "success",
+                         "started_at": time(start), "completed_at": time(end)}]}
+
+        jobs = [
+            observed(prefix + "Resolve source", "11:02:30", "11:07:09", "11:24:05"),
+            observed(prefix + "Foundations and dungeon", "11:24:06", "12:11:25", "12:20:26"),
+            observed(prefix + "Pinned card database", None, "11:55:41", "11:57:06"),
+            observed("PR / Python / functional-08", "11:02:30", "11:13:24", "13:06:13"),
+            observed(prefix + "Scheduler, verify, and bundle", "13:39:22", "13:39:27", "14:26:22"),
+            observed("PR / Certification", "14:26:22", "14:26:29", "14:26:32"),
+        ]
+        report = build_metrics({"created_at": "2026-01-01T10:57:56Z"}, {"jobs": jobs})
+        timings = report["generated_path"]
+        by_name = {row["job"]: row for row in timings["jobs"]}
+        foundation = by_name["Foundations and dungeon"]
+        self.assertEqual(1, foundation["after_resolve_to_creation_seconds"])
+        self.assertEqual(2839, foundation["created_to_started_seconds"])
+        self.assertEqual(541, foundation["execution_seconds"])
+        self.assertEqual(541, foundation["longest_step"]["duration_seconds"])
+        self.assertIsNone(by_name["Pinned card database"]["created_to_started_seconds"])
+        self.assertEqual(4809, timings["after_last_standalone_test_seconds"])
+        self.assertEqual(2, timings["observed_step_concurrency_peak"])
+        self.assertIn("2839", markdown(report))
+        jobs[3]["completed_at"] = None
+        incomplete = build_metrics({}, {"jobs": jobs})["generated_path"]
+        self.assertIsNone(incomplete["after_last_standalone_test_seconds"])
+        self.assertIsNone(build_metrics({}, {"jobs": [jobs[-1]]})["generated_path"])
+
     def test_metrics_report_observed_values_without_estimates(self):
         metrics = build_metrics(
             {

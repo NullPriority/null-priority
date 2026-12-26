@@ -881,7 +881,7 @@ test("deck rail keeps independent renders across navigation and applies the revi
       { oracle: vivi.oracle, face: 0, source_printing: printing },
       { oracle: thalia.oracle, face: 0, source_printing: printing },
     ]) });
-  await expect(run.getByText("Already applied", { exact: true })).toBeVisible();
+  await expect(run.getByRole("listitem").filter({ hasText: extra[3].name }).getByText("Skipped", { exact: true })).toBeVisible();
   await run.getByRole("button", { name: "Stop after current card" }).click();
   await expect(run.getByText("Finishing the current render.", { exact: false })).toBeVisible();
   await studio.getByRole("button", { name: "Design cards", exact: true }).click();

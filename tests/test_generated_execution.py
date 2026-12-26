@@ -154,7 +154,7 @@ class GeneratedExecutionTests(unittest.TestCase):
             calls.clear()
             yield root, owners, receipt, before, calls
 
-    def history_cli(self, root, owners, *args):
+    def history_cli(self, root, owners, *args, after_checks=None):
         from functools import partial
 
         checked = []
@@ -166,6 +166,8 @@ class GeneratedExecutionTests(unittest.TestCase):
                                  json.loads((root / "coverage/harvest-outcome-history.json").read_bytes()))
             elif owner_id in {o.id for o in owners}:
                 cloud._run("check:" + owner_id, command)
+            elif after_checks and owner_id == finalizer.POST_CHECKS[-1][0]:
+                after_checks()
             return 0
 
         with ExitStack() as stack:
@@ -201,6 +203,9 @@ class GeneratedExecutionTests(unittest.TestCase):
             self.assertEqual(0, result, output)
             self.assertEqual(1, calls.count(consumer.id))
             self.assertNotIn(stable.id, calls)
+            self.assertEqual(1, calls.count("check:" + stable.id))
+            self.assertIn(mock.call("check:" + stable.id, cloud._fast_check_command(stable)),
+                          cloud._run.call_args_list)
             self.assertNotIn("owner_receipt_fallback", output)
             self.assertEqual([history.id, *(name for name, _ in finalizer.POST_CHECKS)], checks)
             refreshed = json.loads(receipt.read_bytes())
@@ -215,6 +220,124 @@ class GeneratedExecutionTests(unittest.TestCase):
             self.assertEqual(0, code, report)
             self.assertEqual([history.id, *(name for name, _ in finalizer.POST_CHECKS)], checks)
             self.assertEqual(accepted, receipt.read_bytes())
+
+    def test_history_check_failure_does_not_renew_or_finalize(self):
+        with self.history_repository() as (root, owners, receipt, _, calls):
+            original = cloud._run.side_effect
+            before = receipt.read_bytes()
+
+            def fail_check(label, command, *, environment=None):
+                original(label, command, environment=environment)
+                if label == "check:unrelated":
+                    raise cloud.CloudGeneratedArtifactError("source-sensitive check denied")
+
+            with mock.patch.object(cloud, "_run", side_effect=fail_check), mock.patch.object(
+                finalizer, "write_finalization_receipt",
+            ) as acceptance:
+                rc, checks, report = self.history_cli(root, owners, "--write", "--resume-from", owners[1].id)
+            self.assertEqual(1, rc, report)
+            self.assertIn("History owner check failed", report)
+            self.assertEqual(1, calls.count("check:unrelated"))
+            self.assertFalse(checks)
+            acceptance.assert_not_called()
+            self.assertEqual(before, receipt.read_bytes())
+
+    def test_history_guard_rechecks_cache_database_and_installed_inputs(self):
+        from scripts.generated_receipt_refresh import refresh_history_receipts
+
+        with self.history_repository() as (root, owners, receipt, _, _):
+            stable, _, consumer = owners
+            finalizer._run_local_owner(consumer, None, {}, validate_only=False)
+            database = root / "local/db.sqlite3"
+            database.write_bytes(b"fixture database stamp")
+            before = receipt.read_bytes()
+            cache = Path(json.loads(before)["cache_path"]) / stable.outputs[0]
+            original = cloud._run.side_effect
+            for path in (root / "source.txt", root / stable.outputs[0], cache, database, receipt):
+                with self.subTest(drift=path.name):
+                    saved = path.read_bytes()
+
+                    def change_after_check(label, command, *, environment=None):
+                        original(label, command, environment=environment)
+                        path.write_bytes(saved + b"changed")
+
+                    try:
+                        with mock.patch.object(cloud, "_run", side_effect=change_after_check), self.assertRaises(
+                            GeneratedOwnerCacheError,
+                        ):
+                            refresh_history_receipts(owners, root=root, database=database)
+                        self.assertEqual(before + (b"changed" if path == receipt else b""), receipt.read_bytes())
+                    finally:
+                        path.write_bytes(saved)
+
+    def test_history_provenance_cannot_be_stripped_or_redirected(self):
+        from scripts.generated_receipt_refresh import refresh_history_receipts
+
+        with self.history_repository() as (root, owners, receipt, _, _):
+            finalizer._run_local_owner(owners[2], None, {}, validate_only=False)
+            original = receipt.read_bytes()
+            forged = json.loads(original)
+            forged.pop("validation")
+            forged["source_commit"] = cloud._source_commit()
+            write_json(receipt, forged)
+            with self.assertRaises(GeneratedOwnerCacheError):
+                cloud._owner_receipt_inventory(owners, required=True)
+            receipt.write_bytes(original)
+            self.assertEqual((owners[0].id,), refresh_history_receipts(owners, root=root, database=None))
+            renewed = receipt.read_bytes()
+            record = json.loads(renewed)
+            prior = record["prior_envelope"]
+            retained = receipt.parent.parent / "prior-owners" / (prior["sha256"] + ".json")
+            self.assertEqual(original, retained.read_bytes())
+            for damage in (None, b"{}", original + b" "):
+                if damage is None:
+                    retained.unlink()
+                else:
+                    retained.write_bytes(damage)
+                with self.assertRaises(GeneratedOwnerCacheError):
+                    cloud._owner_receipt_inventory(owners, required=True)
+            retained.write_bytes(original)
+            prior["source"] = "f" * 40
+            write_json(receipt, record)
+            with self.assertRaises(GeneratedOwnerCacheError):
+                cloud._owner_receipt_inventory(owners, required=True)
+            receipt.write_bytes(renewed)
+            self.assertEqual(2, len(cloud._owner_receipt_inventory(owners, required=True)))
+
+    def test_finalization_rejects_late_source_and_report_drift(self):
+        from scripts.generated_finalization_receipt import finalization_receipt_path
+
+        with self.history_repository() as (root, owners, _, _, _):
+            for relative in ("source.txt", owners[0].outputs[0], owners[1].outputs[0]):
+                with self.subTest(path=relative):
+                    path = root / relative
+                    before = path.read_bytes()
+                    try:
+                        rc, checked, report = self.history_cli(
+                            root, owners, "--write", "--resume-from", owners[1].id,
+                            after_checks=lambda: path.write_bytes(before + b"drift"),
+                        )
+                        self.assertEqual(1, rc, report)
+                        self.assertIn("changed during final validation", report)
+                        self.assertIn(owners[1].id, checked)
+                        self.assertFalse(finalization_receipt_path(root).is_file())
+                    finally:
+                        path.write_bytes(before)
+
+    def test_tracked_only_never_issues_a_final_receipt(self):
+        from contextlib import redirect_stderr
+
+        with self.history_repository() as (_, owners, receipt, _, _):
+            receipt.unlink()
+            for mode in (["--write", "--resume-from", owners[1].id], ["--assemble"]):
+                with mock.patch("sys.argv", ["finalize_generated.py", *mode, "--tracked-only"]), \
+                        mock.patch.object(finalizer, "write_until_stable") as writer, \
+                        mock.patch.object(finalizer, "write_finalization_receipt") as acceptance, \
+                        redirect_stderr(StringIO()), self.assertRaises(SystemExit) as denied:
+                    finalizer.main()
+                self.assertEqual(2, denied.exception.code)
+                writer.assert_not_called()
+                acceptance.assert_not_called()
 
     def test_history_resume_never_repairs_missing_malformed_or_contradictory_evidence(self):
         with self.history_repository() as (root, owners, receipt, _, calls):

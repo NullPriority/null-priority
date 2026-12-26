@@ -32,7 +32,7 @@ class HubTests(unittest.TestCase):
         scripts = Path(hub.__file__).resolve().parent
         source = scripts.parents[3]
         for path in [scripts / name for name in (
-                "campaign_guard.py", "provider_adapter.py", "report_adapter.py", "hub_evidence.py",
+                "campaign_guard.py", "provider_adapter.py", "report_adapter.py", "hub_evidence.py", "focused_pool.py",
                 "hub_jobs.py", "active_target.py")] + [
                 source / "scripts" / name for name in (
                     "test_shards.py", "shard_result_validation.py", "tooling_io.py"
@@ -47,6 +47,12 @@ class HubTests(unittest.TestCase):
         self.inputs = self.root / "inputs"
         self.inputs.write_text("fixture")
         self.target = self.observe()
+
+    @staticmethod
+    def fixture_launch(*args):
+        # Exercise the original subprocess and reservation controls in a synthetic
+        # repo. The public controller boundary has its own no-launch tests.
+        return hub._launch_reserved(*args, environment=None)
 
     def observe(self):
         return hub.snapshot(self.repo, self.base, {"fixture": self.inputs})
@@ -88,11 +94,11 @@ class HubTests(unittest.TestCase):
         dispatch_ref = hub.save(self.root, dispatch)
         jobs = []
         for spec in specs.values():
-            handle = hub.launch(self.repo, self.root, dispatch_ref, spec["job_id"], self.observe)
+            handle = self.fixture_launch(self.repo, self.root, dispatch_ref, spec["job_id"], self.observe)
             handle[0].wait(timeout=30)
             jobs.append(hub.finish(handle, self.root, spec, self.observe))
             with self.assertRaises(FileExistsError):
-                hub.launch(self.repo, self.root, dispatch_ref, spec["job_id"], self.observe)
+                self.fixture_launch(self.repo, self.root, dispatch_ref, spec["job_id"], self.observe)
         raw = rollout(dispatch)
         runtime = hub.adapter.observe_codex(raw.splitlines(), dispatch)
         runtime["rollout"] = hub.save(self.root, raw)
@@ -117,7 +123,7 @@ class HubTests(unittest.TestCase):
     def test_failure(self):
         spec = self.spec("failed", ["sample.Cases.test_bad"])
         dispatch_ref = hub.save(self.root, {"jobs": {"failed": spec}})
-        handle = hub.launch(self.repo, self.root, dispatch_ref, spec["job_id"], self.observe)
+        handle = self.fixture_launch(self.repo, self.root, dispatch_ref, spec["job_id"], self.observe)
         handle[0].wait(timeout=30)
         with self.assertRaises(ValueError):
             hub.finish(handle, self.root, spec, self.observe)
@@ -127,12 +133,12 @@ class HubTests(unittest.TestCase):
         dispatch_ref = hub.save(self.root, {"jobs": {"drift": spec}})
         self.inputs.write_text("changed")
         with self.assertRaises(ValueError):
-            hub.launch(self.repo, self.root, dispatch_ref, spec["job_id"], self.observe)
+            self.fixture_launch(self.repo, self.root, dispatch_ref, spec["job_id"], self.observe)
 
     def test_reserve_candidate_configuration_once_across_execution_ids(self):
         first = self.spec("pinned", ["sample.Cases.test_a"])
         ref = hub.save(self.root, {"jobs": {"pinned": first}})
-        handle = hub.launch(self.repo, self.root, ref, "pinned", self.observe)
+        handle = self.fixture_launch(self.repo, self.root, ref, "pinned", self.observe)
         handle[0].wait(timeout=30)
         hub.finish(handle, self.root, first, self.observe)
         alias = self.spec("alias", ["sample.Cases.test_b"])
@@ -140,7 +146,7 @@ class HubTests(unittest.TestCase):
         other = hub.save(self.root, {"jobs": {"alias": alias}})
         with mock.patch.object(hub.subprocess, "Popen") as spawn:
             with self.assertRaises(FileExistsError):
-                hub.launch(self.repo, self.root, other, "alias", lambda: self.target)
+                self.fixture_launch(self.repo, self.root, other, "alias", lambda: self.target)
             spawn.assert_not_called()
 
     def test_failed_spawn_releases_only_the_unstarted_reservation(self):
@@ -148,7 +154,7 @@ class HubTests(unittest.TestCase):
         ref = hub.save(self.root, {"jobs": {"isolated": spec}})
         with mock.patch.object(hub.subprocess, "Popen", side_effect=OSError("no child")):
             with self.assertRaisesRegex(OSError, "no child"):
-                hub.launch(self.repo, self.root, ref, "isolated", lambda: self.target)
+                self.fixture_launch(self.repo, self.root, ref, "isolated", lambda: self.target)
         self.assertFalse(list(self.root.glob("reservation-*.json")))
         self.assertTrue((self.root / hub.guard.digest(spec["execution_id"].encode()) / "request.json").exists())
 

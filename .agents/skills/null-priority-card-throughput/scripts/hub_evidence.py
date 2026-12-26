@@ -1,6 +1,7 @@
 """Single-writer hub operations. Each candidate runs in its own Python process."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -10,7 +11,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import campaign_guard as guard
 import report_adapter as adapter
-from hub_jobs import case_token, partition, reservation_key, reserve, terminal
+from hub_jobs import case_token, execution_environment, partition, reservation_key, reserve, terminal, verify_child
 from scripts.test_shards import canonical_test_ids
 
 
@@ -84,6 +85,14 @@ class Outcomes(unittest.TextTestResult):
 
 
 def produce(root, request):
+    if "runtime" in request and "inputs" in request["runtime"]:
+        verify_child(request)
+    if "focused" in request.get("runtime", {}):
+        from focused_pool import run
+        if run(root, request, save):
+            if "inputs" in request["runtime"]:
+                verify_child(request)
+            return
     sys.path.insert(0, str(Path.cwd()))
     suite = unittest.defaultTestLoader.loadTestsFromNames(request["required_selectors"])
     ids = list(canonical_test_ids(suite))
@@ -103,6 +112,8 @@ def produce(root, request):
     sidecar = save(root, {"ids": ids, **({"subcases": actual} if expected else {})})
     guard.require(result.wasSuccessful() and not result.skipped and not result.expectedFailures
                   and sorted(result.passed) == ids, "focused tests incomplete")
+    if "runtime" in request and "inputs" in request["runtime"]:
+        verify_child(request)
     report = dict(schema_version=1, backend="focused-unittest", platform=sys.platform,
                   suite=request["suite"], execution_id=request["execution_id"],
                   candidate=request["candidate"], sidecar=sidecar, passed=ids)
@@ -149,18 +160,34 @@ def trace_submissions(repo, base, target, submissions, integrations):
     return result
 
 
-def launch(repo, root, dispatch_ref, job_id, observe, *, target=None):
-    """Reserve globally before launch. Caller drains this job through finish."""
+def launch(repo, root, dispatch_ref, job_id, observe, *, target=None, reference=None, key=None, controller_id=None):
+    """Only a current leased action may start new work. Legacy receipts remain readable."""
+    import hub_control
+
+    guard.require(target is not None and reference and key and controller_id, "missing current launch authority")
+    guard.require(Path(target.workspace) == repo.resolve() and
+                  Path(target.campaign_root) / "artifacts" == root.resolve(), "unbound launch location")
+    handle = []
+
+    def start(action, env):
+        guard.require(action["dispatch"] == dispatch_ref and action["job_id"] == job_id, "dispatch changed")
+        running = _launch_reserved(repo, root, dispatch_ref, job_id, observe, environment=env)
+        handle.append(running)
+        return {"dispatch": dispatch_ref, "job_id": job_id, "pid": running[0].pid}
+
+    hub_control.apply_action(target, reference, key, "RUN_FOCUSED_TEST",
+                             controller_id=controller_id, source=observe()["commit"], operation=start)
+    if not handle:
+        raise FileExistsError("existing launch receipt")
+    return handle[0]
+
+
+def _launch_reserved(repo, root, dispatch_ref, job_id, observe, *, environment):
     dispatch = guard.artifact(root, dispatch_ref, True)
     spec = dispatch["jobs"][job_id]
     guard.require(spec["job_id"] == job_id, "job identity mismatch")
-    environment = None
-    if target is not None or "target_revision" in dispatch:
-        import active_target
-        selected = target or active_target.resolve()
-        guard.require(dispatch.get("target_revision") == selected.revision
-                      and Path(selected.workspace) == repo.resolve(), "stale launch target")
-        environment = active_target.launch_env(selected)
+    if environment is not None:
+        environment = execution_environment(spec, environment, runner(repo)[0])
     key = guard.digest(spec["execution_id"].encode())
     folder = root / key
     folder.mkdir()
@@ -171,7 +198,7 @@ def launch(repo, root, dispatch_ref, job_id, observe, *, target=None):
     guard.require(spec["command"] == argv, "unsealed command")
     (folder / "request.json").write_text(json.dumps(spec), encoding="utf8")
     # Different execution IDs can request the same work. Reserve before spawning either one.
-    reservation = reserve(root, spec, dispatch_ref)
+    reservation = reserve(root, spec, dispatch_ref, managed=environment is not None)
     try:
         started = time.time_ns()
         with (folder / "process.log").open("xb") as log:
@@ -186,8 +213,22 @@ def launch(repo, root, dispatch_ref, job_id, observe, *, target=None):
 def finish(handle, root, spec, observe):
     process, folder, before, started = handle
     code = process.poll()
+    if code != 0:
+        terminal(folder, spec, code)
+        guard.require(False, "failed execution")
+    try:
+        receipt = _collect_completion(process, folder, before, started, root, spec, observe)
+    except (OSError, TypeError, KeyError, ValueError):
+        if not (folder / "receipt.json").exists():
+            terminal(folder, spec, code, incomplete=True)
+        raise
     terminal(folder, spec, code)
-    guard.require(code == 0, "unfinished or failed execution")
+    return receipt
+
+
+def _collect_completion(process, folder, before, started, root, spec, observe):
+    if "inputs" in spec.get("runtime", {}):
+        execution_environment(spec, {}, spec["command"][0])
     report = guard.decode((folder / "result.json").read_bytes())
     sidecar = guard.artifact(folder, report["sidecar"])
     save(root, sidecar)
@@ -226,6 +267,8 @@ def record(ledger, identity, phase, **fields):
     event = dict(identity, **fields, phase=phase, recorded_ns=time.time_ns())
     with ledger.open("a", encoding="utf8") as stream:
         stream.write(json.dumps(event, allow_nan=False) + "\n")
+        stream.flush()
+        os.fsync(stream.fileno())
 
 
 def summarize(events, baseline, elapsed_seconds):

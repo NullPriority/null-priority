@@ -31,10 +31,67 @@ def reservation_key(spec):
                         cases={k: sorted(v) for k, v in cases.items()}))
 
 
-def reserve(root, spec, dispatch):
+def execution_environment(spec, inherited, python):
+    """Pin the actual child inputs rather than accepting a caller-supplied suite label."""
+    import hashlib
+    from pathlib import Path
+
+    env = spec.get("env")
+    runtime = spec.get("runtime")
+    guard.require(isinstance(runtime, dict) and set(runtime) <= {"inputs", "focused"}
+                  and isinstance(runtime.get("inputs"), dict), "missing runtime proof")
+    inputs = runtime["inputs"]
+    guard.require(set(inputs) == {"python", "abi", "catalog", "native", "native_receipt"},
+                  "missing sealed execution input")
+    guard.require(spec["suite"] in {"pinned", "compact"} and spec["backend"] == "focused-unittest",
+                  "unsupported focused suite")
+    guard.require(isinstance(env, dict) and set(env) == {"MTG_CARD_DB"}, "invalid catalog environment")
+
+    def verify(key, expected=None):
+        row = inputs[key]
+        guard.require(isinstance(row, dict) and set(row) == {"path", "sha256"}, "invalid " + key)
+        path = Path(row["path"])
+        guard.require(path.is_absolute() and path.is_file() and path.resolve(strict=True) == path,
+                      "invalid file for " + key)
+        if expected is not None:
+            guard.require(path == Path(expected).resolve(strict=True), "wrong " + key)
+        with path.open("rb") as stream:
+            guard.require(hashlib.file_digest(stream, "sha256").hexdigest() == row["sha256"], "changed " + key)
+
+    verify("python", python)
+    verify("catalog", env["MTG_CARD_DB"])
+    verify("native")
+    verify("native_receipt")
+    guard.require(isinstance(inputs["abi"], str) and inputs["abi"], "missing Python ABI")
+    result = {k: v for k, v in inherited.items() if k.upper() not in {"MTG_CARD_DB", "QUORUNE_PINNED_CARD_DB"}}
+    result.update(env)
+    if spec["suite"] == "pinned":
+        result["QUORUNE_PINNED_CARD_DB"] = env["MTG_CARD_DB"]
+    return result
+
+
+def verify_child(spec):
+    import importlib.util
+    import os
+    from pathlib import Path
+    import sys
+
+    expected = execution_environment(spec, os.environ, sys.executable)
+    guard.require(spec["runtime"]["inputs"]["abi"] == sys.implementation.cache_tag and
+                  spec["platform"] == sys.platform, "wrong runtime ABI or platform")
+    native = importlib.util.find_spec("_quorune_rules_native")
+    guard.require(native and native.origin and Path(native.origin).resolve(strict=True) ==
+                  Path(spec["runtime"]["inputs"]["native"]["path"]), "unbound native extension")
+    guard.require(all(os.environ.get(k) == expected.get(k) for k in ("MTG_CARD_DB", "QUORUNE_PINNED_CARD_DB")),
+                  "child catalog differs from dispatch")
+
+
+def reserve(root, spec, dispatch, *, managed=False):
     """Reserve one complete union per frozen configuration. Preserve prior attempts."""
-    slot = _digest(configuration(spec))
     identity = reservation_key(spec)
+    # Unpartitioned historical reservations retain the old configuration-wide exclusion.
+    legacy = _digest(configuration(spec))
+    slot = identity if managed else legacy
     retry = spec.get("retry")
     suffix = ""
     if retry is not None:
@@ -49,8 +106,11 @@ def reserve(root, spec, dispatch):
                       and reservation_key(request) == identity, "retry scope changed")
         outcome = guard.decode((previous / "terminal.json").read_bytes())
         guard.require(outcome["execution_id"] == retry["previous"] and outcome["work"] == identity
-                      and type(outcome.get("code")) is int and outcome["code"] != 0,
+                      and type(outcome.get("code")) is int
+                      and (outcome["code"] != 0 or outcome.get("incomplete") is True),
                       "previous execution not terminal and failed")
+    if managed and not retry and (root / ("reservation-" + legacy + ".json")).exists():
+        raise FileExistsError("legacy reservation exists")
     reservation = root / ("reservation-" + slot + suffix + ".json")
     with reservation.open("x", encoding="utf8") as stream:
         json.dump(dict(dispatch=dispatch, execution_id=spec["execution_id"], work=identity,
@@ -58,9 +118,11 @@ def reserve(root, spec, dispatch):
     return reservation
 
 
-def terminal(folder, spec, code):
+def terminal(folder, spec, code, *, incomplete=False):
     guard.require(type(code) is int, "process is still running")
     row = dict(execution_id=spec["execution_id"], work=reservation_key(spec), code=code)
+    if incomplete:
+        row["incomplete"] = True
     path = folder / "terminal.json"
     try:
         with path.open("x", encoding="utf8") as stream:

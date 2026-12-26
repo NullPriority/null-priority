@@ -439,12 +439,15 @@ class GeneratedArtifactFinalizationTests(unittest.TestCase):
                     cloud.install_bundle(str(stage), str(receipt["source_commit"]), write_receipt=False)
 
     def test_cloud_bundle_staging_refuses_paths_outside_local(self):
-        with TemporaryDirectory() as outside:
+        with TemporaryDirectory() as outside, mock.patch(
+            "scripts.cloud_generated_artifacts._owner_receipt_inventory"
+        ) as inventory:
             with self.assertRaisesRegex(
                 CloudGeneratedArtifactError,
                 "below local",
             ):
                 stage_bundle(str(Path(outside) / "bundle"))
+            inventory.assert_not_called()
 
     def test_compiler_corpus_reports_fail_closed_on_stale_source_or_counts(self):
         capabilities = load_default_capability_registry()

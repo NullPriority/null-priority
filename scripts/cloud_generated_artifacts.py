@@ -33,7 +33,7 @@ from scripts.generated_artifacts import (
     write_command,
 )
 from scripts.generated_finalization_receipt import write_finalization_receipt
-from scripts.generated_receipt_refresh import check_validation, owner_envelope
+from scripts.generated_receipt_refresh import OWNER_SCHEMA_VERSION, check_validation, owner_envelope
 from scripts import generated_owner_timing as timings
 from scripts.generated_owner_cache import (
     GeneratedOwnerCacheError,
@@ -284,6 +284,10 @@ def _fast_check_command(spec: GeneratorSpec) -> tuple[str, ...]:
     return base
 
 
+def _check_reused_owner(spec: GeneratorSpec) -> None:
+    _run(f"check:{spec.id}", _fast_check_command(spec))
+
+
 def _write_and_verify_command(
     spec: GeneratorSpec, command: tuple[str, ...]
 ) -> tuple[str, ...]:
@@ -476,7 +480,7 @@ def _stage_owner_receipt(
     with timings.phase("source_fingerprint"):
         tree = tracked_worktree_source_fingerprint(ROOT)
     receipt = owner_envelope(
-        selected, schema=SCHEMA_VERSION, source=source_commit, tree=tree,
+        selected, source=source_commit, tree=tree,
         snapshot=_snapshot_metadata(), identity=identity, artifact_dir=artifact_dir,
         receipt=artifact_receipt, hashes=hashes,
         builder=(database_builder_input_fingerprint(root=ROOT)
@@ -579,7 +583,7 @@ def _run_owner_unlocked(
         else:
             if cache_root is None and legacy != artifact_dir and legacy.exists() and force_reason is None:
                 restore_owner_artifact(selected, identity, artifact_dir=legacy, root=ROOT)
-                _run(f"check:{owner}", _fast_check_command(selected))
+                _check_reused_owner(selected)
                 unchanged_inputs()
                 store_owner_artifact(selected, identity, artifact_dir=artifact_dir,
                     root=ROOT, before_publish=unchanged_inputs)
@@ -615,7 +619,7 @@ def _run_owner_unlocked(
             raise CloudGeneratedArtifactError(f"Read-only check changed tracked outputs: {owner}")
 
     if cache_hit:
-        _run(f"check:{owner}", _fast_check_command(selected))
+        _check_reused_owner(selected)
     if identity is not None:
         unchanged_inputs()
     elif _source_commit() != source_commit:
@@ -727,7 +731,7 @@ def _owner_receipt_inventory(
             ) from exc
         if (
             not isinstance(envelope, Mapping)
-            or envelope.get("schema_version") != SCHEMA_VERSION
+            or envelope.get("schema_version") != OWNER_SCHEMA_VERSION
             or envelope.get("kind") != "generated_owner"
             or envelope.get("owner") != spec.id
             or envelope.get("source_commit") != source_commit
@@ -735,8 +739,7 @@ def _owner_receipt_inventory(
             raise CloudGeneratedArtifactError(
                 f"Assembled bundle owner receipt is stale: {spec.id}"
             )
-        if "validation" in envelope:
-            check_validation(envelope)
+        check_validation(envelope, folder=receipt_root)
         raw_artifact = envelope.get("artifact_receipt")
         if not isinstance(raw_artifact, Mapping):
             raise CloudGeneratedArtifactError(
@@ -773,6 +776,8 @@ def stage_bundle(
     *,
     require_owner_receipts: bool = False,
 ) -> dict[str, Any]:
+    # Reject invalid destinations before the full inventory. Resolve again just before reset.
+    _safe_stage_directory(stage_dir)
     specs = load_manifest()
     owner_fingerprints = _owner_receipt_inventory(
         specs,

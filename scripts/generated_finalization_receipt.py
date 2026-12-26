@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 try:
     from scripts.generated_artifacts import GeneratorSpec, tracked_outputs
@@ -276,6 +276,7 @@ def write_finalization_receipt(
     database: Path | None,
     root: Path,
     expected_database_identity: tuple[str | None, str | None] | None = None,
+    before_publish: Callable[[GeneratedFinalizationReceipt], None] | None = None,
 ) -> tuple[Path, GeneratedFinalizationReceipt]:
     receipt = build_finalization_receipt(
         specs,
@@ -294,6 +295,8 @@ def write_finalization_receipt(
             "finalization database changed while generators were running"
         )
     destination = finalization_receipt_path(root)
+    if before_publish is not None:
+        before_publish(receipt)
     write_json(destination, receipt.to_dict(), indent=2, sort_keys=True, atomic=True)
     return destination, receipt
 

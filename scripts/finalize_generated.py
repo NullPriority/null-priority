@@ -605,6 +605,8 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 
 
 def _validate_cli_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    if args.tracked_only and not args.check:
+        parser.error("--tracked-only requires --check")
     if (args.owner or args.max_seconds is not None or args.max_owners is not None) and not args.warm_cache:
         parser.error("--owner/--max-seconds/--max-owners require --warm-cache")
     if args.warm_cache and (args.include_manual or args.fail_on_change or args.tracked_only):
@@ -646,6 +648,23 @@ def _receipt_summary(receipt_path: Path, receipt: object) -> dict[str, str]:
         "source_tree_fingerprint": receipt.source_tree_fingerprint,
         "generated_outputs_fingerprint": receipt.generated_outputs_fingerprint,
     }
+
+
+def _validation_guard(specs):
+    """Bind the receipt to the source and every output present before validation."""
+    from scripts.cloud_generated_artifacts import _source_commit
+    from scripts.source_tree_fingerprint import tracked_worktree_source_fingerprint
+
+    source = _source_commit()
+    tree = tracked_worktree_source_fingerprint(ROOT)
+    outputs = output_snapshot(specs, root=ROOT)
+
+    def unchanged(receipt):
+        if (receipt.source_tree_fingerprint != tree or None in outputs.values()
+                or output_snapshot(specs, root=ROOT) != outputs or _source_commit() != source):
+            raise GeneratedFinalizationError("Source or generated outputs changed during final validation")
+
+    return unchanged
 
 
 def main() -> int:
@@ -714,6 +733,7 @@ def main() -> int:
         if args.assemble or args.write:
             from scripts.cloud_generated_artifacts import _owner_receipt_inventory
 
+            unchanged = _validation_guard(specs)
             try:
                 if args.write and args.resume_from and not args.assemble:
                     from scripts.generated_receipt_refresh import HISTORY, refresh_history_receipts
@@ -763,6 +783,7 @@ def main() -> int:
                 database=database,
                 root=ROOT,
                 expected_database_identity=initial_database_identity,
+                before_publish=unchanged,
             )
             result["receipt"] = _receipt_summary(receipt_path, receipt)
     except (

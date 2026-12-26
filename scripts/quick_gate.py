@@ -448,6 +448,8 @@ def _run(plan: dict) -> int:
     database = Path(plan["database"])
     database.parent.mkdir(parents=True, exist_ok=True)
     environment = os.environ.copy()
+    # Only the generated-owner-plan child owns these pre-corpus step outputs.
+    owner_output = environment.pop("GITHUB_OUTPUT", None) if plan["phase"] == "pre-corpus" else None
     environment["MTG_CARD_DB"] = str(database)
     environment["MTG_PYTHON_EXECUTABLE"] = _python()
     tests = str(ROOT / "tests")
@@ -457,6 +459,8 @@ def _run(plan: dict) -> int:
         step_started = time.monotonic()
         print(f"[{step.name}] {' '.join(step.command)}", flush=True)
         run_options = {"cwd": ROOT, "env": environment}
+        if owner_output and step.name == "generated-owner-plan":
+            run_options["env"] = dict(environment, GITHUB_OUTPUT=owner_output)
         if step.input_text is not None:
             run_options.update(input=step.input_text,text=True,encoding='utf-8')
         cache = (
