@@ -25,6 +25,42 @@ CLOSED_EFFECT_PROGRAM_CAPABILITY = (
 
 
 GROUPED_DESTROY_DRAW_TURN_CAPABILITY = "resolution.effect_program.grouped_destroy_draw_extra_turn"
+ENTRY_DESTROY_MILL_TEMPLATE = "entry-optional-destruction-target-mill-v1"
+
+
+def grouped_entry_destroy_mill_dependencies(effects, target_schema):
+    """An omitted creature never changes the slot occupied by the mandatory player."""
+    if (len(effects) != 2 or effects[0].get("op") != "destroy_targets"
+            or effects[1].get("op") != "mill"):
+        return ()
+    from ..target_clause_binding import scope_clause_effect
+    from ..util import stable_json
+    from .fixed_homogeneous_target_set_capability_shapes import fixed_homogeneous_target_set_node_capabilities
+    from .mill_capability_shapes import fixed_mill_node_capabilities
+
+    creature = {"zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"]}
+    player = {"zones": ["player"], "categories": ["player"]}
+    expected = {"groups": [
+        {**creature, "id": "clause_0", "min": 0, "max": 1},
+        {**player, "id": "clause_1", "min": 1, "max": 1},
+    ]}
+    destroy, mill = effects
+    if (stable_json(thaw_value(target_schema)) != stable_json(expected)
+            or destroy.get("cards") != "$target_group.clause_0"
+            or mill.get("player") != "$target_group.clause_1.0"
+            or type(mill.get("count")) is not int or mill["count"] != 3):
+        return ()
+    removal = fixed_homogeneous_target_set_node_capabilities(
+        effects=(scope_clause_effect(destroy, 0, restore=True),), target_schema={**creature, "up_to": 1},
+        mechanic_ids=("fixed-homogeneous-target-set", "cr-115-targets", "destroy"),
+    )
+    milling = fixed_mill_node_capabilities(
+        effects=(scope_clause_effect(mill, 1, restore=True),), target_schema={**player, "count": 1},
+        mechanic_ids=("mill", "cr-115-targets"),
+    )
+    if not removal or not milling:
+        return ()
+    return tuple(sorted({CLOSED_EFFECT_PROGRAM_CAPABILITY, *removal, *milling}))
 
 
 def destroy_draw_turn_target_schema():
@@ -174,6 +210,10 @@ def closed_effect_program_node_capabilities(
     )
     if named_mana:
         return (CLOSED_EFFECT_PROGRAM_CAPABILITY, *named_mana)
+    if entry := grouped_entry_destroy_mill_dependencies(effects, target_schema):
+        required = {"fixed-homogeneous-target-set", "cr-115-targets", "destroy", "mill",
+                    "cr-603-handling-triggered-abilities", "trigger-event-normalized-zone-change"}
+        return entry if required <= mechanics else ()
     grouped = grouped_destroy_draw_turn_dependencies(effects, target_schema)
     if grouped:
         return grouped
@@ -335,6 +375,21 @@ def closed_effect_program_runtime_dependencies(program):
     recipient=target_recipient_result_runtime_dependencies(program)
     if recipient:return recipient
     schema=getattr(program,'target_schema',None)
+    # Reconstruct the two-slot obligation independently of template and coverage
+    # labels. The ability must be current on entry, not again on resolution.
+    if (any((effect.get("op") == "destroy_targets" and effect.get("cards") == "$target_group.clause_0")
+            or (effect.get("op") == "mill" and effect.get("player") == "$target_group.clause_1.0")
+            for effect in program.effects)
+            and (program.event == "permanent.enter.self"
+                 or {"destroy_targets", "mill"} <= {effect.get("op") for effect in program.effects})):
+        from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+        owned = grouped_entry_destroy_mill_dependencies(program.effects, schema)
+        if (not owned or (program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
+                or program.event_condition is not None or program.cost_schema is not None
+                or program.handlers or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
+            raise ValueError("Independent destruction and mill require the original self-entry trigger")
+        return (*owned, "trigger.event.normalized_zone_change", "trigger.placement.apnap")
     if isinstance(schema,Mapping) and isinstance(schema.get('modes'),Mapping):
         definitions=tuple(schema['modes'].values())
         marked=CLOSED_EFFECT_PROGRAM_MECHANIC in program.coverage or any(

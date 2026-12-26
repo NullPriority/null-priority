@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-"""Untargeted results on one sealed permanent occurrence incarnation."""
+"""Results on one sealed permanent occurrence incarnation."""
 
 from . import regex_working_set as re
 from ..damage_recipient_model import DAMAGE_PERMANENT_OBJECT, DAMAGE_PERMANENT_VARIANT
@@ -63,8 +63,41 @@ def occurrence_power_damage_result(binding, body):
     return None
 
 
+def entry_destroy_mill_result(body):
+    """Compose the two clauses of a mandatory self-entry result, in print order."""
+    text = " ".join(body.split()).casefold()
+    if text != "destroy up to one target creature and target player mills three cards.":
+        return None
+    from ..rules.closed_effect_program_shapes import (
+        CLOSED_EFFECT_PROGRAM_MECHANIC, ENTRY_DESTROY_MILL_TEMPLATE, grouped_entry_destroy_mill_dependencies,
+    )
+    from ..target_clause_binding import scope_clause_effect
+    from .fixed_homogeneous_target_sets import fixed_homogeneous_target_set_effect_template
+    from .mill_templates import fixed_mill_effect_template
+    from .program_composition import _composed_target_schema
+
+    first, second = text.split(" and ", 1)
+    destroy = fixed_homogeneous_target_set_effect_template(first + ".")
+    mill = fixed_mill_effect_template(second)
+    if destroy is None or mill is None:
+        return None
+    _, (removal,), creature, removal_mechanics = destroy.compiled()
+    _, (milling,), player, mill_mechanics = mill.compiled()
+    schema = _composed_target_schema((creature, player))
+    effects = (scope_clause_effect(removal, 0), scope_clause_effect(milling, 1))
+    if not grouped_entry_destroy_mill_dependencies(effects, schema):
+        return None
+    mechanics = tuple(dict.fromkeys((CLOSED_EFFECT_PROGRAM_MECHANIC, *removal_mechanics, *mill_mechanics)))
+    return ENTRY_DESTROY_MILL_TEMPLATE, effects, schema, mechanics
+
+
 def entry_permanent_result(binding, body):
     from ..rules.entry_explore import TEMPLATE as ENTRY_EXPLORE_TEMPLATE, entry_explore_condition, entry_explore_effect
+
+    if ((binding.event.value, binding.active_zone) == ("permanent.enter.self", "battlefield")
+            and binding.event_condition is None and body == binding.body
+            and (result := entry_destroy_mill_result(body))):
+        return result, True
 
     if ((binding.event.value, binding.active_zone) == ("creature.enter", "battlefield")
             and binding.event_condition == entry_explore_condition() and body.casefold() == "it explores."):
