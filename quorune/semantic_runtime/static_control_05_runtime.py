@@ -263,7 +263,9 @@ def bind_p2_b2_02_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) ->
         }
 
     if op == NIPTON_LOTTERY_OP:
-        if item.kind not in {"spell", "spell_copy"}:
+        if type(raw_effect["p2_b2_02_version"]) is not int or set(raw_effect) != {"op", "p2_b2_02_version"}:
+            raise ValueError("The lottery takes no player, target, result or continuation")
+        if item.kind not in {"spell", "spell_copy"} or item.targets:
             raise ValueError("The Nipton Lottery requires a resolving spell")
         return {
             **dict(raw_effect),
@@ -481,6 +483,15 @@ class NiptonLotteryHandler:
         return IntentPlan(self.operation, self.handler_id, (intent,))
 
 
+def _lottery_creatures(sink):
+    # Both instructions use current characteristics, never target eligibility.
+    return tuple(
+        card for card in sink.state.cards.values()
+        if card.zone == "battlefield" and not card.phased_out
+        and "creature" in sink._effective_type_parts(card)[0]
+    )
+
+
 def execute_nipton_lottery_intent(sink: Any, intent: NiptonLotteryIntent) -> dict[str, Any]:
     """Choose a creature at random (untargeted), steal + untap + haste EOT, destroy all other creatures."""
     from ..continuous_effect_model import ContinuousEffectDuration, ContinuousOperation, Layer
@@ -494,13 +505,7 @@ def execute_nipton_lottery_intent(sink: Any, intent: NiptonLotteryIntent) -> dic
     if item.kind not in {"spell", "spell_copy"}:
         raise SemanticNodeError("The Nipton Lottery requires a resolving spell")
 
-    creatures = []
-    for card in sink.state.cards.values():
-        if card.zone != "battlefield" or card.phased_out:
-            continue
-        card_types, _subtypes, _supertypes = sink._effective_type_parts(card)
-        if "creature" in card_types:
-            creatures.append(card)
+    creatures = _lottery_creatures(sink)
     if not creatures:
         return {"chosen": None, "destroyed": []}
 
@@ -514,6 +519,7 @@ def execute_nipton_lottery_intent(sink: Any, intent: NiptonLotteryIntent) -> dic
     )
     chosen_id = picked[0]["object_id"]
     chosen = sink.state.cards[chosen_id]
+    original = chosen.logical_object_id
     sink._log(
         intent.actor,
         "permanent.random_choice",
@@ -536,7 +542,7 @@ def execute_nipton_lottery_intent(sink: Any, intent: NiptonLotteryIntent) -> dic
     )
 
     # 2. Untap it.
-    if chosen.zone == "battlefield" and not chosen.phased_out:
+    if chosen.logical_object_id == original and chosen.zone == "battlefield" and not chosen.phased_out:
         set_permanent_tapped(
             sink,
             chosen.ref,
@@ -547,7 +553,7 @@ def execute_nipton_lottery_intent(sink: Any, intent: NiptonLotteryIntent) -> dic
         )
 
     # 3. It gains haste until end of turn (Layer 6).
-    if chosen.zone == "battlefield" and not chosen.phased_out:
+    if chosen.logical_object_id == original and chosen.zone == "battlefield" and not chosen.phased_out:
         create_resolution_continuous_effect(
             sink,
             source=source,
@@ -566,13 +572,10 @@ def execute_nipton_lottery_intent(sink: Any, intent: NiptonLotteryIntent) -> dic
             changed_objects=[chosen.object_id],
         )
 
-    # 4. Then destroy all other creatures (respects indestructible / regeneration shields).
+    # CR 608.2c, 608.2h. Control and untapping can change the current set.
+    # Exclude only the selected incarnation from the simultaneous destruction.
     other_refs = sorted(
-        card.ref
-        for card in creatures
-        if card.object_id != chosen.object_id
-        and card.zone == "battlefield"
-        and not card.phased_out
+        card.ref for card in _lottery_creatures(sink) if card.logical_object_id != original
     )
     destroyed_refs: list[str] = []
     if other_refs:

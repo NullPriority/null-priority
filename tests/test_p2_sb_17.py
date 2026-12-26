@@ -19,10 +19,17 @@ from __future__ import annotations
 
 
 import copy
+from dataclasses import replace
 import json
 from pathlib import Path
+import random
 import unittest
+from unittest.mock import patch
 
+import scenario_protocol_fixture as scenario
+from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash as reject_unchanged
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase, CardRecord
@@ -368,10 +375,370 @@ class P2Sb17MedKitEngineTests(unittest.TestCase):
         self.assertEqual(med_kit2.zone, "battlefield")
 
 
-class P2Sb17NiptonLotteryEngineTests(unittest.TestCase):
+class P2Sb17NiptonLotteryEngineTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Random control", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 40),
+        ], [commander])
+
+    tearDownClass = native_database_teardown(temporary_attribute=None)
+
+    def _lottery_game(self, seed):
+        game = self.session(seed)
+        card = self.add(game.engine, NIPTON_LOTTERY_NAME, zone="hand", ref="lottery-spell")
+        self.assertEqual("8af798a9-2198-4f39-aa6d-5420a0f1203c", card.oracle_id)
+        program, = game.engine.semantics.programs_for_oracle(card.oracle_id)
+        self.assertEqual("spell:front", program.ability_id)
+        self.assertTrue(game.engine.semantic_program_is_current_trusted(program))
+        self.assertFalse(program.requires_arbiter)
+        return game, card
+
+    def _pay_lottery(self, game, card):
+        payment = {"B": 1, "R": 1, "C": 2}
+        scenario.prepare_checkpoint(self, game, card, mana=payment)
+        offer = self.action(game, "A", card)
+        command = {"action_id": offer["id"], "pay": "manual", "payment": payment}
+        reject_unchanged(self, game, "pilot:B", command)
+        reject_unchanged(self, game, "pilot:A", {**command, "payment": {"B": 1, "C": 2}})
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        item, = game.state.stack
+        self.assertEqual(("spell", "A", card.object_id, card.oracle_id + ":spell:front"),
+                         (item.kind, item.controller, item.card_object_id, item.semantic_key))
+        self.assertFalse(item.targets)
+        self.assertFalse(item.context.get("dynamic_effects"))
+        self.assertEqual("stack", game.state.cards[card.object_id].zone)
+        self.assertEqual("priority", game.state.pending_decision.kind)
+        self.assertFalse(any(e.code == "permanent.random_choice" for e in game.state.events))
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        reject_unchanged(self, game, "pilot:A", command)
+        return item.ref
+
+    def _assert_lottery_result(self, game, spell, stack_ref, eligible, indestructible=()):
+        # CR 608.2c. One logged selection, then the complete uninterrupted
+        # sequence. The expected set is the scenario's independent roster.
+        self.assertFalse(game.state.stack)
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        choices = [e for e in game.state.events if e.code == "permanent.random_choice"]
+        if not eligible:
+            self.assertEqual([], choices)
+            return None
+        choice, = choices
+        self.assertEqual(("A", stack_ref), (choice.actor, choice.details["stack"]))
+        ids = sorted(c.object_id for c in eligible)
+        expected = random.Random(f"{game.state.config.seed}|{stack_ref}|p2-b2-02-nipton-lottery|A").choice(ids)
+        winner = game.state.cards[expected]
+        self.assertEqual(winner.ref, choice.details["object"])
+        self.assertEqual(("battlefield", "A", False), (winner.zone, winner.controller, winner.tapped))
+        self.assertIn("haste", game.engine._combat_keywords(winner), "missing lottery haste")
+        for oid in set(ids) - {expected}:
+            other = game.state.cards[oid]
+            if oid in indestructible:
+                self.assertEqual(("battlefield", other.owner), (other.zone, other.controller))
+                self.assertTrue(other.tapped)
+                self.assertNotIn("haste", game.engine._combat_keywords(other))
+            else:
+                self.assertEqual("graveyard", other.zone)
+                self.assertIn(oid, game.state.players[other.owner].zones["graveyard"])
+        return winner
+
+    def test_lottery_registered_spell(self):
+        from quorune.preflight import semantic_preflight
+        from server.deck_readiness import programs_ready
+
+        record = self.db.by_oracle_id(NIPTON_LOTTERY_ORACLE_ID)
+        self.assertEqual(("{2}{B}{R}", "Sorcery"), (record.mana_cost, record.type_line))
+        self.assertEqual(
+            "Choose a creature at random. You gain control of that creature until end of turn. "
+            "Untap it. It gains haste until end of turn. Then destroy all other creatures.",
+            record.oracle_text,
+        )
+        self.assertCountEqual([
+            "The creature chosen at random isn’t targeted, so a creature with shroud or an opponent’s "
+            "creature with hexproof can be chosen this way.",
+            "Players can’t take actions between the time the creature is randomly chosen and the time at "
+            "which the rest of the effects occur.",
+        ], [r.comment for r in self.db.rulings(record)])
+        report = semantic_preflight(self.db, DeckDefinition("Random control", [DeckEntry(record.name)], []))
+        row, = report["cards"]
+        self.assertEqual((record.oracle_id, "fully_playable", True, []),
+                         (row["oracle_id"], row["status"], row["source_hash_match"], row["unresolved"]))
+        self.assertTrue(row["card_program_strict_capability_ready"])
+        self.assertTrue(programs_ready(report), row)
+        exercised = set()
+        for index, (name, keyword) in enumerate((("Nimble Mongoose", "shroud"), ("Gladecover Scout", "hexproof"))):
+            with self.subTest(oracle_id=record.oracle_id, recipient=keyword):
+                game, card = self._lottery_game(17140 + index)
+                enemy = self.add(game.engine, name, seat="B", ref="opposing-creature")
+                enemy.tapped = True
+                owner_identity = enemy.logical_object_id
+                self.assertIn(keyword, game.engine._combat_keywords(enemy))
+                private = self.add(game.engine, "Grizzly Bears", seat="C", zone="hand", ref="not-a-recipient")
+                ref = self._pay_lottery(game, card)
+                self.priority(game, "B")
+                self.assertEqual(1, len(game.state.stack))
+                self.assertFalse(any(e.code == "permanent.random_choice" for e in game.state.events))
+                game = self.replay(game, load=True)
+                self.resolve_top(game)
+                winner = self._assert_lottery_result(game, card, ref, [enemy])
+                self.assertEqual((owner_identity, "B"), (winner.logical_object_id, winner.owner))
+                for principal in ("pilot:A", "pilot:B", "pilot:D", "spectator"):
+                    packet = json.dumps(game.packet(principal, full=True))
+                    self.assertIn(winner.ref, packet)
+                    self.assertNotIn(private.ref, packet)
+                self.attack(game, [(winner, "D")])
+                self.assertIn(winner.object_id, game.state.combat.attackers)
+                self.until(game, lambda s: s.state.active_player == "B")
+                returned = game.state.cards[enemy.object_id]
+                self.assertEqual((owner_identity, "B"), (returned.logical_object_id, returned.controller))
+                self.assertNotIn("haste", game.engine._combat_keywords(returned))
+                self.replay(game, load=True)
+                exercised.add((card.oracle_id, keyword))
+        self.assertEqual({(NIPTON_LOTTERY_ORACLE_ID, k) for k in ("hexproof", "shroud")}, exercised)
+
+    def test_lottery_response_and_replay(self):
+        exercised = set()
+        for index, case in enumerate(("empty", "counter", "bounce", "pod")):
+            with self.subTest(oracle_id=NIPTON_LOTTERY_ORACLE_ID, case=case):
+                game, card = self._lottery_game(17150 + index)
+                land = self.add(game.engine, "Plains", seat="B", ref="not-a-creature")
+                phased = self.add(game.engine, "Hill Giant", seat="D", ref="phased-creature")
+                phased.phased_out = True
+                active, protected = [], set()
+                if case != "empty":
+                    active.append(self.add(game.engine, "Grizzly Bears", seat="C", ref="bear"))
+                if case == "bounce":
+                    departing = self.add(game.engine, "Hill Giant", seat="B", ref="pending-departure")
+                if case == "pod":
+                    active.append(self.add(game.engine, "Hill Giant", seat="A", ref="giant"))
+                    for seat in ("B", "D"):
+                        myr = self.add(game.engine, "Darksteel Myr", seat=seat, ref="steel-" + seat)
+                        protected.add(myr.object_id)
+                        active.append(myr)
+                for subject in active:
+                    subject.tapped = True
+                if case in ("counter", "bounce"):
+                    spell = "Counterspell" if case == "counter" else "Unsummon"
+                    reply = self.add(game.engine, spell, seat="B", zone="hand", ref="response")
+                    game.state.players["B"].mana_pool.update(U=2 if case == "counter" else 1)
+                ref = self._pay_lottery(game, card)
+                if case in ("counter", "bounce"):
+                    target = ref if case == "counter" else departing.ref
+                    self.cast_for(game, "B", reply, [target])
+                    self.assertEqual(2, len(game.state.stack))
+                    self.resolve_top(game)
+                    self.assertEqual("graveyard", game.state.cards[reply.object_id].zone)
+                    self.assertFalse(any(e.code == "permanent.random_choice" for e in game.state.events))
+                if case == "counter":
+                    self.assertFalse(game.state.stack)
+                    self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
+                    untouched = game.state.cards[active[0].object_id]
+                    self.assertEqual(("battlefield", "C", True), (untouched.zone, untouched.controller, untouched.tapped))
+                else:
+                    if case == "bounce":
+                        self.assertEqual("hand", game.state.cards[departing.object_id].zone)
+                    self.assertEqual([ref], [item.ref for item in game.state.stack])
+                    resumed = self.replay(game, load=True)
+                    for branch in (game, resumed):
+                        self.resolve_top(branch)
+                        self._assert_lottery_result(branch, card, ref, active, protected)
+                    self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(resumed.state))
+                self.assertTrue(game.state.cards[phased.object_id].phased_out)
+                self.assertEqual("battlefield", game.state.cards[phased.object_id].zone)
+                self.assertEqual(("battlefield", "B"), (game.state.cards[land.object_id].zone,
+                                                        game.state.cards[land.object_id].controller))
+                self.replay(game, load=True)
+                exercised.add((card.oracle_id, case))
+        self.assertEqual({(NIPTON_LOTTERY_ORACLE_ID, k) for k in ("empty", "counter", "bounce", "pod")}, exercised)
+
+    def _lottery_admission(self):
+        from common import register_current_fixture_programs
+        from quorune.card_programs import bind_card_program_runtime
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.compiler.program_generation import _is_closed_effect_program
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.preflight import _card_source_hashes
+        from quorune.semantics import SemanticRegistry
+
+        card = self.db.by_oracle_id(NIPTON_LOTTERY_ORACLE_ID)
+        options = dict(capability_registry=self.registry, capability_profile="commander_review")
+        raw = SemanticRegistry()
+        register_generated_programs(self.db, raw, (card,), **options)
+        provisional, = raw.programs_for_oracle(card.oracle_id)
+        self.assertEqual(("provisional", True), (provisional.trust_level, provisional.requires_arbiter))
+        self.assertTrue(_is_closed_effect_program(provisional))
+        registry = SemanticRegistry()
+        result = register_current_fixture_programs(self.db, registry, (card,), capability_registry=self.registry)
+        self.assertEqual(1, result["exact_effect_programs_promoted"])
+        current, = registry.programs_for_oracle(card.oracle_id)
+        self.assertTrue(_is_closed_effect_program(current))
+        self.assertEqual(("trusted", False, "resolve", "stack", "graveyard"),
+                         (current.trust_level, current.requires_arbiter, current.event, current.active_zone,
+                          current.destination))
+        self.assertEqual(card.oracle_id + ":spell:front", current.key)
+        self.assertEqual(NIPTON_LOTTERY_TEMPLATE_ID, current.provenance["template_id"])
+        self.assertEqual({"line": 1, "start": 0, "end": len(card.oracle_text)}, current.provenance["source_span"])
+        self.assertEqual(_card_source_hashes(self.db, card), (
+            current.provenance["source_oracle_hash"], current.provenance["source_rulings_hash"],
+        ))
+        self.assertEqual([{"op": NIPTON_LOTTERY_OP, "p2_b2_02_version": 1}], current.effects)
+        self.assertIs(type(current.effects[0]["p2_b2_02_version"]), int)
+        self.assertIsNone(current.target_schema)
+        self.assertFalse(current.handlers)
+        for registered, ready in ((raw, False), (registry, True), (registry, True)):
+            card_program = compile_best_available_card_program(self.db, card, semantic_registry=registered, **options)
+            self.assertEqual(["spell:front"], [entry.ability_id for entry in card_program.abilities])
+            report = bind_card_program_runtime(
+                card_program, capability_registry=self.registry, profile="commander_review",
+            )
+            self.assertEqual(ready, report["strict_capability_ready"], report)
+        return current, registry
+
+    def _lottery_dependency_controls(self, program, bind):
+        from capability_registry_support import registry_without_cap_transitive
+        from quorune.compiler.program_generation import _is_closed_effect_program
+
+        expected = {
+            "spell.random.nipton_lottery_steal_untap_haste_wipe", "permanent.destroy.effect",
+            "permanent.untap.effect", "continuous.resolution.fixed_characteristics_until_end_of_turn",
+        }
+        self.assertEqual(expected, set(program.capability_dependencies))
+        proof = bind(program)
+        self.assertTrue(proof["strict"], proof["blockers"])
+        self.assertTrue(expected <= set(proof["required_registered_capabilities"]))
+        handler, = proof["semantic_handlers"]
+        self.assertEqual(("p2.b2_02.nipton-lottery.v1", 1, NIPTON_LOTTERY_OP),
+                         (handler["handler_id"], handler["schema_version"], handler["operation"]))
+        self.assertFalse(proof["unregistered_legacy_operations"])
+        card = self.db.by_oracle_id(program.oracle_id)
+        for key in sorted(expected):
+            with self.subTest(dependency=key):
+                deps = [v for v in program.capability_dependencies if v != key]
+                reduced = replace(program, capability_dependencies=deps,
+                                  capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+                self.assertFalse(_is_closed_effect_program(reduced))
+                self.assertFalse(bind(reduced)["strict"])
+                withheld = registry_without_cap_transitive(_REGISTRY_PATH, key)
+                ir = compile_oracle_card(card, capability_registry=withheld, capability_profile="commander_review")
+                self.assertIn("capability:missing:" + key, {b for r in ir.material_residuals for b in r.blockers})
+                self.assertFalse(bind(program, withheld)["strict"])
+        self.assertEqual(proof, bind(program))
+
+        # Omit the registered operation itself. Hiding a descriptor alone
+        # leaves a broken inventory and would fail during fingerprinting.
+        owner = default_semantic_handler_registry()
+        others = [entry for entry in owner._inventory_handlers() if entry.operation != NIPTON_LOTTERY_OP]
+        for fault, replacement in (
+            ("absent", ()),
+            ("identity", (replace(NiptonLotteryHandler(), handler_id="invalid.other.v1"),)),
+            ("version", (replace(NiptonLotteryHandler(), schema_version=2),)),
+        ):
+            changed = type(owner)((*others, *replacement)).freeze()
+            self.assertNotEqual(owner.fingerprint, changed.fingerprint)
+            with (
+                self.subTest(runtime=fault),
+                patch("quorune.semantic_runtime.default_semantic_handler_registry", return_value=changed),
+                patch("quorune.card_programs.binding.default_semantic_handler_registry", return_value=changed),
+            ):
+                self.assertFalse(_is_closed_effect_program(program))
+                denied = bind(program)
+                self.assertFalse(denied["strict"])
+                self.assertTrue(any(b.startswith("runtime_direct_resolution:invalid:") for b in denied["blockers"]))
+            self.assertTrue(_is_closed_effect_program(program))
+            self.assertEqual(proof, bind(program))
+
+    def _lottery_live_mutations(self):
+        from quorune import continuous_effect_state, destruction
+        from quorune.continuous_effect_model import Layer
+
+        create = continuous_effect_state.create_resolution_continuous_effect
+        destroy = destruction.destroy_permanent_refs
+        for case in ("omit-haste", "destroy-selected", "restored"):
+            with self.subTest(outcome=case):
+                game, card = self._lottery_game(17159)
+                active = [self.add(game.engine, "Grizzly Bears", seat=seat, ref="body-" + seat) for seat in "BC"]
+                refs_before = {c.ref: c.object_id for c in active}
+                ref = self._pay_lottery(game, card)
+                seen = []
+
+                def no_haste(host, **fields):
+                    if fields["layer"] == Layer.ABILITY:
+                        seen.append(case)
+                        return None
+                    return create(host, **fields)
+
+                def include_winner(host, refs, **fields):
+                    selected, = [e.details["object"] for e in host.state.events if e.code == "permanent.random_choice"]
+                    self.assertNotIn(selected, refs)
+                    seen.append(case)
+                    return destroy(host, [*refs, selected], **fields)
+
+                if case == "restored":
+                    self.resolve_top(game)
+                    self._assert_lottery_result(game, card, ref, active)
+                    self.replay(game, load=True)
+                else:
+                    mutation = (patch.object(continuous_effect_state, "create_resolution_continuous_effect", no_haste)
+                                if case == "omit-haste" else
+                                patch.object(destruction, "destroy_permanent_refs", include_winner))
+                    with mutation:
+                        self.resolve_top(game)
+                    self.assertEqual([case], seen)
+                    self.assertFalse(game.state.stack)
+                    winner, = [e.details["object"] for e in game.state.events if e.code == "permanent.random_choice"]
+                    chosen = game.state.cards[refs_before[winner]]
+                    if case == "omit-haste":
+                        self.assertEqual("A", chosen.controller)
+                        self.assertNotIn("haste", game.engine._combat_keywords(chosen))
+                    else:
+                        self.assertEqual("graveyard", chosen.zone)
+                    with self.assertRaises(AssertionError):
+                        self._assert_lottery_result(game, card, ref, active)
+
+    def test_lottery_scope_and_withdrawal(self):
+        from quorune.card_programs import bind_semantic_program_runtime
+        from quorune.compiler.program_generation import _is_closed_effect_program
+        from quorune.preflight import card_semantic_status
+
+        program, registered = self._lottery_admission()
+
+        def bind(candidate, registry=self.registry):
+            return bind_semantic_program_runtime(candidate, capability_registry=registry, profile="commander_review")
+
+        self._lottery_dependency_controls(program, bind)
+        effect, = program.effects
+        for name, fields in (
+            ("bool", {"effects": [{**effect, "p2_b2_02_version": True}]}),
+            ("float", {"effects": [{**effect, "p2_b2_02_version": 1.0}]}),
+            ("version", {"effects": [{**effect, "p2_b2_02_version": 2}]}),
+            ("player", {"effects": [{**effect, "player": "D"}]}),
+            ("continuation", {"effects": [{**effect, "then": [effect]}]}),
+            ("second", {"effects": [effect, effect]}),
+            ("target", {"target_schema": {"count": 1, "zones": ["battlefield"]}}),
+            ("owner", {"provenance": {**program.provenance, "template_id": MED_KIT_TEMPLATE_ID}}),
+            ("zone", {"active_zone": "battlefield"}),
+            ("event", {"event": "cast"}),
+        ):
+            with self.subTest(mutation=name):
+                mutant = replace(program, **fields)
+                self.assertFalse(_is_closed_effect_program(mutant))
+                self.assertFalse(bind(mutant)["strict"])
+        card = self.db.by_oracle_id(program.oracle_id)
+        for text in (card.oracle_text.replace("at random", "of your choice"),
+                     card.oracle_text.replace("all other creatures", "all creatures"),
+                     card.oracle_text + "\nDraw a card."):
+            altered = replace(card, oracle_text=text)
+            ir = compile_oracle_card(altered, capability_registry=self.registry, capability_profile="commander_review")
+            self.assertNotIn(NIPTON_LOTTERY_TEMPLATE_ID, [n.template_id for f in ir.faces for n in f.nodes])
+        registered.put(replace(program, provenance={**program.provenance, "source_rulings_hash": "0" * 64}))
+        self.assertIn("semantic_source_hash_drift", card_semantic_status(card, registered, db=self.db)["unresolved"])
+        registered.put(program)
+        self.assertEqual("fully_playable", card_semantic_status(card, registered, db=self.db)["status"])
+        self.assertTrue(bind(program)["strict"])
+        self._lottery_live_mutations()
 
     def _cast_nipton_via_stack(self, session: CommanderSession, actor: str = "A") -> None:
         engine = session.engine
