@@ -150,6 +150,25 @@ class LatestLinkedExileTests(InheritedNativeFixture, unittest.TestCase):
                     continue
                 self._reject(game, "A", {**command, "targets": ["D"]})
                 self._reject(game, "A", {**command, "x": 1})
+                if amount == 2:
+                    from quorune.errors import GameRuleError
+                    from quorune.rules.activation import commit
+
+                    pay_resources = commit._commit_resource_costs
+                    charged = []
+
+                    def fail_after_charge(host, *args, **kwargs):
+                        pay_resources(host, *args, **kwargs)
+                        charged.append((host.state.players["A"].energy, host.state.cards[source.object_id].tapped))
+                        raise GameRuleError("Injected failure after real tap and energy payment")
+
+                    with patch.object(commit, "_commit_resource_costs", side_effect=fail_after_charge):
+                        self._reject(game, "A", command)
+                    self.assertEqual([(0, True)], charged)
+                    self.assertEqual(2, game.state.players["A"].energy)
+                    self.assertFalse(game.state.cards[source.object_id].tapped)
+                    self.assertEqual("library", game.state.cards[top.object_id].zone)
+                    self.assertIn(key, self._offers(game))
                 activation = self._activate(game, source)
                 self.assertNotIn(key, self._offers(game))
                 self._reject(game, "A", command)
