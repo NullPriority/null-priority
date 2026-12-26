@@ -489,30 +489,43 @@ def _compile_card_program_from_ir(
     )
 
 
+def _mixed_land_entry_is_represented(ir, programs: tuple[SemanticProgram, ...]) -> bool:
+    """Require direct trusted owners of every printed sibling of a CR 305.6 reminder."""
+    if len(ir.faces) != 1 or not any(p.event == "zone.change" for p in programs):
+        return False
+    face = ir.faces[0]
+    reminder = False
+    entry = False
+    for node in face.nodes:
+        if node.template_id == "intrinsic-basic-land-mana-reminder-v1":
+            if reminder or node.kind != "reminder_text" or node.effects or node.handlers:
+                return False
+            reminder = True
+            continue
+        if not node.lowerable or not any(
+            p.trust_level == "trusted" and p.provenance.get("face_id") == face.face_id
+            and p.provenance.get("template_id") == node.template_id
+            and p.provenance.get("source_span") == asdict(node.span)
+            for p in programs
+        ):
+            return False
+        entry |= node.kind == "replacement_effect"
+    return reminder and entry
+
+
 def retain_card_form_programs(
     db, record, ir, registry, runtime_programs: tuple[SemanticProgram, ...], *,
     capability_registry, capability_profile,
 ):
-    """Retain rules-only cards and the type-line declarations of typed taplands."""
-    if runtime_programs:
-        if len(runtime_programs) != 1 or len(ir.faces) != 1:
-            return
-        entry = runtime_programs[0]
-        if (entry.trust_level != "trusted"
-                or entry.provenance.get("template_id") != "zone-entry-state-self-tapped-v1"
-                or tuple(node.template_id for node in ir.faces[0].nodes) != (
-                    "intrinsic-basic-land-mana-reminder-v1", "zone-entry-state-self-tapped-v1",
-                )):
-            return
-        # Only complete the current entry program. A reviewed override, a stale
-        # declaration or an already complete registry must remain untouched.
-        registered = registry.programs_for_oracle(record.oracle_id)
-        if len(registered) != 1 or registered[0] != entry:
-            return
+    """Retain rules-only cards and complete mixed land entry programs."""
+    if runtime_programs and not _mixed_land_entry_is_represented(ir, runtime_programs):
+        return
     if ir.status != "exact" or ir.material_residuals:
         return
+    # Derive the reference without overlays. The registered view cannot serve
+    # as its own proof when a reviewed program shadows a generated sibling.
     compiled = _compile_best_available_card_program_from_ir(
-        db, record, ir, semantic_registry=registry, capability_registry=capability_registry,
+        db, record, ir, semantic_registry=None, capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
     if compiled.residuals or compiled.trust_closure["trust_basis"] != "capability_closed":
@@ -520,12 +533,17 @@ def retain_card_form_programs(
     if not compiled.abilities and not runtime_programs:
         registry.retain_empty_card_program(compiled)
         return
-    ordinary = tuple(a for a in compiled.abilities if "generated_card_form_rule" not in a.coverage)
-    if ordinary != runtime_programs:
+    forms = [a for a in compiled.abilities if "generated_card_form_rule" in a.coverage]
+    if runtime_programs and any(a.provenance.get("template_id") != "intrinsic_basic_land_mana" for a in forms):
         return
-    for ability in compiled.abilities:
-        if "generated_card_form_rule" in ability.coverage:
-            registry.put(ability)
+    # Order differs between lowering and CardProgram. Include structural
+    # activation catalogs in the comparison even though they are not effects.
+    ordinary = {a.key: a for a in compiled.abilities if "generated_card_form_rule" not in a.coverage}
+    for programs in (runtime_programs, registry.programs_for_oracle(record.oracle_id)):
+        if len(programs) != len(ordinary) or {p.key: p for p in programs} != ordinary:
+            return
+    for ability in forms:
+        registry.put(ability)
 
 
 def compile_best_available_card_program(
@@ -549,7 +567,7 @@ def compile_best_available_card_program(
 
 def _compile_best_available_card_program_from_ir(
     db: CardDatabase, record: CardRecord, ir: Any, *,
-    semantic_registry: SemanticRegistry,
+    semantic_registry: SemanticRegistry | None,
     capability_registry: CapabilityRegistry, capability_profile: str,
 ) -> CardProgram:
     """Retain trusted-to-provisional fallback without reparsing the record."""

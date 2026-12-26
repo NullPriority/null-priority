@@ -335,38 +335,81 @@ class TypedLandEntryRuntimeTests(unittest.TestCase):
         engine.move_card(check.object_id, "battlefield", controller="A", log=False)
         self.assertFalse(check.tapped)
 
-    def test_typed_dual_lands_enter_tapped_then_activate_each_intrinsic_mana_ability(self):
+    def stage_typed_dual(self, record, *, life=40, force_tapped=False):
         from capability_registry_support import add_fixture_card
-        from common import assert_fixture_replays, register_current_fixture_programs
+        from common import register_current_fixture_programs
+
+        session = self.session(305614, players=2)
+        engine = session.engine
+        source = add_fixture_card(
+            self.db, session, self.capabilities, record, seat="A", zone="hand", ref="Dual",
+            register_programs=register_current_fixture_programs, card_cls=CardInstance,
+        )
+        if force_tapped:
+            add_fixture_card(
+                self.db, session, self.capabilities, self.db.lookup("Root Maze", fuzzy=False),
+                seat="B", zone="battlefield", ref="Maze",
+                register_programs=register_current_fixture_programs, card_cls=CardInstance,
+            )
+        registered = engine.semantics.programs_for_oracle(record.oracle_id)
+        self.assertCountEqual(["zone.change", "intrinsic_ability", "intrinsic_ability"],
+                              [program.event for program in registered])
+        engine.state.players["A"].life = life
+        self.stage_main(engine)
+        self.issue_priority(engine)
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
+        play, = (a for a in self.legal_actions(session) if a["id"] == f"play-land:{source.ref}")
+        return session, source.object_id, play
+
+    def activate_dual_mana(self, session, object_id, colors, subtype):
+        from common import assert_fixture_replays
+
+        land = session.state.cards[object_id]
+        self.assertFalse(land.tapped)
+        offers = [a for a in self.legal_actions(session) if a.get("source") == land.ref]
+        self.assertCountEqual([f"intrinsic_{t}" for t in colors], [a["ability"] for a in offers])
+        for action in offers:
+            self.assertEqual("activate", action["action"])
+            self.assertTrue(action["mana_ability"])
+        chosen, = (a for a in offers if a["ability"] == f"intrinsic_{subtype}")
+        other, = (a for a in offers if a["id"] != chosen["id"])
+        self.assertIsNone(session.packet("pilot:B", full=True)["decision"])
+        before = authoritative_state_hash(session.state)
+        scenario.rejected_action(self, session.act, "pilot:B", {"action_id": chosen["id"]})
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        self.assertFalse(any(session.state.players["A"].mana_pool.values()))
+        scenario.accepted_action(self, session.act, "pilot:A", {"action_id": chosen["id"]})
+        self.assertTrue(session.state.cards[object_id].tapped)
+        self.assertFalse(session.state.stack)
+        pool = session.state.players["A"].mana_pool
+        self.assertEqual({colors[subtype]: 1}, {k: v for k, v in pool.items() if v})
+        self.assertFalse([a for a in self.legal_actions(session)
+                          if a.get("source") == land.ref and a["action"] == "activate"])
+        before = authoritative_state_hash(session.state)
+        scenario.rejected_action(self, session.act, "pilot:A", {"action_id": other["id"]})
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_fixture_replays(self, session, self.db, "typed-dual-land")
+
+    def test_typed_dual_lands_enter_tapped_then_activate_each_intrinsic_mana_ability(self):
         from runtime_assertion_support import advance_journey_until
 
         cases = (
             (self.db.lookup("Contaminated Aquifer", fuzzy=False), {"island": "U", "swamp": "B"}),
             (self.db.lookup("Idyllic Beachfront", fuzzy=False), {"plains": "W", "island": "U"}),
+            (self.db.lookup("Sunlit Marsh", fuzzy=False), {"plains": "W", "swamp": "B"}),
         )
         exercised = set()
         for record, colors in cases:
             for subtype, color in colors.items():
                 with self.subTest(card=record.name, subtype=subtype, color=color):
-                    session = self.session(305614, players=2)
-                    engine = session.engine
-                    source = add_fixture_card(
-                        self.db, session, self.capabilities, record, seat="A", zone="hand", ref="Dual",
-                        register_programs=register_current_fixture_programs, card_cls=CardInstance,
-                    )
-                    registered = engine.semantics.programs_for_oracle(record.oracle_id)
-                    self.assertCountEqual(["zone.change", "intrinsic_ability", "intrinsic_ability"],
-                                          [program.event for program in registered])
-                    self.stage_main(engine)
-                    self.issue_priority(engine)
-                    reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
-                    play, = (a for a in self.legal_actions(session) if a["id"] == f"play-land:{source.ref}")
+                    session, object_id, play = self.stage_typed_dual(record)
+                    self.assertNotIn("pay_life", play.get("choice_schema", {}))
                     scenario.accepted_action(self, session.act, "pilot:A", {"action_id": play["id"]})
-                    land = session.state.cards[source.object_id]
+                    land = session.state.cards[object_id]
                     self.assertEqual(("battlefield", True), (land.zone, land.tapped))
                     self.assertEqual("priority", session.state.pending_decision.kind)
                     self.assertFalse(session.state.stack)
-                    types, subtypes, supertypes = engine._effective_type_parts(land)
+                    types, subtypes, supertypes = session.engine._effective_type_parts(land)
                     self.assertEqual({"land"}, set(types))
                     self.assertEqual(set(colors), set(subtypes))
                     self.assertNotIn("basic", supertypes)
@@ -382,38 +425,101 @@ class TypedLandEntryRuntimeTests(unittest.TestCase):
                         self, session, lambda s: s.state.turn_sequence > turn and s.state.active_player == "A"
                         and s.state.phase == "precombat_main", decision_principal="pilot:A",
                     )
-                    land = session.state.cards[source.object_id]
-                    self.assertFalse(land.tapped)
-                    offers = [a for a in self.legal_actions(session) if a.get("source") == land.ref]
-                    self.assertCountEqual([f"intrinsic_{t}" for t in colors], [a["ability"] for a in offers])
-                    for action in offers:
-                        self.assertEqual("activate", action["action"])
-                        self.assertTrue(action["mana_ability"])
-                    chosen, = (a for a in offers if a["ability"] == f"intrinsic_{subtype}")
-                    other, = (a for a in offers if a["id"] != chosen["id"])
-                    self.assertIsNone(session.packet("pilot:B", full=True)["decision"])
-                    before = authoritative_state_hash(session.state)
-                    scenario.rejected_action(self, session.act, "pilot:B", {"action_id": chosen["id"]})
-                    self.assertEqual(before, authoritative_state_hash(session.state))
-                    self.assertFalse(any(session.state.players["A"].mana_pool.values()))
-                    scenario.accepted_action(self, session.act, "pilot:A", {"action_id": chosen["id"]})
-                    self.assertTrue(session.state.cards[source.object_id].tapped)
-                    self.assertFalse(session.state.stack)
-                    pool = session.state.players["A"].mana_pool
-                    self.assertEqual({color: 1}, {k: v for k, v in pool.items() if v})
-                    self.assertFalse([a for a in self.legal_actions(session)
-                                      if a.get("source") == land.ref and a["action"] == "activate"])
-                    before = authoritative_state_hash(session.state)
-                    scenario.rejected_action(self, session.act, "pilot:A", {"action_id": other["id"]})
-                    self.assertEqual(before, authoritative_state_hash(session.state))
-                    assert_fixture_replays(self, session, self.db, "typed-dual-land")
+                    self.activate_dual_mana(session, object_id, colors, subtype)
                     exercised.add((record.oracle_id, color))
         self.assertEqual({
             ("c27b771d-b5ec-459a-a101-f078cb8d0184", "U"),
             ("c27b771d-b5ec-459a-a101-f078cb8d0184", "B"),
             ("0aea7e5d-40d7-46c7-a8a6-479cb8061e49", "W"),
             ("0aea7e5d-40d7-46c7-a8a6-479cb8061e49", "U"),
+            ("a5e5a259-5fa7-4b01-93cb-a2b4aaf80927", "W"),
+            ("a5e5a259-5fa7-4b01-93cb-a2b4aaf80927", "B"),
         }, exercised)
+
+    def test_typed_shock_lands_payment_tapped_entry_and_intrinsic_mana(self):
+        from common import assert_fixture_replays
+
+        cases = (
+            (self.db.lookup("Overgrown Tomb", fuzzy=False), {"swamp": "B", "forest": "G"}),
+            (self.db.lookup("Sacred Foundry", fuzzy=False), {"mountain": "R", "plains": "W"}),
+            (self.db.lookup("Blood Crypt", fuzzy=False), {"swamp": "B", "mountain": "R"}),
+            (self.db.lookup("Steam Vents", fuzzy=False), {"island": "U", "mountain": "R"}),
+            (self.db.lookup("Hallowed Fountain", fuzzy=False), {"plains": "W", "island": "U"}),
+            (self.db.lookup("Watery Grave", fuzzy=False), {"island": "U", "swamp": "B"}),
+            (self.db.lookup("Breeding Pool", fuzzy=False), {"forest": "G", "island": "U"}),
+            (self.db.lookup("Stomping Ground", fuzzy=False), {"mountain": "R", "forest": "G"}),
+            (self.db.lookup("Godless Shrine", fuzzy=False), {"plains": "W", "swamp": "B"}),
+            (self.db.lookup("Temple Garden", fuzzy=False), {"forest": "G", "plains": "W"}),
+        )
+        completed = {}
+        for record, colors in cases:
+            for branch in (*colors, "decline", "insufficient", "forced"):
+                with self.subTest(card=record.name, branch=branch):
+                    life = 1 if branch == "insufficient" else 40
+                    session, object_id, play = self.stage_typed_dual(
+                        record, life=life, force_tapped=branch == "forced",
+                    )
+                    price = play["choice_schema"]["pay_life"]
+                    self.assertEqual(("boolean", False, 2), (price["type"], price["default"], price["life"]))
+                    if branch == "insufficient":
+                        before = authoritative_state_hash(session.state)
+                        refusal = scenario.rejected_action(
+                            self, session.act, "pilot:A", {"action_id": play["id"], "pay_life": True},
+                        )
+                        self.assertIn("Cannot pay more life", refusal.summary)
+                        self.assertEqual(before, authoritative_state_hash(session.state))
+                    pay = branch in colors or branch == "forced"
+                    scenario.accepted_action(self, session.act, "pilot:A",
+                                             {"action_id": play["id"], "pay_life": pay})
+                    if branch == "forced":
+                        self.assertEqual("replacement.order", session.state.pending_decision.kind)
+                        self.assertIsNone(session.packet("pilot:B", full=True)["decision"])
+                        self.assertEqual(("hand", life), (session.state.cards[object_id].zone,
+                                                          session.state.players["A"].life))
+                        options = session.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+                        self.assertEqual(2, len(options))
+                        payment, = (o for o in options if "pay 2 life" in o["label"].casefold())
+                        choose = {"action_id": "choose", "replacement": payment["id"]}
+                        before = authoritative_state_hash(session.state)
+                        scenario.rejected_action(self, session.act, "pilot:B", choose)
+                        self.assertEqual(before, authoritative_state_hash(session.state))
+                        scenario.accepted_action(self, session.act, "pilot:A", choose)
+                    land = session.state.cards[object_id]
+                    self.assertEqual(("battlefield", "A", branch not in colors),
+                                     (land.zone, land.controller, land.tapped))
+                    self.assertEqual(life - (2 if pay else 0), session.state.players["A"].life)
+                    self.assertEqual("priority", session.state.pending_decision.kind)
+                    self.assertFalse(session.state.stack)
+                    types, subtypes, supertypes = session.engine._effective_type_parts(land)
+                    self.assertEqual({"land"}, set(types))
+                    self.assertEqual(set(colors), set(subtypes))
+                    self.assertNotIn("basic", supertypes)
+                    if branch in colors:
+                        self.activate_dual_mana(session, object_id, colors, branch)
+                    else:
+                        self.assertFalse([a for a in self.legal_actions(session)
+                                          if a.get("source") == land.ref and a["action"] == "activate"])
+                        before = authoritative_state_hash(session.state)
+                        for subtype in colors:
+                            scenario.rejected_action(self, session.act, "pilot:A",
+                                                     {"action_id": f"activate:{land.ref}:intrinsic_{subtype}"})
+                            self.assertEqual(before, authoritative_state_hash(session.state))
+                        assert_fixture_replays(self, session, self.db, "shock-land-entry")
+                    completed.setdefault(record.oracle_id, set()).add(colors.get(branch, branch))
+        expected = {
+            "975ec9a3-6f20-4177-8211-82526e092538": {"B", "G"},
+            "45181cb8-2090-4471-ba90-e5a8f04d525f": {"R", "W"},
+            "43985bbc-a0f6-4812-984e-392bc8562633": {"B", "R"},
+            "17039058-822d-409f-938c-b727a366ba63": {"U", "R"},
+            "f1750962-a87c-49f6-b731-02ae971ac6ea": {"W", "U"},
+            "fc9ec820-4245-4a96-b009-5308a818ca58": {"U", "B"},
+            "20283c4a-f1f0-42f0-bc08-6da87474426b": {"G", "U"},
+            "16052b52-ade1-406f-a06b-ce7ea607fb63": {"R", "G"},
+            "73864fcc-1bde-4bc0-831e-2b93e546e417": {"W", "B"},
+            "f413a83d-a40d-434c-b20a-4c707c0527fa": {"G", "W"},
+        }
+        self.assertEqual({oid: outputs | {"decline", "insufficient", "forced"}
+                          for oid, outputs in expected.items()}, completed)
 
     def test_bond_land_uses_current_four_player_opponent_count(self):
         four = self.session(6140122, players=4)

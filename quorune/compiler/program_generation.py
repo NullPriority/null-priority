@@ -1486,7 +1486,9 @@ def register_generated_programs(
             registry.put(program)
             generated += 1
         if (ir is not None and capability_registry is not None and promote_exact_capability_declarations
-                and (runtime_programs or not existing_programs)):
+                and (not existing_programs or runtime_programs and not any(
+                    "generated_card_form_rule" in p.coverage for p in existing_programs
+                ))):
             from ..card_programs.adapters import retain_card_form_programs
 
             retain_card_form_programs(db, record, ir, registry, runtime_programs, **generation_parameters)

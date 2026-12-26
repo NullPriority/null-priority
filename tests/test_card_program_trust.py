@@ -751,9 +751,11 @@ class CardProgramTrustTests(unittest.TestCase):
         cases = (
             (self.db.lookup("Contaminated Aquifer", fuzzy=False), {"island": "U", "swamp": "B"}),
             (self.db.lookup("Idyllic Beachfront", fuzzy=False), {"plains": "W", "island": "U"}),
+            (self.db.lookup("Sunlit Marsh", fuzzy=False), {"plains": "W", "swamp": "B"}),
         )
         deck = DeckDefinition("Intrinsic mana and tapped entry",
-                              [DeckEntry("Contaminated Aquifer"), DeckEntry("Idyllic Beachfront")], [])
+                              [DeckEntry("Contaminated Aquifer"), DeckEntry("Idyllic Beachfront"),
+                               DeckEntry("Sunlit Marsh")], [])
         without_mana = registry_without_cap_transitive(
             DEFAULT_CAPABILITY_REGISTRY, "mana.intrinsic.basic_land_type",
         )
@@ -808,7 +810,58 @@ class CardProgramTrustTests(unittest.TestCase):
                     self.assertFalse(any(p.event == "intrinsic_ability"
                                          for p in blocked.programs_for_oracle(record.oracle_id)))
                     exercised.add(record.oracle_id)
-        self.assertEqual({"c27b771d-b5ec-459a-a101-f078cb8d0184", "0aea7e5d-40d7-46c7-a8a6-479cb8061e49"}, exercised)
+        self.assertEqual({"c27b771d-b5ec-459a-a101-f078cb8d0184", "0aea7e5d-40d7-46c7-a8a6-479cb8061e49",
+                          "a5e5a259-5fa7-4b01-93cb-a2b4aaf80927"}, exercised)
+
+    def test_mixed_land_registration_requires_complete_current_ordinary_programs(self):
+        from dataclasses import replace
+
+        from common import register_current_fixture_programs
+        from quorune.card_programs.adapters import retain_card_form_programs
+        from quorune.oracle_ir import compile_oracle_card
+
+        record = self.db.lookup("Xander's Lounge", fuzzy=False)
+        arguments = {"capability_registry": self.capabilities, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(record, **arguments)
+        compiled = compile_card_program(self.db, record, trust_level="trusted", **arguments)
+        self.assertEqual("capability_closed", compiled.trust_closure["trust_basis"])
+        programs = {p.ability_id: p for p in compiled.abilities}
+        self.assertEqual({
+            "ability:ab3", "ability:catalog:front:ab3", "static:front:n2",
+            "static:front:intrinsic-mana-island", "static:front:intrinsic-mana-swamp",
+            "static:front:intrinsic-mana-mountain",
+        }, set(programs))
+        entry = programs["static:front:n2"]
+        cycling = programs["ability:ab3"]
+        catalog = programs["ability:catalog:front:ab3"]
+        self.assertEqual("provisional", catalog.trust_level)
+        ordinary = (entry, cycling, catalog)
+        registry = SemanticRegistry()
+        register_current_fixture_programs(self.db, registry, (record,))
+        self.assertEqual(programs, {p.ability_id: p for p in registry.programs_for_oracle(record.oracle_id)})
+
+        # Both the lowered candidates and the actual registry must independently
+        # equal the original declarations. Matching just keys, counts or source
+        # spans would admit the changed siblings below.
+        altered = replace(cycling, provenance={**cycling.provenance, "source_rulings_hash": "0" * 64})
+        changed_catalog = replace(catalog, label="different discovery carrier")
+        partial = programs["static:front:intrinsic-mana-island"]
+        for case, lowered, stored in (
+            ("absent trigger or activation", (entry, catalog), (entry, catalog)),
+            ("absent catalog", (entry, cycling), (entry, cycling)),
+            ("duplicate key", (entry, cycling, cycling), ordinary),
+            ("source drift", (entry, altered, catalog), (entry, altered, catalog)),
+            ("reviewed overlay", ordinary, (entry, altered, catalog)),
+            ("changed carrier", ordinary, (entry, cycling, changed_catalog)),
+            ("extra form", ordinary, (*ordinary, partial)),
+        ):
+            with self.subTest(case=case):
+                candidate = SemanticRegistry(include_builtin_packs=False)
+                for program in stored:
+                    candidate.put(program)
+                before = {p.key: p.to_dict() for p in stored}
+                retain_card_form_programs(self.db, record, ir, candidate, lowered, **arguments)
+                self.assertEqual(before, {p.key: p.to_dict() for p in candidate.programs_for_oracle(record.oracle_id)})
 
     def test_retained_dryad_form_recompiles_identically_after_preflight_and_reload(self):
         from pathlib import Path
