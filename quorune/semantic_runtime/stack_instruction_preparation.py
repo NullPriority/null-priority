@@ -431,6 +431,7 @@ def _prepare_immediate_source_bound(host, item, raw_effect):
 
 
 def _prepare_ordered_quantity(host, item, raw_effect, instruction_pointer):
+    from ..rules.communicator_attack import FIELD as COMMUNICATOR_HOSTS, bind_attack_instruction
     from ..rules.first_main_charge_removal_mana import FIELD as CHARGE_MANA, bind_first_main_charge_mana
     from ..rules.linked_return_subtype_draw import FIELD as SUBTYPE_DRAW, bind_linked_subtype_draw
     from ..rules.enchanted_player_graveyard_mill import FIELD as AURA_MILL, bind_enchanted_player_graveyard_mill
@@ -443,6 +444,8 @@ def _prepare_ordered_quantity(host, item, raw_effect, instruction_pointer):
     )
 
     try:
+        if COMMUNICATOR_HOSTS in raw_effect:
+            return True, bind_attack_instruction(host, item, raw_effect, instruction_pointer=instruction_pointer)
         if CHARGE_MANA in raw_effect:
             return True, bind_first_main_charge_mana(host, item, raw_effect)
         if SUBTYPE_DRAW in raw_effect:

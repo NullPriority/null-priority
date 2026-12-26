@@ -373,12 +373,13 @@ def _compile_granted_ability_pair(
     source_counter_removal_cost: SourceCounterRemovalCost | None = None,
     attachment_count: bool = False,
     allow_loyalty: bool = False,
+    precompiled_inner: OracleNode | None = None,
 ) -> tuple[OracleNode, OracleNode] | None:
     """Compile one accepted grant shell and one independent inner ability."""
 
     inner_residuals: list[OracleResidual] = []
     inner_text = compiled_quote or quoted
-    inner = compile_static_cost_or_ordinary_inner(compile_inner,
+    inner = precompiled_inner or compile_static_cost_or_ordinary_inner(compile_inner,
         node_id=f"{node_id}:granted",
         line=inner_text,
         material_line=material_line_for(inner_text),
@@ -587,7 +588,31 @@ def compile_attached_granted_ability_nodes(
     normalized_name = source_name.casefold().strip()
     if normalized_name and normalized_name in compiled_quote.casefold():
         return None
+    inner = None
+    if (source_attachment_relation is AttachmentReferenceKind.EQUIPPED
+            and material_line == f'Equipped creature has "{quoted}"'
+            and quoted == (
+                "Whenever this creature attacks, draw X cards, then you may put up to X land cards "
+                "from your hand onto the battlefield tapped, where X is the number of other creatures "
+                "you control with a Communicator attached to them."
+            )):
+        from ..rules.communicator_attack import MECHANICS, TEMPLATE, attack_dependencies, attack_effects
+        from .dependency_gate import explicit_capabilities_gate
+
+        gate = explicit_capabilities_gate(attack_dependencies(), capability_registry=capability_registry,
+                                          capability_profile=capability_profile)
+        if gate.blocked_residuals(residuals, text=line, span=span,
+                                  reason="The equipped attack requires its entire draw and land-entry sequence"):
+            return None
+        inner = OracleNode(
+            node_id=f"{node_id}:granted", kind="triggered_ability", text=quoted, span=span,
+            active_zone="battlefield", event="creature.attacks", lowerable=True, exact=True,
+            template_id=TEMPLATE, effects=attack_effects(), mechanics=MECHANICS,
+            event_condition={"field": "card", "op": "eq", "value": "$source.ref"},
+            **gate.node_capabilities(),
+        )
     return _compile_granted_ability_pair(
+        precompiled_inner=inner,
         record=record,
         face_id=face_id,
         node_id=node_id,
