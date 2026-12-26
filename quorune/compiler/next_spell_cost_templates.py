@@ -13,6 +13,12 @@ from ..rules.source_references import SourceReferenceSpec
 
 
 def next_spell_cost_reduction_template(text,*,source_name,source_is_permanent=None):
+    if " ".join(text.split()).casefold() == (
+        "the next artifact creature spell and the next spacecraft spell you cast this turn have undaunted."
+    ):
+        from ..next_spell_cost_model import UNDAUNTED_GRANT_TEMPLATE, undaunted_grant_instruction
+
+        return UNDAUNTED_GRANT_TEMPLATE, (undaunted_grant_instruction(),), None, (MECHANIC,)
     if " ".join(text.casefold().strip().removesuffix(".").split()) == (
         "the next red or green creature spell you cast this turn can be cast without paying its mana cost"
     ):
