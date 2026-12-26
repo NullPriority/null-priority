@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import unittest
 
 from inherited_composition_fixture import InheritedNativeFixture
+from optional_result_followup_fixture import OptionalResultFollowupFixture
 from quorune.ability_fragments import ability_fragment_from_dict, protection_specs
 from quorune.carddb import CardDatabase
 from quorune.continuous_effect_model import ContinuousEffectDuration, ContinuousEffectOrigin, Layer
@@ -37,7 +38,7 @@ from quorune.rules.quakebringer import (
 from common import advance_fixture_turn, resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
 from capability_registry_support import registry_excluding_caps
-from engine_card_fixture_support import make_namespace_card, place_zone_card
+from engine_card_fixture_support import bind_witness_methods, make_namespace_card, place_zone_card
 from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 from scenario_protocol_fixture import accepted_action
 
@@ -84,6 +85,7 @@ def _make_card(
     return card
 
 
+@bind_witness_methods(OptionalResultFollowupFixture, "finish_turn")
 class P1TenQuakeShieldTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -658,6 +660,55 @@ class P1TenQuakeShieldTests(InheritedNativeFixture, unittest.TestCase):
                 self.resolve_top(game)
                 self.assertEqual("hand", game.state.cards[giant.object_id].zone)
                 self._assert_upkeep_damage(game, source)
+
+    def test_quakebringer_graveyard_ignores_held_giant_until_it_phases_in(self):
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+
+        game = self.session(6031506)
+        source = self.add(game.engine, "Quakebringer", zone="graveyard")
+        giant = self.add(game.engine, "Hill Giant")
+        hold = self.add(game.engine, "Oubliette", zone="hand")
+        remove = self.add(game.engine, "Disenchant", seat="B", zone="hand")
+        warps = [self.add(game.engine, "Time Warp", zone="hand", ref=f"warp-{i}") for i in range(2)]
+        for i in range(2):
+            self.add(game.engine, "Plains", seat="B", ref=f"phase-land-{i}")
+        for card in (source, hold, remove, warps[0]):
+            self.assert_closed(game, card)
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, mana={"B": 2, "C": 7, "U": 4})
+        self.checkpoint(game)
+        original = giant.logical_object_id
+        self.cast_for(game, "A", hold, reserve={"U": 4, "C": 6})
+        self.resolve_top(game)
+        self.target(game, "A", [giant.ref])
+        self.assertIsNone(self.resolve(game))
+        enchantment = game.state.cards[hold.object_id]
+        self.assertEqual(ContinuousObjectIdentity(hold.object_id, enchantment.logical_object_id),
+                         game.state.cards[giant.object_id].phasing_record.battlefield_departure_hold)
+        # Observe two consecutive owner upkeeps without resetting the turn or the phase record.
+        for warp in warps:
+            self.cast(game, "A", warp, ["A"])
+            self.assertIsNone(self.resolve(game))
+        self.finish_turn(game)
+        self.assertEqual(("A", "upkeep"), (game.state.active_player, game.state.step))
+        held = game.state.cards[giant.object_id]
+        self.assertIn(giant.object_id, game.state.players["A"].zones["battlefield"])
+        self.assertEqual(("battlefield", True, original), (held.zone, held.phased_out, held.logical_object_id))
+        self.assertFalse(game.state.stack)
+        self.assertEqual([40] * 4, [game.state.players[seat].life for seat in "ABCD"])
+        game = self.replay(game, load=True)
+        self.cast(game, "B", remove, [game.state.cards[hold.object_id].ref])
+        self.assertIsNone(self.resolve(game))
+        returned = game.state.cards[giant.object_id]
+        self.assertEqual("graveyard", game.state.cards[hold.object_id].zone)
+        self.assertEqual((False, True, original), (returned.phased_out, returned.tapped, returned.logical_object_id))
+        self.assertIsNone(returned.phasing_record)
+        self.assertFalse(game.state.stack)
+        self.finish_turn(game)
+        self.assertEqual(("A", "upkeep"), (game.state.active_player, game.state.step))
+        self.assertFalse(game.state.cards[giant.object_id].tapped)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self._assert_upkeep_damage(game, source)
 
     def test_quakebringer_foretell_private_special_action_and_cast_timing(self):
         game = self.session(70214315)
