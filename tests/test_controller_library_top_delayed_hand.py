@@ -150,6 +150,11 @@ class LatestLinkedExileTests(InheritedNativeFixture, unittest.TestCase):
                     continue
                 self._reject(game, "A", {**command, "targets": ["D"]})
                 self._reject(game, "A", {**command, "x": 1})
+                self._reject(game, "A", {**command, "x": 0})
+                self._reject(game, "A", {**command, "choices": {"x": 1}})
+                self.assertEqual(amount, game.state.players["A"].energy)
+                self.assertFalse(game.state.cards[source.object_id].tapped)
+                self.assertFalse(game.state.stack)
                 if amount == 2:
                     from quorune.errors import GameRuleError
                     from quorune.rules.activation import commit
@@ -230,7 +235,9 @@ class LatestLinkedExileTests(InheritedNativeFixture, unittest.TestCase):
         original = zone_replacements.collect_zone_change_replacement_effects
         redirect = ReplacementEffect(
             "test:library-exile-redirect", "test:destination", "zone.change", ReplacementClass.OTHER,
-            conditions={"origin": {"eq": "library"}, "destination": {"eq": "exile"}},
+            # Replay starts at the first activation. Only the later card is redirected.
+            conditions={"origin": {"eq": "library"}, "destination": {"eq": "exile"},
+                        "object_ref": {"eq": later.ref}},
             operations=({"op": "set", "field": "destination", "value": "graveyard"},),
         )
 
@@ -242,7 +249,10 @@ class LatestLinkedExileTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual("graveyard", game.state.cards[later.object_id].zone)
             self.assertIsNone(self._grant(game, later))
             self.assertIsNotNone(self._grant(game, first))
-            self.replay(game, load=True)
+            restored = self.replay(game, load=True)
+            self.assertEqual("graveyard", restored.state.cards[later.object_id].zone)
+            self.assertIsNone(self._grant(restored, later))
+            self.assertIsNotNone(self._grant(restored, first))
         game, _, first, _ = self._two_results(1071421, second=False)
         self.assertFalse(game.state.players["A"].zones["library"])
         self.resolve_top(game)
@@ -391,6 +401,11 @@ class LatestLinkedExileTests(InheritedNativeFixture, unittest.TestCase):
         other = self.add(game.engine, "Unstable Amulet", ref="separate-source")
         second = self.add(game.engine, "Forest", zone="library", ref="next-land")
         land = self.add(game.engine, "Island", zone="library", ref="current-land")
+        # The generic fixture gives an added card to its owner as known information.
+        # Begin with two genuinely unseen library cards, before either activation.
+        for card in (land, second):
+            card.known_to.clear()
+            card.revealed_to.clear()
         self._start(game)
         self._activate(game, source)
         self._activate(game, other)
@@ -409,6 +424,10 @@ class LatestLinkedExileTests(InheritedNativeFixture, unittest.TestCase):
         self._reject(game, "A", play)
         self.resolve_top(game)
         game = self.replay(game, load=True)
+        for principal in viewers:
+            packet = json.dumps(game.packet(principal, full=True))
+            self.assertIn(land.ref, packet)
+            self.assertIn(second.ref, packet)
         self.assertIn(play["action_id"], self._offers(game))
         self._reject(game, "B", play)
         scenario.accepted_action(self, game.act, "pilot:A", play)
