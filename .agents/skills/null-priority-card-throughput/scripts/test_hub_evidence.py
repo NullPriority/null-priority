@@ -64,6 +64,44 @@ class HubTests(unittest.TestCase):
         spec["command"] = hub.command(self.repo, self.root, spec)
         return spec
 
+    def test_isolated_child_validates_checkout_native_before_loading_cases(self):
+        import hashlib
+        import json
+        import os
+
+        spec = self.spec("compact", ["sample.Cases.test_a"])
+        native = self.repo / "_quorune_rules_native.py"
+        native.write_text("raise AssertionError('verification must not import the extension')\n")
+
+        def bind(path):
+            source = Path(path).resolve(strict=True)
+            return {"path": str(source), "sha256": hashlib.sha256(source.read_bytes()).hexdigest()}
+
+        spec["env"] = {"MTG_CARD_DB": str(self.inputs.resolve())}
+        spec["runtime"] = {"inputs": {
+            "python": bind(spec["command"][0]), "abi": sys.implementation.cache_tag,
+            "catalog": bind(self.inputs), "native": bind(native), "native_receipt": bind(self.inputs),
+        }}
+        env = hub.execution_environment(spec, os.environ, spec["command"][0])
+        request = Path(spec["command"][-2]) / "request.json"
+        request.parent.mkdir()
+        request.write_text(json.dumps(spec), encoding="utf8")
+
+        def child():
+            return subprocess.run(spec["command"], env=env, cwd=self.repo, capture_output=True, text=True)
+
+        completed = child()
+        self.assertEqual(0, completed.returncode, completed.stderr)
+        result = request.with_name("result.json")
+        self.assertEqual(json.loads(result.read_text())["passed"], spec["required_selectors"])
+        result.unlink()
+        spec["runtime"]["inputs"]["native"] = bind(self.inputs)
+        request.write_text(json.dumps(spec), encoding="utf8")
+        wrong = child()
+        self.assertNotEqual(0, wrong.returncode)
+        self.assertIn("unbound native extension", wrong.stderr)
+        self.assertFalse(result.exists())
+
     def run_candidate(self, full):
         f = Fixture(self.root)
         f.target.update(self.target)

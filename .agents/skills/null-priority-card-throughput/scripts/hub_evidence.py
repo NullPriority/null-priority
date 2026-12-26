@@ -85,6 +85,9 @@ class Outcomes(unittest.TextTestResult):
 
 
 def produce(root, request):
+    # The production runner uses -I. Resolve the candidate's extension before
+    # importing any cases, then repeat the binding check at completion.
+    sys.path.insert(0, str(Path.cwd()))
     if "runtime" in request and "inputs" in request["runtime"]:
         verify_child(request)
     if "focused" in request.get("runtime", {}):
@@ -93,7 +96,6 @@ def produce(root, request):
             if "inputs" in request["runtime"]:
                 verify_child(request)
             return
-    sys.path.insert(0, str(Path.cwd()))
     suite = unittest.defaultTestLoader.loadTestsFromNames(request["required_selectors"])
     ids = list(canonical_test_ids(suite))
     guard.require(ids and ids == sorted(request["required_selectors"]), "wrong collection")
