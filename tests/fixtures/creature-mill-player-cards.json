@@ -68,6 +68,8 @@
       "cmc": 5.0,
       "power": "5",
       "toughness": "3",
+      "loyalty": null,
+      "defense": null,
       "colors": [
         "B"
       ],
@@ -79,6 +81,8 @@
         "Flash",
         "Mill"
       ],
+      "produced_mana": [],
+      "released_at": "2022-10-07",
       "legalities": {
         "alchemy": "not_legal",
         "brawl": "not_legal",
