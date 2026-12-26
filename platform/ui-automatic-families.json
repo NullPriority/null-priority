@@ -1416,6 +1416,17 @@
       "operations": [
         "p2_b2_30_flood_of_mars_attack"
       ]
+    },
+    {
+      "families": [
+        "F01",
+        "F22",
+        "F40"
+      ],
+      "evidence": "The entry or attack trigger announces its target before resolution. TheRaniMarkTokenChoiceHandler.prepare checks that target again and attaches the Aura without another selection. See test_p2_sb_61.P2Sb61TheRaniTests.test_mark_target_is_announced_on_entry_or_attack.",
+      "operations": [
+        "p2_b3_01_the_rani_mark_token"
+      ]
     }
   ]
 }

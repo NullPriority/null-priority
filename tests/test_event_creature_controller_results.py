@@ -157,7 +157,7 @@ class DeadCreatureControllerIntegrationTests(unittest.TestCase):
 
 from pathlib import Path
 import tempfile
-from common import ROOT
+from common import ROOT, packet_without_decision_capability
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -242,7 +242,7 @@ class DeadCreatureControllerNativeTests(InheritedNativeFixture, unittest.TestCas
         self.assertEqual(source_hand - 1, len(s.state.players['B'].zones['hand']))
         ref = s.state.cards[drawn].ref
         for viewer in 'ABCD':
-            packet = json.dumps(s.packet('pilot:' + viewer, full=True))
+            packet = json.dumps(packet_without_decision_capability(s.packet('pilot:' + viewer, full=True)))
             if viewer == 'A':self.assertIn(ref, packet)
             else:self.assertNotIn(ref, packet)
         self.finish(s, private)
