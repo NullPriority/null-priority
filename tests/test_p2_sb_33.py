@@ -371,22 +371,47 @@ class P2Sb33GirlInFireplaceTests(InheritedNativeFixture, unittest.TestCase):
         other.counters["time"] = 1
         attacker = self.add(game.engine, "Grizzly Bears")
         attacker.acquired_control_turn_count = -1
+        hand_a = self.add(game.engine, "Lightning Bolt", zone="hand", ref="saga-private-a")
+        hand_b = self.add(game.engine, "Unsummon", seat="B", zone="hand", ref="saga-private-b")
+
+        def check_views(*, pending):
+            for viewer in ("pilot:A", "pilot:B", "pilot:C", "pilot:D", "spectator"):
+                packet = game.packet(viewer, full=True)
+                visible = json.dumps(packet)
+                self.assertEqual(viewer == "pilot:A", hand_a.ref in visible, viewer)
+                self.assertEqual(viewer == "pilot:B", hand_b.ref in visible, viewer)
+                if not pending:
+                    continue
+                if viewer != "pilot:A":
+                    self.assertIsNone(packet.get("decision"), viewer)
+                    continue
+                decision = packet["decision"]
+                self.assertEqual("semantic.choice", decision["kind"])
+                self.assertEqual("time_travel", decision["ctx"]["operation"])
+                self.assertCountEqual([clock.ref, noble.ref], decision["ctx"]["options"])
+                self.assertNotIn(other.ref, json.dumps(decision))
+                self.assertNotIn('"_subjects"', json.dumps(decision))
+
         self.prepare(game, mana={})
         self.checkpoint(game)
         self.attack(game, [(attacker, "B")])
         self.until(game, lambda g: g.state.pending_decision.kind == "semantic.choice")
         self.assertEqual("graveyard", game.state.cards[saga.object_id].zone)
+        check_views(pending=True)
         decisions = {clock.ref: "add", noble.ref: "remove"}
         command = {"action_id": "choose", "decisions": decisions}
         assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         assert_rejected_action_preserves_state_hash(self, game, "pilot:A",
             {**command, "decisions": {**decisions, other.ref: "remove"}})
+        game = self.replay(game, load=True)
+        check_views(pending=True)
         scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual([2, 1], [game.state.cards[c.object_id].counters["time"] for c in (clock, other)])
         self.assertIsNone(self.resolve(game))
         departed = game.state.cards.get(noble.object_id)
         self.assertTrue(departed is None or departed.zone != "battlefield")
-        self.replay(game, load=True)
+        game = self.replay(game, load=True)
+        check_views(pending=False)
 
     def test_delayed_time_travel_withdrawal_and_omission(self):
         from unittest.mock import patch

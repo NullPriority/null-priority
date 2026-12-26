@@ -275,7 +275,11 @@ class P2Sb61TheRaniTests(InheritedNativeFixture, unittest.TestCase):
     def test_mark_target_is_announced_on_entry_or_attack(self):
         for attack in (False, True):
             with self.subTest(attack=attack):
-                game, rani, bears, _ = self._mark_game(attack=attack)
+                game, rani, bears, removal = self._mark_game(attack=attack)
+                for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                    packet = game.packet(viewer, full=True)
+                    self.assertIsNone(packet["decision"])
+                    self.assertNotIn(removal.ref, json.dumps(packet))
                 assert_rejected_action_preserves_state_hash(
                     self, game, "pilot:A", {"action_id": "choose", "targets": [rani.ref]},
                 )
@@ -287,6 +291,10 @@ class P2Sb61TheRaniTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertIsNone(self.resolve(game))
                 mark, = self._marks(game)
                 self.assertEqual(("A", bears.object_id), (mark.controller, mark.attached_to))
+                for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                    public = json.dumps(game.packet(viewer, full=True))
+                    self.assertIn(mark.ref, public)
+                    self.assertNotIn(removal.ref, public)
                 self.replay(game, load=True)
 
     def test_mark_attachment_layers_goad_and_departure(self):
@@ -338,6 +346,160 @@ class P2Sb61TheRaniTests(InheritedNativeFixture, unittest.TestCase):
                 clues = _clue_tokens_controlled_by(game.engine, "A")
                 self.assertEqual(int(goaded), len(clues))
                 self.replay(game, load=True)
+
+        # Independent goad source. A goads B's creature. D controls The Rani.
+        from unittest.mock import patch
+        from quorune.semantic_runtime import combat_triggers_06_runtime as owner
+        from quorune.semantic_runtime.combat_metadata import active_goading_players
+
+        game = self.session(12760424)
+        rani = self.add(game.engine, THE_RANI_NAME, seat="D")
+        self.assertEqual("ac9b0bdf-caf8-4dba-a900-e59de35e77d7", rani.oracle_id)
+        goad = self.add(game.engine, "Disrupt Decorum", zone="hand")
+        attacker = self.add(game.engine, "Grizzly Bears", seat="B", ref="foreign-dealer")
+        attacker.acquired_control_turn_count = -1
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        self.add(game.engine, "Island", seat="B")
+        lands = [self.add(game.engine, name, seat="D") for name in ("Plains", "Wastes")]
+        hidden = self.add(game.engine, "Forest", seat="D", zone="library", ref="private-clue-draw")
+        hidden.known_to = []
+        hidden.revealed_to = []
+        scenario.prepare_checkpoint(self, game, rani, goad, bounce, mana={"R": 2, "C": 2})
+        self.cast(game, "A", goad)
+        self.assertIsNone(self.resolve(game))
+        self.until(game, lambda s: s.state.active_player == "B"
+                   and s.state.pending_decision.kind == "combat.attackers")
+        self.assertEqual(("A",), active_goading_players(game.engine, game.state.cards[attacker.object_id]))
+        self.assertFalse(self._marks(game))
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:B", {"action_id": "attack", "attackers": {attacker.ref: "A"}},
+        )
+
+        def deal(session, defender):
+            life = session.state.players[defender].life
+            scenario.accepted_action(self, session.act, "pilot:B", {
+                "action_id": "attack", "attackers": {attacker.ref: defender},
+            })
+            self.until(session, lambda s: bool(s.state.stack) or s.state.phase == "postcombat_main")
+            self.assertEqual(life - 2, session.state.players[defender].life)
+            self.assertFalse(self._marks(session))
+            self.assertFalse(_clue_tokens_controlled_by(session.engine, "D"))
+
+        friendly = self.replay(game, load=True)
+        deal(friendly, "D")
+        self.assertFalse(friendly.state.stack)
+        self.replay(friendly, load=True)
+        deal(game, "C")
+        trigger, = game.state.stack
+        self.assertEqual(("D", rani.object_id, "damage.dealt"),
+                         (trigger.controller, trigger.source_object_id, trigger.context["event"]))
+        self.assertTrue(trigger.context["goaded_creature_hit_opponent"])
+        self.assertFalse(trigger.targets)
+        self.assertEqual(THE_RANI_INVESTIGATE_OP, game.engine.semantics.get(trigger.semantic_key).effects[0]["op"])
+        # Goad was true at damage. Bouncing the damage dealer cannot erase this occurrence.
+        self.cast(game, "B", bounce, [attacker.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[attacker.object_id].zone)
+        self.assertEqual([trigger.ref], [row.ref for row in game.state.stack])
+        omitted = self.replay(game, load=True)
+        restored = self.replay(game, load=True)
+
+        def investigate(session):
+            self.assertIsNone(self.resolve(session))
+            self.assertFalse(session.state.stack)
+            clue, = _clue_tokens_controlled_by(session.engine, "D")
+            self.assertEqual(("D", "D"), (clue.owner, clue.controller))
+            self.assertIn("artifact", session.engine._effective_type_parts(clue)[0])
+            self.assertIn("clue", session.engine._effective_type_parts(clue)[1])
+            self.assertFalse(session.engine._effective_card_data(clue)["colors"])
+            for seat in "ABC":
+                self.assertFalse(_clue_tokens_controlled_by(session.engine, seat))
+            return clue
+
+        first = investigate(game)
+        with patch.object(owner, "execute_p2_b3_01_investigate_intent",
+                          return_value=("D", {"clue_refs": ()})) as missing:
+            self.assertIsNone(self.resolve(omitted))
+            missing.assert_called_once()
+            intent = missing.call_args.args[1]
+            self.assertEqual(("D", trigger.ref, owner.THE_RANI_INVESTIGATE_EVENT),
+                             (intent.actor, intent.stack_ref, intent.event_code))
+            self.assertFalse(omitted.state.stack)
+            self.assertFalse(_clue_tokens_controlled_by(omitted.engine, "D"))
+        clue = investigate(restored)
+        self.assertEqual(first.ref, clue.ref)
+        self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(restored.state))
+
+        self.priority(restored, "D")
+        actions = restored.packet("pilot:D", full=True)["decision"]["ctx"]["legal"]["actions"]
+        activate, = [row for row in actions if row["id"].startswith(f"activate:{clue.ref}:")]
+        command = {"action_id": activate["id"], "pay": "auto"}
+        assert_rejected_action_preserves_state_hash(self, restored, "pilot:A", command)
+        hand = set(restored.state.players["D"].zones["hand"])
+        self.assertTrue(all(not restored.state.cards[c.object_id].tapped for c in lands))
+        scenario.accepted_action(self, restored.act, "pilot:D", command)
+        self.assertTrue(all(restored.state.cards[c.object_id].tapped for c in lands))
+        self.assertFalse(_clue_tokens_controlled_by(restored.engine, "D"))
+        self.assertEqual(hand, set(restored.state.players["D"].zones["hand"]))
+        resumed = self.replay(restored, load=True)
+        self.assertIsNone(self.resolve(resumed))
+        self.assertEqual(hand | {hidden.object_id}, set(resumed.state.players["D"].zones["hand"]))
+        self.assertIn(hidden.ref, json.dumps(resumed.packet("pilot:D", full=True)))
+        for viewer in ("pilot:A", "pilot:B", "pilot:C", "spectator"):
+            self.assertNotIn(hidden.ref, json.dumps(resumed.packet(viewer, full=True)))
+        self.replay(resumed, load=True)
+
+    def test_investigation_authority_withdrawals_preserve_the_independent_mark(self):
+        from capability_evidence_support import build_verified_capability_registry
+        from common import ROOT
+        from quorune.card_programs import bind_card_program_runtime
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.rules.capabilities import read_capability_registry_document
+        from quorune.rules.evidence_storage import read_evidence_document
+        from quorune.semantics import SemanticRegistry
+        from scripts.update_capability_evidence import discover_tests
+
+        card = self.db.by_oracle_id(THE_RANI_ORACLE_ID)
+        profile = "commander_review"
+        investigation = "trigger.the_rani.goaded_combat_damage_investigate"
+        mark = "trigger.the_rani.etb_or_attack_mark_aura_token"
+        suppliers = {"keyword_action.investigate.fixed", "trigger.event.normalized_damage", "trigger.placement.apnap"}
+        self.assertEqual(suppliers, set(self.registry.capability(investigation)["dependencies"]))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
+        known = set(discover_tests(ROOT).values())
+
+        def strict(registry):
+            program = compile_best_available_card_program(
+                self.db, card, semantic_registry=SemanticRegistry(), capability_registry=registry,
+                capability_profile=profile,
+            )
+            return bind_card_program_runtime(program, capability_registry=registry,
+                                             profile=profile)["strict_capability_ready"]
+
+        self.assertTrue(strict(self.registry))
+        for dependency in sorted({investigation, *suppliers}):
+            with self.subTest(withdrawn=dependency):
+                changed = copy.deepcopy(raw)
+                row = next(r for r in changed["capabilities"] if r["id"] == dependency)
+                self.assertEqual("trusted", row["status"])
+                row.update(status="blocked", blockers=["Investigate dependency withheld"],
+                           dependency_fail_closed_status="not_run")
+                denied = build_verified_capability_registry(
+                    changed, declaration_source=declarations, discovered_test_ids=known,
+                )
+                ir = compile_oracle_card(card, capability_registry=denied, capability_profile=profile)
+                blockers = {b for r in ir.material_residuals if r.span.line == 2 for b in r.blockers}
+                self.assertTrue(any(f"status:{dependency}:blocked" in b for b in blockers), blockers)
+                self.assertFalse(any("evidence_index:unverified" in b for b in blockers), blockers)
+                self.assertFalse(strict(denied))
+                # APNAP placement is shared. The other three withdrawals must spare Mark.
+                if dependency != "trigger.placement.apnap":
+                    self.assertTrue(denied.closure((mark,), profile=profile).trusted)
+                    mark_node, = [n for n in ir.faces[0].nodes if n.event == "permanent.enter"]
+                    self.assertTrue(mark_node.exact and mark_node.lowerable)
+                    self.assertEqual(THE_RANI_MARK_OP, mark_node.effects[0]["op"])
+        self.assertTrue(strict(self.registry))
 
     def test_mark_subscription_denial_and_trigger_omission(self):
         from unittest.mock import patch
