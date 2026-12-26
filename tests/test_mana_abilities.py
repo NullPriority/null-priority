@@ -19,6 +19,7 @@ from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.rules.capabilities import load_default_capability_registry
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash as reject_unchanged
 from common import assert_saved_fixture_replay
 from stack_item_support import make_rules_fixture_session
 from engine_advance_support import grant_priority_and_reset_checkpoint, set_phase_step
@@ -446,6 +447,155 @@ class ManaAbilityRuleTests(unittest.TestCase):
         self.assertEqual([], engine.state.stack)
 
         replay = assert_saved_fixture_replay(self, session, "murmuring-bosk-intrinsic-mana")
+
+    def test_murmuring_bosk_treefolk_reveal_and_distinct_pain_mana(self):
+        from capability_registry_support import add_fixture_card
+        from common import assert_fixture_replays, register_current_fixture_programs
+        from quorune.damage_modifier_state import DamageModifierDuration, PreventionMode
+        from quorune.damage_prevention_creation import (
+            PreventionShieldCreationRequest, PreventionSubjectAllocation,
+            commit_prevention_shield_creation, plan_prevention_shield_creation,
+        )
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.effect_runtime.hand_inspection import validate_entry_hand_reveal
+        from quorune.errors import GameRuleError
+
+        oracle_id = "42b9d383-3fe2-4fc8-ab86-f80a288d502b"
+        caps = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        deck = DeckDefinition("Forest entry", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+        exercised = set()
+
+        def in_hand(game, name, seat, ref):
+            record = self.db.lookup(name, fuzzy=False)
+            card = add_fixture_card(
+                self.db, game, caps, record, seat=seat, zone="hand", ref=ref,
+                register_programs=register_current_fixture_programs, card_cls=CardInstance,
+            )
+            card.known_to = [seat]
+            card.revealed_to = [seat]
+            return card
+
+        cases = ("no-match", "decline", "G", "W", "B", "prevent-W", "prevent-B")
+        for index, case in enumerate(cases):
+            with self.subTest(case=case):
+                game = make_session(self.db, deck, deck, players=3, seed=3056050 + index)
+                keep_all(game)
+                engine = game.engine
+                source = in_hand(game, "Murmuring Bosk", "A", "reveal-bosk")
+                self.assertEqual(oracle_id, source.oracle_id)
+                programs = engine.semantics.programs_for_oracle(oracle_id)
+                self.assertCountEqual(
+                    ["static:front:n2", "static:front:intrinsic-mana-forest", "ability:ab3"],
+                    [p.ability_id for p in programs],
+                )
+                self.assertTrue(all(engine.semantic_program_is_current_trusted(p) for p in programs))
+                other = in_hand(game, "Grizzly Bears", "A", "own-non-tree")
+                foreign = in_hand(game, "Redwood Treefolk", "B", "foreign-tree")
+                tree = None if case == "no-match" else in_hand(game, "Ironroot Treefolk", "A", "own-tree")
+                prevent = case.startswith("prevent-")
+                if prevent:
+                    shield = PreventionShieldCreationRequest(
+                        source_id="fixture:mana-prevention", controller="A", mode=PreventionMode.AMOUNT,
+                        duration=DamageModifierDuration.UNTIL_END_OF_TURN,
+                        subjects=(PreventionSubjectAllocation("A", 1),), label="Prevent next point",
+                    )
+                    commit_prevention_shield_creation(engine, plan_prevention_shield_creation(engine, shield))
+                    self.assertEqual(1, len(game.state.damage_prevention_shields))
+                engine.permissions.invalidate_current()
+                self.prepare_main(engine)
+                grant_priority_and_reset_checkpoint(game, checkpoint_fn=checkpoint_envelope)
+                actions = game.packet("pilot:A", full=True)["decision"]["legal_actions"]
+                play, = [row for row in actions if row["id"] == "play-land:" + source.ref]
+                scenario.accepted_action(self, game.act, "pilot:A", {"action_id": play["id"]})
+                if tree:
+                    self.assertEqual("replacement.order", game.state.pending_decision.kind)
+                    self.assertEqual("hand", game.state.cards[source.object_id].zone)
+                    options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+                    self.assertEqual(2, len(options))
+                    reveal, = [option["id"] for option in options if tree.ref in option["id"]]
+                    decline, = [option["id"] for option in options
+                                if option["label"] == "Enter tapped without revealing a card"]
+                    for card in (other, foreign):
+                        self.assertNotIn(card.ref, json.dumps(options))
+                    for seat in "BC":
+                        private = json.dumps(game.packet("pilot:" + seat, full=True))
+                        self.assertNotIn(tree.ref, private)
+                        self.assertNotIn(tree.printed_name, private)
+                    if case == "decline":
+                        assert_fixture_replays(self, game, self.db, "bosk-pending")
+                    reject_unchanged(self, game, "pilot:B", {"action_id": "choose", "replacement": reveal})
+                    reject_unchanged(self, game, "pilot:A", {
+                        "action_id": "choose", "replacement": reveal.replace(tree.ref, foreign.ref),
+                    })
+                    before = authoritative_state_hash(game.state)
+                    with self.assertRaises(GameRuleError):
+                        validate_entry_hand_reveal(game.engine, {
+                            "object_id": tree.object_id, "logical_object_id": tree.logical_object_id + ":stale",
+                            "ref": tree.ref, "player": "A", "oracle_id": tree.oracle_id, "name": tree.printed_name,
+                        })
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                    choice = decline if case == "decline" else reveal
+                    scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "replacement": choice})
+                    current = game.state.cards[tree.object_id]
+                    self.assertEqual(("hand", ["A"]), (current.zone, current.revealed_to))
+                    self.assertEqual(set("A" if case == "decline" else "ABC"), set(current.known_to))
+                    for seat in "BC":
+                        projected = json.dumps(game.projector._snapshot("pilot:" + seat))
+                        self.assertEqual(case != "decline", tree.ref in projected)
+                land = game.state.cards[source.object_id]
+                self.assertEqual(("battlefield", "A"), (land.zone, land.controller))
+                self.assertFalse(game.state.stack)
+                types, subtypes, supertypes = game.engine._effective_type_parts(land)
+                self.assertEqual(({"land"}, {"forest"}), (set(types), set(subtypes)))
+                self.assertNotIn("basic", supertypes)
+                outside = json.dumps(game.projector._snapshot("pilot:C"))
+                self.assertNotIn(foreign.ref, outside)
+                self.assertNotIn(other.ref, outside)
+                actions = game.packet("pilot:A", full=True)["decision"]["legal_actions"]
+                offers = [a for a in actions if a.get("source") == land.ref and a["action"] == "activate"]
+                if case in ("no-match", "decline"):
+                    self.assertTrue(land.tapped)
+                    self.assertFalse(offers)
+                    for ability in ("ab3", "intrinsic_forest"):
+                        reject_unchanged(self, game, "pilot:A", {"action_id": f"activate:{land.ref}:{ability}"})
+                else:
+                    self.assertFalse(land.tapped)
+                    self.assertCountEqual(["ab3", "intrinsic_forest"], [a["ability"] for a in offers])
+                    self.assertTrue(all(a["mana_ability"] for a in offers))
+                    modes = {a["ability"]: a for a in offers}
+                    pain = modes["ab3"]
+                    self.assertCountEqual([{"W": 1}, {"B": 1}], [
+                        option["value"] for option in pain["choice_schema"]["mana_output"]["options"]
+                    ])
+                    reject_unchanged(self, game, "pilot:A", {"action_id": pain["id"], "mana_output": {"G": 1}})
+                    color = case[-1]
+                    command = ({"action_id": modes["intrinsic_forest"]["id"]} if color == "G" else
+                               {"action_id": pain["id"], "mana_output": {color: 1}})
+                    reject_unchanged(self, game, "pilot:B", command)
+                    life = {s: player.life for s, player in game.state.players.items()}
+                    scenario.accepted_action(self, game.act, "pilot:A", command)
+                    self.assertTrue(game.state.cards[source.object_id].tapped)
+                    self.assertFalse(game.state.stack)
+                    if color != "G":
+                        if not prevent:
+                            life["A"] -= 1
+                        self.assertIsNone(available_mana_undo(game.state, "A"))
+                        reject_unchanged(self, game, "pilot:A", {"action_id": "undo-mana:" + land.ref})
+                    self.assertFalse(game.state.damage_prevention_shields)
+                    self.assertEqual(life, {s: player.life for s, player in game.state.players.items()})
+                    for seat, player in game.state.players.items():
+                        self.assertEqual({color: 1} if seat == "A" else {},
+                                         {k: v for k, v in player.mana_pool.items() if v})
+                    reject_unchanged(self, game, "pilot:A", command)
+                assert_fixture_replays(self, game, self.db, "bosk-" + case)
+                exercised.add((source.oracle_id, case))
+        self.assertEqual({
+            (oracle_id, "no-match"), (oracle_id, "decline"), (oracle_id, "G"),
+            (oracle_id, "W"), (oracle_id, "B"), (oracle_id, "prevent-W"), (oracle_id, "prevent-B"),
+        }, exercised)
 
     def test_mana_ability_can_activate_during_spell_payment(self):
         engine = self.make_engine(60503)
