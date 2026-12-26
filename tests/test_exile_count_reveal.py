@@ -527,14 +527,33 @@ class ImmediateCountedExileTests(InheritedNativeFixture, unittest.TestCase):
                 checked.add(key)
         self.assertIn("zone.composition.departure_order", checked)
         self.assertEqual(9, len(checked))
+        from quorune.card_programs.binding import deck_component_binding_snapshot, semantic_program_execution_provenance
+        from quorune.card_programs.runtime_requirements import deck_requirement_snapshot
+
+        def fingerprint():
+            return semantic_program_execution_provenance(
+                program, None, capability_registry=self.registry, profile="commander_review",
+            )["runtime_binding_fingerprint"]
+
         registry = default_semantic_choice_registry()
-        for operation in (owner.ENTRY, "composition_departure_order"):
-            reduced = {k: v for k, v in registry._by_operation.items() if k != operation}
-            self.assertEqual(len(registry._by_operation) - 1, len(reduced))
-            with patch.object(registry, "_by_operation", reduced):
-                self.assertFalse(owner.closed(program))
-                self.assertFalse(self._bind(program)["strict"])
-            self.assertTrue(self._bind(program)["strict"])
+        with deck_component_binding_snapshot(), deck_requirement_snapshot():
+            warm = fingerprint()
+            self.assertEqual(warm, self._bind(program)["fingerprint"])
+            for operation in (owner.ENTRY, "composition_departure_order"):
+                with self.subTest(withdrawn_operation=operation):
+                    reduced = {k: v for k, v in registry._by_operation.items() if k != operation}
+                    self.assertEqual(len(registry._by_operation) - 1, len(reduced))
+                    with patch.object(registry, "_by_operation", reduced):
+                        self.assertFalse(owner.closed(program))
+                        denied = self._bind(program)
+                        self.assertFalse(denied["strict"])
+                        self.assertTrue(any(b.startswith("runtime_immediate_exile_count_reveal:invalid:")
+                                            for b in denied["blockers"]), denied["blockers"])
+                        self.assertNotEqual(warm, fingerprint())
+                        self.assertEqual(denied["fingerprint"], fingerprint())
+                    self.assertTrue(owner.closed(program))
+                    self.assertTrue(self._bind(program)["strict"])
+                    self.assertEqual(warm, fingerprint())
         for omit in (True, False):
             with self.subTest(oracle_id=self.oracle_id, omitted=omit):
                 self._exercise_omission(omit)
