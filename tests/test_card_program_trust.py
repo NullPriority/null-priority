@@ -819,6 +819,8 @@ class CardProgramTrustTests(unittest.TestCase):
         from common import register_current_fixture_programs
         from quorune.card_programs.adapters import retain_card_form_programs
         from quorune.oracle_ir import compile_oracle_card
+        from quorune.semantics import SemanticProgram
+        from quorune.util import stable_json
 
         record = self.db.lookup("Xander's Lounge", fuzzy=False)
         arguments = {"capability_registry": self.capabilities, "capability_profile": "commander_review"}
@@ -846,6 +848,13 @@ class CardProgramTrustTests(unittest.TestCase):
         altered = replace(cycling, provenance={**cycling.provenance, "source_rulings_hash": "0" * 64})
         changed_catalog = replace(catalog, label="different discovery carrier")
         partial = programs["static:front:intrinsic-mana-island"]
+        wire = copy.deepcopy(entry.to_dict())
+        self.assertIs(type(wire["provenance"]["source_span"]["line"]), int)
+        self.assertEqual(2, wire["provenance"]["source_span"]["line"])
+        wire["provenance"]["source_span"]["line"] = 2.0
+        changed_span = SemanticProgram.from_dict(json.loads(json.dumps(wire)))
+        self.assertIs(type(changed_span.provenance["source_span"]["line"]), float)
+        self.assertNotEqual(stable_json(entry.to_dict()), stable_json(changed_span.to_dict()))
         for case, lowered, stored in (
             ("absent trigger or activation", (entry, catalog), (entry, catalog)),
             ("absent catalog", (entry, cycling), (entry, cycling)),
@@ -853,15 +862,97 @@ class CardProgramTrustTests(unittest.TestCase):
             ("source drift", (entry, altered, catalog), (entry, altered, catalog)),
             ("reviewed overlay", ordinary, (entry, altered, catalog)),
             ("changed carrier", ordinary, (entry, cycling, changed_catalog)),
+            ("stored floating line", ordinary, (changed_span, cycling, catalog)),
+            ("lowered floating line", (changed_span, cycling, catalog), ordinary),
             ("extra form", ordinary, (*ordinary, partial)),
         ):
             with self.subTest(case=case):
                 candidate = SemanticRegistry(include_builtin_packs=False)
                 for program in stored:
                     candidate.put(program)
-                before = {p.key: p.to_dict() for p in stored}
+                before = stable_json({p.key: p.to_dict() for p in stored})
                 retain_card_form_programs(self.db, record, ir, candidate, lowered, **arguments)
-                self.assertEqual(before, {p.key: p.to_dict() for p in candidate.programs_for_oracle(record.oracle_id)})
+                after = candidate.programs_for_oracle(record.oracle_id)
+                self.assertEqual(before, stable_json({p.key: p.to_dict() for p in after}))
+
+    def test_mixed_land_preflight_preserves_partial_and_reviewed_registry_gaps(self):
+        from dataclasses import replace
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.preflight import semantic_preflight
+        from quorune.util import stable_json
+        from scripts.deck_clause_audit import inspect_card
+
+        record = self.db.lookup("Xander's Lounge", fuzzy=False)
+        deck = DeckDefinition("Typed cycling land", [DeckEntry("Xander's Lounge")], [])
+        compiled = compile_card_program(self.db, record, capability_registry=self.capabilities,
+                                        capability_profile="commander_review", trust_level="trusted")
+        programs = {p.ability_id: p for p in compiled.abilities}
+        entry = programs["static:front:n2"]
+        cycling = programs["ability:ab3"]
+        catalog = programs["ability:catalog:front:ab3"]
+        island = programs["static:front:intrinsic-mana-island"]
+        ordinary = (entry, cycling, catalog)
+        partial = (*ordinary, island)
+        changed = (entry, cycling, replace(catalog, label="different discovery carrier"))
+        override = replace(entry, provenance={**entry.provenance, "authored_by": "reviewed-entry-fixture"})
+        reviewed = (override, cycling, catalog)
+        for case, seed, expected in (
+            ("cold", (), compiled.abilities),
+            ("ordinary only", ordinary, compiled.abilities),
+            ("partial", partial, partial),
+            ("missing cycling with partial forms", (entry, catalog, island), partial),
+            ("changed catalog", changed, changed),
+            ("reviewed entry", reviewed, reviewed),
+        ):
+            with self.subTest(case=case), TemporaryDirectory() as directory:
+                path = Path(directory) / "registry.json"
+                registry = SemanticRegistry(path)
+                expected_wire = stable_json({p.key: p.to_dict() for p in expected})
+                for program in seed:
+                    registry.put(program)
+                first, = semantic_preflight(self.db, deck, registry=registry)["cards"]
+                saved = path.read_bytes()
+                reopened = SemanticRegistry(path)
+                repeated, = semantic_preflight(self.db, deck, registry=reopened)["cards"]
+                self.assertEqual(saved, path.read_bytes())
+                for candidate, row in ((registry, first), (reopened, repeated)):
+                    actual = candidate.card_program_for_oracle(record.oracle_id)
+                    self.assertEqual(first["card_program_fingerprint"], actual.fingerprint)
+                    self.assertEqual(row["card_program_fingerprint"], actual.fingerprint)
+                    self.assertEqual(expected_wire, stable_json({p.key: p.to_dict() for p in actual.abilities}))
+                    self.assertEqual(["ability:catalog:front:ab3"],
+                                     [p.ability_id for p in actual.abilities if p.trust_level == "provisional"])
+                    issue = inspect_card(self.db, record, row, actual, self.capabilities)
+                    if expected is compiled.abilities:
+                        self.assertIsNone(issue)
+                        bound = row["card_program_runtime_binding"]
+                        self.assertTrue(bound["strict_capability_ready"])
+                        self.assertEqual(6, len(bound["ability_bindings"]))
+                        self.assertCountEqual(programs, [b["ability_id"] for b in bound["ability_bindings"]])
+                    else:
+                        self.assertIsNotNone(issue)
+                        self.assertIn(["front", "front:n1", "intrinsic-basic-land-mana-reminder-v1"],
+                                      issue["unmatched"])
+
+    def test_vanilla_preflight_reloads_empty_current_card_program(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.preflight import semantic_preflight
+
+        deck = DeckDefinition("Vanilla retention", [DeckEntry("Grizzly Bears")], [])
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "registry.json"
+            row, = semantic_preflight(self.db, deck, registry=SemanticRegistry(path))["cards"]
+            program = SemanticRegistry(path).card_program_for_oracle(row["oracle_id"])
+            self.assertEqual(row["card_program_fingerprint"], program.fingerprint)
+            self.assertEqual("capability_closed", program.trust_closure["trust_basis"])
+            self.assertFalse(program.abilities)
+            self.assertFalse(program.residuals)
 
     def test_retained_dryad_form_recompiles_identically_after_preflight_and_reload(self):
         from pathlib import Path

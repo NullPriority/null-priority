@@ -28,6 +28,7 @@ from ..semantics import SemanticProgram, SemanticRegistry
 from ..util import stable_json
 from .model import CardProgram, CardProgramError, CardProgramFace
 from .reviewed_overlay import shadowed_reviewed_program_keys
+from .validation import serialized_effect_proof
 
 
 SEMANTIC_PACK_COMPATIBILITY_COMPILER = "semantic-pack-v3-card-program-v2"
@@ -494,6 +495,8 @@ def _mixed_land_entry_is_represented(ir, programs: tuple[SemanticProgram, ...]) 
     if len(ir.faces) != 1 or not any(p.event == "zone.change" for p in programs):
         return False
     face = ir.faces[0]
+    if not any(node.kind == "reminder_text" for node in face.nodes):
+        return False
     reminder = False
     entry = False
     for node in face.nodes:
@@ -534,13 +537,18 @@ def retain_card_form_programs(
         registry.retain_empty_card_program(compiled)
         return
     forms = [a for a in compiled.abilities if "generated_card_form_rule" in a.coverage]
+    if not forms:
+        return
     if runtime_programs and any(a.provenance.get("template_id") != "intrinsic_basic_land_mana" for a in forms):
         return
     # Order differs between lowering and CardProgram. Include structural
-    # activation catalogs in the comparison even though they are not effects.
-    ordinary = {a.key: a for a in compiled.abilities if "generated_card_form_rule" not in a.coverage}
+    # catalogs and compare canonical wire values so 2.0 cannot stand in for 2.
+    ordinary = {a.key: serialized_effect_proof(a) for a in compiled.abilities
+                if "generated_card_form_rule" not in a.coverage}
+    if len(ordinary) + len(forms) != len(compiled.abilities) or None in ordinary.values():
+        return
     for programs in (runtime_programs, registry.programs_for_oracle(record.oracle_id)):
-        if len(programs) != len(ordinary) or {p.key: p for p in programs} != ordinary:
+        if len(programs) != len(ordinary) or {p.key: serialized_effect_proof(p) for p in programs} != ordinary:
             return
     for ability in forms:
         registry.put(ability)
