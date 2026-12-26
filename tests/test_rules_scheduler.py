@@ -899,7 +899,7 @@ class AdmissionRecoveryHistoryTests(unittest.TestCase):
             validate_semantic_transition_source_identity(
                 {**self.declaration, ADMISSION_RECOVERY_IDS: [self.unresolved]}, history,
             )
-        with mock.patch("scripts.update_work_selection_cohort_measurements.subprocess.run") as read_blob:
+        with mock.patch("scripts.tooling_io.subprocess.run") as read_blob:
             self.assertIsNone(_measurement_frontier_before_non_harvest_updates(
                 history, outcome_base_oid="b" * 40, expected_fingerprint="original-prediction",
             ))
@@ -2954,7 +2954,7 @@ class RulesSchedulerTests(unittest.TestCase):
             return SimpleNamespace(returncode=0, stdout=(value + "\n").encode())
 
         with mock.patch(
-            "scripts.harvest_outcome_history.subprocess.run",
+            "scripts.tooling_io.subprocess.run",
             side_effect=resolve,
         ):
             self.assertEqual(main, _durable_main_tip(ROOT))
@@ -5189,7 +5189,7 @@ class RulesSchedulerTests(unittest.TestCase):
             with (
                 mock.patch.object(owner, "HARVEST_HISTORY", history),
                 mock.patch.object(owner, "POLICY", policy),
-                mock.patch.object(owner.subprocess, "run") as git,
+                mock.patch("scripts.tooling_io.subprocess.run") as git,
             ):
                 git.return_value = SimpleNamespace(
                     returncode=0, stdout=gzip.compress(json.dumps(frontier).encode("utf-8"), mtime=0),
@@ -5311,7 +5311,7 @@ class RulesSchedulerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/'history.json'
             path.write_text(json.dumps({'entries':[outcome],'non_harvest_transitions':[entry]}),encoding='utf-8',newline='\n')
-            with mock.patch.object(owner,'HARVEST_HISTORY',path), mock.patch.object(owner.subprocess,'run',side_effect=shallow_run), mock.patch.object(owner,'_remote_git_blob',return_value=raw) as remote:
+            with mock.patch.object(owner,'HARVEST_HISTORY',path), mock.patch('scripts.tooling_io.subprocess.run',side_effect=shallow_run), mock.patch.object(owner,'_remote_git_blob',return_value=raw) as remote:
                 self.assertEqual(original,owner._source_checkpoint_frontier(outcome['transition_id']))
                 remote.assert_called_once_with(old_oid)
 
@@ -5328,7 +5328,7 @@ class RulesSchedulerTests(unittest.TestCase):
             history = Path(directory) / 'history.json'
             history.write_text(json.dumps({'entries': [outcome]}), encoding='utf-8')
             with mock.patch('scripts.update_work_selection_cohort_measurements.HARVEST_HISTORY', history), mock.patch(
-                'scripts.update_work_selection_cohort_measurements.subprocess.run',
+                'scripts.tooling_io.subprocess.run',
                 return_value=SimpleNamespace(returncode=0, stdout=raw),
             ) as git:
                 revised = {'transition_id': transition_id, 'compiler_version': 'oracle-ir-v999'}
@@ -5352,12 +5352,12 @@ class RulesSchedulerTests(unittest.TestCase):
                 'measurement_id': 'measurement:batch'}}}), encoding='utf-8')
             with mock.patch.object(owner, 'HARVEST_HISTORY', history), mock.patch.object(owner, 'POLICY', policy), mock.patch.object(
                 owner, '_legacy_upgrade_is_checkpoint_bound', return_value=True):
-                with mock.patch.object(owner, '_prior_frontier_is_current_main', return_value=False), mock.patch.object(
-                    owner.subprocess, 'run', side_effect=[SimpleNamespace(returncode=0, stdout=('b' * 40 + '\n').encode()),
+                with mock.patch.object(owner, '_prior_frontier_is_current_main', return_value=False), mock.patch(
+                    'scripts.tooling_io.subprocess.run', side_effect=[SimpleNamespace(returncode=0, stdout=('b' * 40 + '\n').encode()),
                         SimpleNamespace(returncode=0, stdout=raw), SimpleNamespace(returncode=0, stdout=raw)]):
                     self.assertEqual('original-base', owner._source_checkpoint_frontier('same-batch')['fingerprint'])
-                with mock.patch.object(owner, '_prior_frontier_is_current_main', return_value=False), mock.patch.object(
-                    owner.subprocess, 'run', return_value=SimpleNamespace(returncode=0, stdout=('c' * 40 + '\n').encode())):
+                with mock.patch.object(owner, '_prior_frontier_is_current_main', return_value=False), mock.patch(
+                    'scripts.tooling_io.subprocess.run', return_value=SimpleNamespace(returncode=0, stdout=('c' * 40 + '\n').encode())):
                     with self.assertRaisesRegex(ValueError, 'immutable base-frontier'):
                         owner._source_checkpoint_frontier('same-batch')
                 with mock.patch.object(owner, '_prior_frontier_is_current_main', return_value=True):
@@ -5390,13 +5390,13 @@ class RulesSchedulerTests(unittest.TestCase):
             history.write_text(json.dumps({'entries': [prior]}), encoding='utf-8')
             policy.write_text(json.dumps({'work_selection': {'semantic_transition_declaration': {
                 'transition_id': 'batch-after-revision', 'bundle_id': 'bundle:batch'}}}), encoding='utf-8')
-            with mock.patch.object(owner, '_prior_frontier_is_current_main', return_value=False), mock.patch.object(owner, 'HARVEST_HISTORY', history), mock.patch.object(owner, 'POLICY', policy), mock.patch.object(
-                owner.subprocess, 'run', side_effect=[SimpleNamespace(returncode=0, stdout=('b' * 40 + '\n').encode()),
+            with mock.patch.object(owner, '_prior_frontier_is_current_main', return_value=False), mock.patch.object(owner, 'HARVEST_HISTORY', history), mock.patch.object(owner, 'POLICY', policy), mock.patch(
+                'scripts.tooling_io.subprocess.run', side_effect=[SimpleNamespace(returncode=0, stdout=('b' * 40 + '\n').encode()),
                     SimpleNamespace(returncode=0, stdout=encoded), SimpleNamespace(returncode=0, stdout=encoded)]):
                 self.assertEqual('pre-batch-frontier', owner._source_checkpoint_frontier('batch-after-revision')['fingerprint'])
             unrelated = gzip.compress(json.dumps({'fingerprint': 'unrelated-checkpoint', 'cards': []}).encode('utf-8'), mtime=0)
-            with mock.patch.object(owner, '_prior_frontier_is_current_main', return_value=False), mock.patch.object(owner, 'HARVEST_HISTORY', history), mock.patch.object(owner, 'POLICY', policy), mock.patch.object(
-                owner.subprocess, 'run', side_effect=[SimpleNamespace(returncode=0, stdout=('c' * 40 + '\n').encode()),
+            with mock.patch.object(owner, '_prior_frontier_is_current_main', return_value=False), mock.patch.object(owner, 'HARVEST_HISTORY', history), mock.patch.object(owner, 'POLICY', policy), mock.patch(
+                'scripts.tooling_io.subprocess.run', side_effect=[SimpleNamespace(returncode=0, stdout=('c' * 40 + '\n').encode()),
                     SimpleNamespace(returncode=0, stdout=unrelated)]):
                 self.assertEqual('unrelated-checkpoint', owner._source_checkpoint_frontier('batch-after-revision')['fingerprint'])
 
@@ -5409,16 +5409,16 @@ class RulesSchedulerTests(unittest.TestCase):
             history = Path(directory) / 'history.json'; policy = Path(directory) / 'policy.json'
             history.write_text(json.dumps({'entries': [prior]}), encoding='utf-8')
             policy.write_text(json.dumps({'work_selection': {'semantic_transition_declaration': {'transition_id': 'new-batch', 'bundle_id': 'bundle:batch'}}}), encoding='utf-8')
-            with mock.patch.object(owner, 'HARVEST_HISTORY', history), mock.patch.object(owner, 'POLICY', policy), mock.patch.object(owner, '_prior_frontier_is_current_main', return_value=True), mock.patch.object(owner.subprocess, 'run', return_value=SimpleNamespace(returncode=0, stdout=current)) as git:
+            with mock.patch.object(owner, 'HARVEST_HISTORY', history), mock.patch.object(owner, 'POLICY', policy), mock.patch.object(owner, '_prior_frontier_is_current_main', return_value=True), mock.patch('scripts.tooling_io.subprocess.run', return_value=SimpleNamespace(returncode=0, stdout=current)) as git:
                 self.assertEqual('current-main', owner._source_checkpoint_frontier('new-batch')['fingerprint'])
             self.assertEqual(['git', 'show', 'HEAD:coverage/card-unlock-frontier.json.gz'], git.call_args.args[0])
 
     def test_prior_frontier_main_comparison_uses_exact_blob_identity(self):
         import scripts.update_work_selection_cohort_measurements as owner
         prior = {'head_receipt': {'blobs': {'coverage/card-unlock-frontier.json.gz': {'git_blob_oid': 'b' * 40}}}}
-        with _cohort_environment(GITHUB_EVENT_PATH=''), mock.patch.object(owner.subprocess, 'run', return_value=SimpleNamespace(returncode=0, stdout=('b' * 40 + '\n').encode())):
+        with _cohort_environment(GITHUB_EVENT_PATH=''), mock.patch('scripts.tooling_io.subprocess.run', return_value=SimpleNamespace(returncode=0, stdout=('b' * 40 + '\n').encode())):
             self.assertTrue(owner._prior_frontier_is_current_main(prior))
-        with _cohort_environment(GITHUB_EVENT_PATH=''), mock.patch.object(owner.subprocess, 'run', return_value=SimpleNamespace(returncode=0, stdout=('c' * 40 + '\n').encode())):
+        with _cohort_environment(GITHUB_EVENT_PATH=''), mock.patch('scripts.tooling_io.subprocess.run', return_value=SimpleNamespace(returncode=0, stdout=('c' * 40 + '\n').encode())):
             self.assertFalse(owner._prior_frontier_is_current_main(prior))
 
     def test_completed_batch_main_identity_is_recovered_in_shallow_pr_checkout(self):
@@ -5429,7 +5429,7 @@ class RulesSchedulerTests(unittest.TestCase):
             event.write_text(json.dumps({'pull_request': {'base': {'sha': 'a' * 40}}}), encoding='utf-8')
             results = [SimpleNamespace(returncode=1, stdout=b''), SimpleNamespace(returncode=0, stdout=b''),
                        SimpleNamespace(returncode=0, stdout=('b' * 40 + '\n').encode())]
-            with _cohort_environment(GITHUB_EVENT_PATH=str(event)), mock.patch.object(owner.subprocess, 'run', side_effect=results) as git:
+            with _cohort_environment(GITHUB_EVENT_PATH=str(event)), mock.patch('scripts.tooling_io.subprocess.run', side_effect=results) as git:
                 self.assertTrue(owner._prior_frontier_is_current_main(prior))
             self.assertEqual(['git', 'fetch', '--no-tags', '--depth=1', 'origin', 'a' * 40], git.call_args_list[1].args[0])
 
@@ -5457,8 +5457,7 @@ class RulesSchedulerTests(unittest.TestCase):
             with (
             mock.patch.object(owner,'HARVEST_HISTORY',history),
             mock.patch(
-                "scripts.update_work_selection_cohort_measurements."
-                "subprocess.run",
+                "scripts.tooling_io.subprocess.run",
                 return_value=missing,
             ),
             mock.patch(
@@ -5502,7 +5501,7 @@ class RulesSchedulerTests(unittest.TestCase):
         local_main = ["git", "show", f"main:{frontier_path}"]
         fetch_base = ["git", "fetch", "--no-tags", "--depth=1", "origin", base_sha]
         show_base = ["git", "show", f"{base_sha}:{frontier_path}"]
-        git_run = "scripts.update_work_selection_cohort_measurements.subprocess.run"
+        git_run = "scripts.tooling_io.subprocess.run"
 
         with _cohort_environment(), mock.patch(git_run, return_value=found) as git:
             self.assertEqual(frontier, _durable_main_frontier(expected_fingerprint=expected))
