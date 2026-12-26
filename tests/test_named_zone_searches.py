@@ -499,46 +499,74 @@ class NamedZoneSearchRuntimeTests(unittest.TestCase):
         self.replay(game, load=True)
 
     def test_basic_or_named_search_selects_exact_zones_and_respects_prohibitions(self):
-        for index, restriction in enumerate(("Mindlock Orb", "Aven Mindcensor")):
-            with self.subTest(restriction=restriction):
-                game, source = self._search_source(196030 + index)
-                lock = self.add(game.engine, restriction, seat="B")
-                public = self.add(game.engine, "Starship Enterprise", zone="graveyard")
-                hidden = self.add(game.engine, "Starship Enterprise", zone="library", ref="unseen-search-card")
-                for k in range(4):
-                    self.add(game.engine, "Forest", zone="library", ref=f"land-choice-{k}")
-                self._start_search_game(game, source, lock)
-                before = self.shuffles(game)
-                order = tuple(game.state.players["A"].zones["library"])
-                self._open_zone_choice(game, source)
-                for seat in "ABCD":
-                    self.assertNotIn(hidden.ref, str(game.packet("pilot:" + seat, full=True)))
-                self.reject(game, "pilot:A", {"action_id": "choose", "choice": "decline"})
-                self.reject(game, "pilot:B", {"action_id": "choose", "choice": "graveyard"})
-                if index == 0:
-                    for invalid in ("library", "both"):
-                        self.reject(game, "pilot:A", {"action_id": "choose", "choice": invalid})
-                    self.choose_zone(game, "graveyard")
-                    packet = self.packet(game)
-                    self.assertEqual(["graveyard"], packet["search_spec"]["zone"])
-                    self.assertNotIn("search_window", packet)
-                    self.assertEqual([public.ref], packet["legal_actions"][0]["choice_schema"]["legal_refs"])
+        def assert_prior_visibility(game, prefix, remembered):
+            for principal in ("pilot:A", "pilot:B", "pilot:C", "pilot:D", "spectator"):
+                packet = game.packet(principal, full=True)
+                player = packet["state"]["players"]["A"]
+                self.assertFalse(player.get("public_top"))
+                if remembered and principal == "pilot:A":
+                    self.assertEqual([card.ref for card in reversed(prefix)],
+                                     [card["id"] for card in player["known_top"]])
                 else:
-                    self.choose_zone(game, "both")
-                    packet = self.packet(game)
-                    self.assertEqual(4, len(packet["search_window"]))
-                    schema = packet["legal_actions"][0]["choice_schema"]
-                    self.assertEqual(1, schema["minimum"])
-                    self.assertEqual({public.ref} | {f"land-choice-{k}" for k in range(4)}, set(schema["legal_refs"]))
-                self.assertNotIn(hidden.ref, str(packet))
-                self.reject(game, "pilot:A", {"action_id": "choose", "search_cards": [hidden.ref]})
-                self.take(game, [public.ref])
-                self.assertEqual("hand", game.state.cards[public.object_id].zone)
-                self.assertEqual(before + index, self.shuffles(game))
-                self.assertCountEqual(order, game.state.players["A"].zones["library"])
-                if index == 0:
-                    self.assertEqual(order, tuple(game.state.players["A"].zones["library"]))
-                self.replay(game, load=True)
+                    for card in prefix:
+                        self.assertNotIn(card.ref, str(packet), principal)
+
+        for index, restriction in enumerate(("Mindlock Orb", "Aven Mindcensor")):
+            for remembered in (False, True):
+                with self.subTest(restriction=restriction, remembered=remembered):
+                    game, source = self._search_source(196030 + index)
+                    lock = self.add(game.engine, restriction, seat="B")
+                    public = self.add(game.engine, "Starship Enterprise", zone="graveyard")
+                    hidden = self.add(game.engine, "Starship Enterprise", zone="library", ref="unseen-search-card")
+                    lands = [self.add(game.engine, "Forest", zone="library", ref=f"land-choice-{k}")
+                             for k in range(4)]
+                    prefix = [hidden, *lands]
+                    # The shared fixture seeds owner knowledge even for library cards.
+                    # Prior knowledge and permission to search are independent.
+                    for card in prefix:
+                        self.assertEqual((["A"], ["A"]), (card.known_to, card.revealed_to))
+                        if not remembered:
+                            card.known_to.clear()
+                            card.revealed_to.clear()
+                    self._start_search_game(game, source, lock)
+                    before = self.shuffles(game)
+                    order = tuple(game.state.players["A"].zones["library"])
+                    self.assertEqual(tuple(card.object_id for card in prefix), order[-5:])
+                    assert_prior_visibility(game, prefix, remembered)
+                    self._open_zone_choice(game, source)
+                    assert_prior_visibility(game, prefix, remembered)
+                    self.reject(game, "pilot:A", {"action_id": "choose", "choice": "decline"})
+                    self.reject(game, "pilot:B", {"action_id": "choose", "choice": "graveyard"})
+                    if index == 0:
+                        for invalid in ("library", "both"):
+                            self.reject(game, "pilot:A", {"action_id": "choose", "choice": invalid})
+                        self.choose_zone(game, "graveyard")
+                        packet = self.packet(game)
+                        self.assertEqual(["graveyard"], packet["search_spec"]["zone"])
+                        self.assertNotIn("search_window", packet)
+                        self.assertEqual([public.ref], packet["legal_actions"][0]["choice_schema"]["legal_refs"])
+                    else:
+                        self.choose_zone(game, "both")
+                        packet = self.packet(game)
+                        self.assertEqual(4, len(packet["search_window"]))
+                        schema = packet["legal_actions"][0]["choice_schema"]
+                        self.assertEqual(1, schema["minimum"])
+                        self.assertEqual({public.ref} | {f"land-choice-{k}" for k in range(4)}, set(schema["legal_refs"]))
+                    self.assertNotIn(hidden.ref, str(packet))
+                    for principal in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                        other = str(game.packet(principal, full=True))
+                        for card in prefix:
+                            self.assertNotIn(card.ref, other, principal)
+                    if not remembered:
+                        self.assertNotIn(hidden.ref, str(game.packet("pilot:A", full=True)))
+                    self.reject(game, "pilot:A", {"action_id": "choose", "search_cards": [hidden.ref]})
+                    self.take(game, [public.ref])
+                    self.assertEqual("hand", game.state.cards[public.object_id].zone)
+                    self.assertEqual(before + index, self.shuffles(game))
+                    self.assertCountEqual(order, game.state.players["A"].zones["library"])
+                    if index == 0:
+                        self.assertEqual(order, tuple(game.state.players["A"].zones["library"]))
+                    self.replay(game, load=True)
 
     def test_basic_or_named_search_preserves_public_minimum_and_one_card_limit(self):
         cases = (("both", "graveyard"), ("both", "library"), ("library", None), ("graveyard", "graveyard"))
