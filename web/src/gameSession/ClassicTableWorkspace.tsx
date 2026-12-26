@@ -95,7 +95,7 @@ export function ClassicTableWorkspace({
   mainOpponents: readonly (readonly [string, JsonValue])[];
   ownEliminated: boolean;
   activeBoards: readonly (readonly [string, JsonValue])[];
-  boardPlayer: (seat: string, player: JsonValue) => JsonValue;
+  boardPlayer: (seat: string, player: JsonValue) => Record<string, JsonValue>;
   activeSeat: string;
   prioritySeat: string;
   lifecycle: GameLifecycle | null;

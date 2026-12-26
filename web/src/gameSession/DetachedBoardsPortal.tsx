@@ -68,7 +68,7 @@ export function DetachedBoardsPortal({
   detached: ReadonlySet<string>;
   links: SessionCompanionLinks;
   opponents: readonly (readonly [string, JsonValue])[];
-  boardPlayer: (seat: string, player: JsonValue) => JsonValue;
+  boardPlayer: (seat: string, player: JsonValue) => Record<string, JsonValue>;
   activeSeat: string;
   prioritySeat: string;
   lifecycle: GameLifecycle | null;

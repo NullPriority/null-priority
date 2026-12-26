@@ -19,6 +19,7 @@ import {
   printingPages,
   relatedTokens,
   restoreSelectedRow,
+  savedRowIdentity,
   tagGroupKey,
   tagGroupLabel,
   tagPresets,

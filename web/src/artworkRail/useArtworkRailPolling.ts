@@ -1,6 +1,6 @@
 import { useEffect, type RefObject } from "react";
 import { request } from "../api";
-import type { ArtworkCandidate, ArtworkWorkspace } from "../deckArtworkWorkspace";
+import type { ArtworkWorkspace, Candidate } from "../deckArtworkWorkspace";
 import { isPending, updateJob, type Job, type LocalWork } from "./model";
 
 export function useArtworkRailPolling({
@@ -19,7 +19,7 @@ export function useArtworkRailPolling({
   discardingAll: boolean;
   queueActive: boolean;
   cache: RefObject<LocalWork>;
-  setCandidateRows: (rows: ArtworkCandidate[]) => void;
+  setCandidateRows: (rows: Candidate[]) => void;
   update: (apply: (old: LocalWork) => LocalWork) => void;
 }) {
   useEffect(() => {

@@ -105,7 +105,7 @@ export function LibrarySearchPanel({
   endInspection: (tile: HTMLElement) => void;
   displayedPreview: JsonValue | undefined;
   canReview: boolean;
-  reviewCards?: (trigger: HTMLElement) => void;
+  reviewCards?: (opener: HTMLButtonElement) => void;
 }) {
   const narrowTools = Boolean(color || type || manaValue || sort !== "available");
   const clearFilters = () => { setQuery(""); setColor(""); setType(""); setManaValue(""); setOwnerFilter(""); };
