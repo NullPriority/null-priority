@@ -108,6 +108,7 @@ class ConvokeCastTriggerTests(InheritedNativeFixture, unittest.TestCase):
     def test_kasla_combat_keywords(self):
         game, source = self._start(3015110, hand=True)
         ground = self.add(game.engine, "Grizzly Bears", seat="B")
+        reach = self.add(game.engine, "Giant Spider", seat="B")
         target = self.add(game.engine, "Ornithopter")
         instant = self.add(game.engine, "Clever Concealment", zone="hand")
         for index in range(3):
@@ -125,6 +126,10 @@ class ConvokeCastTriggerTests(InheritedNativeFixture, unittest.TestCase):
         self._finish(game)
         self.assertTrue(game.state.cards[target.object_id].phased_out)
         self.until(game, lambda g: g.state.pending_decision.kind == "combat.blockers")
+        # With only a ground creature, no legal block exists and the step auto-passes.
+        legal = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal_blocks"]
+        self.assertIn(source.ref, legal[reach.ref])
+        self.assertNotIn(source.ref, legal.get(ground.ref, ()))
         self._reject(game, {"action_id": "block", "blocks": {ground.ref: source.ref}}, "B")
         before = game.state.players["B"].life
         self._send(game, {"action_id": "block", "blocks": {}}, "B")
@@ -197,7 +202,7 @@ class ConvokeCastTriggerTests(InheritedNativeFixture, unittest.TestCase):
         # A real copy controlled by the observer's controller was never cast.
         game, source = self._start(3015131)
         original = self.add(game.engine, "Clever Concealment", zone="hand", seat="B")
-        their_target = self.add(game.engine, "Ornithopter", seat="B")
+        their_target = self.add(game.engine, "Ornithopter", seat="B", ref="opposing-thopter")
         our_target = self.add(game.engine, "Ornithopter")
         twin = self.add(game.engine, "Twincast", zone="hand")
         game.state.players["A"].mana_pool.update(U=2)
@@ -264,7 +269,7 @@ class ConvokeCastTriggerTests(InheritedNativeFixture, unittest.TestCase):
         bird.acquired_control_turn_count = -1
         wrong = self.add(game.engine, "Grizzly Bears")
         blue = self.add(game.engine, "Air Elemental")
-        foreign = self.add(game.engine, "Air Elemental", seat="B")
+        foreign = self.add(game.engine, "Air Elemental", seat="B", ref="foreign-elemental")
         bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
         game.state.players["B"].mana_pool.update(U=1)
         scenario.prepare_checkpoint(self, game, bounce, mana={"C": 2, "W": 1, "R": 1})
@@ -360,6 +365,12 @@ class ConvokeCastTriggerTests(InheritedNativeFixture, unittest.TestCase):
         restored = self.replay(game, load=True)
         with patch("quorune.semantic_runtime.spell_payment_grants.active_spell_payment_grants",
                    return_value=()) as absent:
+            # The old offer included the grant. It must fail after withdrawal.
+            self._reject(game, {"action_id": "cast:" + spell.ref, "targets": [], "pay": "auto", "reserve": {}})
+            # Issue a fresh offer under the omitted provider with the same mana.
+            # The restored branch retains the original replay checkpoint.
+            scenario.prepare_checkpoint(self, game, chief, spell)
+            self.assertEqual(1, game.state.players["A"].mana_pool["C"])
             self.cast_for(game, "A", spell)
             absent.assert_called()
             self.assertEqual(0, self.trigger_count(game, source))
