@@ -1,7 +1,7 @@
-"""Compile single graveyard exile with one fixed creature token result."""
+"""Compile graveyard exile and typed token results."""
 
 from ..graveyard_exile_token_model import (
-    COMMITTED_COMBAT_COPY_VERSION, ExiledCreatureCardPredicate, GraveyardExileCopyTokenSpec, GraveyardExileTokenSpec,
+    ANNOUNCED_COPY_SET_VERSION, COMMITTED_COMBAT_COPY_VERSION, ExiledCreatureCardPredicate, GraveyardExileCopyTokenSpec, GraveyardExileTokenSpec,
 )
 from ..rules.graveyard_card_targets import PublicGraveyardCardTargetKind, PublicGraveyardCardTargetSpec
 from . import regex_working_set as re
@@ -15,8 +15,21 @@ _CLAUSE = (
 )
 
 
-def graveyard_exile_token_template(text: str):
+def graveyard_exile_token_template(text: str, *, cast_x_available: bool = False):
     material = " ".join(text.casefold().replace("’", "'").split()).removesuffix(".")
+    if cast_x_available is True and material == (
+        "exile x target creature cards from your graveyard. for each card exiled this way, "
+        "create a token that's a copy of that card, except it's a 4/4 black zombie"
+    ):
+        from ..rules.graveyard_exile_tokens import graveyard_exile_copy_token_target_schema
+        from .announced_target_sets import ANNOUNCED_TARGET_SET_MECHANIC
+
+        recipe = GraveyardExileCopyTokenSpec(ANNOUNCED_COPY_SET_VERSION)
+        return ("announced-graveyard-zombie-copy-set-v1", (recipe.effect(),),
+                graveyard_exile_copy_token_target_schema(recipe), (
+                    ANNOUNCED_TARGET_SET_MECHANIC, "exile", "fixed-public-zone-move",
+                    "cr-115-targets", "cr-111-tokens", "cr-707-copying-objects",
+                ))
     if material == (
         "exile up to one target creature card from a graveyard. if you exiled a card this way, "
         "create a token that's a copy of that card, except it's a 5/5 black demon"
