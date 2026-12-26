@@ -1309,6 +1309,33 @@ class LinkedGraveyardStationTests(InheritedNativeFixture, unittest.TestCase):
         self.resolve_top(game)
         self._threshold(game, ship, creature=False)
         self.assertEqual(trigger.ref, game.state.stack[-1].ref)
+        # Corrupt only the saved occurrence on a separate restored branch.
+        # The public command is still the final ordinary priority pass.
+        corrupted = self.replay(game, load=True)
+        self.until(corrupted, lambda s: len(s.state.priority_passes) == len(s.engine.active_seats) - 1)
+        principal, = corrupted.pending_principals()
+        expected_links = self._links(corrupted, ship)
+        self.assertEqual({first.object_id, second.object_id, land.object_id}, set(expected_links))
+        with patch("quorune.linked_exile_return.return_linked_exiled_objects", return_value=[]) as move:
+            for field, forged in (("card", worker.ref), ("source", worker.ref),
+                                  ("source_object_id", worker.object_id),
+                                  ("source_identity_key", worker.logical_object_id + "|battlefield")):
+                pending = corrupted.state.stack[-1]
+                self.assertEqual(trigger.ref, pending.ref)
+                retained = pending.context[field]
+                self.assertNotEqual(retained, forged)
+                pending.context[field] = forged
+                before = authoritative_state_hash(corrupted.state)
+                rejected = corrupted.act(principal, {"action_id": "pass"})
+                self.assertFalse(rejected.ok, field)
+                self.assertIn("Linked return lost its original combat damage source", rejected.summary)
+                self.assertEqual(before, authoritative_state_hash(corrupted.state), field)
+                move.assert_not_called()
+                self.assertEqual(expected_links, self._links(corrupted, ship))
+                self.assertTrue(all(self._live(corrupted, card).zone == "exile" for card in (first, second, land)))
+                corrupted.state.stack[-1].context[field] = retained
+
+
         omitted = self.replay(game, load=True)
         with patch("quorune.linked_exile_return.return_linked_exiled_objects", return_value=[]) as missing:
             self.assertIsNone(self.resolve(omitted))
@@ -1317,6 +1344,14 @@ class LinkedGraveyardStationTests(InheritedNativeFixture, unittest.TestCase):
             self.assertCountEqual([first.object_id, second.object_id], [row["object_id"] for row in group])
             self.assertTrue(all(self._live(omitted, card).zone == "exile" for card in (first, second)))
         game = self.replay(game, load=True)
+        restored = game.state.stack[-1]
+        self.assertEqual(trigger.ref, restored.ref)
+        self.assertEqual(ship.ref, restored.context["card"])
+        self.assertEqual(ship.ref, restored.context["source"])
+        self.assertEqual(ship.object_id, restored.context["source_object_id"])
+        self.assertEqual(trigger.context["source_logical_object_id"] + "|battlefield",
+                         restored.context["source_identity_key"])
+        self._threshold(game, ship, creature=False)
         life = game.state.players["A"].life
         self.until(game, lambda s: self.trigger_count(s, warden) == 2)
         self.assertEqual(2, self.trigger_count(game, warden))

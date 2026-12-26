@@ -276,6 +276,14 @@ def _return_owned(host, item, effect, source, pair, reason):
     if (item.context.get("event") != "damage.dealt" or item.context.get("combat") is not True
             or item.context.get("target_kind") != "player"):
         raise GameRuleError("Linked return requires combat damage to a player")
+    # Use the combat occurrence, even if the original permanent changed
+    # controllers, lost its Station abilities or left the battlefield.
+    damage = item.context
+    if (type(damage.get("card")) is not str or not damage["card"]
+            or damage["card"] != damage.get("source")
+            or damage.get("source_object_id") != source.object_id
+            or damage.get("source_identity_key") != f"{source.logical_object_id}|battlefield"):
+        raise GameRuleError("Linked return lost its original combat damage source")
     selected = []
     for identity in current_linked_ability_exile(host, source=source, ability_pair=pair):
         card = host.state.cards[identity.object_id]
