@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import hub_evidence as hub
 from test_campaign_guard import Fixture
@@ -125,6 +126,49 @@ class HubTests(unittest.TestCase):
         self.inputs.write_text("changed")
         with self.assertRaises(ValueError):
             hub.launch(self.repo, self.root, dispatch_ref, spec["job_id"], self.observe)
+
+    def test_reserve_candidate_configuration_once_across_execution_ids(self):
+        first = self.spec("pinned", ["sample.Cases.test_a"])
+        ref = hub.save(self.root, {"jobs": {"pinned": first}})
+        handle = hub.launch(self.repo, self.root, ref, "pinned", self.observe)
+        handle[0].wait(timeout=30)
+        hub.finish(handle, self.root, first, self.observe)
+        alias = self.spec("alias", ["sample.Cases.test_b"])
+        alias["suite"] = "pinned"
+        other = hub.save(self.root, {"jobs": {"alias": alias}})
+        with mock.patch.object(hub.subprocess, "Popen") as spawn:
+            with self.assertRaises(FileExistsError):
+                hub.launch(self.repo, self.root, other, "alias", lambda: self.target)
+            spawn.assert_not_called()
+
+    def test_failed_spawn_releases_only_the_unstarted_reservation(self):
+        spec = self.spec("isolated", ["sample.Cases.test_a"])
+        ref = hub.save(self.root, {"jobs": {"isolated": spec}})
+        with mock.patch.object(hub.subprocess, "Popen", side_effect=OSError("no child")):
+            with self.assertRaisesRegex(OSError, "no child"):
+                hub.launch(self.repo, self.root, ref, "isolated", lambda: self.target)
+        self.assertFalse(list(self.root.glob("reservation-*.json")))
+        self.assertTrue((self.root / hub.guard.digest(spec["execution_id"].encode()) / "request.json").exists())
+
+    def test_reservation_tracks_sealed_inputs_and_configuration(self):
+        spec = self.spec("pinned", ["sample.Cases.test_a"])
+        key = hub.reservation_key(spec)
+        for field in ("suite", "platform", "backend"):
+            self.assertNotEqual(key, hub.reservation_key(dict(spec, **{field: "other"})))
+        self.assertNotEqual(key, hub.reservation_key(dict(spec, env={"MTG_CARD_DB": "other"})))
+        for field in ("commit", "tree", "diff_sha256", "inputs_sha256"):
+            other = dict(self.target, **{field: "a" * len(self.target[field])})
+            self.assertNotEqual(key, hub.reservation_key(dict(spec, candidate=other)))
+
+    def test_streamed_inputs_use_new_bytes_even_at_the_same_path_and_size(self):
+        inputs = {"catalog": self.inputs, "native": self.inputs, "config": self.inputs}
+        with mock.patch.object(hub.hashlib, "file_digest", wraps=hub.hashlib.file_digest) as digest:
+            first = hub.snapshot(self.repo, self.base, inputs)
+            self.assertEqual(1, digest.call_count)
+            self.inputs.write_text("changed")
+            again = hub.snapshot(self.repo, self.base, inputs)
+            self.assertEqual(2, digest.call_count)
+        self.assertNotEqual(first["inputs_sha256"], again["inputs_sha256"])
 
     def test_accounting(self):
         usage = dict(phase="usage", response_id="one",

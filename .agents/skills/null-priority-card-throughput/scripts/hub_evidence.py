@@ -1,4 +1,5 @@
 """Single-writer hub operations. Each candidate runs in its own Python process."""
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -31,7 +32,15 @@ def snapshot(repo, base, inputs):
     guard.sha(base, 40, "base")
     guard.require(not git("status", "--porcelain", "--untracked-files=all"), "dirty candidate")
     head = git("rev-parse", "HEAD").decode().strip()
-    hashes = {key: guard.digest(Path(path).read_bytes()) for key, path in inputs.items()}
+    # Read each physical input once per observation. Never retain digests across launches.
+    digests = {}
+    hashes = {}
+    for key, path in inputs.items():
+        resolved = Path(path).resolve(strict=True)
+        if resolved not in digests:
+            with resolved.open("rb") as stream:
+                digests[resolved] = hashlib.file_digest(stream, "sha256").hexdigest()
+        hashes[key] = digests[resolved]
     guard.require(hashes, "missing inputs")
     return dict(commit=head, tree=git("rev-parse", "HEAD^{tree}").decode().strip(),
                 diff_sha256=guard.digest(git("diff", "--binary", base, head)),
@@ -76,6 +85,13 @@ def command(repo, root, spec):
     return [*runner(repo), "produce", str(folder), "request.json"]
 
 
+def reservation_key(spec):
+    """Group the selector union by observed candidate and sealed execution configuration."""
+    identity = {key: spec[key] for key in ("candidate", "platform", "backend", "suite")}
+    identity["env"] = spec.get("env", {})
+    return guard.digest(json.dumps(identity, sort_keys=True, allow_nan=False).encode())
+
+
 def launch(repo, root, dispatch_ref, job_id, observe):
     """Reserve globally before launch. Caller drains this job through finish."""
     dispatch = guard.artifact(root, dispatch_ref, True)
@@ -90,9 +106,18 @@ def launch(repo, root, dispatch_ref, job_id, observe):
     argv = command(repo, root, spec)
     guard.require(spec["command"] == argv, "unsealed command")
     (folder / "request.json").write_text(json.dumps(spec), encoding="utf8")
-    started = time.time_ns()
-    with (folder / "process.log").open("xb") as log:
-        process = subprocess.Popen(argv, cwd=repo, stdout=log, stderr=subprocess.STDOUT)
+    # Different execution IDs can request the same work. Reserve before spawning either one.
+    reservation = root / ("reservation-" + reservation_key(spec) + ".json")
+    with reservation.open("x", encoding="utf8") as stream:
+        json.dump({"dispatch": dispatch_ref, "execution_id": spec["execution_id"]}, stream)
+    try:
+        started = time.time_ns()
+        with (folder / "process.log").open("xb") as log:
+            process = subprocess.Popen(argv, cwd=repo, stdout=log, stderr=subprocess.STDOUT)
+    except OSError:
+        # No child started. Preserve the attempted dispatch and log for diagnosis.
+        reservation.unlink()
+        raise
     return process, folder, before, started
 
 

@@ -21,6 +21,8 @@ Keep one durable campaign ledger, coordinator lease and integration writer acros
 
 ## Choose the next families
 
+During the first hour, recheck outstanding IDs against the selected source, identify previously trusted repairs and prove a representative family through actual gates. Size the next handoff from eligible whole cards, first-pass results and the observed throughput of tests and independent review. Keep unresolved IDs with their owners.
+
 Use [wave planning](references/wave-planning.md) and [throughput tuning](references/throughput-tuning.md). Give proven mechanics most ready author capacity. Assign 30–60 eligible cards per author, expanding clean families to 60–100. Plan independently sealed 10–20-card handoffs where ownership permits. Give a new foundation a 10–30-card roadmap, with a 1–5-card canary in an earlier wave. Release consumers after the prerequisite passes. These are capacity targets. Preserve priority, exclusive writes and complete cards.
 
 Prioritize P1 imported/saved-deck gaps, P2 Commander precons newest first, then P3 remaining legal cards. Higher-tier prerequisites retain that tier. Keep roughly one wave mapped ahead, reuse existing executable owners and avoid per-card wrappers or duplicated test scaffolding merely to create more parallel lanes.

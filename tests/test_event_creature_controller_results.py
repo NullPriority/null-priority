@@ -166,6 +166,50 @@ from scripts.build_test_database import build_fixture_database
 import test_turn_life_loss_recovery as recovery_helpers
 
 
+def _exposed_strings(packet):
+    """Inspect every projected key and value except the decision authorization token."""
+    def walk(value):
+        if isinstance(value, dict):
+            for key, child in value.items():
+                yield from walk(key)
+                yield from walk(child)
+        elif isinstance(value, (list, tuple)):
+            for child in value:
+                yield from walk(child)
+        elif isinstance(value, str):
+            yield value
+            # Log entries can themselves encode a JSON object, array or quoted string.
+            if value.lstrip().startswith(('{', '[', '"')):
+                try:
+                    decoded = json.loads(value)
+                except ValueError:
+                    return
+                yield from walk(decoded)
+
+    yield from walk(packet_without_decision_capability(packet))
+
+
+def _assert_hidden_ref(case, packet, ref):
+    for text in _exposed_strings(packet):
+        case.assertNotIn(ref, text)
+
+
+class DrawPacketPrivacyTests(unittest.TestCase):
+    def test_opaque_collision_and_projected_identity_leaks(self):
+        packet = {'decision': {'cap': 'opaque-A04-token', 'ctx': {}}, 'state': {}}
+        _assert_hidden_ref(self, packet, 'A04')
+        self.assertEqual('opaque-A04-token', packet['decision']['cap'])
+        for surface, leak in (
+            ('hand', {'state': {'players': {'A': {'hand': [{'ref': 'A04'}]}}}}),
+            ('key', {'state': {'by_ref': {'A04': {}}}}),
+            ('nested_cap', {'decision': {**packet['decision'], 'ctx': {'cap': 'A04'}}}),
+            ('message', {'events': [{'message': 'Moved A04 to hand'}]}),
+            ('encoded_log', {'log': [r'{"ref":"\u004104"}']}),
+        ):
+            with self.subTest(surface=surface), self.assertRaises(AssertionError):
+                _assert_hidden_ref(self, {**packet, **leak}, 'A04')
+
+
 class DeadCreatureControllerNativeTests(InheritedNativeFixture, unittest.TestCase):
     start = recovery_helpers.TurnLifeLossRecoveryNativeTests.start
     reject = recovery_helpers.TurnLifeLossRecoveryNativeTests.reject
@@ -242,9 +286,11 @@ class DeadCreatureControllerNativeTests(InheritedNativeFixture, unittest.TestCas
         self.assertEqual(source_hand - 1, len(s.state.players['B'].zones['hand']))
         ref = s.state.cards[drawn].ref
         for viewer in 'ABCD':
-            packet = json.dumps(packet_without_decision_capability(s.packet('pilot:' + viewer, full=True)))
-            if viewer == 'A':self.assertIn(ref, packet)
-            else:self.assertNotIn(ref, packet)
+            packet = s.packet('pilot:' + viewer, full=True)
+            if viewer == 'A':
+                self.assertIn(ref, _exposed_strings(packet))
+            else:
+                _assert_hidden_ref(self, packet, ref)
         self.finish(s, private)
 
     def test_actual_decline_preserves_committed_death_without_drawing_for_any_player(self):
