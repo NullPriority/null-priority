@@ -38,6 +38,7 @@ from quorune.semantic_choices import (
 )
 from quorune.semantic_choices.payments import PAYMENT_CHOICE_HANDLERS
 from quorune.semantics import SemanticProgram
+from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_teardown
 from fixture_db_support import attach_fixture_db_deck
 from engine_advance_support import keep_all_and_reset_priority, start_precombat_main
@@ -1566,6 +1567,345 @@ class BoundEventPaymentRuntimeTests(unittest.TestCase):
             self.assertEqual(original[field], copy[field], field)
         self.assertEqual(0, session.state.players["A"].mana_pool.get("C", 0))
         self.replay(session, load=True)
+
+
+class PaidCombatDamageSweepTests(InheritedNativeFixture, unittest.TestCase):
+    """A printed source, an actual damage step and one paid, untargeted batch."""
+
+    import test_defending_creature_damage as _combat
+
+    end_blocks = _combat.CombatPlayerCreatureDamageTests.end_blocks
+    trigger = _combat.CombatPlayerCreatureDamageTests.trigger
+    damage_set = _combat.CombatPlayerCreatureDamageTests.damage_set
+    tearDownClass = native_database_teardown(temporary_attribute=None)
+    name = "Oros, the Avenger"
+    ability = "damage.batch.nonwhite_creatures"
+
+    @classmethod
+    def setUpClass(cls):
+        from common import resolve_pinned_card_db
+        from quorune.deck import DeckDefinition, DeckEntry
+
+        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Damage", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    def _position(self, seed, lands=("Plains", "Mountain", "Swamp")):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, self.name, ref="dragon")
+        source.acquired_control_turn_count = -1
+        self.assert_closed(game, source)
+        mana = [self.add(game.engine, name, ref=f"land-{n}") for n, name in enumerate(lands)]
+        return game, source, mana
+
+    def _hit(self, game, source):
+        scenario.prepare_checkpoint(self, game)
+        self.attack(game, [(source, "B")])
+        self.end_blocks(game)
+        self.assertEqual(34, game.state.players["B"].life)
+        return self.trigger(game, source, 6)
+
+    def _choice(self, game):
+        pending = self.resolve(game)
+        self.assertIsNotNone(pending)
+        self.assertEqual(["A"], list(pending.actors))
+        for seat in "BCD":
+            self.assertIsNone(game.packet("pilot:" + seat, full=True)["decision"])
+
+    def _answer(self, game, pay):
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": pay})
+        self.assertIsNone(self.resolve(game))
+
+    def _deny(self, game, seat, command):
+        from quorune.record import authoritative_state_hash
+
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:" + seat, command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def _debits(self, game):
+        return [e for e in game.state.events if e.code == "effect.optional_mana.paid"]
+
+    def test_oros_flying_and_dealt_damage(self):
+        game, source, _ = self._position(7102401)
+        ground = self.add(game.engine, "Grizzly Bears", seat="B")
+        flyer = self.add(game.engine, "Shivan Dragon", seat="B")
+        scenario.prepare_checkpoint(self, game)
+        self.attack(game, [(source, "B")])
+        self.until(game, lambda g: g.state.pending_decision.kind == "combat.blockers")
+        legal = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal_blocks"]
+        self.assertNotIn(source.ref, legal.get(ground.ref, ()))
+        self.assertIn(source.ref, legal[flyer.ref])
+        self._deny(game, "B", {"action_id": "block", "blocks": {ground.ref: source.ref}})
+        scenario.accepted_action(self, game.act, "pilot:B", {
+            "action_id": "block", "blocks": {flyer.ref: source.ref},
+        })
+        self.end_blocks(game)
+        self.assertEqual(40, game.state.players["B"].life)
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.replay(game)
+        game, source, _ = self._position(7102402)
+        self._hit(game, source)
+        self._choice(game)
+        self._answer(game, False)
+        self.replay(game)
+
+    def test_oros_event_boundaries_and_two_steps(self):
+        game, source, _ = self._position(7102403)
+        fog = self.add(game.engine, "Fog", seat="B", zone="hand")
+        self.add(game.engine, "Forest", seat="B")
+        scenario.prepare_checkpoint(self, game, fog)
+        self.attack(game, [(source, "B")])
+        self.cast_for(game, "B", fog)
+        self.resolve_top(game)
+        self.end_blocks(game)
+        self.assertEqual(40, game.state.players["B"].life)
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.replay(game)
+
+        game, source, _ = self._position(7102404)
+        source.temporary_keywords.append("Double strike")
+        other = self.add(game.engine, "Shivan Dragon")
+        other.acquired_control_turn_count = -1
+        scenario.prepare_checkpoint(self, game)
+        self.attack(game, [(source, "B"), (other, "C")])
+        for life, pay in ((34, False), (28, True)):
+            self.until(game, lambda g: self.trigger_count(g, source) == 1)
+            self.assertEqual(life, game.state.players["B"].life)
+            self.trigger(game, source, 6)
+            self._choice(game)
+            self._answer(game, pay)
+        self.assertEqual(35, game.state.players["C"].life)
+        self.assertEqual(1, len(self._debits(game)))
+        self.assertEqual({other.ref: 3}, self.damage_set(game, source, source.logical_object_id, 3))
+        self.replay(game, load=True)
+
+    def test_oros_payment_resolution_and_controller(self):
+        game, source, lands = self._position(7102405, ("Plains", "Plains", "Plains"))
+        victim = self.add(game.engine, "Giant Spider", seat="C")
+        theft = self.add(game.engine, "Word of Seizing", seat="D", zone="hand")
+        for n in range(5):
+            self.add(game.engine, "Mountain", seat="D", ref=f"theft-{n}")
+        self._hit(game, source)
+        self.cast_for(game, "D", theft, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("D", game.state.cards[source.object_id].controller)
+        self._choice(game)
+        self.assertFalse(any(game.state.cards[c.object_id].tapped for c in lands))
+        self._deny(game, "D", {"action_id": "choose", "pay": True})
+        self._answer(game, True)
+        self.assertTrue(all(game.state.cards[c.object_id].tapped for c in lands))
+        debit, = self._debits(game)
+        self.assertEqual((2, 1), (debit.details["cost"]["GENERIC"], debit.details["cost"]["W"]))
+        self.assertEqual(3, game.state.cards[victim.object_id].marked_damage)
+        self.replay(game, load=True)
+
+    def test_oros_decline_wrong_color_and_stale(self):
+        for n, lands in enumerate((("Mountain",) * 3, ("Plains", "Mountain"), ("Plains",) * 3)):
+            with self.subTest(lands=lands):
+                game, source, mana = self._position(7102410 + n, lands)
+                bear = self.add(game.engine, "Grizzly Bears", seat="B")
+                self._hit(game, source)
+                self._choice(game)
+                if n < 2:
+                    self._deny(game, "A", {"action_id": "choose", "pay": True})
+                self._deny(game, "A", {"action_id": "choose", "pay": "yes"})
+                self._answer(game, False)
+                self._deny(game, "A", {"action_id": "choose", "pay": True})
+                self.assertFalse(any(game.state.cards[c.object_id].tapped for c in mana))
+                self.assertFalse(self._debits(game))
+                self.assertFalse(any(e.code == "effect.damage.fixed_set" for e in game.state.events))
+                self.assertEqual("battlefield", game.state.cards[bear.object_id].zone)
+                self.replay(game)
+
+    def test_oros_nonwhite_live_membership(self):
+        game, source, _ = self._position(7102413)
+        ours = self.add(game.engine, "Giant Spider")
+        colorless = self.add(game.engine, "Ornithopter", seat="B")
+        protected = self.add(game.engine, "Invisible Stalker", seat="C")
+        white = self.add(game.engine, "Watchwolf", seat="D")
+        artifact = self.add(game.engine, "Sol Ring", seat="C")
+        hidden = self.add(game.engine, "Grizzly Bears", seat="B", zone="hand")
+        entering = self.add(game.engine, "Grizzly Bears", seat="C", zone="hand", ref="new-bear")
+        self.add(game.engine, "Vedalken Orrery", seat="C")
+        for n in range(2):
+            self.add(game.engine, "Forest", seat="C", ref=f"forest-{n}")
+        self._hit(game, source)
+        self.cast_for(game, "C", entering)
+        self.resolve_top(game)
+        self._choice(game)
+        self._answer(game, True)
+        self.assertEqual({c.ref: 3 for c in (ours, colorless, protected, entering)},
+                         self.damage_set(game, source, source.logical_object_id, 3))
+        self.assertEqual(3, game.state.cards[ours.object_id].marked_damage)
+        for c in (colorless, protected, entering):
+            self.assertEqual("graveyard", game.state.cards[c.object_id].zone)
+        for c in (white, artifact, source):
+            self.assertEqual(("battlefield", 0), (game.state.cards[c.object_id].zone,
+                                                  game.state.cards[c.object_id].marked_damage))
+        self.assertEqual("hand", game.state.cards[hidden.object_id].zone)
+        self.assertNotIn(hidden.ref, str(game.packet("pilot:D", full=True)))
+        self.replay(game, load=True)
+
+    def test_oros_empty_set_and_source_color(self):
+        for change in (False, True):
+            with self.subTest(change=change):
+                game, source, _ = self._position(7102414 + change)
+                spell = self.add(game.engine, "Crimson Wisps", seat="C", zone="hand")
+                self.add(game.engine, "Mountain", seat="C")
+                self._hit(game, source)
+                if change:
+                    self.cast_for(game, "C", spell, [source.ref])
+                    self.resolve_top(game)
+                self._choice(game)
+                self._answer(game, True)
+                self.assertEqual(1, len(self._debits(game)))
+                self.assertEqual(3 if change else 0, game.state.cards[source.object_id].marked_damage)
+                if change:
+                    self.assertEqual({source.ref: 3}, self.damage_set(game, source, source.logical_object_id, 3))
+                else:
+                    self.assertFalse(any(e.details["recipient_count"] for e in game.state.events
+                                         if e.code == "effect.damage.fixed_set"))
+                self.replay(game)
+
+    def test_oros_batch_and_replacements(self):
+        game, source, _ = self._position(7102416)
+        source.temporary_keywords.append("Lifelink")
+        one = self.add(game.engine, "Grizzly Bears", seat="B")
+        two = self.add(game.engine, "Memnite", seat="C")
+        survivor = self.add(game.engine, "Giant Spider", seat="D")
+        self._hit(game, source)
+        self.assertEqual(46, game.state.players["A"].life)
+        self._choice(game)
+        self._answer(game, True)
+        self.assertEqual({one.ref: 3, two.ref: 3, survivor.ref: 3},
+                         self.damage_set(game, source, source.logical_object_id, 3))
+        self.assertEqual(["graveyard", "graveyard", "battlefield"],
+                         [game.state.cards[c.object_id].zone for c in (one, two, survivor)])
+        self.assertEqual(3, game.state.cards[survivor.object_id].marked_damage)
+        self.assertEqual([55, 34, 40, 40], [game.state.players[s].life for s in "ABCD"])
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.replay(game, load=True)
+
+    def test_oros_lki_and_source_change(self):
+        game, source, _ = self._position(7102417)
+        incarnation = source.logical_object_id
+        bear = self.add(game.engine, "Grizzly Bears", seat="B")
+        blink = self.add(game.engine, "Cloudshift", zone="hand")
+        self.add(game.engine, "Plains", ref="blink-white")
+        self._hit(game, source)
+        self.cast_for(game, "A", blink, [source.ref])
+        self.resolve_top(game)
+        self.assertNotEqual(incarnation, game.state.cards[source.object_id].logical_object_id)
+        self._choice(game)
+        self._answer(game, True)
+        self.assertEqual({bear.ref: 3}, self.damage_set(game, source, incarnation, 3))
+        self.assertEqual("graveyard", game.state.cards[bear.object_id].zone)
+        self.replay(game)
+
+    def test_oros_resume_replay_and_denial(self):
+        game, source, _ = self._position(7102418, ("Plains",) * 3)
+        covered = self.add(game.engine, "Giant Spider", seat="B")
+        full = self.add(game.engine, "Shivan Dragon", seat="D")
+        prevent = self.add(game.engine, "Mending Hands", seat="B", zone="hand")
+        furnace = self.add(game.engine, "Furnace of Rath", zone="hand")
+        self.add(game.engine, "Vedalken Orrery")
+        self.add(game.engine, "Plains", seat="B", ref="shield-land")
+        for n in range(4):
+            self.add(game.engine, "Mountain", ref=f"furnace-{n}")
+        self._hit(game, source)
+        self.cast_for(game, "A", furnace)
+        self.resolve_top(game)
+        self.cast_for(game, "B", prevent, [covered.ref])
+        self.resolve_top(game)
+        self._choice(game)
+        game = self.replay(game, load=True)
+        command = {"action_id": "choose", "pay": True}
+        self._deny(game, "B", command)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        pending = self.resolve(game)
+        self.assertEqual(("replacement.order", ["B"]), (pending.kind, list(pending.actors)))
+        self.assertEqual([0, 0], [game.state.cards[c.object_id].marked_damage for c in (covered, full)])
+        game = self.replay(game, load=True)
+        options = game.packet("pilot:B", full=True)["decision"]["ctx"]["options"]
+        first = next(option["id"] for option in options if ":" + furnace.ref + ":" not in option["id"])
+        choice = {"action_id": "choose", "choices": {"replacement": first}}
+        self._deny(game, "A", choice)
+        scenario.accepted_action(self, game.act, "pilot:B", choice)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(1, len(self._debits(game)))
+        self.assertEqual(("battlefield", 0), (game.state.cards[covered.object_id].zone,
+                                              game.state.cards[covered.object_id].marked_damage))
+        self.assertEqual("graveyard", game.state.cards[full.object_id].zone)
+        batch, = [e for e in game.state.events if e.code == "effect.damage.fixed_set"]
+        self.assertEqual(2, batch.details["recipient_count"])
+        self.assertEqual(6, next(hit["amount"] for hit in batch.details["damage_events"]
+                                 if hit["target"] == full.ref))
+        self._deny(game, "A", command)
+        self.replay(game, load=True)
+
+    def test_oros_descriptor_mutations(self):
+        from copy import deepcopy
+        from quorune.compiler import damage_templates
+        from quorune.fixed_damage_set_model import FixedDamageSetError, FixedDamageSetSpec
+        from quorune.replacement.immutable import thaw_value
+        from quorune.rules.damage_capability_shapes import fixed_damage_node_capabilities
+
+        record = self.db.lookup(self.name)
+        ir = self.assert_requires_capability(record.oracle_id, self.ability)
+        flying, node = ir.faces[0].nodes
+        self.assertTrue(flying.lowerable and node.lowerable)
+        self.assertEqual(record.oracle_text.splitlines()[1],
+                         ir.faces[0].oracle_text[node.span.start:node.span.end])
+        self.assertIsNone(node.target_schema)
+        wrapper, = node.effects
+        self.assertEqual((OPTIONAL_MANA_PAYMENT_OPERATION, "$controller"), (wrapper["op"], wrapper["player"]))
+        self.assertEqual({"GENERIC": 2, "W": 1}, {k: v for k, v in wrapper["cost"].items() if v})
+        child, = thaw_value(wrapper["effects"])
+        self.assertEqual(("damage_fixed_set", "$source", 3), (child["op"], child["source"], child["amount"]))
+        self.assertEqual(["W"], list(child["groups"][0]["query"]["colors_none"]))
+        self.assertTrue({self.ability, "damage.batch.fixed_set", "target.permanent.characteristic_predicate",
+                         "state_query.permanent.negative_color", FIXED_OPTIONAL_MANA_PAYMENT_CAPABILITY}
+                        <= set(node.capability_closure))
+        for dependency in ("damage.batch.fixed_set", "state_query.permanent.negative_color",
+                           FIXED_OPTIONAL_MANA_PAYMENT_CAPABILITY, "trigger.event.normalized_public_action"):
+            with self.subTest(withdrawn=dependency):
+                self.assert_shared_capability_required(record.oracle_id, dependency)
+
+        def caps(effect, target=None):
+            return fixed_damage_node_capabilities(effects=(effect,), target_schema=target,
+                                                  mechanic_ids=node.mechanics)
+
+        self.assertIn(self.ability, caps(child))
+        self.assertFalse(caps(dict(child, amount=4)))
+        self.assertFalse(caps(dict(child, source="$target.0")))
+        self.assertFalse(caps(child, {"count": 1, "zones": ["player"]}))
+        for field, value in (("colors_none", ["B"]), ("colors_none", ["W", "U"]),
+                             ("token", True), ("tapped", False), ("types_all", ["artifact"])):
+            with self.subTest(field=field, value=value):
+                changed = deepcopy(child)
+                changed["groups"][0]["query"][field] = value
+                self.assertFalse(caps(changed))
+        for field, value in (("controller_relation", "opponents"), ("exclude_source", True)):
+            changed = deepcopy(child)
+            changed["groups"][0][field] = value
+            self.assertFalse(caps(changed))
+        groups = [*child["groups"], {"kind": "players", "relation": "all"}]
+        with self.assertRaises(FixedDamageSetError):
+            FixedDamageSetSpec.from_dict({"groups": groups})
+        self.assertFalse(caps(dict(child, groups=groups)))
+
+        def compile_source():
+            return compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+
+        with mock.patch.object(damage_templates, "_fixed_damage_instruction_template", return_value=None):
+            self.assertNotEqual("exact", compile_source().status)
+        restored = compile_source()
+        self.assertEqual("exact", restored.status, restored.material_residuals)
+        self.assertEqual(node.effects, restored.faces[0].nodes[1].effects)
 
 
 if __name__ == "__main__":

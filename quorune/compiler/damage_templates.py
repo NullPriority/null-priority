@@ -15,6 +15,7 @@ from ..fixed_damage_set_model import (
     PlayerDamageGroup,
     PlayerDamageRelation,
     TargetPlayerDamageGroup,
+    nonwhite_creature_query,
 )
 from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
 from ..rules.source_references import SourceReferenceSpec
@@ -888,6 +889,14 @@ def _fixed_damage_instruction_template(
         return FixedDamageEffectTemplate(
             amount=amount,
             recipient=FixedDamageRecipient.OPTIONAL_CREATURE_OR_PLANESWALKER,
+            source_kind=source_kind,
+        )
+    if recipient_text == "each nonwhite creature":
+        if amount != 3:
+            return None
+        return FixedMassDamageEffectTemplate(
+            amount=amount,
+            spec=FixedDamageSetSpec((PermanentDamageGroup(nonwhite_creature_query()),)),
             source_kind=source_kind,
         )
     fixed_set = _fixed_mass_damage_spec(recipient_text)
