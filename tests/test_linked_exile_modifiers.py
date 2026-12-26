@@ -174,8 +174,8 @@ class LinkedExileModifierTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual(target.object_id, self.live(game, source).attached_to)
         return command
 
-    def _copy(self, game, source, resonator, original, second):
-        self.activate_target(game, resonator, original.ref)
+    def _copy(self, game, source, resonator, original, second, *, reserve=None):
+        self.activate_target(game, resonator, original.ref, reserve=reserve)
         self.choose_targets(game, [second.ref])
         self.assertEqual(2, len(game.state.stack))
         copy = game.state.stack[-1]
@@ -538,7 +538,9 @@ class LinkedExileModifierTests(InheritedNativeFixture, unittest.TestCase):
         self._ready(game, source, C=2, W=2)
         self._enter(game, source)
         original = self._select(game, source, one)
-        self._copy(game, source, copier, original, two)
+        # Both releases need white mana. Pay the Resonator from the colorless surplus.
+        self._copy(game, source, copier, original, two, reserve={"W": 2})
+        self.assertEqual(2, game.state.players["A"].mana_pool["W"])
         self._answer(game)
         self.assertEqual((2, 6), self._stats(game, source))
         self.assertEqual(original.ref, game.state.stack[-1].ref)
@@ -547,6 +549,7 @@ class LinkedExileModifierTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual((4, 8), self._stats(game, source))
         old = self._links(game, source)[one.object_id]
         self.cast_for(game, "A", releases[0], [one.ref])
+        self.assertEqual(1, game.state.players["A"].mana_pool["W"])
         self.assertIsNone(self.resolve(game))
         self.assertEqual((2, 6), self._stats(game, source))
         self.cast_for(game, "D", cremate, [one.ref])
@@ -554,6 +557,7 @@ class LinkedExileModifierTests(InheritedNativeFixture, unittest.TestCase):
         self.assertNotEqual(old, self.live(game, one).logical_object_id)
         self.assertEqual({two.object_id}, set(self._links(game, source)))
         self.cast_for(game, "A", releases[1], [two.ref])
+        self.assertEqual(0, game.state.players["A"].mana_pool["W"])
         self.assertIsNone(self.resolve(game))
         self.assertEqual((3, 3), self._stats(game, source))
         self.replay(game, load=True)
