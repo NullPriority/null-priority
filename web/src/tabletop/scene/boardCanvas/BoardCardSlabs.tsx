@@ -63,7 +63,7 @@ type BoardCardSlabsProps = {
   arrivalSlabs: Map<string, Group>;
   kit: ReturnType<typeof usePuckKit>;
   clock: ReturnType<typeof usePermanentClock>;
-  floorTime: number;
+  floorTime: { value: number };
   pressed: RefObject<string | null>;
   hoveredMember: RefObject<{ well: string; ref: string } | null>;
   printSettled: (card: SceneCard | undefined) => boolean;
