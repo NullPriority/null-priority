@@ -81,8 +81,8 @@ class P2WireSA05CompilerTests(unittest.TestCase):
                 "trigger.event.normalized_public_action", "trigger.event.normalized_zone_change",
                 "trigger.placement.apnap", "trigger.subscription.fixed_multi_event",
                 "counter.producer.fixed_event_object", "counter.producer.fixed_effect",
-                "library.select.fixed_controller", "library.select.reveal_until_controller",
-                "zone.change.destination_replacement",
+                "library.select.battlefield_controller", "library.select.fixed_controller",
+                "library.select.reveal_until_controller", "zone.entry.tapped_state",
             )}, ()),
             (JEAN_LUC_PICARD_NAME, 2, {0: PICARD_HISTORIC_DEPS, 1: PICARD_SEEK_OUT_DEPS}, ()),
             (JOIN_THE_COLLECTIVE_NAME, 1, {}, ((0, "destroy-fixed-set-result-v1"),)),
@@ -131,6 +131,8 @@ class P2WireSA05CompilerTests(unittest.TestCase):
                     self.assertEqual("controlled-commander-counter-then-reveal-land-v1", nd.template_id)
                     self.assertNotIn("counter.producer.proliferate", nd.capability_dependencies)
                     self.assertNotIn("format.commander.designated_construction", nd.capability_dependencies)
+                    # Fixed library selection owns the zone replacement dependency.
+                    self.assertIn("zone.change.destination_replacement", nd.capability_closure)
                 if name == JEAN_LUC_PICARD_NAME:
                     deps = (
                         ("zone.draw.library_to_hand", "trigger.historic_etb_mv_ge_3.draw_card", "trigger.placement.apnap",
