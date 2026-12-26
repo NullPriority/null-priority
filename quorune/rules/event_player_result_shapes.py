@@ -914,6 +914,9 @@ def event_player_damage_runtime_dependencies(program):
 
     if required := source_death_power_rad_dependencies(program):
         return required
+    from .source_death_token_quantity import runtime_dependencies as death_token_dependencies
+    if required := death_token_dependencies(program):
+        return required
     if (SACRIFICED_NONCREATURE_TOKEN_POISON_CAPABILITY in program.capability_dependencies
             or any(uses_sacrificed_noncreature_token_poison(effect)
                    for effect in nested_effects((program.effects, program.handlers)))):

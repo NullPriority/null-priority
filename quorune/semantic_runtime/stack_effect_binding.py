@@ -711,6 +711,7 @@ def _bind_field_and_combat_occurrence(host, item, raw_effect):
         return combat
     from ..rules.minus_counter_death import FIELD as MINUS_DEATH_RESULT, bind as bind_minus_death
     from ..rules.source_death_power_rad import FIELD as DEATH_POWER_RAD, bind as bind_death_power_rad
+    from ..rules.source_death_token_quantity import FIELD as DEATH_TOKENS, bind as bind_death_tokens
     from ..rules.cast_x_reveal_creatures import OPERATION as CAST_X_REVEAL, bind as bind_cast_x_reveal
     from ..rules.cast_x_nonland import OPERATION as CAST_X_NONLAND
     from ..rules.coin_stack_control import FIELD as COIN_STACK_STEP, bind_coin_stack_control
@@ -725,6 +726,8 @@ def _bind_field_and_combat_occurrence(host, item, raw_effect):
         return item, bind_minus_death(host, item, raw_effect)
     if DEATH_POWER_RAD in raw_effect:
         return item, bind_death_power_rad(host, item, raw_effect)
+    if DEATH_TOKENS in raw_effect:
+        return item, bind_death_tokens(host, item, raw_effect)
     if raw_effect.get("op") in (CAST_X_REVEAL, CAST_X_NONLAND):
         return item, bind_cast_x_reveal(host, item, raw_effect)
     if DEPARTING_ATTACKING_TOKEN in raw_effect:

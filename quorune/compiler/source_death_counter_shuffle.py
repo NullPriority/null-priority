@@ -26,6 +26,7 @@ def source_death_counter_shuffle_node(*, node_id, line, material_line, span, car
     )
 
     from ..rules import etb_discard_draw_nonland_tokens as pyro_etb, minus_counter_death, source_death_power_rad
+    from .fixed_token_production_templates import dying_power_token_template
 
     material = " ".join(material_line.split())
     if pyro_etb.matches_line(material, card_name=card_name):
@@ -56,6 +57,13 @@ def source_death_counter_shuffle_node(*, node_id, line, material_line, span, car
         template, result = source_death_power_rad.TEMPLATE, source_death_power_rad.effect()
         dependencies = source_death_power_rad.DEPENDENCIES
         mechanics = ("cr-122-counters",)
+    elif token := dying_power_token_template(material):
+        from ..rules import source_death_token_quantity as death_tokens
+
+        template = death_tokens.TEMPLATE
+        result = death_tokens.instruction(token.effect)
+        dependencies = death_tokens.payload_dependencies(result)
+        mechanics = token.mechanics
     else:
         template = None
 

@@ -75,6 +75,10 @@ _FIXED_TOKEN_DECLARATION = re.compile(
     r'^(?P<body>Create .+? creature tokens?(?: with [A-Za-z0-9 ,\'-]+)?) (?:with|and) "(?P<ability>'
     r"This token can't (?:block|be blocked)\.)\"\.?$",
 )
+_DYING_POWER_TOKENS = re.compile(
+    r'When this creature dies, create X 1/1 white (?P<subtype>[A-Z][a-z]+) creature tokens '
+    r'with "This token can\'t block," where X is this creature\'s power\.'
+)
 
 
 def _positive_fixed_number(value: str) -> int | None:
@@ -247,6 +251,22 @@ def _fixed_declaration_token_template(
             "fixed-token-declaration-fragment",
             *parsed.template.mechanics,
         ),
+    )
+
+
+def dying_power_token_template(material: str) -> FixedTokenCreationTemplate | None:
+    """Only the complete power definition licenses the comma inside the quotation."""
+    match = _DYING_POWER_TOKENS.fullmatch(material)
+    if match is None:
+        return None
+    from ..creature_subtypes import canonical_creature_subtype
+    from .token_templates import fixed_token_creation_effect_template
+
+    subtype = match["subtype"]
+    if canonical_creature_subtype(subtype) is None:
+        return None
+    return fixed_token_creation_effect_template(
+        f'Create a 1/1 white {subtype} creature token with "This token can\'t block."'
     )
 
 

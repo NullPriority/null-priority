@@ -267,6 +267,9 @@ def token_definition_payload_dependencies(value: Any, mechanics: Sequence[str] =
     Copy recipes keep their separate owner. Legacy token references without an
     explicit definition retain their existing compatibility path.
     """
+    from .source_death_token_quantity import FIELD, payload_dependencies
+    if isinstance(value, Mapping) and FIELD in value:
+        return payload_dependencies(value)
     from .contract_aura_token import token_dependencies as contract_token_dependencies,target as contract_target
     if isinstance(value,Mapping) and value.get("op")=="create_token" and value.get("name")=="Contract":
         required=contract_token_dependencies(value,contract_target())
@@ -1376,6 +1379,16 @@ def fixed_token_creation_node_capabilities(
 
     if len(effects) == 1 and COUNT_FIELD in effects[0]:
         return controlled_creature_counter_token_capabilities(effects[0], target_schema, mechanic_ids)
+    from .source_death_token_quantity import FIELD, payload_dependencies
+    if len(effects) == 1 and FIELD in effects[0]:
+        if target_schema is not None or not {
+            "cr-111-tokens", "fixed-token-declaration-fragment", "cr-509-declare-blockers-step",
+        }.issubset(mechanic_ids):
+            return ()
+        try:
+            return payload_dependencies(effects[0])
+        except (TypeError, ValueError):
+            return ()
     from .created_token_cleanup_shapes import created_token_cleanup_node_capabilities
     cleanup = created_token_cleanup_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
     if cleanup:
