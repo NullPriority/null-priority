@@ -144,7 +144,7 @@ export function ArtworkStudioControls({
   baseUseReference: boolean;
   setBaseUseReference: (value: boolean) => void;
   baseGenerationInput: object;
-  baseReadReference: (() => Promise<string>) | undefined;
+  baseReadReference: () => Promise<string>;
   previewCandidateApproved: boolean;
   previewCandidateId: string | undefined;
   counts: ArtworkCounts;

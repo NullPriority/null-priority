@@ -707,7 +707,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
       enterMeridian={enterMeridian} teachingMana={teachingMana} foldTools={foldTools} isTerminal={isTerminal}
       isSpectator={isSpectator} lifecycle={lifecycle} tabletop={tabletop} tablePreferences={tablePreferences}
       priorityAutomation={priorityAutomation} guidedTurn={guidedTurn} lesson={lesson} manualMana={manualMana}
-      setTablePreference={setTablePreference} rewindSeat={rewindSeat} gameId={gameId} view={view}
+      setTablePreference={setTablePreference} rewindSeat={rewindSeat ?? null} gameId={gameId} view={view}
       rewindToggleRef={rewindToggleRef} recoveringRewind={recoveringRewind} setRewindOpen={setRewindOpen}
       priorityTools={priorityTools} guest={guest} showEmotes={showEmotes} setPreviewCompact={setPreviewCompact}
       deckLook={deckLook} orderedPlayers={orderedPlayers} setFigures={setFigures} setSeatEmotes={setSeatEmotes}
@@ -877,7 +877,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
             inspectBoard={inspectBoard} groupMana={groupMana} acceptedStream={acceptedStream} connection={connection}
             rewindPaused={rewindPaused} recoveringRewind={recoveringRewind} seatEmotes={seatEmotes}
             tableFigures={tableFigures} personalFigure={personalFigure} choiceRef={choiceRef}
-            selectedAbilityRef={selectedAbilityRef} fieldSelection={fieldSelection} selectedAction={selectedAction}
+            selectedAbilityRef={selectedAbilityRef ?? ""} fieldSelection={fieldSelection} selectedAction={selectedAction}
             currentStep={currentStep} showTargetList={showTargetList} draftSource={draftSource} entering={entering}
             meridianCombat={meridianCombat} labelFor={labelFor} boardChoice={boardChoice} draftTargets={draftTargets}
             stackTargets={stackTargets} payers={payers} interactions={interactions} spectatorSeat={spectatorSeat}
@@ -889,7 +889,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
             handManuallyCollapsed={handManuallyCollapsed} setHandManuallyCollapsed={setHandManuallyCollapsed}
             fan={fan} epoch={epoch} lesson={lesson} hand={hand} selectedCardRef={selectedCardRef}
             ownsMeridianChoice={Boolean(ownsMeridianChoice)} showCardActions={showCardActions}
-            holdForAbility={holdForAbility} battlefieldAttacks={battlefieldAttacks} showPublicDraft={showPublicDraft}
+            holdForAbility={Boolean(holdForAbility)} battlefieldAttacks={battlefieldAttacks} showPublicDraft={showPublicDraft}
             activateFan={activateFan} dropFan={dropFan} />
         ) : (
           <ClassicTableWorkspace hasStack={hasStack} showRail={showRail} watchBoardView={watchBoardView}
@@ -1000,7 +1000,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
           selectCardActions={selectCardActions} pinnedCardRef={pinnedCardRef} responseQueue={responseQueue}
           showPublicDraft={showPublicDraft} meridianCombat={meridianCombat} previewCard={previewCard}
           previewRef={previewRef} abilityCard={abilityCard} inspection={inspection} fieldHover={fieldHover}
-          controlsFor={controlsFor} permanent={permanent} keyboardPinnedCard={keyboardPinnedCard}
+          controlsFor={controlsFor} permanent={permanent} keyboardPinnedCard={keyboardPinnedCard ?? null}
           closeKeyboardPinnedCard={closeKeyboardPinnedCard} pinnedCard={pinnedCard} inspectionSeat={inspectionSeat}
           previewDialogRef={previewDialogRef} setPinnedCardRef={setPinnedCardRef} isSpectator={isSpectator}
           actionChoices={actionChoices} decisionSeat={decisionSeat} choosingLoyaltyAbility={choosingLoyaltyAbility}

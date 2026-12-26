@@ -14,6 +14,8 @@ import { AutomationControls } from "../TableStatus.tsx";
 import { LoopControls } from "../LoopControls.tsx";
 import { TableEmotes } from "../TableEmotes.tsx";
 import { CodexSpeedControls } from "../CodexSpeedControls.tsx";
+import { PostgameRecapControls } from "../PostgameRecap.tsx";
+import { ReplayClipPanel } from "../ReplayClipPanel.tsx";
 import { RoomPlayerInvites } from "../RoomSocialViews.tsx";
 import { SpectatorAdmissionPanel } from "../SpectatorAdmission.tsx";
 import { PlayerShareRequests, SpectatorSharedZones } from "../SpectatorShares.tsx";

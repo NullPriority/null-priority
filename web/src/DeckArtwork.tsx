@@ -633,7 +633,7 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
     ? { ...candidateFrame, rules: previewRules[frameCandidate] ?? candidateFrame.rules } : undefined;
   const guidedBefore = comparison?.guided && comparison.edited === preview?.candidate ? comparison.before : undefined;
   const hasStudioBefore = Boolean(previewCandidate?.studio_focus || guidedBefore);
-  const compareToOriginal = !hasStudioBefore || (comparisonChoice?.key === preview?.key && comparisonChoice?.original);
+  const compareToOriginal = Boolean(!hasStudioBefore || (comparisonChoice?.key === preview?.key && comparisonChoice?.original));
   const previewCard = preview && data && <DeckArtworkPreview
     path={path} data={data} preview={preview} previewFace={previewFace} previewFrame={previewFrame}
     frameCandidate={frameCandidate} previewCandidate={previewCandidate} candidates={candidates}

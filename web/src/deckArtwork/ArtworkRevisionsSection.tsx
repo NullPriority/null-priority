@@ -1,3 +1,4 @@
+import type { Dispatch, SetStateAction } from "react";
 import type { ArtworkWorkspace, Face } from "../deckArtworkWorkspace";
 
 export function ArtworkRevisionsSection({
@@ -25,7 +26,7 @@ export function ArtworkRevisionsSection({
   selected: ArtworkWorkspace["revisions"][number] | undefined;
   approved: ArtworkWorkspace["candidates"];
   checked: string[];
-  setChecked: (updater: (ids: string[]) => string[]) => void;
+  setChecked: Dispatch<SetStateAction<string[]>>;
   revisionName: string;
   setRevisionName: (value: string) => void;
   sharingArtwork: boolean;

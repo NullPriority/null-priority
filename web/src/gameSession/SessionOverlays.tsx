@@ -91,7 +91,7 @@ export function SessionOverlays({
 }: {
   loopPlayback: SessionLoopPlayback;
   zoneBrowser: OpenTableZone | null;
-  boardPlayer: (seat: string, player: JsonValue) => JsonValue;
+  boardPlayer: (seat: string, player: JsonValue) => Record<string, JsonValue>;
   players: Record<string, JsonValue>;
   zoneDialogRef: RefObject<HTMLElement | null>;
   view: ProjectedView;

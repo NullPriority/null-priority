@@ -11,28 +11,10 @@ import { boardSeatKey, boardWellsKey } from "./useBattlefieldKeyboard";
 import type { BoardMotion } from "./motion/planCues";
 import { OpponentHand } from "./OpponentHand";
 import { stockSleeve, type Sleeve } from "./sleeveArt";
-import { laneLabelHeight, type CardPlacement, type Rect, type SceneSeat } from "./scene/boardLayout";
+import { laneLabelHeight, type CardPlacement, type LanePlacement, type Rect, type SeatPlacement } from "./scene/boardLayout";
 import { position, SeatName } from "./meridianFrameParts";
 import styles from "./meridianFrame.module.css";
 import feedback from "./seatFeedback.module.css";
-
-type SeatLayoutEntry = Rect & {
-  seat: SceneSeat;
-  avatar: Rect;
-  header: Rect;
-  local: boolean;
-  zoneDock?: Rect;
-};
-
-type LaneEntry = Rect & {
-  key: string;
-  seat: string;
-  label: string;
-  page: number;
-  pages: number;
-  stackedHeader?: boolean;
-  picker?: { key: string; options: readonly { label: string; lane: string; page: number; count: number; selected?: boolean }[] };
-};
 
 export function MeridianSeatSection({
   entry,
@@ -67,8 +49,8 @@ export function MeridianSeatSection({
   openEmotes,
   onKnownHand,
 }: {
-  entry: SeatLayoutEntry;
-  lanes: readonly LaneEntry[];
+  entry: SeatPlacement;
+  lanes: readonly LanePlacement[];
   size: { width: number; height: number };
   ownSeat: string;
   watching: boolean;
