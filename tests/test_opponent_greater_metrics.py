@@ -249,9 +249,13 @@ class OpponentGreaterMetricNativeTests(InheritedNativeFixture,unittest.TestCase)
                 self._enter_end_step(game)
                 self.assertEqual(1, self.trigger_count(game, source))
                 if change == "departure":
+                    trigger, = game.state.stack
+                    self.priority(game, "D")
+                    self.assertIn("pilot:D", game.pending_principals())
                     scenario.accepted_action(self, game.act, "pilot:D",
                                              {"action_id": "concede", "choices": {"confirm_concede": True}})
                     self.assertFalse(game.state.players["D"].in_game)
+                    self.assertEqual([trigger.ref], [item.ref for item in game.state.stack])
                 if change in ("bounce", "phased"):
                     self._tap_lands(game, "B", lands["B"][:2 if change == "bounce" else 1])
                     self.cast_for(game, "B", spell, [tree.ref if change == "phased" else lands["B"][2].ref])
@@ -281,6 +285,8 @@ class OpponentGreaterMetricNativeTests(InheritedNativeFixture,unittest.TestCase)
         for doubled in (False, True):
             with self.subTest(doubled=doubled):
                 game, source, _, private = self._priest_board((0, 1, 1, 0))
+                # Keep a real blocking choice open alongside the illegal ground block.
+                hawk = self.add(game.engine, "Scouting Hawk", seat="B")
                 observer = self.add(game.engine, "Soul Warden", seat="B")
                 bear = self.add(game.engine, "Grizzly Bears", seat="B")
                 warp = self.add(game.engine, "Time Warp", zone="hand")
@@ -310,6 +316,11 @@ class OpponentGreaterMetricNativeTests(InheritedNativeFixture,unittest.TestCase)
                 self.assertEqual(40 + count, game.state.players["B"].life)
                 self.attack(game, [(tokens[0], "B")])
                 self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
+                self.assertEqual("A", game.state.active_player)
+                self.assertIn("pilot:B", game.pending_principals())
+                legal = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal_blocks"]
+                self.assertIn(tokens[0].ref, legal[hawk.ref])
+                self.assertNotIn(tokens[0].ref, legal.get(bear.ref, ()))
                 assert_rejected_action_preserves_state_hash(
                     self, game, "pilot:B", {"action_id": "block", "blocks": {bear.ref: tokens[0].ref}},
                 )
