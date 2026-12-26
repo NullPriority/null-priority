@@ -5,9 +5,27 @@ from ..block_characteristic_model import BLOCK_CHARACTERISTIC_CONDITION,BLOCK_CH
 from .direct_target import direct_permanent_target_spec
 
 
+def new_blocker_pair_spec(text):
+    """CR 509.3b. The attacker owns the trigger and the other creature blocks it."""
+    pair = re.fullmatch(
+        r'Whenever a creature blocks this creature, (?P<body>that creature gets -1/-1 until end of turn\.)',
+        text, re.I,
+    )
+    if pair is None:
+        return None
+    from .fixed_public_event_trigger_bindings import _spec
+    from ..rules.node_capability_shapes import new_blocker_condition
+
+    return _spec(
+        'creature.becomes_blocked_by', 'source_block_pair_counterpart', pair['body'],
+        'fixed-source-block-pair-trigger-v1', 'trigger-event-normalized-public-action',
+        condition=new_blocker_condition(), capabilities=('trigger.event.block_pair_counterpart',),
+    )
+
+
 def qualified_block_pair_spec(text):
     match=re.fullmatch(r'(?:When|Whenever) this creature (?P<event>blocks or becomes blocked by|becomes blocked by|blocks) (?P<other>an? .+?), (?P<body>.+)',text,re.I)
-    if match is None:return None
+    if match is None:return new_blocker_pair_spec(text)
     subject=re.sub(r'^an? ','',match['other'],flags=re.I)
     spec=direct_permanent_target_spec('target '+subject)
     if spec is None:return None

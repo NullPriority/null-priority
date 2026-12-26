@@ -945,6 +945,74 @@ def _source_color_choice_dependencies(effects, target_schema, mechanic_ids):
     return tuple(sorted(dependencies))
 
 
+BLOCKER_SHRINK_GRANT = "static.artifact_creatures.menace_and_block_shrink"
+BLOCKER_SHRINK_GRANT_TEMPLATE = "continuous-fixed-query-keyword-block-trigger-v1"
+BLOCKER_SHRINK_REQUIREMENTS = (
+    "continuous.ability.fixed_query_grant", "continuous.ability.fixed_query_keyword_grant",
+    "combat.block.menace", "trigger.event.normalized_public_action", "trigger.placement.apnap",
+    "trigger.event.block_pair_counterpart", "continuous.resolution.fixed_characteristics_until_end_of_turn",
+    FIXED_SOURCE_CHARACTERISTIC_CAPABILITY,
+)
+
+
+def new_blocker_condition():
+    return {"all": [{"field": "card", "op": "eq", "value": "$source.ref"},
+                    {"field": "new_block_by_creature", "op": "eq", "value": True}]}
+
+
+def blocker_shrink_requirements(program):
+    """Reconstruct the live query and typed grant without relying on declared dependencies."""
+    combined = any(
+        handler.get("handler_id") == "continuous.ability.fixed-query-grant.v1"
+        and "Menace" in handler.get("modifier", {}).get("add_abilities", ())
+        for handler in program.handlers
+    )
+    if (not combined and BLOCKER_SHRINK_GRANT not in program.capability_dependencies
+            and program.provenance.get("template_id") != BLOCKER_SHRINK_GRANT_TEMPLATE):
+        return ()
+    from ..ability_fragments import GrantedTriggeredAbilitySpec
+    from ..object_predicate import ObjectQuerySpec
+    from ..semantic_runtime.continuous_components import FixedQueryAbilityGrantHandler
+
+    if ((program.event, program.active_zone) != ("characteristics.evaluate", "battlefield")
+            or len(program.handlers) != 1 or program.effects or program.target_schema is not None
+            or program.cost_schema is not None or program.event_condition is not None):
+        raise ValueError("A live keyword and trigger grant needs one static battlefield component")
+    grant = FixedQueryAbilityGrantHandler().validate(program.handlers[0])
+    expected = ObjectQuerySpec(zones=("battlefield",), types_all=("artifact", "creature"))
+    if (grant.target_controller != "source_controller" or grant.exclude_source or grant.predicate != expected
+            or grant.abilities != ("Menace",) or len(grant.fragments) != 1):
+        raise ValueError("The two grants must cover the same controlled artifact creatures")
+    fragment, = grant.fragments
+    if (not isinstance(fragment, GrantedTriggeredAbilitySpec) or fragment.schema_version != 1
+            or fragment.event != "creature.becomes_blocked_by"
+            or fragment.semantic_key != f"{program.oracle_id}:{fragment.ability_id}"):
+        raise ValueError("The block trigger must refer to its own untargeted child")
+    return (BLOCKER_SHRINK_GRANT, *BLOCKER_SHRINK_REQUIREMENTS)
+
+
+def validate_blocker_shrink_child(program, lookup):
+    if not blocker_shrink_requirements(program):
+        return
+    from ..replacement.immutable import FrozenMap
+    from ..compiler.fixed_target_effect_sequences import FixedSourceCharacteristicsTemplate
+
+    fragment, = program.handlers[0]["modifier"]["add_ability_fragments"]
+    child = lookup(fragment["value"]["semantic_key"])
+    shape = FixedSourceCharacteristicsTemplate(source_kind="block-counterpart", power=-1, toughness=-1)
+    expected = {**shape.effects[0], "card": "$event.block_counterpart"}
+    if (child is None or child.oracle_id != program.oracle_id or child.ability_id != fragment["value"]["ability_id"]
+            or child.provenance.get("granted_only") is not True or "granted_triggered_ability" not in child.coverage
+            or any(not program.provenance.get(key) or child.provenance.get(key) != program.provenance[key]
+                   for key in ("source_span", "face_id"))
+            or (child.event, child.active_zone) != ("creature.becomes_blocked_by", "battlefield")
+            or child.handlers or child.target_schema is not None or child.cost_schema is not None
+            or child.trigger_limit is not None or FrozenMap(child.event_condition or {}) != FrozenMap(new_blocker_condition())
+            or len(child.effects) != 1 or FrozenMap(child.effects[0]) != FrozenMap(expected)
+            or not set(child.capability_dependencies).issubset(program.capability_dependencies)):
+        raise ValueError("Expected one granted trigger shrinking only its original blocking creature")
+
+
 def fixed_source_characteristics_node_capabilities(
     *,
     effects: Sequence[Mapping[str, Any]],
@@ -967,10 +1035,15 @@ def fixed_source_characteristics_node_capabilities(
         if target_schema is not None or len(effects) != 1:
             return ()
         keywords = effects[0].get('keywords')
-        if not isinstance(keywords, list) or len(keywords) != 1:
+        if not isinstance(keywords, list) or len(keywords) > 1:
             return ()
         try:
-            template = FixedSourceCharacteristicsTemplate(source_kind='block-counterpart', keywords=tuple(keywords))
+            if keywords:
+                template = FixedSourceCharacteristicsTemplate(source_kind='block-counterpart', keywords=tuple(keywords))
+            else:
+                template = FixedSourceCharacteristicsTemplate(source_kind='block-counterpart', power=-1, toughness=-1)
+                if any(type(effects[0].get(field)) is not int for field in ("power", "toughness")):
+                    return ()
         except ValueError:
             return ()
         if effects[0] != {**template.effects[0], 'card': '$event.block_counterpart'}:

@@ -155,3 +155,106 @@ class QualifiedBlockPairOwnerTests(unittest.TestCase):
         with patch.object(owner,'object_matches_query',side_effect=omit):
             result=unittest.TestResult();QualifiedBlockPairOwnerTests('test_sealed_counterpart_queries_keep_color_type_subtype_numeric_and_exact_pair_identity').run(result)
         self.assertFalse(result.errors,result.errors);self.assertTrue(result.failures)
+
+    def test_integrant_closed_grant_and_counterpart(self):
+        from dataclasses import replace
+        from common import resolve_pinned_card_db
+        from quorune.carddb import CardDatabase
+        from quorune.card_programs import bind_card_program_runtime
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.compiler import qualified_block_pairs as pairs
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+        from quorune.rules.node_capability_shapes import (
+            BLOCKER_SHRINK_GRANT, BLOCKER_SHRINK_REQUIREMENTS, new_blocker_condition,
+            validate_blocker_shrink_child,
+        )
+        from quorune.semantics import SemanticRegistry
+
+        db = CardDatabase(resolve_pinned_card_db())
+        self.addCleanup(db.close)
+        record = db.by_oracle_id("24964ce8-1eec-49b3-9db1-b895bc686ec5")
+        quote = "Whenever a creature blocks this creature, that creature gets -1/-1 until end of turn."
+        self.assertEqual(("Extraction Integrant", "{1}{B}", "1", "1"),
+                         (record.name, record.mana_cost, record.power, record.toughness))
+        self.assertEqual(f'Artifact creatures you control have menace and "{quote}"', record.oracle_text)
+        registry = load_default_capability_registry()
+        profile = "commander_review"
+
+        def compile_card(card=record, capabilities=registry):
+            return compile_oracle_card(card, capability_registry=capabilities, capability_profile=profile)
+
+        def exact_pair():
+            ir = compile_card()
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            outer, inner = ir.faces[0].nodes
+            self.assertTrue(all(n.exact and n.lowerable for n in (outer, inner)))
+            self.assertEqual(("static_ability", "granted_triggered_ability"), (outer.kind, inner.kind))
+            self.assertEqual((outer.node_id + ":granted", outer.span, quote), (inner.node_id, inner.span, inner.text))
+            handler, = outer.handlers
+            self.assertEqual("continuous.ability.fixed-query-grant.v1", handler["handler_id"])
+            self.assertEqual(["Menace"], handler["modifier"]["add_abilities"])
+            fragment, = handler["modifier"]["add_ability_fragments"]
+            self.assertEqual("granted_triggered", fragment["kind"])
+            self.assertEqual(("creature.becomes_blocked_by", new_blocker_condition(), None),
+                             (inner.event, inner.event_condition, inner.target_schema))
+            effect, = inner.effects
+            self.assertEqual(("$event.block_counterpart", -1, -1, []),
+                             (effect["card"], effect["power"], effect["toughness"], effect["keywords"]))
+            self.assertTrue({BLOCKER_SHRINK_GRANT, *BLOCKER_SHRINK_REQUIREMENTS}
+                            .issubset(outer.capability_dependencies))
+            return fragment
+
+        original = exact_pair()
+        with patch.object(pairs, "new_blocker_pair_spec", return_value=None) as omitted:
+            denied = compile_card()
+            self.assertTrue(omitted.called)
+            self.assertNotEqual("exact", denied.status)
+            self.assertTrue(denied.material_residuals)
+        self.assertEqual(original, exact_pair())
+        for old, changed in (("blocks this creature", "blocks one or more creatures"),
+                             ("that creature gets", "all blocking creatures get"),
+                             ("-1/-1", "-1/-2"), ("until end of turn.", "until your next turn.")):
+            with self.subTest(changed=changed):
+                altered = replace(record, oracle_text=record.oracle_text.replace(old, changed))
+                self.assertNotEqual("exact", compile_card(altered).status)
+
+        program = compile_best_available_card_program(
+            db, record, semantic_registry=SemanticRegistry(), capability_registry=registry, capability_profile=profile)
+        report = bind_card_program_runtime(program, capability_registry=registry, profile=profile)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        parent, = (p for p in program.abilities if p.handlers)
+        child, = (p for p in program.abilities if p.provenance.get("granted_only"))
+        self.assertEqual(child.key, original["value"]["semantic_key"])
+        validate_blocker_shrink_child(parent, {child.key: child}.get)
+        for alternate in (None, replace(child, event_condition={"field": "card", "op": "eq", "value": "$source.ref"}),
+                          replace(child, effects=[{**child.effects[0], "power": 0}]),
+                          replace(child, effects=[{**child.effects[0], "card": "$source.zone_object"}])):
+            with self.subTest(alternate=alternate is None), self.assertRaises(ValueError):
+                validate_blocker_shrink_child(parent, {child.key: alternate}.get)
+
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        for cap in (BLOCKER_SHRINK_GRANT, *BLOCKER_SHRINK_REQUIREMENTS):
+            with self.subTest(withdrawn=cap):
+                changed = deepcopy(raw)
+                row = next(r for r in changed["capabilities"] if r["id"] == cap)
+                row.update(status="blocked", blockers=["Withheld grant dependency"])
+                withheld = CapabilityRegistry(changed)
+                withheld.mark_evidence_verified(registry.evidence_fingerprint)
+                denied = compile_card(capabilities=withheld)
+                self.assertNotEqual("exact", denied.status)
+                self.assertTrue(denied.material_residuals)
+                binding = bind_card_program_runtime(program, capability_registry=withheld, profile=profile)
+                self.assertFalse(binding["strict_capability_ready"])
+                self.assertTrue(binding["blockers"])
+                deps = [dep for dep in parent.capability_dependencies if dep != cap]
+                mutant = replace(parent, capability_dependencies=deps,
+                                 capability_closure=registry.closure(deps, profile=profile).to_dict())
+                bound = bind_semantic_program_runtime(mutant, capability_registry=registry, profile=profile)
+                self.assertFalse(bound["strict"])
+                self.assertIn("capability:undeclared_runtime_dependency:" + cap, bound["blockers"])
+                if cap == BLOCKER_SHRINK_GRANT:
+                    self.assertEqual("exact", compile_card(db.lookup("Grizzly Bears"), withheld).status)
+        self.assertTrue(bind_card_program_runtime(program, capability_registry=registry,
+                                                profile=profile)["strict_capability_ready"])
