@@ -46,7 +46,7 @@ from engine_advance_support import (
     reset_session_checkpoint_and_logs,
     set_phase_step,
 )
-from session_fixture_support import teardown_prepared_rules_cls
+from session_fixture_support import make_filler_deck, teardown_prepared_rules_cls
 from runtime_assertion_support import assert_pilot_action_result
 
 
@@ -207,7 +207,9 @@ class EquipmentSearchAttachmentTests(InheritedNativeFixture, unittest.TestCase):
     def setUpClass(cls):
         from common import DB_PATH
 
-        native_fixture.finish_native_database(cls, DB_PATH, deck_name="Search and attach Equipment")
+        cls.db = CardDatabase(DB_PATH)
+        cls.registry = load_default_capability_registry()
+        cls.deck = make_filler_deck("Search and attach Equipment", "Isamaru, Hound of Konda", "Plains", 30)
 
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
