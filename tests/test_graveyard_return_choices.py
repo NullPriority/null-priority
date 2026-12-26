@@ -1447,13 +1447,17 @@ class ArtifactCreatureReturnTests(InheritedNativeFixture, unittest.TestCase):
         folder = Path(cls.temporary.name)
         fixtures = ROOT / "tests/fixtures"
         support = write_fixture_card_subset(fixtures, folder, "shared-card-records.json", {
-            "Cloudshift", "Coretapper", "Counterspell", "Dauthi Voidwalker", "Memnite", "Murder",
+            "Cloudshift", "Coretapper", "Counterspell", "Memnite", "Murder",
             "Ornithopter of Paradise", "Platinum Angel", "Sliver Construct", "Sol Ring",
             "Steel Wall", "Stifle", "Stonecoil Serpent",
         }, by_sorted_key=True)
+        # Voidwalker's reviewed replacement and generated abilities must share the same rulings.
+        replacement = write_fixture_card_subset(
+            fixtures, folder, "graveyard-exile-replacement-cards.json", {"Dauthi Voidwalker"},
+        )
         path = folder / "artifact-creature-return.sqlite3"
         build_fixture_database([fixtures / "bound-effect-program-cards.json",
-                                fixtures / "graveyard-salvage-cards.json", support], path)
+                                fixtures / "graveyard-salvage-cards.json", support, replacement], path)
         finish_bound_native_database(cls, path, deck_name="Post-mill artifact creatures")
 
     library = GraveyardReturnChoiceNativeTests.library
