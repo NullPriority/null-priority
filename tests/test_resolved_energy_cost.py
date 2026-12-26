@@ -79,7 +79,10 @@ class TargetValueEnergyTests(InheritedNativeFixture, unittest.TestCase):
         from common import resolve_pinned_card_db
         from fixture_db_support import attach_fixture_db_deck
 
-        attach_fixture_db_deck(cls, resolve_pinned_card_db(), "Target mana value", land="Plains")
+        attach_fixture_db_deck(
+            cls, resolve_pinned_card_db(), "Target mana value",
+            commander="Isamaru, Hound of Konda", land="Plains",
+        )
 
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
