@@ -2141,6 +2141,266 @@ def _build_legacy_entries(
     return entries
 
 
+def _require_declaration_compiler_version(
+    validated_declaration: Mapping[str, Any],
+    current_receipt: Mapping[str, Any],
+) -> None:
+    if validated_declaration["compiler_version"] != current_receipt[
+        "compiler_version"
+    ]:
+        raise HarvestOutcomeHistoryError(
+            "Semantic transition compiler version does not match its receipt"
+        )
+
+
+def _maybe_reclassify_unlanded(
+    repository: Path,
+    entries: list[dict[str, Any]],
+    non_harvest_transitions: list[dict[str, Any]],
+    validated_declaration: Mapping[str, Any] | None,
+    latest: dict[str, Any],
+    current_receipt: dict[str, Any],
+    durable_receipt: Any,
+) -> dict[str, Any]:
+    if (
+        validated_declaration is None
+        or validated_declaration["outcome_kind"] != "non_harvest"
+        or not entries
+        or entries[-1].get("receipt_identity_kind") != "semantic_content"
+        or not _declares_unlanded_reclassification(
+            validated_declaration, entries[-1]
+        )
+        or _content_transition_is_landed(
+            repository,
+            validated_declaration["transition_id"],
+        )
+        or _semantic_receipts_match(
+            latest, current_receipt, repository=repository,
+        )
+    ):
+        return latest
+    _require_declaration_compiler_version(validated_declaration, current_receipt)
+    reclassified = _reclassify_unlanded_content_entry(
+        entries[-1],
+        declaration=validated_declaration,
+        base=durable_receipt(),
+        head=current_receipt,
+        repository=repository,
+    )
+    entries.pop()
+    non_harvest_transitions.append(reclassified)
+    return reclassified["head_receipt"]
+
+
+def _maybe_replace_unlanded(
+    repository: Path,
+    entries: list[dict[str, Any]],
+    validated_declaration: Mapping[str, Any] | None,
+    latest: dict[str, Any],
+    current_receipt: dict[str, Any],
+    durable_receipt: Any,
+) -> tuple[bool, dict[str, Any]]:
+    if (
+        validated_declaration is None
+        or validated_declaration["outcome_kind"] != "harvest"
+        or not entries
+        or entries[-1].get("receipt_identity_kind") != "semantic_content"
+        or not _declaration_revises_unlanded_content_entry(
+            validated_declaration,
+            entries[-1],
+        )
+        or _content_transition_is_landed(
+            repository,
+            str(entries[-1]["transition_id"]),
+        )
+        or (
+            _semantic_receipts_match(
+                latest, current_receipt, repository=repository
+            )
+            and not _declaration_upgrades_legacy_measurement(
+                validated_declaration, entries[-1]
+            )
+        )
+    ):
+        return False, latest
+    _require_declaration_compiler_version(validated_declaration, current_receipt)
+    replacement = _replace_unlanded_content_entry(
+        entries[-1],
+        declaration=validated_declaration,
+        base=durable_receipt(),
+        head=current_receipt,
+        repository=repository,
+        measurement_receipt=_transition_measurement_receipt(
+            repository,
+            validated_declaration,
+        ),
+    )
+    entries[-1] = replacement
+    return True, entries[-1]["head_receipt"]
+
+
+def _reconcile_matching_receipt(
+    repository: Path,
+    entries: list[dict[str, Any]],
+    non_harvest_transitions: list[dict[str, Any]],
+    validated_declaration: Mapping[str, Any] | None,
+    latest: dict[str, Any],
+    current_receipt: dict[str, Any],
+) -> dict[str, Any]:
+    if validated_declaration is None:
+        return latest
+    matching_content_entry = (
+        entries[-1].get("receipt_identity_kind") == "semantic_content"
+        and _declaration_matches_content_entry(
+            validated_declaration, entries[-1]
+        )
+    )
+    matching_non_harvest = bool(
+        validated_declaration["outcome_kind"] == "non_harvest"
+        and non_harvest_transitions
+        and validated_declaration["transition_id"]
+        == non_harvest_transitions[-1]["transition_id"]
+        and validated_declaration["compiler_version"]
+        == non_harvest_transitions[-1]["compiler_version"]
+        and validated_declaration.get(ADMISSION_RECOVERY_IDS)
+        == non_harvest_transitions[-1].get(ADMISSION_RECOVERY_IDS)
+        and validated_declaration.get(CATALOG_SNAPSHOT_CHANGE)
+        == non_harvest_transitions[-1].get(CATALOG_SNAPSHOT_CHANGE)
+    )
+    if (
+        matching_content_entry
+        and _receipt_content_fingerprint(latest)
+        != _receipt_content_fingerprint(current_receipt)
+        and not _content_transition_is_landed(
+            repository,
+            validated_declaration["transition_id"],
+        )
+    ):
+        entries[-1] = _refresh_content_entry(
+            entries[-1],
+            declaration=validated_declaration,
+            head=current_receipt,
+            repository=repository,
+            measurement_receipt=_transition_measurement_receipt(
+                repository,
+                validated_declaration,
+            ),
+        )
+        return entries[-1]["head_receipt"]
+    if (
+        not matching_content_entry
+        and not matching_non_harvest
+        and validated_declaration["compiler_version"]
+        == current_receipt["compiler_version"]
+    ):
+        raise HarvestOutcomeHistoryError(
+            "Semantic transition declaration is stale before a content change"
+        )
+    return latest
+
+
+def _reconcile_semantic_transition(
+    repository: Path,
+    entries: list[dict[str, Any]],
+    non_harvest_transitions: list[dict[str, Any]],
+    transition_declaration: Any,
+    latest: dict[str, Any],
+    current_receipt: dict[str, Any],
+    durable_receipt: Any,
+) -> tuple[str, Any]:
+    validated_declaration = (
+        validated_semantic_transition_declaration(transition_declaration)
+        if transition_declaration is not None
+        else None
+    )
+    latest = _maybe_reclassify_unlanded(
+        repository,
+        entries,
+        non_harvest_transitions,
+        validated_declaration,
+        latest,
+        current_receipt,
+        durable_receipt,
+    )
+    replaced, latest = _maybe_replace_unlanded(
+        repository,
+        entries,
+        validated_declaration,
+        latest,
+        current_receipt,
+        durable_receipt,
+    )
+    if replaced:
+        return "current", None
+    if _semantic_receipts_match(latest, current_receipt, repository=repository):
+        _reconcile_matching_receipt(
+            repository,
+            entries,
+            non_harvest_transitions,
+            validated_declaration,
+            latest,
+            current_receipt,
+        )
+        return "current", None
+    if (
+        validated_declaration is not None
+        and validated_declaration["outcome_kind"] == "harvest"
+    ):
+        _require_declaration_compiler_version(
+            validated_declaration, current_receipt
+        )
+        base = durable_receipt()
+        if not _semantic_receipts_match(latest, base, repository=repository):
+            raise HarvestOutcomeHistoryError(
+                "Harvest transition base does not match durable main"
+            )
+        _require_unused_transition_id(
+            validated_declaration["transition_id"],
+            (*entries, *non_harvest_transitions),
+        )
+        entries.append(
+            _content_entry(
+                validated_declaration,
+                base=base,
+                head=current_receipt,
+                measurement_receipt=_transition_measurement_receipt(
+                    repository,
+                    validated_declaration,
+                ),
+            )
+        )
+        return "current", None
+    if (
+        validated_declaration is not None
+        and validated_declaration["outcome_kind"] == "non_harvest"
+    ):
+        _require_declaration_compiler_version(
+            validated_declaration, current_receipt
+        )
+        # Authenticate and remove only the superseded, unlanded proposal
+        # before checking uniqueness. The same PR retains its transition ID.
+        base = _non_harvest_transition_base(
+            repository,
+            latest=latest,
+            durable=durable_receipt(),
+            rows=non_harvest_transitions,
+        )
+        _require_unused_transition_id(
+            validated_declaration["transition_id"],
+            (*entries, *non_harvest_transitions),
+        )
+        non_harvest_transitions.append(
+            _non_harvest_content_entry(
+                validated_declaration,
+                base=base,
+                head=current_receipt,
+            )
+        )
+        return "current", None
+    current = _worktree_semantic_state(repository, receipt=current_receipt)
+    return _semantic_outcome_state(latest, current, transition_declaration)
+
+
 @_historical_semantic_projection_scope()
 def build_harvest_outcome_history(
     root: str | Path,
@@ -2202,199 +2462,15 @@ def build_harvest_outcome_history(
         non_harvest_transitions,
         repository=repository,
     )
-    semantic_outcome_status = "current"
-    pending = None
-    validated_declaration = (
-        validated_semantic_transition_declaration(transition_declaration)
-        if transition_declaration is not None
-        else None
-    )
-    replacement = None
-    reclassified = None
-    if (
-        validated_declaration is not None
-        and validated_declaration["outcome_kind"] == "non_harvest"
-        and entries
-        and entries[-1].get("receipt_identity_kind") == "semantic_content"
-        and _declares_unlanded_reclassification(validated_declaration, entries[-1])
-        and not _content_transition_is_landed(
-            repository,
-            validated_declaration["transition_id"],
-        )
-        and not _semantic_receipts_match(
-            latest, current_receipt, repository=repository,
-        )
-    ):
-        if validated_declaration["compiler_version"] != current_receipt[
-            "compiler_version"
-        ]:
-            raise HarvestOutcomeHistoryError(
-                "Semantic transition compiler version does not match its receipt"
-            )
-        reclassified = _reclassify_unlanded_content_entry(
-            entries[-1],
-            declaration=validated_declaration,
-            base=durable_receipt(),
-            head=current_receipt,
-            repository=repository,
-        )
-    if reclassified is not None:
-        entries.pop()
-        non_harvest_transitions.append(reclassified)
-        latest = reclassified["head_receipt"]
-    if (
-        validated_declaration is not None
-        and validated_declaration["outcome_kind"] == "harvest"
-        and entries
-        and entries[-1].get("receipt_identity_kind") == "semantic_content"
-        and _declaration_revises_unlanded_content_entry(
-            validated_declaration,
-            entries[-1],
-        )
-        and not _content_transition_is_landed(
-            repository,
-            str(entries[-1]["transition_id"]),
-        )
-        and (
-            not _semantic_receipts_match(latest, current_receipt, repository=repository)
-            or _declaration_upgrades_legacy_measurement(validated_declaration, entries[-1])
-        )
-    ):
-        if validated_declaration["compiler_version"] != current_receipt[
-            "compiler_version"
-        ]:
-            raise HarvestOutcomeHistoryError(
-                "Semantic transition compiler version does not match its receipt"
-            )
-        replacement = _replace_unlanded_content_entry(
-            entries[-1],
-            declaration=validated_declaration,
-            base=durable_receipt(),
-            head=current_receipt,
-            repository=repository,
-            measurement_receipt=_transition_measurement_receipt(
-                repository,
-                validated_declaration,
-            ),
-        )
-    if replacement is not None:
-        entries[-1] = replacement
-        latest = entries[-1]["head_receipt"]
-    elif _semantic_receipts_match(
+    semantic_outcome_status, pending = _reconcile_semantic_transition(
+        repository,
+        entries,
+        non_harvest_transitions,
+        transition_declaration,
         latest,
         current_receipt,
-        repository=repository,
-    ):
-        if validated_declaration is not None:
-            matching_content_entry = (
-                entries[-1].get("receipt_identity_kind") == "semantic_content"
-                and _declaration_matches_content_entry(
-                    validated_declaration, entries[-1]
-                )
-            )
-            matching_non_harvest = bool(
-                validated_declaration["outcome_kind"] == "non_harvest"
-                and non_harvest_transitions
-                and validated_declaration["transition_id"]
-                == non_harvest_transitions[-1]["transition_id"]
-                and validated_declaration["compiler_version"]
-                == non_harvest_transitions[-1]["compiler_version"]
-                and validated_declaration.get(ADMISSION_RECOVERY_IDS)
-                == non_harvest_transitions[-1].get(ADMISSION_RECOVERY_IDS)
-                and validated_declaration.get(CATALOG_SNAPSHOT_CHANGE)
-                == non_harvest_transitions[-1].get(CATALOG_SNAPSHOT_CHANGE)
-            )
-            if (
-                matching_content_entry
-                and _receipt_content_fingerprint(latest)
-                != _receipt_content_fingerprint(current_receipt)
-                and not _content_transition_is_landed(
-                    repository,
-                    validated_declaration["transition_id"],
-                )
-            ):
-                entries[-1] = _refresh_content_entry(
-                    entries[-1],
-                    declaration=validated_declaration,
-                    head=current_receipt,
-                    repository=repository,
-                    measurement_receipt=_transition_measurement_receipt(
-                        repository,
-                        validated_declaration,
-                    ),
-                )
-                latest = entries[-1]["head_receipt"]
-            elif (
-                not matching_content_entry
-                and not matching_non_harvest
-                and validated_declaration["compiler_version"]
-                == current_receipt["compiler_version"]
-            ):
-                raise HarvestOutcomeHistoryError(
-                    "Semantic transition declaration is stale before a content change"
-                )
-    elif (
-        validated_declaration is not None
-        and validated_declaration["outcome_kind"] == "harvest"
-    ):
-        if validated_declaration["compiler_version"] != current_receipt[
-            "compiler_version"
-        ]:
-            raise HarvestOutcomeHistoryError(
-                "Semantic transition compiler version does not match its receipt"
-            )
-        base = durable_receipt()
-        if not _semantic_receipts_match(
-            latest,
-            base,
-            repository=repository,
-        ):
-            raise HarvestOutcomeHistoryError(
-                "Harvest transition base does not match durable main"
-            )
-        _require_unused_transition_id(validated_declaration["transition_id"], (*entries, *non_harvest_transitions))
-        entries.append(
-            _content_entry(
-                validated_declaration,
-                base=base,
-                head=current_receipt,
-                measurement_receipt=_transition_measurement_receipt(
-                    repository,
-                    validated_declaration,
-                ),
-            )
-        )
-        latest = entries[-1]["head_receipt"]
-    elif (
-        validated_declaration is not None
-        and validated_declaration["outcome_kind"] == "non_harvest"
-    ):
-        if validated_declaration["compiler_version"] != current_receipt[
-            "compiler_version"
-        ]:
-            raise HarvestOutcomeHistoryError(
-                "Semantic transition compiler version does not match its receipt"
-            )
-        # Authenticate and remove only the superseded, unlanded proposal
-        # before checking uniqueness. The same PR retains its transition ID.
-        base = _non_harvest_transition_base(repository, latest=latest,
-            durable=durable_receipt(), rows=non_harvest_transitions)
-        _require_unused_transition_id(validated_declaration["transition_id"], (*entries, *non_harvest_transitions))
-        non_harvest_transitions.append(
-            _non_harvest_content_entry(
-                validated_declaration,
-                base=base,
-                head=current_receipt,
-            )
-        )
-        latest = non_harvest_transitions[-1]["head_receipt"]
-    else:
-        current = _worktree_semantic_state(repository, receipt=current_receipt)
-        semantic_outcome_status, pending = _semantic_outcome_state(
-            latest,
-            current,
-            transition_declaration,
-        )
+        durable_receipt,
+    )
 
     _apply_forecast_corrections(entries, forecast_corrections)
 

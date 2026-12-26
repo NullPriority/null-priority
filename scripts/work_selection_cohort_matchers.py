@@ -6,6 +6,7 @@ import re
 from functools import partial
 from typing import (
     Any,
+    Callable,
     Mapping,
 )
 
@@ -731,7 +732,33 @@ def _fixed_hand_inspection_instruction_candidates(
     return tuple(dict.fromkeys(value for value in candidates if value))
 
 
-def _matches_probe(
+_ProbeCategoryMatcher = Callable[..., bool]
+
+
+def _require_probe_context(
+    card_record: Any | None,
+    ability: Mapping[str, Any] | None,
+    message: str,
+    *,
+    require_ability: bool = True,
+) -> None:
+    if card_record is None or (require_ability and ability is None):
+        raise WorkSelectionCohortMeasurementError(message)
+
+
+def _card_texts(
+    source: str,
+    card_record: Any | None,
+) -> tuple[str, ...]:
+    if card_record is None:
+        return (source,)
+    return (
+        source,
+        *(str(face.get("oracle_text") or "") for face in card_record.faces),
+    )
+
+
+def _match_batched_and_text_probe(
     probe_id: str,
     source: str,
     *,
@@ -739,109 +766,205 @@ def _matches_probe(
     ability: Mapping[str, Any] | None = None,
 ) -> bool:
     if probe_id == _PROBE_CAST_CREATURE_TARGET:
-        return bool(re.search(r"cast (?:a spell|an instant or sorcery spell) that targets a creature", source, re.I))
+        return bool(
+            re.search(
+                r"cast (?:a spell|an instant or sorcery spell) that targets a creature",
+                source,
+                re.I,
+            )
+        )
     if probe_id == _PROBE_PERMANENT_PRICE:
-        return bool(card_record is not None and card_record.is_permanent_spell
-            and re.search(r"^As an additional cost to cast this spell,", source, re.I | re.M))
+        return bool(
+            card_record is not None
+            and card_record.is_permanent_spell
+            and re.search(
+                r"^As an additional cost to cast this spell,",
+                source,
+                re.I | re.M,
+            )
+        )
     if probe_id == _PROBE_BATCHED_SUPPORT:
-        return any(_matches_probe(probe, source, card_record=card_record, ability=ability) for probe in (
-            _PROBE_SOURCE_MAINTENANCE, _PROBE_COUNTED_ACTIVATION_COST, _PROBE_KICKED_ENTRY,
-            _PROBE_TARGET_ANNOUNCEMENT, _PROBE_KICKED_SPELL, _PROBE_EVENT_CARD_RETURN,
-        )) or bool(re.search(r"(?:counters?.*?\bX\b|that many.*?counters?|counters?.*?that many)", source, re.I))
-    if probe_id in {_PROBE_KICKED_SPELL, _PROBE_EVENT_CARD_RETURN}:
-        texts = (source, *(str(face.get('oracle_text') or '') for face in card_record.faces)) if card_record is not None else (source,)
-        return any('if this spell was kicked,' in text.casefold() if probe_id == _PROBE_KICKED_SPELL else bool(re.search(r'(?:dies|is put into a graveyard from the battlefield).*?return.*?hand', text, re.I)) for text in texts)
-    if probe_id == _PROBE_TARGET_ANNOUNCEMENT:
-        texts = (source, *(str(face.get('oracle_text') or '') for face in card_record.faces)) if card_record is not None else (source,)
-        return any(re.search(r'becomes the target|cast a spell that targets', text, re.I) for text in texts)
-    if probe_id == _PROBE_KICKED_ENTRY:
-        texts = (source, *(str(face.get('oracle_text') or '') for face in card_record.faces)) if card_record is not None else (source,)
-        return any('enters, if it was kicked,' in text.casefold() for text in texts)
-    if probe_id == _PROBE_COUNTED_ACTIVATION_COST:
-        texts = (source, *(str(face.get('oracle_text') or '') for face in card_record.faces)) if card_record is not None else (source,)
-        return any(re.search(r'\b(?:sacrifice|discard|exile|return) (?:two|three|four|five|six|seven|eight|nine|ten|[2-9]|10)\b', text, re.I) for text in texts)
-    if probe_id == _PROBE_SOURCE_MAINTENANCE:
-        texts = (source, *(str(face.get('oracle_text') or '') for face in card_record.faces)) if card_record is not None else (source,)
-        return any(re.search(r'\b(?:When|At the beginning of)\b.*\bsacrifice\b', text, re.I) for text in texts)
+        return any(
+            _matches_probe(probe, source, card_record=card_record, ability=ability)
+            for probe in (
+                _PROBE_SOURCE_MAINTENANCE,
+                _PROBE_COUNTED_ACTIVATION_COST,
+                _PROBE_KICKED_ENTRY,
+                _PROBE_TARGET_ANNOUNCEMENT,
+                _PROBE_KICKED_SPELL,
+                _PROBE_EVENT_CARD_RETURN,
+            )
+        ) or bool(
+            re.search(
+                r"(?:counters?.*?\bX\b|that many.*?counters?|counters?.*?that many)",
+                source,
+                re.I,
+            )
+        )
     if probe_id == _PROBE_SOURCE_SELF_REFERENCES:
-        if card_record is None:
-            raise WorkSelectionCohortMeasurementError("Source-reference measurement requires original card context")
-        texts = (source, *(str(face.get("oracle_text") or "") for face in card_record.faces))
-        return any(re.search(r"\b(?:When|Whenever)\b|until end of turn", text, re.IGNORECASE) for text in texts)
+        _require_probe_context(
+            card_record,
+            ability,
+            "Source-reference measurement requires original card context",
+            require_ability=False,
+        )
+    texts = _card_texts(source, card_record)
+    if probe_id == _PROBE_KICKED_SPELL:
+        return any("if this spell was kicked," in text.casefold() for text in texts)
+    if probe_id == _PROBE_EVENT_CARD_RETURN:
+        return any(
+            re.search(
+                r"(?:dies|is put into a graveyard from the battlefield).*?return.*?hand",
+                text,
+                re.I,
+            )
+            for text in texts
+        )
+    if probe_id == _PROBE_TARGET_ANNOUNCEMENT:
+        return any(
+            re.search(r"becomes the target|cast a spell that targets", text, re.I)
+            for text in texts
+        )
+    if probe_id == _PROBE_KICKED_ENTRY:
+        return any("enters, if it was kicked," in text.casefold() for text in texts)
+    if probe_id == _PROBE_COUNTED_ACTIVATION_COST:
+        return any(
+            re.search(
+                r"\b(?:sacrifice|discard|exile|return) (?:two|three|four|five|six|seven|eight|nine|ten|[2-9]|10)\b",
+                text,
+                re.I,
+            )
+            for text in texts
+        )
+    if probe_id == _PROBE_SOURCE_MAINTENANCE:
+        return any(
+            re.search(r"\b(?:When|At the beginning of)\b.*\bsacrifice\b", text, re.I)
+            for text in texts
+        )
+    if probe_id == _PROBE_SOURCE_SELF_REFERENCES:
+        return any(
+            re.search(r"\b(?:When|Whenever)\b|until end of turn", text, re.IGNORECASE)
+            for text in texts
+        )
     if probe_id == _PROBE_TOKEN_COPY_RECIPE:
-        texts = (source, *(str(face.get("oracle_text") or "") for face in card_record.faces)) if card_record is not None else (source,)
-        return any(re.search(r"create .+?tokens?.+?(?:copy|copies) of|\bpopulate\b", text, re.I) for text in texts)
-    if probe_id == _PROBE_PUBLIC_COLLECTION_QUANTITY:
-        texts = (source, *(str(face.get("oracle_text") or "") for face in card_record.faces)) if card_record is not None else (source,)
-        pattern = r"basic land types? among|card types? among cards|colors? among|mana symbols in the mana costs of|(?:greatest|highest|total) mana value (?:of|among)|(?:one|two|three|four|five|[0-9]+) plus the number of|(?:twice|[0-9]+ times) the number of|the number of .+? plus (?:[0-9]+|the number of)|toughness is equal to that number plus"
-        return any(re.search(pattern, text, re.IGNORECASE) for text in texts)
+        return any(
+            re.search(
+                r"create .+?tokens?.+?(?:copy|copies) of|\bpopulate\b", text, re.I
+            )
+            for text in texts
+        )
+    pattern = (
+        r"basic land types? among|card types? among cards|colors? among|"
+        r"mana symbols in the mana costs of|(?:greatest|highest|total) mana value (?:of|among)|"
+        r"(?:one|two|three|four|five|[0-9]+) plus the number of|"
+        r"(?:twice|[0-9]+ times) the number of|"
+        r"the number of .+? plus (?:[0-9]+|the number of)|"
+        r"toughness is equal to that number plus"
+    )
+    return any(re.search(pattern, text, re.IGNORECASE) for text in texts)
+
+
+def _match_effect_pattern_and_state_probe(
+    probe_id: str,
+    source: str,
+    *,
+    card_record: Any | None = None,
+    ability: Mapping[str, Any] | None = None,
+) -> bool:
     if probe_id == _PROBE_TAP_STATE_EVENT:
         return bool(re.search(r"becomes (?:tapped|untapped)", source, re.IGNORECASE))
     if probe_id == _PROBE_SCALAR_EFFECT_AMOUNT:
-        return any(term in source.casefold() for term in ("that much", "that many", "power", "toughness", "mana value", "where x"))
+        return any(
+            term in source.casefold()
+            for term in (
+                "that much",
+                "that many",
+                "power",
+                "toughness",
+                "mana value",
+                "where x",
+            )
+        )
     if probe_id == _PROBE_LINKED_EXILE_RETURN:
         return bool(re.search(r"\bexile\b.*\breturn\b", source, re.I | re.S))
     if probe_id == _PROBE_STACK_CONTROLLER_PAYMENT:
         return bool(re.search(r"counter target .+? unless .+? pays", source, re.I))
     if probe_id == _PROBE_FIXED_ANIMATION:
-        return 'until end of turn' in source.casefold() and any(word in source.casefold() for word in ('become','base power'))
+        return "until end of turn" in source.casefold() and any(
+            word in source.casefold() for word in ("become", "base power")
+        )
     if probe_id == _PROBE_FIXED_EFFECT_PAYMENT:
-        return 'if you do,' in source.casefold() and bool(re.search(r'you may (?:pay|discard|sacrifice) ',source,re.I))
+        return "if you do," in source.casefold() and bool(
+            re.search(r"you may (?:pay|discard|sacrifice) ", source, re.I)
+        )
     if probe_id == _PROBE_DECLARED_EFFECT_AMOUNT:
         # This only bounds the cohort. Actual lowering and strict runtime
         # binding below determine whether any card closes.
-        return bool(card_record is not None and not card_record.faces
-                    and re.search(r"\bX\b", source))
+        return bool(
+            card_record is not None
+            and not card_record.faces
+            and re.search(r"\bX\b", source)
+        )
     if probe_id == _PROBE_NAMED_COUNTER_DOUBLING:
-        return bool(re.search(r"double the number of [^\n.]+ counters on ",source,re.I))
+        return bool(
+            re.search(r"double the number of [^\n.]+ counters on ", source, re.I)
+        )
     if probe_id == _PROBE_PUBLIC_QUANTITY_MANA:
-        return bool(re.search(r"Add (?:\{[WUBRGC]\} for each|an amount of \{[WUBRGC]\} equal to|X mana )", source, re.I))
-    if probe_id == _PROBE_STATIC_CHARACTERISTIC_SETTING:
-        from quorune.compiler.fixed_characteristic_settings import fixed_characteristic_setting_handler
-        return any(fixed_characteristic_setting_handler(line) is not None for line in source.splitlines())
-    if probe_id == _PROBE_WHOLE_HAND_DISCARD:
-        return bool(re.search(r'\bdiscard(?:s)? (?:your|their)(?: entire)? hand',source,re.I))
-    if probe_id == _PROBE_COUNTER_PLACEMENT_EVENT:
-        from quorune.compiler.counter_placement_event_bindings import counter_placement_event_binding_spec
-        return any(counter_placement_event_binding_spec(line,card_name=card_record.name if card_record else None) is not None for line in source.splitlines())
-    if probe_id in {_PROBE_QUALIFIED_ZONE_EVENT, _PROBE_COUNTER_QUALIFIED_ZONE_EVENT}:
-        if card_record is None:
-            raise WorkSelectionCohortMeasurementError("Qualified zone query measurement requires card context")
-        for line in source.splitlines():
-            binding = qualified_public_zone_event_binding_spec(
-                trigger_ability_word_material_line(_without_parenthetical_reminder(line)),
-                card_name=str(card_record.name),
+        return bool(
+            re.search(
+                r"Add (?:\{[WUBRGC]\} for each|an amount of \{[WUBRGC]\} equal to|X mana )",
+                source,
+                re.I,
             )
-            if binding is not None and (
-                COUNTER_QUALIFIED_ZONE_CAPABILITY in binding.capabilities
-            ) == (probe_id == _PROBE_COUNTER_QUALIFIED_ZONE_EVENT):
-                return True
-        return False
+        )
+    if probe_id == _PROBE_STATIC_CHARACTERISTIC_SETTING:
+        from quorune.compiler.fixed_characteristic_settings import (
+            fixed_characteristic_setting_handler,
+        )
+
+        return any(
+            fixed_characteristic_setting_handler(line) is not None
+            for line in source.splitlines()
+        )
+    if probe_id == _PROBE_WHOLE_HAND_DISCARD:
+        return bool(
+            re.search(r"\bdiscard(?:s)? (?:your|their)(?: entire)? hand", source, re.I)
+        )
     if probe_id == _PROBE_BOUND_EFFECT_PROGRAM:
         return (" and " in source.casefold() or ". " in source) and any(
-            word in source.casefold() for word in ("target ", "each player", "each opponent", "you ")
+            word in source.casefold()
+            for word in ("target ", "each player", "each opponent", "you ")
         )
     if probe_id in {_PROBE_ENTRY_DESIGNATIONS, _PROBE_ENTRY_DESIGNATIONS_V2}:
-        return bool(re.search(r"As [^\n]+ enters, choose a (?:color|creature type)\.", source, re.IGNORECASE))
-    if probe_id == _PROBE_FIXED_CONTROL_UNTAP:
-        return "gain control" in source.casefold() or "choose not to untap" in source.casefold()
-    if probe_id == _PROBE_TEMPORARY_TARGET_INTERACTION:
-        return "target " in source.casefold() and "until end of turn" in source.casefold()
-    if probe_id == _PROBE_FIXED_HAND_INSPECTION:
-        if card_record is None or ability is None:
-            raise WorkSelectionCohortMeasurementError(
-                "Target-hand inspection measurement requires card context"
-            )
-        return any(
-            fixed_hand_inspection_effect_template(body) is not None
-            for body in _fixed_hand_inspection_instruction_candidates(
+        return bool(
+            re.search(
+                r"As [^\n]+ enters, choose a (?:color|creature type)\.",
                 source,
-                card_record=card_record,
-                ability=ability,
+                re.IGNORECASE,
             )
         )
+    if probe_id == _PROBE_FIXED_CONTROL_UNTAP:
+        return (
+            "gain control" in source.casefold()
+            or "choose not to untap" in source.casefold()
+        )
+    if probe_id == _PROBE_TEMPORARY_TARGET_INTERACTION:
+        return (
+            "target " in source.casefold()
+            and "until end of turn" in source.casefold()
+        )
+    return _matches_fixed_public_numeric_damage_target(source)
+
+
+def _match_keyword_and_reminder_probe(
+    probe_id: str,
+    source: str,
+    *,
+    card_record: Any | None = None,
+    ability: Mapping[str, Any] | None = None,
+) -> bool:
+    material = _without_parenthetical_reminder(source).strip()
     if probe_id == _PROBE_FIXED_COMBAT_ENTRY_KEYWORD_LIFECYCLES:
-        material = _without_parenthetical_reminder(source).strip()
         fixed_cost = r"(?:\{(?:\d+|[WUBRGC])\})+"
         return bool(
             re.fullmatch(r"Myriad\.?", material, re.IGNORECASE)
@@ -853,7 +976,6 @@ def _matches_probe(
             )
         )
     if probe_id == _PROBE_FIXED_KEYWORD_EVENT_EFFECTS:
-        material = _without_parenthetical_reminder(source).strip()
         return bool(
             re.fullmatch(r"Ingest\.?", material, re.IGNORECASE)
             or re.fullmatch(
@@ -863,6 +985,95 @@ def _matches_probe(
                 re.IGNORECASE,
             )
         )
+    if probe_id == _PROBE_STANDALONE_REMINDER_LINES:
+        transform = False
+        dryad_arbor = False
+        if card_record is not None and ability is not None:
+            face_type_line = _source_face_type_line(card_record, ability)
+            transform = str(getattr(card_record, "layout", "")) == "transform"
+            normalized_type = face_type_line.replace("—", " ").casefold()
+            dryad_arbor = (
+                "land creature" in normalized_type
+                and "forest dryad" in normalized_type
+            )
+        return is_nonexecuting_standalone_reminder(
+            source,
+            transform=transform,
+            dryad_arbor=dryad_arbor,
+        )
+    if probe_id == _PROBE_SPELL_HISTORY_TRANSFORMATIONS:
+        return bool(
+            re.fullmatch(r"(?:Daybound|Nightbound)\.?", material, re.IGNORECASE)
+            or re.fullmatch(
+                r"At the beginning of each upkeep, if (?:no spells were cast "
+                r"last turn|a player cast two or more spells last turn), "
+                r"transform .+?\.?",
+                material,
+                re.IGNORECASE,
+            )
+        )
+    if probe_id == _PROBE_PARTNER_WITH:
+        return (
+            partner_with_spec_for_material_line(
+                _without_parenthetical_reminder(source)
+            )
+            is not None
+        )
+    if probe_id == _PROBE_FIXED_MANA_MADNESS:
+        return (
+            fixed_madness_spec(
+                material_line=_without_parenthetical_reminder(source),
+                oracle_line=source,
+                line_index=0,
+            )
+            is not None
+        )
+    if probe_id == _PROBE_ORDINARY_SAGA_CHAPTER_PROGRAMS:
+        _require_probe_context(
+            card_record,
+            ability,
+            "Ordinary Saga chapter measurement requires card context",
+        )
+        _types, subtypes, _supertypes = type_parts(
+            _source_face_type_line(card_record, ability)
+        )
+        return "saga" in subtypes and saga_chapter_line(source) is not None
+    if probe_id == _PROBE_FIXED_FACE_DOWN_LIFECYCLE:
+        raw_material = _without_parenthetical_reminder(source)
+        method = compile_fixed_mana_face_down_method(raw_material)
+        if method is not None:
+            return method.method in {
+                DISGUISE_CAST_METHOD,
+                MEGAMORPH_CAST_METHOD,
+            }
+        binding = fixed_counter_trigger_binding(raw_material)
+        return bool(
+            binding is not None
+            and binding.event.value == "permanent.turned_face_up"
+            and binding.variant == "source_turned_face_up"
+        )
+    raw_material = _without_parenthetical_reminder(source)
+    match = re.fullmatch(
+        r"[A-Za-z][A-Za-z ']+\s+[—-]\s+(?P<body>.+)",
+        raw_material,
+    )
+    return bool(
+        match is not None
+        and re.match(
+            r"^(?:when|whenever|at the beginning of)\b",
+            match.group("body"),
+            re.IGNORECASE,
+        )
+    )
+
+
+def _match_cast_legality_and_cost_probe(
+    probe_id: str,
+    source: str,
+    *,
+    card_record: Any | None = None,
+    ability: Mapping[str, Any] | None = None,
+) -> bool:
     if probe_id == _PROBE_PUBLIC_STATIC_ACTION_LEGALITY:
         source_name = (
             _source_face_context(card_record, ability)[0]
@@ -893,27 +1104,191 @@ def _matches_probe(
                 "permission.action.additional-land-play.v1",
             }
         )
-    if probe_id == _PROBE_STANDALONE_REMINDER_LINES:
-        transform = False
-        dryad_arbor = False
-        if card_record is not None and ability is not None:
-            face_type_line = _source_face_type_line(card_record, ability)
-            transform = str(getattr(card_record, "layout", "")) == "transform"
-            normalized_type = face_type_line.replace("—", " ").casefold()
-            dryad_arbor = (
-                "land creature" in normalized_type
-                and "forest dryad" in normalized_type
-            )
-        return is_nonexecuting_standalone_reminder(
-            source,
-            transform=transform,
-            dryad_arbor=dryad_arbor,
+    if probe_id == _PROBE_SELF_SPELL_COST_REDUCTION:
+        return self_spell_cost_reduction_handler(source) is not None
+    if probe_id == _PROBE_PUBLIC_STATIC_CAST_COST_MODIFIER:
+        return public_cast_cost_modifier_template(source) is not None
+    if probe_id == _PROBE_PUBLIC_CAST_COST_MODIFIER_CLOSURE:
+        return bool(
+            self_spell_cost_reduction_handler(source) is not None
+            or static_fixed_spell_cost_reduction_handler(source) is not None
+            or public_cast_cost_modifier_v2_template(source) is not None
         )
-    if probe_id == _PROBE_FIXED_ATTACHMENT_ACTIONS:
-        if card_record is None or ability is None:
-            raise WorkSelectionCohortMeasurementError(
-                "Fixed attachment-action measurement requires card context"
+    if probe_id == _PROBE_FIXED_CAST_LIFECYCLES:
+        return fixed_cast_lifecycle_spec(source) is not None
+    if probe_id == _PROBE_FIXED_CASTING_SURFACE:
+        lifecycle = fixed_cast_lifecycle_spec(source)
+        return bool(
+            (
+                lifecycle is not None
+                and lifecycle.schema_version != HYBRID_WARP_LIFECYCLE_VERSION
             )
+            or public_cast_cost_modifier_template(source) is not None
+        )
+    return fixed_entry_return_requirement_spec(source) is not None
+
+
+def _match_zone_token_and_hand_probe(
+    probe_id: str,
+    source: str,
+    *,
+    card_record: Any | None = None,
+    ability: Mapping[str, Any] | None = None,
+) -> bool:
+    if probe_id == _PROBE_FIXED_HAND_INSPECTION:
+        _require_probe_context(
+            card_record,
+            ability,
+            "Target-hand inspection measurement requires card context",
+        )
+        return any(
+            fixed_hand_inspection_effect_template(body) is not None
+            for body in _fixed_hand_inspection_instruction_candidates(
+                source,
+                card_record=card_record,
+                ability=ability,
+            )
+        )
+    if probe_id == _PROBE_FIXED_TOKEN_PRODUCTION:
+        material = _without_parenthetical_reminder(source).strip()
+        if fixed_token_creation_effect_template(material) is not None:
+            return True
+        if card_record is None:
+            return False
+        afterlife_parts = tuple(
+            part.strip().rstrip(".") for part in material.split(",")
+        )
+        afterlife_matches = tuple(
+            re.fullmatch(
+                r"Afterlife (?P<count>[1-9]\d*)",
+                part,
+                re.IGNORECASE,
+            )
+            for part in afterlife_parts
+        )
+        return bool(
+            "Afterlife" in getattr(card_record, "keywords", ())
+            and afterlife_matches
+            and all(
+                match is not None and int(match.group("count")) <= 20
+                for match in afterlife_matches
+            )
+        )
+    if probe_id == _PROBE_TOKEN:
+        return any(
+            fixed_token_creation_effect_template(body) is not None
+            for body in _token_instruction_candidates(source)
+        )
+    if probe_id == _PROBE_EXILE:
+        return any(
+            targeted_exile_effect_template(body) is not None
+            or public_zone_move_effect_template(body) is not None
+            for body in _exile_instruction_candidates(source)
+        )
+    return any(
+        fixed_library_selection_effect_template(body) is not None
+        for body in _fixed_library_selection_instruction_candidates(source)
+    )
+
+
+def _match_activation_and_damage_probe(
+    probe_id: str,
+    source: str,
+    *,
+    card_record: Any | None = None,
+    ability: Mapping[str, Any] | None = None,
+) -> bool:
+    if probe_id == _PROBE_FIXED_ALL_DAMAGE_PREVENTION:
+        _require_probe_context(
+            card_record,
+            ability,
+            "All-damage prevention measurement requires card context",
+        )
+        return bool(
+            _fixed_all_damage_prevention_specs_for_ability(
+                source,
+                card_record=card_record,
+                ability=ability,
+            )
+        )
+    if probe_id == _PROBE_FIXED_ACTIVATION_ZONE_CHANGE_PREDICATES:
+        _require_probe_context(
+            card_record,
+            ability,
+            "Fixed activation zone-change measurement requires card context",
+        )
+        source_name, _source_is_permanent, _attachment_relation = (
+            _source_face_context(card_record, ability)
+        )
+        parsed = parse_activated_abilities(
+            card_name=source_name,
+            oracle_text=source,
+            keywords=getattr(card_record, "keywords", ()),
+        )
+        if len(parsed) != 1:
+            return False
+        lowered = fixed_activated_zone_change_cost(parsed[0])
+        return bool(
+            lowered.compiled_cost
+            and len(lowered.choices) == 1
+            and lowered.choices[0].fixed_zone_change_cost() is not None
+        )
+    if probe_id == _PROBE_FIXED_SOURCE_COUNTER_ACTIVATION_COST:
+        _require_probe_context(
+            card_record,
+            ability,
+            "Fixed source-counter activation-cost measurement requires card context",
+        )
+        source_name, _source_is_permanent, _attachment_relation = (
+            _source_face_context(card_record, ability)
+        )
+        parsed = parse_activated_abilities(
+            card_name=source_name,
+            oracle_text=source,
+            keywords=getattr(card_record, "keywords", ()),
+        )
+        return bool(
+            len(parsed) == 1
+            and parsed[0].compiled_cost
+            and parsed[0].source_counter_removal_cost is not None
+        )
+    _require_probe_context(
+        card_record,
+        ability,
+        "Fixed-regeneration measurement requires card context",
+    )
+    card_name, source_is_permanent, attachment_relation = (
+        _source_face_context(card_record, ability)
+    )
+    return any(
+        fixed_regeneration_effect_template(
+            body,
+            card_name=card_name,
+            source_is_permanent=source_is_permanent,
+            source_attachment_relation=attachment_relation,
+        )
+        is not None
+        or (
+            (template := destruction_effect_template(body)) is not None
+            and template.regeneration_prohibited
+        )
+        for body in _fixed_regeneration_instruction_candidates(source)
+    )
+
+
+def _match_attachment_and_characteristic_probe(
+    probe_id: str,
+    source: str,
+    *,
+    card_record: Any | None = None,
+    ability: Mapping[str, Any] | None = None,
+) -> bool:
+    if probe_id == _PROBE_FIXED_ATTACHMENT_ACTIONS:
+        _require_probe_context(
+            card_record,
+            ability,
+            "Fixed attachment-action measurement requires card context",
+        )
         material = _without_parenthetical_reminder(source).strip()
         source_name, _source_is_permanent, _attachment_relation = (
             _source_face_context(card_record, ability)
@@ -963,23 +1338,145 @@ def _matches_probe(
                 re.IGNORECASE,
             )
         )
-    if probe_id == _PROBE_FIXED_ALL_DAMAGE_PREVENTION:
-        if card_record is None or ability is None:
-            raise WorkSelectionCohortMeasurementError(
-                "All-damage prevention measurement requires card context"
-            )
+    if probe_id == _PROBE_TYPED_QUOTED_ABILITY_GRANT:
+        if card_record is None:
+            return False
+        source_name, _source_is_permanent, _attachment_relation = (
+            _source_face_context(card_record, ability or {})
+        )
         return bool(
-            _fixed_all_damage_prevention_specs_for_ability(
+            fixed_query_quoted_ability_text(source) is not None
+            or attached_quoted_ability_text(
                 source,
-                card_record=card_record,
-                ability=ability,
+                source_name=source_name,
+            )
+            is not None
+        )
+    if probe_id == _PROBE_FIXED_BATTLEFIELD_QUERY_CHARACTERISTIC:
+        return any(
+            handler(source) is not None
+            for handler in (
+                fixed_query_characteristic_grant_handler,
+                fixed_query_keyword_grant_handler,
+                fixed_power_toughness_anthem_handler,
             )
         )
-    if probe_id == _PROBE_SOURCE_COMBAT_GROWTH_TRIGGER:
-        if card_record is None or ability is None:
-            raise WorkSelectionCohortMeasurementError(
-                "Source combat-growth measurement requires card context"
+    if probe_id == _PROBE_ATTACHED_CHARACTERISTIC_CLOSURE:
+        _require_probe_context(
+            card_record,
+            ability,
+            "Attached-characteristic measurement requires card context",
+        )
+        source_name, _source_is_permanent, _attachment_relation = (
+            _source_face_context(card_record, ability)
+        )
+        return (
+            attached_fixed_characteristics_handler(
+                source,
+                source_name=source_name,
             )
+            is not None
+        )
+    _require_probe_context(
+        card_record,
+        ability,
+        "Typed public-state characteristic measurement requires card context",
+    )
+    source_name, _source_is_permanent, _attachment_relation = (
+        _source_face_context(card_record, ability)
+    )
+    return _matches_typed_public_state_characteristic_query(
+        source,
+        source_name=source_name,
+    )
+
+
+def _match_public_event_binding_probe(
+    probe_id: str,
+    source: str,
+    *,
+    card_record: Any | None = None,
+    ability: Mapping[str, Any] | None = None,
+) -> bool:
+    if probe_id == _PROBE_COUNTER_PLACEMENT_EVENT:
+        from quorune.compiler.counter_placement_event_bindings import (
+            counter_placement_event_binding_spec,
+        )
+
+        return any(
+            counter_placement_event_binding_spec(
+                line, card_name=card_record.name if card_record else None
+            )
+            is not None
+            for line in source.splitlines()
+        )
+    if probe_id in {_PROBE_QUALIFIED_ZONE_EVENT, _PROBE_COUNTER_QUALIFIED_ZONE_EVENT}:
+        _require_probe_context(
+            card_record,
+            ability,
+            "Qualified zone query measurement requires card context",
+            require_ability=False,
+        )
+        for line in source.splitlines():
+            binding = qualified_public_zone_event_binding_spec(
+                trigger_ability_word_material_line(
+                    _without_parenthetical_reminder(line)
+                ),
+                card_name=str(card_record.name),
+            )
+            if binding is not None and (
+                COUNTER_QUALIFIED_ZONE_CAPABILITY in binding.capabilities
+            ) == (probe_id == _PROBE_COUNTER_QUALIFIED_ZONE_EVENT):
+                return True
+        return False
+    event_probes: dict[str, tuple[str, Callable[..., bool]]] = {
+        _PROBE_TYPED_PUBLIC_EVENT_EFFECT_TRIGGER: (
+            "Typed public-event measurement requires card context",
+            _matches_typed_public_event_effect_trigger_probe,
+        ),
+        _PROBE_PUBLIC_EVENT_BINDING_CLOSURE: (
+            "Public event-binding closure measurement requires card context",
+            _matches_public_event_binding_closure_probe,
+        ),
+        _PROBE_PUBLIC_ACTION_EVENT_BINDING_CLOSURE: (
+            "Public-action event-binding closure measurement requires card context",
+            _matches_public_action_event_binding_closure_probe,
+        ),
+        _PROBE_FIXED_MULTI_EVENT_TRIGGER: (
+            "Fixed multi-event trigger measurement requires card context",
+            _matches_fixed_multi_event_trigger_probe,
+        ),
+        _PROBE_ABILITY_WORD_PUBLIC_EVENT_TRIGGER: (
+            "Ability-word public-event measurement requires card context",
+            _matches_ability_word_public_event_trigger_probe,
+        ),
+        _PROBE_SPELL_CAST_CHARACTERISTIC: (
+            "Spell-cast characteristic measurement requires card context",
+            _matches_spell_cast_characteristic_probe,
+        ),
+        _PROBE_TYPED_SPELL_CAST_FACT_PREDICATE: (
+            "Typed spell-cast fact measurement requires card context",
+            _matches_typed_spell_cast_fact_probe,
+        ),
+    }
+    message, matcher = event_probes[probe_id]
+    _require_probe_context(card_record, ability, message)
+    return matcher(source, card_record=card_record, ability=ability)
+
+
+def _match_trigger_effect_probe(
+    probe_id: str,
+    source: str,
+    *,
+    card_record: Any | None = None,
+    ability: Mapping[str, Any] | None = None,
+) -> bool:
+    if probe_id == _PROBE_SOURCE_COMBAT_GROWTH_TRIGGER:
+        _require_probe_context(
+            card_record,
+            ability,
+            "Source combat-growth measurement requires card context",
+        )
         card_name, _source_is_permanent, _attachment_relation = (
             _source_face_context(card_record, ability)
         )
@@ -996,162 +1493,12 @@ def _matches_probe(
             )[0]
             in FIXED_SOURCE_COMBAT_GROWTH_TEMPLATE_IDS
         )
-    if probe_id == _PROBE_SELF_SPELL_COST_REDUCTION:
-        return self_spell_cost_reduction_handler(source) is not None
-    if probe_id == _PROBE_PUBLIC_STATIC_CAST_COST_MODIFIER:
-        return public_cast_cost_modifier_template(source) is not None
-    if probe_id == _PROBE_PUBLIC_CAST_COST_MODIFIER_CLOSURE:
-        return bool(
-            self_spell_cost_reduction_handler(source) is not None
-            or static_fixed_spell_cost_reduction_handler(source) is not None
-            or public_cast_cost_modifier_v2_template(source) is not None
-        )
-    if probe_id == _PROBE_FIXED_CAST_LIFECYCLES:
-        return fixed_cast_lifecycle_spec(source) is not None
-    if probe_id == _PROBE_FIXED_CASTING_SURFACE:
-        lifecycle = fixed_cast_lifecycle_spec(source)
-        return bool(
-            (lifecycle is not None and lifecycle.schema_version != HYBRID_WARP_LIFECYCLE_VERSION)
-            or public_cast_cost_modifier_template(source) is not None
-        )
-    if probe_id == _PROBE_FIXED_ENTRY_RETURN_REQUIREMENTS:
-        return fixed_entry_return_requirement_spec(source) is not None
-    if probe_id == _PROBE_FIXED_PUBLIC_NUMERIC_DAMAGE_TARGET:
-        return _matches_fixed_public_numeric_damage_target(source)
-    if probe_id == _PROBE_SPELL_HISTORY_TRANSFORMATIONS:
-        material = _without_parenthetical_reminder(source).strip()
-        return bool(
-            re.fullmatch(r"(?:Daybound|Nightbound)\.?", material, re.IGNORECASE)
-            or re.fullmatch(
-                r"At the beginning of each upkeep, if (?:no spells were cast "
-                r"last turn|a player cast two or more spells last turn), "
-                r"transform .+?\.?",
-                material,
-                re.IGNORECASE,
-            )
-        )
-    if probe_id == _PROBE_FIXED_TOKEN_PRODUCTION:
-        material = _without_parenthetical_reminder(source).strip()
-        if fixed_token_creation_effect_template(material) is not None:
-            return True
-        if card_record is None:
-            return False
-        afterlife_parts = tuple(
-            part.strip().rstrip(".") for part in material.split(",")
-        )
-        afterlife_matches = tuple(
-            re.fullmatch(
-                r"Afterlife (?P<count>[1-9]\d*)",
-                part,
-                re.IGNORECASE,
-            )
-            for part in afterlife_parts
-        )
-        return bool(
-            "Afterlife" in getattr(card_record, "keywords", ())
-            and afterlife_matches
-            and all(
-                match is not None
-                and int(match.group("count")) <= 20
-                for match in afterlife_matches
-            )
-        )
-    if probe_id == _PROBE_TYPED_QUOTED_ABILITY_GRANT:
-        if card_record is None:
-            return False
-        source_name, _source_is_permanent, _attachment_relation = (
-            _source_face_context(card_record, ability or {})
-        )
-        return bool(
-            fixed_query_quoted_ability_text(source) is not None
-            or attached_quoted_ability_text(
-                source,
-                source_name=source_name,
-            )
-            is not None
-        )
-    if probe_id == _PROBE_PARTNER_WITH:
-        return (
-            partner_with_spec_for_material_line(
-                _without_parenthetical_reminder(source)
-            )
-            is not None
-        )
-    if probe_id == _PROBE_FIXED_MANA_MADNESS:
-        material = _without_parenthetical_reminder(source)
-        return (
-            fixed_madness_spec(
-                material_line=material,
-                oracle_line=source,
-                line_index=0,
-            )
-            is not None
-        )
-    if probe_id == _PROBE_ORDINARY_SAGA_CHAPTER_PROGRAMS:
-        if card_record is None or ability is None:
-            raise WorkSelectionCohortMeasurementError(
-                "Ordinary Saga chapter measurement requires card context"
-            )
-        _types, subtypes, _supertypes = type_parts(
-            _source_face_type_line(card_record, ability)
-        )
-        return "saga" in subtypes and saga_chapter_line(source) is not None
-    if probe_id == _PROBE_FIXED_ACTIVATION_ZONE_CHANGE_PREDICATES:
-        if card_record is None or ability is None:
-            raise WorkSelectionCohortMeasurementError(
-                "Fixed activation zone-change measurement requires card context"
-            )
-        source_name, _source_is_permanent, _attachment_relation = (
-            _source_face_context(card_record, ability)
-        )
-        parsed = parse_activated_abilities(
-            card_name=source_name,
-            oracle_text=source,
-            keywords=getattr(card_record, "keywords", ()),
-        )
-        if len(parsed) != 1:
-            return False
-        lowered = fixed_activated_zone_change_cost(parsed[0])
-        return bool(
-            lowered.compiled_cost
-            and len(lowered.choices) == 1
-            and lowered.choices[0].fixed_zone_change_cost() is not None
-        )
-    if probe_id == _PROBE_FIXED_SOURCE_COUNTER_ACTIVATION_COST:
-        if card_record is None or ability is None:
-            raise WorkSelectionCohortMeasurementError(
-                "Fixed source-counter activation-cost measurement requires "
-                "card context"
-            )
-        source_name, _source_is_permanent, _attachment_relation = (
-            _source_face_context(card_record, ability)
-        )
-        parsed = parse_activated_abilities(
-            card_name=source_name,
-            oracle_text=source,
-            keywords=getattr(card_record, "keywords", ()),
-        )
-        return bool(
-            len(parsed) == 1
-            and parsed[0].compiled_cost
-            and parsed[0].source_counter_removal_cost is not None
-        )
-    if probe_id == _PROBE_TOKEN:
-        return any(
-            fixed_token_creation_effect_template(body) is not None
-            for body in _token_instruction_candidates(source)
-        )
-    if probe_id == _PROBE_EXILE:
-        return any(
-            targeted_exile_effect_template(body) is not None
-            or public_zone_move_effect_template(body) is not None
-            for body in _exile_instruction_candidates(source)
-        )
     if probe_id == _PROBE_OPTIONAL_EFFECT:
-        if card_record is None or ability is None:
-            raise WorkSelectionCohortMeasurementError(
-                "Fixed optional-effect measurement requires card context"
-            )
+        _require_probe_context(
+            card_record,
+            ability,
+            "Fixed optional-effect measurement requires card context",
+        )
         card_name, source_is_permanent, _attachment_relation = (
             _source_face_context(card_record, ability)
         )
@@ -1159,14 +1506,11 @@ def _matches_probe(
             _without_parenthetical_reminder(source),
             card_name=card_name,
         )
-        if (
-            binding is None
-            or binding.variant in {
-                *PUBLIC_EVENT_BINDING_CLOSURE_VARIANTS,
-                *PUBLIC_ACTION_EVENT_BINDING_CLOSURE_VARIANTS,
-                *MULTI_EVENT_BINDING_CLOSURE_VARIANTS,
-            }
-        ):
+        if binding is None or binding.variant in {
+            *PUBLIC_EVENT_BINDING_CLOSURE_VARIANTS,
+            *PUBLIC_ACTION_EVENT_BINDING_CLOSURE_VARIANTS,
+            *MULTI_EVENT_BINDING_CLOSURE_VARIANTS,
+        }:
             return False
         compile_effect = partial(
             _reviewed_atomic_effect_template,
@@ -1181,63 +1525,12 @@ def _matches_probe(
             is not None
             for body in _optional_effect_instruction_candidates(binding.body)
         )
-    if probe_id == _PROBE_TYPED_PUBLIC_EVENT_EFFECT_TRIGGER:
-        if card_record is None or ability is None:
-            raise WorkSelectionCohortMeasurementError(
-                "Typed public-event measurement requires card context"
-            )
-        return _matches_typed_public_event_effect_trigger_probe(
-            source,
-            card_record=card_record,
-            ability=ability,
-        )
-    if probe_id == _PROBE_PUBLIC_EVENT_BINDING_CLOSURE:
-        if card_record is None or ability is None:
-            raise WorkSelectionCohortMeasurementError(
-                "Public event-binding closure measurement requires card "
-                "context"
-            )
-        return _matches_public_event_binding_closure_probe(
-            source,
-            card_record=card_record,
-            ability=ability,
-        )
-    if probe_id == _PROBE_PUBLIC_ACTION_EVENT_BINDING_CLOSURE:
-        if card_record is None or ability is None:
-            raise WorkSelectionCohortMeasurementError(
-                "Public-action event-binding closure measurement requires "
-                "card context"
-            )
-        return _matches_public_action_event_binding_closure_probe(
-            source,
-            card_record=card_record,
-            ability=ability,
-        )
-    if probe_id == _PROBE_FIXED_MULTI_EVENT_TRIGGER:
-        if card_record is None or ability is None:
-            raise WorkSelectionCohortMeasurementError(
-                "Fixed multi-event trigger measurement requires card context"
-            )
-        return _matches_fixed_multi_event_trigger_probe(
-            source,
-            card_record=card_record,
-            ability=ability,
-        )
-    if probe_id == _PROBE_ABILITY_WORD_PUBLIC_EVENT_TRIGGER:
-        if card_record is None or ability is None:
-            raise WorkSelectionCohortMeasurementError(
-                "Ability-word public-event measurement requires card context"
-            )
-        return _matches_ability_word_public_event_trigger_probe(
-            source,
-            card_record=card_record,
-            ability=ability,
-        )
     if probe_id == _PROBE_OPTIONAL_MANA_PAYMENT:
-        if card_record is None or ability is None:
-            raise WorkSelectionCohortMeasurementError(
-                "Fixed optional mana-payment measurement requires card context"
-            )
+        _require_probe_context(
+            card_record,
+            ability,
+            "Fixed optional mana-payment measurement requires card context",
+        )
         card_name, source_is_permanent, attachment_relation = (
             _source_face_context(card_record, ability)
         )
@@ -1270,138 +1563,190 @@ def _matches_probe(
             )
             is not None
         )
-    if probe_id == _PROBE_REGENERATION:
-        if card_record is None or ability is None:
-            raise WorkSelectionCohortMeasurementError(
-                "Fixed-regeneration measurement requires card context"
-            )
-        card_name, source_is_permanent, attachment_relation = (
-            _source_face_context(card_record, ability)
-        )
-        return any(
-            fixed_regeneration_effect_template(
-                body,
-                card_name=card_name,
-                source_is_permanent=source_is_permanent,
-                source_attachment_relation=attachment_relation,
-            )
-            is not None
-            or (
-                (template := destruction_effect_template(body)) is not None
-                and template.regeneration_prohibited
-            )
-            for body in _fixed_regeneration_instruction_candidates(source)
-        )
-    if probe_id == _PROBE_SPELL_CAST_CHARACTERISTIC:
-        if card_record is None or ability is None:
-            raise WorkSelectionCohortMeasurementError(
-                "Spell-cast characteristic measurement requires card context"
-            )
-        return _matches_spell_cast_characteristic_probe(
-            source,
-            card_record=card_record,
-            ability=ability,
-        )
-    if probe_id == _PROBE_TYPED_SPELL_CAST_FACT_PREDICATE:
-        if card_record is None or ability is None:
-            raise WorkSelectionCohortMeasurementError(
-                "Typed spell-cast fact measurement requires card context"
-            )
-        return _matches_typed_spell_cast_fact_probe(
-            source,
-            card_record=card_record,
-            ability=ability,
-        )
-    if probe_id == _PROBE_FIXED_SOURCE_PRONOUN_DAMAGE_TRIGGER:
-        if card_record is None or ability is None:
-            raise WorkSelectionCohortMeasurementError(
-                "Fixed source-pronoun damage-trigger measurement requires "
-                "card context"
-            )
-        card_name, _source_is_permanent, _attachment_relation = (
-            _source_face_context(card_record, ability)
-        )
-        binding = _source_self_zone_trigger_match(
-            _without_parenthetical_reminder(source),
-            card_name=card_name,
-        )
-        return bool(
-            binding is not None
-            and binding.group("event").casefold() in {"enters", "dies"}
-            and source_pronoun_damage_effect_template(binding.group("body"))
-            is not None
-        )
-    if probe_id == _PROBE_FIXED_BATTLEFIELD_QUERY_CHARACTERISTIC:
-        return any(
-            handler(source) is not None
-            for handler in (
-                fixed_query_characteristic_grant_handler,
-                fixed_query_keyword_grant_handler,
-                fixed_power_toughness_anthem_handler,
-            )
-        )
-    if probe_id == _PROBE_ATTACHED_CHARACTERISTIC_CLOSURE:
-        if card_record is None or ability is None:
-            raise WorkSelectionCohortMeasurementError(
-                "Attached-characteristic measurement requires card context"
-            )
-        source_name, _source_is_permanent, _attachment_relation = (
-            _source_face_context(card_record, ability)
-        )
-        return (
-            attached_fixed_characteristics_handler(
-                source,
-                source_name=source_name,
-            )
-            is not None
-        )
-    if probe_id == _PROBE_FIXED_FACE_DOWN_LIFECYCLE:
-        material = _without_parenthetical_reminder(source)
-        method = compile_fixed_mana_face_down_method(material)
-        if method is not None:
-            return method.method in {
-                DISGUISE_CAST_METHOD,
-                MEGAMORPH_CAST_METHOD,
+    _require_probe_context(
+        card_record,
+        ability,
+        "Fixed source-pronoun damage-trigger measurement requires card context",
+    )
+    card_name, _source_is_permanent, _attachment_relation = (
+        _source_face_context(card_record, ability)
+    )
+    binding = _source_self_zone_trigger_match(
+        _without_parenthetical_reminder(source),
+        card_name=card_name,
+    )
+    return bool(
+        binding is not None
+        and binding.group("event").casefold() in {"enters", "dies"}
+        and source_pronoun_damage_effect_template(binding.group("body"))
+        is not None
+    )
+
+
+_PROBE_MATCHER_GROUPS: tuple[
+    tuple[frozenset[str], _ProbeCategoryMatcher], ...
+] = (
+    (
+        frozenset(
+            {
+                _PROBE_CAST_CREATURE_TARGET,
+                _PROBE_PERMANENT_PRICE,
+                _PROBE_BATCHED_SUPPORT,
+                _PROBE_KICKED_SPELL,
+                _PROBE_EVENT_CARD_RETURN,
+                _PROBE_TARGET_ANNOUNCEMENT,
+                _PROBE_KICKED_ENTRY,
+                _PROBE_COUNTED_ACTIVATION_COST,
+                _PROBE_SOURCE_MAINTENANCE,
+                _PROBE_SOURCE_SELF_REFERENCES,
+                _PROBE_TOKEN_COPY_RECIPE,
+                _PROBE_PUBLIC_COLLECTION_QUANTITY,
             }
-        binding = fixed_counter_trigger_binding(material)
-        return bool(
-            binding is not None
-            and binding.event.value == "permanent.turned_face_up"
-            and binding.variant == "source_turned_face_up"
+        ),
+        _match_batched_and_text_probe,
+    ),
+    (
+        frozenset(
+            {
+                _PROBE_TAP_STATE_EVENT,
+                _PROBE_SCALAR_EFFECT_AMOUNT,
+                _PROBE_LINKED_EXILE_RETURN,
+                _PROBE_STACK_CONTROLLER_PAYMENT,
+                _PROBE_FIXED_ANIMATION,
+                _PROBE_FIXED_EFFECT_PAYMENT,
+                _PROBE_DECLARED_EFFECT_AMOUNT,
+                _PROBE_NAMED_COUNTER_DOUBLING,
+                _PROBE_PUBLIC_QUANTITY_MANA,
+                _PROBE_STATIC_CHARACTERISTIC_SETTING,
+                _PROBE_WHOLE_HAND_DISCARD,
+                _PROBE_BOUND_EFFECT_PROGRAM,
+                _PROBE_ENTRY_DESIGNATIONS,
+                _PROBE_ENTRY_DESIGNATIONS_V2,
+                _PROBE_FIXED_CONTROL_UNTAP,
+                _PROBE_TEMPORARY_TARGET_INTERACTION,
+                _PROBE_FIXED_PUBLIC_NUMERIC_DAMAGE_TARGET,
+            }
+        ),
+        _match_effect_pattern_and_state_probe,
+    ),
+    (
+        frozenset(
+            {
+                _PROBE_FIXED_COMBAT_ENTRY_KEYWORD_LIFECYCLES,
+                _PROBE_FIXED_KEYWORD_EVENT_EFFECTS,
+                _PROBE_STANDALONE_REMINDER_LINES,
+                _PROBE_SPELL_HISTORY_TRANSFORMATIONS,
+                _PROBE_PARTNER_WITH,
+                _PROBE_FIXED_MANA_MADNESS,
+                _PROBE_ORDINARY_SAGA_CHAPTER_PROGRAMS,
+                _PROBE_FIXED_FACE_DOWN_LIFECYCLE,
+                _PROBE_TRIGGER_ABILITY_WORD_CARRIER,
+            }
+        ),
+        _match_keyword_and_reminder_probe,
+    ),
+    (
+        frozenset(
+            {
+                _PROBE_PUBLIC_STATIC_ACTION_LEGALITY,
+                _PROBE_PUBLIC_LIBRARY_ACTION_PERMISSIONS,
+                _PROBE_SELF_SPELL_COST_REDUCTION,
+                _PROBE_PUBLIC_STATIC_CAST_COST_MODIFIER,
+                _PROBE_PUBLIC_CAST_COST_MODIFIER_CLOSURE,
+                _PROBE_FIXED_CAST_LIFECYCLES,
+                _PROBE_FIXED_CASTING_SURFACE,
+                _PROBE_FIXED_ENTRY_RETURN_REQUIREMENTS,
+            }
+        ),
+        _match_cast_legality_and_cost_probe,
+    ),
+    (
+        frozenset(
+            {
+                _PROBE_FIXED_HAND_INSPECTION,
+                _PROBE_FIXED_TOKEN_PRODUCTION,
+                _PROBE_TOKEN,
+                _PROBE_EXILE,
+                _PROBE_FIXED_LIBRARY_SELECTION,
+            }
+        ),
+        _match_zone_token_and_hand_probe,
+    ),
+    (
+        frozenset(
+            {
+                _PROBE_FIXED_ALL_DAMAGE_PREVENTION,
+                _PROBE_FIXED_ACTIVATION_ZONE_CHANGE_PREDICATES,
+                _PROBE_FIXED_SOURCE_COUNTER_ACTIVATION_COST,
+                _PROBE_REGENERATION,
+            }
+        ),
+        _match_activation_and_damage_probe,
+    ),
+    (
+        frozenset(
+            {
+                _PROBE_FIXED_ATTACHMENT_ACTIONS,
+                _PROBE_TYPED_QUOTED_ABILITY_GRANT,
+                _PROBE_FIXED_BATTLEFIELD_QUERY_CHARACTERISTIC,
+                _PROBE_ATTACHED_CHARACTERISTIC_CLOSURE,
+                _PROBE_TYPED_PUBLIC_STATE_CHARACTERISTIC_QUERY,
+            }
+        ),
+        _match_attachment_and_characteristic_probe,
+    ),
+    (
+        frozenset(
+            {
+                _PROBE_COUNTER_PLACEMENT_EVENT,
+                _PROBE_QUALIFIED_ZONE_EVENT,
+                _PROBE_COUNTER_QUALIFIED_ZONE_EVENT,
+                _PROBE_TYPED_PUBLIC_EVENT_EFFECT_TRIGGER,
+                _PROBE_PUBLIC_EVENT_BINDING_CLOSURE,
+                _PROBE_PUBLIC_ACTION_EVENT_BINDING_CLOSURE,
+                _PROBE_FIXED_MULTI_EVENT_TRIGGER,
+                _PROBE_ABILITY_WORD_PUBLIC_EVENT_TRIGGER,
+                _PROBE_SPELL_CAST_CHARACTERISTIC,
+                _PROBE_TYPED_SPELL_CAST_FACT_PREDICATE,
+            }
+        ),
+        _match_public_event_binding_probe,
+    ),
+    (
+        frozenset(
+            {
+                _PROBE_SOURCE_COMBAT_GROWTH_TRIGGER,
+                _PROBE_OPTIONAL_EFFECT,
+                _PROBE_OPTIONAL_MANA_PAYMENT,
+                _PROBE_FIXED_SOURCE_PRONOUN_DAMAGE_TRIGGER,
+            }
+        ),
+        _match_trigger_effect_probe,
+    ),
+)
+
+_PROBE_MATCHERS: dict[str, _ProbeCategoryMatcher] = {
+    probe_id: matcher
+    for probe_ids, matcher in _PROBE_MATCHER_GROUPS
+    for probe_id in probe_ids
+}
+
+
+def _matches_probe(
+    probe_id: str,
+    source: str,
+    *,
+    card_record: Any | None = None,
+    ability: Mapping[str, Any] | None = None,
+) -> bool:
+    matcher = _PROBE_MATCHERS.get(probe_id)
+    if matcher is None:
+        raise WorkSelectionCohortMeasurementError(
+            f"Unknown cohort measurement probe: {probe_id}"
         )
-    if probe_id == _PROBE_TYPED_PUBLIC_STATE_CHARACTERISTIC_QUERY:
-        if card_record is None or ability is None:
-            raise WorkSelectionCohortMeasurementError(
-                "Typed public-state characteristic measurement requires card context"
-            )
-        source_name, _source_is_permanent, _attachment_relation = (
-            _source_face_context(card_record, ability)
-        )
-        return _matches_typed_public_state_characteristic_query(
-            source,
-            source_name=source_name,
-        )
-    if probe_id == _PROBE_FIXED_LIBRARY_SELECTION:
-        return any(
-            fixed_library_selection_effect_template(body) is not None
-            for body in _fixed_library_selection_instruction_candidates(
-                source
-            )
-        )
-    if probe_id == _PROBE_TRIGGER_ABILITY_WORD_CARRIER:
-        material = _without_parenthetical_reminder(source)
-        match = re.fullmatch(
-            r"[A-Za-z][A-Za-z ']+\s+[—-]\s+(?P<body>.+)",
-            material,
-        )
-        return bool(
-            match is not None
-            and re.match(
-                r"^(?:when|whenever|at the beginning of)\b",
-                match.group("body"),
-                re.IGNORECASE,
-            )
-        )
-    raise WorkSelectionCohortMeasurementError(
-        f"Unknown cohort measurement probe: {probe_id}"
+    return matcher(
+        probe_id,
+        source,
+        card_record=card_record,
+        ability=ability,
     )

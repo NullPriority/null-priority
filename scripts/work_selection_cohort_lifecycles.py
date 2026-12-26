@@ -88,6 +88,39 @@ _FIXED_MANA_MADNESS_FAMILIES = frozenset(
 )
 
 
+def _represented_entry_return_carriers(
+    compiled: Any,
+    carriers: list[Mapping[str, Any]],
+) -> list[Mapping[str, Any]]:
+    represented: list[Mapping[str, Any]] = []
+    for ability in carriers:
+        face_id = str(ability.get("face_id") or "front")
+        source_line = int(ability["source_line"])
+        face = next(
+            (value for value in compiled.faces if value.face_id == face_id),
+            None,
+        )
+        if face is None:
+            continue
+        nodes = [
+            node
+            for node in face.nodes
+            if node.span.line == source_line
+            and node.exact
+            and node.template_id
+            == "fixed-typed-effect-entry-return-public-zone-trigger-v1"
+            and len(node.effects) == 1
+            and node.effects[0].get("op")
+            in {"bounce", "choose_cards_apnap", "choose_option"}
+            and CURRENT_ABILITY_FRAGMENT_COVERAGE in node.runtime_coverage
+            and "choice.controller.fixed_return_owner_hand"
+            in node.capability_dependencies
+        ]
+        if len(nodes) == 1:
+            represented.append(ability)
+    return represented
+
+
 def _fixed_entry_return_requirement_measurement(
     *,
     frontier: Mapping[str, Any],
@@ -133,32 +166,7 @@ def _fixed_entry_return_requirement_measurement(
             capability_registry=registry,
             capability_profile="commander_review",
         )
-        represented: list[Mapping[str, Any]] = []
-        for ability in carriers:
-            face_id = str(ability.get("face_id") or "front")
-            source_line = int(ability["source_line"])
-            face = next(
-                (value for value in compiled.faces if value.face_id == face_id),
-                None,
-            )
-            if face is None:
-                continue
-            nodes = [
-                node
-                for node in face.nodes
-                if node.span.line == source_line
-                and node.exact
-                and node.template_id
-                == "fixed-typed-effect-entry-return-public-zone-trigger-v1"
-                and len(node.effects) == 1
-                and node.effects[0].get("op")
-                in {"bounce", "choose_cards_apnap", "choose_option"}
-                and CURRENT_ABILITY_FRAGMENT_COVERAGE in node.runtime_coverage
-                and "choice.controller.fixed_return_owner_hand"
-                in node.capability_dependencies
-            ]
-            if len(nodes) == 1:
-                represented.append(ability)
+        represented = _represented_entry_return_carriers(compiled, carriers)
         if represented:
             represented_by_card[oracle_id] = represented
             compiled_by_card[oracle_id] = compiled
@@ -408,6 +416,21 @@ def _public_cast_cost_modifier_closure_measurement(
     )
 
 
+def _suspend_represented_lines(compiled: Any) -> set[int]:
+    return {
+        node.span.line
+        for face in compiled.faces
+        for node in face.nodes
+        if node.exact
+        and node.template_id == "fixed-public-cast-lifecycle-v1"
+        and any(
+            isinstance(handler.get("lifecycle"), Mapping)
+            and handler["lifecycle"].get("kind") == "suspend"
+            for handler in node.handlers
+        )
+    }
+
+
 def _fixed_suspend_lifecycle_measurement(
     *,
     frontier: Mapping[str, Any],
@@ -463,18 +486,7 @@ def _fixed_suspend_lifecycle_measurement(
             capability_registry=registry,
             capability_profile="commander_review",
         )
-        represented_lines = {
-            node.span.line
-            for face in compiled.faces
-            for node in face.nodes
-            if node.exact
-            and node.template_id == "fixed-public-cast-lifecycle-v1"
-            and any(
-                isinstance(handler.get("lifecycle"), Mapping)
-                and handler["lifecycle"].get("kind") == "suspend"
-                for handler in node.handlers
-            )
-        }
+        represented_lines = _suspend_represented_lines(compiled)
         represented = [
             ability
             for ability in suspend_abilities
@@ -1117,6 +1129,35 @@ def _spell_history_transformation_measurement(
     )
 
 
+def _count_represented_madness_carriers(
+    compiled: Any,
+    candidates: list[Mapping[str, Any]],
+    templates: set[str],
+) -> int:
+    represented = 0
+    for ability in candidates:
+        face_id = str(ability.get("face_id") or "front")
+        source_line = int(ability.get("source_line") or 0)
+        face = next(
+            (value for value in compiled.faces if value.face_id == face_id),
+            None,
+        )
+        nodes = (
+            [
+                node
+                for node in face.nodes
+                if node.span.line == source_line
+                and node.exact
+                and node.template_id in templates
+            ]
+            if face is not None
+            else []
+        )
+        if len(nodes) == 2 and {node.template_id for node in nodes} == templates:
+            represented += 1
+    return represented
+
+
 def _fixed_mana_madness_measurement(
     *,
     frontier: Mapping[str, Any],
@@ -1184,31 +1225,9 @@ def _fixed_mana_madness_measurement(
             capability_registry=registry,
             capability_profile="commander_review",
         )
-        represented = 0
-        for ability in candidates:
-            face_id = str(ability.get("face_id") or "front")
-            source_line = int(ability.get("source_line") or 0)
-            face = next(
-                (
-                    value
-                    for value in compiled.faces
-                    if value.face_id == face_id
-                ),
-                None,
-            )
-            nodes = (
-                [
-                    node
-                    for node in face.nodes
-                    if node.span.line == source_line
-                    and node.exact
-                    and node.template_id in templates
-                ]
-                if face is not None
-                else []
-            )
-            if len(nodes) == 2 and {node.template_id for node in nodes} == templates:
-                represented += 1
+        represented = _count_represented_madness_carriers(
+            compiled, candidates, templates,
+        )
         if not represented:
             unsupported_grammar_cards.add(oracle_id)
             continue

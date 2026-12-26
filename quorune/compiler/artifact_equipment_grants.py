@@ -107,6 +107,80 @@ def _restricted_equip_fragment(face_id: str, line: int, slot: int, cap: str, spe
     return ability_fragment_to_dict(fragment)
 
 
+def _compile_artifact_equip_slot(
+    *, values, base_args, compiled, compile_pair, equip_keyword_catalog_node, offset: int, cap: str, spec,
+):
+    if spec.restricted:
+        frag = _restricted_equip_fragment(values["face_id"], values["line"], offset, cap, spec)
+        if frag is None:
+            return None
+        return frag, ("attachment.equip.fixed_restricted",), None
+
+    inner = (
+        f"{spec.cost_text}: Attach this Equipment to target creature you control. "
+        "Activate only as a sorcery."
+    )
+    from dataclasses import replace as dc_replace
+    from ..oracle_ir import compile_oracle_card as _compile_card
+
+    def _compile_equip_inner(**inner_vals):
+        token = dc_replace(
+            values["record"],
+            name="Granted Equipment",
+            type_line="Artifact — Equipment",
+            oracle_text=inner,
+            mana_cost="",
+            mana_value=0,
+            power=None,
+            toughness=None,
+            loyalty=None,
+            defense=None,
+            keywords=(),
+            layout="normal",
+            faces=(),
+            raw={},
+        )
+        inner_ir = _compile_card(
+            token,
+            capability_registry=values["capability_registry"],
+            capability_profile=values["capability_profile"],
+        )
+        if inner_ir.status != "exact" or len(inner_ir.faces) != 1 or len(inner_ir.faces[0].nodes) != 1:
+            return None
+        node = dc_replace(
+            inner_ir.faces[0].nodes[0],
+            node_id=inner_vals["node_id"],
+            span=inner_vals["span"],
+        )
+        return equip_keyword_catalog_node(
+            node,
+            cost_text=spec.cost_text,
+            registry=values["capability_registry"],
+            profile=values["capability_profile"],
+        )
+
+    equip_args = {**base_args, "compile_inner": _compile_equip_inner}
+    equip_pair = compile_pair(
+        **equip_args,
+        node_id=f"{values['node_id']}:quoted-ability:{offset}",
+        quoted=inner,
+        compile_shell=compiled,
+        runtime_coverage="artifact_equipment_conversion_grant",
+        dependency_reason=(
+            "Artifact-to-Equipment conversion requires the closed Equipment conversion capability"
+        ),
+        residuals=[],
+    )
+    if equip_pair is None or not equip_pair[0].handlers:
+        return None
+    equip_shell, equip_node = equip_pair
+    return (
+        equip_shell.handlers[0]["modifier"]["add_ability_fragments"][0],
+        equip_shell.capability_dependencies,
+        equip_node,
+    )
+
+
 def artifact_equipment_conversion_nodes(**values):
     shell = artifact_equipment_conversion_shell(values["material_line"])
     if shell is None:
@@ -173,74 +247,23 @@ def artifact_equipment_conversion_nodes(**values):
 
     # Slots 2..3: equip {N} and/or equip <Subtype> {N}.
     for offset, (cap, spec) in enumerate(equip_specs, start=2):
-        if spec.restricted:
-            frag = _restricted_equip_fragment(values["face_id"], values["line"], offset, cap, spec)
-            if frag is None:
-                return None
-            fragments.append(frag)
-            required.add("attachment.equip.fixed_restricted")
-            continue
-        inner = (
-            f"{spec.cost_text}: Attach this Equipment to target creature you control. "
-            "Activate only as a sorcery."
+        slot = _compile_artifact_equip_slot(
+            values=values,
+            base_args=base_args,
+            compiled=compiled,
+            compile_pair=_compile_granted_ability_pair,
+            equip_keyword_catalog_node=equip_keyword_catalog_node,
+            offset=offset,
+            cap=cap,
+            spec=spec,
         )
-        from dataclasses import replace as dc_replace
-        from ..oracle_ir import compile_oracle_card as _compile_card
-
-        def _compile_equip_inner(**inner_vals):
-            token = dc_replace(
-                values["record"],
-                name="Granted Equipment",
-                type_line="Artifact — Equipment",
-                oracle_text=inner,
-                mana_cost="",
-                mana_value=0,
-                power=None,
-                toughness=None,
-                loyalty=None,
-                defense=None,
-                keywords=(),
-                layout="normal",
-                faces=(),
-                raw={},
-            )
-            inner_ir = _compile_card(
-                token,
-                capability_registry=values["capability_registry"],
-                capability_profile=values["capability_profile"],
-            )
-            if inner_ir.status != "exact" or len(inner_ir.faces) != 1 or len(inner_ir.faces[0].nodes) != 1:
-                return None
-            node = dc_replace(
-                inner_ir.faces[0].nodes[0],
-                node_id=inner_vals["node_id"],
-                span=inner_vals["span"],
-            )
-            return equip_keyword_catalog_node(
-                node,
-                cost_text=spec.cost_text,
-                registry=values["capability_registry"],
-                profile=values["capability_profile"],
-            )
-
-        equip_args = {**base_args, "compile_inner": _compile_equip_inner}
-        equip_pair = _compile_granted_ability_pair(
-            **equip_args,
-            node_id=f"{values['node_id']}:quoted-ability:{offset}",
-            quoted=inner,
-            compile_shell=compiled,
-            runtime_coverage="artifact_equipment_conversion_grant",
-            dependency_reason=(
-                "Artifact-to-Equipment conversion requires the closed Equipment conversion capability"
-            ),
-            residuals=[],
-        )
-        if equip_pair is None or not equip_pair[0].handlers:
+        if slot is None:
             return None
-        equip_shell, equip_node = equip_pair
-        required.update(equip_shell.capability_dependencies)
-        fragments.append(equip_shell.handlers[0]["modifier"]["add_ability_fragments"][0])
-        nodes.append(equip_node)
+        frag, deps, equip_node = slot
+        fragments.append(frag)
+        required.update(deps)
+        if equip_node is not None:
+            nodes.append(equip_node)
 
     required.update(static_shell.capability_dependencies)
 

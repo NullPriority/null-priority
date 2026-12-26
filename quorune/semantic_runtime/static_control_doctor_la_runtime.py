@@ -722,116 +722,45 @@ def expire_im_a_doctor_at_cleanup(
     return results
 
 
-def _execute_laan_noonien_singh(
+def _laan_fizzle(
     sink: Any,
-    intent: LaAnNoonienSinghIntent,
+    actor: str,
+    source_ref: str,
+    source_oid: str,
+    turn_seq: int,
+    current_total_power: int,
+    reason: str,
+    message: str,
+    target_ref: str | None = None,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    _players = getattr(state, "players", None) or {}
-    actor = intent.actor
-    actor_pstate = _players.get(actor)
-    _source = _card_by_ref(sink, intent.source_ref) if intent.source_ref else None
-    source_oid = str(getattr(_source, "object_id", "") or "") if _source is not None else ""
-    turn_seq = intent.turn_sequence or _current_turn_sequence(sink)
-    current_total_power = total_controlled_creature_power(sink, actor)
+    details: dict[str, Any] = {
+        "source_ref": source_ref,
+        "source_object_id": source_oid,
+        "controller": actor,
+        "total_power": current_total_power,
+        "resolved": False,
+        "reason": reason,
+        "turn_sequence": turn_seq,
+    }
+    if target_ref is not None:
+        details["target_ref"] = target_ref
+    _log_event(sink, actor, LAAN_EVENT, message, details)
+    return LAAN_EVENT, details
 
-    if not intent.trigger_condition_met:
-        details = {
-            "source_ref": intent.source_ref,
-            "source_object_id": source_oid,
-            "controller": actor,
-            "total_power": current_total_power,
-            "resolved": False,
-            "reason": "total_power_below_8",
-            "turn_sequence": turn_seq,
-        }
-        _log_event(
-            sink,
-            actor,
-            LAAN_EVENT,
-            f"{LAAN_NAME} did not trigger (total power {current_total_power} < {LAAN_TOTAL_POWER_THRESHOLD})",
-            details,
-        )
-        return LAAN_EVENT, details
 
-    target_ref = intent.target_ref
-    if not target_ref:
-        details = {
-            "source_ref": intent.source_ref,
-            "source_object_id": source_oid,
-            "controller": actor,
-            "total_power": current_total_power,
-            "resolved": False,
-            "reason": "no_target",
-            "turn_sequence": turn_seq,
-        }
-        _log_event(sink, actor, LAAN_EVENT, f"{LAAN_NAME} had no target", details)
-        return LAAN_EVENT, details
-
-    card = _card_by_ref(sink, target_ref)
-    if card is None or not _on_battlefield(card):
-        details = {
-            "source_ref": intent.source_ref,
-            "source_object_id": source_oid,
-            "controller": actor,
-            "target_ref": target_ref,
-            "total_power": current_total_power,
-            "resolved": False,
-            "reason": "not_on_battlefield",
-            "turn_sequence": turn_seq,
-        }
-        _log_event(
-            sink,
-            actor,
-            LAAN_EVENT,
-            f"{LAAN_NAME} fizzled (not on battlefield)",
-            details,
-        )
-        return LAAN_EVENT, details
-
-    if not _is_creature(sink, card):
-        details = {
-            "source_ref": intent.source_ref,
-            "source_object_id": source_oid,
-            "controller": actor,
-            "target_ref": target_ref,
-            "total_power": current_total_power,
-            "resolved": False,
-            "reason": "not_a_creature",
-            "turn_sequence": turn_seq,
-        }
-        _log_event(
-            sink,
-            actor,
-            LAAN_EVENT,
-            f"{LAAN_NAME} fizzled (not a creature)",
-            details,
-        )
-        return LAAN_EVENT, details
-
-    if not _is_targetable_by_laan(sink, card, actor):
-        details = {
-            "source_ref": intent.source_ref,
-            "source_object_id": source_oid,
-            "controller": actor,
-            "target_ref": target_ref,
-            "total_power": current_total_power,
-            "resolved": False,
-            "reason": "no_longer_targetable",
-            "turn_sequence": turn_seq,
-        }
-        _log_event(
-            sink,
-            actor,
-            LAAN_EVENT,
-            f"{LAAN_NAME} fizzled (not targetable)",
-            details,
-        )
-        return LAAN_EVENT, details
-
+def _apply_laan_cant_block(
+    state: Any,
+    actor: str,
+    actor_pstate: Any,
+    card: Any,
+    source_ref: str,
+    source_oid: str,
+    turn_seq: int,
+    current_total_power: int,
+) -> dict[str, Any]:
     target_oid = str(getattr(card, "object_id", "") or "")
     source_tag = (
-        f"{LAAN_ANNOTATION}:{source_oid or intent.source_ref}:"
+        f"{LAAN_ANNOTATION}:{source_oid or source_ref}:"
         f"{target_oid}:{turn_seq}"
     )
 
@@ -846,7 +775,7 @@ def _execute_laan_noonien_singh(
 
     rider = {
         "source_object_id": source_oid,
-        "source_ref": intent.source_ref,
+        "source_ref": source_ref,
         "target_object_id": target_oid,
         "target_ref": str(card.ref),
         "controller": actor,
@@ -859,15 +788,10 @@ def _execute_laan_noonien_singh(
     }
     if actor_pstate is not None:
         _ensure_stats_list(actor_pstate, LAAN_STATS_KEY).append(rider)
-    _ensure_annotations_list(state).append(
-        {
-            "kind": LAAN_ANNOTATION,
-            **rider,
-        }
-    )
+    _ensure_annotations_list(state).append({"kind": LAAN_ANNOTATION, **rider})
 
-    details = {
-        "source_ref": intent.source_ref,
+    return {
+        "source_ref": source_ref,
         "source_object_id": source_oid,
         "controller": actor,
         "target_ref": str(card.ref),
@@ -877,6 +801,55 @@ def _execute_laan_noonien_singh(
         "resolved": True,
         "turn_sequence": turn_seq,
     }
+
+
+def _execute_laan_noonien_singh(
+    sink: Any,
+    intent: LaAnNoonienSinghIntent,
+) -> tuple[str, dict[str, Any]]:
+    state = _resolve_state(sink)
+    _players = getattr(state, "players", None) or {}
+    actor = intent.actor
+    actor_pstate = _players.get(actor)
+    _source = _card_by_ref(sink, intent.source_ref) if intent.source_ref else None
+    source_oid = str(getattr(_source, "object_id", "") or "") if _source is not None else ""
+    turn_seq = intent.turn_sequence or _current_turn_sequence(sink)
+    current_total_power = total_controlled_creature_power(sink, actor)
+
+    if not intent.trigger_condition_met:
+        return _laan_fizzle(
+            sink, actor, intent.source_ref, source_oid, turn_seq, current_total_power,
+            "total_power_below_8",
+            f"{LAAN_NAME} did not trigger (total power {current_total_power} < {LAAN_TOTAL_POWER_THRESHOLD})",
+        )
+
+    target_ref = intent.target_ref
+    if not target_ref:
+        return _laan_fizzle(
+            sink, actor, intent.source_ref, source_oid, turn_seq, current_total_power,
+            "no_target", f"{LAAN_NAME} had no target",
+        )
+
+    card = _card_by_ref(sink, target_ref)
+    if card is None or not _on_battlefield(card):
+        return _laan_fizzle(
+            sink, actor, intent.source_ref, source_oid, turn_seq, current_total_power,
+            "not_on_battlefield", f"{LAAN_NAME} fizzled (not on battlefield)", target_ref,
+        )
+    if not _is_creature(sink, card):
+        return _laan_fizzle(
+            sink, actor, intent.source_ref, source_oid, turn_seq, current_total_power,
+            "not_a_creature", f"{LAAN_NAME} fizzled (not a creature)", target_ref,
+        )
+    if not _is_targetable_by_laan(sink, card, actor):
+        return _laan_fizzle(
+            sink, actor, intent.source_ref, source_oid, turn_seq, current_total_power,
+            "no_longer_targetable", f"{LAAN_NAME} fizzled (not targetable)", target_ref,
+        )
+
+    details = _apply_laan_cant_block(
+        state, actor, actor_pstate, card, intent.source_ref, source_oid, turn_seq, current_total_power
+    )
     _log_event(
         sink,
         actor,

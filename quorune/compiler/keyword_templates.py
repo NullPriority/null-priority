@@ -119,6 +119,128 @@ def exact_keyword_material(material_line, keywords):
     return material_line
 
 
+_DASH_KEYWORD_PATTERNS = (
+    ("morph", re.compile(r"Morph[—-]", re.I)),
+    ("kicker", re.compile(r"Kicker—", re.I)),
+    ("squad", re.compile(r"Squad\s*[—–-]", re.I)),
+    ("evoke", re.compile(r"Evoke\s*[—–-]", re.I)),
+)
+_WHOLE_LINE_KEYWORD_PATTERNS = (
+    ("enchant", re.compile(r"enchant\s+.+", re.IGNORECASE), True),
+    ("flashback", re.compile(r"flashback(?:\s|[—–])", re.IGNORECASE), False),
+    ("escape", re.compile(r"escape[—–-]", re.IGNORECASE), False),
+    ("buyback", re.compile(r"Buyback[—–-]", re.I), False),
+)
+_RESOLUTION_ACTION_RE = re.compile(r"(?:support|bolster|amass)\s+.+")
+_SUSPEND_VALUE_RE = re.compile(
+    r"[1-9][0-9]*[\-\u2013\u2014\ufffd]"
+    r"(?:\{(?:0|[1-9][0-9]*|[WUBRGC])\})+"
+    r"(?:\s+\(.*\))?",
+    re.IGNORECASE,
+)
+
+
+def _match_whole_line_keyword(
+    text: str,
+    material: str,
+    known: set[str],
+) -> tuple[str, ...] | None:
+    if "fortify" in known and fixed_fortify_ability_spec(material) is not None:
+        return ("fortify",)
+    if fixed_equip_ability_spec(material) is not None:
+        return ("equip",)
+    for mechanic, pattern in _DASH_KEYWORD_PATTERNS:
+        if mechanic in known and pattern.match(material):
+            return (mechanic,)
+    if "echo" in known:
+        if re.match(r"Echo\s*[—–-]", material, re.I):
+            return ("echo",)
+        from .echo_nodes import parse_variable_echo_cost
+        if parse_variable_echo_cost(material) is not None:
+            return ("echo",)
+    # Apply the same metadata contract to every printed instance, including
+    # catalogs listing each specific landcycling keyword separately.
+    cycling_parts = [part.strip() for part in material.split(",")]
+    if 1 <= len(cycling_parts) <= 4 and all(
+        _TYPECYCLING.fullmatch(part)
+        and ("typecycling" in known or (
+            "cycling" in known and part.split("{", 1)[0].strip().casefold() in known
+        ))
+        for part in cycling_parts
+    ):
+        return ("cycling",) * len(cycling_parts)
+    # Enchant commas separate target alternatives; Flashback commas/dashes can
+    # belong to a nonmana cost; Escape's comma separates mana from exile cost.
+    for mechanic, pattern, full in _WHOLE_LINE_KEYWORD_PATTERNS:
+        if mechanic in known and (
+            pattern.fullmatch(material) if full else pattern.match(material)
+        ):
+            return (mechanic,)
+    if "suspend" in known and re.match(r"Suspend\s+X[\-\u2013\u2014\ufffd]", material, re.I):
+        from ..rules.variable_suspend import compile_variable_suspend
+        if compile_variable_suspend(material_line=text.strip(), oracle_line=text.strip(), line_index=0) is not None:
+            return ("suspend",)
+    if (
+        "partner with" in known
+        and partner_with_spec_for_material_line(material) is not None
+    ):
+        return ("partner with",)
+    return None
+
+
+def _is_rejected_keyword_part(lower: str) -> bool:
+    # Resolution-time keyword actions and bare Fortify must not pass through
+    # as printed keyword abilities or via metadata fallback.
+    if lower == "proliferate" or lower == "fortify":
+        return True
+    if lower.startswith("investigate") or lower.startswith(("incubate ", "discover ")):
+        return True
+    return _RESOLUTION_ACTION_RE.fullmatch(lower) is not None
+
+
+def _keyword_part_mechanics(part: str, known: set[str]) -> tuple[str, ...] | None:
+    lower = part.casefold()
+    if _MODULAR_MECHANIC in known and modular_sunburst_part(part):
+        return (_MODULAR_MECHANIC,)
+    if lower.startswith("hexproof from ") and "hexproof" in known:
+        qualified = qualified_hexproof_keywords(part)
+        return None if qualified is None else tuple(qualified)
+    # A bare variable cannot borrow a definition from a sibling
+    # ability or pass through the metadata fallback as a fixed cost.
+    if re.match(r"ward\b", lower) and "{x}" in lower:
+        from .ward_cost_templates import is_qualified_ward_clause
+        if not is_qualified_ward_clause(part) or "ward" not in known:
+            return None
+        return ("ward",)
+    if _is_rejected_keyword_part(lower):
+        return None
+    if lower in _KNOWN_BARE_KEYWORDS or lower in known:
+        return (lower,)
+    keyword_part = re.sub(
+        r"^(Cumulative upkeep)[—–]\s*",
+        r"\1 ",
+        part,
+        flags=re.IGNORECASE,
+    )
+    keyword_part = re.sub(
+        r"^(Ward)[—–-]\s*",
+        r"\1 ",
+        keyword_part,
+        flags=re.IGNORECASE,
+    )
+    match = _KEYWORD_WITH_VALUE.fullmatch(keyword_part)
+    if match and match.group("name").casefold() in known:
+        mechanic = match.group("name").casefold()
+        if mechanic == "suspend" and _SUSPEND_VALUE_RE.fullmatch(
+            str(match.group("value") or "")
+        ) is None:
+            return None
+        return (mechanic,)
+    if lower.startswith("protection from ") and "protection" in known:
+        return ("protection",)
+    return None
+
+
 def keyword_mechanics(
     text: str,
     card_keywords: Sequence[str],
@@ -139,171 +261,34 @@ def keyword_mechanics(
     if "companion" in known:
         from ..rules.activated_companion import matches_keyword as activated_companion_matches
         if activated_companion_matches(text):
-            return ('companion',)
+            return ("companion",)
         from ..rules.commander_companion_roles import SINGLETON_COMPANION_CLAUSE
 
         if " ".join(text.split()).casefold() == SINGLETON_COMPANION_CLAUSE:
             return ("companion",)
-    if 'partner' in known:
+    if "partner" in known:
         pairing_kind = pairing_kind_for_material_line(text.strip())
         if pairing_kind in TAGGED_PARTNER_KINDS:
             return (pairing_kind.value,)
     material = text.rstrip(".").strip()
-    if 'recover' in known:
+    if "recover" in known:
         from .fractional_life_payment_templates import recover_half_life_price_from_line
-        if recover_half_life_price_from_line(text.strip()) is not None:return ('recover',)
+        if recover_half_life_price_from_line(text.strip()) is not None:
+            return ("recover",)
     if material.casefold().startswith((
         "equip abilities you activate of other equipment ", "ninjutsu abilities you activate ",
     )):
         return None
-    if "fortify" in known and fixed_fortify_ability_spec(material) is not None:
-        return ("fortify",)
-    if fixed_equip_ability_spec(material) is not None:
-        return ("equip",)
-    if 'morph' in known and re.match(r'Morph[—-]', material, re.I):
-        return ('morph',)
-    if 'kicker' in known and re.match(r'Kicker—',material,re.I):
-        return ('kicker',)
-    if 'squad' in known and re.match(r'Squad\s*[—–-]', material, re.I):
-        return ('squad',)
-    if "evoke" in known and re.match(r"Evoke\s*[—–-]", material, re.I):
-        return ("evoke",)
-    if "echo" in known:
-        if re.match(r"Echo\s*[—–-]", material, re.I):
-            return ("echo",)
-        from .echo_nodes import parse_variable_echo_cost
-        if parse_variable_echo_cost(material) is not None:
-            return ("echo",)
-    # Apply the same metadata contract to every printed instance, including
-    # catalogs listing each specific landcycling keyword separately.
-    cycling_parts = [part.strip() for part in material.split(",")]
-    if 1 <= len(cycling_parts) <= 4 and all(
-        _TYPECYCLING.fullmatch(part)
-        and ("typecycling" in known or (
-            "cycling" in known and part.split("{", 1)[0].strip().casefold() in known
-        ))
-        for part in cycling_parts
-    ):
-        return ("cycling",) * len(cycling_parts)
-    if "enchant" in known and re.fullmatch(
-        r"enchant\s+.+",
-        material,
-        re.IGNORECASE,
-    ):
-        # Commas inside an Enchant restriction separate target alternatives,
-        # not sibling printed keyword abilities. The typed Aura grammar owns
-        # the complete restriction after this structural classification.
-        return ("enchant",)
-    if "flashback" in known and re.match(
-        r"flashback(?:\s|[—–])",
-        material,
-        re.IGNORECASE,
-    ):
-        # Commas and dashes can be part of a nonmana Flashback cost. Preserve
-        # the whole printed ability for the typed Flashback grammar to accept
-        # or reject as one source-spanned node.
-        return ("flashback",)
-    if "escape" in known and re.match(
-        r"escape[—–-]",
-        material,
-        re.IGNORECASE,
-    ):
-        # Escape's comma separates its alternative mana payment from the
-        # fixed other-card exile payment inside one keyword declaration.
-        return ("escape",)
-    if 'buyback' in known and re.match(r'Buyback[—–-]', material, re.I):
-        return ('buyback',)
-    if "suspend" in known and re.match(r"Suspend\s+X[\-\u2013\u2014\ufffd]", material, re.I):
-        from ..rules.variable_suspend import compile_variable_suspend
-        if compile_variable_suspend(material_line=text.strip(), oracle_line=text.strip(), line_index=0) is not None:
-            return ("suspend",)
-    if (
-        "partner with" in known
-        and partner_with_spec_for_material_line(material) is not None
-    ):
-        return ("partner with",)
+    whole_line = _match_whole_line_keyword(text, material, known)
+    if whole_line is not None:
+        return whole_line
     parts = printed_keyword_parts(material)
     if not parts:
         return None
     mechanics: list[str] = []
     for part in parts:
-        lower = part.casefold()
-        if _MODULAR_MECHANIC in known and modular_sunburst_part(part):
-            mechanics.append(_MODULAR_MECHANIC)
-            continue
-        if lower.startswith('hexproof from ') and 'hexproof' in known:
-            qualified=qualified_hexproof_keywords(part)
-            if qualified is None:return None
-            mechanics.extend(qualified);continue
-        # A bare variable cannot borrow a definition from a sibling
-        # ability or pass through the metadata fallback as a fixed cost.
-        if re.match(r"ward\b", lower) and "{x}" in lower:
-            from .ward_cost_templates import is_qualified_ward_clause
-            if not is_qualified_ward_clause(part):
-                return None
-            if "ward" not in known:
-                return None
-            mechanics.append("ward")
-            continue
-        if lower == "proliferate":
-            # Proliferate is a keyword action whose imperative instruction
-            # executes during resolution, not a keyword ability carried by
-            # the source. Let the closed resolution grammar own it.
+        parsed = _keyword_part_mechanics(part, known)
+        if parsed is None:
             return None
-        if lower.startswith("investigate"):
-            # Investigate is a resolution-time keyword action. The fixed
-            # token-production grammar owns its complete instruction rather
-            # than treating it as a printed keyword ability.
-            return None
-        if lower.startswith(('incubate ','discover ')):
-            # This keyword action belongs to the closed resolution grammar.
-            return None
-        if re.fullmatch(r"support\s+.+", lower):
-            # Support is a keyword action whose target set depends on whether
-            # the instruction's source is a permanent or an instant/sorcery.
-            # Let the source-context-aware resolution grammar own it.
-            return None
-        if re.fullmatch(r"bolster\s+.+", lower):
-            # Bolster is a resolution-time keyword action whose eligible
-            # creature set depends on current effective toughness.
-            return None
-        if re.fullmatch(r"amass\s+.+", lower):
-            # Amass is a staged resolution-time keyword action. The closed
-            # effect grammar owns its subtype and amount.
-            return None
-        # A bare Fortify cannot bypass the fixed cost parser via metadata.
-        if lower == "fortify":
-            return None
-        if lower in _KNOWN_BARE_KEYWORDS or lower in known:
-            mechanics.append(lower)
-            continue
-        keyword_part = re.sub(
-            r"^(Cumulative upkeep)[—–]\s*",
-            r"\1 ",
-            part,
-            flags=re.IGNORECASE,
-        )
-        keyword_part = re.sub(
-            r"^(Ward)[—–-]\s*",
-            r"\1 ",
-            keyword_part,
-            flags=re.IGNORECASE,
-        )
-        match = _KEYWORD_WITH_VALUE.fullmatch(keyword_part)
-        if match and match.group("name").casefold() in known:
-            mechanic = match.group("name").casefold()
-            if mechanic == "suspend" and re.fullmatch(
-                r"[1-9][0-9]*[\-\u2013\u2014\ufffd]"
-                r"(?:\{(?:0|[1-9][0-9]*|[WUBRGC])\})+"
-                r"(?:\s+\(.*\))?",
-                str(match.group("value") or ""),
-                re.IGNORECASE,
-            ) is None:
-                return None
-            mechanics.append(mechanic)
-            continue
-        if lower.startswith("protection from ") and "protection" in known:
-            mechanics.append("protection")
-            continue
-        return None
+        mechanics.extend(parsed)
     return tuple(mechanics)

@@ -202,7 +202,7 @@ def _lifecycle_runtime_coverage(spec: Any) -> tuple[str, ...]:
     }[spec.kind]
 
 
-def fixed_cast_lifecycle_keyword_node(
+def _variable_suspend_keyword_node(
     *,
     record: Any,
     face_id: str,
@@ -214,82 +214,23 @@ def fixed_cast_lifecycle_keyword_node(
     capability_registry: CapabilityRegistry | None,
     capability_profile: str,
     residuals: list[OracleResidual],
-    **_unused: Any,
 ) -> OracleNode | None:
-    """Lower one bounded lifecycle keyword or reject its cost grammar."""
-
-    if len(mechanics) != 1 or mechanics[0] not in _MECHANICS:
-        return None
-    from .nonmana_buyback_costs import compile_nonmana_buyback
-    spec = compile_nonmana_buyback(material_line=material_line, oracle_line=line, line_index=span.line-1) or compile_fixed_cast_lifecycle(
+    from ..rules.variable_suspend import (
+        compile_variable_suspend,
+        VARIABLE_SUSPEND_DEPENDENCIES,
+        VARIABLE_SUSPEND_TEMPLATE_ID,
+    )
+    var_spec = compile_variable_suspend(
         material_line=material_line,
         oracle_line=line,
         line_index=span.line - 1,
     )
-    if spec is None and mechanics == (FixedCastLifecycleKind.SUSPEND.value,):
-        from ..rules.variable_suspend import (
-            compile_variable_suspend,
-            VARIABLE_SUSPEND_DEPENDENCIES,
-            VARIABLE_SUSPEND_TEMPLATE_ID,
-        )
-        var_spec = compile_variable_suspend(
-            material_line=material_line,
-            oracle_line=line,
-            line_index=span.line - 1,
-        )
-        if var_spec is not None:
-            face_blocker = _lifecycle_face_blocker(record, face_id, var_spec_proxy := type("_P", (), {"kind": FixedCastLifecycleKind.SUSPEND, "mana_cost": None})())
-            del var_spec_proxy
-            if face_blocker is not None:
-                return _residual_lifecycle_node(
-                    node_id=node_id,
-                    line=line,
-                    span=span,
-                    mechanics=mechanics,
-                    residuals=residuals,
-                    reason=face_blocker[0],
-                    blockers=(face_blocker[1],),
-                )
-            return build_gated_keyword_node(
-                node_id=node_id,
-                line=line,
-                span=span,
-                dependencies=VARIABLE_SUSPEND_DEPENDENCIES,
-                capability_registry=capability_registry,
-                capability_profile=capability_profile,
-                residuals=residuals,
-                reason="Variable Suspend X lacks trusted capability closure",
-                event=FIXED_CAST_LIFECYCLE_RUNTIME_EVENT,
-                lowerable=False,
-                template_id=VARIABLE_SUSPEND_TEMPLATE_ID,
-                handlers=(var_spec.handler_descriptor(),),
-                runtime_coverage=(
-                    "requires_effect_lowering", "hand_timing_special_action",
-                    "variable_x_exile_time_counters",
-                    "owner_upkeep_counter_removal",
-                    "last_counter_optional_free_cast",
-                    "identity_pinned_control_duration_haste",
-                    CURRENT_ABILITY_FRAGMENT_COVERAGE,
-                ),
-                mechanics=mechanics,
-                closure_is_not_none=True,
-            )
-    if spec is None:
-        return _residual_lifecycle_node(
-            node_id=node_id,
-            line=line,
-            span=span,
-            mechanics=mechanics,
-            residuals=residuals,
-            reason="Casting lifecycle is outside the fixed public grammar",
-            blockers=(
-                "closed fixed Buyback, Dash, Escape, Foretell, Plot, Warp, or Suspend, or bare Jump-start, Rebound, or Retrace",
-                "variable, unsupported hybrid, Phyrexian, snow, nonmana, modified, copied, or granted costs",
-            ),
-        )
-    if spec.kind is FixedCastLifecycleKind.MADNESS:
+    if var_spec is None:
         return None
-    face_blocker = _lifecycle_face_blocker(record, face_id, spec)
+    var_spec_proxy = type(
+        "_P", (), {"kind": FixedCastLifecycleKind.SUSPEND, "mana_cost": None}
+    )()
+    face_blocker = _lifecycle_face_blocker(record, face_id, var_spec_proxy)
     if face_blocker is not None:
         return _residual_lifecycle_node(
             node_id=node_id,
@@ -300,6 +241,33 @@ def fixed_cast_lifecycle_keyword_node(
             reason=face_blocker[0],
             blockers=(face_blocker[1],),
         )
+    return build_gated_keyword_node(
+        node_id=node_id,
+        line=line,
+        span=span,
+        dependencies=VARIABLE_SUSPEND_DEPENDENCIES,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        residuals=residuals,
+        reason="Variable Suspend X lacks trusted capability closure",
+        event=FIXED_CAST_LIFECYCLE_RUNTIME_EVENT,
+        lowerable=False,
+        template_id=VARIABLE_SUSPEND_TEMPLATE_ID,
+        handlers=(var_spec.handler_descriptor(),),
+        runtime_coverage=(
+            "requires_effect_lowering", "hand_timing_special_action",
+            "variable_x_exile_time_counters",
+            "owner_upkeep_counter_removal",
+            "last_counter_optional_free_cast",
+            "identity_pinned_control_duration_haste",
+            CURRENT_ABILITY_FRAGMENT_COVERAGE,
+        ),
+        mechanics=mechanics,
+        closure_is_not_none=True,
+    )
+
+
+def _lifecycle_dependencies(spec: Any) -> tuple[str, ...]:
     zone_cast_kinds = {
         FixedCastLifecycleKind.AFTERMATH,
         FixedCastLifecycleKind.MAYHEM,
@@ -342,6 +310,75 @@ def fixed_cast_lifecycle_keyword_node(
     if spec.schema_version == 5:
         from ..rules.nonmana_buyback_costs import nonmana_buyback_cost_dependencies
         dependencies = (*dependencies, *nonmana_buyback_cost_dependencies(spec.additional_costs))
+    return dependencies
+
+
+def fixed_cast_lifecycle_keyword_node(
+    *,
+    record: Any,
+    face_id: str,
+    node_id: str,
+    line: str,
+    material_line: str,
+    span: SourceSpan,
+    mechanics: tuple[str, ...],
+    capability_registry: CapabilityRegistry | None,
+    capability_profile: str,
+    residuals: list[OracleResidual],
+    **_unused: Any,
+) -> OracleNode | None:
+    """Lower one bounded lifecycle keyword or reject its cost grammar."""
+
+    if len(mechanics) != 1 or mechanics[0] not in _MECHANICS:
+        return None
+    from .nonmana_buyback_costs import compile_nonmana_buyback
+    spec = compile_nonmana_buyback(material_line=material_line, oracle_line=line, line_index=span.line-1) or compile_fixed_cast_lifecycle(
+        material_line=material_line,
+        oracle_line=line,
+        line_index=span.line - 1,
+    )
+    if spec is None and mechanics == (FixedCastLifecycleKind.SUSPEND.value,):
+        variable_node = _variable_suspend_keyword_node(
+            record=record,
+            face_id=face_id,
+            node_id=node_id,
+            line=line,
+            material_line=material_line,
+            span=span,
+            mechanics=mechanics,
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+            residuals=residuals,
+        )
+        if variable_node is not None:
+            return variable_node
+    if spec is None:
+        return _residual_lifecycle_node(
+            node_id=node_id,
+            line=line,
+            span=span,
+            mechanics=mechanics,
+            residuals=residuals,
+            reason="Casting lifecycle is outside the fixed public grammar",
+            blockers=(
+                "closed fixed Buyback, Dash, Escape, Foretell, Plot, Warp, or Suspend, or bare Jump-start, Rebound, or Retrace",
+                "variable, unsupported hybrid, Phyrexian, snow, nonmana, modified, copied, or granted costs",
+            ),
+        )
+    if spec.kind is FixedCastLifecycleKind.MADNESS:
+        return None
+    face_blocker = _lifecycle_face_blocker(record, face_id, spec)
+    if face_blocker is not None:
+        return _residual_lifecycle_node(
+            node_id=node_id,
+            line=line,
+            span=span,
+            mechanics=mechanics,
+            residuals=residuals,
+            reason=face_blocker[0],
+            blockers=(face_blocker[1],),
+        )
+    dependencies = _lifecycle_dependencies(spec)
     coverage = (*_lifecycle_runtime_coverage(spec), CURRENT_ABILITY_FRAGMENT_COVERAGE)
     return build_gated_keyword_node(
         node_id=node_id,

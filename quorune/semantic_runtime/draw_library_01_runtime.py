@@ -403,35 +403,14 @@ class WarpWorldResolveHandler:
         return IntentPlan(self.operation, self.handler_id, (intent,))
 
 
-def execute_warp_world_intent(sink: Any, intent: WarpWorldResolveIntent) -> dict[str, Any]:
-    """Resolve Warp World per Oracle text and Scryfall rulings (2006-10-15, 2009-10-01, 2019-05-03).
-
-    Steps:
-    1. Count all unphased battlefield permanents owned by each active player
-       (tokens and commanders count; stolen permanents count for their owner).
-    2. Remove owned tokens (they cease to exist and are never shuffled into libraries)
-       and move owned nontoken permanents into their owners' libraries.
-    3. Shuffle each active player's library via ``sink.shuffle_library`` (CR 701.20b).
-    4. Each active player reveals top ``N`` cards from their library (capped by library size).
-    5. Stage 1 (simultaneous): put all revealed artifact, creature, and land cards onto
-       the battlefield under their owners' control.
-    6. Stage 2 (simultaneous): snapshot pre-Stage-2 battlefield permanent IDs, then put all
-       revealed non-Aura enchantment cards onto the battlefield under their owners' control.
-       Then, in APNAP order, put each revealed Aura onto the battlefield attached to a legal
-       pre-Stage-2 permanent (or player for ``Enchant player``); Auras that cannot legally
-       enchant anything remain unentered and go to the bottom in step 7.
-    7. Stage 3: put all remaining revealed cards (instants, sorceries, planeswalkers,
-       battles, and unattachable Auras) on the bottom of their owners' libraries.
-    8. Emit normalized ETB events (buffered by the engine until Warp World finishes
-       resolving so triggers stack in APNAP order).
-    """
-    item = _require_current_resolving_item(
-        sink, intent, 'Warp World requires its current resolving stack spell'
-    )
-
-    seats = _apnap_seats(sink)
-
-    # 1. Count owned unphased battlefield permanents per seat (including tokens & stolen permanents).
+def _warp_world_shuffle_permanents_into_libraries(
+    sink: Any,
+    seats: tuple[str, ...],
+    *,
+    reason: str,
+    actor: str,
+) -> tuple[dict[str, int], dict[str, list[str]], dict[str, list[str]]]:
+    """Count owned unphased permanents, remove tokens, move cards to libraries, and shuffle."""
     counts: dict[str, int] = {seat: 0 for seat in seats}
     owned_permanents: dict[str, list[Any]] = {seat: [] for seat in seats}
     for card in sorted(
@@ -442,7 +421,6 @@ def execute_warp_world_intent(sink: Any, intent: WarpWorldResolveIntent) -> dict
             counts[card.owner] += 1
             owned_permanents[card.owner].append(card)
 
-    # 2. Detach/clear combat & move permanents off battlefield (tokens vanish; cards go to owner's library).
     tokens_removed: dict[str, list[str]] = {seat: [] for seat in seats}
     shuffled_cards: dict[str, list[str]] = {seat: [] for seat in seats}
     for seat in seats:
@@ -468,11 +446,18 @@ def execute_warp_world_intent(sink: Any, intent: WarpWorldResolveIntent) -> dict
                 card.zone_timestamp = _next_zone_timestamp(sink)
                 shuffled_cards[seat].append(card.ref)
 
-    # 3. Shuffle each active player's library (even if 0 permanents were shuffled in, CR 701.20b).
+    # Shuffle each active player's library (even if 0 permanents were shuffled in, CR 701.20b).
     for seat in seats:
-        sink.shuffle_library(seat, reason=intent.reason, actor=intent.actor, shuffling_player=seat)
+        sink.shuffle_library(seat, reason=reason, actor=actor, shuffling_player=seat)
+    return counts, tokens_removed, shuffled_cards
 
-    # 4. Reveal top N cards from each active player's library (top is library[-1]).
+
+def _warp_world_reveal_and_partition(
+    sink: Any,
+    seats: tuple[str, ...],
+    counts: Mapping[str, int],
+) -> tuple[dict[str, list[Any]], list[Any], list[Any], list[Any], list[Any]]:
+    """Reveal top N cards per seat and partition into Stage 1, Stage 2, and Stage 3."""
     revealed_by_seat: dict[str, list[Any]] = {seat: [] for seat in seats}
     for seat in seats:
         lib = sink.state.players[seat].zones.get("library", [])
@@ -482,15 +467,12 @@ def execute_warp_world_intent(sink: Any, intent: WarpWorldResolveIntent) -> dict
             top_ids = [lib[-1 - i] for i in range(n)]
             for oid in top_ids:
                 lib.remove(oid)
-                card = sink.state.cards[oid]
-                revealed_by_seat[seat].append(card)
+                revealed_by_seat[seat].append(sink.state.cards[oid])
 
-    # 5. Partition revealed cards into Stage 1, Stage 2 (non-Aura / Aura), and Stage 3 (bottom).
     stage1_cards: list[Any] = []
     stage2_non_aura: list[Any] = []
     stage2_auras: list[Any] = []
     stage3_bottom: list[Any] = []
-
     for seat in seats:
         for card in revealed_by_seat[seat]:
             card_types, subtypes, _ = _card_type_parts(sink, card)
@@ -503,23 +485,17 @@ def execute_warp_world_intent(sink: Any, intent: WarpWorldResolveIntent) -> dict
                     stage2_non_aura.append(card)
             else:
                 stage3_bottom.append(card)
+    return revealed_by_seat, stage1_cards, stage2_non_aura, stage2_auras, stage3_bottom
 
-    # Enter all Stage 1 cards simultaneously.
-    for card in stage1_cards:
-        _place_permanent_on_battlefield(sink, card)
 
-    # Snapshot eligible permanent IDs BEFORE Stage 2 enchantments enter (Scryfall 2009-10-01).
-    pre_stage2_permanent_ids: set[str] = {
-        c.object_id
-        for c in sink.state.cards.values()
-        if c.zone == "battlefield" and not c.phased_out
-    }
-
-    # Enter all Stage 2 non-Aura enchantments simultaneously.
-    for card in stage2_non_aura:
-        _place_permanent_on_battlefield(sink, card)
-
-    # Enter Stage 2 Auras that have a legal pre-Stage-2 attachment target.
+def _warp_world_attach_stage2_auras(
+    sink: Any,
+    stage2_auras: list[Any],
+    pre_stage2_permanent_ids: set[str],
+    seats: tuple[str, ...],
+    stage3_bottom: list[Any],
+) -> tuple[list[Any], list[dict[str, str]]]:
+    """Enter Stage 2 Auras with legal pre-Stage-2 targets; append unattachable ones to bottom."""
     entered_auras: list[Any] = []
     aura_attachments: list[dict[str, str]] = []
     for aura in stage2_auras:
@@ -546,14 +522,63 @@ def execute_warp_world_intent(sink: Any, intent: WarpWorldResolveIntent) -> dict
             "target_kind": target_kind,
             "target_ref": target_ref,
         })
+    return entered_auras, aura_attachments
 
-    # 7. Put all remaining revealed cards on the bottom of their owners' libraries.
+
+def execute_warp_world_intent(sink: Any, intent: WarpWorldResolveIntent) -> dict[str, Any]:
+    """Resolve Warp World per Oracle text and Scryfall rulings (2006-10-15, 2009-10-01, 2019-05-03).
+
+    Steps:
+    1. Count all unphased battlefield permanents owned by each active player
+       (tokens and commanders count; stolen permanents count for their owner).
+    2. Remove owned tokens (they cease to exist and are never shuffled into libraries)
+       and move owned nontoken permanents into their owners' libraries.
+    3. Shuffle each active player's library via ``sink.shuffle_library`` (CR 701.20b).
+    4. Each active player reveals top ``N`` cards from their library (capped by library size).
+    5. Stage 1 (simultaneous): put all revealed artifact, creature, and land cards onto
+       the battlefield under their owners' control.
+    6. Stage 2 (simultaneous): snapshot pre-Stage-2 battlefield permanent IDs, then put all
+       revealed non-Aura enchantment cards onto the battlefield under their owners' control.
+       Then, in APNAP order, put each revealed Aura onto the battlefield attached to a legal
+       pre-Stage-2 permanent (or player for ``Enchant player``); Auras that cannot legally
+       enchant anything remain unentered and go to the bottom in step 7.
+    7. Stage 3: put all remaining revealed cards (instants, sorceries, planeswalkers,
+       battles, and unattachable Auras) on the bottom of their owners' libraries.
+    8. Emit normalized ETB events (buffered by the engine until Warp World finishes
+       resolving so triggers stack in APNAP order).
+    """
+    _require_current_resolving_item(
+        sink, intent, 'Warp World requires its current resolving stack spell'
+    )
+    seats = _apnap_seats(sink)
+    counts, tokens_removed, shuffled_cards = _warp_world_shuffle_permanents_into_libraries(
+        sink, seats, reason=intent.reason, actor=intent.actor
+    )
+    revealed_by_seat, stage1_cards, stage2_non_aura, stage2_auras, stage3_bottom = (
+        _warp_world_reveal_and_partition(sink, seats, counts)
+    )
+
+    for card in stage1_cards:
+        _place_permanent_on_battlefield(sink, card)
+
+    # Snapshot eligible permanent IDs BEFORE Stage 2 enchantments enter (Scryfall 2009-10-01).
+    pre_stage2_permanent_ids: set[str] = {
+        c.object_id
+        for c in sink.state.cards.values()
+        if c.zone == "battlefield" and not c.phased_out
+    }
+
+    for card in stage2_non_aura:
+        _place_permanent_on_battlefield(sink, card)
+
+    entered_auras, aura_attachments = _warp_world_attach_stage2_auras(
+        sink, stage2_auras, pre_stage2_permanent_ids, seats, stage3_bottom
+    )
+
     for card in stage3_bottom:
         _place_card_on_library_bottom(sink, card)
 
-    # 8. Emit entry events for all newly entered permanents.
-    all_entered = [*stage1_cards, *stage2_non_aura, *entered_auras]
-    _emit_enter_events(sink, all_entered, reason=intent.reason)
+    _emit_enter_events(sink, [*stage1_cards, *stage2_non_aura, *entered_auras], reason=intent.reason)
 
     summary = {
         "counts": dict(counts),
