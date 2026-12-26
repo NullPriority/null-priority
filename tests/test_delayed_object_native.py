@@ -291,13 +291,54 @@ class PaidSacrificeReturnTests(InheritedNativeFixture, unittest.TestCase):
         self._merged_guardian_payment(73103003, "A")
         self._merged_guardian_payment(73103004, "B")
 
-    def _merged_guardian_payment(self, seed, owner):
+    def test_guardian_ordered_payment_survives_later_mana_replacement(self):
+        self._merged_guardian_payment(73103005, "A", later_mana=True)
+
+    def _reject_changed_payment(self, game, principal, answer, source, *, later=False):
+        from copy import deepcopy
+        from quorune.rules.sacrifice_battlefield_return import PAID_ORDER_FIELD
+
+        # Corrupt only a disposable reload. Each rejected command restores a new state object.
+        trial = self.replay(game, load=True)
+        original = deepcopy(trial.state.pending_decision.continuation)
+        for field in ("payer", "incarnation", "payment_id", "pay", "proposal", "order" if later else "owner"):
+            with self.subTest(restored_field=field, replacement=later):
+                decision = trial.state.pending_decision
+                decision.continuation = deepcopy(original)
+                frame = decision.continuation
+                response = frame["priority_response"] if later else frame[PAID_ORDER_FIELD]["response"]
+                saved = response[PAID_ORDER_FIELD] if later else frame[PAID_ORDER_FIELD]
+                if field == "payer":
+                    saved["request"]["actor"] = "C"
+                elif field == "incarnation":
+                    trial.state.cards[source.object_id].zone_change_counter += 1
+                elif field == "payment_id":
+                    response["_mana_payment_id"] = "D999999"
+                elif field == "pay":
+                    response["reserve"] = {"C": 1}
+                elif field == "proposal":
+                    saved["proposal"] = True
+                elif field == "order":
+                    saved["cards"] = list(reversed(saved["cards"]))
+                else:
+                    saved["request"]["root_state"]["owner"] = "C"
+                assert_rejected_action_preserves_state_hash(self, trial, principal, answer)
+                if field == "incarnation":
+                    trial.state.cards[source.object_id].zone_change_counter -= 1
+
+    def _merged_guardian_payment(self, seed, owner, *, later_mana=False):
         from quorune.delayed_object_model import PAID_RETURN_CONTEXT
         from quorune.rules.sacrifice_battlefield_return import PAID_ORDER_FIELD
 
         game, source, paid = self._scene(seed, seat=owner)
         mutant = self.add(game.engine, "Sea-Dasher Octopus", zone="hand", seat=owner)
-        if owner == "B":
+        if later_mana:
+            kibo = self.add(game.engine, "Kibo, Uktabi Prince")
+            kibo.acquired_control_turn_count = -1
+            for index in range(2):
+                self.add(game.engine, "Boon Reflection", ref=f"guardian-boon-{index}")
+            scenario.prepare_checkpoint(self, game, source, mutant, kibo, mana={"C": 4, "U": 1})
+        elif owner == "B":
             theft = self.add(game.engine, "Act of Treason", zone="hand")
             game.state.players["B"].mana_pool.update({"C": 1, "U": 1})
             scenario.prepare_checkpoint(self, game, source, mutant, theft, mana={"C": 6, "R": 1})
@@ -318,6 +359,15 @@ class PaidSacrificeReturnTests(InheritedNativeFixture, unittest.TestCase):
             self.assertIsNone(self.resolve(game))
         self.assertIsNotNone(game.state.cards[paid.object_id].permanent_composition)
         self.assertEqual("A", game.state.cards[paid.object_id].controller)
+        if later_mana:
+            self.priority(game, "A")
+            offers = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+            offer, = [row for row in offers if row.get("source") == kibo.ref and row.get("ability") == "ab1"]
+            scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"]})
+            self.resolve_top(game)
+            banana, = [c for c in game.state.cards.values() if c.zone == "battlefield" and c.is_token
+                       and c.controller == "A" and game.engine.display_name(c.object_id) == "Banana"]
+            self.assertEqual(3, game.state.players["A"].mana_pool["C"])
         original = self._price(game, source, paid)
         assert_rejected_action_preserves_state_hash(
             self, game, "pilot:A", {**original, PAID_ORDER_FIELD: {}},
@@ -348,10 +398,32 @@ class PaidSacrificeReturnTests(InheritedNativeFixture, unittest.TestCase):
         answer = {"action_id": "order", "cards": refs}
         assert_rejected_action_preserves_state_hash(self, game, "pilot:B" if owner == "A" else "pilot:A", answer)
         assert_rejected_action_preserves_state_hash(self, game, principal, {**answer, "cards": [paid.ref, paid.ref]})
+        for internal in (PAID_ORDER_FIELD, "_mana_payment_id", "_mana_replacement_selections"):
+            assert_rejected_action_preserves_state_hash(self, game, principal, {**answer, internal: {}})
+        if later_mana:
+            self._reject_changed_payment(game, principal, answer, source)
         game = self.replay(game, load=True)
         reloaded = game.state.pending_decision.continuation[PAID_ORDER_FIELD]
         self.assertEqual(saved["binding"], _payment_binding(game.engine, "A", reloaded, reloaded["response"]))
         scenario.accepted_action(self, game.act, principal, answer)
+        if later_mana:
+            self.assertEqual("replacement.order", game.state.pending_decision.kind)
+            self.assertEqual(["pilot:A"], game.pending_principals())
+            self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
+            self.assertEqual(mana, game.state.players["A"].mana_pool)
+            self.assertEqual(40, game.state.players["A"].life)
+            self.assertEqual("battlefield", game.state.cards[banana.object_id].zone)
+            self.assertIsNotNone(game.state.cards[paid.object_id].permanent_composition)
+            self.assertFalse(game.state.stack)
+            options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+            resume = {"action_id": "choose", "replacement": options[0]["id"]}
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:B", resume)
+            self._reject_changed_payment(game, "pilot:A", resume, source, later=True)
+            game = self.replay(game, load=True)
+            scenario.accepted_action(self, game.act, "pilot:A", resume)
+            self.assertEqual(48, game.state.players["A"].life)
+            self.assertNotIn(banana.object_id, game.state.players["A"].zones["battlefield"])
+            self.assertFalse(any(game.state.players["A"].mana_pool.values()))
         self.assertEqual(1, len(game.state.stack))
         self.assertEqual("A", game.state.stack[-1].controller)
         self.assertEqual(refs, [game.state.cards[oid].ref for oid in game.state.players[owner].zones["graveyard"]
