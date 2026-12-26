@@ -487,7 +487,7 @@ class RedcapUpkeepSacrificeTests(InheritedNativeFixture, unittest.TestCase):
     def test_one_card_permission_and_expiry(self):
         import scenario_protocol_fixture as scenario
 
-        for index, branch in enumerate(("land", "spell", "new incarnation", "cleanup")):
+        for index, branch in enumerate(("land", "spell", "new incarnation", "cleanup", "lost target")):
             with self.subTest(access=branch):
                 name = "Forest" if branch == "land" else "Lightning Bolt"
                 game, source, top = self._scene(319150 + index, top=name)
@@ -495,6 +495,10 @@ class RedcapUpkeepSacrificeTests(InheritedNativeFixture, unittest.TestCase):
                 other = self.add(game.engine, name, zone="exile", ref="unrelated-exile")
                 if branch != "land":
                     red = self.add(game.engine, "Mountain")
+                if branch == "lost target":
+                    target = self.add(game.engine, "Grizzly Bears", seat="B", ref="bolt-target")
+                    bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+                    self.add(game.engine, "Island", seat="B")
                 if branch == "new incarnation":
                     self.add(game.engine, "Plains")
                     self.add(game.engine, "Swamp")
@@ -526,6 +530,22 @@ class RedcapUpkeepSacrificeTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertTrue(game.state.cards[red.object_id].tapped)
                     self.assertIsNone(self.resolve(game))
                     self.assertEqual(before - 3, game.state.players["B"].life)
+                elif branch == "lost target":
+                    before = game.state.players["B"].life
+                    self.cast_for(game, "A", top, [target.ref])
+                    self.assertTrue(game.state.cards[red.object_id].tapped)
+                    self.assertNotIn("temporary_play_permission", game.state.cards[top.object_id].annotations)
+                    self.cast_for(game, "B", bounce, [target.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("hand", game.state.cards[target.object_id].zone)
+                    self.assertEqual(top.object_id, game.state.stack[-1].card_object_id)
+                    game = self.replay(game, load=True)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual("graveyard", game.state.cards[top.object_id].zone)
+                    self.assertEqual(before, game.state.players["B"].life)
+                    self.assertTrue(game.state.cards[red.object_id].tapped)
+                    self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+                    self._reject(game, "A", {"action_id": "cast:" + top.ref, "pay": "auto", "targets": ["B"]})
                 elif branch == "new incarnation":
                     old = game.state.cards[top.object_id].logical_object_id
                     self.cast_for(game, "A", pull, [top.ref])
