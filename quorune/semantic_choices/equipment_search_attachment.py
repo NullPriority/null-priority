@@ -64,7 +64,7 @@ class EquipmentSearchAttachmentHandler:
         "schema_version", "phase", "candidates", "equipment", "object_id", "incarnation",
     )
     private_data: tuple[str, ...] = ("eligible library refs", "selected search object")
-    projected_fields: tuple[str, ...] = ("prompt", "search_cards", "legal_actions.choice_schema")
+    projected_fields: tuple[str, ...] = ("operation", "prompt", "search_cards", "legal_actions.choice_schema")
     mutation_path: tuple[str, ...] = ("ZoneMoveIntent", "attach", "fixed_shuffle_effect")
     replay_fixture: str = "equipment-search-attachment"
     test_modules: tuple[str, ...] = ("tests.test_fixed_attachment_actions",)
@@ -85,6 +85,7 @@ class EquipmentSearchAttachmentHandler:
             return requested_preparation(
                 prompt="Choose a creature you control to equip.",
                 choice=ObjectChoice("objects", tuple(offered), ("battlefield",), controller_relation="actor"),
+                public_context=FrozenMap({"operation": self.operation}),
                 continuation_effect=FrozenMap({**effect, "candidates": offered}),
             )
         cards = _equipment_cards(query, actor)
@@ -102,7 +103,7 @@ class EquipmentSearchAttachmentHandler:
                 schema_extras=FrozenMap({"rules_may_fail_to_find": True}),
             ),
             public_context=FrozenMap({
-                "stack": context.stack_ref,
+                "operation": self.operation, "stack": context.stack_ref,
                 "search_cards": [{"id": ref, "name": cards[ref].printed_name} for ref in refs],
             }),
             continuation_effect=FrozenMap({**effect, "candidates": {ref: cards[ref].logical_object_id for ref in refs}}),
@@ -116,11 +117,13 @@ class EquipmentSearchAttachmentHandler:
             raise SemanticChoiceError("Equipment choice requires the original candidates")
         if effect["phase"] == "attach":
             chosen = response.get("objects", response.get("cards"))
-            if (len(offered) < 2 or offered != _recipients(effect, query, actor)
+            if ("card" in response or len(offered) < 2 or offered != _recipients(effect, query, actor)
                     or not isinstance(chosen, (tuple, list)) or len(chosen) != 1
                     or type(chosen[0]) is not str or chosen[0] not in offered):
                 raise SemanticChoiceError("Choose one offered creature that can still be equipped")
             return SemanticChoiceCompletion(prepend_effects=(_attach_effect(effect["equipment"], chosen[0]),))
+        if "objects" in response or "cards" in response:
+            raise SemanticChoiceError("The search accepts a single card reference or no selection")
         shuffle = FrozenMap(fixed_shuffle_effect(actor))
         selected = response.get("card")
         if selected is None:

@@ -240,6 +240,30 @@ class EquipmentSearchAttachmentTests(InheritedNativeFixture, unittest.TestCase):
             self.assertNotIn(equipment.ref, json.dumps(packet))
         return {"action_id": "choose", "card": equipment.ref}
 
+    def _restored_choice(self, game, field, control):
+        from quorune.choice_forms import delegated_choice_fields
+
+        def issued(session):
+            decision = session.packet("pilot:A", full=True)["decision"]
+            ctx = decision["ctx"]
+            self.assertEqual("search_equipment_and_attach", ctx["operation"])
+            choose, = [row for row in decision["legal_actions"] if row["id"] == "choose"]
+            self.assertEqual({field}, delegated_choice_fields(choose, decision_kind=decision["kind"], context=ctx))
+            shown, = choose["form"]["fields"]
+            self.assertEqual((field, control, field == "objects"), (shown["name"], shown["control"], shown["required"]))
+            self.assertEqual(choose["choice_schema"]["legal_refs"], [row["value"] for row in shown["options"]])
+            if field == "objects":
+                self.assertEqual((1, 1), (shown["minimum"], shown["maximum"]))
+                self.assertNotIn("search_cards", ctx)
+            for seat in "BCD":
+                self.assertIsNone(session.packet("pilot:" + seat, full=True)["decision"])
+            return choose["form"], choose["choice_schema"]
+
+        original = issued(game)
+        resumed = self.replay(game, load=True)
+        self.assertEqual(original, issued(resumed))
+        return resumed
+
     @staticmethod
     def _shuffles(game):
         return game.state.players["A"].stats.get("shuffle_count", 0)
@@ -288,7 +312,9 @@ class EquipmentSearchAttachmentTests(InheritedNativeFixture, unittest.TestCase):
         shuffles = self._shuffles(game)
         choose = self._search(game, equipment)
         self._reject(game, "B", choose)
-        game = self.replay(game, load=True)
+        game = self._restored_choice(game, "card", "ref")
+        self._reject(game, "A", {"action_id": "choose", "objects": [equipment.ref]})
+        self._reject(game, "A", {"action_id": "choose", "card": [equipment.ref]})
         scenario_fixture.accepted_action(self, game.act, "pilot:A", choose)
         self.assertIsNone(self.resolve(game))
         entered = game.state.cards[equipment.object_id]
@@ -322,7 +348,8 @@ class EquipmentSearchAttachmentTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual({giant.ref, shrouded.ref}, set(schema["legal_refs"]))
         for invalid in ([], [protected.ref], [other.ref], [giant.ref, shrouded.ref]):
             self._reject(game, "A", {"action_id": "choose", "objects": invalid})
-        game = self.replay(game, load=True)
+        game = self._restored_choice(game, "objects", "refs")
+        self._reject(game, "A", {"action_id": "choose", "card": shrouded.ref})
         scenario_fixture.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "objects": [shrouded.ref]})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(shrouded.object_id, game.state.cards[equipment.object_id].attached_to)
