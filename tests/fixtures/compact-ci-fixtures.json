@@ -3197,6 +3197,17 @@
     },
     {
       "card_names": [
+        "Hour of Eternity"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register Hour of Eternity from the selected catalog to verify the complete announced graveyard copy spell.",
+      "source": "tests/test_graveyard_target_token_copy.py",
+      "symbol": "GraveyardTargetTokenCopyTests.test_hour_source_binding"
+    },
+    {
+      "card_names": [
         "High Score",
         "Might Makes Right",
         "Primal Empathy",
@@ -4310,6 +4321,17 @@
       "rationale": "The capability-withdrawal witness reads the fixed card from its named fixture.",
       "source": "tests/test_named_equipment_attachment.py",
       "symbol": "NamedEquipmentAttachmentNativeTests.test_omitting_the_companion_capability_does_not_admit_the_program"
+    },
+    {
+      "card_names": [
+        "Colossal Clone Master"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register the selected Colossal Clone Master record by its printed name before testing the copy definition and its dependencies.",
+      "source": "tests/test_nested_entry_copy.py",
+      "symbol": "NestedEntryCopyRuntimeTests.test_clone_master_whole_copy_contract_rejects_missing_definition_and_authority"
     },
     {
       "card_names": [
@@ -8027,6 +8049,22 @@
       "rationale": "The test selects originals from ONI_CARDS through a parameterized card lookup.",
       "source": "tests/test_fam_te3_oni_absence.py",
       "symbol": "FamTriggerEffectWave3OniAbsenceTests.test_fam_te3_oni_absence_cards_compile_exact_and_bind_strictly"
+    },
+    {
+      "card_names": [
+        "Boomerang",
+        "Dragon Hunter",
+        "Elite Vanguard",
+        "Nameless Inversion",
+        "Shivan Dragon",
+        "Temple of the Dragon Queen"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The helper builds private hands for Dragon reveal, control, type loss and reentry scenarios.",
+      "source": "tests/test_fam_replacement_wave1.py",
+      "symbol": "ReplacementFamilyWave1Tests.test_dragon_reveal_designation_and_live_mana_are_independent_on_reentry.private"
     },
     {
       "card_names": [
