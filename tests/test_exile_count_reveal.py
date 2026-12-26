@@ -292,6 +292,126 @@ class ImmediateCountedExileTests(InheritedNativeFixture, unittest.TestCase):
             with self.subTest(oracle_id=self.oracle_id, response=response):
                 self._respond(offset, response)
 
+    def test_ordered_exile_counts_departures_before_entry_and_commander_choice(self):
+        # The physical exile order, revealed entry order and commander SBA are different decisions.
+        from quorune.errors import GameRuleError
+
+        for index, shape in enumerate(("mixed", "commander", "no_hit")):
+            with self.subTest(oracle_id=self.oracle_id, composition=shape):
+                names = {
+                    "mixed": ("Mountain", "Grizzly Bears", "Hill Giant", "Walking Corpse"),
+                    "commander": ("Mountain", "Clone", "Hill Giant"),
+                    "no_hit": ("Mountain", "Forest"),
+                }[shape]
+                game, spell, top = self._game(6118170 + index, names, exact=True)
+                mutant = self.add(game.engine, "Sea-Dasher Octopus", zone="hand", ref="octopus")
+                mana = {"C": 6, "U": 2}
+                if shape == "commander":
+                    root, = [c for c in game.state.cards.values() if c.owner == "A" and c.is_commander]
+                    mana["W"] = 1
+                    donor = self.add(game.engine, "Grizzly Bears", seat="B", ref="copy-model")
+                else:
+                    root = self.add(game.engine, "Grizzly Bears", ref="merged-body")
+                if shape == "mixed":
+                    ordinary = self.add(game.engine, "Ornithopter", ref="ordinary")
+                scenario.prepare_checkpoint(self, game, spell, mutant, mana=mana)
+                if shape == "commander":
+                    self.cast_for(game, "A", root, reserve={"C": 6, "U": 2})
+                    self.assertIsNone(self.resolve(game))
+                self.priority(game, "A")
+                action = self.action(game, "A", mutant)
+                option, = [o["id"] for o in action["cost_options"] if o["id"].startswith("mutate")]
+                scenario.accepted_action(self, game.act, "pilot:A", {
+                    "action_id": action["id"], "cost_option": option, "targets": [root.ref],
+                    "pay": "manual", "payment": {"C": 1, "U": 1},
+                })
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "bottom"})
+                self.assertIsNone(self.resolve(game))
+                self.priority(game, "A")
+                self.assertIsNotNone(game.state.cards[root.object_id].permanent_composition)
+                ids = [mutant.object_id, root.object_id]
+                refs = [mutant.ref, root.ref]
+                if shape == "mixed":
+                    ids.insert(1, ordinary.object_id)
+                    refs.insert(1, ordinary.ref)
+                start = len(game.state.events)
+                library = list(game.state.players["A"].zones["library"])
+                spell_ref = self._cast(game, spell)
+                pending = self.resolve(game)
+                self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+                context = game.packet("pilot:A", full=True)["decision"]["ctx"]
+                self.assertEqual("composition_departure_order", context["operation"])
+                self.assertCountEqual(refs, context["legal_actions"][0]["choice_schema"]["legal_refs"])
+                self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
+                self.assertNotIn(top[0].ref, json.dumps(game.packet("pilot:B", full=True)))
+                self.assertEqual("battlefield", game.state.cards[root.object_id].zone)
+                if shape == "mixed":
+                    self.assertEqual("battlefield", game.state.cards[ordinary.object_id].zone)
+                self.assertNotIn(mutant.object_id, game.state.cards)
+                self.assertFalse(self._events(game, start, "library.reveal"))
+                self.assertFalse(self._events(game, start, "library.shuffle"))
+                self.assertNotIn(owner._RECEIPT, game.state.stack[-1].context)
+                game = self.replay(game, load=True)
+                command = {"action_id": "choose", "cards": refs}
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+                for invalid in (refs[:-1], [refs[0]] * len(refs), [*refs[:-1], top[0].ref]):
+                    assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**command, "cards": invalid})
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**command, "count": 4})
+                from quorune.composition_order_model import CompositionOrderRequest
+
+                effect = game.state.pending_decision.continuation["effect"]
+                request = CompositionOrderRequest.from_dict(effect["request"])
+                item = game.state.stack[-1]
+                self.assertEqual(spell_ref, item.ref)
+                program = game.engine.semantics.get(item.semantic_key)
+                for invalid in (owner.EFFECT, {**owner.IMMEDIATE_EFFECT, "count": 2}, {"op": owner.ENTRY}):
+                    with self.assertRaises(GameRuleError):
+                        owner.validate_exile_order(game.engine, item, program, invalid, 0, request)
+                with self.assertRaises(GameRuleError):
+                    owner.validate_exile_order(game.engine, item, program, owner.IMMEDIATE_EFFECT, 1, request)
+                scenario.accepted_action(self, game.act, "pilot:A", command)
+                pending = self.resolve(game)
+                self.assertEqual(1, len(self._events(game, start, "composition.departure")))
+                current = [game.state.cards[oid] for oid in ids]
+                self.assertTrue(all(c.zone == "exile" and c.permanent_composition is None for c in current))
+                self.assertEqual(ids, [c.object_id for c in sorted(current, key=lambda c: c.zone_timestamp)])
+                if shape == "no_hit":
+                    self.assertIsNone(pending)
+                    self._verify_prefix(game, start, top, library)
+                    self.replay(game, load=True)
+                    continue
+                receipt = game.state.stack[-1].context[owner._RECEIPT]
+                self.assertCountEqual([root.object_id] + ([ordinary.object_id] if shape == "mixed" else []),
+                                      [row[0] for row in receipt["exiled"]])
+                prefix = top[:3] if shape == "mixed" else top[:2]
+                self._verify_prefix(game, start, prefix, library, finished=False)
+                self.assertNotIn(top[-1].ref, json.dumps(game.packet("pilot:B", full=True)))
+                game = self.replay(game, load=True)
+                if shape == "mixed":
+                    self._order(game, [c.ref for c in prefix[1:]])
+                    self.assertIsNone(self.resolve(game))
+                else:
+                    self.assertEqual("replacement.order", pending.kind)
+                    options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+                    pick, = [r["id"] for r in options if donor.ref in r["id"] and not r["id"].startswith("decline:")]
+                    scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "replacement": pick})
+                    self.assertEqual("state.commander_zone", self.resolve(game).kind)
+                    self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+                    self.assertEqual("Grizzly Bears", game.engine.display_name(top[1].object_id))
+                    self.assertEqual("exile", game.state.cards[root.object_id].zone)
+                    game = self.replay(game, load=True)
+                    choose = {"action_id": "command", "choice": "command"}
+                    assert_rejected_action_preserves_state_hash(self, game, "pilot:B", choose)
+                    scenario.accepted_action(self, game.act, "pilot:A", choose)
+                    self.assertEqual("command", game.state.cards[root.object_id].zone)
+                    self.assertEqual("exile", game.state.cards[mutant.object_id].zone)
+                    self.assertEqual(1, game.state.players["A"].commander_casts[root.oracle_id])
+                self.assertEqual(1, len(self._events(game, start, "composition.departure")))
+                self._verify_prefix(game, start, prefix, [oid for oid in library
+                                                        if oid not in {c.object_id for c in prefix[1:]}])
+                self.replay(game, load=True)
+
     def _respond(self, offset, response):
         game, spell, top = self._game(6118162 + offset, ("Grizzly Bears", "Hill Giant"))
         kept = self.add(game.engine, "Walking Corpse")
@@ -394,14 +514,16 @@ class ImmediateCountedExileTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertFalse(owner.closed(changed))
                 self.assertFalse(self._bind(changed)["strict"])
                 checked.add(key)
-        self.assertEqual(8, len(checked))
+        self.assertIn("zone.composition.departure_order", checked)
+        self.assertEqual(9, len(checked))
         registry = default_semantic_choice_registry()
-        reduced = {k: v for k, v in registry._by_operation.items() if k != owner.ENTRY}
-        self.assertEqual(len(registry._by_operation) - 1, len(reduced))
-        with patch.object(registry, "_by_operation", reduced):
-            self.assertFalse(owner.closed(program))
-            self.assertFalse(self._bind(program)["strict"])
-        self.assertTrue(self._bind(program)["strict"])
+        for operation in (owner.ENTRY, "composition_departure_order"):
+            reduced = {k: v for k, v in registry._by_operation.items() if k != operation}
+            self.assertEqual(len(registry._by_operation) - 1, len(reduced))
+            with patch.object(registry, "_by_operation", reduced):
+                self.assertFalse(owner.closed(program))
+                self.assertFalse(self._bind(program)["strict"])
+            self.assertTrue(self._bind(program)["strict"])
         for omit in (True, False):
             with self.subTest(oracle_id=self.oracle_id, omitted=omit):
                 self._exercise_omission(omit)
