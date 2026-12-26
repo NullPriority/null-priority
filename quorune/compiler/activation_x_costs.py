@@ -6,6 +6,7 @@ from dataclasses import replace
 from . import regex_working_set as re
 
 from ..activation_x import (
+    ARTIFACT_TAP_X_COST, ARTIFACT_TAP_X_RESULT,
     CONTROLLED_LAND_RETURN_X_COST, activation_x_hybrid_sacrifice_options,
     activation_x_symbols, activation_x_origin_is_supported,
     has_controlled_land_return_x_price, validate_activation_x_selected_cost,
@@ -88,6 +89,18 @@ def announced_x_activation_cost(ability):
     from ..native_rules import native
     from ..rules.announced_artifact_copy import paid_graveyard_copy_choice
 
+    if ability.cost_text == ARTIFACT_TAP_X_COST:
+        from ..activation_cost_choice import ANNOUNCED_ARTIFACT_TAP_KIND, CostChoice
+
+        if (ability.effect_text != ARTIFACT_TAP_X_RESULT or ability.choices
+                or tuple(ability.complex_symbols) != ("X",)
+                or tuple(ability.uncompiled_costs) != ("Tap X untapped artifacts you control",)):
+            return ability
+        choice = CostChoice(ANNOUNCED_ARTIFACT_TAP_KIND, count=0, card_type="artifact", another=True)
+        try:
+            return replace(ability, choices=(choice,), uncompiled_costs=(), complex_symbols=(), announced_x_symbols=1)
+        except ValueError:
+            return ability
     if (native.is_graveyard_artifact_copy_price(ability.cost_text)
             and native.is_paid_graveyard_artifact_copy_result(ability.effect_text)):
         return replace(ability, choices=(paid_graveyard_copy_choice(),), uncompiled_costs=(),

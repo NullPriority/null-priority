@@ -77,6 +77,29 @@ def artifact_sacrifice_x_offer(host, seat, source, ability):
             "x_bound_group": group["id"], "x_bounds_by_ref": bounds}
 
 
+def quote_announced_artifact_taps(host, seat, source, ability, response, requirements, value):
+    """Reserve the symbol and selected objects before checking available mana."""
+    from ...mana_restrictions import ability_has_x_if_relevant, ability_source_colors_if_relevant
+    from ..activation_costs import prepare_announced_artifact_tap
+
+    if any(key in response for key in ("pay_mana", "check_summoning_sickness", "artifact_ids", "x_value")):
+        raise ValueError("Use only the issued activation price and object choices")
+    plan = prepare_announced_artifact_tap(host, seat, source, response, value)
+    reserved = {source.object_id}
+    if plan is not None:
+        reserved.update(card.object_id for card in plan.selected)
+    context = ability_mana_spend_context(
+        str(host._effective_card_data(source).get("type_line") or ""), source_zone=source.zone,
+        activation_id=ability.ability_id, payer=seat, has_x=ability_has_x_if_relevant(host, seat, ability),
+        source_colors=ability_source_colors_if_relevant(host, seat, source),
+    )
+    if sum(requirements.values()) and not host._cost_is_affordable(
+        seat, requirements, exclude_sources=reserved, spend_context=context,
+    ):
+        raise ValueError("The source and selected tap costs cannot also pay the activation mana")
+    return plan
+
+
 def validate_announced_artifact_payment(host, seat, source, ability, response, requirements, value):
     choice, = ability.choices
     refs = response.get("cost_cards") or response.get("cost_objects") or ()

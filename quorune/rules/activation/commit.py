@@ -34,6 +34,7 @@ from ...counter_placement import (
     CounterPlacementRequest,
     prepare_counter_placements,
 )
+from ...activation_x import announced_artifact_tap_choice
 from ...errors import GameRuleError
 from ...crew import CrewAbilityError, pay_crew_cost
 from ...life_state import LifeStateError, pay_life_cost
@@ -271,7 +272,8 @@ def _revalidate_activation(
                     raise ValueError("The activation black-to-life cost changed after proposal construction")
                 expected = dict(mana_option.requirements)
             if expected != dict(thaw_json(proposal.requirements)):raise ValueError('Activation mana price changed after proposal')
-            if ability.waterbend is None:validate_activation_x_payment(host,proposal.seat,source,ability,expected)
+            if ability.waterbend is None and not announced_artifact_tap_choice(ability):
+                validate_activation_x_payment(host, proposal.seat, source, ability, expected)
         except ValueError as exc:raise ActivationProposalError(str(exc),reason='stale_activation_price') from exc
     raw_option = details.get("mana_cost_option")
     mana_option = None
@@ -325,7 +327,8 @@ def _commit_symbol_costs(
     source: Any,
     ability: ActivatedAbility,
 ) -> None:
-    if ability.tap_source and not any(choice.fixed_tap_cost() is not None for choice in ability.choices):
+    if (ability.tap_source and getattr(proposal, "artifact_taps", None) is None
+            and not any(choice.fixed_tap_cost() is not None for choice in ability.choices)):
         set_permanent_tapped(
             host,
             source.ref,
@@ -525,6 +528,15 @@ def _craft_exile_receipt(cards, materials, paid_objects):
 
 
 def _pay_activation_object_choices(host, proposal, source, ability, response):
+    if announced_artifact_tap_choice(ability):
+        from ..activation_costs import commit_fixed_tap_cost
+
+        if proposal.artifact_taps is None:
+            return [], None
+        try:
+            return commit_fixed_tap_cost(host, proposal.artifact_taps, tap_source=True), None
+        except FixedTapActivationCostError as exc:
+            raise ActivationProposalError(str(exc), reason="tap_cost_unpayable") from exc
     if ability.saddle_threshold is not None:
         try:
             paid_objects, context = pay_crew_cost(host, seat=proposal.seat, source=source,
@@ -1374,6 +1386,18 @@ def _commit_activation_costs_and_stack(
         validate_activation_announcement(proposal, source, response, host=host, original=original)
         if proposal.delegated is not None:
             response = proposal.delegated.response()
+        if announced_artifact_tap_choice(ability):
+            from .announced_artifact_payment import quote_announced_artifact_taps
+
+            try:
+                current = quote_announced_artifact_taps(
+                    host, proposal.seat, source, ability, response, thaw_json(proposal.requirements),
+                    thaw_json(proposal.details).get("announced_x"),
+                )
+                if current != proposal.artifact_taps:
+                    raise ValueError("A selected artifact changed after announcement")
+            except ValueError as exc:
+                raise ActivationProposalError(str(exc), reason="tap_cost_unpayable") from exc
         loyalty_payment = capture_planeswalker_loyalty_payment(host, proposal.seat, source, ability)
         program = host.semantics.get(proposal.semantic_key)
 

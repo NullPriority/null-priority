@@ -4,7 +4,7 @@ from ...target_source import ability_targeting_source
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from typing import Any, Protocol, Sequence
+from typing import TYPE_CHECKING, Any, Protocol, Sequence
 
 from ...abilities import ActivatedAbility, activation_origin_allowed, choose_ability
 from ...activation_condition_model import public_activation_program_timing
@@ -19,6 +19,7 @@ from ...creature_power_damage import (
     creature_power_damage_source_available,
     CREATURE_POWER_DAMAGE_LKI_CONTEXT,
 )
+from ...activation_x import announced_artifact_tap_choice
 from ...errors import GameRuleError
 from ...replacement.immutable import thaw_value
 from ...station import station_cost_choice
@@ -37,6 +38,10 @@ from .equip_permissions import (
     EQUIP_PAYMENT_FIELD, EQUIP_PAYMENT_OPTIONS, PRINTED_EQUIP_PAYMENT, ZERO_EQUIP_PAYMENT,
     equip_instant_timing, selected_equip_price, zero_equip_price,
 )
+
+
+if TYPE_CHECKING:
+    from ..activation_costs import FixedTapCostPlan
 
 
 class ActivationProposalHost(Protocol):
@@ -411,7 +416,7 @@ def _collect_activation_payment(host, actor, source, ability, response, targets,
         if has_announced_artifact_sacrifice(ability):
             from .announced_artifact_payment import validate_announced_artifact_payment
             validate_announced_artifact_payment(host, actor, source, ability, response, requirements, announced_x)
-        elif announced_x is not None:
+        elif announced_x is not None and not announced_artifact_tap_choice(ability):
             try: validate_activation_x_payment(host,actor,source,ability,requirements)
             except ValueError as exc: raise ActivationProposalError(str(exc),status='unpayable',reason='activation_x_unpayable') from exc
         from ..casting.optional_life_costs import (
@@ -513,6 +518,7 @@ class _BoundActivation(ActivationProposal):
     selected: ActivatedAbility = field(repr=False)
     role: Any = field(default=None, repr=False)
     materials: tuple = field(default=(), repr=False)
+    artifact_taps: FixedTapCostPlan | None = field(default=None, repr=False)
     seal: str = field(default="", repr=False)
 
     def announcement_hash(self, response):
@@ -532,6 +538,8 @@ class _BoundActivation(ActivationProposal):
             "bound_submission": self.delegated.response() if self.delegated is not None else None,
             "incarnation": self.incarnation,
             "materials": self.materials,
+            **({"artifact_taps": [(c.object_ref, c.object_id, c.logical_object_id)
+                                  for c in self.artifact_taps.selected]} if self.artifact_taps else {}),
             "selected": self.selected.to_dict() if isinstance(self.selected, ActivatedAbility) else None,
         })
 
@@ -735,7 +743,18 @@ def build_activation_proposal(
         raise ActivationProposalError(str(exc), reason="invalid_artifact_hand_mana_selection") from exc
     from ..activation_costs import craft_materials
 
+    artifact_taps = None
+    if announced_artifact_tap_choice(priced_ability):
+        from .announced_artifact_payment import quote_announced_artifact_taps
+
+        try:
+            artifact_taps = quote_announced_artifact_taps(
+                host, request.actor, source, priced_ability, response, requirements, priced_x,
+            )
+        except ValueError as exc:
+            raise ActivationProposalError(str(exc), reason="tap_cost_unpayable") from exc
     proposal = _BoundActivation(
+        artifact_taps=artifact_taps,
         role=role,
         materials=craft_materials(host, request.actor, source, ability, response),
         incarnation=source.logical_object_id,

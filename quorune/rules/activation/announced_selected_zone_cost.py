@@ -1,6 +1,6 @@
 """Use the shared chosen X and selected zone-cost transaction for variable object costs."""
 
-from ...activation_x import chosen_activation_x
+from ...activation_x import announced_artifact_tap_choice, chosen_activation_x
 from ..announced_hand_discard import ANNOUNCED_HAND_DISCARD_KIND, announced_hand_discard_choice
 from ..announced_subtype_sacrifice import announced_subtype_sacrifice_choice
 from ...errors import GameRuleError
@@ -59,17 +59,22 @@ def variable_object_activation_offer(host, actor, ability, hint, x_schema):
         from .variable_colored_reveal import variable_colored_reveal_offer
 
         return variable_colored_reveal_offer(host, actor, ability.variable_colored_reveal_price, x_schema)
-    choice = announced_selected_zone_cost_choice(ability)
+    tap = announced_artifact_tap_choice(ability)
+    choice = tap or announced_selected_zone_cost_choice(ability)
     if choice is None:
         return {}
     refs = hint["choose_cost"][0]["legal_refs"]
-    discard = choice.kind == ANNOUNCED_HAND_DISCARD_KIND
+    if tap:
+        payment, label = "tap", "Tap X other untapped artifacts you control"
+    elif choice.kind == ANNOUNCED_HAND_DISCARD_KIND:
+        payment, label = "discard", "Discard X cards from your hand"
+    else:
+        payment, label = "sacrifice", "Sacrifice X matching permanents you control"
     return {
         "x": {**x_schema, "maximum": len(refs)},
         "cost_objects": {
             "type": "object_ref_array", "legal_refs": refs, "zone": choice.zone,
             "minimum": 0, "maximum": len(refs), "distinct": True,
-            "payment": "discard" if discard else "sacrifice", "count_from": "x",
-            "label": "Discard X cards from your hand" if discard else "Sacrifice X matching permanents you control",
+            "payment": payment, "count_from": "x", "label": label,
         },
     }

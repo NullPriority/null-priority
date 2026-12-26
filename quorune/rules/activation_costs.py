@@ -394,6 +394,26 @@ def prepare_fixed_tap_cost(
         raise FixedTapActivationCostError(
             "Activation does not carry a fixed tap cost"
         )
+    return _prepare_tap_selection(host, seat, source, cost, response, source_zone)
+
+
+def _other_artifact_tap(count: int) -> FixedTapActivationCost:
+    return FixedTapActivationCost(
+        count, _tap_query(types_all=("artifact",), exclude_ref="$source"), another=True,
+    )
+
+
+def prepare_announced_artifact_tap(host, seat, source, response, value) -> FixedTapCostPlan | None:
+    """Bind X distinct public objects. Zero leaves just the standard source symbol."""
+    if type(value) is not int or value < 0:
+        raise FixedTapActivationCostError("Selected artifact count must be a nonnegative integer")
+    if value == 0:
+        _submitted_cost_refs(response, count=0)
+        return None
+    return _prepare_tap_selection(host, seat, source, _other_artifact_tap(value), response, "battlefield")
+
+
+def _prepare_tap_selection(host, seat, source, cost, response, source_zone) -> FixedTapCostPlan:
     if (
         source_zone not in {'battlefield','hand','graveyard'} or source.zone != source_zone
         or (source.controller if source_zone == 'battlefield' else source.owner) != seat
@@ -576,8 +596,11 @@ def activation_choice_candidates(
     ability: Any = None,
 ) -> tuple[str, ...]:
     """Return the canonical legal objects for one activation cost choice."""
+    from ..activation_cost_choice import ANNOUNCED_ARTIFACT_TAP_KIND
     from .linked_vehicle_token import COST_KIND as VEHICLE_COMPONENT_COST, component_candidates
 
+    if choice.kind == ANNOUNCED_ARTIFACT_TAP_KIND:
+        return fixed_tap_cost_candidates(host, actor=actor, source=source, cost=_other_artifact_tap(1))
     if choice.kind == VEHICLE_COMPONENT_COST:
         return component_candidates(host, actor, source)
     from .selected_untap_price import COST_KIND

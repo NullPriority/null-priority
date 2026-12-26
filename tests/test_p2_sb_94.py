@@ -106,12 +106,14 @@ class P2Sb94WireAndRegistryTests(unittest.TestCase):
         raw = json.loads(_WIRE_SPEC_PATH.read_text(encoding="utf-8"))
         self.assertEqual(raw["schema_version"], 1)
         handler_names = [h["card_name"] for h in raw["handlers"]]
-        self.assertEqual(handler_names, [NECRON_OVERLORD_NAME, NEXOS_NAME])
+        # The X-tap activation now lowers through ordinary activated costs.
+        # Historical operation readers remain for saved records.
+        self.assertEqual(handler_names, [NEXOS_NAME])
 
         loaded_face_names = {
             name for h in load_p2_wire_spec_handlers() for name in h.face_names
         }
-        self.assertIn(NECRON_OVERLORD_NAME, loaded_face_names)
+        self.assertNotIn(NECRON_OVERLORD_NAME, loaded_face_names)
         self.assertIn(NEXOS_NAME, loaded_face_names)
 
         db = CardDatabase(resolve_pinned_card_db())
