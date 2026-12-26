@@ -4,6 +4,7 @@ from tests.engine_card_fixture_support import bind_witness_methods
 """Pinned CR400/608/303: exact private candidates and selected incarnation."""
 
 from dataclasses import replace
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -18,6 +19,13 @@ from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+import scenario_protocol_fixture as scenario
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+
+SCOTT = "Chief Montgomery Scott"
+SCOTT_ID = "07f9c121-8a12-4f28-ae89-ec71f073b9ba"
+DUAL_TYPE = "Orbital Test Craft"
 
 
 class HandEntryExpansionCompilerTests(unittest.TestCase):
@@ -89,9 +97,304 @@ class HandEntryExpansionRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'hand.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/hand-entry-expansion-cards.json',ROOT/'tests/fixtures/riot-cards.json'],path)
+        from fixture_db_support import write_fixture_card_subset
+        from scripts.build_test_database import _card_payload
+
+        fixtures = ROOT / "tests/fixtures"
+        folder = Path(cls.temporary.name)
+        dual = replace(witnesses.record("", "Artifact Creature — Spacecraft Construct"), name=DUAL_TYPE,
+                       oracle_id="00000000-0000-4000-8000-000000287052")
+        synthetic = folder / "dual-type.json"
+        synthetic.write_text(json.dumps({"schema_version": 1, "cards": [_card_payload(dual)]}), encoding="utf8")
+        subsets = [
+            write_fixture_card_subset(fixtures, folder, filename, names)
+            for filename, names in (
+                ("pinned-ci-backfill-part-01-cards.json", {SCOTT, "Containment Priest"}),
+                ("private-hand-collection-cards.json", {"Generic Collection Counter", "Generic Collection Watcher"}),
+                ("activation-paid-sacrifice-stat-cards.json", {"Stifle"}),
+                ("station-symbol-cards.json", {"Galvanizing Sawship"}),
+                ("landfall-plains-return-cards.json", {"Strip Mine"}),
+                ("draw-discard-replacement-cards.json", {"Island"}),
+            )
+        ]
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", fixtures / "hand-entry-expansion-cards.json",
+                                fixtures / "riot-cards.json", synthetic, *subsets], path)
         finish_bound_native_database(cls, path, deck_name='Hand entry witness')
     tearDownClass = native_database_teardown()
+
+    def _deployment_game(self, seed, lands=()):
+        game = self.session(seed)
+        engine = game.engine
+        for oid in tuple(game.state.players["A"].zones["hand"]):
+            engine.move_card(oid, "library", log=False)
+        source = self.add(engine, SCOTT, ref="crew-chief")
+        self.assertEqual(SCOTT_ID, source.oracle_id)
+        source.acquired_control_turn_count = -1
+        for index, name in enumerate(lands):
+            self.add(engine, name, ref=f"controlled-land-{index}")
+        return game, source
+
+    def _activate_deployment(self, game, source):
+        offer = self.ready(game, source, {"C": 6})
+        self.checkpoint(game)
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        self.assertEqual([offer["id"]], [row["id"] for row in actions
+                                        if row["id"].startswith(f"activate:{source.ref}:")])
+        self.assertFalse(offer.get("mana_ability"))
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
+        ability, = game.state.stack
+        self.assertEqual(("activated_ability", "A", source.object_id),
+                         (ability.kind, ability.controller, ability.source_object_id))
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+        self.assertEqual("priority", game.state.pending_decision.kind)
+        return ability
+
+    def _deployment_response(self, game, response, target):
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "pass"})
+        legal = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = (row for row in legal if row.get("card") == response.ref)
+        scenario.accepted_action(self, game.act, "pilot:B",
+                                 {"action_id": offer["id"], "pay": "auto", "targets": [target.ref]})
+
+    def _select_entrant(self, game, card):
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "card": card.ref})
+        # Several independent entry effects may require the affected controller's order.
+        for _ in range(8):
+            pending = game.state.pending_decision
+            if pending is None or pending.kind != "replacement.order":
+                return game.state.cards[card.object_id]
+            principal, = game.pending_principals()
+            self.assertEqual("pilot:A", principal)
+            options = game.packet(principal, full=True)["decision"]["ctx"]["options"]
+            scenario.accepted_action(self, game.act, principal,
+                                     {"action_id": "choose", "replacement": options[0]["id"]})
+        self.fail("Entry replacement choices did not finish")
+
+    def test_private_entry_activation_costs_and_priority(self):
+        from common import prepare_fixture_main_phase
+        from quorune.card_programs import bind_card_program_runtime
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.rules.hand_entry_followup import distinct_land_entry_runtime_dependencies
+
+        for invalid in ("summoning sickness", "tapped", "short mana"):
+            with self.subTest(invalid=invalid):
+                game, source = self._deployment_game(287051)
+                if invalid == "summoning sickness":
+                    source.acquired_control_turn_count = game.state.players["A"].turns_begun
+                source.tapped = invalid == "tapped"
+                game.state.players["A"].mana_pool["C"] = 5 if invalid == "short mana" else 6
+                prepare_fixture_main_phase(game, "A")
+                self.checkpoint(game)
+                actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                self.assertFalse([row for row in actions if row["id"].startswith(f"activate:{source.ref}:")])
+                assert_rejected_action_preserves_state_hash(
+                    self, game, "pilot:A", {"action_id": f"activate:{source.ref}:ab1", "pay": "auto"},
+                )
+                self.replay(game, load=True)
+
+        game, source = self._deployment_game(287052)
+        candidate = self.add(game.engine, "Generic Bound Body", zone="hand")
+        denial = self.add(game.engine, "Stifle", seat="B", zone="hand")
+        game.state.players["B"].mana_pool["U"] = 1
+        program = compile_best_available_card_program(
+            self.db, self.db.lookup(SCOTT), semantic_registry=game.engine.semantics,
+            capability_registry=self.registry, capability_profile="commander_review",
+        )
+        binding = bind_card_program_runtime(program, capability_registry=self.registry, profile="commander_review")
+        self.assertTrue(binding["strict_capability_ready"])
+        ability, = game.engine.semantics.programs_for_oracle(SCOTT_ID)
+        self.assertTrue(distinct_land_entry_runtime_dependencies(ability))
+        effect, = ability.effects
+        for change in ({"effects": [{**effect, "tapped": True}]}, {"effects": []},
+                       {"event": "resolve"}, {"cost_schema": {**ability.cost_schema, "tap_source": False}},
+                       {"target_schema": {"count": 1}}, {"handlers": []}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                distinct_land_entry_runtime_dependencies(replace(ability, **change))
+
+        item = self._activate_deployment(game, source)
+        self.assertNotIn(candidate.ref, json.dumps(game.packet("pilot:B", full=True)))
+        self._deployment_response(game, denial, item)
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+        self.assertEqual("hand", game.state.cards[candidate.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_creature_or_spacecraft_entry_is_optional_and_private(self):
+        for mode in ("empty", "decline", "removed"):
+            with self.subTest(mode=mode):
+                game, source = self._deployment_game(287053, ("Forest",))
+                if mode != "empty":
+                    body = self.add(game.engine, "Generic Bound Body", zone="hand")
+                    ship = self.add(game.engine, "Galvanizing Sawship", zone="hand")
+                    artifact = self.add(game.engine, "Generic Hand Artifact", zone="hand")
+                    foreign = self.add(game.engine, "Generic Bound Body", seat="C", zone="hand", ref="foreign-body")
+                if mode == "removed":
+                    removal = self.add(game.engine, "Murder", seat="B", zone="hand")
+                    game.state.players["B"].mana_pool.update({"B": 2, "C": 1})
+                self._activate_deployment(game, source)
+                if mode == "removed":
+                    self._deployment_response(game, removal, source)
+                pending = self.resolve(game)
+                if mode == "empty":
+                    self.assertIsNone(pending)
+                else:
+                    self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+                    own = game.packet("pilot:A", full=True)["decision"]
+                    self.assertEqual({body.ref, ship.ref}, {row["id"] for row in own["ctx"]["objects"]})
+                    self.assertNotIn(foreign.ref, json.dumps(own))
+                    for seat in "BCD":
+                        packet = game.packet("pilot:" + seat, full=True)
+                        self.assertIsNone(packet["decision"])
+                        for card in (body, ship, artifact):
+                            self.assertNotIn(card.ref, json.dumps(packet))
+                    if mode == "decline":
+                        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose"})
+                        self.assertTrue(game.state.cards[source.object_id].tapped)
+                        self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+                        self.assertEqual("hand", game.state.cards[body.object_id].zone)
+                    else:
+                        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+                        entered = self._select_entrant(game, body)
+                        self.assertEqual(("battlefield", "A", False), (entered.zone, entered.controller, entered.tapped))
+                        self.assertEqual(1, entered.counters.get("+1/+1"))
+                    self.assertEqual("hand", game.state.cards[ship.object_id].zone)
+                    self.assertFalse(game.state.stack)
+                self.replay(game, load=True)
+
+    def test_hand_entry_counts_distinct_lands_at_resolution(self):
+        observed = set()
+        for mode, lands, expected in (("none", (), 0), ("duplicate", ("Forest", "Forest", "Island"), 2),
+                                      ("removed", ("Forest", "Forest", "Island"), 1)):
+            with self.subTest(mode=mode):
+                game, source = self._deployment_game(287054, lands)
+                self.add(game.engine, "Generic Bound Plains", seat="B")
+                body = self.add(game.engine, "Generic Bound Body", zone="hand")
+                if mode == "removed":
+                    mine = self.add(game.engine, "Strip Mine", seat="B")
+                self._activate_deployment(game, source)
+                if mode == "removed":
+                    scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "pass"})
+                    legal = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+                    destroy, = (row for row in legal if row["id"].startswith(f"activate:{mine.ref}:")
+                                and row.get("target_schema"))
+                    scenario.accepted_action(self, game.act, "pilot:B",
+                                             {"action_id": destroy["id"], "targets": ["controlled-land-2"]})
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                entered = self._select_entrant(game, body)
+                self.assertEqual("battlefield", entered.zone)
+                self.assertEqual(expected, entered.counters.get("+1/+1", 0))
+                self.assertNotIn("charge", entered.counters)
+                self.replay(game, load=True)
+                observed.add((mode, expected))
+        self.assertEqual({("none", 0), ("duplicate", 2), ("removed", 1)}, observed)
+
+    def test_creature_enters_with_additional_counters_before_triggers(self):
+        observed = set()
+        for replacement, expected in ((None, 3), ("Generic Bound Counter Doubler", 6),
+                                      ("Generic Bound Counter Adder", 4)):
+            with self.subTest(replacement=replacement):
+                game, source = self._deployment_game(287055, ("Forest", "Island"))
+                watcher = self.add(game.engine, "Generic Collection Watcher")
+                if replacement:
+                    self.add(game.engine, replacement)
+                body = self.add(game.engine, "Generic Collection Counter", zone="hand")
+                life = game.state.players["A"].life
+                self._activate_deployment(game, source)
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                entered = self._select_entrant(game, body)
+                self.assertEqual("battlefield", entered.zone)
+                self.assertEqual(expected, entered.counters.get("+1/+1"))
+                self.assertNotIn("charge", entered.counters)
+                trigger, = game.state.stack
+                self.assertEqual(("triggered_ability", watcher.object_id), (trigger.kind, trigger.source_object_id))
+                self.assertEqual(life, game.state.players["A"].life)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(life + 1, game.state.players["A"].life)
+                self.replay(game, load=True)
+                observed.add(expected)
+        self.assertEqual({3, 4, 6}, observed)
+
+    def test_spacecraft_and_dual_type_receive_distinct_entry_counters(self):
+        from quorune.entry_counter_model import EffectEntryCounter, EntryCounterError
+
+        charge = EffectEntryCounter("charge", 2, "A", "entry-source", "614.1c",
+                                    required_entry_type="spacecraft", additional=True)
+        self.assertEqual(charge, EffectEntryCounter.from_dict(charge.to_dict()))
+        for mutation in ({"required_entry_type": "creature"}, {"counter_name": "energy"},
+                         {"additional": False}, {"amount": True}):
+            with self.subTest(mutation=mutation), self.assertRaises(EntryCounterError):
+                EffectEntryCounter.from_dict({**charge.to_dict(), **mutation})
+
+        observed = set()
+        for name, count, is_creature, boost in (
+            ("Galvanizing Sawship", 2, False, 0),
+            ("Galvanizing Sawship", 3, True, 0),
+            (DUAL_TYPE, 2, True, 2),
+        ):
+            with self.subTest(name=name, count=count):
+                game, source = self._deployment_game(287056, ("Forest", "Island", "Generic Bound Plains")[:count])
+                card = self.add(game.engine, name, zone="hand")
+                self._activate_deployment(game, source)
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                entered = self._select_entrant(game, card)
+                self.assertEqual(("battlefield", "A", False), (entered.zone, entered.controller, entered.tapped))
+                self.assertEqual(count, entered.counters.get("charge"))
+                self.assertEqual(boost, entered.counters.get("+1/+1", 0))
+                self.assertEqual(is_creature, "creature" in game.engine._effective_type_parts(entered)[0])
+                self.replay(game, load=True)
+                observed.add((name, count))
+        self.assertEqual({("Galvanizing Sawship", 2), ("Galvanizing Sawship", 3), (DUAL_TYPE, 2)}, observed)
+
+        game, source = self._deployment_game(287057, ("Forest",))
+        self.add(game.engine, "Containment Priest", seat="B")
+        creature = self.add(game.engine, "Generic Bound Body", zone="hand")
+        self._activate_deployment(game, source)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        diverted = self._select_entrant(game, creature)
+        self.assertEqual("exile", diverted.zone)
+        self.assertFalse(diverted.counters)
+        self.replay(game, load=True)
+
+    def test_conditional_hand_entry_rejects_stale_and_injected_choices(self):
+        game, source = self._deployment_game(287058, ("Island",))
+        body = self.add(game.engine, "Zhur-Taa Goblin", zone="hand")
+        wrong = self.add(game.engine, "Generic Hand Artifact", zone="hand")
+        other = self.add(game.engine, "Galvanizing Sawship", zone="hand")
+        enemy = self.add(game.engine, "Generic Bound Body", zone="hand", seat="B")
+        self._activate_deployment(game, source)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        answer = {"action_id": "choose", "card": body.ref}
+        for actor, update in (("B", {}), ("A", {"card": wrong.ref}), ("A", {"card": enemy.ref}),
+                              ("A", {"amount": 12}), ("A", {"counters": {"charge": 3}})):
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:" + actor, {**answer, **update})
+
+        stale = self.replay(game, load=True)
+        stale.engine.move_card(body.object_id, "library", log=False)
+        stale.engine.move_card(body.object_id, "hand", log=False)
+        self.assertNotEqual(body.logical_object_id, stale.state.cards[body.object_id].logical_object_id)
+        assert_rejected_action_preserves_state_hash(self, stale, "pilot:A", answer)
+
+        scenario.accepted_action(self, game.act, "pilot:A", answer)
+        self.assertEqual("replacement.order", game.state.pending_decision.kind)
+        self.assertEqual("hand", game.state.cards[body.object_id].zone)
+        game = self.replay(game, load=True)
+        options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        choice = next(opt["id"] for opt in options if not opt["id"].startswith("decline:"))
+        confirm = {"action_id": "choose", "replacement": choice}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", confirm)
+        scenario.accepted_action(self, game.act, "pilot:A", confirm)
+        self.assertIsNone(self.resolve(game))
+        entrant = game.state.cards[body.object_id]
+        self.assertEqual("battlefield", entrant.zone)
+        self.assertEqual(2, entrant.counters.get("+1/+1"))
+        for seat in "BCD":
+            public = json.dumps(game.packet("pilot:" + seat, full=True))
+            self.assertIn(body.ref, public)
+            self.assertNotIn(other.ref, public)
+            self.assertNotIn(wrong.ref, public)
+        self.replay(game, load=True)
 
     def test_actual_gateway_offers_only_historic_permanents_and_enters_selected_artifact(self):
         session=self.session(287001);engine=session.engine

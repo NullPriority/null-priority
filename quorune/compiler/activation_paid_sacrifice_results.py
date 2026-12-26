@@ -310,6 +310,8 @@ def _compile_zone_and_counter_activation(ability, text, *, source_name, public_t
         return void_play
     if commander_return := commander_return_activation_result(ability, text, public_timing=public_timing):
         return commander_return
+    if distinct_land_entry := _distinct_land_counter_activation(ability, text, public_timing=public_timing):
+        return distinct_land_entry
     if ordered_owner := ordered_source_owner_hand_entry_activation(ability, text, public_timing=public_timing):
         return ordered_owner
     if source_top := (draw_source_owner_top_activation(ability, text, public_timing=public_timing)
@@ -620,6 +622,19 @@ def _linked_and_vehicle_activation_gate(scope):
 
 def _late_mechanic_activation_gate(scope):
     from ..rules import linked_death_cast as linked_cast
+    from ..hand_entry_queries import DISTINCT_LAND_ENTRY_CAPABILITY, uses_distinct_land_entry
+
+    if any(uses_distinct_land_entry(effect.get("query")) for effect in scope["effects"]):
+        from ..rules.hand_entry_followup import distinct_land_entry_capabilities
+
+        required = distinct_land_entry_capabilities(
+            scope["effects"], scope["target_schema"], scope["active_zone"], scope["cost_schema"], scope["mechanics"],
+        )
+        if not required:
+            return DependencyGate(blockers=(f"capability:{DISTINCT_LAND_ENTRY_CAPABILITY}",))
+        return explicit_capabilities_gate(
+            required, capability_registry=scope["capability_registry"], capability_profile=scope["capability_profile"],
+        )
 
     if linked_cast.MECHANIC in scope["mechanics"]:
         if (scope["active_zone"] != "battlefield" or scope["target_schema"] is not None
@@ -1081,6 +1096,22 @@ def artifact_sacrifice_return_activation_gate(**scope):
     return explicit_capabilities_gate(
         required, capability_registry=scope["capability_registry"], capability_profile=scope["capability_profile"],
     )
+
+
+def _distinct_land_counter_activation(ability, text, *, public_timing):
+    if (public_timing is not None or ability.cost_text != "{6}, {T}" or not ability.tap_source
+            or ability.zones != ("battlefield",) or ability.mana_ability or ability.sorcery_speed
+            or ability.activation_conditions or ability.activation_limit is not None
+            or " ".join(text.casefold().replace("’", "'").split()) != (
+                "you may put a creature or spacecraft card from your hand onto the battlefield. "
+                "it enters with x additional +1/+1 counters on it if it's a creature and x additional "
+                "charge counters on it if it's a spacecraft, where x is the number of differently named lands you control."
+            )):
+        return None
+    from ..rules.hand_entry_followup import DISTINCT_LAND_ENTRY_TEMPLATE, distinct_land_entry_effect
+
+    return (DISTINCT_LAND_ENTRY_TEMPLATE, (distinct_land_entry_effect(),), None,
+            ("fixed-private-hand-entry", "fixed-public-zone-move"))
 
 
 def ordered_source_owner_hand_entry_activation(ability, text, *, public_timing):

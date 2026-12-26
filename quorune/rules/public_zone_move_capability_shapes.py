@@ -976,7 +976,9 @@ def fixed_private_hand_entry_node_capabilities(
         or type(effect.get("tapped")) is not bool
     ):
         return ()
-    from ..hand_entry_queries import decode_hand_entry_queries, hand_entry_query_capabilities
+    from ..hand_entry_queries import decode_hand_entry_queries, hand_entry_query_capabilities, uses_distinct_land_entry
+    if uses_distinct_land_entry(effect["query"]) and (effect["tapped"] or VERSIONED_HAND_ENTRY_FIELDS.intersection(effect)):
+        return ()
     try:
         decode_hand_entry_queries(effect["query"])
         followup = decode_hand_entry_followup(effect)

@@ -14,6 +14,7 @@ from .attacking_card_entry import (
 
 HAND_ENTRY_FOLLOWUP_CAPABILITY = "zone.move.fixed_private_hand_haste_and_sacrifice"
 HAND_ENTRY_FOLLOWUP_VERSION = 2
+DISTINCT_LAND_ENTRY_TEMPLATE = "private-hand-entry-distinct-land-counters-v1"
 HAND_ENTRY_SUBTYPE_LIFE_VERSION = 4
 HAND_ENTRY_DRAW_REPEAT_VERSION = 5
 HAND_ENTRY_DRAW_REPEAT_CAPABILITY = "zone.move.repeat_private_land_entry_draw"
@@ -219,6 +220,58 @@ def departure_draw_land_bounded_hand_runtime_dependencies(program):
             ))
 
 
+def distinct_land_entry_effect():
+    from ..hand_entry_queries import creature_or_spacecraft_entry_query
+
+    return {"op": "put_card_from_hand", "player": "$controller", "tapped": False,
+            "query": creature_or_spacecraft_entry_query()}
+
+
+def distinct_land_entry_capabilities(effects, target_schema, active_zone, cost, mechanics):
+    from ..compiler.activated_costs import plain_tap_activation_price_is_closed
+    from ..replacement.immutable import FrozenMap
+    from .public_zone_move_capability_shapes import fixed_private_hand_entry_node_capabilities
+
+    if (active_zone != "battlefield" or target_schema is not None or len(effects) != 1
+            or FrozenMap(effects[0]) != FrozenMap(distinct_land_entry_effect())
+            or not isinstance(cost, Mapping) or cost.get("text") != "{6}, {T}"
+            or not isinstance(cost.get("mana"), Mapping)):
+        return ()
+    amount = cost["mana"].get("GENERIC")
+    if type(amount) is not int or amount != 6 or not plain_tap_activation_price_is_closed(
+        {**cost, "text": "{T}", "mana": {**cost["mana"], "GENERIC": 0}},
+    ):
+        return ()
+    return fixed_private_hand_entry_node_capabilities(
+        effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+    )
+
+
+def distinct_land_entry_runtime_dependencies(program):
+    from ..hand_entry_queries import DISTINCT_LAND_ENTRY_CAPABILITY, uses_distinct_land_entry
+    from .effect_shape_walkers import nested_effects
+
+    if (DISTINCT_LAND_ENTRY_CAPABILITY not in getattr(program, "capability_dependencies", ())
+            and not any(uses_distinct_land_entry(effect.get("query")) for effect in nested_effects(program.effects))):
+        return ()
+    from ..compiler.activated_costs import activated_ability_cost
+    from ..replacement.immutable import thaw_value
+    from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
+
+    required = distinct_land_entry_capabilities(
+        program.effects, program.target_schema, program.active_zone, program.cost_schema, program.coverage,
+    )
+    if (not required or program.event != "activate" or program.event_condition is not None
+            or program.trigger_limit is not None or len(program.handlers) != 1):
+        raise ValueError("Distinct-land entry counters require the complete untargeted battlefield activation")
+    ability = ActivatedAbilityCatalogHandler().validate(program.handlers[0])
+    if (ability.builtin_semantic_key != program.key or ability.zones != ("battlefield",) or ability.mana_ability
+            or ability.sorcery_speed or ability.activation_conditions or ability.activation_limit is not None
+            or ability.target_schema is not None or activated_ability_cost(ability) != thaw_value(program.cost_schema)):
+        raise ValueError("Distinct-land entry counters require the original mana and tap cost")
+    return required
+
+
 def hand_entry_followup_runtime_dependencies(program):
     """Recover the minimum runtime authority from nested effect payloads."""
     from .public_zone_move_capability_shapes import fixed_private_hand_entry_node_capabilities
@@ -228,6 +281,7 @@ def hand_entry_followup_runtime_dependencies(program):
         raise ValueError("The repeat requires its exact original self-entry effect")
 
     required = set(departure_draw_land_bounded_hand_runtime_dependencies(program))
+    required.update(distinct_land_entry_runtime_dependencies(program))
 
     def visit(value):
         if isinstance(value, Mapping):

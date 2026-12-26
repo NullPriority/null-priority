@@ -236,7 +236,10 @@ class TestP2WireSa02(unittest.TestCase):
             for name in handler.face_names
         }
         for name in FAMILY_CARDS:
-            self.assertIn(name, discovered)
+            if name == "Chief Montgomery Scott":
+                self.assertNotIn(name, discovered)
+            else:
+                self.assertIn(name, discovered)
 
     def test_p2_wire_sa_02_all_cards_exact_with_caps(self) -> None:
         for name in FAMILY_CARDS:
@@ -310,6 +313,19 @@ class TestP2WireSa02(unittest.TestCase):
                 self.assertTrue(prog.key)
                 self.assertTrue(prog.oracle_id)
             self.assertEqual(len(progs), expected_counts[name], f"{name}: {progs}")
+            if name == "Chief Montgomery Scott":
+                from quorune.rules.hand_entry_followup import distinct_land_entry_runtime_dependencies
+
+                program, = progs
+                self.assertEqual(("activate", "battlefield"), (program.event, program.active_zone))
+                self.assertEqual("{6}, {T}", program.cost_schema["text"])
+                self.assertTrue(program.cost_schema["tap_source"])
+                self.assertEqual(["put_card_from_hand"], [effect["op"] for effect in program.effects])
+                required = set(distinct_land_entry_runtime_dependencies(program))
+                self.assertTrue({CHIEF_MONTGOMERY_SCOTT_CAPABILITY, "quantity_expression.distinct_public_names",
+                                 "zone.move.fixed_private_hand_choice", "zone.change.destination_replacement",
+                                 "zone.reanimate.entry_counters"} <= required)
+                self.assertTrue(required <= set(program.capability_dependencies))
 
     def test_p2_wire_sa_02_ruling_borg_incursion(self) -> None:
         self.assertEqual(len(BORG_COLORS), 5)

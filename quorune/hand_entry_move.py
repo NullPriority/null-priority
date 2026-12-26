@@ -12,6 +12,7 @@ from .hand_entry_queries import (
     LAND_COUNT_PERMANENT_HAND_KIND,
     decode_hand_entry_queries,
     hand_entry_matches,
+    uses_distinct_land_entry,
 )
 from .object_query import object_query_result
 from .rules.hand_entry_followup import HAND_ENTRY_FOLLOWUP_FIELDS, decode_hand_entry_followup
@@ -46,6 +47,10 @@ def resolve_selected_hand_entry_card(host, effect: Mapping[str, Any], *, actor: 
     try:
         decode_hand_entry_followup(effect)
         descriptor = effect['hand_entry_query']
+        if uses_distinct_land_entry(descriptor) and (
+            effect["tapped"] or HAND_ENTRY_FOLLOWUP_FIELDS.intersection(effect)
+        ):
+            raise ValueError("Conditional entry counters cannot carry a second private hand result")
         bounded = isinstance(descriptor, Mapping) and descriptor.get("kind") in {
             LAND_COUNT_PERMANENT_HAND_KIND,
             ATTACKING_CREATURE_COUNT_HAND_KIND,
@@ -61,3 +66,42 @@ def resolve_selected_hand_entry_card(host, effect: Mapping[str, Any], *, actor: 
     if not hand_entry_matches(row, queries, descriptor=descriptor if bounded else None):
         raise GameRuleError('The selected hand card no longer matches its predicate')
     return card
+
+
+def distinct_land_hand_entry_intent(host, card, effect, *, actor, reason):
+    """Attach prospective type checks to the original selected card before replacement processing."""
+    from .entry_counter_model import EffectEntryCounter
+    from .rules.distinct_public_names import distinct_public_name_count
+    from .rules.hand_entry_followup import distinct_land_entry_runtime_dependencies
+    from .semantic_runtime.zone_move_intent import ZoneMoveIntent
+
+    resolving = [item for item in host.state.stack if item.context.get("currently_resolving") is True]
+    if len(resolving) != 1:
+        raise GameRuleError("Conditional hand entry requires a resolving activation")
+    item = resolving[0]
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    if (item.controller != actor or item.kind not in {"activated_ability", "activated_ability_copy"}
+            or program is None or not host.semantic_program_is_current_trusted(program)
+            or not distinct_land_entry_runtime_dependencies(program)
+            or not uses_distinct_land_entry(effect.get("hand_entry_query"))
+            or card.logical_object_id != effect.get("expected_object_identity")):
+        raise GameRuleError("Conditional hand entry lost its original activation or selected card")
+
+    lands = []
+    for oid in host.state.players[actor].zones["battlefield"]:
+        permanent = host.state.cards[oid]
+        if permanent.controller == actor and not permanent.phased_out:
+            row = host._public_object_query_result(permanent)
+            if "land" in row.types:
+                lands.append(row.public_rules_names)
+    amount = distinct_public_name_count(lands)
+    counters = tuple(
+        EffectEntryCounter(counter, amount, actor, item.ref, "614.1c", required_entry_type=kind, additional=True)
+        for kind, counter in (("creature", "+1/+1"), ("spacecraft", "charge"))
+    ) if amount else ()
+    return ZoneMoveIntent(
+        actor=actor, object_ref=card.ref, expected_zones=("hand",), destination="battlefield",
+        reason=reason, owned_only=True, new_controller=actor, tapped_policy="untapped",
+        expected_zone_change_counter=card.zone_change_counter, effect_entry_counters=counters,
+        replacement_selections=tuple(effect.get("_replacement_selections", ())),
+    )

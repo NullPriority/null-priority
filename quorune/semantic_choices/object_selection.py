@@ -11,6 +11,7 @@ from ..hand_entry_queries import (
     decode_hand_entry_queries,
     hand_entry_matches,
     hand_entry_query_capabilities,
+    uses_distinct_land_entry,
 )
 from ..semantic_runtime.intents import (
     LifeChangeIntent,
@@ -239,6 +240,10 @@ class PutTypedCardFromHandHandler:
         from ..rules.ordered_source_owner_hand_entry import OWNER_HAND_MOVE, original_owner_hand_move_shape
 
         allowed = {"op", "player", "query", "tapped", "prompt", *VERSIONED_HAND_ENTRY_FIELDS}
+        if uses_distinct_land_entry(effect.get("query")) and (
+            effect.get("tapped") is not False or set(effect) != {"op", "player", "query", "tapped"}
+        ):
+            raise SemanticChoiceError("Conditional entry counters require the original private hand choice")
         if actor is not None and OWNER_HAND_MOVE in effect:
             if (VERSIONED_HAND_ENTRY_FIELDS.intersection(effect) or not original_owner_hand_move_shape(
                     effect[OWNER_HAND_MOVE], effect.get("query"), effect.get("tapped"))):
@@ -339,6 +344,14 @@ class PutTypedCardFromHandHandler:
         from ..rules.attacking_card_entry import attacking_entry_choice, decode_hand_attacking_entry
         from ..rules.ordered_source_owner_hand_entry import OWNER_HAND_MOVE, original_owner_hand_move_shape
 
+        if (uses_distinct_land_entry(continuation.effect.get("_choice_query"))
+                or uses_distinct_land_entry(continuation.effect.get("query"))):
+            if (set(response) - {"action", "action_id", "choice_schema", "card"}
+                    or continuation.effect.get("query") != continuation.effect.get("_choice_query")
+                    or continuation.effect.get("tapped") is not False
+                    or continuation.effect.get("_choice_actor") != continuation.semantic_frame.controller
+                    or continuation.effect.get("player") != continuation.semantic_frame.controller):
+                raise SemanticChoiceError("Choose only one of the original hand cards or decline")
         try:
             followup = decode_hand_entry_followup(continuation.effect)
             attacking = decode_hand_attacking_entry(continuation.effect)
