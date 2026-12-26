@@ -89,7 +89,7 @@ class ActivationRepairs(unittest.TestCase):
 
         source = NS(logical_object_id="one")
         request = ActivationProposalRequest("B", "p1", ("battlefield",), "tap")
-        grant = NS(ability_id="tap", activation_grantor="A")
+        grant = NS(ability_id="tap", activation_grantor="A", energy_payment=0)
         plan = _BoundActivation(
             seat="B", source_ref="p1", source_object_id="card", source_zone="battlefield",
             ability_id="tap", semantic_key=None, mana_ability=False, requirements={"GENERIC": 2},
@@ -99,7 +99,7 @@ class ActivationRepairs(unittest.TestCase):
         plan = replace(plan, seal=plan.announcement_hash(raw))
         validate_activation_announcement(plan, source, raw, host=NS(), original=grant)
         for changed, submission, original in (
-            (plan, raw, NS(ability_id="tap", activation_grantor="C")),
+            (plan, raw, NS(ability_id="tap", activation_grantor="C", energy_payment=0)),
             (plan, {"allocation": [2, 1]}, grant),
             (replace(plan, requirements={"GENERIC": 1}), raw, grant),
         ):
