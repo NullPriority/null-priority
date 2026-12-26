@@ -272,7 +272,7 @@ class ConvokeCastTriggerTests(InheritedNativeFixture, unittest.TestCase):
         foreign = self.add(game.engine, "Air Elemental", seat="B", ref="foreign-elemental")
         bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
         game.state.players["B"].mana_pool.update(U=1)
-        scenario.prepare_checkpoint(self, game, bounce, mana={"C": 2, "W": 1, "R": 1})
+        scenario.prepare_checkpoint(self, game, bounce, mana={"C": 1, "U": 1, "W": 1, "R": 1})
         stale = self._cast_command(game, source, [blue, wrong])
         # Four mana and one Bird cannot pay six. A mana ability and convoke
         # must not both spend that creature. The foreign creature cannot pay.
