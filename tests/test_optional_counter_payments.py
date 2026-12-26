@@ -538,6 +538,18 @@ class RedcapUpkeepSacrificeTests(InheritedNativeFixture, unittest.TestCase):
                     self.priority(game, "A")
                     self._reject(game, "A", {"action_id": "cast:" + top.ref, "pay": "auto", "targets": ["B"]})
                 else:
+                    # Check end-step access before handling the mandatory cleanup discard.
+                    self.until(game, lambda s: s.state.step == "end_step")
+                    self._exiled(game, top)
+                    self.until(game, lambda s: s.state.pending_decision.kind == "cleanup.discard")
+                    self.assertEqual(["pilot:A"], game.pending_principals())
+                    choice = game.packet("pilot:A", full=True)["decision"]["ctx"]
+                    self.assertGreater(choice["count"], 0)
+                    cards = [card["id"] for card in choice["hand"][:choice["count"]]]
+                    command = {"action_id": "discard", "cards": cards}
+                    self._reject(game, "B", command)
+                    scenario.accepted_action(self, game.act, "pilot:A", command)
+                    self.assertEqual(7, len(game.state.players["A"].zones["hand"]))
                     self.until(game, lambda s: s.state.active_player == "B" and s.state.step == "upkeep")
                     self.priority(game, "A")
                     self.assertFalse(game.state.cards[red.object_id].tapped)
