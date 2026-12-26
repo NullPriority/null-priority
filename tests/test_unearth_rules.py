@@ -779,6 +779,24 @@ class EnergyUnearthNativeTests(InheritedNativeFixture, unittest.TestCase):
         command = {"action_id": offer["id"], "pay": "auto"}
         assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**command, "targets": ["B"]})
+        from quorune.errors import GameRuleError
+        from quorune.rules.activation import commit
+
+        pay_resources = commit._commit_resource_costs
+        charged = []
+
+        def fail_after_charge(host, *args, **kwargs):
+            pay_resources(host, *args, **kwargs)
+            charged.append((host.state.players["A"].energy, host.state.players["B"].energy))
+            raise GameRuleError("Injected failure after real energy payment")
+
+        with mock.patch.object(commit, "_commit_resource_costs", side_effect=fail_after_charge):
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
+        self.assertEqual([(0, 12)], charged)
+        self.assertEqual((8, 12), (game.state.players["A"].energy, game.state.players["B"].energy))
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertFalse(game.state.cards[source.object_id].unearthed)
+        self.assertFalse(game.state.stack)
         self._activate(game, source)
         self.assertEqual((0, 12), (game.state.players["A"].energy, game.state.players["B"].energy))
         assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
