@@ -729,6 +729,14 @@ class CreatureManaParityExileTests(InheritedNativeFixture, unittest.TestCase):
         for invalid in ({"choice": "even"}, {"objects": []}, {"player": "B"}, {"filter": {}}, {"optional": True}):
             with self.assertRaises(ValueError):
                 owner.payload_dependencies({**owner.instruction(), **invalid})
+        # A matching key and provenance cannot authorize an empty, padded or extra face segment.
+        for face in ("", "  ", " extra ", "other:segment"):
+            with self.subTest(face=face):
+                ability_id = f"spell:{face}"
+                altered = replace(program, ability_id=ability_id, key=f"{program.oracle_id}:{ability_id}",
+                                  provenance={**program.provenance, "face_id": face})
+                self.assertFalse(owner.closed(altered))
+                self.assertFalse(strict(altered))
         for altered in (replace(program, effects=[]), replace(program, effects=[{**owner.instruction(), "choice": "odd"}]),
                         replace(program, target_schema={"count": 1}), replace(program, event="permanent.enter"),
                         replace(program, key="foreign"), replace(program, destination="exile"),

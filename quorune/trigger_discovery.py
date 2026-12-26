@@ -13,7 +13,11 @@ from .keyword_abilities import normalized_characteristic_keywords
 
 import copy
 from collections.abc import Mapping, Sequence
-from .trigger_conditions import condition_mentions_field as _condition_mentions_field, public_action_trigger_context
+from .trigger_conditions import (
+    condition_mentions_field as _condition_mentions_field,
+    match_trigger_source,
+    public_action_trigger_context,
+)
 from typing import Any, Protocol, TYPE_CHECKING
 
 from .ability_fragments import (
@@ -649,58 +653,11 @@ def semantic_event_matches(
     )
     if not event_matches or program.active_zone != event_source_zone(event, source_zone or source.zone):
         return False
-    if program.active_zone == "exile" and event in {"spell.cast", "card.enter_graveyard"}:
-        from .rules.suspended_time_triggers import COVERAGE as SUSPENDED_TIME, observes
-
-        if SUSPENDED_TIME in program.coverage:
-            return observes(host, source, program, event, context)
-    provenance = getattr(program, "provenance", None)
-    linked_paragraph = provenance.get("linked_static_paragraph") if isinstance(provenance, Mapping) else None
-    if linked_paragraph is not None:
-        authorizing_paragraph = context.get("authorizing_paragraph")
-        if (
-            type(linked_paragraph) is not str
-            or not linked_paragraph.strip()
-            or type(authorizing_paragraph) is not str
-            or authorizing_paragraph != linked_paragraph
-        ):
-            return False
-    from .rules.event_subscriptions import GRAVEYARD_DEPARTURE_LOOKBACK_EVENT
-    if event == GRAVEYARD_DEPARTURE_LOOKBACK_EVENT and context.get("to") == "stack":
-        from .rules.grouped_graveyard_departure import COVERAGE, DEPARTURE_DRAW_COVERAGE
-        from .rules.modal_selection import uses_distinct_turn_graveyard_modes
-
-        if (not {COVERAGE, DEPARTURE_DRAW_COVERAGE}.intersection(program.coverage)
-                and not uses_distinct_turn_graveyard_modes(program.target_schema)):
-            return False
-    if self_event and event == "permanent.enter" and (
-        "combat.attack.reselect_recipient" in program.capability_dependencies
-        or "combat.attack.reselect_batch_recipients" in program.capability_dependencies
-    ):
-        if host.state.step != "declare_attackers":
-            return False
-    if self_event and str(context.get("card") or "") != source.ref:
-        return False
-    trigger_controller = source.controller
-    if self_event and context.get("previous_controller") is not None and event in _DEPARTURE_EVENTS:
-        trigger_controller = str(context["previous_controller"])
-    if trigger_controller not in host.active_seats:
-        return False
-    from .rules.eminence_event_sources import CAPABILITY as DUAL_ZONE_EVENT, matches_occurrence
-
-    if DUAL_ZONE_EVENT in getattr(program, "capability_dependencies", ()):
-        try:
-            if not matches_occurrence(host, source, program, context):
-                return False
-        except (ValueError, KeyError, TypeError) as exc:
-            raise GameRuleError(str(exc)) from exc
-    if "historic-entry-other-controlled-minimum-mana-value" in getattr(program, "coverage", ()):
-        from .rules.historic_entry import matches_historic_entry
-        return matches_historic_entry(host, source, event, context)
-    if event == "damage.dealt" and self_event:
-        from .rules.combat_return_search import FIELD, qualifies
-        if any(FIELD in effect for effect in getattr(program, "effects", ())) and not qualifies(host, context, trigger_controller):
-            return False
+    source_match = match_trigger_source(
+        host, program, source, event, context, self_event=self_event, departure_events=_DEPARTURE_EVENTS,
+    )
+    if source_match is not None:
+        return source_match
     if event_condition is not None:
         return semantic_event_condition_matches(
             host,
