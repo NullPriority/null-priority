@@ -230,11 +230,11 @@ def fixed_resolution_characteristic_set_node_capabilities(
         )
 
     if SOURCE_ATTACK_SET in mechanic_ids:
-        return _attacking_set_dependencies(effects, target_schema, mechanic_ids)
+        return source_attack_set_dependencies(effects, target_schema, mechanic_ids)
     return _ordinary_characteristic_set_dependencies(effects, mechanic_ids, target_schema)
 
 
-def _attacking_set_dependencies(effects, target_schema, mechanics):
+def source_attack_set_dependencies(effects, target_schema, mechanics):
     """Pair an attacking snapshot with just its printed delta or keyword."""
     if target_schema is not None or len(effects) != 1 or "cr-611-continuous-effects" not in mechanics:
         return ()
@@ -456,7 +456,7 @@ def _targeted_chosen_type_result_runtime_dependencies(program):
 def fixed_resolution_characteristics_runtime_dependencies(program):
     """Bind canonical public-set and attachment descriptors independently of declared owners."""
     if SOURCE_ATTACK_SET in program.coverage:
-        required = _attacking_set_dependencies(program.effects, program.target_schema, program.coverage)
+        required = source_attack_set_dependencies(program.effects, program.target_schema, program.coverage)
         if (not required or program.handlers or program.cost_schema is not None or program.trigger_limit is not None
                 or (program.event, program.active_zone) != ("creature.attacks", "battlefield")
                 or thaw_value(program.event_condition) != {"field": "card", "op": "eq", "value": "$source.ref"}):
@@ -706,4 +706,5 @@ __all__ = [
     "fixed_attached_stat_node_capabilities",
     "fixed_resolution_characteristic_set_node_capabilities",
     "fixed_resolution_characteristics_runtime_dependencies",
+    "source_attack_set_dependencies",
 ]

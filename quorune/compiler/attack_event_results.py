@@ -189,7 +189,6 @@ def _equipped_first_combat_result(body):
 
 
 def _source_attacking_set(body):
-    from .fixed_public_characteristic_sets import FIXED_PUBLIC_CHARACTERISTIC_SET_TEMPLATE_ID
     from .fixed_resolution_characteristic_queries import (
         ATTACKING_FLYERS, CONTROLLED_MODIFIED_ATTACKERS, OTHER_MODIFIED_ATTACKERS, SOURCE_ATTACK_SET,
     )
@@ -209,11 +208,11 @@ def _source_attacking_set(body):
         "op": "modify_all_matching_permanents_until_end_of_turn",
         "predicate": scope.to_dict(), "power": bonus, "toughness": bonus,
     }
-    mechanics = ["cr-611-continuous-effects", SOURCE_ATTACK_SET]
+    mechanics = ["cr-611-continuous-effects"]
     if keyword:
         effect["keywords"] = [keyword]
         mechanics.append(keyword.casefold())
-    return FIXED_PUBLIC_CHARACTERISTIC_SET_TEMPLATE_ID, (effect,), None, tuple(mechanics)
+    return SOURCE_ATTACK_SET, (effect,), None, tuple(mechanics)
 
 
 def qualified_attack_characteristic_result(binding, body, *, effect_template, card_name):

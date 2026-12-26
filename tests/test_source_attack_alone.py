@@ -454,7 +454,10 @@ class SourceAttackAloneNativeTests(unittest.TestCase):
                 self.replay(game, load=True)
 
     def test_attack_set_scope_and_dependency_mutants(self):
+        from capability_registry_support import registry_without_cap_transitive
         from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.compiler.fixed_resolution_characteristic_queries import SOURCE_ATTACK_SET
+        from quorune.rules.fixed_resolution_characteristic_shapes import FIXED_RESOLUTION_CHARACTERISTICS_CAPABILITY
         from quorune.compiler import attack_event_results
         from quorune.effect_runtime import zones_and_attachments
         from quorune.replacement.immutable import thaw_value
@@ -464,6 +467,8 @@ class SourceAttackAloneNativeTests(unittest.TestCase):
                 program, capability_registry=self.registry, profile="commander_review",
             )
 
+        characteristic_owner = FIXED_RESOLUTION_CHARACTERISTICS_CAPABILITY
+        missing = registry_without_cap_transitive(ROOT / "quorune/rules/capability-registry.json", characteristic_owner)
         for index, (name, grant, owner) in enumerate((
             ("War Machine, Avenging Arsenal", "double strike", "combat.damage.participation.strike_steps"),
             ("Iron Man, Armored Avenger", "flying", "combat.block.flying"),
@@ -478,6 +483,20 @@ class SourceAttackAloneNativeTests(unittest.TestCase):
                 attack, = [p for p in programs if p.event == "creature.attacks"]
                 self.assertTrue(bound(attack)["strict"])
                 self.assertTrue(all(game.engine.semantic_program_is_current_trusted(p) for p in programs))
+                self.assertIn(SOURCE_ATTACK_SET, attack.coverage)
+                untagged = replace(attack, coverage=[c for c in attack.coverage if c != SOURCE_ATTACK_SET])
+                self.assertFalse(bound(untagged)["strict"])
+                for registry, expected in ((missing, "capability:missing:" + characteristic_owner),
+                                           (None, "mechanic:cr-611-continuous-effects")):
+                    denied = compile_oracle_card(card, capability_registry=registry, capability_profile="commander_review")
+                    node, = [n for n in denied.faces[0].nodes if n.event == "creature.attacks"]
+                    self.assertFalse(node.exact)
+                    blockers = {b for r in denied.material_residuals if r.residual_id in node.residual_ids
+                                for b in r.blockers}
+                    self.assertIn(expected, blockers)
+                    self.assertNotIn("mechanic:" + SOURCE_ATTACK_SET, blockers)
+                    if registry is None and grant:
+                        self.assertIn("mechanic:" + grant, blockers)
                 effect, = attack.effects
                 raw = thaw_value(effect)
                 predicate = raw["predicate"]
@@ -513,6 +532,13 @@ class SourceAttackAloneNativeTests(unittest.TestCase):
                     self.assertFalse(any(n.event == "creature.attacks" and n.lowerable for n in ir.faces[0].nodes))
                 restored = compile_oracle_card(card, **options)
                 self.assertTrue(all(n.exact and n.lowerable for n in restored.faces[0].nodes))
+                original, = [n for n in restored.faces[0].nodes if n.event == "creature.attacks"]
+                self.assertIn(SOURCE_ATTACK_SET, original.runtime_coverage)
+                self.assertNotIn(SOURCE_ATTACK_SET, original.mechanics)
+                self.assertIn("cr-611-continuous-effects", original.mechanics)
+                self.assertTrue(owners.issubset(original.capability_dependencies))
+                if grant:
+                    self.assertIn(grant, original.mechanics)
                 recipient = self._ready_creature(game, "Grizzly Bears" if grant else "Wind Drake", "receiver")
                 recipient.counters["+1/+1"] = 1
                 self.prepare(game)
