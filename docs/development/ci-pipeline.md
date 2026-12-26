@@ -1499,6 +1499,10 @@ overlays: they preserve focused change-impact routing while neutral
 `functional-NN` primary shards distribute complete modules by measured cloud
 duration.
 
+Define tests as methods on `unittest.TestCase` classes. Partition validation
+reports standalone `test_*` functions before parallel collection because
+each shard needs the same test identities from unittest and pytest.
+
 The manifest rebalance and PR planner use the same duration-based module
 placement and tie ordering. The rebalance validates both the input and output
 partitions. The PR planner still selects the affected modules and handles

@@ -303,6 +303,13 @@ On a narrow screen, use the workspace panel controls to switch between the
 three areas. Choose **Focus mode** to hide both rails while working. **Exit
 focus** restores their filters and selections.
 
+To import a ManaBox text export, choose **Deck text or JSON**. Paste the list
+or use **Open text or JSON file** to select a `.txt` file, then choose
+**Review import**. Keep the blank line after the `// COMMANDER` block so
+the following cards go into the mainboard. The editor keeps separate
+printings, including starred collector numbers, `*F*` foil finishes and
+`*E*` etched finishes.
+
 Import a public deck from any of the supported sites above, or choose **Build from
 scratch** to start with an empty list. In the visual editor, **Card grid** shows
 multiple card images alongside their names. The selected card keeps its
