@@ -32,7 +32,8 @@ from unittest.mock import patch
 
 import scenario_protocol_fixture as scenario
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import finish_native_database, native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
+from native_database_fixture import native_database_teardown
 from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 from tests.common import resolve_pinned_card_db
@@ -238,7 +239,10 @@ class P2Sb69MetadataAndFragmentTests(unittest.TestCase):
 class P2Sb69HarshMercyE2ETests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        finish_native_database(cls, resolve_pinned_card_db(), deck_name="Creature type choices")
+        attach_fixture_db_deck(
+            cls, resolve_pinned_card_db(), "Creature type choices",
+            commander="Isamaru, Hound of Konda", land="Plains", land_count=30,
+        )
 
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
