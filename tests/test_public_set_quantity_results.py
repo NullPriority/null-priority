@@ -406,6 +406,108 @@ class ResolutionLockedSetTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual((2, 2), self.stats(game, bear))
         self.replay(game)
 
+    def test_wolf_omitting_negative_scaling_changes_deaths_then_restores_through_cleanup(self):
+        from unittest.mock import patch
+        from quorune.semantic_runtime import values
+
+        game = self.session(359006)
+        self.trim(game)
+        artifact = self.add(game.engine, "Memnite")
+        self.add(game.engine, "Ornithopter")
+        bear = self.add(game.engine, "Grizzly Bears", seat="B")
+        survivor = self.add(game.engine, "Craw Wurm")
+        spell = self._prepare_sweep(game)
+        self.cast(game, "A", spell)
+        pending, = game.state.stack
+        self.assertEqual(spell.object_id, pending.card_object_id)
+        omitted = self.replay(game, load=True)
+        restored = self.replay(game, load=True)
+
+        def resolve_sweep(session):
+            self.assertIsNone(self.resolve(session))
+            self.assertEqual("graveyard", session.state.cards[spell.object_id].zone)
+            self.assertEqual((1, 1), self.stats(session, artifact))
+            return self.stats(session, survivor), session.state.cards[bear.object_id].zone
+
+        def through_cleanup(session):
+            self.until(session, lambda s: s.state.phase == "postcombat_main")
+            before = self.stats(session, survivor)
+            self.until(session, lambda s: s.state.active_player == "B" and s.state.phase == "precombat_main")
+            self.assertEqual((6, 4), self.stats(session, survivor))
+            return before, session.state.cards[bear.object_id].zone
+
+        expected = ((4, 2), "graveyard")
+        self.assertEqual(expected, resolve_sweep(game))
+        self.assertEqual(expected, through_cleanup(game))
+        original = values.resolve_public_query_amount
+        reached = []
+
+        def omit_minus(host, value, item, **kwargs):
+            # Keep the actual count, binding and recipients. Lose only Wolf's negative sign.
+            if item.ref == pending.ref and value.get("coefficient") == -1:
+                reached.append(value["binding_id"])
+                value = {**value, "coefficient": 1}
+            return original(host, value, item, **kwargs)
+
+        with patch.object(values, "resolve_public_query_amount", omit_minus):
+            self.assertEqual(((8, 6), "battlefield"), resolve_sweep(omitted))
+        self.assertTrue(reached)
+        self.assertEqual(1, len(set(reached)))
+        self.assertEqual((4, 4), self.stats(omitted, bear))
+        self.assertEqual(((8, 6), "battlefield"), through_cleanup(omitted))
+        self.assertEqual((2, 2), self.stats(omitted, bear))
+
+        self.assertIs(values.resolve_public_query_amount, original)
+        self.assertEqual(expected, resolve_sweep(restored))
+        self.assertEqual(expected, through_cleanup(restored))
+        self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(restored.state))
+        self.replay(restored, load=True)
+
+    def test_wolf_verified_shared_authority_withdrawals_block_whole_card_binding(self):
+        from copy import deepcopy
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.card_programs import bind_card_program_runtime
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.semantics import SemanticRegistry
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.evidence_storage import read_evidence_document
+        from scripts.update_capability_evidence import discover_tests
+
+        card = self.db.by_oracle_id(self.oracle_id)
+        profile = "commander_review"
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
+        known = set(discover_tests(ROOT).values())
+
+        def strict(registry):
+            program = compile_best_available_card_program(
+                self.db, card, semantic_registry=SemanticRegistry(),
+                capability_registry=registry, capability_profile=profile,
+            )
+            return bind_card_program_runtime(program, capability_registry=registry,
+                                             profile=profile)["strict_capability_ready"]
+
+        self.assertTrue(strict(self.registry))
+        for owner in ("quantity_expression.declared_effect_amount",
+                      "quantity_expression.public_query_effect_amount",
+                      "continuous.resolution.fixed_characteristics_until_end_of_turn"):
+            with self.subTest(withdrawn=owner):
+                changed = deepcopy(raw)
+                row = next(r for r in changed["capabilities"] if r["id"] == owner)
+                self.assertEqual("trusted", row["status"])
+                row.update(status="blocked", blockers=["One signed set-effect authority withdrawn"],
+                           dependency_fail_closed_status="not_run")
+                denied = build_verified_capability_registry(
+                    changed, declaration_source=declarations, discovered_test_ids=known,
+                )
+                ir = compile_oracle_card(card, capability_registry=denied, capability_profile=profile)
+                blockers = {b for residual in ir.material_residuals for b in residual.blockers}
+                self.assertNotEqual("exact", ir.status)
+                self.assertTrue(any(f"status:{owner}:blocked" in b for b in blockers), blockers)
+                self.assertFalse(any("evidence_index:unverified" in b for b in blockers), blockers)
+                self.assertFalse(strict(denied))
+        self.assertTrue(strict(self.registry))
+
     def test_wolf_sba(self):
         game = self.session(359005)
         self.add(game.engine, "Memnite")
