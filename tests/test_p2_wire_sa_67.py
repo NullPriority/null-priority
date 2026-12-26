@@ -105,7 +105,16 @@ class P2WireSA67Tests(unittest.TestCase):
             self.assertTrue(all(n.exact for n in face.nodes), f"{card_name} had non-exact node")
             for idx, cap_id in expected_nodes:
                 node = face.nodes[idx]
-                self.assertFalse(node.lowerable)
+                if cap_id == CAP_SALVATION_UNEARTH:
+                    from quorune.unearth import ENERGY_UNEARTH_TEMPLATE, ENERGY_UNEARTH_HANDLER_ID
+
+                    self.assertTrue(node.lowerable)
+                    self.assertEqual(ENERGY_UNEARTH_TEMPLATE, node.template_id)
+                    self.assertEqual(ENERGY_UNEARTH_HANDLER_ID, node.handlers[0]["handler_id"])
+                    self.assertEqual(8, node.cost["energy_payment"])
+                    self.assertEqual([{"op": "unearth", "action": "return"}], list(node.effects))
+                else:
+                    self.assertFalse(node.lowerable)
                 self.assertIn(cap_id, node.capability_dependencies)
             for idx, template_id in PRESERVED_EXACT.get(card_name, {}).items():
                 self.assertEqual(face.nodes[idx].template_id, template_id)
