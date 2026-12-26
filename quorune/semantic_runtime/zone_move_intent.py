@@ -16,7 +16,7 @@ from ..rules.public_exile_result_model import PublicExileFollowup
 from ..fractional_quantity_model import HalfQuantitySpec
 from ..query_effect_amount_model import OpponentHandMillCount
 from ..selected_graveyard_mill_count import SelectedGraveyardMillCount
-from ..rules.milled_creature_tokens import MilledCreatureTokens
+from ..rules.milled_creature_tokens import MilledCreatureTokens, MilledPublicCreatureTokens
 from ..rules.sphinx_attack_mill_cast import SphinxMillFollowup
 from ..rules.committed_mill_cards import (
     MillAdventuresToHand, MilledManaDamage, MillOneCreatureToHand, MillOneLandToHandWithTownLife,
@@ -450,7 +450,7 @@ class MillCardsIntent:
     followup: (
         MilledCreatureTokens | RadMillFollowup | MillAdventuresToHand | MillOnePermanentToBattlefield
         | MillPaidHandReturn | MillCreatureLandToHand | MillOneCreatureToHand | MillOneLandToHandWithTownLife
-        | MilledPermanentRecovery | MilledManaDamage | MillLandReturnReflexive | None
+        | MilledPermanentRecovery | MilledManaDamage | MillLandReturnReflexive | MilledPublicCreatureTokens | None
     ) = None
 
     def __post_init__(self) -> None:
@@ -489,6 +489,9 @@ class MillCardsIntent:
             if (players or self.actor != self.player or type(self.count) is not int
                     or self.count != self.followup.effect()["count"]):
                 raise ValueError("Committed public card selection requires the fixed controller Mill")
+        elif isinstance(self.followup, MilledPublicCreatureTokens):
+            if players or self.actor != self.player or type(self.count) is not int or self.count != self.followup.count:
+                raise ValueError("Public creature Mill tokens require the controller's fixed single-player Mill")
         elif isinstance(self.followup, MillLandReturnReflexive):
             if players or self.actor != self.player or type(self.count) is not int or self.count != self.followup.count:
                 raise ValueError("Reflexive land return requires its controller's fixed Mill")

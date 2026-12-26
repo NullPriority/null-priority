@@ -97,6 +97,32 @@ def _source_pronoun_result(body, *, card_name):
     return None
 
 
+def source_attack_mill_creature_tokens(binding, body):
+    """One mandatory self-attack instruction, including its entire Mill result."""
+    if (binding.variant != "public_attack_this_vehicle" or binding.event.value != "creature.attacks"
+            or binding.active_zone != "battlefield" or body != binding.body
+            or binding.event_condition != {"field": "card", "op": "eq", "value": "$source.ref"}):
+        return None
+    match = re.fullmatch(
+        r"mill three cards\. For each creature card milled this way, "
+        r"(create a 2/2 black Necron Warrior artifact creature token\.)",
+        " ".join(body.split()), re.I,
+    )
+    if match is None:
+        return None
+    from .token_templates import fixed_token_creation_effect_template
+    from ..rules.milled_creature_tokens import MilledPublicCreatureTokens, PUBLIC_CREATURE_TOKEN_TEMPLATE
+
+    token = fixed_token_creation_effect_template(match[1])
+    if token is None:
+        return None
+    try:
+        result = MilledPublicCreatureTokens(token.effect)
+    except (TypeError, ValueError):
+        return None
+    return (PUBLIC_CREATURE_TOKEN_TEMPLATE, (result.effect(),), None, ("mill", *token.mechanics)), True
+
+
 def _scoped_occurrence_effect(binding, body):
     from ..rules.combat_recipient_goad import combat_recipient_goad_template
     from ..rules.countered_death_land import countered_death_land_template
@@ -104,7 +130,8 @@ def _scoped_occurrence_effect(binding, body):
     from ..rules.relative_exile_protection import relative_exile_protection_template
     from ..rules.scoped_committed_mill import scoped_committed_mill_template
 
-    for scoped_result in (combat_recipient_goad_template, countered_death_land_template, current_base_power_template,
+    for scoped_result in (source_attack_mill_creature_tokens, combat_recipient_goad_template,
+                          countered_death_land_template, current_base_power_template,
                           relative_exile_protection_template, scoped_committed_mill_template):
         if owned := scoped_result(binding, body):
             return owned
