@@ -38,10 +38,10 @@ def _emit_event(
         return
     if actor and hasattr(sink.state, "annotations") and isinstance(sink.state.annotations, list):
         sink.state.annotations.append({"code": code, "actor": actor, **details})
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_object_id_or_ref_8f7d3371 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import card_controller as _card_controller
 from ..object_query import is_battlefield_creature
 
 

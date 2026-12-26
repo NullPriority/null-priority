@@ -26,7 +26,7 @@ from typing import Any
 from ..rules.p2_b1_w02 import CAP_ZARA_RENEGADE_RECRUITER
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
 
 ZARA_ATTACK_OP = "p2_b1_w02_zara_attack"
 ZARA_ATTACK_HANDLER_ID = "choice.defending-hand-sneak-attack.attack.v1"

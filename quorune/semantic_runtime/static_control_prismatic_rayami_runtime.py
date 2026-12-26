@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 
 from .context import SemanticNodeError, shared_require_version_flag
-from .semantic_runtime_helpers_03 import shared_bind_raw_actor_source_ref
+from .effect_source_binding import bind_raw_actor_source_ref as shared_bind_raw_actor_source_ref
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -129,24 +129,24 @@ P2_B4_33_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_f35c3c72 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref_strict as _card_by_object_id_or_ref
 
 
 
 
-from .semantic_runtime_helpers_02 import shared_is_creature_b91ed467 as _is_creature
+from .card_type_queries import is_creature_eff_ann_card as _is_creature
 
 
-from .semantic_runtime_helpers_02 import shared_on_battlefield_19a2d8a1 as _on_battlefield
+from .state_access import is_battlefield_permanent as _on_battlefield
 
 
 def _in_exile(card: Any) -> bool:
@@ -157,7 +157,7 @@ def _in_graveyard(card: Any) -> bool:
     return getattr(card, "zone", None) == "graveyard"
 
 
-from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
+from .state_access import card_controller as _card_controller
 
 
 def _is_token(card: Any) -> bool:
@@ -257,10 +257,10 @@ def _card_keywords(host_or_query: Any, card: Any) -> tuple[str, ...]:
     return tuple(result)
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_b0ad1a91 as _log_event
+from .event_logging import log_event_main1_callable as _log_event
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a as _ensure_annotations_list
+from .state_mutators import ensure_annotations_list_copy as _ensure_annotations_list
 
 
 def _ensure_stats_list(player_state: Any, key: str) -> list[dict[str, Any]]:
@@ -630,29 +630,38 @@ P2_B4_33_INTENT_TYPES: tuple[type, ...] = (
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_33_effect(
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    make_declarative_op_effect_binder,
+)
+
+
+def _bind_p2_b4_33_base(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B4_33_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     shared_require_version_flag(raw_effect, "p2_b4_33_version", op)
+    return shared_bind_raw_actor_source_ref(item, raw_effect)
 
-    bound = shared_bind_raw_actor_source_ref(item, raw_effect)
 
-    ctx = getattr(item, "context", None) or {}
-    if op == PRISMATIC_STRANDS_PREVENT_OP:
-        if "color" not in bound and "color" in ctx:
-            bound["color"] = str(ctx["color"])
-    elif op == PRISMATIC_STRANDS_FLASHBACK_OP:
-        if "creature_ref" not in bound and "creature_ref" in ctx:
-            bound["creature_ref"] = str(ctx["creature_ref"])
-    elif op == RAYAMI_REPLACE_OP:
-        if "dying_card_ref" not in bound and "dying_card_ref" in ctx:
-            bound["dying_card_ref"] = str(ctx["dying_card_ref"])
-    return bound
+bind_p2_b4_33_effect = make_declarative_op_effect_binder(
+    P2_B4_33_OPS,
+    _bind_p2_b4_33_base,
+    {
+        PRISMATIC_STRANDS_PREVENT_OP: OpBindRule(
+            context_fields=(ContextField("color", when="present", coerce=str),)
+        ),
+        PRISMATIC_STRANDS_FLASHBACK_OP: OpBindRule(
+            context_fields=(ContextField("creature_ref", when="present", coerce=str),)
+        ),
+        RAYAMI_REPLACE_OP: OpBindRule(
+            context_fields=(ContextField("dying_card_ref", when="present", coerce=str),)
+        ),
+    },
+)
 
 
 # ---------------------------------------------------------------------------

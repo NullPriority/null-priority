@@ -80,11 +80,15 @@ class B1w13LookbackAndTriggerHookTests(unittest.TestCase):
             revealed_to=list(viewers),
             face_down=face_down,
         )
-        engine.state.cards[card.object_id] = card
-        if zone != "stack":
-            engine.state.players[seat if zone != "battlefield" else (controller or seat)].zones[zone].append(
-                card.object_id
-            )
+        from tests.engine_card_fixture_support import place_zone_card
+
+        place_zone_card(
+            engine.state,
+            card,
+            seat=seat if zone != "battlefield" else (controller or seat),
+            strict=True,
+            skip_stack=True,
+        )
         if face_down and zone == "battlefield":
             mark_card_manifested(card, controller=controller or seat, cloaked=False)
         if not any(

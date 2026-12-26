@@ -1,5 +1,6 @@
 import type { EmptyPriorityHolds, PriorityStop } from "../../tableAutomation";
 import { PRIORITY_STOPS } from "../../tableAutomation";
+import { isJsonRecord } from "../../jsonRecord.ts";
 
 export type PriorityHoldSeat = "A" | "B" | "C" | "D";
 export type PriorityPolicyEdit = {
@@ -30,7 +31,7 @@ export type PriorityPolicySnapshot = {
 const seats: readonly PriorityHoldSeat[] = ["A", "B", "C", "D"];
 const stopIds: ReadonlySet<string> = new Set(PRIORITY_STOPS.map(stop => stop.id));
 const isId = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{32}$/.test(value);
-const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
+const isRecord = (value: unknown): value is Record<string, unknown> => isJsonRecord(value);
 const isCount = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
 function isStopList(value: unknown, global: boolean): value is PriorityStop[] {

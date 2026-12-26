@@ -35,6 +35,7 @@ from quorune.rules.spreading_plague import CAPABILITY as SP_CAP, DEPENDENCIES as
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from session_fixture_support import register_exact_card_programs
+from engine_card_fixture_support import place_zone_card
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -108,10 +109,7 @@ class Wave11FourPlayerE2EReplayTests(InheritedNativeFixture, unittest.TestCase):
             known_to=list(engine.seats) if zone == "battlefield" else [seat],
             revealed_to=list(engine.seats) if zone == "battlefield" else [seat],
         )
-        engine.state.cards[card.object_id] = card
-        if zone in engine.state.players[seat].zones:
-            engine.state.players[seat].zones[zone].append(card.object_id)
-        return card
+        return place_zone_card(engine.state, card, seat=seat, if_present=True)
 
     def _add_body(self, engine, seat: str, ref: str, *, colors=("B",), zone: str = "battlefield"):
         # Use real colored vanilla creatures from PINNED_DB so effective_card_data computes true CR 105 colors.

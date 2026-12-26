@@ -12,9 +12,11 @@ from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_v
 from .intents import IntentPlan
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import mana_value_from_cost
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
+from .effect_source_binding import (
+    bind_item_controller_first_actor_source as shared_bind_item_controller_first_actor_source,
+)
 from .card_type_queries import card_type_line_ordered as shared_card_type_line_ordered
+from .op_guarded_effect_binder import make_op_dispatch_binder
 
 
 # === p2_b2_31_runtime ===
@@ -61,7 +63,7 @@ P2_B2_31_OPS: frozenset[str] = frozenset({
 # Shared helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_03 import shared_require_matching_resolving_item as _require_resolving_item
+from .stack_item_queries import require_matching_resolving_item as _require_resolving_item
 
 
 def _effective_type_parts_safe(host: Any, card: Any) -> tuple[set[str], set[str], set[str]]:
@@ -514,19 +516,6 @@ def execute_rose_tyler_bad_wolf_intent(
 # ---------------------------------------------------------------------------
 # Binder & Dispatcher
 # ---------------------------------------------------------------------------
-
-def bind_p2_b2_31_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op == ETCHINGS_OP:
-        return _bind_etchings_effect(host, item, raw_effect)
-    if op == ROSE_TYLER_OP:
-        return _bind_rose_tyler_effect(host, item, raw_effect)
-    return None
-
 
 P2_B2_31_HANDLERS = (
     RoseTylerBadWolfHandler(),
@@ -1320,3 +1309,11 @@ __all__ = [
     "rose_tyler_bad_wolf_breakdown",
     "rose_tyler_bad_wolf_count",
 ]
+
+
+bind_p2_b2_31_effect = make_op_dispatch_binder(
+    {
+        ETCHINGS_OP: _bind_etchings_effect,
+        ROSE_TYLER_OP: _bind_rose_tyler_effect,
+    }
+)

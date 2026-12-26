@@ -20,8 +20,8 @@ from .context import (
     shared_require_version_flag,
     shared_resolve_state_player,
 )
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
+from .state_access import resolve_state as _resolve_state
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
 def _card_type_line(host_or_query: Any, card: Any) -> str:
     eff = getattr(host_or_query, "_effective_card_data", None)
     if callable(eff):
@@ -39,9 +39,9 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
     if isinstance(tl, str) and tl.strip():
         return tl
     return ""
-from .semantic_runtime_helpers_01 import shared_log_event_4de3b2dd as _log_event
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a as _ensure_annotations_list
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
+from .event_logging import log_sink_event_no_copy as _log_event
+from .state_mutators import ensure_annotations_list_copy as _ensure_annotations_list
+from .state_access import state_turn_sequence as _current_turn_sequence
 
 
 # === p2_b3_35_runtime ===

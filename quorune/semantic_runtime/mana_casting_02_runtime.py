@@ -17,7 +17,8 @@ from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan, WinGameIntent
 from ..characteristic_evaluation import type_parts
 from .intents import IntentPlan
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
+from .op_guarded_effect_binder import make_op_dispatch_binder
 
 
 # === p2_b1_25_runtime ===
@@ -1266,19 +1267,6 @@ def execute_p2_b2_34_intent(sink: Any, intent: Any) -> tuple[str, Any]:
     raise TypeError(f"Unsupported p2_b2_34 intent {type(intent).__name__}")
 
 
-def bind_p2_b2_34_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op == RAMIREZ_EXILE_OP:
-        return bind_ramirez_pirate_exile_cast(host, item, raw_effect)
-    if op == EXTERMINATE_REPLICATE_OP:
-        return bind_exterminate_replicate_trigger(host, item, raw_effect)
-    return None
-
-
 __all__ = [
     "LUCK_BOBBLEHEAD_CAPABILITY",
     "LUCK_BOBBLEHEAD_HANDLER_ID",
@@ -1352,3 +1340,11 @@ __all__ = [
     "ramirez_can_cast_exiled",
     "validate_exterminate_replicate_fact",
 ]
+
+
+bind_p2_b2_34_effect = make_op_dispatch_binder(
+    {
+        RAMIREZ_EXILE_OP: bind_ramirez_pirate_exile_cast,
+        EXTERMINATE_REPLICATE_OP: bind_exterminate_replicate_trigger,
+    }
+)

@@ -8,25 +8,23 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_card_owner_b8fc6491 as _card_owner,
-    shared_card_record_for_1d70c5ca as _card_record_for,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_on_battlefield_b40dc9a3 as _on_battlefield,
-    shared_resolve_state_87928090 as _resolve_state,
+from .state_access import (
+    card_controller as _card_controller,
+    card_owner as _card_owner,
+    on_battlefield as _on_battlefield,
+    resolve_state as _resolve_state,
 )
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
+from .event_logging import log_sink_event as _log_event
 from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
-)
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
 from .effective_stats import effective_power_raw as _effective_power_raw
 
 
 def _has_indestructible(host_or_query: Any, card: Any) -> bool:
-    from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812
+    from .card_type_queries import lookup_card_record_with_attr as shared_lookup_card_record_f7917812
 
     annotations = getattr(card, "annotations", None)
     if isinstance(annotations, Mapping):
@@ -45,13 +43,13 @@ def _has_indestructible(host_or_query: Any, card: Any) -> bool:
 
 def _destroy_permanent(sink: Any, card: Any) -> bool:
     """Move ``card`` from battlefield to its owner's graveyard (CR 701.7)."""
-    from .semantic_runtime_helpers_01 import (
-        shared_card_controller_0e92d43a,
-        shared_card_owner_b8fc6491,
-        shared_on_battlefield_b40dc9a3,
-        shared_resolve_state_87928090,
+    from .state_access import (
+        card_controller as shared_card_controller_0e92d43a,
+        card_owner as shared_card_owner_b8fc6491,
+        on_battlefield as shared_on_battlefield_b40dc9a3,
+        resolve_state as shared_resolve_state_87928090,
     )
-    from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812
+    from .card_type_queries import lookup_card_record_with_attr as shared_lookup_card_record_f7917812
 
     if not shared_on_battlefield_b40dc9a3(card):
         return False
@@ -99,7 +97,7 @@ def _destroy_permanent(sink: Any, card: Any) -> bool:
     card.controller = card_owner
     card.tapped = False
     return True
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
 from ..characteristic_evaluation import type_parts
 
 # ---------------------------------------------------------------------------
@@ -176,7 +174,7 @@ NONARTIFACT_DESTROY_MILL_AND_COMBAT_BOUNCE_INTENT_TYPES: tuple[type[Any], ...] =
 # ---------------------------------------------------------------------------
 
 
-from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
+from .state_access import state_cards_list as _iter_state_cards
 
 
 def _card_types_normalized(host_or_query: Any, card: Any) -> frozenset[str]:

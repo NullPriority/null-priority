@@ -10,7 +10,8 @@ from typing import Any, Mapping
 from ..replacement.immutable import FrozenMap
 from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_bind_item_controller
 from .intents import IntentPlan
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
+from .op_guarded_effect_binder import make_op_dispatch_binder
 
 
 # === p2_b2_08_runtime ===
@@ -815,15 +816,6 @@ P2_B2_08_INTENT_TYPES = (
 )
 
 
-def bind_p2_b2_08_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op == WARP_WORLD_OP:
-        return bind_warp_world_resolve(host, item, raw_effect)
-    if op == CLAVILENO_ATTACK_OP:
-        return bind_clavileno_attack(host, item, raw_effect)
-    return None
-
-
 def execute_p2_b2_08_intent(sink: Any, intent: Any) -> tuple[str, Any]:
     if isinstance(intent, WarpWorldResolveIntent):
         return intent.actor, execute_warp_world_intent(sink, intent)
@@ -1270,3 +1262,11 @@ __all__ = [
     "execute_p2_b2_08_intent",
     "execute_warp_world_intent",
 ]
+
+
+bind_p2_b2_08_effect = make_op_dispatch_binder(
+    {
+        WARP_WORLD_OP: bind_warp_world_resolve,
+        CLAVILENO_ATTACK_OP: bind_clavileno_attack,
+    }
+)

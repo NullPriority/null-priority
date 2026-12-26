@@ -9,16 +9,16 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-from .semantic_runtime_helpers_02 import shared_in_library_320add69 as _in_library
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
-from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
-from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import card_controller as _card_controller
+from .state_access import card_owner as _card_owner
+from .state_access import on_battlefield as _on_battlefield
+from .state_access import in_library as _in_library
+from .card_type_queries import lookup_card_record_with_attr as _lookup_card_record
+from .card_type_queries import card_type_line_card_ann_copied_attr as _card_type_line
+from .card_type_queries import card_type_line_card_ann_copied_attr as shared_card_type_line_53d94f30
 
 def _card_is_creature(host_or_query: Any, card: Any) -> bool:
     tl = shared_card_type_line_53d94f30(host_or_query, card)
@@ -30,20 +30,20 @@ def _card_is_creature(host_or_query: Any, card: Any) -> bool:
             return True
     return False
 
-from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
+from .event_logging import log_event_raw_active as _log_event
 from .library_shuffle import shuffle_player_library as _shuffle_player_library
-from .semantic_runtime_helpers_03 import shared_is_creature_a9791df8 as _is_creature
-from .semantic_runtime_helpers_03 import shared_is_land_64c1fcf1 as _is_land
+from .card_type_queries import is_creature_card_or_flag as _is_creature
+from .card_type_queries import is_land_card_or_flag as _is_land
 
 def _destroy_permanent(sink: Any, card: Any) -> bool:
     """Move ``card`` from battlefield to its owner's graveyard (CR 701.7)."""
-    from .semantic_runtime_helpers_01 import (
-        shared_card_controller_0e92d43a,
-        shared_card_owner_b8fc6491,
-        shared_on_battlefield_b40dc9a3,
-        shared_resolve_state_87928090,
+    from .state_access import (
+        card_controller as shared_card_controller_0e92d43a,
+        card_owner as shared_card_owner_b8fc6491,
+        on_battlefield as shared_on_battlefield_b40dc9a3,
+        resolve_state as shared_resolve_state_87928090,
     )
-    from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812
+    from .card_type_queries import lookup_card_record_with_attr as shared_lookup_card_record_f7917812
 
     if not shared_on_battlefield_b40dc9a3(card):
         return False
@@ -108,7 +108,7 @@ def _destroy_permanent(sink: Any, card: Any) -> bool:
     card.tapped = False
     return True
 
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .effect_source_binding import shared_bind_actor_source_fields
 from .zone_move_intent import shared_move_card_to_zone
 from .zone_target_queries import zone_seat_matching_refs as shared_zone_seat_matching_refs
 from .context import (
@@ -440,38 +440,28 @@ P2_B5_42_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_42_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B5_42_OPS:
-        return None
-    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_42_version", op=op, bind_fn=shared_bind_actor_source_fields)
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    coerce_list_or_empty,
+    from_versioned_actor_source,
+    make_declarative_op_effect_binder,
+)
 
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == TURTLE_TRACKS_OP:
-            if "target_players" not in bound and "target_players" in item_ctx:
-                bound["target_players"] = list(item_ctx.get("target_players") or ())
-        elif op == TURTLE_TRACKS_SEARCH_OP:
-            for key in ("card_ref", "decline"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx.get(key)
-        elif op == HEARTLESS_ACT_OP:
-            for key in ("mode", "target_ref", "counters"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx.get(key)
-        elif op == HEARTLESS_ACT_DESTROY_OP:
-            if "target_ref" not in bound and "target_ref" in item_ctx:
-                bound["target_ref"] = item_ctx.get("target_ref")
-        elif op == HEARTLESS_ACT_REMOVE_OP:
-            for key in ("target_ref", "counters"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx.get(key)
-
-    return bound
+bind_p2_b5_42_effect = make_declarative_op_effect_binder(
+    P2_B5_42_OPS,
+    from_versioned_actor_source("p2_b5_42_version", shared_bind_actor_source_fields),
+    rules={
+        TURTLE_TRACKS_OP: OpBindRule(
+            context_fields=(ContextField("target_players", when="present", coerce=coerce_list_or_empty),),
+        ),
+        TURTLE_TRACKS_SEARCH_OP: OpBindRule(copy_context_keys=("card_ref", "decline")),
+        HEARTLESS_ACT_OP: OpBindRule(copy_context_keys=("mode", "target_ref", "counters")),
+        HEARTLESS_ACT_DESTROY_OP: OpBindRule(copy_context_keys=("target_ref",)),
+        HEARTLESS_ACT_REMOVE_OP: OpBindRule(copy_context_keys=("target_ref", "counters")),
+    },
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -971,28 +961,18 @@ P2_B5_44_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_44_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B5_44_OPS:
-        return None
-    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_44_version", op=op, bind_fn=shared_bind_actor_source_fields)
+_BUMI_BASH_RULE = OpBindRule(copy_context_keys=("mode", "target_ref"))
 
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == RAZOR_RINGS_OP:
-            for key in ("target_ref", "damage"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
-        elif op in {BUMI_BASH_OP, BUMI_BASH_TARGET_OP}:
-            for key in ("mode", "target_ref"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
-
-    return bound
+bind_p2_b5_44_effect = make_declarative_op_effect_binder(
+    P2_B5_44_OPS,
+    from_versioned_actor_source("p2_b5_44_version", shared_bind_actor_source_fields),
+    rules={
+        RAZOR_RINGS_OP: OpBindRule(copy_context_keys=("target_ref", "damage")),
+        BUMI_BASH_OP: _BUMI_BASH_RULE,
+        BUMI_BASH_TARGET_OP: _BUMI_BASH_RULE,
+    },
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------

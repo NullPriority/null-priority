@@ -58,19 +58,19 @@ P2_B7_10_OPS: frozenset[str] = frozenset(
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_6554e55c as _current_turn_sequence
+from .state_access import current_turn_sequence_direct as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_a5850602 as _card_by_ref
+from .card_lookup import card_by_ref_str_unchecked as _card_by_ref
 
 
 def _card_db(host_or_query: Any) -> Any | None:
@@ -160,7 +160,7 @@ def _ensure_annotations_dict(card: Any) -> dict[str, Any]:
     return annotations
 
 
-from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_a7ebb22b as _ensure_counters_dict
+from .state_mutators import ensure_counters_dict as _ensure_counters_dict
 from .library_shuffle import shuffle_library_in_place
 
 

@@ -38,6 +38,7 @@ from quorune.semantic_choices.model import (
 from quorune.semantic_runtime.stack_instruction_preparation import _prepare_source_bound_effect
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
+from engine_card_fixture_support import place_zone_card
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -92,9 +93,7 @@ class P1W2FuryOozeTests(InheritedNativeFixture, unittest.TestCase):
             known_to=list(engine.seats) if zone in ("battlefield", "graveyard", "stack", "exile") else [seat],
             revealed_to=list(engine.seats) if zone in ("battlefield", "graveyard", "stack", "exile") else [seat],
         )
-        engine.state.cards[oid] = card
-        engine.state.players[seat].zones[zone].append(oid)
-        return card
+        return place_zone_card(engine.state, card, seat=seat, strict=True)
 
     # --- Compilation & Registry ---
 

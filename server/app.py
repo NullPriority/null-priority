@@ -15,14 +15,10 @@ from threading import Lock
 import time
 from typing import TYPE_CHECKING, Any, AsyncIterator, BinaryIO, Callable, Literal, Mapping
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import (
-    Field,
-    field_validator,
-)
 
 from .local_prepared_loop import LocalPreparedLoop
 
@@ -43,7 +39,6 @@ from quorune import (
 )
 from quorune.commander_pairing import CommanderPairingError
 from quorune.game_performance import measure_game_work
-from quorune.card_programs.adapters import CardProgramSourceMismatch
 from quorune.persistence import GAME_ID_RE, GameWriterBusy
 from quorune.record import database_fingerprint, verify_record_integrity
 from quorune.record_trust import RecordRulesMismatch
@@ -84,14 +79,15 @@ from .game_performance_routes import register_game_performance_routes
 from .game_response_time_routes import register_game_response_time_routes
 from .game_rewinds import GameRewinds, register_rewind_routes
 from .game_response_times import GameResponseTimes, initialize_game_response_times
-from .game_stream_routes import GameRulesBuildRequired, register_game_stream_routes, scoped_game_packet
+from .game_routes import register_game_routes
+from .game_stream_routes import GameRulesBuildRequired, register_game_stream_routes
 from .match_profile_metrics import PROFILE_METRIC_KEYS
 from .profile_metrics import ProfileMetrics
 from .precon_catalog import PreconCatalog
 from .profile_social import initialize_profile_social, register_profile_social_routes
-from .lobby_lifecycle import APPROVAL_REQUIRED
-from .room_deck_routes import occupied_lobby_request, register_room_deck_routes
+from .room_deck_routes import register_room_deck_routes
 from .room_presence import initialize_room_presence, maintain_lobby_leases, register_room_presence_routes
+from .room_routes import register_room_routes
 from .deck_artwork_batch import DEFAULT_BATCH_REQUEST_LIMIT
 from .deck_artwork import ArtworkStore
 from .deck_artwork_queue import ArtworkRenderQueue
@@ -114,21 +110,20 @@ from .replay_playlists import initialize_replay_playlists
 from .resident_commands import ResidentCommands
 from .request_body_limit import RequestBodyLimit
 from .request_auth import (
-    COOKIE_NAME, CSRF_COOKIE_NAME, PrivateResponseHeaders, StrictModel,
-    HEX_ID_32_PATTERN, HEX_ID_32_RE, SHA256_HEX_RE, TAB_HEADER_NAME,
+    COOKIE_NAME, CSRF_COOKIE_NAME, PrivateResponseHeaders,
+    HEX_ID_32_RE, SHA256_HEX_RE, TAB_HEADER_NAME,
     _bearer, _csrf, _guest, _request_tab_id, _runtime, _translate_store_error, _websocket_origin_allowed,
 )
 from .spectator_admission_routes import register_spectator_admission_routes
 from .spectator_delay import SpectatorDelay, may_publish_public_spectator_result
 from .spectator_share_routes import register_spectator_share_routes
 from .system_accounts import register_system_account_routes
-from .permissions import effective_permissions, require_live_permission
+from .permissions import effective_permissions
 from .user_admin import register_user_admin_routes
 from .table_emotes import register_table_emote_routes
 from .turn_clock import TurnClockRegistry
 from .turn_clock_routes import register_turn_clock_routes
 from .store import (
-    RoomJoinNeedsApproval,
     RoomStartSpec,
     ServerStore,
     StoreConflict,
@@ -138,7 +133,7 @@ from .store import (
 )
 from .data import CardImageCache, IMAGE_SIZES, ManagedScryfallData
 from .deck_readiness import _deck_format_matches, assess_deck, programs_ready, reviewed_match_snapshot
-from .room_rules import BROWSER_REVIEW_PROFILE, RoomRulesWarmup
+from .room_rules import RoomRulesWarmup
 
 
 def _codex_artwork_environment(environment: Mapping[str, str]) -> tuple[CodexArtworkSettings, CodexArtworkPairing] | None:
@@ -294,55 +289,6 @@ def _source_build_id() -> str:
     except (OSError, UnicodeError):
         return __version__
     return value.lower() if re.fullmatch(r"[0-9a-fA-F]{40}", value) else __version__
-
-
-class RoomRequest(StrictModel):
-    seed: int | None = Field(default=None, ge=0, le=2**63 - 1)
-    player_count: Literal[2, 4] = 4
-    visibility: Literal["invite", "public"] = "public"
-
-
-class TableMapRequest(StrictModel):
-    table_map: Literal[
-        "forge", "tide", "grove", "orrery", "glacier", "rose", "dune", "storm", "reef", "sakura",
-        "clock", "library", "fen", "maple", "voyage", "jade", "crypt", "paper", "hive", "eclipse",
-        "lido", "transit", "quiet",
-    ] | None
-
-
-class RoomStartRequest(StrictModel):
-    use_reviewed_card_data: bool = Field(default=False, strict=True)
-    first_player: Literal["random", "A", "B", "C", "D"] = "random"
-    starting_life: int | None = Field(default=None, strict=True, ge=1, le=2**53 - 1)
-
-
-class JoinRoomRequest(StrictModel):
-    invite_code: str = Field(min_length=20, max_length=64)
-    seat: str = Field(pattern=r"^[A-Da-d]$")
-
-
-class WatchRoomRequest(StrictModel):
-    invite_code: str = Field(min_length=20, max_length=64)
-
-
-class StopGameRequest(StrictModel):
-    reason: str = Field(
-        default="Match stopped by the room owner",
-        min_length=1,
-        max_length=500,
-    )
-
-    @field_validator("reason")
-    @classmethod
-    def normalize_reason(cls, value: str) -> str:
-        normalized = value.strip()
-        if not normalized:
-            raise ValueError("Stop reason cannot be blank")
-        return normalized
-
-
-class ResumeGameRequest(StrictModel):
-    pass
 
 
 def _server_game_status(service: GameService) -> str:
@@ -1059,17 +1005,6 @@ class ServerRuntime:
             database.close()
 
 
-async def _inspect_game_payload(
-    runtime: ServerRuntime, game_id: str, guest_id: str, *, token: str | None = None,
-) -> dict[str, Any]:
-    try:
-        return {"game": await runtime.game_summary(game_id, guest_id, token=token)}
-    except (StoreForbidden, StoreNotFound) as exc:
-        raise _translate_store_error(exc) from exc
-    except (KeyError, ValueError) as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-
-
 async def _game_progress_payload(
     runtime: ServerRuntime, game_id: str, guest_id: str
 ) -> dict[str, Any]:
@@ -1417,395 +1352,20 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
     register_room_presence_routes(app)
     register_codex_lobby_routes(app)
     register_rewind_routes(app)
-
-    @app.post("/api/v1/rooms", status_code=201, dependencies=[Depends(_csrf)])
-    async def create_room(
-        body: RoomRequest,
-        guest: dict[str, Any] = Depends(_guest),
-        runtime: ServerRuntime = Depends(_runtime),
-    ) -> dict[str, Any]:
-        seed = body.seed if body.seed is not None else secrets.randbits(63)
-        try:
-            room, invite = runtime.store.create_room(
-                guest["guest_id"],
-                seed=seed,
-                player_count=body.player_count,
-                visibility=body.visibility,
-            )
-        except StoreConflict as exc:
-            raise _translate_store_error(exc) from exc
-        return {"room": room, "invite_code": invite}
-
-    @app.post("/api/v1/rooms/join", dependencies=[Depends(_csrf)])
-    async def join_room(
-        body: JoinRoomRequest,
-        guest: dict[str, Any] = Depends(_guest),
-        runtime: ServerRuntime = Depends(_runtime),
-    ) -> dict[str, Any]:
-        try:
-            room = runtime.store.join_room(
-                guest["guest_id"],
-                invite_code=body.invite_code,
-                seat=body.seat,
-            )
-        except RoomJoinNeedsApproval as exc:
-            raise HTTPException(409, APPROVAL_REQUIRED) from exc
-        except (StoreForbidden, StoreNotFound, StoreConflict) as exc:
-            raise _translate_store_error(exc) from exc
-        return {"room": room}
-
-    @app.post("/api/v1/rooms/watch", dependencies=[Depends(_csrf)])
-    async def watch_room(
-        body: WatchRoomRequest,
-        guest: dict[str, Any] = Depends(_guest),
-        runtime: ServerRuntime = Depends(_runtime),
-    ) -> dict[str, Any]:
-        try:
-            room = runtime.store.join_spectator(
-                guest["guest_id"],
-                invite_code=body.invite_code,
-            )
-            room = runtime.spectator_room_status(room, guest["guest_id"])
-        except (StoreForbidden, StoreNotFound, StoreConflict) as exc:
-            raise _translate_store_error(exc) from exc
-        return {"room": room}
-
-    @app.get("/api/v1/rooms/{room_id}")
-    async def get_room(
-        room_id: str,
-        guest: dict[str, Any] = Depends(_guest),
-        runtime: ServerRuntime = Depends(_runtime),
-    ) -> dict[str, Any]:
-        try:
-            room = await asyncio.to_thread(runtime.store.room, room_id, guest["guest_id"])
-            runtime.room_rules.schedule(room)
-            return {"room": runtime.spectator_room_status(room, guest["guest_id"])}
-        except (StoreForbidden, StoreNotFound) as exc:
-            raise _translate_store_error(exc) from exc
-
-    @app.post(
-        "/api/v1/rooms/{room_id}/invite",
-        dependencies=[Depends(_csrf)],
-    )
-    async def rotate_room_invite(
-        room_id: str,
-        guest: dict[str, Any] = Depends(_guest),
-        runtime: ServerRuntime = Depends(_runtime),
-    ) -> dict[str, str]:
-        try:
-            invite_code = runtime.store.rotate_invite(
-                room_id,
-                guest["guest_id"],
-            )
-        except (StoreForbidden, StoreNotFound, StoreConflict) as exc:
-            raise _translate_store_error(exc) from exc
-        return {"invite_code": invite_code}
-
-    @app.put("/api/v1/rooms/{room_id}/table-map", dependencies=[Depends(_csrf)])
-    async def set_table_map(
-        room_id: str,
-        body: TableMapRequest,
-        guest: dict[str, Any] = Depends(_guest),
-        runtime: ServerRuntime = Depends(_runtime),
-    ) -> dict[str, Any]:
-        try:
-            await asyncio.to_thread(runtime.store.set_table_map, room_id, guest["guest_id"], body.table_map)
-        except (StoreForbidden, StoreConflict) as exc:
-            raise _translate_store_error(exc) from exc
-        return {"table_map": body.table_map}
-
-    @app.post(
-        "/api/v1/rooms/{room_id}/replace",
-        dependencies=[Depends(_csrf)],
-    )
-    async def replace_room(
-        room_id: str,
-        body: RoomRequest,
-        guest: dict[str, Any] = Depends(_guest),
-        runtime: ServerRuntime = Depends(_runtime),
-    ) -> dict[str, Any]:
-        seed = body.seed if body.seed is not None else secrets.randbits(63)
-        try:
-            room, invite_code = runtime.store.replace_room(
-                room_id,
-                guest["guest_id"],
-                seed=seed,
-                player_count=body.player_count,
-            )
-        except (StoreForbidden, StoreNotFound, StoreConflict) as exc:
-            raise _translate_store_error(exc) from exc
-        return {"room": room, "invite_code": invite_code}
-
-    @app.delete(
-        "/api/v1/rooms/{room_id}/seats/{seat}",
-        dependencies=[Depends(_csrf)],
-    )
-    async def remove_room_seat(
-        room_id: str,
-        seat: str,
-        guest: dict[str, Any] = Depends(_guest),
-        runtime: ServerRuntime = Depends(_runtime),
-        expected_token: str | None = Query(default=None, pattern=HEX_ID_32_PATTERN),
-    ) -> dict[str, Any]:
-        try:
-            room = runtime.store.remove_seat(room_id, guest["guest_id"], seat, expected_token=expected_token)
-        except (StoreForbidden, StoreNotFound, StoreConflict) as exc:
-            raise _translate_store_error(exc) from exc
-        return {"room": room}
-
-    @app.delete(
-        "/api/v1/rooms/{room_id}/membership",
-        dependencies=[Depends(_csrf)],
-    )
-    async def leave_room(
-        room_id: str,
-        guest: dict[str, Any] = Depends(_guest),
-        runtime: ServerRuntime = Depends(_runtime),
-    ) -> dict[str, bool]:
-        try:
-            runtime.store.leave_room(room_id, guest["guest_id"])
-        except (StoreForbidden, StoreNotFound, StoreConflict) as exc:
-            raise _translate_store_error(exc) from exc
-        return {"left": True}
-
+    register_room_routes(app)
     register_room_deck_routes(app)
-
-    @app.post(
-        "/api/v1/rooms/{room_id}/start",
-        dependencies=[Depends(_csrf), Depends(occupied_lobby_request)],
+    register_game_routes(
+        app,
+        auto_pass_empty_priority=resolved.auto_pass_empty_priority,
+        choose_first_player=lambda seats: secrets.choice(seats),
     )
-    async def start_game(
-        room_id: str,
-        request: Request,
-        body: RoomStartRequest | None = None,
-        guest: dict[str, Any] = Depends(_guest),
-        runtime: ServerRuntime = Depends(_runtime),
-    ) -> dict[str, Any]:
-        try:
-            options = body or RoomStartRequest()
-            start_spec = await asyncio.to_thread(
-                runtime.store.start_spec, room_id, guest["guest_id"],
-                use_reviewed_card_data=options.use_reviewed_card_data,
-            )
-            if start_spec.codex_seats:
-                require_live_permission(runtime.store, guest["guest_id"], _bearer(request) or "", "match.codex")
-                runtime.codex_lobby.require_provider()
-            profile = start_spec.profile
-            if profile not in {"commander_duel", "commander_multiplayer"}:
-                raise StoreConflict("Room has an unsupported format profile")
-            first_player: str = options.first_player
-            if first_player == "random":
-                first_player = secrets.choice(tuple(start_spec.decks))
-            elif first_player not in start_spec.decks:
-                raise HTTPException(status_code=422, detail="Choose an occupied starting seat in this room")
-            config = GameConfig(
-                seed=start_spec.seed,
-                profile=profile,
-                review_profile=BROWSER_REVIEW_PROFILE,
-                semantic_policy="trusted_only",
-                auto_pass_empty_priority=resolved.auto_pass_empty_priority,
-                realistic_mulligan_guard=False, mulligan_bottom_on_keep_version=1,
-                manual_active_main_phase=True,
-                # Retain every event for the browser's filtered public log.
-                trace_level="debug",
-            )
-            if options.starting_life is not None:
-                config.starting_life = options.starting_life
-            session = await runtime.start_game(
-                room_id, start_spec, config=config, first_player=first_player,
-                use_reviewed_card_data=options.use_reviewed_card_data, token=_bearer(request) or "",
-            )
-        except CardProgramSourceMismatch as exc:
-            raise HTTPException(status_code=409, detail={
-                "code": "card_data_review_required",
-                "message": "A submitted deck needs a card data review. Have each player check their deck before starting again.",
-                "diagnostic_id": exc.diagnostic_id,
-            }) from exc
-        except (StoreForbidden, StoreNotFound, StoreConflict) as exc:
-            raise _translate_store_error(exc) from exc
-        return {
-            "game_id": session.state.game_id,
-            "room_id": room_id,
-            "profile": profile,
-            "state_revision": session.state.revision,
-        }
-
-    @app.get("/api/v1/games/{game_id}/state")
-    async def game_state(
-        game_id: str,
-        request: Request,
-        full: bool = False,
-        guest: dict[str, Any] = Depends(_guest),
-        runtime: ServerRuntime = Depends(_runtime),
-    ) -> dict[str, Any]:
-        try:
-            guest_id = guest["guest_id"]
-            return await scoped_game_packet(runtime, game_id, guest_id, _bearer(request) or "", full=full)
-        except (StoreForbidden, StoreNotFound) as exc:
-            raise _translate_store_error(exc) from exc
-        except (KeyError, ValueError) as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
-
-    @app.get("/api/v1/games/{game_id}")
-    async def inspect_game(
-        game_id: str,
-        request: Request,
-        guest: dict[str, Any] = Depends(_guest),
-        runtime: ServerRuntime = Depends(_runtime),
-    ) -> dict[str, Any]:
-        return await _inspect_game_payload(
-            runtime, game_id, guest["guest_id"], token=_bearer(request) or "",
-        )
-
     _register_game_progress_route(app)
     _register_game_loop_route(app)
     register_game_event_routes(app)
     register_replay_clip_routes(app)
     register_replay_playlist_routes(app)
-
-    @app.post(
-        "/api/v1/games/{game_id}/stop",
-        dependencies=[Depends(_csrf)],
-    )
-    async def stop_game(
-        game_id: str,
-        body: StopGameRequest,
-        request: Request,
-        guest: dict[str, Any] = Depends(_guest),
-        runtime: ServerRuntime = Depends(_runtime),
-    ) -> dict[str, Any]:
-        guest_id, token = guest["guest_id"], _bearer(request) or ""
-
-        def admit() -> bool:
-            return runtime.game_control_access(game_id, guest_id, token, "match.pause")
-
-        try:
-            moderator = admit()
-            actor = await runtime.actor(game_id)
-            result = await actor.pause(body.reason, admit=admit)
-            if result["changed"]:
-                runtime.hub.notify(game_id)
-            if moderator:
-                try:
-                    runtime.store.game_membership(game_id, guest["guest_id"])
-                except StoreForbidden:
-                    return {"game": {"game_id": game_id, "status": result["status"]}}
-            return {"game": await runtime.game_summary(game_id, guest["guest_id"])}
-        except (StoreForbidden, StoreNotFound) as exc:
-            raise _translate_store_error(exc) from exc
-        except GameLifecycleConflict as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-
-    @app.post("/api/v1/games/{game_id}/abandon", dependencies=[Depends(_csrf)])
-    async def abandon_game(
-        game_id: str, request: Request, guest: dict[str, Any] = Depends(_guest),
-        runtime: ServerRuntime = Depends(_runtime),
-    ) -> dict[str, Any]:
-        guest_id, token = guest["guest_id"], _bearer(request) or ""
-
-        def admit() -> None:
-            require_live_permission(runtime.store, guest_id, token, "match.abandon", game_id=game_id)
-
-        try:
-            admit()
-            await runtime.abandon_game(game_id, "Match abandoned by a moderator", admit=admit)
-            return {"game": {"game_id": game_id, "status": "aborted"}}
-        except (StoreForbidden, StoreNotFound) as exc:
-            raise _translate_store_error(exc) from exc
-        except GameLifecycleConflict as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-
-    @app.post(
-        "/api/v1/games/{game_id}/resume",
-        dependencies=[Depends(_csrf)],
-    )
-    async def resume_game(
-        game_id: str,
-        body: ResumeGameRequest,
-        request: Request,
-        guest: dict[str, Any] = Depends(_guest),
-        runtime: ServerRuntime = Depends(_runtime),
-    ) -> dict[str, Any]:
-        guest_id, token = guest["guest_id"], _bearer(request) or ""
-
-        def admit() -> bool:
-            if runtime.rewinds.pending(game_id):
-                raise GameLifecycleConflict("Finish the rewind vote before resuming")
-            return runtime.game_control_access(game_id, guest_id, token, "match.resume")
-
-        try:
-            moderator = admit()
-            codex_seats = await asyncio.to_thread(runtime.store.game_codex_seats, game_id)
-            if codex_seats:
-                runtime.codex_lobby.require_provider()
-            actor = await runtime.actor(game_id)
-            if codex_seats:
-                await runtime.codex_lobby.resume(game_id, actor, codex_seats, admit=admit)
-            elif (await actor.resume(admit=admit))["changed"]:
-                runtime.hub.notify(game_id)
-            if moderator:
-                try:
-                    runtime.store.game_membership(game_id, guest["guest_id"])
-                except StoreForbidden:
-                    return {"game": {"game_id": game_id, "status": (await actor.inspect())["status"]}}
-            return {"game": await runtime.game_summary(game_id, guest["guest_id"])}
-        except (StoreForbidden, StoreNotFound, StoreConflict) as exc:
-            raise _translate_store_error(exc) from exc
-        except GameLifecycleConflict as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-
     register_priority_hold_routes(app)
     register_mana_preview_routes(app)
-
-    @app.post(
-        "/api/v1/games/{game_id}/commands",
-        dependencies=[Depends(_csrf)],
-        response_model=dict[str, Any],
-    )
-    async def submit_command(
-        game_id: str,
-        request: Request,
-        guest: dict[str, Any] = Depends(_guest),
-        runtime: ServerRuntime = Depends(_runtime),
-    ) -> dict[str, Any] | Response:
-        try:
-            _, seat = runtime.store.game_access(game_id, guest["guest_id"])
-        except (StoreForbidden, StoreNotFound) as exc:
-            raise _translate_store_error(exc) from exc
-        guest_id, token = guest["guest_id"], _bearer(request) or ""
-        if game_id in runtime.resident_commands:
-            status, wire = await runtime.resident_commands.submit(game_id, token, guest_id, seat, await request.body())
-            return Response(wire, status_code=status, media_type="application/json")
-        principal = f"pilot:{seat}"
-        try:
-            raw = await request.json()
-            if not isinstance(raw, dict):
-                raise ValueError("Command envelope must be an object")
-            envelope = CommandEnvelope.from_mapping(raw)
-        except RecursionError as exc:
-            raise HTTPException(status_code=422, detail="Command data is nested too deeply") from exc
-        except (ValueError, TypeError) as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        def admit() -> None:
-            if runtime.store.authenticate(token)["guest_id"] != guest_id:
-                raise StoreForbidden("The guest session is no longer available")
-            if runtime.store.game_access(game_id, guest_id)[1] != seat:
-                raise StoreForbidden("The game seat changed")
-
-        try:
-            actor = await runtime.actor(game_id)
-            reported = re.fullmatch(r"([am]):([0-9]{1,7})(?::([0-9]{1,7}))?",
-                                    request.headers.get("X-NP-Decision-Timing", ""))
-            timing = (reported[1] == "a", int(reported[2]), int(reported[3]) if reported[3] else None) if reported else None
-            intake_started = getattr(request.state, "command_intake_started_ns", None)
-            receipt = await actor.command(principal, envelope, response_guest_id=guest_id, admit=admit,
-                                          response_tab_id=_request_tab_id(request), browser_timing=timing,
-                                          request_intake_ms=None if intake_started is None
-                                          else (time.perf_counter_ns() - intake_started) // 1_000_000)
-        except (StoreForbidden, StoreNotFound) as exc:
-            raise _translate_store_error(exc) from exc
-        return {"receipt": receipt.to_dict()}
-
     register_game_stream_routes(app, allowed_origins=resolved.allowed_origins)
 
     if resolved.proxy_showcase_dir is not None:

@@ -16,6 +16,8 @@ Cards covered:
 
 from __future__ import annotations
 
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
+
 import random
 from dataclasses import dataclass
 from typing import Any, Mapping
@@ -25,7 +27,7 @@ from ..entity_models import StackItem
 from ..rules.die_roll_occurrence import plan_fixed_die_roll
 from ..rules.random_selection import log_numeric_result, roll_fixed_die
 from .context import SemanticNodeError, shared_require_version_flag
-from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
+from .effect_source_binding import bind_item_controller_first_actor_source as shared_bind_item_controller_first_actor_source
 from ..rules.p2_host_helpers import lookup_card_by_ref
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
@@ -100,7 +102,7 @@ def _record_annotation(sink: Any, entry: dict[str, Any]) -> None:
         annotations.append(entry)
 
 
-from .semantic_runtime_helpers_01 import shared_emit_log_fbd20abb as _emit_log
+from .event_logging import log_sink_event as _emit_log
 
 
 def _card_by_ref(host: Any, ref: str | None) -> Any | None:
@@ -539,15 +541,11 @@ def execute_p2_b4_11_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_11_effect(
-    host: Any, item: Any, raw_effect: Mapping[str, Any]
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B4_11_OPS:
-        return None
+def _bind_p2_b4_11_effect_impl(_host: Any, item: Any, raw_effect: Mapping[str, Any], op: Any) -> dict[str, Any]:
     shared_require_version_flag(raw_effect, "p2_b4_11_version", op, prefix="Invalid", op_label="op ", repr_op=True)
-
     bound = dict(raw_effect)
     shared_bind_item_controller_first_actor_source(item, bound)
-
     return bound
+
+
+bind_p2_b4_11_effect = make_op_guarded_host_effect_binder(P2_B4_11_OPS, _bind_p2_b4_11_effect_impl)

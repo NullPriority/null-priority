@@ -18,14 +18,12 @@ from typing import Any, Mapping
 from ..entity_models import Event
 from .context import SemanticNodeError
 from .event_logging import append_state_event
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_resolve_state_87928090 as _resolve_state,
+from .state_access import (
+    card_controller as _card_controller,
+    resolve_state as _resolve_state,
 )
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-)
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .card_lookup import card_by_ref as _card_by_ref
 
 # ---------------------------------------------------------------------------
 # Constants & identifiers

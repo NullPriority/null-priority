@@ -14,14 +14,14 @@ from ..replacement.immutable import FrozenMap
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .intents import ShuffleLibraryIntent
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-from .semantic_runtime_helpers_02 import shared_card_controller_811a1a86 as _card_controller
-from .semantic_runtime_helpers_02 import shared_card_owner_fb9a405c as _card_owner
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import on_battlefield as _on_battlefield
+from .state_access import card_controller as _card_controller
+from .state_access import card_owner as _card_owner
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 def _ensure_card_annotations_dict(card: Any) -> dict[str, Any]:
     anns = getattr(card, "annotations", None)
     if isinstance(anns, dict):

@@ -39,6 +39,7 @@ from quorune.semantic_runtime.mana_casting_turtle_desperate_runtime import (
 )
 from fake_runtime_support import ConfigurableEventSink
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import place_zone_card
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_47.json"
@@ -94,11 +95,7 @@ class _TestSink(ConfigurableEventSink):
             owner=owner,
             controller=controller or owner,
         )
-        self.state.cards[object_id] = card
-        self.state.players[card.controller if zone == "battlefield" else owner].zones.setdefault(
-            zone, []
-        ).append(object_id)
-        return card
+        return place_zone_card(self.state, card, seat=card.controller if zone == "battlefield" else owner)
 
 
 class TestP2Sb227(unittest.TestCase):

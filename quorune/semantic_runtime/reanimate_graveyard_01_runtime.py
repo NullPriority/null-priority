@@ -9,7 +9,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_plus_minus_counter_delta
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
 # === p2_b3_18_runtime ===

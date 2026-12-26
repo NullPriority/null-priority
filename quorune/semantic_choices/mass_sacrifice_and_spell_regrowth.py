@@ -27,9 +27,7 @@ from ..semantic_runtime.mass_sacrifice_and_spell_regrowth import (
     legal_graveyard_sorcery_refs,
     legal_other_non_eldrazi_creature_refs,
 )
-from ..semantic_runtime.semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-)
+from ..semantic_runtime.card_lookup import card_by_ref as _card_by_ref
 from .model import (
     ObjectChoice,
     SemanticChoiceCompletion,

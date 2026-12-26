@@ -17,7 +17,13 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
-from .p2_common import non_empty_str as _non_empty_str, state_replay_hash
+from .p2_common import (
+    non_empty_str as _non_empty_str,
+    require_closed_mapping,
+    require_schema_version,
+    state_replay_hash,
+    token_spec,
+)
 from .p2_equip_token import conditional_legendary_equip_cost
 
 
@@ -33,16 +39,9 @@ FAMILY_CARDS = (
     "Acorn Catapult",
 )
 
-ACORN_SQUIRREL_TOKEN_DEFINITION: dict[str, Any] = {
-    "name": "Squirrel",
-    "characteristics": {
-        "type_line": "Token Creature — Squirrel",
-        "power": "1",
-        "toughness": "1",
-        "colors": ["G"],
-        "keywords": [],
-    },
-}
+ACORN_SQUIRREL_TOKEN_DEFINITION: dict[str, Any] = token_spec(
+    "Squirrel", "Token Creature — Squirrel", "1", "1", ["G"],
+)
 
 
 def _is_cycling_keyword(keyword: str) -> bool:
@@ -251,8 +250,7 @@ class AbstractPerformanceState:
     schema_version: int = 1
 
     def __post_init__(self) -> None:
-        if self.schema_version != 1:
-            raise ValueError("AbstractPerformanceState requires schema_version=1")
+        require_schema_version(self.schema_version, 1, message="AbstractPerformanceState requires schema_version=1")
         _non_empty_str(self.source_ref, "source_ref")
         _non_empty_str(self.controller, "controller")
         _non_empty_str(self.chosen_opponent, "chosen_opponent")
@@ -275,18 +273,14 @@ class AbstractPerformanceState:
 
     @classmethod
     def from_dict(cls, value: Any) -> AbstractPerformanceState:
-        expected = {
-            "schema_version",
-            "source_ref",
-            "controller",
-            "chosen_opponent",
-            "face_down_pile",
-            "face_up_pile",
-            "chosen_pile",
-            "cast_card_ref",
-        }
-        if not isinstance(value, Mapping) or set(value) != expected:
-            raise ValueError("AbstractPerformanceState fields are closed")
+        require_closed_mapping(
+            value,
+            (
+                "schema_version", "source_ref", "controller", "chosen_opponent",
+                "face_down_pile", "face_up_pile", "chosen_pile", "cast_card_ref",
+            ),
+            error_msg="AbstractPerformanceState fields are closed",
+        )
         return cls(
             schema_version=value["schema_version"],
             source_ref=value["source_ref"],

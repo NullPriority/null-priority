@@ -261,10 +261,16 @@ def _runtime_text_classification(relative: str, symbol: str) -> tuple[str, str]:
         "quorune/aura/grammar.py",
         "quorune/oracle_ir.py",
         "quorune/preflight.py",
+        "quorune/preflight_coverage.py",
+        "quorune/preflight_text.py",
     }
     display_files = {
         "quorune/carddb.py",
+        "quorune/carddb_builder.py",
+        "quorune/carddb_models.py",
+        "quorune/carddb_provenance.py",
         "quorune/projection.py",
+        "quorune/projection_objects.py",
     }
     provenance_files = {
         "quorune/carddb_characteristics.py",

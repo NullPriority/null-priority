@@ -10,14 +10,14 @@ from typing import Any, Mapping
 from ..replacement.immutable import FrozenMap
 from ..rules.p2_common import mana_value_from_cost
 from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
-from .semantic_runtime_helpers_03 import shared_bind_raw_actor_source_ref
+from .effect_source_binding import bind_raw_actor_source_ref as shared_bind_raw_actor_source_ref
 from .intents import IntentPlan
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_f35c3c72 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_03 import shared_log_event_b0ad1a91 as _log_event
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
+from .card_lookup import card_by_object_id_or_ref_strict as _card_by_object_id_or_ref
+from .event_logging import log_event_main1_callable as _log_event
 def _ensure_stats_list(player_state: Any, key: str) -> list[dict[str, Any]]:
     from ..effect_runtime.state_and_permissions import ensure_stats_list
 
@@ -777,19 +777,18 @@ def execute_p2_b2_33_intent(sink: Any, intent: Any) -> tuple[str, Any]:
     raise SemanticNodeError(f"Unsupported p2-b2-33 intent type: {type(intent).__name__}")
 
 
-def bind_p2_b2_33_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op == IDRIS_IMPRINT_OP:
-        return bind_idris_imprint_etb(host, item, raw_effect)
-    if op == REGENERATIONS_CHECK_EXILE_OP:
-        return bind_regenerations_check_exile(host, item, raw_effect)
-    if op == REGENERATIONS_EXTRA_TURN_OP:
-        return bind_regenerations_extra_turn(host, item, raw_effect)
-    return None
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    make_declarative_op_effect_binder,
+    make_op_dispatch_binder,
+)
+
+bind_p2_b2_33_effect = make_op_dispatch_binder({
+    IDRIS_IMPRINT_OP: bind_idris_imprint_etb,
+    REGENERATIONS_CHECK_EXILE_OP: bind_regenerations_check_exile,
+    REGENERATIONS_EXTRA_TURN_OP: bind_regenerations_extra_turn,
+})
 
 
 # === p2_b4_32_runtime ===
@@ -1036,30 +1035,34 @@ P2_B4_32_INTENT_TYPES: tuple[type, ...] = (
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_32_effect(
+def _bind_p2_b4_32_base(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B4_32_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     shared_require_version_flag(raw_effect, "p2_b4_32_version", op)
+    return shared_bind_raw_actor_source_ref(item, raw_effect)
 
-    bound = shared_bind_raw_actor_source_ref(item, raw_effect)
 
-    ctx = getattr(item, "context", None) or {}
-    if op == FLOORBOARDS_MADNESS_OP:
-        if "decision" not in bound and "decision" in ctx:
-            bound["decision"] = str(ctx["decision"])
-        if "x_value" not in bound and "x_value" in ctx:
-            bound["x_value"] = max(0, int(ctx["x_value"]))
-    elif op == FLOORBOARDS_RESOLVE_OP:
-        if "madness_paid" not in bound and "madness_paid" in ctx:
-            bound["madness_paid"] = bool(ctx["madness_paid"])
-        if "x_value" not in bound and "x_value" in ctx:
-            bound["x_value"] = max(0, int(ctx["x_value"]))
-    return bound
+bind_p2_b4_32_effect = make_declarative_op_effect_binder(
+    P2_B4_32_OPS,
+    _bind_p2_b4_32_base,
+    rules={
+        FLOORBOARDS_MADNESS_OP: OpBindRule(
+            context_fields=(
+                ContextField("decision", coerce=str),
+                ContextField("x_value", coerce=lambda v: max(0, int(v))),
+            ),
+        ),
+        FLOORBOARDS_RESOLVE_OP: OpBindRule(
+            context_fields=(
+                ContextField("madness_paid", coerce=bool),
+                ContextField("x_value", coerce=lambda v: max(0, int(v))),
+            ),
+        ),
+    },
+)
 
 
 # ---------------------------------------------------------------------------

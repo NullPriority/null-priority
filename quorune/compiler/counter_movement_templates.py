@@ -25,7 +25,6 @@ from ..rules.departure_counter_transfer import (
     departure_counter_target_schema, departure_transfer_kinds, DEPARTURE_PREFIX as _DEPARTURE_PREFIX,
     source_departure_counter_condition, source_departure_counter_target_schema,
 )
-from ..rules.source_references import SourceReferenceSpec
 from .fixed_public_event_trigger_bindings import FixedPublicEventBindingSpec
 from ..rules.fixed_counter_movement import (
     CONTROLLER_BEGINNING_COMBAT, FIXED_COUNTER_MOVEMENT_MECHANICS, SOURCE_COUNTERS_BEGINNING_COMBAT,

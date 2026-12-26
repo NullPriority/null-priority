@@ -97,7 +97,7 @@ ZOMBIE_ARMY_TOKEN_CHARACTERISTICS: dict[str, Any] = {
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
+from .card_lookup import card_by_ref_strict as _card_by_ref
 from .card_type_queries import card_has_type_via_parts as shared_card_has_type_via_parts
 
 

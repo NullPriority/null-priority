@@ -86,16 +86,16 @@ P2_B6_28_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
 
 
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
 def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
@@ -106,7 +106,7 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
     return effective_type_line(host_or_query, card)
 
 
-from .semantic_runtime_helpers_02 import shared_card_owner_2134a8d8 as _card_owner
+from .state_access import card_owner as _card_owner
 
 
 def _is_goblin_or_orc(host_or_query: Any, card: Any) -> bool:
@@ -117,7 +117,7 @@ def _is_goblin_or_orc(host_or_query: Any, card: Any) -> bool:
     return "goblin" in subtypes or "orc" in subtypes
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
 def _ensure_player_stats_list(state: Any, seat: str, key: str) -> list[dict[str, Any]]:

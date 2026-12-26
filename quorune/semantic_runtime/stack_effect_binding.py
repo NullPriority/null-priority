@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from importlib import import_module
+from importlib.util import resolve_name
+import sys
 from typing import Any, Mapping
 
 from .optional_effect_availability import _prepare_available_optional_effect
@@ -155,61 +158,537 @@ def _is_zero_declared_result(host, effect, raw_effect, item):
     )
 
 
+_DIRECT = "direct"
+_IF_NOT_NONE = "if_not_none"
+_PAIR = "pair"
+
+
+def _resolve_module(abs_module_name: str) -> Any:
+    module = sys.modules.get(abs_module_name)
+    if module is None:
+        module = import_module(abs_module_name)
+    return module
+
+
+def _iter_spec_ops(module: Any, ops_attr: str | tuple[str, ...]) -> tuple[str, ...]:
+    if isinstance(ops_attr, tuple):
+        collected: list[str] = []
+        for attr in ops_attr:
+            value = getattr(module, attr)
+            if isinstance(value, str):
+                collected.append(value)
+            else:
+                collected.extend(value)
+        return tuple(collected)
+    value = getattr(module, ops_attr)
+    if isinstance(value, str):
+        return (value,)
+    return tuple(value)
+
+
+class _LazyOpDispatcher:
+    """Progressive lazy op-indexed dispatcher preserving precedence and patchability."""
+
+    __slots__ = ("_specs", "_default_mode", "_index", "_cursor")
+
+    def __init__(
+        self,
+        specs: tuple[tuple[Any, ...], ...],
+        *,
+        default_mode: str = _IF_NOT_NONE,
+    ) -> None:
+        self._specs = specs
+        self._default_mode = default_mode
+        self._index: dict[str, list[tuple[str, str, str]]] = {}
+        self._cursor = 0
+
+    def _invoke(
+        self,
+        entry: tuple[str, str, str],
+        host: Any,
+        item: Any,
+        raw_effect: Mapping[str, Any],
+    ) -> tuple[bool, Any]:
+        abs_module, binder_name, mode = entry
+        binder = getattr(_resolve_module(abs_module), binder_name)
+        result = binder(host, item, raw_effect)
+        if mode == _DIRECT:
+            return True, (item, result)
+        if mode == _PAIR:
+            if result is not None:
+                return True, result
+            return False, None
+        if result is not None:
+            return True, (item, result)
+        return False, None
+
+    def _load_next_spec(self) -> tuple[tuple[str, ...], tuple[str, str, str]]:
+        spec = self._specs[self._cursor]
+        self._cursor += 1
+        rel_module, ops_attr, binder_name = spec[0], spec[1], spec[2]
+        mode = spec[3] if len(spec) > 3 else self._default_mode
+        abs_module = resolve_name(rel_module, __package__)
+        module = _resolve_module(abs_module)
+        ops = tuple(dict.fromkeys(_iter_spec_ops(module, ops_attr)))
+        entry = (abs_module, binder_name, mode)
+        for op_name in ops:
+            self._index.setdefault(op_name, []).append(entry)
+        return ops, entry
+
+    def dispatch(
+        self,
+        host: Any,
+        item: Any,
+        raw_effect: Mapping[str, Any],
+    ) -> Any:
+        op = raw_effect.get("op")
+        if op is None:
+            return None
+        candidates = self._index.get(op)
+        if candidates:
+            for entry in candidates:
+                matched, value = self._invoke(entry, host, item, raw_effect)
+                if matched:
+                    return value
+        while self._cursor < len(self._specs):
+            ops, entry = self._load_next_spec()
+            if op in ops:
+                matched, value = self._invoke(entry, host, item, raw_effect)
+                if matched:
+                    return value
+        return None
+
+
+_COMBAT_CHAPTER_BINDER_SPECS: tuple[tuple[str, str, str], ...] = (
+    ('.tokens_counters_08_runtime', 'P2_B1_15_OPS', 'bind_p2_b1_15_effect'),
+    ('.combat_triggers_09_runtime', 'P2_B2_19_OPS', 'bind_p2_b2_19_effect'),
+    ('.mana_casting_07_runtime', 'P2_B2_20_OPS', 'bind_p2_b2_20_effect'),
+    ('.mana_casting_obscuring_panoptic_runtime', 'P2_B2_06_OPS', 'bind_p2_b2_06_effect'),
+    ('.combat_triggers_02_runtime', 'P2_B2_04_OPS', 'bind_p2_b2_04_effect'),
+    ('.combat_triggers_13_runtime', 'P2_B1_24_OPS', 'bind_p2_b1_24_effect'),
+    ('.static_control_01_runtime', 'P2_B1_16_OPS', 'bind_p2_b1_16_effect'),
+    ('.draw_library_reverse_river_runtime', 'P2_B2_16_OPS', 'bind_p2_b2_16_effect'),
+    ('.draw_library_04_runtime', 'P2_B2_05_OPS', 'bind_p2_b2_05_effect'),
+    ('.tokens_counters_07_runtime', 'P2_B2_23_OPS', 'bind_p2_b2_23_effect'),
+    ('.tokens_counters_02_runtime', 'P2_B2_10_OPS', 'bind_p2_b2_10_effect'),
+    ('.damage_removal_01_runtime', 'P2_B2_13_OPS', 'bind_p2_b2_13_effect'),
+    ('.combat_triggers_03_runtime', 'P2_B2_27_OPS', 'bind_p2_b2_27_effect'),
+    ('.combat_triggers_04_runtime', 'P2_B2_31_OPS', 'bind_p2_b2_31_effect'),
+    ('.tokens_counters_02_runtime', 'P2_B2_32_OPS', 'bind_p2_b2_32_effect'),
+    ('.static_control_07_runtime', 'P2_B2_36_OPS', 'bind_p2_b2_36_effect'),
+    ('.mana_casting_04_runtime', 'P2_B2_45_OPS', 'bind_p2_b2_45_effect'),
+    ('.static_control_02_runtime', 'P2_B2_51_OPS', 'bind_p2_b2_51_effect'),
+    ('.draw_library_01_runtime', 'P2_B2_08_OPS', 'bind_p2_b2_08_effect'),
+    ('.static_control_09_runtime', 'P2_B2_22_OPS', 'bind_p2_b2_22_effect'),
+    ('.tokens_counters_01_runtime', 'P2_B2_17_OPS', 'bind_p2_b2_17_effect'),
+    ('.static_control_06_runtime', 'P2_B2_26_OPS', 'bind_p2_b2_26_effect'),
+    ('.tokens_counters_06_runtime', 'P2_B2_28_OPS', 'bind_p2_b2_28_effect'),
+    ('.tokens_counters_13_runtime', 'P2_B2_30_OPS', 'bind_p2_b2_30_effect'),
+)
+
+_COMBAT_CHAPTER_DISPATCHER = _LazyOpDispatcher(
+    _COMBAT_CHAPTER_BINDER_SPECS,
+    default_mode=_DIRECT,
+)
+
+_OCCURRENCE_OP_BINDER_SPECS: tuple[tuple[Any, ...], ...] = (
+    ('..rules.opponent_land_prefix', 'OPERATION', 'bind_opponent_land_prefix', _DIRECT),
+    ('..rules.spreading_plague', 'OPERATION', 'bind', _DIRECT),
+    ('..rules.indulgent_tormentor', 'OPERATION', 'bind', _DIRECT),
+    ('..rules.convoked_connive', 'OPERATION', 'bind_convoked_connive', _DIRECT),
+    ('..rules.p2_b1_w06', 'BRIMAZ_BLOCK_OP', 'bind_brimaz_block_token', _DIRECT),
+    ('.bounce_exile_04_runtime', 'HAKBAL_COMBAT_EXPLORE_OP', 'bind_hakbal_combat_explore', _DIRECT),
+    ('.bounce_exile_04_runtime', 'HAKBAL_ATTACK_OP', 'bind_hakbal_attack_land_or_draw', _DIRECT),
+    ('.bounce_exile_04_runtime', ('NARFI_CH1_MILL_OP', 'NARFI_CH1_EXILE_OP', 'NARFI_CH23_OP'), '_bind_narfi_occurrence', _PAIR),
+    ('.bounce_exile_04_runtime', 'NICANZIL_LAND_OP', 'bind_nicanzil_explore_land', _DIRECT),
+    ('.bounce_exile_04_runtime', 'NICANZIL_NONLAND_OP', 'bind_nicanzil_explore_nonland', _DIRECT),
+    ('..rules.p2_b1_w06', 'YAO_GUAI_ETB_OP', 'bind_yao_guai_etb_destroy', _DIRECT),
+    ('..rules.p2_b1_w06', 'MIRKO_END_STEP_OP', 'bind_mirko_end_step_reanimate', _DIRECT),
+    ('.combat_triggers_11_runtime', 'MR_HOUSE_TRIGGER_OP', 'bind_mr_house_roll_trigger', _DIRECT),
+    ('.combat_triggers_11_runtime', 'MR_HOUSE_ACTIVATE_OP', 'bind_mr_house_roll_dice', _DIRECT),
+    ('.combat_triggers_11_runtime', 'TAGGERDY_BATTALION_OP', 'bind_taggerdy_battalion', _DIRECT),
+    ('.combat_triggers_12_runtime', 'NACATL_ATTACK_OP', 'bind_nacatl_attack_copies', _DIRECT),
+    ('..rules.p2_b1_w02', 'HAVOC_EATER_ETB_OP', 'bind_havoc_eater_etb', _DIRECT),
+    ('..rules.p2_b1_w02', 'FATHOM_CAPTAIN_ATTACK_OP', 'bind_fathom_fleet_captain_attack', _DIRECT),
+    ('..rules.p2_b1_w02', 'BREECHES_IMPULSE_OP', 'bind_breeches_pirate_impulse', _DIRECT),
+    ('.tokens_counters_03_runtime', 'BOLTBENDER_OP', 'bind_boltbender_retarget', _DIRECT),
+    ('.tokens_counters_03_runtime', 'EXPERIMENT_TWELVE_OP', 'bind_experiment_twelve_power_counters', _DIRECT),
+    ('.tokens_counters_03_runtime', 'PRINTLIFTER_OOZE_OP', 'bind_printlifter_ooze_token', _DIRECT),
+    ('.tokens_counters_09_runtime', 'NUKA_NUKE_ARM_OP', 'bind_nuka_nuke_arm', _DIRECT),
+    ('.tokens_counters_09_runtime', 'NUKA_NUKE_GRANT_OP', 'bind_nuka_nuke_grant', _DIRECT),
+    ('.tokens_counters_09_runtime', 'PRE_WAR_ETB_OP', 'bind_pre_war_etb', _DIRECT),
+    ('.tokens_counters_09_runtime', 'T45_UPKEEP_OP', 'bind_t45_upkeep', _DIRECT),
+    ('..rules.p2_b1_w05', 'SHAUN_ATTACK_OP', 'bind_shaun_attack_copy', _DIRECT),
+    ('..rules.p2_b1_w05', 'SHAUN_LTB_OP', 'bind_shaun_ltb_exile_synths', _DIRECT),
+    ('..rules.p2_b1_w05', 'MOTHERLODE_ETB_OP', 'bind_motherlode_etb_energy', _DIRECT),
+    ('..rules.p2_b1_w05', 'MOTHERLODE_ATTACK_OP', 'bind_motherlode_attack_reflexive', _DIRECT),
+    ('..rules.p2_b1_w05', 'MOTHERLODE_REFLEXIVE_RESOLVE_OP', 'bind_motherlode_reflexive_resolve', _DIRECT),
+    ('..rules.p2_b1_w05', 'ADMIRAL_BRASS_OP', 'bind_admiral_brass_reanimate', _DIRECT),
+    ('.draw_library_06_runtime', ('TANGLETROVE_KELP_OP', 'PALADIN_DANSE_OP', 'DUSK_LEGION_SERGEANT_OP'), 'bind_p2_b1_13_effect'),
+    ('.draw_library_02_runtime', 'P2_B1_19_OPS', 'bind_p2_b1_19_effect'),
+    ('.bounce_exile_03_runtime', 'PRYDWEN_OP', 'bind_prydwen_knight_token', _DIRECT),
+    ('.bounce_exile_03_runtime', 'STEAMBOAT_ETB_OP', 'bind_steamboat_etb_exile', _DIRECT),
+    ('.bounce_exile_03_runtime', 'STEAMBOAT_ATTACK_OP', 'bind_steamboat_attack_process_exiled', _DIRECT),
+    ('.bounce_exile_03_runtime', 'CYBERSHIP_OP', 'bind_cybership_combat_damage', _DIRECT),
+    ('.mana_casting_02_runtime', 'P2_B1_25_OPS', 'bind_p2_b1_25_effect'),
+    ('.tokens_counters_04_runtime', 'P2_B2_03_OPS', 'bind_p2_b2_03_effect', _DIRECT),
+    ('.modal_spells_01_runtime', 'CULT_OF_SKARO_OP', 'bind_cult_of_skaro_attack', _DIRECT),
+    ('.modal_spells_01_runtime', 'CYBER_CONVERSION_OP', 'bind_cyber_conversion', _DIRECT),
+    ('.modal_spells_01_runtime', 'DAY_OF_THE_MOON_OP', 'bind_day_of_the_moon_chapter', _DIRECT),
+    ('.mana_casting_06_runtime', 'RASSILON_UPKEEP_OP', 'bind_rassilon_upkeep', _DIRECT),
+    ('.mana_casting_06_runtime', 'RENEGADE_SILENT_END_STEP_OP', 'bind_renegade_silent_end_step', _DIRECT),
+    ('.static_control_05_runtime', 'P2_B2_02_OPS', 'bind_p2_b2_02_effect'),
+    ('.mana_casting_05_runtime', 'P2_B2_24_OPS', 'bind_p2_b2_24_effect'),
+    ('.tokens_counters_veronica_rose_runtime', 'P2_B2_49_OPS', 'bind_p2_b2_49_effect'),
+    ('.tokens_counters_gylwain_retether_runtime', 'P2_B3_07_OPS', 'bind_p2_b3_07_effect'),
+    ('.draw_library_05_runtime', 'P2_B3_14_OPS', 'bind_p2_b3_14_effect'),
+    ('.tokens_counters_mirror_rashmi_runtime', 'P2_B3_22_OPS', 'bind_p2_b3_22_effect'),
+    ('.mana_casting_03_runtime', 'P2_B2_47_OPS', 'bind_p2_b2_47_effect'),
+    ('.modal_spells_death_displaced_runtime', 'P2_B2_12_OPS', 'bind_p2_b2_12_effect'),
+    ('.bounce_exile_01_runtime', 'P2_B2_14_OPS', 'bind_p2_b2_14_effect'),
+    ('.tokens_counters_girl_master_runtime', 'P2_B2_18_OPS', 'bind_p2_b2_18_effect'),
+    ('.combat_triggers_wayta_sergeant_runtime', 'P2_B2_25_OPS', 'bind_p2_b2_25_effect'),
+    ('.draw_library_03_runtime', 'P2_B2_21_OPS', 'bind_p2_b2_21_effect'),
+    ('.mana_casting_02_runtime', 'P2_B2_34_OPS', 'bind_p2_b2_34_effect'),
+    ('.combat_triggers_05_runtime', 'P2_B2_35_OPS', 'bind_p2_b2_35_effect'),
+    ('.tokens_counters_05_runtime', 'P2_B2_29_OPS', 'bind_p2_b2_29_effect', _DIRECT),
+    ('.draw_library_05_runtime', 'P2_B2_37_OPS', 'bind_p2_b2_37_effect'),
+    ('.mana_casting_bygone_adipose_runtime', 'P2_B2_43_OPS', 'bind_p2_b2_43_effect'),
+    ('.combat_triggers_otherworldly_lunar_runtime', 'P2_B2_41_OPS', 'bind_p2_b2_41_effect'),
+    ('.combat_triggers_17_runtime', 'P2_B3_11_OPS', 'bind_p2_b3_11_effect'),
+    ('.combat_triggers_bronzebeak_strax_runtime', 'P2_B2_39_OPS', 'bind_p2_b2_39_effect'),
+    ('.tokens_counters_12_runtime', 'P2_B2_53_OPS', 'bind_p2_b2_53_effect'),
+    ('.bounce_exile_02_runtime', 'P2_B2_33_OPS', 'bind_p2_b2_33_effect'),
+    ('.static_control_twelfth_valeyard_runtime', 'P2_B3_03_OPS', 'bind_p2_b3_03_effect'),
+    ('.static_control_14_runtime', 'P2_B3_15_OPS', 'bind_p2_b3_15_effect'),
+    ('.draw_library_plea_sail_runtime', 'P2_B3_16_OPS', 'bind_p2_b3_16_effect'),
+    ('.damage_removal_enter_explosion_runtime', 'P2_B3_27_OPS', 'bind_p2_b3_27_effect'),
+    ('.mana_casting_01_runtime', 'P2_B3_39_OPS', 'bind_p2_b3_39_effect'),
+    ('.bounce_exile_journey_psionic_runtime', 'P2_B3_41_OPS', 'bind_p2_b3_41_effect'),
+    ('.combat_triggers_15_runtime', 'P2_B3_38_OPS', 'bind_p2_b3_38_effect'),
+    ('.static_control_09_runtime', 'P2_B3_32_OPS', 'bind_p2_b3_32_effect'),
+    ('.mana_casting_cryptek_epistolary_runtime', 'P2_B3_33_OPS', 'bind_p2_b3_33_effect'),
+    ('.tokens_counters_denry_exotic_runtime', 'P2_B3_45_OPS', 'bind_p2_b3_45_effect'),
+    ('.damage_removal_goblin_runtime', 'P2_B3_54_OPS', 'bind_p2_b3_54_effect'),
+    ('.static_control_03_runtime', 'P2_B3_40_OPS', 'bind_p2_b3_40_effect'),
+    ('.tokens_counters_11_runtime', 'P2_B3_42_OPS', 'bind_p2_b3_42_effect'),
+    ('.tokens_counters_16_runtime', 'P2_B3_43_OPS', 'bind_p2_b3_43_effect'),
+    ('.static_control_10_runtime', 'P2_B3_34_OPS', 'bind_p2_b3_34_effect'),
+    ('.bounce_exile_ruinous_number_runtime', 'P2_B3_37_OPS', 'bind_p2_b3_37_effect'),
+    ('.draw_library_09_runtime', 'P2_B3_59_OPS', 'bind_p2_b3_59_effect'),
+    ('.tokens_counters_01_runtime', 'P2_B4_04_OPS', 'bind_p2_b4_04_effect'),
+    ('.static_control_sigardian_undead_runtime', 'P2_B4_10_OPS', 'bind_p2_b4_10_effect'),
+    ('.combat_triggers_10_runtime', 'P2_B4_01_OPS', 'bind_p2_b4_01_effect'),
+    ('.damage_removal_05_runtime', 'P2_B4_14_OPS', 'bind_p2_b4_14_effect'),
+    ('.static_control_fiery_frenetic_runtime', 'P2_B3_53_OPS', 'bind_p2_b3_53_effect'),
+    ('.static_control_11_runtime', 'P2_B3_56_OPS', 'bind_p2_b3_56_effect'),
+    ('.combat_triggers_04_runtime', 'P2_B3_47_OPS', 'bind_p2_b3_47_effect'),
+    ('.draw_library_zurzoth_crooked_runtime', 'P2_B3_52_OPS', 'bind_p2_b3_52_effect'),
+    ('.damage_removal_make_master_runtime', 'P2_B3_48_OPS', 'bind_p2_b3_48_effect'),
+    ('.combat_triggers_01_runtime', 'P2_B3_46_OPS', 'bind_p2_b3_46_effect'),
+    ('.modal_spells_01_runtime', 'P2_B3_49_OPS', 'bind_p2_b3_49_effect'),
+    ('.damage_removal_02_runtime', 'P2_B3_55_OPS', 'bind_p2_b3_55_effect'),
+    ('.static_control_risky_squee_runtime', 'P2_B3_58_OPS', 'bind_p2_b3_58_effect'),
+    ('.combat_triggers_protection_sizzling_runtime', 'P2_B3_50_OPS', 'bind_p2_b3_50_effect'),
+    ('.static_control_mogg_planar_runtime', 'P2_B3_57_OPS', 'bind_p2_b3_57_effect'),
+    ('.static_control_07_runtime', 'P2_B3_60_OPS', 'bind_p2_b3_60_effect'),
+    ('.bounce_exile_vivien_zndrsplt_runtime', 'P2_B3_51_OPS', 'bind_p2_b3_51_effect'),
+    ('.static_control_falkenrath_flood_runtime', 'P2_B4_02_OPS', 'bind_p2_b4_02_effect'),
+    ('.damage_removal_celebrate_celestial_runtime', 'P2_B4_07_OPS', 'bind_p2_b4_07_effect'),
+    ('.draw_library_arcane_bag_runtime', 'P2_B4_11_OPS', 'bind_p2_b4_11_effect'),
+    ('.reanimate_graveyard_sinister_sudden_runtime', 'P2_B4_05_OPS', 'bind_p2_b4_05_effect'),
+    ('.tokens_counters_urge_biogenic_runtime', 'P2_B4_06_OPS', 'bind_p2_b4_06_effect'),
+    ('.damage_removal_01_runtime', 'P2_B4_08_OPS', 'bind_p2_b4_08_effect'),
+    ('.draw_library_08_runtime', 'P2_B4_15_OPS', 'bind_p2_b4_15_effect'),
+    ('.static_control_14_runtime', 'P2_B4_16_OPS', 'bind_p2_b4_16_effect'),
+    ('.draw_library_03_runtime', 'P2_B4_03_OPS', 'bind_p2_b4_03_effect'),
+    ('.reanimate_graveyard_ghouls_hour_runtime', 'P2_B4_09_OPS', 'bind_p2_b4_09_effect'),
+    ('.draw_library_danse_diviner_runtime', 'P2_B4_13_OPS', 'bind_p2_b4_13_effect'),
+    ('.tokens_counters_06_runtime', 'P2_B4_17_OPS', 'bind_p2_b4_17_effect'),
+    ('.damage_removal_valiant_vrondiss_runtime', 'P2_B4_18_OPS', 'bind_p2_b4_18_effect'),
+    ('.draw_library_08_runtime', 'P2_B4_23_OPS', 'bind_p2_b4_23_effect'),
+    ('.tokens_counters_13_runtime', 'P2_B4_19_OPS', 'bind_p2_b4_19_effect'),
+    ('.combat_triggers_berserker_chaos_runtime', 'P2_B4_12_OPS', 'bind_p2_b4_12_effect'),
+    ('.bounce_exile_living_muse_runtime', 'P2_B4_20_OPS', 'bind_p2_b4_20_effect'),
+    ('.combat_triggers_14_runtime', 'P2_B4_25_OPS', 'bind_p2_b4_25_effect'),
+    ('.tokens_counters_03_runtime', 'P2_B4_30_OPS', 'bind_p2_b4_30_effect'),
+    ('.damage_removal_channeled_crystalline_runtime', 'P2_B4_26_OPS', 'bind_p2_b4_26_effect'),
+    ('.static_control_prismatic_rayami_runtime', 'P2_B4_33_OPS', 'bind_p2_b4_33_effect'),
+    ('.tokens_counters_curious_decoy_runtime', 'P2_B4_27_OPS', 'bind_p2_b4_27_effect'),
+    ('.combat_triggers_13_runtime', 'P2_B4_28_OPS', 'bind_p2_b4_28_effect'),
+    ('.bounce_exile_02_runtime', 'P2_B4_32_OPS', 'bind_p2_b4_32_effect'),
+    ('.modal_spells_road_runic_runtime', 'P2_B4_34_OPS', 'bind_p2_b4_34_effect'),
+    ('.static_control_wall_gyrus_runtime', 'P2_B4_35_OPS', 'bind_p2_b4_35_effect'),
+    ('.combat_triggers_07_runtime', 'P2_B4_37_OPS', 'bind_p2_b4_37_effect'),
+    ('.damage_removal_04_runtime', 'P2_B4_46_OPS', 'bind_p2_b4_46_effect'),
+    ('.static_control_nemesis_pollen_runtime', 'P2_B4_59_OPS', 'bind_p2_b4_59_effect'),
+    ('.damage_removal_capricious_cruel_runtime', 'P2_B4_49_OPS', 'bind_p2_b4_49_effect'),
+    ('.tokens_counters_tempt_widespread_runtime', 'P2_B4_56_OPS', 'bind_p2_b4_56_effect'),
+    ('.damage_removal_lash_martyr_runtime', 'P2_B4_58_OPS', 'bind_p2_b4_58_effect'),
+    ('.draw_library_blatant_firemind_runtime', 'P2_B4_45_OPS', 'bind_p2_b4_45_effect'),
+    ('.static_control_progenitor_read_runtime', 'P2_B4_42_OPS', 'bind_p2_b4_42_effect'),
+    ('.damage_removal_fiery_fireball_runtime', 'P2_B4_50_OPS', 'bind_p2_b4_50_effect'),
+    ('.static_control_08_runtime', 'P2_B4_47_OPS', 'bind_p2_b4_47_effect'),
+    ('.static_control_mystic_order_runtime', 'P2_B4_53_OPS', 'bind_p2_b4_53_effect'),
+    ('.reanimate_graveyard_reincarnation_serene_runtime', 'P2_B4_54_OPS', 'bind_p2_b4_54_effect'),
+    ('.damage_removal_ashes_magus_runtime', 'P2_B4_51_OPS', 'bind_p2_b4_51_effect'),
+    ('.tokens_counters_07_runtime', 'P2_B4_52_OPS', 'bind_p2_b4_52_effect'),
+    ('.static_control_04_runtime', 'P2_B4_60_OPS', 'bind_p2_b4_60_effect'),
+    ('.damage_removal_sudden_tempt_runtime', 'P2_B4_55_OPS', 'bind_p2_b4_55_effect'),
+    ('.tokens_counters_10_runtime', 'P2_B4_57_OPS', 'bind_p2_b4_57_effect'),
+    ('.combat_triggers_08_runtime', 'P2_B5_06_OPS', 'bind_p2_b5_06_effect'),
+    ('.combat_triggers_03_runtime', 'P2_B5_17_OPS', 'bind_p2_b5_17_effect'),
+    ('.bounce_exile_cruel_doomfall_runtime', 'P2_B5_15_OPS', 'bind_p2_b5_15_effect'),
+    ('.damage_removal_06_runtime', 'P2_B5_26_OPS', 'bind_p2_b5_26_effect'),
+    ('.mana_casting_requiting_magical_runtime', 'P2_B5_36_OPS', 'bind_p2_b5_36_effect'),
+    ('.draw_library_roku_stand_runtime', 'P2_B5_46_OPS', 'bind_p2_b5_46_effect'),
+    ('.combat_triggers_10_runtime', 'P2_B6_06_OPS', 'bind_p2_b6_06_effect'),
+    ('.tokens_counters_08_runtime', 'P2_B5_52_OPS', 'bind_p2_b5_52_effect'),
+    ('.draw_library_07_runtime', 'P2_B5_51_OPS', 'bind_p2_b5_51_effect'),
+    ('.combat_triggers_08_runtime', 'P2_B5_53_OPS', 'bind_p2_b5_53_effect'),
+    ('.mana_casting_06_runtime', 'P2_B5_54_OPS', 'bind_p2_b5_54_effect'),
+    ('.combat_triggers_slimy_battlefield_runtime', 'P2_B6_01_OPS', 'bind_p2_b6_01_effect'),
+    ('.combat_triggers_15_runtime', 'P2_B5_33_OPS', 'bind_p2_b5_33_effect'),
+    ('.static_control_12_runtime', 'P2_B5_39_OPS', 'bind_p2_b5_39_effect'),
+    ('.static_control_12_runtime', 'P2_B5_37_OPS', 'bind_p2_b5_37_effect'),
+    ('.damage_removal_band_time_runtime', 'P2_B5_60_OPS', 'bind_p2_b5_60_effect'),
+    ('.static_control_joraga_fiery_runtime', 'P2_B5_59_OPS', 'bind_p2_b5_59_effect'),
+    ('.tokens_counters_adventure_defend_runtime', 'P2_B6_08_OPS', 'bind_p2_b6_08_effect'),
+    ('.static_control_08_runtime', 'P2_B6_07_OPS', 'bind_p2_b6_07_effect'),
+    ('.mana_casting_09_runtime', 'P2_B6_12_OPS', 'bind_p2_b6_12_effect'),
+    ('.mana_casting_kaervek_laughing_runtime', 'P2_B6_19_OPS', 'bind_p2_b6_19_effect'),
+    ('.damage_removal_thunder_auditore_runtime', 'P2_B6_22_OPS', 'bind_p2_b6_22_effect'),
+    ('.static_control_battlefield_misthios_runtime', 'P2_B6_23_OPS', 'bind_p2_b6_23_effect'),
+    ('.tokens_counters_rooftop_afterlife_runtime', 'P2_B6_24_OPS', 'bind_p2_b6_24_effect'),
+    ('.combat_triggers_12_runtime', 'P2_B6_25_OPS', 'bind_p2_b6_25_effect'),
+    ('.damage_removal_corporeal_covetous_runtime', 'P2_B6_26_OPS', 'bind_p2_b6_26_effect'),
+    ('.static_control_elrond_fear_runtime', 'P2_B6_27_OPS', 'bind_p2_b6_27_effect'),
+    ('.combat_triggers_storm_foray_runtime', 'P2_B6_30_OPS', 'bind_p2_b6_30_effect'),
+    ('.damage_removal_witnesses_projektor_runtime', 'P2_B6_20_OPS', 'bind_p2_b6_20_effect'),
+    ('.modal_spells_glorfindel_gorbag_runtime', 'P2_B6_28_OPS', 'bind_p2_b6_28_effect'),
+    ('.tokens_counters_12_runtime', 'P2_B6_29_OPS', 'bind_p2_b6_29_effect'),
+    ('.tokens_counters_casey_donatello_runtime', 'P2_B5_38_OPS', 'bind_p2_b5_38_effect'),
+    ('.damage_removal_06_runtime', 'P2_B5_03_OPS', 'bind_p2_b5_03_effect'),
+    ('.static_control_06_runtime', 'P2_B5_18_OPS', 'bind_p2_b5_18_effect'),
+    ('.bounce_exile_whirlpool_hallow_runtime', 'P2_B5_02_OPS', 'bind_p2_b5_02_effect'),
+    ('.combat_triggers_atlantis_aunt_runtime', 'P2_B5_19_OPS', 'bind_p2_b5_19_effect'),
+    ('.static_control_good_cantankerous_runtime', 'P2_B5_05_OPS', 'bind_p2_b5_05_effect'),
+    ('.damage_removal_03_runtime', 'P2_B5_01_OPS', 'bind_p2_b5_01_effect'),
+    ('.static_control_doctor_la_runtime', 'P2_B5_08_OPS', 'bind_p2_b5_08_effect'),
+    ('.tokens_counters_14_runtime', 'P2_B5_09_OPS', 'bind_p2_b5_09_effect'),
+    ('.bounce_exile_genesis_70_runtime', 'P2_B5_04_OPS', 'bind_p2_b5_04_effect'),
+    ('.bounce_exile_gnashing_thranduil_runtime', 'P2_B5_12_OPS', 'bind_p2_b5_12_effect'),
+    ('.static_control_dominion_first_runtime', 'P2_B5_07_OPS', 'bind_p2_b5_07_effect'),
+    ('.mana_casting_03_runtime', 'P2_B5_11_OPS', 'bind_p2_b5_11_effect'),
+    ('.combat_triggers_tactical_battle_runtime', 'P2_B5_10_OPS', 'bind_p2_b5_10_effect'),
+    ('.static_control_helicarrier_mister_runtime', 'P2_B5_16_OPS', 'bind_p2_b5_16_effect'),
+    ('.static_control_vow_go_runtime', 'P2_B5_13_OPS', 'bind_p2_b5_13_effect'),
+    ('.static_control_13_runtime', 'P2_B5_14_OPS', 'bind_p2_b5_14_effect'),
+    ('.static_control_02_runtime', 'P2_B5_23_OPS', 'bind_p2_b5_23_effect'),
+    ('.static_control_04_runtime', 'P2_B5_22_OPS', 'bind_p2_b5_22_effect'),
+    ('.tokens_counters_claim_crossover_runtime', 'P2_B5_20_OPS', 'bind_p2_b5_20_effect'),
+    ('.bounce_exile_murdock_pick_runtime', 'P2_B5_30_OPS', 'bind_p2_b5_30_effect'),
+    ('.mana_casting_04_runtime', 'P2_B5_34_OPS', 'bind_p2_b5_34_effect'),
+    ('.damage_removal_08_runtime', 'P2_B5_44_OPS', 'bind_p2_b5_44_effect'),
+    ('.damage_removal_combustion_joo_runtime', 'P2_B5_45_OPS', 'bind_p2_b5_45_effect'),
+    ('.mana_casting_turtle_desperate_runtime', 'P2_B5_47_OPS', 'bind_p2_b5_47_effect'),
+    ('.tokens_counters_waterbending_sold_runtime', 'P2_B5_43_OPS', 'bind_p2_b5_43_effect'),
+    ('.combat_triggers_06_runtime', 'P2_B5_48_OPS', 'bind_p2_b5_48_effect'),
+    ('.draw_library_doomsday_doorman_runtime', 'P2_B5_27_OPS', 'bind_p2_b5_27_effect'),
+    ('.combat_triggers_11_runtime', 'P2_B5_24_OPS', 'bind_p2_b5_24_effect'),
+    ('.static_control_13_runtime', 'P2_B5_29_OPS', 'bind_p2_b5_29_effect'),
+    ('.damage_removal_05_runtime', 'P2_B5_25_OPS', 'bind_p2_b5_25_effect'),
+    ('.tokens_counters_09_runtime', 'P2_B5_32_OPS', 'bind_p2_b5_32_effect'),
+    ('.combat_triggers_02_runtime', 'P2_B5_35_OPS', 'bind_p2_b5_35_effect'),
+    ('.damage_removal_powerful_rhino_runtime', 'P2_B5_31_OPS', 'bind_p2_b5_31_effect'),
+    ('.tokens_counters_giant_heir_runtime', 'P2_B6_09_OPS', 'bind_p2_b6_09_effect'),
+    ('.damage_removal_insatiable_killing_runtime', 'P2_B6_10_OPS', 'bind_p2_b6_10_effect'),
+    ('.damage_removal_whirlwind_flame_runtime', 'P2_B6_11_OPS', 'bind_p2_b6_11_effect'),
+    ('.tokens_counters_blood_burn_runtime', 'P2_B6_13_OPS', 'bind_p2_b6_13_effect'),
+    ('.mana_casting_tenacious_brazen_runtime', 'P2_B6_14_OPS', 'bind_p2_b6_14_effect'),
+    ('.draw_library_caparocti_case_runtime', 'P2_B6_15_OPS', 'bind_p2_b6_15_effect'),
+    ('.general_effects_curator_deepfathom_runtime', 'P2_B6_16_OPS', 'bind_p2_b6_16_effect'),
+    ('.damage_removal_druidic_faerie_runtime', 'P2_B6_17_OPS', 'bind_p2_b6_17_effect'),
+    ('.damage_removal_faerie_ill_runtime', 'P2_B6_18_OPS', 'bind_p2_b6_18_effect'),
+    ('.combat_triggers_ent_gollum_runtime', 'P2_B6_31_OPS', 'bind_p2_b6_31_effect'),
+    ('.tokens_counters_nimble_pippin_runtime', 'P2_B6_32_OPS', 'bind_p2_b6_32_effect'),
+    ('.static_control_05_runtime', 'P2_B6_33_OPS', 'bind_p2_b6_33_effect'),
+    ('.damage_removal_lay_volcanic_runtime', 'P2_B6_34_OPS', 'bind_p2_b6_34_effect'),
+    ('.tokens_counters_unseal_elrond_runtime', 'P2_B6_35_OPS', 'bind_p2_b6_35_effect'),
+    ('.modal_spells_gandalf_gix_runtime', 'P2_B6_36_OPS', 'bind_p2_b6_36_effect'),
+    ('.tokens_counters_16_runtime', 'P2_B6_37_OPS', 'bind_p2_b6_37_effect'),
+    ('.damage_removal_fertilid_sunder_runtime', 'P2_B6_39_OPS', 'bind_p2_b6_39_effect'),
+    ('.static_control_tandem_porcelain_runtime', 'P2_B6_40_OPS', 'bind_p2_b6_40_effect'),
+    ('.draw_library_anoint_compleat_runtime', 'P2_B6_41_OPS', 'bind_p2_b6_41_effect'),
+    ('.tokens_counters_18_runtime', 'P2_B6_38_OPS', 'bind_p2_b6_38_effect'),
+    ('.combat_triggers_hexgold_chandra_runtime', 'P2_B6_42_OPS', 'bind_p2_b6_42_effect'),
+    ('.combat_triggers_enlarge_crypt_runtime', 'P2_B6_43_OPS', 'bind_p2_b6_43_effect'),
+    ('.damage_removal_talon_coalborn_runtime', 'P2_B6_44_OPS', 'bind_p2_b6_44_effect'),
+    ('.combat_triggers_09_runtime', 'P2_B6_45_OPS', 'bind_p2_b6_45_effect'),
+    ('.reanimate_graveyard_miraculous_ob_runtime', 'P2_B6_46_OPS', 'bind_p2_b6_46_effect'),
+    ('.combat_triggers_19_runtime', 'P2_B6_47_OPS', 'bind_p2_b6_47_effect'),
+    ('.combat_triggers_goblin_interpret_runtime', 'P2_B6_48_OPS', 'bind_p2_b6_48_effect'),
+    ('.tokens_counters_05_runtime', 'P2_B6_49_OPS', 'bind_p2_b6_49_effect'),
+    ('.reanimate_graveyard_wizard_dread_runtime', 'P2_B6_50_OPS', 'bind_p2_b6_50_effect'),
+    ('.tokens_counters_04_runtime', 'P2_B6_51_OPS', 'bind_p2_b6_51_effect'),
+    ('.static_control_moonlight_pirated_runtime', 'P2_B6_52_OPS', 'bind_p2_b6_52_effect'),
+    ('.bounce_exile_04_runtime', 'P2_B6_53_OPS', 'bind_p2_b6_53_effect'),
+    ('.static_control_01_runtime', 'P2_B6_54_OPS', 'bind_p2_b6_54_effect'),
+    ('.draw_library_04_runtime', 'P2_B6_55_OPS', 'bind_p2_b6_55_effect'),
+    ('.damage_removal_voltage_banishing_runtime', 'P2_B6_57_OPS', 'bind_p2_b6_57_effect'),
+    ('.draw_library_09_runtime', 'P2_B6_58_OPS', 'bind_p2_b6_58_effect'),
+    ('.reanimate_graveyard_scrap_soul_runtime', 'P2_B6_60_OPS', 'bind_p2_b6_60_effect'),
+    ('.combat_triggers_16_runtime', 'P2_B6_56_OPS', 'bind_p2_b6_56_effect'),
+    ('.damage_removal_09_runtime', 'P2_B6_59_OPS', 'bind_p2_b6_59_effect'),
+    ('.combat_triggers_18_runtime', 'P2_B7_01_OPS', 'bind_p2_b7_01_effect'),
+    ('.damage_removal_10_runtime', 'P2_B7_02_OPS', 'bind_p2_b7_02_effect'),
+    ('.damage_removal_consuming_burning_runtime', 'P2_B7_03_OPS', 'bind_p2_b7_03_effect'),
+    ('.tokens_counters_15_runtime', 'P2_B7_04_OPS', 'bind_p2_b7_04_effect'),
+    ('.draw_library_10_runtime', 'P2_B7_05_OPS', 'bind_p2_b7_05_effect'),
+    ('.draw_library_02_runtime', 'P2_B7_06_OPS', 'bind_p2_b7_06_effect'),
+    ('.static_control_bruenor_choose_runtime', 'P2_B7_07_OPS', 'bind_p2_b7_07_effect'),
+    ('.damage_removal_09_runtime', 'P2_B7_08_OPS', 'bind_p2_b7_08_effect'),
+    ('.mana_casting_05_runtime', 'P2_B7_09_OPS', 'bind_p2_b7_09_effect'),
+    ('.draw_library_emergent_exponential_runtime', 'P2_B7_10_OPS', 'bind_p2_b7_10_effect'),
+    ('.damage_removal_farideh_flunk_runtime', 'P2_B7_11_OPS', 'bind_p2_b7_11_effect'),
+    ('.draw_library_graven_karfell_runtime', 'P2_B7_12_OPS', 'bind_p2_b7_12_effect'),
+    ('.modal_spells_lorehold_meteor_runtime', 'P2_B7_13_OPS', 'bind_p2_b7_13_effect'),
+    ('.static_control_15_runtime', 'P2_B7_14_OPS', 'bind_p2_b7_14_effect'),
+    ('.static_control_15_runtime', 'P2_B7_17_OPS', 'bind_p2_b7_17_effect'),
+    ('.damage_removal_10_runtime', 'P2_B7_18_OPS', 'bind_p2_b7_18_effect'),
+    ('.combat_triggers_19_runtime', 'P2_B7_24_OPS', 'bind_p2_b7_24_effect'),
+    ('.tokens_counters_18_runtime', 'P2_B7_15_OPS', 'bind_p2_b7_15_effect'),
+    ('.reanimate_graveyard_03_runtime', 'P2_B7_16_OPS', 'bind_p2_b7_16_effect'),
+    ('.mana_casting_experimental_pollywog_runtime', 'P2_B7_19_OPS', 'bind_p2_b7_19_effect'),
+    ('.bounce_exile_01_runtime', 'P2_B7_20_OPS', 'bind_p2_b7_20_effect'),
+    ('.damage_removal_pestilent_redcap_runtime', 'P2_B7_21_OPS', 'bind_p2_b7_21_effect'),
+    ('.combat_triggers_19_runtime', 'P2_B7_22_OPS', 'bind_p2_b7_22_effect'),
+    ('.damage_removal_draconic_riddle_runtime', 'P2_B7_23_OPS', 'bind_p2_b7_23_effect'),
+    ('.damage_removal_flames_homing_runtime', 'P2_B7_25_OPS', 'bind_p2_b7_25_effect'),
+    ('.mana_casting_sarkhan_settle_runtime', 'P2_B7_26_OPS', 'bind_p2_b7_26_effect'),
+    ('.static_control_10_runtime', 'P2_B7_29_OPS', 'bind_p2_b7_29_effect'),
+    ('.reanimate_graveyard_thassa_growth_runtime', 'P2_B7_30_OPS', 'bind_p2_b7_30_effect'),
+    ('.tokens_counters_keral_liliana_runtime', 'P2_B7_27_OPS', 'bind_p2_b7_27_effect'),
+    ('.combat_triggers_mass_cavalcade_runtime', 'P2_B7_28_OPS', 'bind_p2_b7_28_effect'),
+    ('.static_control_15_runtime', 'P2_B7_31_OPS', 'bind_p2_b7_31_effect'),
+    ('.reanimate_graveyard_03_runtime', 'P2_B7_32_OPS', 'bind_p2_b7_32_effect'),
+    ('.tokens_counters_15_runtime', 'P2_B7_33_OPS', 'bind_p2_b7_33_effect'),
+    ('.draw_library_10_runtime', 'P2_B7_34_OPS', 'bind_p2_b7_34_effect'),
+    ('.combat_triggers_18_runtime', 'P2_B7_35_OPS', 'bind_p2_b7_35_effect'),
+    ('.damage_removal_10_runtime', 'P2_B7_36_OPS', 'bind_p2_b7_36_effect'),
+    ('.damage_removal_rakdos_dovin_runtime', 'P2_B7_38_OPS', 'bind_p2_b7_38_effect'),
+    ('.combat_triggers_vigor_agrus_runtime', 'P2_B7_39_OPS', 'bind_p2_b7_39_effect'),
+    ('.damage_removal_invoke_savra_runtime', 'P2_B7_40_OPS', 'bind_p2_b7_40_effect'),
+    ('.damage_removal_brightflame_cerebral_runtime', 'P2_B7_41_OPS', 'bind_p2_b7_41_effect'),
+    ('.modal_spells_dimir_drown_runtime', 'P2_B7_42_OPS', 'bind_p2_b7_42_effect'),
+    ('.draw_library_06_runtime', 'P2_B7_37_OPS', 'bind_p2_b7_37_effect'),
+    ('.clue_end_step_and_exile_burn', 'CLUE_CHEATING_AND_EXILE_BURN_OPS', 'bind_clue_end_step_and_exile_burn_effect'),
+    ('.mass_sacrifice_and_spell_regrowth', 'MASS_SACRIFICE_AND_SPELL_REGROWTH_OPS', 'bind_mass_sacrifice_and_spell_regrowth_effect'),
+    ('.block_burn_and_escalate_modes', 'BLOCK_BURN_AND_ESCALATE_OPS', 'bind_block_burn_or_escalate_effect'),
+    ('.ally_forced_attack_and_player_board_ping', 'ALLY_FORCED_ATTACK_AND_PLAYER_BOARD_PING_OPS', 'bind_ally_forced_attack_and_player_board_ping_effect'),
+    ('.greatest_toughness_draw_and_regrow_shrink', 'GREATEST_TOUGHNESS_DRAW_AND_REGROW_SHRINK_OPS', 'bind_greatest_toughness_draw_and_regrow_shrink_effect'),
+    ('.upkeep_discard_and_cant_block_ping', 'UPKEEP_DISCARD_AND_CANT_BLOCK_PING_OPS', 'bind_upkeep_discard_and_cant_block_ping_effect'),
+    ('.dragon_reveal_edict_and_attack_drain', 'DRAGON_REVEAL_EDICT_AND_ATTACK_DRAIN_OPS', 'bind_dragon_reveal_edict_and_attack_drain_effect'),
+    ('.graveyard_exile_token_and_colorless_shield', 'GRAVEYARD_EXILE_TOKEN_AND_COLORLESS_SHIELD_OPS', 'bind_graveyard_exile_token_and_colorless_shield_effect'),
+    ('.dragon_reveal_counter_and_scorn', 'DRAGON_REVEAL_COUNTER_AND_SCORN_OPS', 'bind_dragon_reveal_counter_and_scorn_effect'),
+    ('.end_step_bolster_and_toughness_fight', 'END_STEP_BOLSTER_AND_TOUGHNESS_FIGHT_OPS', 'bind_end_step_bolster_and_toughness_fight_effect'),
+    ('.warrior_hand_discard_and_attack_firebreathing', 'WARRIOR_HAND_DISCARD_AND_ATTACK_FIREBREATHING_OPS', 'bind_warrior_hand_discard_and_attack_firebreathing_effect'),
+    ('.no_regen_burn_and_unblocked_draw', 'NO_REGEN_BURN_AND_UNBLOCKED_DRAW_OPS', 'bind_no_regen_burn_and_unblocked_draw_effect'),
+    ('.forced_block_lure_and_counter_scaled_burn', 'FORCED_BLOCK_LURE_AND_COUNTER_SCALED_BURN_OPS', 'bind_forced_block_lure_and_counter_scaled_burn_effect'),
+    ('.modal_charm_and_graveyard_exile_growth', 'MODAL_CHARM_AND_GRAVEYARD_EXILE_GROWTH_OPS', 'bind_modal_charm_and_graveyard_exile_growth_effect'),
+    ('.entwine_land_animation_and_goblin_death_flip', 'ENTWINE_LAND_ANIMATION_AND_GOBLIN_DEATH_FLIP_OPS', 'bind_entwine_land_animation_and_goblin_death_flip_effect'),
+    ('.nonartifact_destroy_mill_and_combat_bounce', 'NONARTIFACT_DESTROY_MILL_AND_COMBAT_BOUNCE_OPS', 'bind_nonartifact_destroy_mill_and_combat_bounce_effect'),
+    ('.no_regen_scry_burn_and_aura_bounce', 'NO_REGEN_SCRY_BURN_AND_AURA_BOUNCE_OPS', 'bind_no_regen_scry_burn_and_aura_bounce_effect'),
+    ('.spell_regrow_exile_and_enchantment_burn', 'SPELL_REGROW_EXILE_AND_ENCHANTMENT_BURN_OPS', 'bind_spell_regrow_exile_and_enchantment_burn_effect'),
+    ('.empty_hand_draw_replace_and_delayed_reanimate', 'EMPTY_HAND_DRAW_REPLACE_AND_DELAYED_REANIMATE_OPS', 'bind_empty_hand_draw_replace_and_delayed_reanimate_effect'),
+    ('.combat_damage_draw_and_upkeep_top_land', 'COMBAT_DAMAGE_DRAW_AND_UPKEEP_TOP_LAND_OPS', 'bind_combat_damage_draw_and_upkeep_top_land_effect'),
+    ('.power_toughness_lifegain_and_monocolor_block_lock', 'POWER_TOUGHNESS_LIFEGAIN_AND_MONOCOLOR_BLOCK_LOCK_OPS', 'bind_power_toughness_lifegain_and_monocolor_block_lock_effect'),
+    ('.graveyard_regrow_power_burn_and_combat_mass_bounce', 'GRAVEYARD_REGROW_POWER_BURN_AND_COMBAT_MASS_BOUNCE_OPS', 'bind_graveyard_regrow_power_burn_and_combat_mass_bounce_effect'),
+    ('.player_burn_discard_and_reanimate_mana_anthem', 'PLAYER_BURN_DISCARD_AND_REANIMATE_MANA_ANTHEM_OPS', 'bind_player_burn_discard_and_reanimate_mana_anthem_effect'),
+    ('.upkeep_life_threshold_loss_and_etb_creature_fight', 'UPKEEP_LIFE_THRESHOLD_LOSS_AND_ETB_CREATURE_FIGHT_OPS', 'bind_upkeep_life_threshold_loss_and_etb_creature_fight_effect'),
+    ('.plus_counter_transfer_and_mill_creature_draw', 'PLUS_COUNTER_TRANSFER_AND_MILL_CREATURE_DRAW_OPS', 'bind_plus_counter_transfer_and_mill_creature_draw_effect'),
+    ('.opponent_cant_block_and_artifact_land_sacrifice_burn', 'OPPONENT_CANT_BLOCK_AND_ARTIFACT_LAND_SACRIFICE_BURN_OPS', 'bind_opponent_cant_block_and_artifact_land_sacrifice_burn_effect'),
+    ('.shuffle_top_free_cast_and_land_destroy_mill', 'SHUFFLE_TOP_FREE_CAST_AND_LAND_DESTROY_MILL_OPS', 'bind_shuffle_top_free_cast_and_land_destroy_mill_effect'),
+    ('.creature_counter_power_burn_and_color_pair_lifegain', 'CREATURE_COUNTER_POWER_BURN_AND_COLOR_PAIR_LIFEGAIN_OPS', 'bind_creature_counter_power_burn_and_color_pair_lifegain_effect'),
+    ('.upkeep_top_spell_cast_and_guildmage_spell_copy', 'UPKEEP_TOP_SPELL_CAST_AND_GUILDMAGE_SPELL_COPY_OPS', 'bind_upkeep_top_spell_cast_and_guildmage_spell_copy_effect'),
+    ('.charge_counter_spell_burn_and_zenith_exile_shuffle', 'CHARGE_COUNTER_SPELL_BURN_AND_ZENITH_EXILE_SHUFFLE_OPS', 'bind_charge_counter_spell_burn_and_zenith_exile_shuffle_effect'),
+    ('.team_pump_must_block_and_destroy_shrink_others', 'TEAM_PUMP_MUST_BLOCK_AND_DESTROY_SHRINK_OTHERS_OPS', 'bind_team_pump_must_block_and_destroy_shrink_others_effect'),
+    ('.damage_redirect_shield_and_combat_damage_exile_mill', 'DAMAGE_REDIRECT_SHIELD_AND_COMBAT_DAMAGE_EXILE_MILL_OPS', 'bind_damage_redirect_shield_and_combat_damage_exile_mill_effect'),
+    ('.graveyard_named_copy_exile_and_soulbond_attack_block_gate', 'GRAVEYARD_NAMED_COPY_EXILE_AND_SOULBOND_ATTACK_BLOCK_GATE_OPS', 'bind_graveyard_named_copy_exile_and_soulbond_attack_block_gate_effect'),
+    ('.regrow_creature_edict_and_paired_pump_eot', 'REGROW_CREATURE_EDICT_AND_PAIRED_PUMP_EOT_OPS', 'bind_regrow_creature_edict_and_paired_pump_eot_effect'),
+    ('.landfall_player_creature_burn_and_fling_smaller_ally', 'LANDFALL_PLAYER_CREATURE_BURN_AND_FLING_SMALLER_ALLY_OPS', 'bind_landfall_player_creature_burn_and_fling_smaller_ally_effect'),
+    ('.unblocked_top_library_peek_and_counter_strip_pump', 'UNBLOCKED_TOP_LIBRARY_PEEK_AND_COUNTER_STRIP_PUMP_OPS', 'bind_unblocked_top_library_peek_and_counter_strip_pump_effect'),
+    ('.exile_gy_power_burn_and_death_slime_token', 'EXILE_GY_POWER_BURN_AND_DEATH_SLIME_TOKEN_OPS', 'bind_exile_gy_power_burn_and_death_slime_token_effect'),
+    ('.named_card_hand_discard_and_self_discard_strip', 'NAMED_CARD_HAND_DISCARD_AND_SELF_DISCARD_STRIP_OPS', 'bind_named_card_hand_discard_and_self_discard_strip_effect'),
+    ('.nonhuman_protection_and_split_bounce_regrow_discard', 'NONHUMAN_PROTECTION_AND_SPLIT_BOUNCE_REGROW_DISCARD_OPS', 'bind_nonhuman_protection_and_split_bounce_regrow_discard_effect'),
+    ('.swamp_combat_discard_and_attacker_blocker_burn_freeze', 'SWAMP_COMBAT_DISCARD_AND_ATTACKER_BLOCKER_BURN_FREEZE_OPS', 'bind_swamp_combat_discard_and_attacker_blocker_burn_freeze_effect'),
+    ('.coin_flip_burn_and_empires_tap_steal', 'COIN_FLIP_BURN_AND_EMPIRES_TAP_STEAL_OPS', 'bind_coin_flip_burn_and_empires_tap_steal_effect'),
+    ('.empires_scaled_burn_and_soldier_token_swarm', 'EMPIRES_SCALED_BURN_AND_SOLDIER_TOKEN_SWARM_OPS', 'bind_empires_scaled_burn_and_soldier_token_swarm_effect'),
+    ('.static_control_judgment_sahagin_runtime', 'P2_B5_58_OPS', 'bind_p2_b5_58_effect'),
+    ('.mana_casting_07_runtime', 'P2_B5_56_OPS', 'bind_p2_b5_56_effect'),
+    ('.mana_casting_09_runtime', 'P2_B5_57_OPS', 'bind_p2_b5_57_effect'),
+    ('.bounce_exile_03_runtime', 'P2_B6_02_OPS', 'bind_p2_b6_02_effect'),
+    ('.damage_removal_dragon_pigment_runtime', 'P2_B6_04_OPS', 'bind_p2_b6_04_effect'),
+    ('.draw_library_play_stolen_runtime', 'P2_B6_05_OPS', 'bind_p2_b6_05_effect'),
+    ('.modal_spells_splinter_study_runtime', 'P2_B5_41_OPS', 'bind_p2_b5_41_effect'),
+    ('.modal_spells_manhole_mikey_runtime', 'P2_B5_40_OPS', 'bind_p2_b5_40_effect'),
+    ('.damage_removal_08_runtime', 'P2_B5_42_OPS', 'bind_p2_b5_42_effect'),
+    ('.combat_triggers_05_runtime', 'P2_B5_50_OPS', 'bind_p2_b5_50_effect'),
+    ('.tokens_counters_lost_match_runtime', 'P2_B5_49_OPS', 'bind_p2_b5_49_effect'),
+    ('.damage_removal_07_runtime', 'P2_B6_21_OPS', 'bind_p2_b6_21_effect'),
+    ('.damage_removal_hulk_jessica_runtime', 'P2_B5_21_OPS', 'bind_p2_b5_21_effect'),
+    ('.reanimate_graveyard_01_runtime', 'P2_B5_28_OPS', 'bind_p2_b5_28_effect'),
+    ('.static_control_lo_pipsqueak_runtime', 'P2_B5_55_OPS', 'bind_p2_b5_55_effect'),
+    ('.damage_removal_fire_necrotic_runtime', 'P2_B6_03_OPS', 'bind_p2_b6_03_effect'),
+    ('.mana_casting_08_runtime', 'P2_B4_24_OPS', 'bind_p2_b4_24_effect'),
+    ('.reanimate_graveyard_02_runtime', 'P2_B4_21_OPS', 'bind_p2_b4_21_effect'),
+    ('.tokens_counters_netherborn_selective_runtime', 'P2_B4_29_OPS', 'bind_p2_b4_29_effect'),
+    ('.damage_removal_bane_boneyard_runtime', 'P2_B4_31_OPS', 'bind_p2_b4_31_effect'),
+    ('.combat_triggers_revival_ruxa_runtime', 'P2_B4_22_OPS', 'bind_p2_b4_22_effect'),
+    ('.damage_removal_02_runtime', 'P2_B4_43_OPS', 'bind_p2_b4_43_effect'),
+    ('.damage_removal_03_runtime', 'P2_B4_44_OPS', 'bind_p2_b4_44_effect'),
+    ('.tokens_counters_lorthos_promise_runtime', 'P2_B4_48_OPS', 'bind_p2_b4_48_effect'),
+    ('.static_control_gwafa_oath_runtime', 'P2_B4_41_OPS', 'bind_p2_b4_41_effect'),
+    ('.combat_triggers_17_runtime', 'P2_B4_38_OPS', 'bind_p2_b4_38_effect'),
+    ('.modal_spells_02_runtime', 'P2_B4_36_OPS', 'bind_p2_b4_36_effect'),
+    ('.damage_removal_leonin_magus_runtime', 'P2_B4_39_OPS', 'bind_p2_b4_39_effect'),
+    ('.modal_spells_02_runtime', 'P2_B4_40_OPS', 'bind_p2_b4_40_effect'),
+    ('.draw_library_07_runtime', 'P2_B3_05_OPS', 'bind_p2_b3_05_effect'),
+    ('.mana_casting_hatchery_repeated_runtime', 'P2_B3_10_OPS', 'bind_p2_b3_10_effect'),
+    ('.combat_triggers_16_runtime', 'P2_B3_12_OPS', 'bind_p2_b3_12_effect'),
+    ('.mana_casting_sixth_toymaker_runtime', 'P2_B3_02_OPS', 'bind_p2_b3_02_effect'),
+    ('.mana_casting_01_runtime', 'P2_B3_08_OPS', 'bind_p2_b3_08_effect'),
+    ('.damage_removal_04_runtime', 'P2_B3_09_OPS', 'bind_p2_b3_09_effect'),
+    ('.bounce_exile_war_how_runtime', 'P2_B3_04_OPS', 'bind_p2_b3_04_effect'),
+    ('.tokens_counters_17_runtime', 'P2_B3_06_OPS', 'bind_p2_b3_06_effect'),
+    ('.combat_triggers_06_runtime', 'P2_B3_01_OPS', 'bind_p2_b3_01_effect'),
+    ('.draw_library_elven_erestor_runtime', 'P2_B3_13_OPS', 'bind_p2_b3_13_effect'),
+    ('.static_control_03_runtime', 'P2_B3_29_OPS', 'bind_p2_b3_29_effect'),
+    ('.static_control_11_runtime', 'P2_B3_31_OPS', 'bind_p2_b3_31_effect'),
+    ('.draw_library_travel_azor_runtime', 'P2_B3_19_OPS', 'bind_p2_b3_19_effect'),
+    ('.mana_casting_rise_saint_runtime', 'P2_B3_23_OPS', 'bind_p2_b3_23_effect'),
+    ('.draw_library_01_runtime', 'P2_B3_28_OPS', 'bind_p2_b3_28_effect'),
+    ('.bounce_exile_kayla_muzzio_runtime', 'P2_B3_30_OPS', 'bind_p2_b3_30_effect'),
+    ('.mana_casting_08_runtime', 'P2_B3_17_OPS', 'bind_p2_b3_17_effect'),
+    ('.reanimate_graveyard_01_runtime', 'P2_B3_18_OPS', 'bind_p2_b3_18_effect'),
+    ('.combat_triggers_vulpine_expand_runtime', 'P2_B3_24_OPS', 'bind_p2_b3_24_effect'),
+    ('.combat_triggers_07_runtime', 'P2_B3_25_OPS', 'bind_p2_b3_25_effect'),
+    ('.tokens_counters_10_runtime', 'P2_B3_21_OPS', 'bind_p2_b3_21_effect'),
+    ('.damage_removal_07_runtime', 'P2_B3_26_OPS', 'bind_p2_b3_26_effect'),
+    ('.modal_spells_brimaz_dromoka_runtime', 'P2_B3_20_OPS', 'bind_p2_b3_20_effect'),
+    ('.tokens_counters_17_runtime', 'P2_B3_44_OPS', 'bind_p2_b3_44_effect'),
+    ('.reanimate_graveyard_02_runtime', 'P2_B3_35_OPS', 'bind_p2_b3_35_effect'),
+    ('.tokens_counters_11_runtime', 'P2_B3_36_OPS', 'bind_p2_b3_36_effect'),
+)
+
+_OCCURRENCE_OP_DISPATCHER = _LazyOpDispatcher(_OCCURRENCE_OP_BINDER_SPECS)
+
+
 def _bind_combat_and_chapter_effect(host, item, raw_effect):
     """Bind the original occurrence before any optional decision is opened."""
-    from .draw_library_01_runtime import P2_B2_08_OPS, bind_p2_b2_08_effect
-    from .static_control_09_runtime import P2_B2_22_OPS, bind_p2_b2_22_effect
-    from .tokens_counters_13_runtime import P2_B2_30_OPS, bind_p2_b2_30_effect
-
-    from .tokens_counters_01_runtime import P2_B2_17_OPS, bind_p2_b2_17_effect
-    from .static_control_06_runtime import P2_B2_26_OPS, bind_p2_b2_26_effect
-    from .tokens_counters_06_runtime import P2_B2_28_OPS, bind_p2_b2_28_effect
-    from .tokens_counters_08_runtime import P2_B1_15_OPS, bind_p2_b1_15_effect
-    from .combat_triggers_09_runtime import P2_B2_19_OPS, bind_p2_b2_19_effect
-    from .mana_casting_07_runtime import P2_B2_20_OPS, bind_p2_b2_20_effect
-    from .mana_casting_obscuring_panoptic_runtime import P2_B2_06_OPS, bind_p2_b2_06_effect
-    from .combat_triggers_02_runtime import P2_B2_04_OPS, bind_p2_b2_04_effect
-    from .combat_triggers_13_runtime import P2_B1_24_OPS, bind_p2_b1_24_effect
-    from .static_control_01_runtime import P2_B1_16_OPS, bind_p2_b1_16_effect
-    from .draw_library_reverse_river_runtime import P2_B2_16_OPS, bind_p2_b2_16_effect
-    from .draw_library_04_runtime import P2_B2_05_OPS, bind_p2_b2_05_effect
-    from .tokens_counters_07_runtime import P2_B2_23_OPS, bind_p2_b2_23_effect
-    from .tokens_counters_02_runtime import P2_B2_10_OPS, bind_p2_b2_10_effect
-    from .damage_removal_01_runtime import P2_B2_13_OPS, bind_p2_b2_13_effect
-    from .combat_triggers_03_runtime import P2_B2_27_OPS, bind_p2_b2_27_effect
-    from .combat_triggers_04_runtime import P2_B2_31_OPS, bind_p2_b2_31_effect
-    from .tokens_counters_02_runtime import P2_B2_32_OPS, bind_p2_b2_32_effect
-    from .static_control_07_runtime import P2_B2_36_OPS, bind_p2_b2_36_effect
-    from .mana_casting_04_runtime import P2_B2_45_OPS, bind_p2_b2_45_effect
-    from .static_control_02_runtime import P2_B2_51_OPS, bind_p2_b2_51_effect
-    for operations, bind in (
-        (P2_B1_15_OPS, bind_p2_b1_15_effect),
-        (P2_B2_19_OPS, bind_p2_b2_19_effect),
-        (P2_B2_20_OPS, bind_p2_b2_20_effect),
-        (P2_B2_06_OPS, bind_p2_b2_06_effect),
-        (P2_B2_04_OPS, bind_p2_b2_04_effect),
-        (P2_B1_24_OPS, bind_p2_b1_24_effect),
-        (P2_B1_16_OPS, bind_p2_b1_16_effect),
-        (P2_B2_16_OPS, bind_p2_b2_16_effect),
-        (P2_B2_05_OPS, bind_p2_b2_05_effect),
-        (P2_B2_23_OPS, bind_p2_b2_23_effect),
-        (P2_B2_10_OPS, bind_p2_b2_10_effect),
-        (P2_B2_13_OPS, bind_p2_b2_13_effect),
-        (P2_B2_27_OPS, bind_p2_b2_27_effect),
-        (P2_B2_31_OPS, bind_p2_b2_31_effect),
-        (P2_B2_32_OPS, bind_p2_b2_32_effect),
-        (P2_B2_36_OPS, bind_p2_b2_36_effect),
-        (P2_B2_45_OPS, bind_p2_b2_45_effect),
-        (P2_B2_51_OPS, bind_p2_b2_51_effect),
-        (P2_B2_08_OPS, bind_p2_b2_08_effect),
-        (P2_B2_22_OPS, bind_p2_b2_22_effect),
-        (P2_B2_17_OPS, bind_p2_b2_17_effect),
-        (P2_B2_26_OPS, bind_p2_b2_26_effect),
-        (P2_B2_28_OPS, bind_p2_b2_28_effect),
-        (P2_B2_30_OPS, bind_p2_b2_30_effect),
-    ):
-        if raw_effect.get("op") in operations:
-            return bind(host, item, raw_effect)
+    matched = _COMBAT_CHAPTER_DISPATCHER.dispatch(host, item, raw_effect)
+    if matched is not None:
+        return matched[1]
     return None
 
 
@@ -226,12 +705,14 @@ def _bind_combat_occurrence(host, item, raw_effect):
     return None
 
 
-def _bind_original_occurrence_result(host, item, raw_effect):
+def _bind_field_and_combat_occurrence(host, item, raw_effect):
+    combat = _bind_combat_occurrence(host, item, raw_effect)
+    if combat is not None:
+        return combat
     from ..rules.minus_counter_death import FIELD as MINUS_DEATH_RESULT, bind as bind_minus_death
     from ..rules.source_death_power_rad import FIELD as DEATH_POWER_RAD, bind as bind_death_power_rad
     from ..rules.cast_x_reveal_creatures import OPERATION as CAST_X_REVEAL, bind as bind_cast_x_reveal
-    from ..rules.opponent_land_prefix import OPERATION as OPPONENT_LAND_PREFIX, bind_opponent_land_prefix
-    from ..rules.convoked_connive import OPERATION as CONVOKED_CONNIVE, bind_convoked_connive
+    from ..rules.cast_x_nonland import OPERATION as CAST_X_NONLAND
     from ..rules.coin_stack_control import FIELD as COIN_STACK_STEP, bind_coin_stack_control
     from ..rules.departing_attacking_token import FIELD as DEPARTING_ATTACKING_TOKEN, bind_departing_attacking_token
     from ..rules.first_tap_untap import FIELD as FIRST_TAP_UNTAP, bind_first_tap_untap
@@ -240,2018 +721,42 @@ def _bind_original_occurrence_result(host, item, raw_effect):
     from ..rules.combat_opponent_count_draw_discard import (
         FIELD as GROUPED_COMBAT_DRAW_DISCARD, bind as bind_grouped_combat_draw_discard,
     )
+    if MINUS_DEATH_RESULT in raw_effect:
+        return item, bind_minus_death(host, item, raw_effect)
+    if DEATH_POWER_RAD in raw_effect:
+        return item, bind_death_power_rad(host, item, raw_effect)
+    if raw_effect.get("op") in (CAST_X_REVEAL, CAST_X_NONLAND):
+        return item, bind_cast_x_reveal(host, item, raw_effect)
+    if DEPARTING_ATTACKING_TOKEN in raw_effect:
+        return item, bind_departing_attacking_token(host, item, raw_effect)
+    if FIRST_TAP_UNTAP in raw_effect:
+        return item, bind_first_tap_untap(host, item, raw_effect)
+    if COIN_STACK_STEP in raw_effect:
+        return item, bind_coin_stack_control(host, item, raw_effect)
+    if END_STEP_DRAW_DAMAGE in raw_effect:
+        return item, bind_end_step_draw_damage(host, item, raw_effect)
+    predicate = raw_effect.get("predicate")
+    if (raw_effect.get("op") == "goad" and isinstance(predicate, Mapping)
+            and predicate.get("controller") == "$context.target"):
+        return item, bind_combat_recipient_goad(host, item, raw_effect)
+    if GROUPED_COMBAT_DRAW_DISCARD in raw_effect:
+        return item, bind_grouped_combat_draw_discard(host, item, raw_effect)
+    return None
 
+
+def _bind_original_occurrence_result(host, item, raw_effect):
     try:
-        combat = _bind_combat_occurrence(host, item, raw_effect)
-        if combat is not None:
-            return combat
-        if MINUS_DEATH_RESULT in raw_effect:
-            return item, bind_minus_death(host, item, raw_effect)
-        if DEATH_POWER_RAD in raw_effect:
-            return item, bind_death_power_rad(host, item, raw_effect)
-        from ..rules.cast_x_nonland import OPERATION as CAST_X_NONLAND
-        if raw_effect.get("op") in (CAST_X_REVEAL, CAST_X_NONLAND):
-            return item, bind_cast_x_reveal(host, item, raw_effect)
-        if DEPARTING_ATTACKING_TOKEN in raw_effect:
-            return item, bind_departing_attacking_token(host, item, raw_effect)
-        if FIRST_TAP_UNTAP in raw_effect:
-            return item, bind_first_tap_untap(host, item, raw_effect)
-        if COIN_STACK_STEP in raw_effect:
-            return item, bind_coin_stack_control(host, item, raw_effect)
-        if END_STEP_DRAW_DAMAGE in raw_effect:
-            return item, bind_end_step_draw_damage(host, item, raw_effect)
-        predicate = raw_effect.get("predicate")
-        if (raw_effect.get("op") == "goad" and isinstance(predicate, Mapping)
-                and predicate.get("controller") == "$context.target"):
-            return item, bind_combat_recipient_goad(host, item, raw_effect)
-        if GROUPED_COMBAT_DRAW_DISCARD in raw_effect:
-            return item, bind_grouped_combat_draw_discard(host, item, raw_effect)
-        if raw_effect.get("op") == OPPONENT_LAND_PREFIX:
-            return item, bind_opponent_land_prefix(host, item, raw_effect)
-        from ..rules.spreading_plague import OPERATION as SPREADING_PLAGUE_OP, bind as bind_spreading_plague
-        if raw_effect.get("op") == SPREADING_PLAGUE_OP:
-            return item, bind_spreading_plague(host, item, raw_effect)
-        from ..rules.indulgent_tormentor import OPERATION as INDULGENT_TORMENTOR_OP, bind as bind_indulgent_tormentor
-        if raw_effect.get("op") == INDULGENT_TORMENTOR_OP:
-            return item, bind_indulgent_tormentor(host, item, raw_effect)
-        if raw_effect.get("op") == CONVOKED_CONNIVE:
-            return item, bind_convoked_connive(host, item, raw_effect)
-        from ..rules.p2_b1_w06 import (
-            BRIMAZ_BLOCK_OP,
-            MIRKO_END_STEP_OP,
-            YAO_GUAI_ETB_OP,
-            bind_brimaz_block_token,
-            bind_mirko_end_step_reanimate,
-            bind_yao_guai_etb_destroy,
-        )
-        if raw_effect.get("op") == BRIMAZ_BLOCK_OP:
-            return item, bind_brimaz_block_token(host, item, raw_effect)
-        from .bounce_exile_04_runtime import (
-            HAKBAL_ATTACK_OP,
-            HAKBAL_COMBAT_EXPLORE_OP,
-            NICANZIL_LAND_OP,
-            NICANZIL_NONLAND_OP,
-            _bind_narfi_occurrence,
-            bind_hakbal_attack_land_or_draw,
-            bind_hakbal_combat_explore,
-            bind_nicanzil_explore_land,
-            bind_nicanzil_explore_nonland,
-        )
-        if raw_effect.get("op") == HAKBAL_COMBAT_EXPLORE_OP:
-            return item, bind_hakbal_combat_explore(host, item, raw_effect)
-        if raw_effect.get("op") == HAKBAL_ATTACK_OP:
-            return item, bind_hakbal_attack_land_or_draw(host, item, raw_effect)
-        narfi = _bind_narfi_occurrence(host, item, raw_effect)
-        if narfi is not None:
-            return narfi
-        if raw_effect.get("op") == NICANZIL_LAND_OP:
-            return item, bind_nicanzil_explore_land(host, item, raw_effect)
-        if raw_effect.get("op") == NICANZIL_NONLAND_OP:
-            return item, bind_nicanzil_explore_nonland(host, item, raw_effect)
-        if raw_effect.get("op") == YAO_GUAI_ETB_OP:
-            return item, bind_yao_guai_etb_destroy(host, item, raw_effect)
-        if raw_effect.get("op") == MIRKO_END_STEP_OP:
-            return item, bind_mirko_end_step_reanimate(host, item, raw_effect)
-        from .combat_triggers_11_runtime import (
-            MR_HOUSE_ACTIVATE_OP,
-            MR_HOUSE_TRIGGER_OP,
-            TAGGERDY_BATTALION_OP,
-            bind_mr_house_roll_dice,
-            bind_mr_house_roll_trigger,
-            bind_taggerdy_battalion,
-        )
-        if raw_effect.get("op") == MR_HOUSE_TRIGGER_OP:
-            return item, bind_mr_house_roll_trigger(host, item, raw_effect)
-        if raw_effect.get("op") == MR_HOUSE_ACTIVATE_OP:
-            return item, bind_mr_house_roll_dice(host, item, raw_effect)
-        if raw_effect.get("op") == TAGGERDY_BATTALION_OP:
-            return item, bind_taggerdy_battalion(host, item, raw_effect)
-        from .combat_triggers_12_runtime import NACATL_ATTACK_OP, bind_nacatl_attack_copies
-        if raw_effect.get("op") == NACATL_ATTACK_OP:
-            return item, bind_nacatl_attack_copies(host, item, raw_effect)
-        from ..rules.p2_b1_w02 import (
-            BREECHES_IMPULSE_OP,
-            FATHOM_CAPTAIN_ATTACK_OP,
-            HAVOC_EATER_ETB_OP,
-            bind_breeches_pirate_impulse,
-            bind_fathom_fleet_captain_attack,
-            bind_havoc_eater_etb,
-        )
-        if raw_effect.get("op") == HAVOC_EATER_ETB_OP:
-            return item, bind_havoc_eater_etb(host, item, raw_effect)
-        if raw_effect.get("op") == FATHOM_CAPTAIN_ATTACK_OP:
-            return item, bind_fathom_fleet_captain_attack(host, item, raw_effect)
-        if raw_effect.get("op") == BREECHES_IMPULSE_OP:
-            return item, bind_breeches_pirate_impulse(host, item, raw_effect)
-        from .tokens_counters_03_runtime import (
-            BOLTBENDER_OP,
-            EXPERIMENT_TWELVE_OP,
-            PRINTLIFTER_OOZE_OP,
-            bind_boltbender_retarget,
-            bind_experiment_twelve_power_counters,
-            bind_printlifter_ooze_token,
-        )
-        if raw_effect.get("op") == BOLTBENDER_OP:
-            return item, bind_boltbender_retarget(host, item, raw_effect)
-        if raw_effect.get("op") == EXPERIMENT_TWELVE_OP:
-            return item, bind_experiment_twelve_power_counters(host, item, raw_effect)
-        if raw_effect.get("op") == PRINTLIFTER_OOZE_OP:
-            return item, bind_printlifter_ooze_token(host, item, raw_effect)
-        from .tokens_counters_09_runtime import (
-            NUKA_NUKE_ARM_OP,
-            NUKA_NUKE_GRANT_OP,
-            PRE_WAR_ETB_OP,
-            T45_UPKEEP_OP,
-            bind_nuka_nuke_arm,
-            bind_nuka_nuke_grant,
-            bind_pre_war_etb,
-            bind_t45_upkeep,
-        )
-        if raw_effect.get("op") == NUKA_NUKE_ARM_OP:
-            return item, bind_nuka_nuke_arm(host, item, raw_effect)
-        if raw_effect.get("op") == NUKA_NUKE_GRANT_OP:
-            return item, bind_nuka_nuke_grant(host, item, raw_effect)
-        if raw_effect.get("op") == PRE_WAR_ETB_OP:
-            return item, bind_pre_war_etb(host, item, raw_effect)
-        if raw_effect.get("op") == T45_UPKEEP_OP:
-            return item, bind_t45_upkeep(host, item, raw_effect)
-        from ..rules.p2_b1_w05 import (
-            ADMIRAL_BRASS_OP,
-            MOTHERLODE_ATTACK_OP,
-            MOTHERLODE_ETB_OP,
-            MOTHERLODE_REFLEXIVE_RESOLVE_OP,
-            SHAUN_ATTACK_OP,
-            SHAUN_LTB_OP,
-            bind_admiral_brass_reanimate,
-            bind_motherlode_attack_reflexive,
-            bind_motherlode_etb_energy,
-            bind_motherlode_reflexive_resolve,
-            bind_shaun_attack_copy,
-            bind_shaun_ltb_exile_synths,
-        )
-        if raw_effect.get("op") == SHAUN_ATTACK_OP:
-            return item, bind_shaun_attack_copy(host, item, raw_effect)
-        if raw_effect.get("op") == SHAUN_LTB_OP:
-            return item, bind_shaun_ltb_exile_synths(host, item, raw_effect)
-        if raw_effect.get("op") == MOTHERLODE_ETB_OP:
-            return item, bind_motherlode_etb_energy(host, item, raw_effect)
-        if raw_effect.get("op") == MOTHERLODE_ATTACK_OP:
-            return item, bind_motherlode_attack_reflexive(host, item, raw_effect)
-        if raw_effect.get("op") == MOTHERLODE_REFLEXIVE_RESOLVE_OP:
-            return item, bind_motherlode_reflexive_resolve(host, item, raw_effect)
-        if raw_effect.get("op") == ADMIRAL_BRASS_OP:
-            return item, bind_admiral_brass_reanimate(host, item, raw_effect)
-        from .draw_library_06_runtime import bind_p2_b1_13_effect
-        bound_b1_13 = bind_p2_b1_13_effect(host, item, raw_effect)
-        if bound_b1_13 is not None:
-            return item, bound_b1_13
-        from .draw_library_02_runtime import P2_B1_19_OPS, bind_p2_b1_19_effect
-        if raw_effect.get("op") in P2_B1_19_OPS:
-            bound_b1_19 = bind_p2_b1_19_effect(host, item, raw_effect)
-            if bound_b1_19 is not None:
-                return item, bound_b1_19
-        from .bounce_exile_03_runtime import (
-            CYBERSHIP_OP,
-            PRYDWEN_OP,
-            STEAMBOAT_ATTACK_OP,
-            STEAMBOAT_ETB_OP,
-            bind_cybership_combat_damage,
-            bind_prydwen_knight_token,
-            bind_steamboat_attack_process_exiled,
-            bind_steamboat_etb_exile,
-        )
-        if raw_effect.get("op") == PRYDWEN_OP:
-            return item, bind_prydwen_knight_token(host, item, raw_effect)
-        if raw_effect.get("op") == STEAMBOAT_ETB_OP:
-            return item, bind_steamboat_etb_exile(host, item, raw_effect)
-        if raw_effect.get("op") == STEAMBOAT_ATTACK_OP:
-            return item, bind_steamboat_attack_process_exiled(host, item, raw_effect)
-        if raw_effect.get("op") == CYBERSHIP_OP:
-            return item, bind_cybership_combat_damage(host, item, raw_effect)
-        from .mana_casting_02_runtime import P2_B1_25_OPS, bind_p2_b1_25_effect
-        if raw_effect.get("op") in P2_B1_25_OPS:
-            bound_b1_25 = bind_p2_b1_25_effect(host, item, raw_effect)
-            if bound_b1_25 is not None:
-                return item, bound_b1_25
-        from .tokens_counters_04_runtime import P2_B2_03_OPS, bind_p2_b2_03_effect
-        if raw_effect.get("op") in P2_B2_03_OPS:
-            return item, bind_p2_b2_03_effect(host, item, raw_effect)
-        from .modal_spells_01_runtime import (
-            CULT_OF_SKARO_OP,
-            CYBER_CONVERSION_OP,
-            DAY_OF_THE_MOON_OP,
-            bind_cult_of_skaro_attack,
-            bind_cyber_conversion,
-            bind_day_of_the_moon_chapter,
-        )
-        if raw_effect.get("op") == CULT_OF_SKARO_OP:
-            return item, bind_cult_of_skaro_attack(host, item, raw_effect)
-        if raw_effect.get("op") == CYBER_CONVERSION_OP:
-            return item, bind_cyber_conversion(host, item, raw_effect)
-        if raw_effect.get("op") == DAY_OF_THE_MOON_OP:
-            return item, bind_day_of_the_moon_chapter(host, item, raw_effect)
-        from .mana_casting_06_runtime import (
-            RASSILON_UPKEEP_OP,
-            RENEGADE_SILENT_END_STEP_OP,
-            bind_rassilon_upkeep,
-            bind_renegade_silent_end_step,
-        )
-        if raw_effect.get("op") == RASSILON_UPKEEP_OP:
-            return item, bind_rassilon_upkeep(host, item, raw_effect)
-        if raw_effect.get("op") == RENEGADE_SILENT_END_STEP_OP:
-            return item, bind_renegade_silent_end_step(host, item, raw_effect)
-        from .static_control_05_runtime import P2_B2_02_OPS, bind_p2_b2_02_effect
-        if raw_effect.get("op") in P2_B2_02_OPS:
-            bound_b2_02 = bind_p2_b2_02_effect(host, item, raw_effect)
-            if bound_b2_02 is not None:
-                return item, bound_b2_02
-        from .mana_casting_05_runtime import P2_B2_24_OPS, bind_p2_b2_24_effect
-        if raw_effect.get("op") in P2_B2_24_OPS:
-            bound_b2_24 = bind_p2_b2_24_effect(host, item, raw_effect)
-            if bound_b2_24 is not None:
-                return item, bound_b2_24
-        from .tokens_counters_veronica_rose_runtime import P2_B2_49_OPS, bind_p2_b2_49_effect
-        if raw_effect.get("op") in P2_B2_49_OPS:
-            bound_b2_49 = bind_p2_b2_49_effect(host, item, raw_effect)
-            if bound_b2_49 is not None:
-                return item, bound_b2_49
-        from .tokens_counters_gylwain_retether_runtime import P2_B3_07_OPS, bind_p2_b3_07_effect
-        if raw_effect.get("op") in P2_B3_07_OPS:
-            bound_b3_07 = bind_p2_b3_07_effect(host, item, raw_effect)
-            if bound_b3_07 is not None:
-                return item, bound_b3_07
-        from .draw_library_05_runtime import P2_B3_14_OPS, bind_p2_b3_14_effect
-        if raw_effect.get("op") in P2_B3_14_OPS:
-            bound_b3_14 = bind_p2_b3_14_effect(host, item, raw_effect)
-            if bound_b3_14 is not None:
-                return item, bound_b3_14
-        from .tokens_counters_mirror_rashmi_runtime import P2_B3_22_OPS, bind_p2_b3_22_effect
-        if raw_effect.get("op") in P2_B3_22_OPS:
-            bound_b3_22 = bind_p2_b3_22_effect(host, item, raw_effect)
-            if bound_b3_22 is not None:
-                return item, bound_b3_22
-        from .mana_casting_03_runtime import P2_B2_47_OPS, bind_p2_b2_47_effect
-        if raw_effect.get("op") in P2_B2_47_OPS:
-            bound_b2_47 = bind_p2_b2_47_effect(host, item, raw_effect)
-            if bound_b2_47 is not None:
-                return item, bound_b2_47
-        from .modal_spells_death_displaced_runtime import P2_B2_12_OPS, bind_p2_b2_12_effect
-        if raw_effect.get("op") in P2_B2_12_OPS:
-            bound_b2_12 = bind_p2_b2_12_effect(host, item, raw_effect)
-            if bound_b2_12 is not None:
-                return item, bound_b2_12
-        from .bounce_exile_01_runtime import P2_B2_14_OPS, bind_p2_b2_14_effect
-        if raw_effect.get("op") in P2_B2_14_OPS:
-            bound_b2_14 = bind_p2_b2_14_effect(host, item, raw_effect)
-            if bound_b2_14 is not None:
-                return item, bound_b2_14
-        from .tokens_counters_girl_master_runtime import P2_B2_18_OPS, bind_p2_b2_18_effect
-        if raw_effect.get("op") in P2_B2_18_OPS:
-            bound_b2_18 = bind_p2_b2_18_effect(host, item, raw_effect)
-            if bound_b2_18 is not None:
-                return item, bound_b2_18
-        from .combat_triggers_wayta_sergeant_runtime import P2_B2_25_OPS, bind_p2_b2_25_effect
-        if raw_effect.get("op") in P2_B2_25_OPS:
-            bound_b2_25 = bind_p2_b2_25_effect(host, item, raw_effect)
-            if bound_b2_25 is not None:
-                return item, bound_b2_25
-        from .draw_library_03_runtime import P2_B2_21_OPS, bind_p2_b2_21_effect
-        if raw_effect.get("op") in P2_B2_21_OPS:
-            bound_b2_21 = bind_p2_b2_21_effect(host, item, raw_effect)
-            if bound_b2_21 is not None:
-                return item, bound_b2_21
-        from .mana_casting_02_runtime import P2_B2_34_OPS, bind_p2_b2_34_effect
-        if raw_effect.get("op") in P2_B2_34_OPS:
-            bound_b2_34 = bind_p2_b2_34_effect(host, item, raw_effect)
-            if bound_b2_34 is not None:
-                return item, bound_b2_34
-        from .combat_triggers_05_runtime import P2_B2_35_OPS, bind_p2_b2_35_effect
-        if raw_effect.get("op") in P2_B2_35_OPS:
-            bound_b2_35 = bind_p2_b2_35_effect(host, item, raw_effect)
-            if bound_b2_35 is not None:
-                return item, bound_b2_35
-        from .tokens_counters_05_runtime import P2_B2_29_OPS, bind_p2_b2_29_effect
-        if raw_effect.get("op") in P2_B2_29_OPS:
-            return item, bind_p2_b2_29_effect(host, item, raw_effect)
-        from .draw_library_05_runtime import P2_B2_37_OPS, bind_p2_b2_37_effect
-        if raw_effect.get("op") in P2_B2_37_OPS:
-            bound_b2_37 = bind_p2_b2_37_effect(host, item, raw_effect)
-            if bound_b2_37 is not None:
-                return item, bound_b2_37
-        from .mana_casting_bygone_adipose_runtime import P2_B2_43_OPS, bind_p2_b2_43_effect
-        if raw_effect.get("op") in P2_B2_43_OPS:
-            bound_b2_43 = bind_p2_b2_43_effect(host, item, raw_effect)
-            if bound_b2_43 is not None:
-                return item, bound_b2_43
-        from .combat_triggers_otherworldly_lunar_runtime import P2_B2_41_OPS, bind_p2_b2_41_effect
-        if raw_effect.get("op") in P2_B2_41_OPS:
-            bound_b2_41 = bind_p2_b2_41_effect(host, item, raw_effect)
-            if bound_b2_41 is not None:
-                return item, bound_b2_41
-        from .combat_triggers_17_runtime import P2_B3_11_OPS, bind_p2_b3_11_effect
-        if raw_effect.get("op") in P2_B3_11_OPS:
-            bound_b3_11 = bind_p2_b3_11_effect(host, item, raw_effect)
-            if bound_b3_11 is not None:
-                return item, bound_b3_11
-        from .combat_triggers_bronzebeak_strax_runtime import P2_B2_39_OPS, bind_p2_b2_39_effect
-        if raw_effect.get("op") in P2_B2_39_OPS:
-            bound_b2_39 = bind_p2_b2_39_effect(host, item, raw_effect)
-            if bound_b2_39 is not None:
-                return item, bound_b2_39
-        from .tokens_counters_12_runtime import P2_B2_53_OPS, bind_p2_b2_53_effect
-        if raw_effect.get("op") in P2_B2_53_OPS:
-            bound_b2_53 = bind_p2_b2_53_effect(host, item, raw_effect)
-            if bound_b2_53 is not None:
-                return item, bound_b2_53
-        from .bounce_exile_02_runtime import P2_B2_33_OPS, bind_p2_b2_33_effect
-        if raw_effect.get("op") in P2_B2_33_OPS:
-            bound_b2_33 = bind_p2_b2_33_effect(host, item, raw_effect)
-            if bound_b2_33 is not None:
-                return item, bound_b2_33
-        from .static_control_twelfth_valeyard_runtime import P2_B3_03_OPS, bind_p2_b3_03_effect
-        if raw_effect.get("op") in P2_B3_03_OPS:
-            bound_b3_03 = bind_p2_b3_03_effect(host, item, raw_effect)
-            if bound_b3_03 is not None:
-                return item, bound_b3_03
-        from .static_control_14_runtime import P2_B3_15_OPS, bind_p2_b3_15_effect
-        if raw_effect.get("op") in P2_B3_15_OPS:
-            bound_b3_15 = bind_p2_b3_15_effect(host, item, raw_effect)
-            if bound_b3_15 is not None:
-                return item, bound_b3_15
-        from .draw_library_plea_sail_runtime import P2_B3_16_OPS, bind_p2_b3_16_effect
-        if raw_effect.get("op") in P2_B3_16_OPS:
-            bound_b3_16 = bind_p2_b3_16_effect(host, item, raw_effect)
-            if bound_b3_16 is not None:
-                return item, bound_b3_16
-        from .damage_removal_enter_explosion_runtime import P2_B3_27_OPS, bind_p2_b3_27_effect
-        if raw_effect.get("op") in P2_B3_27_OPS:
-            bound_b3_27 = bind_p2_b3_27_effect(host, item, raw_effect)
-            if bound_b3_27 is not None:
-                return item, bound_b3_27
-        from .mana_casting_01_runtime import P2_B3_39_OPS, bind_p2_b3_39_effect
-        if raw_effect.get("op") in P2_B3_39_OPS:
-            bound_b3_39 = bind_p2_b3_39_effect(host, item, raw_effect)
-            if bound_b3_39 is not None:
-                return item, bound_b3_39
-        from .bounce_exile_journey_psionic_runtime import P2_B3_41_OPS, bind_p2_b3_41_effect
-        if raw_effect.get("op") in P2_B3_41_OPS:
-            bound_b3_41 = bind_p2_b3_41_effect(host, item, raw_effect)
-            if bound_b3_41 is not None:
-                return item, bound_b3_41
-        from .combat_triggers_15_runtime import P2_B3_38_OPS, bind_p2_b3_38_effect
-        if raw_effect.get("op") in P2_B3_38_OPS:
-            bound_b3_38 = bind_p2_b3_38_effect(host, item, raw_effect)
-            if bound_b3_38 is not None:
-                return item, bound_b3_38
-        from .static_control_09_runtime import P2_B3_32_OPS, bind_p2_b3_32_effect
-        if raw_effect.get("op") in P2_B3_32_OPS:
-            bound_b3_32 = bind_p2_b3_32_effect(host, item, raw_effect)
-            if bound_b3_32 is not None:
-                return item, bound_b3_32
-        from .mana_casting_cryptek_epistolary_runtime import P2_B3_33_OPS, bind_p2_b3_33_effect
-        if raw_effect.get("op") in P2_B3_33_OPS:
-            bound_b3_33 = bind_p2_b3_33_effect(host, item, raw_effect)
-            if bound_b3_33 is not None:
-                return item, bound_b3_33
-        from .tokens_counters_denry_exotic_runtime import P2_B3_45_OPS, bind_p2_b3_45_effect
-        if raw_effect.get("op") in P2_B3_45_OPS:
-            bound_b3_45 = bind_p2_b3_45_effect(host, item, raw_effect)
-            if bound_b3_45 is not None:
-                return item, bound_b3_45
-        from .damage_removal_goblin_runtime import P2_B3_54_OPS, bind_p2_b3_54_effect
-        if raw_effect.get("op") in P2_B3_54_OPS:
-            bound_b3_54 = bind_p2_b3_54_effect(host, item, raw_effect)
-            if bound_b3_54 is not None:
-                return item, bound_b3_54
-        from .static_control_03_runtime import P2_B3_40_OPS, bind_p2_b3_40_effect
-        if raw_effect.get("op") in P2_B3_40_OPS:
-            bound_b3_40 = bind_p2_b3_40_effect(host, item, raw_effect)
-            if bound_b3_40 is not None:
-                return item, bound_b3_40
-        from .tokens_counters_11_runtime import P2_B3_42_OPS, bind_p2_b3_42_effect
-        if raw_effect.get("op") in P2_B3_42_OPS:
-            bound_b3_42 = bind_p2_b3_42_effect(host, item, raw_effect)
-            if bound_b3_42 is not None:
-                return item, bound_b3_42
-        from .tokens_counters_16_runtime import P2_B3_43_OPS, bind_p2_b3_43_effect
-        if raw_effect.get("op") in P2_B3_43_OPS:
-            bound_b3_43 = bind_p2_b3_43_effect(host, item, raw_effect)
-            if bound_b3_43 is not None:
-                return item, bound_b3_43
-        from .static_control_10_runtime import P2_B3_34_OPS, bind_p2_b3_34_effect
-        if raw_effect.get("op") in P2_B3_34_OPS:
-            bound_b3_34 = bind_p2_b3_34_effect(host, item, raw_effect)
-            if bound_b3_34 is not None:
-                return item, bound_b3_34
-        from .bounce_exile_ruinous_number_runtime import P2_B3_37_OPS, bind_p2_b3_37_effect
-        if raw_effect.get("op") in P2_B3_37_OPS:
-            bound_b3_37 = bind_p2_b3_37_effect(host, item, raw_effect)
-            if bound_b3_37 is not None:
-                return item, bound_b3_37
-        from .draw_library_09_runtime import P2_B3_59_OPS, bind_p2_b3_59_effect
-        if raw_effect.get("op") in P2_B3_59_OPS:
-            bound_b3_59 = bind_p2_b3_59_effect(host, item, raw_effect)
-            if bound_b3_59 is not None:
-                return item, bound_b3_59
-        from .tokens_counters_01_runtime import P2_B4_04_OPS, bind_p2_b4_04_effect
-        if raw_effect.get("op") in P2_B4_04_OPS:
-            bound_b4_04 = bind_p2_b4_04_effect(host, item, raw_effect)
-            if bound_b4_04 is not None:
-                return item, bound_b4_04
-        from .static_control_sigardian_undead_runtime import P2_B4_10_OPS, bind_p2_b4_10_effect
-        if raw_effect.get("op") in P2_B4_10_OPS:
-            bound_b4_10 = bind_p2_b4_10_effect(host, item, raw_effect)
-            if bound_b4_10 is not None:
-                return item, bound_b4_10
-        from .combat_triggers_10_runtime import P2_B4_01_OPS, bind_p2_b4_01_effect
-        if raw_effect.get("op") in P2_B4_01_OPS:
-            bound_b4_01 = bind_p2_b4_01_effect(host, item, raw_effect)
-            if bound_b4_01 is not None:
-                return item, bound_b4_01
-        from .damage_removal_05_runtime import P2_B4_14_OPS, bind_p2_b4_14_effect
-        if raw_effect.get("op") in P2_B4_14_OPS:
-            bound_b4_14 = bind_p2_b4_14_effect(host, item, raw_effect)
-            if bound_b4_14 is not None:
-                return item, bound_b4_14
-        from .static_control_fiery_frenetic_runtime import P2_B3_53_OPS, bind_p2_b3_53_effect
-        if raw_effect.get("op") in P2_B3_53_OPS:
-            bound_b3_53 = bind_p2_b3_53_effect(host, item, raw_effect)
-            if bound_b3_53 is not None:
-                return item, bound_b3_53
-        from .static_control_11_runtime import P2_B3_56_OPS, bind_p2_b3_56_effect
-        if raw_effect.get("op") in P2_B3_56_OPS:
-            bound_b3_56 = bind_p2_b3_56_effect(host, item, raw_effect)
-            if bound_b3_56 is not None:
-                return item, bound_b3_56
-        from .combat_triggers_04_runtime import P2_B3_47_OPS, bind_p2_b3_47_effect
-        if raw_effect.get("op") in P2_B3_47_OPS:
-            bound_b3_47 = bind_p2_b3_47_effect(host, item, raw_effect)
-            if bound_b3_47 is not None:
-                return item, bound_b3_47
-        from .draw_library_zurzoth_crooked_runtime import P2_B3_52_OPS, bind_p2_b3_52_effect
-        if raw_effect.get("op") in P2_B3_52_OPS:
-            bound_b3_52 = bind_p2_b3_52_effect(host, item, raw_effect)
-            if bound_b3_52 is not None:
-                return item, bound_b3_52
-        from .damage_removal_make_master_runtime import P2_B3_48_OPS, bind_p2_b3_48_effect
-        if raw_effect.get("op") in P2_B3_48_OPS:
-            bound_b3_48 = bind_p2_b3_48_effect(host, item, raw_effect)
-            if bound_b3_48 is not None:
-                return item, bound_b3_48
-        from .combat_triggers_01_runtime import P2_B3_46_OPS, bind_p2_b3_46_effect
-        if raw_effect.get("op") in P2_B3_46_OPS:
-            bound_b3_46 = bind_p2_b3_46_effect(host, item, raw_effect)
-            if bound_b3_46 is not None:
-                return item, bound_b3_46
-        from .modal_spells_01_runtime import P2_B3_49_OPS, bind_p2_b3_49_effect
-        if raw_effect.get("op") in P2_B3_49_OPS:
-            bound_b3_49 = bind_p2_b3_49_effect(host, item, raw_effect)
-            if bound_b3_49 is not None:
-                return item, bound_b3_49
-        from .damage_removal_02_runtime import P2_B3_55_OPS, bind_p2_b3_55_effect
-        if raw_effect.get("op") in P2_B3_55_OPS:
-            bound_b3_55 = bind_p2_b3_55_effect(host, item, raw_effect)
-            if bound_b3_55 is not None:
-                return item, bound_b3_55
-        from .static_control_risky_squee_runtime import P2_B3_58_OPS, bind_p2_b3_58_effect
-        if raw_effect.get("op") in P2_B3_58_OPS:
-            bound_b3_58 = bind_p2_b3_58_effect(host, item, raw_effect)
-            if bound_b3_58 is not None:
-                return item, bound_b3_58
-        from .combat_triggers_protection_sizzling_runtime import P2_B3_50_OPS, bind_p2_b3_50_effect
-        if raw_effect.get("op") in P2_B3_50_OPS:
-            bound_b3_50 = bind_p2_b3_50_effect(host, item, raw_effect)
-            if bound_b3_50 is not None:
-                return item, bound_b3_50
-        from .static_control_mogg_planar_runtime import P2_B3_57_OPS, bind_p2_b3_57_effect
-        if raw_effect.get("op") in P2_B3_57_OPS:
-            bound_b3_57 = bind_p2_b3_57_effect(host, item, raw_effect)
-            if bound_b3_57 is not None:
-                return item, bound_b3_57
-        from .static_control_07_runtime import P2_B3_60_OPS, bind_p2_b3_60_effect
-        if raw_effect.get("op") in P2_B3_60_OPS:
-            bound_b3_60 = bind_p2_b3_60_effect(host, item, raw_effect)
-            if bound_b3_60 is not None:
-                return item, bound_b3_60
-        from .bounce_exile_vivien_zndrsplt_runtime import P2_B3_51_OPS, bind_p2_b3_51_effect
-        if raw_effect.get("op") in P2_B3_51_OPS:
-            bound_b3_51 = bind_p2_b3_51_effect(host, item, raw_effect)
-            if bound_b3_51 is not None:
-                return item, bound_b3_51
-        from .static_control_falkenrath_flood_runtime import P2_B4_02_OPS, bind_p2_b4_02_effect
-        if raw_effect.get("op") in P2_B4_02_OPS:
-            bound_b4_02 = bind_p2_b4_02_effect(host, item, raw_effect)
-            if bound_b4_02 is not None:
-                return item, bound_b4_02
-        from .damage_removal_celebrate_celestial_runtime import P2_B4_07_OPS, bind_p2_b4_07_effect
-        if raw_effect.get("op") in P2_B4_07_OPS:
-            bound_b4_07 = bind_p2_b4_07_effect(host, item, raw_effect)
-            if bound_b4_07 is not None:
-                return item, bound_b4_07
-        from .draw_library_arcane_bag_runtime import P2_B4_11_OPS, bind_p2_b4_11_effect
-        if raw_effect.get("op") in P2_B4_11_OPS:
-            bound_b4_11 = bind_p2_b4_11_effect(host, item, raw_effect)
-            if bound_b4_11 is not None:
-                return item, bound_b4_11
-        from .reanimate_graveyard_sinister_sudden_runtime import P2_B4_05_OPS, bind_p2_b4_05_effect
-        if raw_effect.get("op") in P2_B4_05_OPS:
-            bound_b4_05 = bind_p2_b4_05_effect(host, item, raw_effect)
-            if bound_b4_05 is not None:
-                return item, bound_b4_05
-        from .tokens_counters_urge_biogenic_runtime import P2_B4_06_OPS, bind_p2_b4_06_effect
-        if raw_effect.get("op") in P2_B4_06_OPS:
-            bound_b4_06 = bind_p2_b4_06_effect(host, item, raw_effect)
-            if bound_b4_06 is not None:
-                return item, bound_b4_06
-        from .damage_removal_01_runtime import P2_B4_08_OPS, bind_p2_b4_08_effect
-        if raw_effect.get("op") in P2_B4_08_OPS:
-            bound_b4_08 = bind_p2_b4_08_effect(host, item, raw_effect)
-            if bound_b4_08 is not None:
-                return item, bound_b4_08
-        from .draw_library_08_runtime import P2_B4_15_OPS, bind_p2_b4_15_effect
-        if raw_effect.get("op") in P2_B4_15_OPS:
-            bound_b4_15 = bind_p2_b4_15_effect(host, item, raw_effect)
-            if bound_b4_15 is not None:
-                return item, bound_b4_15
-        from .static_control_14_runtime import P2_B4_16_OPS, bind_p2_b4_16_effect
-        if raw_effect.get("op") in P2_B4_16_OPS:
-            bound_b4_16 = bind_p2_b4_16_effect(host, item, raw_effect)
-            if bound_b4_16 is not None:
-                return item, bound_b4_16
-        from .draw_library_03_runtime import P2_B4_03_OPS, bind_p2_b4_03_effect
-        if raw_effect.get("op") in P2_B4_03_OPS:
-            bound_b4_03 = bind_p2_b4_03_effect(host, item, raw_effect)
-            if bound_b4_03 is not None:
-                return item, bound_b4_03
-        from .reanimate_graveyard_ghouls_hour_runtime import P2_B4_09_OPS, bind_p2_b4_09_effect
-        if raw_effect.get("op") in P2_B4_09_OPS:
-            bound_b4_09 = bind_p2_b4_09_effect(host, item, raw_effect)
-            if bound_b4_09 is not None:
-                return item, bound_b4_09
-        from .draw_library_danse_diviner_runtime import P2_B4_13_OPS, bind_p2_b4_13_effect
-        if raw_effect.get("op") in P2_B4_13_OPS:
-            bound_b4_13 = bind_p2_b4_13_effect(host, item, raw_effect)
-            if bound_b4_13 is not None:
-                return item, bound_b4_13
-        from .tokens_counters_06_runtime import P2_B4_17_OPS, bind_p2_b4_17_effect
-        if raw_effect.get("op") in P2_B4_17_OPS:
-            bound_b4_17 = bind_p2_b4_17_effect(host, item, raw_effect)
-            if bound_b4_17 is not None:
-                return item, bound_b4_17
-        from .damage_removal_valiant_vrondiss_runtime import P2_B4_18_OPS, bind_p2_b4_18_effect
-        if raw_effect.get("op") in P2_B4_18_OPS:
-            bound_b4_18 = bind_p2_b4_18_effect(host, item, raw_effect)
-            if bound_b4_18 is not None:
-                return item, bound_b4_18
-        from .draw_library_08_runtime import P2_B4_23_OPS, bind_p2_b4_23_effect
-        if raw_effect.get("op") in P2_B4_23_OPS:
-            bound_b4_23 = bind_p2_b4_23_effect(host, item, raw_effect)
-            if bound_b4_23 is not None:
-                return item, bound_b4_23
-        from .tokens_counters_13_runtime import P2_B4_19_OPS, bind_p2_b4_19_effect
-        if raw_effect.get("op") in P2_B4_19_OPS:
-            bound_b4_19 = bind_p2_b4_19_effect(host, item, raw_effect)
-            if bound_b4_19 is not None:
-                return item, bound_b4_19
-        from .combat_triggers_berserker_chaos_runtime import P2_B4_12_OPS, bind_p2_b4_12_effect
-        if raw_effect.get("op") in P2_B4_12_OPS:
-            bound_b4_12 = bind_p2_b4_12_effect(host, item, raw_effect)
-            if bound_b4_12 is not None:
-                return item, bound_b4_12
-        from .bounce_exile_living_muse_runtime import P2_B4_20_OPS, bind_p2_b4_20_effect
-        if raw_effect.get("op") in P2_B4_20_OPS:
-            bound_b4_20 = bind_p2_b4_20_effect(host, item, raw_effect)
-            if bound_b4_20 is not None:
-                return item, bound_b4_20
-        from .combat_triggers_14_runtime import P2_B4_25_OPS, bind_p2_b4_25_effect
-        if raw_effect.get("op") in P2_B4_25_OPS:
-            bound_b4_25 = bind_p2_b4_25_effect(host, item, raw_effect)
-            if bound_b4_25 is not None:
-                return item, bound_b4_25
-        from .tokens_counters_03_runtime import P2_B4_30_OPS, bind_p2_b4_30_effect
-        if raw_effect.get("op") in P2_B4_30_OPS:
-            bound_b4_30 = bind_p2_b4_30_effect(host, item, raw_effect)
-            if bound_b4_30 is not None:
-                return item, bound_b4_30
-        from .damage_removal_channeled_crystalline_runtime import P2_B4_26_OPS, bind_p2_b4_26_effect
-        if raw_effect.get("op") in P2_B4_26_OPS:
-            bound_b4_26 = bind_p2_b4_26_effect(host, item, raw_effect)
-            if bound_b4_26 is not None:
-                return item, bound_b4_26
-        from .static_control_prismatic_rayami_runtime import P2_B4_33_OPS, bind_p2_b4_33_effect
-        if raw_effect.get("op") in P2_B4_33_OPS:
-            bound_b4_33 = bind_p2_b4_33_effect(host, item, raw_effect)
-            if bound_b4_33 is not None:
-                return item, bound_b4_33
-        from .tokens_counters_curious_decoy_runtime import P2_B4_27_OPS, bind_p2_b4_27_effect
-        if raw_effect.get("op") in P2_B4_27_OPS:
-            bound_b4_27 = bind_p2_b4_27_effect(host, item, raw_effect)
-            if bound_b4_27 is not None:
-                return item, bound_b4_27
-        from .combat_triggers_13_runtime import P2_B4_28_OPS, bind_p2_b4_28_effect
-        if raw_effect.get("op") in P2_B4_28_OPS:
-            bound_b4_28 = bind_p2_b4_28_effect(host, item, raw_effect)
-            if bound_b4_28 is not None:
-                return item, bound_b4_28
-        from .bounce_exile_02_runtime import P2_B4_32_OPS, bind_p2_b4_32_effect
-        if raw_effect.get("op") in P2_B4_32_OPS:
-            bound_b4_32 = bind_p2_b4_32_effect(host, item, raw_effect)
-            if bound_b4_32 is not None:
-                return item, bound_b4_32
-        from .modal_spells_road_runic_runtime import P2_B4_34_OPS, bind_p2_b4_34_effect
-        if raw_effect.get("op") in P2_B4_34_OPS:
-            bound_b4_34 = bind_p2_b4_34_effect(host, item, raw_effect)
-            if bound_b4_34 is not None:
-                return item, bound_b4_34
-        from .static_control_wall_gyrus_runtime import P2_B4_35_OPS, bind_p2_b4_35_effect
-        if raw_effect.get("op") in P2_B4_35_OPS:
-            bound_b4_35 = bind_p2_b4_35_effect(host, item, raw_effect)
-            if bound_b4_35 is not None:
-                return item, bound_b4_35
-        from .combat_triggers_07_runtime import P2_B4_37_OPS, bind_p2_b4_37_effect
-        if raw_effect.get("op") in P2_B4_37_OPS:
-            bound_b4_37 = bind_p2_b4_37_effect(host, item, raw_effect)
-            if bound_b4_37 is not None:
-                return item, bound_b4_37
-        from .damage_removal_04_runtime import P2_B4_46_OPS, bind_p2_b4_46_effect
-        if raw_effect.get("op") in P2_B4_46_OPS:
-            bound_b4_46 = bind_p2_b4_46_effect(host, item, raw_effect)
-            if bound_b4_46 is not None:
-                return item, bound_b4_46
-        from .static_control_nemesis_pollen_runtime import P2_B4_59_OPS, bind_p2_b4_59_effect
-        if raw_effect.get("op") in P2_B4_59_OPS:
-            bound_b4_59 = bind_p2_b4_59_effect(host, item, raw_effect)
-            if bound_b4_59 is not None:
-                return item, bound_b4_59
-        from .damage_removal_capricious_cruel_runtime import P2_B4_49_OPS, bind_p2_b4_49_effect
-        if raw_effect.get("op") in P2_B4_49_OPS:
-            bound_b4_49 = bind_p2_b4_49_effect(host, item, raw_effect)
-            if bound_b4_49 is not None:
-                return item, bound_b4_49
-        from .tokens_counters_tempt_widespread_runtime import P2_B4_56_OPS, bind_p2_b4_56_effect
-        if raw_effect.get("op") in P2_B4_56_OPS:
-            bound_b4_56 = bind_p2_b4_56_effect(host, item, raw_effect)
-            if bound_b4_56 is not None:
-                return item, bound_b4_56
-        from .damage_removal_lash_martyr_runtime import P2_B4_58_OPS, bind_p2_b4_58_effect
-        if raw_effect.get("op") in P2_B4_58_OPS:
-            bound_b4_58 = bind_p2_b4_58_effect(host, item, raw_effect)
-            if bound_b4_58 is not None:
-                return item, bound_b4_58
-        from .draw_library_blatant_firemind_runtime import P2_B4_45_OPS, bind_p2_b4_45_effect
-        if raw_effect.get("op") in P2_B4_45_OPS:
-            bound_b4_45 = bind_p2_b4_45_effect(host, item, raw_effect)
-            if bound_b4_45 is not None:
-                return item, bound_b4_45
-        from .static_control_progenitor_read_runtime import P2_B4_42_OPS, bind_p2_b4_42_effect
-        if raw_effect.get("op") in P2_B4_42_OPS:
-            bound_b4_42 = bind_p2_b4_42_effect(host, item, raw_effect)
-            if bound_b4_42 is not None:
-                return item, bound_b4_42
-        from .damage_removal_fiery_fireball_runtime import P2_B4_50_OPS, bind_p2_b4_50_effect
-        if raw_effect.get("op") in P2_B4_50_OPS:
-            bound_b4_50 = bind_p2_b4_50_effect(host, item, raw_effect)
-            if bound_b4_50 is not None:
-                return item, bound_b4_50
-        from .static_control_08_runtime import P2_B4_47_OPS, bind_p2_b4_47_effect
-        if raw_effect.get("op") in P2_B4_47_OPS:
-            bound_b4_47 = bind_p2_b4_47_effect(host, item, raw_effect)
-            if bound_b4_47 is not None:
-                return item, bound_b4_47
-        from .static_control_mystic_order_runtime import P2_B4_53_OPS, bind_p2_b4_53_effect
-        if raw_effect.get("op") in P2_B4_53_OPS:
-            bound_b4_53 = bind_p2_b4_53_effect(host, item, raw_effect)
-            if bound_b4_53 is not None:
-                return item, bound_b4_53
-        from .reanimate_graveyard_reincarnation_serene_runtime import P2_B4_54_OPS, bind_p2_b4_54_effect
-        if raw_effect.get("op") in P2_B4_54_OPS:
-            bound_b4_54 = bind_p2_b4_54_effect(host, item, raw_effect)
-            if bound_b4_54 is not None:
-                return item, bound_b4_54
-        from .damage_removal_ashes_magus_runtime import P2_B4_51_OPS, bind_p2_b4_51_effect
-        if raw_effect.get("op") in P2_B4_51_OPS:
-            bound_b4_51 = bind_p2_b4_51_effect(host, item, raw_effect)
-            if bound_b4_51 is not None:
-                return item, bound_b4_51
-        from .tokens_counters_07_runtime import P2_B4_52_OPS, bind_p2_b4_52_effect
-        if raw_effect.get("op") in P2_B4_52_OPS:
-            bound_b4_52 = bind_p2_b4_52_effect(host, item, raw_effect)
-            if bound_b4_52 is not None:
-                return item, bound_b4_52
-        from .static_control_04_runtime import P2_B4_60_OPS, bind_p2_b4_60_effect
-        if raw_effect.get("op") in P2_B4_60_OPS:
-            bound_b4_60 = bind_p2_b4_60_effect(host, item, raw_effect)
-            if bound_b4_60 is not None:
-                return item, bound_b4_60
-        from .damage_removal_sudden_tempt_runtime import P2_B4_55_OPS, bind_p2_b4_55_effect
-        if raw_effect.get("op") in P2_B4_55_OPS:
-            bound_b4_55 = bind_p2_b4_55_effect(host, item, raw_effect)
-            if bound_b4_55 is not None:
-                return item, bound_b4_55
-        from .tokens_counters_10_runtime import P2_B4_57_OPS, bind_p2_b4_57_effect
-        if raw_effect.get("op") in P2_B4_57_OPS:
-            bound_b4_57 = bind_p2_b4_57_effect(host, item, raw_effect)
-            if bound_b4_57 is not None:
-                return item, bound_b4_57
-        from .combat_triggers_08_runtime import P2_B5_06_OPS, bind_p2_b5_06_effect
-        if raw_effect.get("op") in P2_B5_06_OPS:
-            bound_b5_06 = bind_p2_b5_06_effect(host, item, raw_effect)
-            if bound_b5_06 is not None:
-                return item, bound_b5_06
-        from .combat_triggers_03_runtime import P2_B5_17_OPS, bind_p2_b5_17_effect
-        if raw_effect.get("op") in P2_B5_17_OPS:
-            bound_b5_17 = bind_p2_b5_17_effect(host, item, raw_effect)
-            if bound_b5_17 is not None:
-                return item, bound_b5_17
-        from .bounce_exile_cruel_doomfall_runtime import P2_B5_15_OPS, bind_p2_b5_15_effect
-        if raw_effect.get("op") in P2_B5_15_OPS:
-            bound_b5_15 = bind_p2_b5_15_effect(host, item, raw_effect)
-            if bound_b5_15 is not None:
-                return item, bound_b5_15
-        from .damage_removal_06_runtime import P2_B5_26_OPS, bind_p2_b5_26_effect
-        if raw_effect.get("op") in P2_B5_26_OPS:
-            bound_b5_26 = bind_p2_b5_26_effect(host, item, raw_effect)
-            if bound_b5_26 is not None:
-                return item, bound_b5_26
-        from .mana_casting_requiting_magical_runtime import P2_B5_36_OPS, bind_p2_b5_36_effect
-        if raw_effect.get("op") in P2_B5_36_OPS:
-            bound_b5_36 = bind_p2_b5_36_effect(host, item, raw_effect)
-            if bound_b5_36 is not None:
-                return item, bound_b5_36
-        from .draw_library_roku_stand_runtime import P2_B5_46_OPS, bind_p2_b5_46_effect
-        if raw_effect.get("op") in P2_B5_46_OPS:
-            bound_b5_46 = bind_p2_b5_46_effect(host, item, raw_effect)
-            if bound_b5_46 is not None:
-                return item, bound_b5_46
-        from .combat_triggers_10_runtime import P2_B6_06_OPS, bind_p2_b6_06_effect
-        if raw_effect.get("op") in P2_B6_06_OPS:
-            bound_b6_06 = bind_p2_b6_06_effect(host, item, raw_effect)
-            if bound_b6_06 is not None:
-                return item, bound_b6_06
-        from .tokens_counters_08_runtime import P2_B5_52_OPS, bind_p2_b5_52_effect
-        if raw_effect.get("op") in P2_B5_52_OPS:
-            bound_b5_52 = bind_p2_b5_52_effect(host, item, raw_effect)
-            if bound_b5_52 is not None:
-                return item, bound_b5_52
-        from .draw_library_07_runtime import P2_B5_51_OPS, bind_p2_b5_51_effect
-        if raw_effect.get("op") in P2_B5_51_OPS:
-            bound_b5_51 = bind_p2_b5_51_effect(host, item, raw_effect)
-            if bound_b5_51 is not None:
-                return item, bound_b5_51
-        from .combat_triggers_08_runtime import P2_B5_53_OPS, bind_p2_b5_53_effect
-        if raw_effect.get("op") in P2_B5_53_OPS:
-            bound_b5_53 = bind_p2_b5_53_effect(host, item, raw_effect)
-            if bound_b5_53 is not None:
-                return item, bound_b5_53
-        from .mana_casting_06_runtime import P2_B5_54_OPS, bind_p2_b5_54_effect
-        if raw_effect.get("op") in P2_B5_54_OPS:
-            bound_b5_54 = bind_p2_b5_54_effect(host, item, raw_effect)
-            if bound_b5_54 is not None:
-                return item, bound_b5_54
-        from .combat_triggers_slimy_battlefield_runtime import P2_B6_01_OPS, bind_p2_b6_01_effect
-        if raw_effect.get("op") in P2_B6_01_OPS:
-            bound_b6_01 = bind_p2_b6_01_effect(host, item, raw_effect)
-            if bound_b6_01 is not None:
-                return item, bound_b6_01
-        from .combat_triggers_15_runtime import P2_B5_33_OPS, bind_p2_b5_33_effect
-        if raw_effect.get("op") in P2_B5_33_OPS:
-            bound_b5_33 = bind_p2_b5_33_effect(host, item, raw_effect)
-            if bound_b5_33 is not None:
-                return item, bound_b5_33
-        from .static_control_12_runtime import P2_B5_39_OPS, bind_p2_b5_39_effect
-        if raw_effect.get("op") in P2_B5_39_OPS:
-            bound_b5_39 = bind_p2_b5_39_effect(host, item, raw_effect)
-            if bound_b5_39 is not None:
-                return item, bound_b5_39
-        from .static_control_12_runtime import P2_B5_37_OPS, bind_p2_b5_37_effect
-        if raw_effect.get("op") in P2_B5_37_OPS:
-            bound_b5_37 = bind_p2_b5_37_effect(host, item, raw_effect)
-            if bound_b5_37 is not None:
-                return item, bound_b5_37
-        from .damage_removal_band_time_runtime import P2_B5_60_OPS, bind_p2_b5_60_effect
-        if raw_effect.get("op") in P2_B5_60_OPS:
-            bound_b5_60 = bind_p2_b5_60_effect(host, item, raw_effect)
-            if bound_b5_60 is not None:
-                return item, bound_b5_60
-        from .static_control_joraga_fiery_runtime import P2_B5_59_OPS, bind_p2_b5_59_effect
-        if raw_effect.get("op") in P2_B5_59_OPS:
-            bound_b5_59 = bind_p2_b5_59_effect(host, item, raw_effect)
-            if bound_b5_59 is not None:
-                return item, bound_b5_59
-        from .tokens_counters_adventure_defend_runtime import P2_B6_08_OPS, bind_p2_b6_08_effect
-        if raw_effect.get("op") in P2_B6_08_OPS:
-            bound_b6_08 = bind_p2_b6_08_effect(host, item, raw_effect)
-            if bound_b6_08 is not None:
-                return item, bound_b6_08
-        from .static_control_08_runtime import P2_B6_07_OPS, bind_p2_b6_07_effect
-        if raw_effect.get("op") in P2_B6_07_OPS:
-            bound_b6_07 = bind_p2_b6_07_effect(host, item, raw_effect)
-            if bound_b6_07 is not None:
-                return item, bound_b6_07
-        from .mana_casting_09_runtime import P2_B6_12_OPS, bind_p2_b6_12_effect
-        if raw_effect.get("op") in P2_B6_12_OPS:
-            bound_b6_12 = bind_p2_b6_12_effect(host, item, raw_effect)
-            if bound_b6_12 is not None:
-                return item, bound_b6_12
-        from .mana_casting_kaervek_laughing_runtime import P2_B6_19_OPS, bind_p2_b6_19_effect
-        if raw_effect.get("op") in P2_B6_19_OPS:
-            bound_b6_19 = bind_p2_b6_19_effect(host, item, raw_effect)
-            if bound_b6_19 is not None:
-                return item, bound_b6_19
-        from .damage_removal_thunder_auditore_runtime import P2_B6_22_OPS, bind_p2_b6_22_effect
-        if raw_effect.get("op") in P2_B6_22_OPS:
-            bound_b6_22 = bind_p2_b6_22_effect(host, item, raw_effect)
-            if bound_b6_22 is not None:
-                return item, bound_b6_22
-        from .static_control_battlefield_misthios_runtime import P2_B6_23_OPS, bind_p2_b6_23_effect
-        if raw_effect.get("op") in P2_B6_23_OPS:
-            bound_b6_23 = bind_p2_b6_23_effect(host, item, raw_effect)
-            if bound_b6_23 is not None:
-                return item, bound_b6_23
-        from .tokens_counters_rooftop_afterlife_runtime import P2_B6_24_OPS, bind_p2_b6_24_effect
-        if raw_effect.get("op") in P2_B6_24_OPS:
-            bound_b6_24 = bind_p2_b6_24_effect(host, item, raw_effect)
-            if bound_b6_24 is not None:
-                return item, bound_b6_24
-        from .combat_triggers_12_runtime import P2_B6_25_OPS, bind_p2_b6_25_effect
-        if raw_effect.get("op") in P2_B6_25_OPS:
-            bound_b6_25 = bind_p2_b6_25_effect(host, item, raw_effect)
-            if bound_b6_25 is not None:
-                return item, bound_b6_25
-        from .damage_removal_corporeal_covetous_runtime import P2_B6_26_OPS, bind_p2_b6_26_effect
-        if raw_effect.get("op") in P2_B6_26_OPS:
-            bound_b6_26 = bind_p2_b6_26_effect(host, item, raw_effect)
-            if bound_b6_26 is not None:
-                return item, bound_b6_26
-        from .static_control_elrond_fear_runtime import P2_B6_27_OPS, bind_p2_b6_27_effect
-        if raw_effect.get("op") in P2_B6_27_OPS:
-            bound_b6_27 = bind_p2_b6_27_effect(host, item, raw_effect)
-            if bound_b6_27 is not None:
-                return item, bound_b6_27
-        from .combat_triggers_storm_foray_runtime import P2_B6_30_OPS, bind_p2_b6_30_effect
-        if raw_effect.get("op") in P2_B6_30_OPS:
-            bound_b6_30 = bind_p2_b6_30_effect(host, item, raw_effect)
-            if bound_b6_30 is not None:
-                return item, bound_b6_30
-        from .damage_removal_witnesses_projektor_runtime import P2_B6_20_OPS, bind_p2_b6_20_effect
-        if raw_effect.get("op") in P2_B6_20_OPS:
-            bound_b6_20 = bind_p2_b6_20_effect(host, item, raw_effect)
-            if bound_b6_20 is not None:
-                return item, bound_b6_20
-        from .modal_spells_glorfindel_gorbag_runtime import P2_B6_28_OPS, bind_p2_b6_28_effect
-        if raw_effect.get("op") in P2_B6_28_OPS:
-            bound_b6_28 = bind_p2_b6_28_effect(host, item, raw_effect)
-            if bound_b6_28 is not None:
-                return item, bound_b6_28
-        from .tokens_counters_12_runtime import P2_B6_29_OPS, bind_p2_b6_29_effect
-        if raw_effect.get("op") in P2_B6_29_OPS:
-            bound_b6_29 = bind_p2_b6_29_effect(host, item, raw_effect)
-            if bound_b6_29 is not None:
-                return item, bound_b6_29
-        from .tokens_counters_casey_donatello_runtime import P2_B5_38_OPS, bind_p2_b5_38_effect
-        if raw_effect.get("op") in P2_B5_38_OPS:
-            bound_b5_38 = bind_p2_b5_38_effect(host, item, raw_effect)
-            if bound_b5_38 is not None:
-                return item, bound_b5_38
-        from .damage_removal_06_runtime import P2_B5_03_OPS, bind_p2_b5_03_effect
-        if raw_effect.get("op") in P2_B5_03_OPS:
-            bound_b5_03 = bind_p2_b5_03_effect(host, item, raw_effect)
-            if bound_b5_03 is not None:
-                return item, bound_b5_03
-        from .static_control_06_runtime import P2_B5_18_OPS, bind_p2_b5_18_effect
-        if raw_effect.get("op") in P2_B5_18_OPS:
-            bound_b5_18 = bind_p2_b5_18_effect(host, item, raw_effect)
-            if bound_b5_18 is not None:
-                return item, bound_b5_18
-        from .bounce_exile_whirlpool_hallow_runtime import P2_B5_02_OPS, bind_p2_b5_02_effect
-        if raw_effect.get("op") in P2_B5_02_OPS:
-            bound_b5_02 = bind_p2_b5_02_effect(host, item, raw_effect)
-            if bound_b5_02 is not None:
-                return item, bound_b5_02
-        from .combat_triggers_atlantis_aunt_runtime import P2_B5_19_OPS, bind_p2_b5_19_effect
-        if raw_effect.get("op") in P2_B5_19_OPS:
-            bound_b5_19 = bind_p2_b5_19_effect(host, item, raw_effect)
-            if bound_b5_19 is not None:
-                return item, bound_b5_19
-        from .static_control_good_cantankerous_runtime import P2_B5_05_OPS, bind_p2_b5_05_effect
-        if raw_effect.get("op") in P2_B5_05_OPS:
-            bound_b5_05 = bind_p2_b5_05_effect(host, item, raw_effect)
-            if bound_b5_05 is not None:
-                return item, bound_b5_05
-        from .damage_removal_03_runtime import P2_B5_01_OPS, bind_p2_b5_01_effect
-        if raw_effect.get("op") in P2_B5_01_OPS:
-            bound_b5_01 = bind_p2_b5_01_effect(host, item, raw_effect)
-            if bound_b5_01 is not None:
-                return item, bound_b5_01
-        from .static_control_doctor_la_runtime import P2_B5_08_OPS, bind_p2_b5_08_effect
-        if raw_effect.get("op") in P2_B5_08_OPS:
-            bound_b5_08 = bind_p2_b5_08_effect(host, item, raw_effect)
-            if bound_b5_08 is not None:
-                return item, bound_b5_08
-        from .tokens_counters_14_runtime import P2_B5_09_OPS, bind_p2_b5_09_effect
-        if raw_effect.get("op") in P2_B5_09_OPS:
-            bound_b5_09 = bind_p2_b5_09_effect(host, item, raw_effect)
-            if bound_b5_09 is not None:
-                return item, bound_b5_09
-        from .bounce_exile_genesis_70_runtime import P2_B5_04_OPS, bind_p2_b5_04_effect
-        if raw_effect.get("op") in P2_B5_04_OPS:
-            bound_b5_04 = bind_p2_b5_04_effect(host, item, raw_effect)
-            if bound_b5_04 is not None:
-                return item, bound_b5_04
-        from .bounce_exile_gnashing_thranduil_runtime import P2_B5_12_OPS, bind_p2_b5_12_effect
-        if raw_effect.get("op") in P2_B5_12_OPS:
-            bound_b5_12 = bind_p2_b5_12_effect(host, item, raw_effect)
-            if bound_b5_12 is not None:
-                return item, bound_b5_12
-        from .static_control_dominion_first_runtime import P2_B5_07_OPS, bind_p2_b5_07_effect
-        if raw_effect.get("op") in P2_B5_07_OPS:
-            bound_b5_07 = bind_p2_b5_07_effect(host, item, raw_effect)
-            if bound_b5_07 is not None:
-                return item, bound_b5_07
-        from .mana_casting_03_runtime import P2_B5_11_OPS, bind_p2_b5_11_effect
-        if raw_effect.get("op") in P2_B5_11_OPS:
-            bound_b5_11 = bind_p2_b5_11_effect(host, item, raw_effect)
-            if bound_b5_11 is not None:
-                return item, bound_b5_11
-        from .combat_triggers_tactical_battle_runtime import P2_B5_10_OPS, bind_p2_b5_10_effect
-        if raw_effect.get("op") in P2_B5_10_OPS:
-            bound_b5_10 = bind_p2_b5_10_effect(host, item, raw_effect)
-            if bound_b5_10 is not None:
-                return item, bound_b5_10
-        from .static_control_helicarrier_mister_runtime import P2_B5_16_OPS, bind_p2_b5_16_effect
-        if raw_effect.get("op") in P2_B5_16_OPS:
-            bound_b5_16 = bind_p2_b5_16_effect(host, item, raw_effect)
-            if bound_b5_16 is not None:
-                return item, bound_b5_16
-        from .static_control_vow_go_runtime import P2_B5_13_OPS, bind_p2_b5_13_effect
-        if raw_effect.get("op") in P2_B5_13_OPS:
-            bound_b5_13 = bind_p2_b5_13_effect(host, item, raw_effect)
-            if bound_b5_13 is not None:
-                return item, bound_b5_13
-        from .static_control_13_runtime import P2_B5_14_OPS, bind_p2_b5_14_effect
-        if raw_effect.get("op") in P2_B5_14_OPS:
-            bound_b5_14 = bind_p2_b5_14_effect(host, item, raw_effect)
-            if bound_b5_14 is not None:
-                return item, bound_b5_14
-        from .static_control_02_runtime import P2_B5_23_OPS, bind_p2_b5_23_effect
-        if raw_effect.get("op") in P2_B5_23_OPS:
-            bound_b5_23 = bind_p2_b5_23_effect(host, item, raw_effect)
-            if bound_b5_23 is not None:
-                return item, bound_b5_23
-        from .static_control_04_runtime import P2_B5_22_OPS, bind_p2_b5_22_effect
-        if raw_effect.get("op") in P2_B5_22_OPS:
-            bound_b5_22 = bind_p2_b5_22_effect(host, item, raw_effect)
-            if bound_b5_22 is not None:
-                return item, bound_b5_22
-        from .tokens_counters_claim_crossover_runtime import P2_B5_20_OPS, bind_p2_b5_20_effect
-        if raw_effect.get("op") in P2_B5_20_OPS:
-            bound_b5_20 = bind_p2_b5_20_effect(host, item, raw_effect)
-            if bound_b5_20 is not None:
-                return item, bound_b5_20
-        from .bounce_exile_murdock_pick_runtime import P2_B5_30_OPS, bind_p2_b5_30_effect
-        if raw_effect.get("op") in P2_B5_30_OPS:
-            bound_b5_30 = bind_p2_b5_30_effect(host, item, raw_effect)
-            if bound_b5_30 is not None:
-                return item, bound_b5_30
-        from .mana_casting_04_runtime import P2_B5_34_OPS, bind_p2_b5_34_effect
-        if raw_effect.get("op") in P2_B5_34_OPS:
-            bound_b5_34 = bind_p2_b5_34_effect(host, item, raw_effect)
-            if bound_b5_34 is not None:
-                return item, bound_b5_34
-        from .damage_removal_08_runtime import P2_B5_44_OPS, bind_p2_b5_44_effect
-        if raw_effect.get("op") in P2_B5_44_OPS:
-            bound_b5_44 = bind_p2_b5_44_effect(host, item, raw_effect)
-            if bound_b5_44 is not None:
-                return item, bound_b5_44
-        from .damage_removal_combustion_joo_runtime import P2_B5_45_OPS, bind_p2_b5_45_effect
-        if raw_effect.get("op") in P2_B5_45_OPS:
-            bound_b5_45 = bind_p2_b5_45_effect(host, item, raw_effect)
-            if bound_b5_45 is not None:
-                return item, bound_b5_45
-        from .mana_casting_turtle_desperate_runtime import P2_B5_47_OPS, bind_p2_b5_47_effect
-        if raw_effect.get("op") in P2_B5_47_OPS:
-            bound_b5_47 = bind_p2_b5_47_effect(host, item, raw_effect)
-            if bound_b5_47 is not None:
-                return item, bound_b5_47
-        from .tokens_counters_waterbending_sold_runtime import P2_B5_43_OPS, bind_p2_b5_43_effect
-        if raw_effect.get("op") in P2_B5_43_OPS:
-            bound_b5_43 = bind_p2_b5_43_effect(host, item, raw_effect)
-            if bound_b5_43 is not None:
-                return item, bound_b5_43
-        from .combat_triggers_06_runtime import P2_B5_48_OPS, bind_p2_b5_48_effect
-        if raw_effect.get("op") in P2_B5_48_OPS:
-            bound_b5_48 = bind_p2_b5_48_effect(host, item, raw_effect)
-            if bound_b5_48 is not None:
-                return item, bound_b5_48
-        from .draw_library_doomsday_doorman_runtime import P2_B5_27_OPS, bind_p2_b5_27_effect
-        if raw_effect.get("op") in P2_B5_27_OPS:
-            bound_b5_27 = bind_p2_b5_27_effect(host, item, raw_effect)
-            if bound_b5_27 is not None:
-                return item, bound_b5_27
-        from .combat_triggers_11_runtime import P2_B5_24_OPS, bind_p2_b5_24_effect
-        if raw_effect.get("op") in P2_B5_24_OPS:
-            bound_b5_24 = bind_p2_b5_24_effect(host, item, raw_effect)
-            if bound_b5_24 is not None:
-                return item, bound_b5_24
-        from .static_control_13_runtime import P2_B5_29_OPS, bind_p2_b5_29_effect
-        if raw_effect.get("op") in P2_B5_29_OPS:
-            bound_b5_29 = bind_p2_b5_29_effect(host, item, raw_effect)
-            if bound_b5_29 is not None:
-                return item, bound_b5_29
-        from .damage_removal_05_runtime import P2_B5_25_OPS, bind_p2_b5_25_effect
-        if raw_effect.get("op") in P2_B5_25_OPS:
-            bound_b5_25 = bind_p2_b5_25_effect(host, item, raw_effect)
-            if bound_b5_25 is not None:
-                return item, bound_b5_25
-        from .tokens_counters_09_runtime import P2_B5_32_OPS, bind_p2_b5_32_effect
-        if raw_effect.get("op") in P2_B5_32_OPS:
-            bound_b5_32 = bind_p2_b5_32_effect(host, item, raw_effect)
-            if bound_b5_32 is not None:
-                return item, bound_b5_32
-        from .combat_triggers_02_runtime import P2_B5_35_OPS, bind_p2_b5_35_effect
-        if raw_effect.get("op") in P2_B5_35_OPS:
-            bound_b5_35 = bind_p2_b5_35_effect(host, item, raw_effect)
-            if bound_b5_35 is not None:
-                return item, bound_b5_35
-        from .damage_removal_powerful_rhino_runtime import P2_B5_31_OPS, bind_p2_b5_31_effect
-        if raw_effect.get("op") in P2_B5_31_OPS:
-            bound_b5_31 = bind_p2_b5_31_effect(host, item, raw_effect)
-            if bound_b5_31 is not None:
-                return item, bound_b5_31
-        from .tokens_counters_giant_heir_runtime import P2_B6_09_OPS, bind_p2_b6_09_effect
-        if raw_effect.get("op") in P2_B6_09_OPS:
-            bound_b6_09 = bind_p2_b6_09_effect(host, item, raw_effect)
-            if bound_b6_09 is not None:
-                return item, bound_b6_09
-        from .damage_removal_insatiable_killing_runtime import P2_B6_10_OPS, bind_p2_b6_10_effect
-        if raw_effect.get("op") in P2_B6_10_OPS:
-            bound_b6_10 = bind_p2_b6_10_effect(host, item, raw_effect)
-            if bound_b6_10 is not None:
-                return item, bound_b6_10
-        from .damage_removal_whirlwind_flame_runtime import P2_B6_11_OPS, bind_p2_b6_11_effect
-        if raw_effect.get("op") in P2_B6_11_OPS:
-            bound_b6_11 = bind_p2_b6_11_effect(host, item, raw_effect)
-            if bound_b6_11 is not None:
-                return item, bound_b6_11
-        from .tokens_counters_blood_burn_runtime import P2_B6_13_OPS, bind_p2_b6_13_effect
-        if raw_effect.get("op") in P2_B6_13_OPS:
-            bound_b6_13 = bind_p2_b6_13_effect(host, item, raw_effect)
-            if bound_b6_13 is not None:
-                return item, bound_b6_13
-        from .mana_casting_tenacious_brazen_runtime import P2_B6_14_OPS, bind_p2_b6_14_effect
-        if raw_effect.get("op") in P2_B6_14_OPS:
-            bound_b6_14 = bind_p2_b6_14_effect(host, item, raw_effect)
-            if bound_b6_14 is not None:
-                return item, bound_b6_14
-        from .draw_library_caparocti_case_runtime import P2_B6_15_OPS, bind_p2_b6_15_effect
-        if raw_effect.get("op") in P2_B6_15_OPS:
-            bound_b6_15 = bind_p2_b6_15_effect(host, item, raw_effect)
-            if bound_b6_15 is not None:
-                return item, bound_b6_15
-        from .general_effects_curator_deepfathom_runtime import P2_B6_16_OPS, bind_p2_b6_16_effect
-        if raw_effect.get("op") in P2_B6_16_OPS:
-            bound_b6_16 = bind_p2_b6_16_effect(host, item, raw_effect)
-            if bound_b6_16 is not None:
-                return item, bound_b6_16
-        from .damage_removal_druidic_faerie_runtime import P2_B6_17_OPS, bind_p2_b6_17_effect
-        if raw_effect.get("op") in P2_B6_17_OPS:
-            bound_b6_17 = bind_p2_b6_17_effect(host, item, raw_effect)
-            if bound_b6_17 is not None:
-                return item, bound_b6_17
-        from .damage_removal_faerie_ill_runtime import P2_B6_18_OPS, bind_p2_b6_18_effect
-        if raw_effect.get("op") in P2_B6_18_OPS:
-            bound_b6_18 = bind_p2_b6_18_effect(host, item, raw_effect)
-            if bound_b6_18 is not None:
-                return item, bound_b6_18
-        from .combat_triggers_ent_gollum_runtime import P2_B6_31_OPS, bind_p2_b6_31_effect
-        if raw_effect.get("op") in P2_B6_31_OPS:
-            bound_b6_31 = bind_p2_b6_31_effect(host, item, raw_effect)
-            if bound_b6_31 is not None:
-                return item, bound_b6_31
-        from .tokens_counters_nimble_pippin_runtime import P2_B6_32_OPS, bind_p2_b6_32_effect
-        if raw_effect.get("op") in P2_B6_32_OPS:
-            bound_b6_32 = bind_p2_b6_32_effect(host, item, raw_effect)
-            if bound_b6_32 is not None:
-                return item, bound_b6_32
-        from .static_control_05_runtime import P2_B6_33_OPS, bind_p2_b6_33_effect
-        if raw_effect.get("op") in P2_B6_33_OPS:
-            bound_b6_33 = bind_p2_b6_33_effect(host, item, raw_effect)
-            if bound_b6_33 is not None:
-                return item, bound_b6_33
-        from .damage_removal_lay_volcanic_runtime import P2_B6_34_OPS, bind_p2_b6_34_effect
-        if raw_effect.get("op") in P2_B6_34_OPS:
-            bound_b6_34 = bind_p2_b6_34_effect(host, item, raw_effect)
-            if bound_b6_34 is not None:
-                return item, bound_b6_34
-        from .tokens_counters_unseal_elrond_runtime import P2_B6_35_OPS, bind_p2_b6_35_effect
-        if raw_effect.get("op") in P2_B6_35_OPS:
-            bound_b6_35 = bind_p2_b6_35_effect(host, item, raw_effect)
-            if bound_b6_35 is not None:
-                return item, bound_b6_35
-        from .modal_spells_gandalf_gix_runtime import P2_B6_36_OPS, bind_p2_b6_36_effect
-        if raw_effect.get("op") in P2_B6_36_OPS:
-            bound_b6_36 = bind_p2_b6_36_effect(host, item, raw_effect)
-            if bound_b6_36 is not None:
-                return item, bound_b6_36
-        from .tokens_counters_16_runtime import P2_B6_37_OPS, bind_p2_b6_37_effect
-        if raw_effect.get("op") in P2_B6_37_OPS:
-            bound_b6_37 = bind_p2_b6_37_effect(host, item, raw_effect)
-            if bound_b6_37 is not None:
-                return item, bound_b6_37
-        from .damage_removal_fertilid_sunder_runtime import P2_B6_39_OPS, bind_p2_b6_39_effect
-        if raw_effect.get("op") in P2_B6_39_OPS:
-            bound_b6_39 = bind_p2_b6_39_effect(host, item, raw_effect)
-            if bound_b6_39 is not None:
-                return item, bound_b6_39
-        from .static_control_tandem_porcelain_runtime import P2_B6_40_OPS, bind_p2_b6_40_effect
-        if raw_effect.get("op") in P2_B6_40_OPS:
-            bound_b6_40 = bind_p2_b6_40_effect(host, item, raw_effect)
-            if bound_b6_40 is not None:
-                return item, bound_b6_40
-        from .draw_library_anoint_compleat_runtime import P2_B6_41_OPS, bind_p2_b6_41_effect
-        if raw_effect.get("op") in P2_B6_41_OPS:
-            bound_b6_41 = bind_p2_b6_41_effect(host, item, raw_effect)
-            if bound_b6_41 is not None:
-                return item, bound_b6_41
-        from .tokens_counters_18_runtime import P2_B6_38_OPS, bind_p2_b6_38_effect
-        if raw_effect.get("op") in P2_B6_38_OPS:
-            bound_b6_38 = bind_p2_b6_38_effect(host, item, raw_effect)
-            if bound_b6_38 is not None:
-                return item, bound_b6_38
-        from .combat_triggers_hexgold_chandra_runtime import P2_B6_42_OPS, bind_p2_b6_42_effect
-        if raw_effect.get("op") in P2_B6_42_OPS:
-            bound_b6_42 = bind_p2_b6_42_effect(host, item, raw_effect)
-            if bound_b6_42 is not None:
-                return item, bound_b6_42
-        from .combat_triggers_enlarge_crypt_runtime import P2_B6_43_OPS, bind_p2_b6_43_effect
-        if raw_effect.get("op") in P2_B6_43_OPS:
-            bound_b6_43 = bind_p2_b6_43_effect(host, item, raw_effect)
-            if bound_b6_43 is not None:
-                return item, bound_b6_43
-        from .damage_removal_talon_coalborn_runtime import P2_B6_44_OPS, bind_p2_b6_44_effect
-        if raw_effect.get("op") in P2_B6_44_OPS:
-            bound_b6_44 = bind_p2_b6_44_effect(host, item, raw_effect)
-            if bound_b6_44 is not None:
-                return item, bound_b6_44
-        from .combat_triggers_09_runtime import P2_B6_45_OPS, bind_p2_b6_45_effect
-        if raw_effect.get("op") in P2_B6_45_OPS:
-            bound_b6_45 = bind_p2_b6_45_effect(host, item, raw_effect)
-            if bound_b6_45 is not None:
-                return item, bound_b6_45
-        from .reanimate_graveyard_miraculous_ob_runtime import P2_B6_46_OPS, bind_p2_b6_46_effect
-        if raw_effect.get("op") in P2_B6_46_OPS:
-            bound_b6_46 = bind_p2_b6_46_effect(host, item, raw_effect)
-            if bound_b6_46 is not None:
-                return item, bound_b6_46
-        from .combat_triggers_19_runtime import P2_B6_47_OPS, bind_p2_b6_47_effect
-        if raw_effect.get("op") in P2_B6_47_OPS:
-            bound_b6_47 = bind_p2_b6_47_effect(host, item, raw_effect)
-            if bound_b6_47 is not None:
-                return item, bound_b6_47
-        from .combat_triggers_goblin_interpret_runtime import P2_B6_48_OPS, bind_p2_b6_48_effect
-        if raw_effect.get("op") in P2_B6_48_OPS:
-            bound_b6_48 = bind_p2_b6_48_effect(host, item, raw_effect)
-            if bound_b6_48 is not None:
-                return item, bound_b6_48
-        from .tokens_counters_05_runtime import P2_B6_49_OPS, bind_p2_b6_49_effect
-        if raw_effect.get("op") in P2_B6_49_OPS:
-            bound_b6_49 = bind_p2_b6_49_effect(host, item, raw_effect)
-            if bound_b6_49 is not None:
-                return item, bound_b6_49
-        from .reanimate_graveyard_wizard_dread_runtime import P2_B6_50_OPS, bind_p2_b6_50_effect
-        if raw_effect.get("op") in P2_B6_50_OPS:
-            bound_b6_50 = bind_p2_b6_50_effect(host, item, raw_effect)
-            if bound_b6_50 is not None:
-                return item, bound_b6_50
-        from .tokens_counters_04_runtime import P2_B6_51_OPS, bind_p2_b6_51_effect
-        if raw_effect.get("op") in P2_B6_51_OPS:
-            bound_b6_51 = bind_p2_b6_51_effect(host, item, raw_effect)
-            if bound_b6_51 is not None:
-                return item, bound_b6_51
-        from .static_control_moonlight_pirated_runtime import P2_B6_52_OPS, bind_p2_b6_52_effect
-        if raw_effect.get("op") in P2_B6_52_OPS:
-            bound_b6_52 = bind_p2_b6_52_effect(host, item, raw_effect)
-            if bound_b6_52 is not None:
-                return item, bound_b6_52
-        from .bounce_exile_04_runtime import P2_B6_53_OPS, bind_p2_b6_53_effect
-        if raw_effect.get("op") in P2_B6_53_OPS:
-            bound_b6_53 = bind_p2_b6_53_effect(host, item, raw_effect)
-            if bound_b6_53 is not None:
-                return item, bound_b6_53
-        from .static_control_01_runtime import P2_B6_54_OPS, bind_p2_b6_54_effect
-        if raw_effect.get("op") in P2_B6_54_OPS:
-            bound_b6_54 = bind_p2_b6_54_effect(host, item, raw_effect)
-            if bound_b6_54 is not None:
-                return item, bound_b6_54
-        from .draw_library_04_runtime import P2_B6_55_OPS, bind_p2_b6_55_effect
-        if raw_effect.get("op") in P2_B6_55_OPS:
-            bound_b6_55 = bind_p2_b6_55_effect(host, item, raw_effect)
-            if bound_b6_55 is not None:
-                return item, bound_b6_55
-        from .damage_removal_voltage_banishing_runtime import P2_B6_57_OPS, bind_p2_b6_57_effect
-        if raw_effect.get("op") in P2_B6_57_OPS:
-            bound_b6_57 = bind_p2_b6_57_effect(host, item, raw_effect)
-            if bound_b6_57 is not None:
-                return item, bound_b6_57
-        from .draw_library_09_runtime import P2_B6_58_OPS, bind_p2_b6_58_effect
-        if raw_effect.get("op") in P2_B6_58_OPS:
-            bound_b6_58 = bind_p2_b6_58_effect(host, item, raw_effect)
-            if bound_b6_58 is not None:
-                return item, bound_b6_58
-        from .reanimate_graveyard_scrap_soul_runtime import P2_B6_60_OPS, bind_p2_b6_60_effect
-        if raw_effect.get("op") in P2_B6_60_OPS:
-            bound_b6_60 = bind_p2_b6_60_effect(host, item, raw_effect)
-            if bound_b6_60 is not None:
-                return item, bound_b6_60
-        from .combat_triggers_16_runtime import P2_B6_56_OPS, bind_p2_b6_56_effect
-        if raw_effect.get("op") in P2_B6_56_OPS:
-            bound_b6_56 = bind_p2_b6_56_effect(host, item, raw_effect)
-            if bound_b6_56 is not None:
-                return item, bound_b6_56
-        from .damage_removal_09_runtime import P2_B6_59_OPS, bind_p2_b6_59_effect
-        if raw_effect.get("op") in P2_B6_59_OPS:
-            bound_b6_59 = bind_p2_b6_59_effect(host, item, raw_effect)
-            if bound_b6_59 is not None:
-                return item, bound_b6_59
-        from .combat_triggers_18_runtime import P2_B7_01_OPS, bind_p2_b7_01_effect
-        if raw_effect.get("op") in P2_B7_01_OPS:
-            bound_b7_01 = bind_p2_b7_01_effect(host, item, raw_effect)
-            if bound_b7_01 is not None:
-                return item, bound_b7_01
-        from .damage_removal_10_runtime import P2_B7_02_OPS, bind_p2_b7_02_effect
-        if raw_effect.get("op") in P2_B7_02_OPS:
-            bound_b7_02 = bind_p2_b7_02_effect(host, item, raw_effect)
-            if bound_b7_02 is not None:
-                return item, bound_b7_02
-        from .damage_removal_consuming_burning_runtime import P2_B7_03_OPS, bind_p2_b7_03_effect
-        if raw_effect.get("op") in P2_B7_03_OPS:
-            bound_b7_03 = bind_p2_b7_03_effect(host, item, raw_effect)
-            if bound_b7_03 is not None:
-                return item, bound_b7_03
-        from .tokens_counters_15_runtime import P2_B7_04_OPS, bind_p2_b7_04_effect
-        if raw_effect.get("op") in P2_B7_04_OPS:
-            bound_b7_04 = bind_p2_b7_04_effect(host, item, raw_effect)
-            if bound_b7_04 is not None:
-                return item, bound_b7_04
-        from .draw_library_10_runtime import P2_B7_05_OPS, bind_p2_b7_05_effect
-        if raw_effect.get("op") in P2_B7_05_OPS:
-            bound_b7_05 = bind_p2_b7_05_effect(host, item, raw_effect)
-            if bound_b7_05 is not None:
-                return item, bound_b7_05
-        from .draw_library_02_runtime import P2_B7_06_OPS, bind_p2_b7_06_effect
-        if raw_effect.get("op") in P2_B7_06_OPS:
-            bound_b7_06 = bind_p2_b7_06_effect(host, item, raw_effect)
-            if bound_b7_06 is not None:
-                return item, bound_b7_06
-        from .static_control_bruenor_choose_runtime import P2_B7_07_OPS, bind_p2_b7_07_effect
-        if raw_effect.get("op") in P2_B7_07_OPS:
-            bound_b7_07 = bind_p2_b7_07_effect(host, item, raw_effect)
-            if bound_b7_07 is not None:
-                return item, bound_b7_07
-        from .damage_removal_09_runtime import P2_B7_08_OPS, bind_p2_b7_08_effect
-        if raw_effect.get("op") in P2_B7_08_OPS:
-            bound_b7_08 = bind_p2_b7_08_effect(host, item, raw_effect)
-            if bound_b7_08 is not None:
-                return item, bound_b7_08
-        from .mana_casting_05_runtime import P2_B7_09_OPS, bind_p2_b7_09_effect
-        if raw_effect.get("op") in P2_B7_09_OPS:
-            bound_b7_09 = bind_p2_b7_09_effect(host, item, raw_effect)
-            if bound_b7_09 is not None:
-                return item, bound_b7_09
-        from .draw_library_emergent_exponential_runtime import P2_B7_10_OPS, bind_p2_b7_10_effect
-        if raw_effect.get("op") in P2_B7_10_OPS:
-            bound_b7_10 = bind_p2_b7_10_effect(host, item, raw_effect)
-            if bound_b7_10 is not None:
-                return item, bound_b7_10
-        from .damage_removal_farideh_flunk_runtime import P2_B7_11_OPS, bind_p2_b7_11_effect
-        if raw_effect.get("op") in P2_B7_11_OPS:
-            bound_b7_11 = bind_p2_b7_11_effect(host, item, raw_effect)
-            if bound_b7_11 is not None:
-                return item, bound_b7_11
-        from .draw_library_graven_karfell_runtime import P2_B7_12_OPS, bind_p2_b7_12_effect
-        if raw_effect.get("op") in P2_B7_12_OPS:
-            bound_b7_12 = bind_p2_b7_12_effect(host, item, raw_effect)
-            if bound_b7_12 is not None:
-                return item, bound_b7_12
-        from .modal_spells_lorehold_meteor_runtime import P2_B7_13_OPS, bind_p2_b7_13_effect
-        if raw_effect.get("op") in P2_B7_13_OPS:
-            bound_b7_13 = bind_p2_b7_13_effect(host, item, raw_effect)
-            if bound_b7_13 is not None:
-                return item, bound_b7_13
-        from .static_control_15_runtime import P2_B7_14_OPS, bind_p2_b7_14_effect
-        if raw_effect.get("op") in P2_B7_14_OPS:
-            bound_b7_14 = bind_p2_b7_14_effect(host, item, raw_effect)
-            if bound_b7_14 is not None:
-                return item, bound_b7_14
-        from .static_control_15_runtime import P2_B7_17_OPS, bind_p2_b7_17_effect
-        if raw_effect.get("op") in P2_B7_17_OPS:
-            bound_b7_17 = bind_p2_b7_17_effect(host, item, raw_effect)
-            if bound_b7_17 is not None:
-                return item, bound_b7_17
-        from .damage_removal_10_runtime import P2_B7_18_OPS, bind_p2_b7_18_effect
-        if raw_effect.get("op") in P2_B7_18_OPS:
-            bound_b7_18 = bind_p2_b7_18_effect(host, item, raw_effect)
-            if bound_b7_18 is not None:
-                return item, bound_b7_18
-        from .combat_triggers_19_runtime import P2_B7_24_OPS, bind_p2_b7_24_effect
-        if raw_effect.get("op") in P2_B7_24_OPS:
-            bound_b7_24 = bind_p2_b7_24_effect(host, item, raw_effect)
-            if bound_b7_24 is not None:
-                return item, bound_b7_24
-        from .tokens_counters_18_runtime import P2_B7_15_OPS, bind_p2_b7_15_effect
-        if raw_effect.get("op") in P2_B7_15_OPS:
-            bound_b7_15 = bind_p2_b7_15_effect(host, item, raw_effect)
-            if bound_b7_15 is not None:
-                return item, bound_b7_15
-        from .reanimate_graveyard_03_runtime import P2_B7_16_OPS, bind_p2_b7_16_effect
-        if raw_effect.get("op") in P2_B7_16_OPS:
-            bound_b7_16 = bind_p2_b7_16_effect(host, item, raw_effect)
-            if bound_b7_16 is not None:
-                return item, bound_b7_16
-        from .mana_casting_experimental_pollywog_runtime import P2_B7_19_OPS, bind_p2_b7_19_effect
-        if raw_effect.get("op") in P2_B7_19_OPS:
-            bound_b7_19 = bind_p2_b7_19_effect(host, item, raw_effect)
-            if bound_b7_19 is not None:
-                return item, bound_b7_19
-        from .bounce_exile_01_runtime import P2_B7_20_OPS, bind_p2_b7_20_effect
-        if raw_effect.get("op") in P2_B7_20_OPS:
-            bound_b7_20 = bind_p2_b7_20_effect(host, item, raw_effect)
-            if bound_b7_20 is not None:
-                return item, bound_b7_20
-        from .damage_removal_pestilent_redcap_runtime import P2_B7_21_OPS, bind_p2_b7_21_effect
-        if raw_effect.get("op") in P2_B7_21_OPS:
-            bound_b7_21 = bind_p2_b7_21_effect(host, item, raw_effect)
-            if bound_b7_21 is not None:
-                return item, bound_b7_21
-        from .combat_triggers_19_runtime import P2_B7_22_OPS, bind_p2_b7_22_effect
-        if raw_effect.get("op") in P2_B7_22_OPS:
-            bound_b7_22 = bind_p2_b7_22_effect(host, item, raw_effect)
-            if bound_b7_22 is not None:
-                return item, bound_b7_22
-        from .damage_removal_draconic_riddle_runtime import P2_B7_23_OPS, bind_p2_b7_23_effect
-        if raw_effect.get("op") in P2_B7_23_OPS:
-            bound_b7_23 = bind_p2_b7_23_effect(host, item, raw_effect)
-            if bound_b7_23 is not None:
-                return item, bound_b7_23
-        from .damage_removal_flames_homing_runtime import P2_B7_25_OPS, bind_p2_b7_25_effect
-        if raw_effect.get("op") in P2_B7_25_OPS:
-            bound_b7_25 = bind_p2_b7_25_effect(host, item, raw_effect)
-            if bound_b7_25 is not None:
-                return item, bound_b7_25
-        from .mana_casting_sarkhan_settle_runtime import P2_B7_26_OPS, bind_p2_b7_26_effect
-        if raw_effect.get("op") in P2_B7_26_OPS:
-            bound_b7_26 = bind_p2_b7_26_effect(host, item, raw_effect)
-            if bound_b7_26 is not None:
-                return item, bound_b7_26
-        from .static_control_10_runtime import P2_B7_29_OPS, bind_p2_b7_29_effect
-        if raw_effect.get("op") in P2_B7_29_OPS:
-            bound_b7_29 = bind_p2_b7_29_effect(host, item, raw_effect)
-            if bound_b7_29 is not None:
-                return item, bound_b7_29
-        from .reanimate_graveyard_thassa_growth_runtime import P2_B7_30_OPS, bind_p2_b7_30_effect
-        if raw_effect.get("op") in P2_B7_30_OPS:
-            bound_b7_30 = bind_p2_b7_30_effect(host, item, raw_effect)
-            if bound_b7_30 is not None:
-                return item, bound_b7_30
-        from .tokens_counters_keral_liliana_runtime import P2_B7_27_OPS, bind_p2_b7_27_effect
-        if raw_effect.get("op") in P2_B7_27_OPS:
-            bound_b7_27 = bind_p2_b7_27_effect(host, item, raw_effect)
-            if bound_b7_27 is not None:
-                return item, bound_b7_27
-        from .combat_triggers_mass_cavalcade_runtime import P2_B7_28_OPS, bind_p2_b7_28_effect
-        if raw_effect.get("op") in P2_B7_28_OPS:
-            bound_b7_28 = bind_p2_b7_28_effect(host, item, raw_effect)
-            if bound_b7_28 is not None:
-                return item, bound_b7_28
-        from .static_control_15_runtime import P2_B7_31_OPS, bind_p2_b7_31_effect
-        if raw_effect.get("op") in P2_B7_31_OPS:
-            bound_b7_31 = bind_p2_b7_31_effect(host, item, raw_effect)
-            if bound_b7_31 is not None:
-                return item, bound_b7_31
-        from .reanimate_graveyard_03_runtime import P2_B7_32_OPS, bind_p2_b7_32_effect
-        if raw_effect.get("op") in P2_B7_32_OPS:
-            bound_b7_32 = bind_p2_b7_32_effect(host, item, raw_effect)
-            if bound_b7_32 is not None:
-                return item, bound_b7_32
-        from .tokens_counters_15_runtime import P2_B7_33_OPS, bind_p2_b7_33_effect
-        if raw_effect.get("op") in P2_B7_33_OPS:
-            bound_b7_33 = bind_p2_b7_33_effect(host, item, raw_effect)
-            if bound_b7_33 is not None:
-                return item, bound_b7_33
-        from .draw_library_10_runtime import P2_B7_34_OPS, bind_p2_b7_34_effect
-        if raw_effect.get("op") in P2_B7_34_OPS:
-            bound_b7_34 = bind_p2_b7_34_effect(host, item, raw_effect)
-            if bound_b7_34 is not None:
-                return item, bound_b7_34
-        from .combat_triggers_18_runtime import P2_B7_35_OPS, bind_p2_b7_35_effect
-        if raw_effect.get("op") in P2_B7_35_OPS:
-            bound_b7_35 = bind_p2_b7_35_effect(host, item, raw_effect)
-            if bound_b7_35 is not None:
-                return item, bound_b7_35
-        from .damage_removal_10_runtime import P2_B7_36_OPS, bind_p2_b7_36_effect
-        if raw_effect.get("op") in P2_B7_36_OPS:
-            bound_b7_36 = bind_p2_b7_36_effect(host, item, raw_effect)
-            if bound_b7_36 is not None:
-                return item, bound_b7_36
-        from .damage_removal_rakdos_dovin_runtime import P2_B7_38_OPS, bind_p2_b7_38_effect
-        if raw_effect.get("op") in P2_B7_38_OPS:
-            bound_b7_38 = bind_p2_b7_38_effect(host, item, raw_effect)
-            if bound_b7_38 is not None:
-                return item, bound_b7_38
-        from .combat_triggers_vigor_agrus_runtime import P2_B7_39_OPS, bind_p2_b7_39_effect
-        if raw_effect.get("op") in P2_B7_39_OPS:
-            bound_b7_39 = bind_p2_b7_39_effect(host, item, raw_effect)
-            if bound_b7_39 is not None:
-                return item, bound_b7_39
-        from .damage_removal_invoke_savra_runtime import P2_B7_40_OPS, bind_p2_b7_40_effect
-        if raw_effect.get("op") in P2_B7_40_OPS:
-            bound_b7_40 = bind_p2_b7_40_effect(host, item, raw_effect)
-            if bound_b7_40 is not None:
-                return item, bound_b7_40
-        from .damage_removal_brightflame_cerebral_runtime import P2_B7_41_OPS, bind_p2_b7_41_effect
-        if raw_effect.get("op") in P2_B7_41_OPS:
-            bound_b7_41 = bind_p2_b7_41_effect(host, item, raw_effect)
-            if bound_b7_41 is not None:
-                return item, bound_b7_41
-        from .modal_spells_dimir_drown_runtime import P2_B7_42_OPS, bind_p2_b7_42_effect
-        if raw_effect.get("op") in P2_B7_42_OPS:
-            bound_b7_42 = bind_p2_b7_42_effect(host, item, raw_effect)
-            if bound_b7_42 is not None:
-                return item, bound_b7_42
-        from .draw_library_06_runtime import P2_B7_37_OPS, bind_p2_b7_37_effect
-        if raw_effect.get("op") in P2_B7_37_OPS:
-            bound_b7_37 = bind_p2_b7_37_effect(host, item, raw_effect)
-            if bound_b7_37 is not None:
-                return item, bound_b7_37
-        from .clue_end_step_and_exile_burn import CLUE_CHEATING_AND_EXILE_BURN_OPS, bind_clue_end_step_and_exile_burn_effect
-        if raw_effect.get("op") in CLUE_CHEATING_AND_EXILE_BURN_OPS:
-            bound_clue_burn = bind_clue_end_step_and_exile_burn_effect(host, item, raw_effect)
-            if bound_clue_burn is not None:
-                return item, bound_clue_burn
-        from .mass_sacrifice_and_spell_regrowth import MASS_SACRIFICE_AND_SPELL_REGROWTH_OPS, bind_mass_sacrifice_and_spell_regrowth_effect
-        if raw_effect.get("op") in MASS_SACRIFICE_AND_SPELL_REGROWTH_OPS:
-            bound_sac_regrow = bind_mass_sacrifice_and_spell_regrowth_effect(host, item, raw_effect)
-            if bound_sac_regrow is not None:
-                return item, bound_sac_regrow
-        from .block_burn_and_escalate_modes import BLOCK_BURN_AND_ESCALATE_OPS, bind_block_burn_or_escalate_effect
-        if raw_effect.get("op") in BLOCK_BURN_AND_ESCALATE_OPS:
-            bound_block_esc = bind_block_burn_or_escalate_effect(host, item, raw_effect)
-            if bound_block_esc is not None:
-                return item, bound_block_esc
-        from .ally_forced_attack_and_player_board_ping import ALLY_FORCED_ATTACK_AND_PLAYER_BOARD_PING_OPS, bind_ally_forced_attack_and_player_board_ping_effect
-        if raw_effect.get("op") in ALLY_FORCED_ATTACK_AND_PLAYER_BOARD_PING_OPS:
-            bound_ally_ping = bind_ally_forced_attack_and_player_board_ping_effect(host, item, raw_effect)
-            if bound_ally_ping is not None:
-                return item, bound_ally_ping
-        from .greatest_toughness_draw_and_regrow_shrink import GREATEST_TOUGHNESS_DRAW_AND_REGROW_SHRINK_OPS, bind_greatest_toughness_draw_and_regrow_shrink_effect
-        if raw_effect.get("op") in GREATEST_TOUGHNESS_DRAW_AND_REGROW_SHRINK_OPS:
-            bound_tough_regrow = bind_greatest_toughness_draw_and_regrow_shrink_effect(host, item, raw_effect)
-            if bound_tough_regrow is not None:
-                return item, bound_tough_regrow
-        from .upkeep_discard_and_cant_block_ping import UPKEEP_DISCARD_AND_CANT_BLOCK_PING_OPS, bind_upkeep_discard_and_cant_block_ping_effect
-        if raw_effect.get("op") in UPKEEP_DISCARD_AND_CANT_BLOCK_PING_OPS:
-            bound_upkeep_ping = bind_upkeep_discard_and_cant_block_ping_effect(host, item, raw_effect)
-            if bound_upkeep_ping is not None:
-                return item, bound_upkeep_ping
-        from .dragon_reveal_edict_and_attack_drain import DRAGON_REVEAL_EDICT_AND_ATTACK_DRAIN_OPS, bind_dragon_reveal_edict_and_attack_drain_effect
-        if raw_effect.get("op") in DRAGON_REVEAL_EDICT_AND_ATTACK_DRAIN_OPS:
-            bound_dragon_drain = bind_dragon_reveal_edict_and_attack_drain_effect(host, item, raw_effect)
-            if bound_dragon_drain is not None:
-                return item, bound_dragon_drain
-        from .graveyard_exile_token_and_colorless_shield import GRAVEYARD_EXILE_TOKEN_AND_COLORLESS_SHIELD_OPS, bind_graveyard_exile_token_and_colorless_shield_effect
-        if raw_effect.get("op") in GRAVEYARD_EXILE_TOKEN_AND_COLORLESS_SHIELD_OPS:
-            bound_gy_shield = bind_graveyard_exile_token_and_colorless_shield_effect(host, item, raw_effect)
-            if bound_gy_shield is not None:
-                return item, bound_gy_shield
-        from .dragon_reveal_counter_and_scorn import DRAGON_REVEAL_COUNTER_AND_SCORN_OPS, bind_dragon_reveal_counter_and_scorn_effect
-        if raw_effect.get("op") in DRAGON_REVEAL_COUNTER_AND_SCORN_OPS:
-            bound_dragon_scorn = bind_dragon_reveal_counter_and_scorn_effect(host, item, raw_effect)
-            if bound_dragon_scorn is not None:
-                return item, bound_dragon_scorn
-        from .end_step_bolster_and_toughness_fight import END_STEP_BOLSTER_AND_TOUGHNESS_FIGHT_OPS, bind_end_step_bolster_and_toughness_fight_effect
-        if raw_effect.get("op") in END_STEP_BOLSTER_AND_TOUGHNESS_FIGHT_OPS:
-            bound_bolster_fight = bind_end_step_bolster_and_toughness_fight_effect(host, item, raw_effect)
-            if bound_bolster_fight is not None:
-                return item, bound_bolster_fight
-        from .warrior_hand_discard_and_attack_firebreathing import WARRIOR_HAND_DISCARD_AND_ATTACK_FIREBREATHING_OPS, bind_warrior_hand_discard_and_attack_firebreathing_effect
-        if raw_effect.get("op") in WARRIOR_HAND_DISCARD_AND_ATTACK_FIREBREATHING_OPS:
-            bound_warrior_fb = bind_warrior_hand_discard_and_attack_firebreathing_effect(host, item, raw_effect)
-            if bound_warrior_fb is not None:
-                return item, bound_warrior_fb
-        from .no_regen_burn_and_unblocked_draw import NO_REGEN_BURN_AND_UNBLOCKED_DRAW_OPS, bind_no_regen_burn_and_unblocked_draw_effect
-        if raw_effect.get("op") in NO_REGEN_BURN_AND_UNBLOCKED_DRAW_OPS:
-            bound_nr_ud = bind_no_regen_burn_and_unblocked_draw_effect(host, item, raw_effect)
-            if bound_nr_ud is not None:
-                return item, bound_nr_ud
-        from .forced_block_lure_and_counter_scaled_burn import FORCED_BLOCK_LURE_AND_COUNTER_SCALED_BURN_OPS, bind_forced_block_lure_and_counter_scaled_burn_effect
-        if raw_effect.get("op") in FORCED_BLOCK_LURE_AND_COUNTER_SCALED_BURN_OPS:
-            bound_lure_burn = bind_forced_block_lure_and_counter_scaled_burn_effect(host, item, raw_effect)
-            if bound_lure_burn is not None:
-                return item, bound_lure_burn
-        from .modal_charm_and_graveyard_exile_growth import MODAL_CHARM_AND_GRAVEYARD_EXILE_GROWTH_OPS, bind_modal_charm_and_graveyard_exile_growth_effect
-        if raw_effect.get("op") in MODAL_CHARM_AND_GRAVEYARD_EXILE_GROWTH_OPS:
-            bound_charm_gy = bind_modal_charm_and_graveyard_exile_growth_effect(host, item, raw_effect)
-            if bound_charm_gy is not None:
-                return item, bound_charm_gy
-        from .entwine_land_animation_and_goblin_death_flip import ENTWINE_LAND_ANIMATION_AND_GOBLIN_DEATH_FLIP_OPS, bind_entwine_land_animation_and_goblin_death_flip_effect
-        if raw_effect.get("op") in ENTWINE_LAND_ANIMATION_AND_GOBLIN_DEATH_FLIP_OPS:
-            bound_entwine_gob = bind_entwine_land_animation_and_goblin_death_flip_effect(host, item, raw_effect)
-            if bound_entwine_gob is not None:
-                return item, bound_entwine_gob
-        from .nonartifact_destroy_mill_and_combat_bounce import NONARTIFACT_DESTROY_MILL_AND_COMBAT_BOUNCE_OPS, bind_nonartifact_destroy_mill_and_combat_bounce_effect
-        if raw_effect.get("op") in NONARTIFACT_DESTROY_MILL_AND_COMBAT_BOUNCE_OPS:
-            bound_na_cb = bind_nonartifact_destroy_mill_and_combat_bounce_effect(host, item, raw_effect)
-            if bound_na_cb is not None:
-                return item, bound_na_cb
-        from .no_regen_scry_burn_and_aura_bounce import NO_REGEN_SCRY_BURN_AND_AURA_BOUNCE_OPS, bind_no_regen_scry_burn_and_aura_bounce_effect
-        if raw_effect.get("op") in NO_REGEN_SCRY_BURN_AND_AURA_BOUNCE_OPS:
-            bound_nrs_ab = bind_no_regen_scry_burn_and_aura_bounce_effect(host, item, raw_effect)
-            if bound_nrs_ab is not None:
-                return item, bound_nrs_ab
-        from .spell_regrow_exile_and_enchantment_burn import SPELL_REGROW_EXILE_AND_ENCHANTMENT_BURN_OPS, bind_spell_regrow_exile_and_enchantment_burn_effect
-        if raw_effect.get("op") in SPELL_REGROW_EXILE_AND_ENCHANTMENT_BURN_OPS:
-            bound_sr_eb = bind_spell_regrow_exile_and_enchantment_burn_effect(host, item, raw_effect)
-            if bound_sr_eb is not None:
-                return item, bound_sr_eb
-        from .empty_hand_draw_replace_and_delayed_reanimate import EMPTY_HAND_DRAW_REPLACE_AND_DELAYED_REANIMATE_OPS, bind_empty_hand_draw_replace_and_delayed_reanimate_effect
-        if raw_effect.get("op") in EMPTY_HAND_DRAW_REPLACE_AND_DELAYED_REANIMATE_OPS:
-            bound_eh_dr = bind_empty_hand_draw_replace_and_delayed_reanimate_effect(host, item, raw_effect)
-            if bound_eh_dr is not None:
-                return item, bound_eh_dr
-        from .combat_damage_draw_and_upkeep_top_land import COMBAT_DAMAGE_DRAW_AND_UPKEEP_TOP_LAND_OPS, bind_combat_damage_draw_and_upkeep_top_land_effect
-        if raw_effect.get("op") in COMBAT_DAMAGE_DRAW_AND_UPKEEP_TOP_LAND_OPS:
-            bound_cd_utl = bind_combat_damage_draw_and_upkeep_top_land_effect(host, item, raw_effect)
-            if bound_cd_utl is not None:
-                return item, bound_cd_utl
-        from .power_toughness_lifegain_and_monocolor_block_lock import POWER_TOUGHNESS_LIFEGAIN_AND_MONOCOLOR_BLOCK_LOCK_OPS, bind_power_toughness_lifegain_and_monocolor_block_lock_effect
-        if raw_effect.get("op") in POWER_TOUGHNESS_LIFEGAIN_AND_MONOCOLOR_BLOCK_LOCK_OPS:
-            bound_pt_mbl = bind_power_toughness_lifegain_and_monocolor_block_lock_effect(host, item, raw_effect)
-            if bound_pt_mbl is not None:
-                return item, bound_pt_mbl
-        from .graveyard_regrow_power_burn_and_combat_mass_bounce import GRAVEYARD_REGROW_POWER_BURN_AND_COMBAT_MASS_BOUNCE_OPS, bind_graveyard_regrow_power_burn_and_combat_mass_bounce_effect
-        if raw_effect.get("op") in GRAVEYARD_REGROW_POWER_BURN_AND_COMBAT_MASS_BOUNCE_OPS:
-            bound_gr_cmb = bind_graveyard_regrow_power_burn_and_combat_mass_bounce_effect(host, item, raw_effect)
-            if bound_gr_cmb is not None:
-                return item, bound_gr_cmb
-        from .player_burn_discard_and_reanimate_mana_anthem import PLAYER_BURN_DISCARD_AND_REANIMATE_MANA_ANTHEM_OPS, bind_player_burn_discard_and_reanimate_mana_anthem_effect
-        if raw_effect.get("op") in PLAYER_BURN_DISCARD_AND_REANIMATE_MANA_ANTHEM_OPS:
-            bound_pb_rma = bind_player_burn_discard_and_reanimate_mana_anthem_effect(host, item, raw_effect)
-            if bound_pb_rma is not None:
-                return item, bound_pb_rma
-        from .upkeep_life_threshold_loss_and_etb_creature_fight import UPKEEP_LIFE_THRESHOLD_LOSS_AND_ETB_CREATURE_FIGHT_OPS, bind_upkeep_life_threshold_loss_and_etb_creature_fight_effect
-        if raw_effect.get("op") in UPKEEP_LIFE_THRESHOLD_LOSS_AND_ETB_CREATURE_FIGHT_OPS:
-            bound_ul_ecf = bind_upkeep_life_threshold_loss_and_etb_creature_fight_effect(host, item, raw_effect)
-            if bound_ul_ecf is not None:
-                return item, bound_ul_ecf
-        from .plus_counter_transfer_and_mill_creature_draw import PLUS_COUNTER_TRANSFER_AND_MILL_CREATURE_DRAW_OPS, bind_plus_counter_transfer_and_mill_creature_draw_effect
-        if raw_effect.get("op") in PLUS_COUNTER_TRANSFER_AND_MILL_CREATURE_DRAW_OPS:
-            bound_pc_mcd = bind_plus_counter_transfer_and_mill_creature_draw_effect(host, item, raw_effect)
-            if bound_pc_mcd is not None:
-                return item, bound_pc_mcd
-        from .opponent_cant_block_and_artifact_land_sacrifice_burn import OPPONENT_CANT_BLOCK_AND_ARTIFACT_LAND_SACRIFICE_BURN_OPS, bind_opponent_cant_block_and_artifact_land_sacrifice_burn_effect
-        if raw_effect.get("op") in OPPONENT_CANT_BLOCK_AND_ARTIFACT_LAND_SACRIFICE_BURN_OPS:
-            bound_ocb_als = bind_opponent_cant_block_and_artifact_land_sacrifice_burn_effect(host, item, raw_effect)
-            if bound_ocb_als is not None:
-                return item, bound_ocb_als
-        from .shuffle_top_free_cast_and_land_destroy_mill import SHUFFLE_TOP_FREE_CAST_AND_LAND_DESTROY_MILL_OPS, bind_shuffle_top_free_cast_and_land_destroy_mill_effect
-        if raw_effect.get("op") in SHUFFLE_TOP_FREE_CAST_AND_LAND_DESTROY_MILL_OPS:
-            bound_st_ldm = bind_shuffle_top_free_cast_and_land_destroy_mill_effect(host, item, raw_effect)
-            if bound_st_ldm is not None:
-                return item, bound_st_ldm
-        from .creature_counter_power_burn_and_color_pair_lifegain import CREATURE_COUNTER_POWER_BURN_AND_COLOR_PAIR_LIFEGAIN_OPS, bind_creature_counter_power_burn_and_color_pair_lifegain_effect
-        if raw_effect.get("op") in CREATURE_COUNTER_POWER_BURN_AND_COLOR_PAIR_LIFEGAIN_OPS:
-            bound_ccp_cpl = bind_creature_counter_power_burn_and_color_pair_lifegain_effect(host, item, raw_effect)
-            if bound_ccp_cpl is not None:
-                return item, bound_ccp_cpl
-        from .upkeep_top_spell_cast_and_guildmage_spell_copy import UPKEEP_TOP_SPELL_CAST_AND_GUILDMAGE_SPELL_COPY_OPS, bind_upkeep_top_spell_cast_and_guildmage_spell_copy_effect
-        if raw_effect.get("op") in UPKEEP_TOP_SPELL_CAST_AND_GUILDMAGE_SPELL_COPY_OPS:
-            bound_utsc_gsc = bind_upkeep_top_spell_cast_and_guildmage_spell_copy_effect(host, item, raw_effect)
-            if bound_utsc_gsc is not None:
-                return item, bound_utsc_gsc
-        from .charge_counter_spell_burn_and_zenith_exile_shuffle import CHARGE_COUNTER_SPELL_BURN_AND_ZENITH_EXILE_SHUFFLE_OPS, bind_charge_counter_spell_burn_and_zenith_exile_shuffle_effect
-        if raw_effect.get("op") in CHARGE_COUNTER_SPELL_BURN_AND_ZENITH_EXILE_SHUFFLE_OPS:
-            bound_ccs_zes = bind_charge_counter_spell_burn_and_zenith_exile_shuffle_effect(host, item, raw_effect)
-            if bound_ccs_zes is not None:
-                return item, bound_ccs_zes
-        from .team_pump_must_block_and_destroy_shrink_others import TEAM_PUMP_MUST_BLOCK_AND_DESTROY_SHRINK_OTHERS_OPS, bind_team_pump_must_block_and_destroy_shrink_others_effect
-        if raw_effect.get("op") in TEAM_PUMP_MUST_BLOCK_AND_DESTROY_SHRINK_OTHERS_OPS:
-            bound_tpm_dso = bind_team_pump_must_block_and_destroy_shrink_others_effect(host, item, raw_effect)
-            if bound_tpm_dso is not None:
-                return item, bound_tpm_dso
-        from .damage_redirect_shield_and_combat_damage_exile_mill import DAMAGE_REDIRECT_SHIELD_AND_COMBAT_DAMAGE_EXILE_MILL_OPS, bind_damage_redirect_shield_and_combat_damage_exile_mill_effect
-        if raw_effect.get("op") in DAMAGE_REDIRECT_SHIELD_AND_COMBAT_DAMAGE_EXILE_MILL_OPS:
-            bound_drs_cdem = bind_damage_redirect_shield_and_combat_damage_exile_mill_effect(host, item, raw_effect)
-            if bound_drs_cdem is not None:
-                return item, bound_drs_cdem
-        from .graveyard_named_copy_exile_and_soulbond_attack_block_gate import GRAVEYARD_NAMED_COPY_EXILE_AND_SOULBOND_ATTACK_BLOCK_GATE_OPS, bind_graveyard_named_copy_exile_and_soulbond_attack_block_gate_effect
-        if raw_effect.get("op") in GRAVEYARD_NAMED_COPY_EXILE_AND_SOULBOND_ATTACK_BLOCK_GATE_OPS:
-            bound_gnc_sabg = bind_graveyard_named_copy_exile_and_soulbond_attack_block_gate_effect(host, item, raw_effect)
-            if bound_gnc_sabg is not None:
-                return item, bound_gnc_sabg
-        from .regrow_creature_edict_and_paired_pump_eot import REGROW_CREATURE_EDICT_AND_PAIRED_PUMP_EOT_OPS, bind_regrow_creature_edict_and_paired_pump_eot_effect
-        if raw_effect.get("op") in REGROW_CREATURE_EDICT_AND_PAIRED_PUMP_EOT_OPS:
-            bound_rce_ppe = bind_regrow_creature_edict_and_paired_pump_eot_effect(host, item, raw_effect)
-            if bound_rce_ppe is not None:
-                return item, bound_rce_ppe
-        from .landfall_player_creature_burn_and_fling_smaller_ally import LANDFALL_PLAYER_CREATURE_BURN_AND_FLING_SMALLER_ALLY_OPS, bind_landfall_player_creature_burn_and_fling_smaller_ally_effect
-        if raw_effect.get("op") in LANDFALL_PLAYER_CREATURE_BURN_AND_FLING_SMALLER_ALLY_OPS:
-            bound_lpc_fsa = bind_landfall_player_creature_burn_and_fling_smaller_ally_effect(host, item, raw_effect)
-            if bound_lpc_fsa is not None:
-                return item, bound_lpc_fsa
-        from .unblocked_top_library_peek_and_counter_strip_pump import UNBLOCKED_TOP_LIBRARY_PEEK_AND_COUNTER_STRIP_PUMP_OPS, bind_unblocked_top_library_peek_and_counter_strip_pump_effect
-        if raw_effect.get("op") in UNBLOCKED_TOP_LIBRARY_PEEK_AND_COUNTER_STRIP_PUMP_OPS:
-            bound_utp_csp = bind_unblocked_top_library_peek_and_counter_strip_pump_effect(host, item, raw_effect)
-            if bound_utp_csp is not None:
-                return item, bound_utp_csp
-        from .exile_gy_power_burn_and_death_slime_token import EXILE_GY_POWER_BURN_AND_DEATH_SLIME_TOKEN_OPS, bind_exile_gy_power_burn_and_death_slime_token_effect
-        if raw_effect.get("op") in EXILE_GY_POWER_BURN_AND_DEATH_SLIME_TOKEN_OPS:
-            bound_egpb_dst = bind_exile_gy_power_burn_and_death_slime_token_effect(host, item, raw_effect)
-            if bound_egpb_dst is not None:
-                return item, bound_egpb_dst
-        from .named_card_hand_discard_and_self_discard_strip import NAMED_CARD_HAND_DISCARD_AND_SELF_DISCARD_STRIP_OPS, bind_named_card_hand_discard_and_self_discard_strip_effect
-        if raw_effect.get("op") in NAMED_CARD_HAND_DISCARD_AND_SELF_DISCARD_STRIP_OPS:
-            bound_nchd_sds = bind_named_card_hand_discard_and_self_discard_strip_effect(host, item, raw_effect)
-            if bound_nchd_sds is not None:
-                return item, bound_nchd_sds
-        from .nonhuman_protection_and_split_bounce_regrow_discard import NONHUMAN_PROTECTION_AND_SPLIT_BOUNCE_REGROW_DISCARD_OPS, bind_nonhuman_protection_and_split_bounce_regrow_discard_effect
-        if raw_effect.get("op") in NONHUMAN_PROTECTION_AND_SPLIT_BOUNCE_REGROW_DISCARD_OPS:
-            bound_np_sbrd = bind_nonhuman_protection_and_split_bounce_regrow_discard_effect(host, item, raw_effect)
-            if bound_np_sbrd is not None:
-                return item, bound_np_sbrd
-        from .swamp_combat_discard_and_attacker_blocker_burn_freeze import SWAMP_COMBAT_DISCARD_AND_ATTACKER_BLOCKER_BURN_FREEZE_OPS, bind_swamp_combat_discard_and_attacker_blocker_burn_freeze_effect
-        if raw_effect.get("op") in SWAMP_COMBAT_DISCARD_AND_ATTACKER_BLOCKER_BURN_FREEZE_OPS:
-            bound_scd_abbf = bind_swamp_combat_discard_and_attacker_blocker_burn_freeze_effect(host, item, raw_effect)
-            if bound_scd_abbf is not None:
-                return item, bound_scd_abbf
-        from .coin_flip_burn_and_empires_tap_steal import COIN_FLIP_BURN_AND_EMPIRES_TAP_STEAL_OPS, bind_coin_flip_burn_and_empires_tap_steal_effect
-        if raw_effect.get("op") in COIN_FLIP_BURN_AND_EMPIRES_TAP_STEAL_OPS:
-            bound_cfb_ets = bind_coin_flip_burn_and_empires_tap_steal_effect(host, item, raw_effect)
-            if bound_cfb_ets is not None:
-                return item, bound_cfb_ets
-        from .empires_scaled_burn_and_soldier_token_swarm import EMPIRES_SCALED_BURN_AND_SOLDIER_TOKEN_SWARM_OPS, bind_empires_scaled_burn_and_soldier_token_swarm_effect
-        if raw_effect.get("op") in EMPIRES_SCALED_BURN_AND_SOLDIER_TOKEN_SWARM_OPS:
-            bound_esb_sts = bind_empires_scaled_burn_and_soldier_token_swarm_effect(host, item, raw_effect)
-            if bound_esb_sts is not None:
-                return item, bound_esb_sts
-        from .dispatch_extensions import bind_extension_effect
-        bound_ext = bind_extension_effect(host, item, raw_effect)
-        if bound_ext is not None:
-            return item, bound_ext
-        from .static_control_judgment_sahagin_runtime import P2_B5_58_OPS, bind_p2_b5_58_effect
-        if raw_effect.get("op") in P2_B5_58_OPS:
-            bound_b5_58 = bind_p2_b5_58_effect(host, item, raw_effect)
-            if bound_b5_58 is not None:
-                return item, bound_b5_58
-        from .mana_casting_07_runtime import P2_B5_56_OPS, bind_p2_b5_56_effect
-        if raw_effect.get("op") in P2_B5_56_OPS:
-            bound_b5_56 = bind_p2_b5_56_effect(host, item, raw_effect)
-            if bound_b5_56 is not None:
-                return item, bound_b5_56
-        from .mana_casting_09_runtime import P2_B5_57_OPS, bind_p2_b5_57_effect
-        if raw_effect.get("op") in P2_B5_57_OPS:
-            bound_b5_57 = bind_p2_b5_57_effect(host, item, raw_effect)
-            if bound_b5_57 is not None:
-                return item, bound_b5_57
-        from .bounce_exile_03_runtime import P2_B6_02_OPS, bind_p2_b6_02_effect
-        if raw_effect.get("op") in P2_B6_02_OPS:
-            bound_b6_02 = bind_p2_b6_02_effect(host, item, raw_effect)
-            if bound_b6_02 is not None:
-                return item, bound_b6_02
-        from .damage_removal_dragon_pigment_runtime import P2_B6_04_OPS, bind_p2_b6_04_effect
-        if raw_effect.get("op") in P2_B6_04_OPS:
-            bound_b6_04 = bind_p2_b6_04_effect(host, item, raw_effect)
-            if bound_b6_04 is not None:
-                return item, bound_b6_04
-        from .draw_library_play_stolen_runtime import P2_B6_05_OPS, bind_p2_b6_05_effect
-        if raw_effect.get("op") in P2_B6_05_OPS:
-            bound_b6_05 = bind_p2_b6_05_effect(host, item, raw_effect)
-            if bound_b6_05 is not None:
-                return item, bound_b6_05
-        from .modal_spells_splinter_study_runtime import P2_B5_41_OPS, bind_p2_b5_41_effect
-        if raw_effect.get("op") in P2_B5_41_OPS:
-            bound_b5_41 = bind_p2_b5_41_effect(host, item, raw_effect)
-            if bound_b5_41 is not None:
-                return item, bound_b5_41
-        from .modal_spells_manhole_mikey_runtime import P2_B5_40_OPS, bind_p2_b5_40_effect
-        if raw_effect.get("op") in P2_B5_40_OPS:
-            bound_b5_40 = bind_p2_b5_40_effect(host, item, raw_effect)
-            if bound_b5_40 is not None:
-                return item, bound_b5_40
-        from .damage_removal_08_runtime import P2_B5_42_OPS, bind_p2_b5_42_effect
-        if raw_effect.get("op") in P2_B5_42_OPS:
-            bound_b5_42 = bind_p2_b5_42_effect(host, item, raw_effect)
-            if bound_b5_42 is not None:
-                return item, bound_b5_42
-        from .static_control_12_runtime import P2_B5_37_OPS, bind_p2_b5_37_effect
-        if raw_effect.get("op") in P2_B5_37_OPS:
-            bound_b5_37 = bind_p2_b5_37_effect(host, item, raw_effect)
-            if bound_b5_37 is not None:
-                return item, bound_b5_37
-        from .combat_triggers_05_runtime import P2_B5_50_OPS, bind_p2_b5_50_effect
-        if raw_effect.get("op") in P2_B5_50_OPS:
-            bound_b5_50 = bind_p2_b5_50_effect(host, item, raw_effect)
-            if bound_b5_50 is not None:
-                return item, bound_b5_50
-        from .tokens_counters_lost_match_runtime import P2_B5_49_OPS, bind_p2_b5_49_effect
-        if raw_effect.get("op") in P2_B5_49_OPS:
-            bound_b5_49 = bind_p2_b5_49_effect(host, item, raw_effect)
-            if bound_b5_49 is not None:
-                return item, bound_b5_49
-        from .damage_removal_band_time_runtime import P2_B5_60_OPS, bind_p2_b5_60_effect
-        if raw_effect.get("op") in P2_B5_60_OPS:
-            bound_b5_60 = bind_p2_b5_60_effect(host, item, raw_effect)
-            if bound_b5_60 is not None:
-                return item, bound_b5_60
-        from .static_control_joraga_fiery_runtime import P2_B5_59_OPS, bind_p2_b5_59_effect
-        if raw_effect.get("op") in P2_B5_59_OPS:
-            bound_b5_59 = bind_p2_b5_59_effect(host, item, raw_effect)
-            if bound_b5_59 is not None:
-                return item, bound_b5_59
-        from .static_control_08_runtime import P2_B6_07_OPS, bind_p2_b6_07_effect
-        if raw_effect.get("op") in P2_B6_07_OPS:
-            bound_b6_07 = bind_p2_b6_07_effect(host, item, raw_effect)
-            if bound_b6_07 is not None:
-                return item, bound_b6_07
-        from .mana_casting_09_runtime import P2_B6_12_OPS, bind_p2_b6_12_effect
-        if raw_effect.get("op") in P2_B6_12_OPS:
-            bound_b6_12 = bind_p2_b6_12_effect(host, item, raw_effect)
-            if bound_b6_12 is not None:
-                return item, bound_b6_12
-        from .mana_casting_kaervek_laughing_runtime import P2_B6_19_OPS, bind_p2_b6_19_effect
-        if raw_effect.get("op") in P2_B6_19_OPS:
-            bound_b6_19 = bind_p2_b6_19_effect(host, item, raw_effect)
-            if bound_b6_19 is not None:
-                return item, bound_b6_19
-        from .damage_removal_07_runtime import P2_B6_21_OPS, bind_p2_b6_21_effect
-        if raw_effect.get("op") in P2_B6_21_OPS:
-            bound_b6_21 = bind_p2_b6_21_effect(host, item, raw_effect)
-            if bound_b6_21 is not None:
-                return item, bound_b6_21
-        from .damage_removal_thunder_auditore_runtime import P2_B6_22_OPS, bind_p2_b6_22_effect
-        if raw_effect.get("op") in P2_B6_22_OPS:
-            bound_b6_22 = bind_p2_b6_22_effect(host, item, raw_effect)
-            if bound_b6_22 is not None:
-                return item, bound_b6_22
-        from .static_control_battlefield_misthios_runtime import P2_B6_23_OPS, bind_p2_b6_23_effect
-        if raw_effect.get("op") in P2_B6_23_OPS:
-            bound_b6_23 = bind_p2_b6_23_effect(host, item, raw_effect)
-            if bound_b6_23 is not None:
-                return item, bound_b6_23
-        from .tokens_counters_rooftop_afterlife_runtime import P2_B6_24_OPS, bind_p2_b6_24_effect
-        if raw_effect.get("op") in P2_B6_24_OPS:
-            bound_b6_24 = bind_p2_b6_24_effect(host, item, raw_effect)
-            if bound_b6_24 is not None:
-                return item, bound_b6_24
-        from .combat_triggers_12_runtime import P2_B6_25_OPS, bind_p2_b6_25_effect
-        if raw_effect.get("op") in P2_B6_25_OPS:
-            bound_b6_25 = bind_p2_b6_25_effect(host, item, raw_effect)
-            if bound_b6_25 is not None:
-                return item, bound_b6_25
-        from .damage_removal_corporeal_covetous_runtime import P2_B6_26_OPS, bind_p2_b6_26_effect
-        if raw_effect.get("op") in P2_B6_26_OPS:
-            bound_b6_26 = bind_p2_b6_26_effect(host, item, raw_effect)
-            if bound_b6_26 is not None:
-                return item, bound_b6_26
-        from .static_control_elrond_fear_runtime import P2_B6_27_OPS, bind_p2_b6_27_effect
-        if raw_effect.get("op") in P2_B6_27_OPS:
-            bound_b6_27 = bind_p2_b6_27_effect(host, item, raw_effect)
-            if bound_b6_27 is not None:
-                return item, bound_b6_27
-        from .combat_triggers_storm_foray_runtime import P2_B6_30_OPS, bind_p2_b6_30_effect
-        if raw_effect.get("op") in P2_B6_30_OPS:
-            bound_b6_30 = bind_p2_b6_30_effect(host, item, raw_effect)
-            if bound_b6_30 is not None:
-                return item, bound_b6_30
-        from .damage_removal_witnesses_projektor_runtime import P2_B6_20_OPS, bind_p2_b6_20_effect
-        if raw_effect.get("op") in P2_B6_20_OPS:
-            bound_b6_20 = bind_p2_b6_20_effect(host, item, raw_effect)
-            if bound_b6_20 is not None:
-                return item, bound_b6_20
-        from .modal_spells_glorfindel_gorbag_runtime import P2_B6_28_OPS, bind_p2_b6_28_effect
-        if raw_effect.get("op") in P2_B6_28_OPS:
-            bound_b6_28 = bind_p2_b6_28_effect(host, item, raw_effect)
-            if bound_b6_28 is not None:
-                return item, bound_b6_28
-        from .tokens_counters_12_runtime import P2_B6_29_OPS, bind_p2_b6_29_effect
-        if raw_effect.get("op") in P2_B6_29_OPS:
-            bound_b6_29 = bind_p2_b6_29_effect(host, item, raw_effect)
-            if bound_b6_29 is not None:
-                return item, bound_b6_29
-        from .damage_removal_hulk_jessica_runtime import P2_B5_21_OPS, bind_p2_b5_21_effect
-        if raw_effect.get("op") in P2_B5_21_OPS:
-            bound_b5_21 = bind_p2_b5_21_effect(host, item, raw_effect)
-            if bound_b5_21 is not None:
-                return item, bound_b5_21
-        from .reanimate_graveyard_01_runtime import P2_B5_28_OPS, bind_p2_b5_28_effect
-        if raw_effect.get("op") in P2_B5_28_OPS:
-            bound_b5_28 = bind_p2_b5_28_effect(host, item, raw_effect)
-            if bound_b5_28 is not None:
-                return item, bound_b5_28
-        from .static_control_lo_pipsqueak_runtime import P2_B5_55_OPS, bind_p2_b5_55_effect
-        if raw_effect.get("op") in P2_B5_55_OPS:
-            bound_b5_55 = bind_p2_b5_55_effect(host, item, raw_effect)
-            if bound_b5_55 is not None:
-                return item, bound_b5_55
-        from .damage_removal_fire_necrotic_runtime import P2_B6_03_OPS, bind_p2_b6_03_effect
-        if raw_effect.get("op") in P2_B6_03_OPS:
-            bound_b6_03 = bind_p2_b6_03_effect(host, item, raw_effect)
-            if bound_b6_03 is not None:
-                return item, bound_b6_03
-        from .mana_casting_08_runtime import P2_B4_24_OPS, bind_p2_b4_24_effect
-        if raw_effect.get("op") in P2_B4_24_OPS:
-            bound_b4_24 = bind_p2_b4_24_effect(host, item, raw_effect)
-            if bound_b4_24 is not None:
-                return item, bound_b4_24
-        from .reanimate_graveyard_02_runtime import P2_B4_21_OPS, bind_p2_b4_21_effect
-        if raw_effect.get("op") in P2_B4_21_OPS:
-            bound_b4_21 = bind_p2_b4_21_effect(host, item, raw_effect)
-            if bound_b4_21 is not None:
-                return item, bound_b4_21
-        from .tokens_counters_netherborn_selective_runtime import P2_B4_29_OPS, bind_p2_b4_29_effect
-        if raw_effect.get("op") in P2_B4_29_OPS:
-            bound_b4_29 = bind_p2_b4_29_effect(host, item, raw_effect)
-            if bound_b4_29 is not None:
-                return item, bound_b4_29
-        from .damage_removal_bane_boneyard_runtime import P2_B4_31_OPS, bind_p2_b4_31_effect
-        if raw_effect.get("op") in P2_B4_31_OPS:
-            bound_b4_31 = bind_p2_b4_31_effect(host, item, raw_effect)
-            if bound_b4_31 is not None:
-                return item, bound_b4_31
-        from .combat_triggers_revival_ruxa_runtime import P2_B4_22_OPS, bind_p2_b4_22_effect
-        if raw_effect.get("op") in P2_B4_22_OPS:
-            bound_b4_22 = bind_p2_b4_22_effect(host, item, raw_effect)
-            if bound_b4_22 is not None:
-                return item, bound_b4_22
-        from .damage_removal_02_runtime import P2_B4_43_OPS, bind_p2_b4_43_effect
-        if raw_effect.get("op") in P2_B4_43_OPS:
-            bound_b4_43 = bind_p2_b4_43_effect(host, item, raw_effect)
-            if bound_b4_43 is not None:
-                return item, bound_b4_43
-        from .damage_removal_03_runtime import P2_B4_44_OPS, bind_p2_b4_44_effect
-        if raw_effect.get("op") in P2_B4_44_OPS:
-            bound_b4_44 = bind_p2_b4_44_effect(host, item, raw_effect)
-            if bound_b4_44 is not None:
-                return item, bound_b4_44
-        from .tokens_counters_lorthos_promise_runtime import P2_B4_48_OPS, bind_p2_b4_48_effect
-        if raw_effect.get("op") in P2_B4_48_OPS:
-            bound_b4_48 = bind_p2_b4_48_effect(host, item, raw_effect)
-            if bound_b4_48 is not None:
-                return item, bound_b4_48
-        from .static_control_gwafa_oath_runtime import P2_B4_41_OPS, bind_p2_b4_41_effect
-        if raw_effect.get("op") in P2_B4_41_OPS:
-            bound_b4_41 = bind_p2_b4_41_effect(host, item, raw_effect)
-            if bound_b4_41 is not None:
-                return item, bound_b4_41
-        from .combat_triggers_17_runtime import P2_B4_38_OPS, bind_p2_b4_38_effect
-        if raw_effect.get("op") in P2_B4_38_OPS:
-            bound_b4_38 = bind_p2_b4_38_effect(host, item, raw_effect)
-            if bound_b4_38 is not None:
-                return item, bound_b4_38
-        from .modal_spells_02_runtime import P2_B4_36_OPS, bind_p2_b4_36_effect
-        if raw_effect.get("op") in P2_B4_36_OPS:
-            bound_b4_36 = bind_p2_b4_36_effect(host, item, raw_effect)
-            if bound_b4_36 is not None:
-                return item, bound_b4_36
-        from .damage_removal_leonin_magus_runtime import P2_B4_39_OPS, bind_p2_b4_39_effect
-        if raw_effect.get("op") in P2_B4_39_OPS:
-            bound_b4_39 = bind_p2_b4_39_effect(host, item, raw_effect)
-            if bound_b4_39 is not None:
-                return item, bound_b4_39
-        from .modal_spells_02_runtime import P2_B4_40_OPS, bind_p2_b4_40_effect
-        if raw_effect.get("op") in P2_B4_40_OPS:
-            bound_b4_40 = bind_p2_b4_40_effect(host, item, raw_effect)
-            if bound_b4_40 is not None:
-                return item, bound_b4_40
-        from .draw_library_07_runtime import P2_B3_05_OPS, bind_p2_b3_05_effect
-        if raw_effect.get("op") in P2_B3_05_OPS:
-            bound_b3_05 = bind_p2_b3_05_effect(host, item, raw_effect)
-            if bound_b3_05 is not None:
-                return item, bound_b3_05
-        from .mana_casting_hatchery_repeated_runtime import P2_B3_10_OPS, bind_p2_b3_10_effect
-        if raw_effect.get("op") in P2_B3_10_OPS:
-            bound_b3_10 = bind_p2_b3_10_effect(host, item, raw_effect)
-            if bound_b3_10 is not None:
-                return item, bound_b3_10
-        from .combat_triggers_16_runtime import P2_B3_12_OPS, bind_p2_b3_12_effect
-        if raw_effect.get("op") in P2_B3_12_OPS:
-            bound_b3_12 = bind_p2_b3_12_effect(host, item, raw_effect)
-            if bound_b3_12 is not None:
-                return item, bound_b3_12
-        from .mana_casting_sixth_toymaker_runtime import P2_B3_02_OPS, bind_p2_b3_02_effect
-        if raw_effect.get("op") in P2_B3_02_OPS:
-            bound_b3_02 = bind_p2_b3_02_effect(host, item, raw_effect)
-            if bound_b3_02 is not None:
-                return item, bound_b3_02
-        from .mana_casting_01_runtime import P2_B3_08_OPS, bind_p2_b3_08_effect
-        if raw_effect.get("op") in P2_B3_08_OPS:
-            bound_b3_08 = bind_p2_b3_08_effect(host, item, raw_effect)
-            if bound_b3_08 is not None:
-                return item, bound_b3_08
-        from .damage_removal_04_runtime import P2_B3_09_OPS, bind_p2_b3_09_effect
-        if raw_effect.get("op") in P2_B3_09_OPS:
-            bound_b3_09 = bind_p2_b3_09_effect(host, item, raw_effect)
-            if bound_b3_09 is not None:
-                return item, bound_b3_09
-        from .bounce_exile_war_how_runtime import P2_B3_04_OPS, bind_p2_b3_04_effect
-        if raw_effect.get("op") in P2_B3_04_OPS:
-            bound_b3_04 = bind_p2_b3_04_effect(host, item, raw_effect)
-            if bound_b3_04 is not None:
-                return item, bound_b3_04
-        from .tokens_counters_17_runtime import P2_B3_06_OPS, bind_p2_b3_06_effect
-        if raw_effect.get("op") in P2_B3_06_OPS:
-            bound_b3_06 = bind_p2_b3_06_effect(host, item, raw_effect)
-            if bound_b3_06 is not None:
-                return item, bound_b3_06
-        from .combat_triggers_06_runtime import P2_B3_01_OPS, bind_p2_b3_01_effect
-        if raw_effect.get("op") in P2_B3_01_OPS:
-            bound_b3_01 = bind_p2_b3_01_effect(host, item, raw_effect)
-            if bound_b3_01 is not None:
-                return item, bound_b3_01
-        from .draw_library_elven_erestor_runtime import P2_B3_13_OPS, bind_p2_b3_13_effect
-        if raw_effect.get("op") in P2_B3_13_OPS:
-            bound_b3_13 = bind_p2_b3_13_effect(host, item, raw_effect)
-            if bound_b3_13 is not None:
-                return item, bound_b3_13
-        from .static_control_03_runtime import P2_B3_29_OPS, bind_p2_b3_29_effect
-        if raw_effect.get("op") in P2_B3_29_OPS:
-            bound_b3_29 = bind_p2_b3_29_effect(host, item, raw_effect)
-            if bound_b3_29 is not None:
-                return item, bound_b3_29
-        from .static_control_11_runtime import P2_B3_31_OPS, bind_p2_b3_31_effect
-        if raw_effect.get("op") in P2_B3_31_OPS:
-            bound_b3_31 = bind_p2_b3_31_effect(host, item, raw_effect)
-            if bound_b3_31 is not None:
-                return item, bound_b3_31
-        from .draw_library_travel_azor_runtime import P2_B3_19_OPS, bind_p2_b3_19_effect
-        if raw_effect.get("op") in P2_B3_19_OPS:
-            bound_b3_19 = bind_p2_b3_19_effect(host, item, raw_effect)
-            if bound_b3_19 is not None:
-                return item, bound_b3_19
-        from .mana_casting_rise_saint_runtime import P2_B3_23_OPS, bind_p2_b3_23_effect
-        if raw_effect.get("op") in P2_B3_23_OPS:
-            bound_b3_23 = bind_p2_b3_23_effect(host, item, raw_effect)
-            if bound_b3_23 is not None:
-                return item, bound_b3_23
-        from .draw_library_01_runtime import P2_B3_28_OPS, bind_p2_b3_28_effect
-        if raw_effect.get("op") in P2_B3_28_OPS:
-            bound_b3_28 = bind_p2_b3_28_effect(host, item, raw_effect)
-            if bound_b3_28 is not None:
-                return item, bound_b3_28
-        from .bounce_exile_kayla_muzzio_runtime import P2_B3_30_OPS, bind_p2_b3_30_effect
-        if raw_effect.get("op") in P2_B3_30_OPS:
-            bound_b3_30 = bind_p2_b3_30_effect(host, item, raw_effect)
-            if bound_b3_30 is not None:
-                return item, bound_b3_30
-        from .mana_casting_08_runtime import P2_B3_17_OPS, bind_p2_b3_17_effect
-        if raw_effect.get("op") in P2_B3_17_OPS:
-            bound_b3_17 = bind_p2_b3_17_effect(host, item, raw_effect)
-            if bound_b3_17 is not None:
-                return item, bound_b3_17
-        from .reanimate_graveyard_01_runtime import P2_B3_18_OPS, bind_p2_b3_18_effect
-        if raw_effect.get("op") in P2_B3_18_OPS:
-            bound_b3_18 = bind_p2_b3_18_effect(host, item, raw_effect)
-            if bound_b3_18 is not None:
-                return item, bound_b3_18
-        from .combat_triggers_vulpine_expand_runtime import P2_B3_24_OPS, bind_p2_b3_24_effect
-        if raw_effect.get("op") in P2_B3_24_OPS:
-            bound_b3_24 = bind_p2_b3_24_effect(host, item, raw_effect)
-            if bound_b3_24 is not None:
-                return item, bound_b3_24
-        from .combat_triggers_07_runtime import P2_B3_25_OPS, bind_p2_b3_25_effect
-        if raw_effect.get("op") in P2_B3_25_OPS:
-            bound_b3_25 = bind_p2_b3_25_effect(host, item, raw_effect)
-            if bound_b3_25 is not None:
-                return item, bound_b3_25
-        from .tokens_counters_10_runtime import P2_B3_21_OPS, bind_p2_b3_21_effect
-        if raw_effect.get("op") in P2_B3_21_OPS:
-            bound_b3_21 = bind_p2_b3_21_effect(host, item, raw_effect)
-            if bound_b3_21 is not None:
-                return item, bound_b3_21
-        from .damage_removal_07_runtime import P2_B3_26_OPS, bind_p2_b3_26_effect
-        if raw_effect.get("op") in P2_B3_26_OPS:
-            bound_b3_26 = bind_p2_b3_26_effect(host, item, raw_effect)
-            if bound_b3_26 is not None:
-                return item, bound_b3_26
-        from .modal_spells_brimaz_dromoka_runtime import P2_B3_20_OPS, bind_p2_b3_20_effect
-        if raw_effect.get("op") in P2_B3_20_OPS:
-            bound_b3_20 = bind_p2_b3_20_effect(host, item, raw_effect)
-            if bound_b3_20 is not None:
-                return item, bound_b3_20
-        from .tokens_counters_17_runtime import P2_B3_44_OPS, bind_p2_b3_44_effect
-        if raw_effect.get("op") in P2_B3_44_OPS:
-            bound_b3_44 = bind_p2_b3_44_effect(host, item, raw_effect)
-            if bound_b3_44 is not None:
-                return item, bound_b3_44
-        from .reanimate_graveyard_02_runtime import P2_B3_35_OPS, bind_p2_b3_35_effect
-        if raw_effect.get("op") in P2_B3_35_OPS:
-            bound_b3_35 = bind_p2_b3_35_effect(host, item, raw_effect)
-            if bound_b3_35 is not None:
-                return item, bound_b3_35
-        from .tokens_counters_11_runtime import P2_B3_36_OPS, bind_p2_b3_36_effect
-        if raw_effect.get("op") in P2_B3_36_OPS:
-            bound_b3_36 = bind_p2_b3_36_effect(host, item, raw_effect)
-            if bound_b3_36 is not None:
-                return item, bound_b3_36
+        special = _bind_field_and_combat_occurrence(host, item, raw_effect)
+        if special is not None:
+            return special
+        bound = _OCCURRENCE_OP_DISPATCHER.dispatch(host, item, raw_effect)
+        if bound is not None:
+            return bound
+        if raw_effect.get("op") is not None:
+            ext_mod = _resolve_module("quorune.semantic_runtime.dispatch_extensions")
+            bound_ext = ext_mod.bind_extension_effect(host, item, raw_effect)
+            if bound_ext is not None:
+                return item, bound_ext
     except (TypeError, ValueError, KeyError) as exc:
         raise SemanticNodeError(str(exc)) from exc
     return None

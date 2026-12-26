@@ -33,7 +33,10 @@ from scripts.generated_owner_cache import (
     repository_owner_cache_root,
     verify_owner_artifact,
 )
-from scripts.tooling_io import run_git as _tooling_run_git
+if __package__:
+    from .tooling_io import run_git as _tooling_run_git, write_json as _tooling_write_json
+else:
+    from scripts.tooling_io import run_git as _tooling_run_git, write_json as _tooling_write_json
 from scripts.validate_python_runtime import require_supported_python
 
 
@@ -150,13 +153,15 @@ def _read_state(path: Path) -> Mapping[str, Any] | None:
 
 
 def _write_state(path: Path, value: Mapping[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    try:
-        temporary.write_text(json.dumps(value, sort_keys=True, indent=2) + "\n", encoding="utf-8")
-        temporary.replace(path)
-    finally:
-        temporary.unlink(missing_ok=True)
+    _tooling_write_json(
+        path,
+        value,
+        indent=2,
+        sort_keys=True,
+        atomic=True,
+        trailing_newline=True,
+        encoding="utf-8",
+    )
 
 
 def _result_path(path: Path) -> Path:

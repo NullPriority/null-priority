@@ -12,8 +12,8 @@ from ..commander_cast_counts import command_zone_tax, physical_cast_count
 from ..entity_models import StackItem
 from ..rules.p2_common import apnap_order
 from .context import card_has_semantic_capability, SemanticNodeError, shared_bind_actor_source
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
+from .state_access import resolve_state as _resolve_state
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
 from ..characteristic_evaluation import effective_type_line, type_parts
 from ..continuous_effect_model import ContinuousEffectDuration, ContinuousOperation, Layer
 from ..continuous_effect_state import (

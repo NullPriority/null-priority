@@ -69,7 +69,7 @@ P2_B3_57_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
+from .card_lookup import card_by_ref_strict as _card_by_ref
 
 
 def _card_type_line(host: Any, card: Any) -> str:

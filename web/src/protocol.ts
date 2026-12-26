@@ -4,6 +4,7 @@ import type {
   JsonValue,
   PatchOperation,
 } from "./generated/protocol";
+import { isJsonRecord } from "./jsonRecord.ts";
 import { initializeNativeBrowserRules, nativeProjectionPatch } from "./nativeBrowserRules.ts";
 
 function pointerTokens(path: string): string[] {
@@ -114,9 +115,9 @@ export function projectionTimeline(lifecycle?: ProjectionLifecycle): string | un
 
 function projectionSeat(view: ProjectionPrincipal["state"] | undefined, seat: string) {
   const players = view?.players;
-  if (!players || typeof players !== "object" || Array.isArray(players)) return undefined;
+  if (!isJsonRecord(players)) return undefined;
   const player = players[seat];
-  return player && typeof player === "object" && !Array.isArray(player) ? player.in : undefined;
+  return isJsonRecord(player) ? player.in : undefined;
 }
 
 export function canFollowProjection(
@@ -134,9 +135,9 @@ export function canFollowProjection(
   if (next.principal !== "spectator" || !current.principal.startsWith("pilot:")) return false;
   const seat = current.principal.slice("pilot:".length);
   const players = next.state?.players;
-  if (!players || typeof players !== "object" || Array.isArray(players)) return false;
+  if (!isJsonRecord(players)) return false;
   const player = players[seat];
-  return !!player && typeof player === "object" && !Array.isArray(player) && player.in === 0;
+  return isJsonRecord(player) && player.in === 0;
 }
 
 export async function ingestPacket(

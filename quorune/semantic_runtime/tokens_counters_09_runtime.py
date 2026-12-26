@@ -46,16 +46,16 @@ def _bind_actor_source_optional_ids(
 
 from .intents import IntentPlan, PlacePlayerCountersIntent, ZoneMoveIntent
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-from .semantic_runtime_helpers_03 import shared_is_creature_card_ae813483 as _is_creature_card
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_bd992ab6 as _ensure_annotations_list
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import card_controller as _card_controller
+from .state_access import card_owner as _card_owner
+from .state_access import on_battlefield as _on_battlefield
+from .card_type_queries import is_creature_card_or_flag as _is_creature_card
+from .state_mutators import ensure_annotations_list as _ensure_annotations_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 def _ensure_counters_dict(card: Any) -> dict[str, int]:
     counters = getattr(card, "counters", None)
     if isinstance(counters, dict):
@@ -63,8 +63,8 @@ def _ensure_counters_dict(card: Any) -> dict[str, int]:
     counters = {}
     setattr(card, "counters", counters)
     return counters
-from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .event_logging import log_event_raw_active as _log_event
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
 from .zone_move_intent import shared_move_card_to_zone
 
 
@@ -1026,29 +1026,30 @@ P2_B5_32_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_32_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B5_32_OPS:
-        return None
-    bound = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_32_version", op=op, bind_fn=_bind_actor_source_optional_ids)
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    TargetFallback,
+    from_versioned_actor_source,
+    make_declarative_op_effect_binder,
+)
 
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping) and op == STRATEGIC_INTERVENTION_OP:
-        for key in ("attacker_ref", "defending_player", "target_ref", "legal_target_refs"):
-            if key not in bound and key in item_ctx and item_ctx[key] is not None:
-                bound[key] = item_ctx[key]
-
-    targets = getattr(item, "targets", None)
-    if targets and op == STRATEGIC_INTERVENTION_OP:
-        first_target = targets[0]
-        if "target_ref" not in bound and isinstance(first_target, str):
-            bound["target_ref"] = first_target
-
-    return bound
+bind_p2_b5_32_effect = make_declarative_op_effect_binder(
+    P2_B5_32_OPS,
+    from_versioned_actor_source("p2_b5_32_version", _bind_actor_source_optional_ids),
+    rules={
+        STRATEGIC_INTERVENTION_OP: OpBindRule(
+            context_fields=(
+                ContextField("attacker_ref", when="not_none"),
+                ContextField("defending_player", when="not_none"),
+                ContextField("target_ref", when="not_none"),
+                ContextField("legal_target_refs", when="not_none"),
+            ),
+            target_fallback=TargetFallback("target_ref", accept="str_only", guard="missing"),
+        ),
+    },
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------

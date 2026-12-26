@@ -82,45 +82,45 @@ P2_B5_12_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 from .zone_target_queries import (
     is_targetable_by_keywords_and_protections as shared_is_targetable_by_keywords_and_protections,
     sorted_oid_battlefield_target_refs as shared_sorted_oid_battlefield_target_refs,
 )
 
 
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
+from .state_access import card_controller as _card_controller
 
 
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
+from .state_access import card_owner as _card_owner
 
 
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import on_battlefield as _on_battlefield
 
 
-from .semantic_runtime_helpers_02 import shared_in_exile_1ce0ba5a as _in_exile
-
-
-
+from .state_access import in_exile as _in_exile
 
 
 
-from .semantic_runtime_helpers_03 import shared_card_type_line_e3629961 as _card_type_line
 
 
-from .semantic_runtime_helpers_03 import shared_is_creature_72afb50a as _is_creature
+
+from .card_type_queries import card_type_line_card_ann_attr_stripped as _card_type_line
 
 
-from .semantic_runtime_helpers_03 import shared_card_keywords_d2a2fa31 as _card_keywords
+from .card_type_queries import is_creature_or_token_flag as _is_creature
+
+
+from .card_type_queries import card_keywords as _card_keywords
 
 
 def _is_targetable_by_gnashing(
@@ -182,16 +182,16 @@ def _active_players(host_or_query: Any, actor: str) -> tuple[str, ...]:
     return tuple(result)
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_4cc3399d as _ensure_annotations_list
+from .state_mutators import ensure_annotations_list as _ensure_annotations_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_904696f3 as _ensure_card_annotations_dict
+from .state_mutators import ensure_card_annotations_dict as _ensure_card_annotations_dict
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_b593ccdd as _log_event
+from .event_logging import log_event_sink_turn_main as _log_event
 
 
 def _move_card_safely(
@@ -278,7 +278,7 @@ def _remove_temp_pt_mods_by_tag(card: Any, source_tag: str) -> int:
         anns["power_mod"] = int(anns.get("power_mod", 0) or 0) - int(m.get("power_delta", 0) or 0)
         anns["toughness_mod"] = int(anns.get("toughness_mod", 0) or 0) - int(m.get("toughness_delta", 0) or 0)
     return len(removed)
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .effect_source_binding import shared_bind_actor_source_fields
 
 
 def _normalize_gnashing_mode(raw: Any) -> str:

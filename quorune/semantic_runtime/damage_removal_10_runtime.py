@@ -11,14 +11,14 @@ from .op_guarded_effect_binder import make_op_guarded_effect_binder
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_resolve_state_cards, shared_resolve_state_player
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
-from .semantic_runtime_helpers_02 import shared_card_type_line_e0a3a392 as _card_type_line
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    from .semantic_runtime_helpers_03 import shared_card_types_f2200280
+    from .card_type_queries import card_types_with_added as shared_card_types_f2200280
 
     return (
         card is not None
@@ -26,12 +26,12 @@ def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
         and "creature" in shared_card_types_f2200280(host_or_query, card)
     )
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
-from .semantic_runtime_helpers_01 import shared_ensure_stats_dict_c290c436 as _ensure_stats_dict
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_1c056b46 as _ensure_annotations
-from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .state_mutators import ensure_stats_dict as _ensure_stats_dict
+from .state_mutators import ensure_card_annotations_dict as _ensure_annotations
+from .event_logging import log_event_main1_strict as _log_event
 from ..rules.random_selection import flip_fixed_coin
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
+from .state_access import resolve_state as shared_resolve_state_87928090
 
 
 def _game_seed(host_or_query: Any) -> int:
@@ -41,13 +41,13 @@ def _game_seed(host_or_query: Any) -> int:
     return int(seed) if isinstance(seed, int) and not isinstance(seed, bool) else 0
 
 
-from .semantic_runtime_helpers_02 import shared_require_controller_and_bind_source
+from .effect_source_binding import require_controller_and_bind_source as shared_require_controller_and_bind_source
 from .zone_move_intent import (
     ZoneMoveRequest,
     dispatch_zone_move,
     remove_from_all_player_zones as _remove_from_all_zones,
 )
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
 from ..target_predicates import battlefield_creature_refs_from_cards
 from .card_type_queries import is_creature_card_checked as shared_is_creature_card_checked
 
@@ -858,31 +858,24 @@ def execute_p2_b7_18_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b7_18_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B7_18_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    from_fields_binder,
+    make_declarative_op_effect_binder,
+)
 
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == TAVERN_SWINDLER_OP:
-            if "coin_flip_won_override" not in bound and "coin_flip_won_override" in item_ctx:
-                bound["coin_flip_won_override"] = item_ctx["coin_flip_won_override"]
-        elif op == BACK_FOR_MORE_OP:
-            for key in ("reanimated_ref", "fight_target_ref"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
-        elif op == BACK_FOR_MORE_FIGHT_OP:
-            for key in ("reanimated_ref", "fight_target_ref"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
+_BACK_FOR_MORE_RULE = OpBindRule(copy_context_keys=("reanimated_ref", "fight_target_ref"))
 
-    return bound
+bind_p2_b7_18_effect = make_declarative_op_effect_binder(
+    P2_B7_18_OPS,
+    from_fields_binder(_bind_source_fields),
+    rules={
+        TAVERN_SWINDLER_OP: OpBindRule(copy_context_keys=("coin_flip_won_override",)),
+        BACK_FOR_MORE_OP: _BACK_FOR_MORE_RULE,
+        BACK_FOR_MORE_FIGHT_OP: _BACK_FOR_MORE_RULE,
+    },
+)
 
 
 # === p2_b7_36_runtime ===
@@ -1250,36 +1243,9 @@ def execute_p2_b7_36_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b7_36_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B7_36_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
-
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == BURNING_TREE_SHAMAN_OP:
-            for key in ("activating_player", "is_mana_ability", "mana_ability", "ability_kind"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
-        elif op == JAGGED_POPPET_DEALT_DAMAGE_OP:
-            if "damage_amount" not in bound and "damage_amount" in item_ctx:
-                bound["damage_amount"] = item_ctx["damage_amount"]
-            elif "damage_amount" not in bound and "amount" in item_ctx:
-                bound["damage_amount"] = item_ctx["amount"]
-        elif op == JAGGED_POPPET_HELLBENT_OP:
-            for key in ("damaged_player", "is_combat_damage"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
-            if "damage_amount" not in bound and "damage_amount" in item_ctx:
-                bound["damage_amount"] = item_ctx["damage_amount"]
-            elif "damage_amount" not in bound and "amount" in item_ctx:
-                bound["damage_amount"] = item_ctx["amount"]
-
+def _post_bind_p2_b7_36(
+    host: Any, item: Any, raw_effect: Mapping[str, Any], op: Any, bound: dict[str, Any]
+) -> dict[str, Any]:
     if op == BURNING_TREE_SHAMAN_OP:
         bound["is_mana_ability"] = not is_non_mana_ability_activation(bound)
     elif op == JAGGED_POPPET_DEALT_DAMAGE_OP:
@@ -1288,5 +1254,23 @@ def bind_p2_b7_36_effect(
         bound["damage_amount"] = _coerce_non_negative_int(bound.get("damage_amount", 0))
         if "is_combat_damage" in bound:
             bound["is_combat_damage"] = bool(bound["is_combat_damage"])
-
     return bound
+
+
+bind_p2_b7_36_effect = make_declarative_op_effect_binder(
+    P2_B7_36_OPS,
+    from_fields_binder(_bind_source_fields),
+    rules={
+        BURNING_TREE_SHAMAN_OP: OpBindRule(
+            copy_context_keys=("activating_player", "is_mana_ability", "mana_ability", "ability_kind"),
+        ),
+        JAGGED_POPPET_DEALT_DAMAGE_OP: OpBindRule(
+            context_fields=(ContextField("damage_amount", keys=("damage_amount", "amount"), when="present"),),
+        ),
+        JAGGED_POPPET_HELLBENT_OP: OpBindRule(
+            copy_context_keys=("damaged_player", "is_combat_damage"),
+            context_fields=(ContextField("damage_amount", keys=("damage_amount", "amount"), when="present"),),
+        ),
+    },
+    post_bind=_post_bind_p2_b7_36,
+)

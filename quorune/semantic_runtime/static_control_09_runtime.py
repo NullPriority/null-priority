@@ -16,6 +16,7 @@ from ..life_state import pay_life_cost
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from ..rules.p2_host_helpers import lookup_card_by_ref
+from .op_guarded_effect_binder import make_op_dispatch_binder
 
 
 def _card_by_ref(host: Any, ref: str) -> Any | None:
@@ -735,19 +736,6 @@ def execute_tegan_brave_heart_intent(
 # Unified binding, intent dispatch, and handler registry exports
 # ---------------------------------------------------------------------------
 
-def bind_p2_b2_22_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op == SUSAN_FOREMAN_OP:
-        return bind_susan_planeswalk_effect(host, item, raw_effect)
-    if op == TEGAN_JOVANKA_OP:
-        return bind_tegan_brave_heart_effect(host, item, raw_effect)
-    return None
-
-
 P2_B2_22_INTENT_TYPES = (
     SusanForemanPlaneswalkIntent,
     TeganBraveHeartIntent,
@@ -1413,3 +1401,11 @@ __all__ = [
     "is_artifact_row",
     "is_creature_card",
 ]
+
+
+bind_p2_b2_22_effect = make_op_dispatch_binder(
+    {
+        SUSAN_FOREMAN_OP: bind_susan_planeswalk_effect,
+        TEGAN_JOVANKA_OP: bind_tegan_brave_heart_effect,
+    }
+)

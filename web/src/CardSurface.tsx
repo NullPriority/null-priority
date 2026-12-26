@@ -27,16 +27,13 @@ import { useMatchArtwork, useMatchPreview, useOriginalArtworkWarmup } from "./Ma
 import { useArtworkPreload } from "./cardArtworkPreload";
 import type { ArtworkPreviewWidth } from "./artworkPreview";
 import { artworkCropStyle } from "./artwork-frame";
+import { asJsonList, asJsonRecord } from "./jsonRecord.ts";
 import { actionTitle, cardActionCost, isCardDropAction } from "./tablePresentation";
 
 
-export function asRecord(value: JsonValue | undefined): Record<string, JsonValue> {
-  return value && !Array.isArray(value) && typeof value === "object" ? value : {};
-}
+export const asRecord = asJsonRecord;
 
-export function asList(value: JsonValue | undefined): JsonValue[] {
-  return Array.isArray(value) ? value : [];
-}
+export const asList = asJsonList;
 
 export function cardName(value: JsonValue): string {
   const card = asRecord(value);

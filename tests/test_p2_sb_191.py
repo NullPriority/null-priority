@@ -213,9 +213,9 @@ class TestP2Sb191(unittest.TestCase):
             owner=owner,
             controller=owner,
         )
-        engine.state.cards[card.object_id] = card
-        engine.state.players[owner].zones.setdefault(zone, []).append(card.object_id)
-        return card
+        from tests.engine_card_fixture_support import place_zone_card
+
+        return place_zone_card(engine.state, card, seat=owner)
 
     def test_shadow_of_the_enemy_exiles_creatures_and_grants_cast_p2_sb_191(self) -> None:
         engine = self._make_engine()

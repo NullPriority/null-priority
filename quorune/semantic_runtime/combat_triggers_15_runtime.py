@@ -15,14 +15,14 @@ from .context import (
     shared_bind_versioned_actor_source,
     shared_plus_minus_counter_delta,
 )
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_ab9b1f3a as _ensure_stats_list
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_290c0436 as _ensure_annotations_list
-from .semantic_runtime_helpers_02 import shared_ensure_counters_e15ad74f as _ensure_counters
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import card_controller as _card_controller
+from .state_access import on_battlefield as _on_battlefield
+from .state_mutators import ensure_stats_list_if_none as _ensure_stats_list
+from .state_mutators import ensure_annotations_list as _ensure_annotations_list
+from .state_mutators import ensure_counters_dict as _ensure_counters
 from ..target_predicates import battlefield_creature_refs_from_cards
 
 
@@ -593,9 +593,9 @@ def _numeric_power(host_or_query: Any, card: Any) -> int:
     return base + shared_plus_minus_counter_delta(card)
 
 
-from .semantic_runtime_helpers_03 import (
-    SharedTeamworkReadHostAdapter,
-    shared_legal_teamwork_tap_candidates,
+from .teamwork_cost import (
+    TeamworkReadHostAdapter as SharedTeamworkReadHostAdapter,
+    legal_teamwork_tap_candidates as shared_legal_teamwork_tap_candidates,
 )
 
 
@@ -695,8 +695,8 @@ def legal_teamwork_tap_candidates(
     )
 
 
-from .semantic_runtime_helpers_03 import shared_build_teamwork_declaration as build_teamwork_declaration
-from .semantic_runtime_helpers_03 import shared_validate_teamwork_payment
+from .teamwork_cost import build_teamwork_declaration as build_teamwork_declaration
+from .teamwork_cost import validate_teamwork_payment as shared_validate_teamwork_payment
 
 
 def validate_teamwork_payment(
@@ -711,7 +711,7 @@ def validate_teamwork_payment(
     )
 
 
-from .semantic_runtime_helpers_03 import shared_extract_teamwork_context as _extract_teamwork_context
+from .teamwork_cost import extract_teamwork_context as _extract_teamwork_context
 
 def _pay_teamwork_if_needed_impl(
     sink: Any,
@@ -739,7 +739,7 @@ def _pay_teamwork_if_needed_impl(
             tapped_refs.append(str(card.ref))
     return tapped_refs
 
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .effect_source_binding import shared_bind_actor_source_fields
 from .event_logging import log_event_with_id
 
 

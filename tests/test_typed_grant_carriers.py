@@ -33,6 +33,7 @@ from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 from card_setup_support import make_default_test_session
+from runtime_assertion_support import assert_pilot_action_result
 
 
 CAPABILITY = "continuous.ability.fixed_public_state_grant"
@@ -878,11 +879,7 @@ class ControlledFirebendingGrantTests(InheritedNativeFixture, unittest.TestCase)
         }
 
     def send(self, game, actor, command, *, accepted=True):
-        before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + actor, command)
-        self.assertEqual(accepted, result.ok, result.summary)
-        if not accepted:
-            self.assertEqual(before, authoritative_state_hash(game.state))
+        return assert_pilot_action_result(self, game, actor, command, expected_ok=accepted)
 
     def advance_through_cleanup(self, game, reached):
         self.until(game, lambda current: reached(current) or current.state.pending_decision.kind == "cleanup.discard")

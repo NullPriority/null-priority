@@ -22,6 +22,7 @@ from quorune.semantic_runtime.context import SemanticNodeError
 from public_state_condition_support import CAPABILITY_ID, TEMPLATE_ID, QUERY_HANDLER_ID, FIXTURE, focused_card_database, source_context
 from native_database_fixture import native_database_teardown
 from engine_advance_support import keep_all_and_reset_priority, start_precombat_main
+from tests.engine_card_fixture_support import place_zone_card
 
 
 class FixedPublicStateCharacteristicCompilerTests(unittest.TestCase):
@@ -1393,9 +1394,7 @@ class FixedPublicStateCharacteristicCompilerTests(unittest.TestCase):
                         owner="A", controller="A", zone=zone,
                         acquired_control_turn_count=-1, known_to=list(eng.seats), revealed_to=[],
                     )
-                    eng.state.cards[card.object_id] = card
-                    eng.state.players["A"].zones[zone].append(card.object_id)
-                    return card
+                    return place_zone_card(eng.state, card, seat="A", strict=True)
 
                 def drain_stack(sess):
                     for _ in range(16):

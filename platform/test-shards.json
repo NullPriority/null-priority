@@ -1364,6 +1364,7 @@
       "test_numeric_payment_boundaries",
       "test_object_identity",
       "test_omen_resolution",
+      "test_op_guarded_effect_binder",
       "test_opponent_hand_size_batch_mill",
       "test_optional_cast_trigger_modes",
       "test_optional_redraw_damage",
@@ -1383,6 +1384,7 @@
       "test_p2_b1_w06",
       "test_p2_b33_control_steal",
       "test_p2_b45",
+      "test_p2_common_helpers",
       "test_p2_gy_command",
       "test_p2_sb_112",
       "test_p2_sb_121",
@@ -5549,6 +5551,7 @@
       "test_test_shards",
       "test_threshold_destruction",
       "test_time_travel_precons",
+      "test_tooling_io",
       "test_top_six_graveyard",
       "test_variable_private_draw",
       "test_worktree_bootstrap"

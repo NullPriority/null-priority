@@ -75,7 +75,7 @@ _FLASHBACK_LINE_RE = re.compile(r"^\s*flashback\b", re.IGNORECASE | re.MULTILINE
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
 def _resolve_db(host_or_query: Any) -> Any | None:
@@ -89,10 +89,10 @@ def _resolve_db(host_or_query: Any) -> Any | None:
     return getattr(state, "card_db", None)
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
 
 
 def _card_record(host_or_query: Any, card: Any) -> Any | None:

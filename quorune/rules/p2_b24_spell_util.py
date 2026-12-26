@@ -21,7 +21,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 import random
 from typing import Any
-from .p2_common import apnap_order, non_empty_str, require_nonneg_int, state_replay_hash
+from .p2_common import apnap_order, non_empty_str, require_nonneg_int, state_replay_hash, token_spec
 from .p2_impulse_exile import check_cast_window_access, exile_top_cards
 
 
@@ -50,16 +50,9 @@ VALID_MANA_COLORS = ("W", "U", "B", "R", "G")
 # Fresh Meat ({3}{G} Instant)
 # ---------------------------------------------------------------------------
 
-FRESH_MEAT_TOKEN_DEFINITION: dict[str, Any] = {
-    "name": "Beast",
-    "characteristics": {
-        "type_line": "Token Creature — Beast",
-        "power": "3",
-        "toughness": "3",
-        "colors": ["G"],
-        "keywords": [],
-    },
-}
+FRESH_MEAT_TOKEN_DEFINITION: dict[str, Any] = token_spec(
+    "Beast", "Token Creature — Beast", "3", "3", ["G"], []
+)
 
 
 def fresh_meat_beast_count(
@@ -666,16 +659,9 @@ def resolve_bathe_in_light(
 # Benevolent Offering ({3}{W} Instant)
 # ---------------------------------------------------------------------------
 
-BENEVOLENT_OFFERING_TOKEN_DEFINITION: dict[str, Any] = {
-    "name": "Spirit",
-    "characteristics": {
-        "type_line": "Token Creature — Spirit",
-        "power": "1",
-        "toughness": "1",
-        "colors": ["W"],
-        "keywords": ["Flying"],
-    },
-}
+BENEVOLENT_OFFERING_TOKEN_DEFINITION: dict[str, Any] = token_spec(
+    "Spirit", "Token Creature — Spirit", "1", "1", ["W"], ["Flying"]
+)
 
 
 def resolve_benevolent_offering(

@@ -9,18 +9,18 @@ from typing import Any, Mapping
 
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_ensure_stats_dict_a85c4446 as _ensure_stats_dict
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
+from .state_mutators import ensure_stats_dict_if_none as _ensure_stats_dict
+from .event_logging import log_sink_event as _log_event
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
 from ..characteristic_evaluation import type_parts
 from ..target_predicates import legal_own_creature_refs
 from .card_type_queries import card_record_for as shared_card_record_for
 from .library_shuffle import shuffle_library_in_place
 from ..object_query import is_battlefield_creature
+from .op_guarded_effect_binder import make_op_dispatch_binder
 
 
 # === p2_b2_19_runtime ===
@@ -511,15 +511,6 @@ def execute_p2_b2_19_intent(sink: Any, intent: Any) -> tuple[str, Any]:
     if isinstance(intent, MesmeristSkulkDamageIntent):
         return intent.actor, execute_mesmerist_skulk_damage_intent(sink, intent)
     raise SemanticNodeError(f"Unsupported p2-b2-19 intent type: {type(intent).__name__}")
-
-
-def bind_p2_b2_19_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op == MESMERIST_ACTIVATE_OP:
-        return bind_mesmerist_grant_skulk_and_goad(host, item, raw_effect)
-    if op == MESMERIST_TRIGGER_OP:
-        return bind_mesmerist_skulk_damage(host, item, raw_effect)
-    return None
 
 
 # === p2_b6_45_runtime ===
@@ -1226,3 +1217,11 @@ __all__ = [
     "opponent_lost_life_last_turn",
     "record_life_loss",
 ]
+
+
+bind_p2_b2_19_effect = make_op_dispatch_binder(
+    {
+        MESMERIST_ACTIVATE_OP: bind_mesmerist_grant_skulk_and_goad,
+        MESMERIST_TRIGGER_OP: bind_mesmerist_skulk_damage,
+    }
+)

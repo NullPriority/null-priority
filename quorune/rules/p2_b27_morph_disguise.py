@@ -32,7 +32,7 @@ from .turned_face_up_pump import (
     turned_face_up_pump_node_capabilities,
     validate_turned_face_up_pump,
 )
-from .p2_common import require_nonneg_int, state_replay_hash
+from .p2_common import require_nonneg_int, state_replay_hash, token_spec
 from .p2_manifest import check_manifest_turn_up, viewer_sees_hidden_identity
 
 FAMILY_ID = "p2-b27-morph-disguise"
@@ -291,16 +291,9 @@ def turn_up_yedora_forest(
 HOODED_HYDRA_MORPH_COST = "{3}{G}{G}"
 HOODED_HYDRA_FACE_DOWN_CAST_COST = "{3}"
 HOODED_HYDRA_TURN_UP_COUNTERS = 5
-HOODED_HYDRA_SNAKE_TOKEN_DEFINITION: dict[str, Any] = {
-    "name": "Snake",
-    "characteristics": {
-        "type_line": "Token Creature — Snake",
-        "power": "1",
-        "toughness": "1",
-        "colors": ["G"],
-        "keywords": [],
-    },
-}
+HOODED_HYDRA_SNAKE_TOKEN_DEFINITION: dict[str, Any] = token_spec(
+    "Snake", "Token Creature — Snake", "1", "1", ["G"], []
+)
 
 
 def hooded_hydra_face_down_characteristics() -> dict[str, Any]:

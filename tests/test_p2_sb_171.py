@@ -68,6 +68,7 @@ from quorune.semantic_runtime.damage_removal_ashes_magus_runtime import (
     legal_creatures_controlled_by,
 )
 from session_fixture_support import make_deck as _make_deck
+from tests.engine_card_fixture_support import place_zone_card
 
 
 class TestP2Sb171(unittest.TestCase):
@@ -125,11 +126,7 @@ class TestP2Sb171(unittest.TestCase):
             marked_damage=0,
             annotations=dict(annotations or {}),
         )
-        engine.state.cards[object_id] = card
-        zlist = engine.state.players[owner].zones.setdefault(zone, [])
-        if object_id not in zlist:
-            zlist.append(object_id)
-        return card
+        return place_zone_card(engine.state, card, seat=owner, dedup=True)
 
     def _make_nonbasic_land(
         self,

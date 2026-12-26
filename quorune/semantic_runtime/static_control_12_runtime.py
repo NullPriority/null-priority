@@ -17,17 +17,17 @@ from .context import (
     shared_resolve_state_cards,
     shared_resolve_state_player,
 )
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import card_controller as _card_controller
+from .state_access import card_owner as _card_owner
+from .state_access import on_battlefield as _on_battlefield
 def _in_hand(card: Any) -> bool:
     return str(getattr(card, "zone", "") or "").lower() == "hand"
-from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
-from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
-from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_graveyard
+from .card_type_queries import card_type_line_card_ann_copied_attr as _card_type_line
+from .event_logging import log_event_raw_active as _log_event
+from .state_access import in_graveyard as _in_graveyard
 
 def _card_has_any_type(
     host_or_query: Any,
@@ -36,7 +36,7 @@ def _card_has_any_type(
 ) -> bool:
     from collections.abc import Mapping as _Mapping
     from ..characteristic_evaluation import type_parts as _type_parts
-    from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30
+    from .card_type_queries import card_type_line_card_ann_copied_attr as shared_card_type_line_53d94f30
 
     tl = shared_card_type_line_53d94f30(host_or_query, card)
     if tl:
@@ -50,7 +50,7 @@ def _card_has_any_type(
                 return True
     return False
 
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .effect_source_binding import shared_bind_actor_source_fields
 from .zone_move_intent import shared_move_card_to_owner_hand
 from .draw_replacements import draw_cards_batch
 
@@ -930,32 +930,42 @@ P2_B5_39_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_39_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B5_39_OPS:
-        return None
-    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_39_version", op=op, bind_fn=shared_bind_actor_source_fields)
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    coerce_list_or_empty,
+    from_versioned_actor_source,
+    make_declarative_op_effect_binder,
+)
 
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == DONNIE_APRIL_OP:
-            for key in ("modes", "draw_target", "return_target", "return_card_ref"):
-                if key not in bound and key in item_ctx:
-                    val = item_ctx.get(key)
-                    bound[key] = list(val) if isinstance(val, (list, tuple)) else val
-        elif op == DONNIE_APRIL_RETURN_OP:
-            for key in ("target_player", "return_card_ref"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx.get(key)
-        elif op == LEOS_GUIDANCE_OP:
-            if "target_refs" not in bound and "target_refs" in item_ctx:
-                bound["target_refs"] = list(item_ctx.get("target_refs") or ())
 
-    return bound
+def _coerce_list_if_seq(value: Any) -> Any:
+    return list(value) if isinstance(value, (list, tuple)) else value
+
+
+bind_p2_b5_39_effect = make_declarative_op_effect_binder(
+    P2_B5_39_OPS,
+    from_versioned_actor_source("p2_b5_39_version", shared_bind_actor_source_fields),
+    {
+        DONNIE_APRIL_OP: OpBindRule(
+            context_fields=(
+                ContextField("modes", when="present", coerce=_coerce_list_if_seq),
+                ContextField("draw_target", when="present", coerce=_coerce_list_if_seq),
+                ContextField("return_target", when="present", coerce=_coerce_list_if_seq),
+                ContextField("return_card_ref", when="present", coerce=_coerce_list_if_seq),
+            )
+        ),
+        DONNIE_APRIL_RETURN_OP: OpBindRule(
+            copy_context_keys=("target_player", "return_card_ref")
+        ),
+        LEOS_GUIDANCE_OP: OpBindRule(
+            context_fields=(
+                ContextField("target_refs", when="present", coerce=coerce_list_or_empty),
+            )
+        ),
+    },
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------

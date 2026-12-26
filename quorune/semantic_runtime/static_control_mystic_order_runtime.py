@@ -16,6 +16,8 @@ Cards covered:
 
 from __future__ import annotations
 
+from .op_guarded_effect_binder import OpBindRule, make_declarative_op_effect_binder
+
 from dataclasses import dataclass
 from typing import Any, Mapping
 
@@ -86,10 +88,10 @@ P2_B4_53_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
 def _next_timestamp(state: Any) -> int:
@@ -98,22 +100,22 @@ def _next_timestamp(state: Any) -> int:
 
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import on_battlefield as _on_battlefield
 
 
-from .semantic_runtime_helpers_02 import shared_card_controller_811a1a86 as _card_controller
+from .state_access import card_controller as _card_controller
 
 
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_1c3f39db as _card_type_line
-from .semantic_runtime_helpers_02 import shared_bind_effect_player_and_source
+from .card_type_queries import card_type_line_copied_ann_card_multi as _card_type_line
+from .effect_source_binding import bind_effect_player_and_source as shared_bind_effect_player_and_source
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_1c3f39db
+from .card_type_queries import card_type_line_copied_ann_card_multi as shared_card_type_line_1c3f39db
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
     tl = shared_card_type_line_1c3f39db(host_or_query, card)
@@ -136,7 +138,7 @@ def _is_planeswalker_card(host_or_query: Any, card: Any) -> bool:
     return False
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
 def _ensure_card_annotations_dict(card: Any) -> dict[str, Any]:
@@ -554,23 +556,15 @@ def execute_p2_b4_53_intent(sink: Any, intent: Any) -> dict[str, Any]:
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_53_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B4_53_OPS:
-        return None
-    _controller, _source_oid, _source_ref, bound = shared_bind_effect_player_and_source(
+bind_p2_b4_53_effect = make_declarative_op_effect_binder(
+    P2_B4_53_OPS,
+    lambda host, item, raw_effect, _op: shared_bind_effect_player_and_source(
         host, item, raw_effect, card_by_oid_or_ref_fn=_card_by_object_id_or_ref
-    )
-    ctx = getattr(item, "context", None)
-    if isinstance(ctx, Mapping):
-        for key in ("direction", "choices", "chosen_ref", "order", "step_index", "chosen_map"):
-            if key in ctx and key not in bound:
-                bound[key] = ctx[key]
-    return bound
+    )[-1],
+    default_rule=OpBindRule(
+        copy_context_keys=("direction", "choices", "chosen_ref", "order", "step_index", "chosen_map")
+    ),
+)
 
 
 __all__ = [

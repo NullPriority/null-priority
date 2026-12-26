@@ -184,16 +184,7 @@ class AdarkarDelayedReturnRecord:
             raise P2VigilanceError("consumed must be a boolean")
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "schema_version": self.schema_version,
-            "controller": self.controller,
-            "source_id": self.source_id,
-            "target_object_id": self.target_object_id,
-            "target_logical_object_id": self.target_logical_object_id,
-            "target_is_token": self.target_is_token,
-            "turn_number": self.turn_number,
-            "consumed": self.consumed,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> AdarkarDelayedReturnRecord:

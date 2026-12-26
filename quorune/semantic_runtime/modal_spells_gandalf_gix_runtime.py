@@ -30,7 +30,7 @@ from .op_guarded_effect_binder import make_op_guarded_effect_binder
 
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from .effect_source_binding import bind_controller_source_object_fields as _bind_source_object_fields
 from ..target_predicates import battlefield_creature_refs_from_cards
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .context import (
@@ -115,10 +115,10 @@ P2_B6_36_OPS: frozenset[str] = frozenset(
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
 
 
 def _ordered_seats(state: Any, active_seat: str) -> tuple[str, ...]:
@@ -130,25 +130,25 @@ def _ordered_seats(state: Any, active_seat: str) -> tuple[str, ...]:
     return tuple(sorted((getattr(state, "players", None) or {}).keys()))
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
 
 
 
 
-from .semantic_runtime_helpers_03 import shared_card_types_f5a10b6c as _card_types
+from .card_type_queries import card_types_oid_hasattr as _card_types
 
 
 def _is_battlefield_permanent(host_or_query: Any, card: Any) -> bool:
     return card is not None and getattr(card, "zone", None) == "battlefield"
 
 
-from .semantic_runtime_helpers_03 import shared_is_battlefield_creature_f433ba60 as _is_battlefield_creature
+from .card_type_queries import is_battlefield_creature as _is_battlefield_creature
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
@@ -202,13 +202,13 @@ def _has_indestructible(host_or_query: Any, card: Any) -> bool:
     return False
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_dict_c290c436 as _ensure_stats_dict
+from .state_mutators import ensure_stats_dict as _ensure_stats_dict
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
+from .event_logging import log_event_main1_strict as _log_event
 
 
 def _move_card_to_zone(

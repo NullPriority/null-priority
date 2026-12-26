@@ -99,24 +99,24 @@ _MANA_SYMBOL_RE = re.compile(r"\{([^}]+)\}")
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-
-
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
+
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
+from .state_access import card_controller as _card_controller
 
 
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import card_owner as _card_owner
+
+
+from .state_access import on_battlefield as _on_battlefield
 
 
 def _in_hand(card: Any) -> bool:
@@ -125,15 +125,15 @@ def _in_hand(card: Any) -> bool:
 
 
 
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
+from .card_type_queries import lookup_card_record_with_attr as _lookup_card_record
 
 
 
 
-from .semantic_runtime_helpers_03 import shared_is_creature_card_ae813483 as _is_creature_card
+from .card_type_queries import is_creature_card_or_flag as _is_creature_card
 
 
-from .semantic_runtime_helpers_03 import shared_is_land_card_8c729111 as _is_land_card
+from .card_type_queries import is_land_card_or_flag as _is_land_card
 
 
 def _mana_value_from_cost(mana_cost: str) -> int:
@@ -191,9 +191,9 @@ def _supports_full_teamwork_host(host: Any) -> bool:
     )
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_03 import shared_build_teamwork_declaration_explicit
+from .event_logging import log_event_raw_active as _log_event
+from .effect_source_binding import shared_bind_actor_source_fields
+from .teamwork_cost import build_teamwork_declaration_explicit as shared_build_teamwork_declaration_explicit
 
 
 def _exile_card(

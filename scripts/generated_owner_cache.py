@@ -646,15 +646,18 @@ def build_owner_receipt(
     )
 
 
-def _write_json(path: Path, value: object) -> None:
-    _tooling_write_json(path, value, indent=2, sort_keys=True, atomic=True)
-
 
 def write_owner_receipt(
     destination: Path,
     receipt: OwnerArtifactReceipt,
 ) -> None:
-    _write_json(destination, receipt.to_dict())
+    _tooling_write_json(
+        destination,
+        receipt.to_dict(),
+        indent=2,
+        sort_keys=True,
+        atomic=True,
+    )
 
 
 def read_owner_receipt(path: Path) -> OwnerArtifactReceipt:

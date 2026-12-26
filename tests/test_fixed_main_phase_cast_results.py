@@ -366,7 +366,6 @@ class MainPhaseOptionalExileTests(InheritedNativeFixture, unittest.TestCase):
             ).status)
 
 
-from inherited_composition_fixture import InheritedNativeFixture
 
 
 class OriginalFirstCombatOutcomesTests(InheritedNativeFixture, unittest.TestCase):

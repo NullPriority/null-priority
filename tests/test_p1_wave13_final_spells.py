@@ -46,6 +46,7 @@ from quorune.semantic_choices.murmurs_from_beyond import MurmursFromBeyondChoice
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
 from session_fixture_support import register_exact_card_programs
+from engine_card_fixture_support import place_zone_card
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -141,10 +142,7 @@ class Wave13FinalSpellsTests(InheritedNativeFixture, unittest.TestCase):
             known_to=list(engine.seats) if zone in ("battlefield", "graveyard", "stack") else [seat],
             revealed_to=list(engine.seats) if zone in ("battlefield", "graveyard", "stack") else [seat],
         )
-        engine.state.cards[card.object_id] = card
-        if zone in engine.state.players[seat].zones:
-            engine.state.players[seat].zones[zone].append(card.object_id)
-        return card
+        return place_zone_card(engine.state, card, seat=seat, if_present=True)
 
     def test_wave13_default_fails_closed_and_extended_compiles_exact(self):
         raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))

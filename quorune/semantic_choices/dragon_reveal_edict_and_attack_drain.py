@@ -26,9 +26,7 @@ from ..semantic_runtime.dragon_reveal_edict_and_attack_drain import (
     legal_players_in_game,
     qualifies_for_dragon_bonus,
 )
-from ..semantic_runtime.semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-)
+from ..semantic_runtime.card_lookup import card_by_ref as _card_by_ref
 from .model import (
     ObjectChoice,
     ScalarChoice,

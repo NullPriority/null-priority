@@ -65,6 +65,7 @@ from quorune.semantic_runtime.damage_removal_03_runtime import (
     should_trigger_awaken_sky_tyrant,
 )
 from session_fixture_support import make_deck as _make_deck
+from tests.engine_card_fixture_support import place_zone_card
 
 
 class TestP2Sb164(unittest.TestCase):
@@ -131,12 +132,7 @@ class TestP2Sb164(unittest.TestCase):
             owner=owner,
             controller=ctrl,
         )
-        engine.state.cards[object_id] = card
-        target_player = ctrl if zone == "battlefield" else owner
-        zlist = engine.state.players[target_player].zones.setdefault(zone, [])
-        if object_id not in zlist:
-            zlist.append(object_id)
-        return card
+        return place_zone_card(engine.state, card, seat=ctrl if zone == "battlefield" else owner, dedup=True)
 
     def test_wire_spec_and_compilation_p2_sb_164(self) -> None:
         spec_path = (

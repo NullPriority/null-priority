@@ -84,9 +84,13 @@ __all__ = [
     "normalize_types",
     "primary_types",
     "require_bool",
+    "require_closed_mapping",
     "require_nonneg_int",
+    "require_schema_version",
     "split_type_line",
     "state_replay_hash",
+    "token_characteristics",
+    "token_spec",
 ]
 
 
@@ -489,3 +493,80 @@ def is_permanent_type_line(type_line: str) -> bool:
 def is_artifact_or_enchantment_type_line(type_line: str) -> bool:
     """Return ``True`` iff ``type_line`` includes ``artifact`` or ``enchantment``."""
     return bool(primary_types(type_line) & _ARTIFACT_OR_ENCHANTMENT)
+
+
+def token_characteristics(
+    type_line: str,
+    power: str,
+    toughness: str,
+    colors: Iterable[str] = (),
+    keywords: Iterable[str] = (),
+    **extra: Any,
+) -> dict[str, Any]:
+    """Build a mutable token ``characteristics`` dict preserving canonical key order."""
+    chars: dict[str, Any] = {
+        "type_line": type_line,
+        "power": power,
+        "toughness": toughness,
+        "colors": list(colors),
+        "keywords": list(keywords),
+    }
+    if extra:
+        chars.update(extra)
+    return chars
+
+
+def token_spec(
+    name: str,
+    type_line: str,
+    power: str,
+    toughness: str,
+    colors: Iterable[str] = (),
+    keywords: Iterable[str] = (),
+    *,
+    extra_characteristics: Mapping[str, Any] | None = None,
+    **extra: Any,
+) -> dict[str, Any]:
+    """Build a mutable token definition dict with exact ``('name', 'characteristics')`` key order."""
+    chars = token_characteristics(
+        type_line,
+        power,
+        toughness,
+        colors,
+        keywords,
+        **(extra_characteristics or {}),
+    )
+    spec: dict[str, Any] = {"name": name, "characteristics": chars}
+    if extra:
+        spec.update(extra)
+    return spec
+
+
+def require_schema_version(
+    value: Any,
+    expected: int = 1,
+    *,
+    label: str = "schema_version",
+    error_cls: type[Exception] = ValueError,
+    message: str | None = None,
+) -> int:
+    """Validate that ``value`` is an exact ``int`` (rejecting ``bool``) equal to ``expected``."""
+    if type(value) is not int or value != expected:
+        raise error_cls(message if message is not None else f"Unsupported {label}: {value!r}")
+    return value
+
+
+def require_closed_mapping(
+    value: Any,
+    expected_keys: Iterable[str],
+    *,
+    error_msg: str | None = None,
+    error_cls: type[Exception] = ValueError,
+) -> Mapping[str, Any]:
+    """Validate that ``value`` is a ``Mapping`` whose key set equals ``expected_keys``."""
+    expected = frozenset(expected_keys)
+    if not isinstance(value, Mapping) or set(value) != expected:
+        raise error_cls(
+            error_msg if error_msg is not None else f"Expected mapping with keys {sorted(expected)!r}"
+        )
+    return value

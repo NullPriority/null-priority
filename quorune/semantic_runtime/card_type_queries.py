@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from typing import Any
+from typing import Any, Mapping as TypingMapping
+
+from ..characteristic_evaluation import type_parts
+from .state_access import resolve_card_db
 
 
 def card_has_type_via_parts(
@@ -276,7 +279,7 @@ def card_type_parts_resolved(
     record_for_fn: Callable[[Any, Any], Any] | None = None,
     require_card: bool = False, eff_catch: bool = True, eff_require_strip: bool = False,
     ann_parts_fallback: bool = False, container: str = "frozenset",
-    normalize: str = "casefold",
+    normalize: str = "casefold", ann_mapping_cls: type = Mapping,
 ) -> tuple[Any, Any, Any]:
     """Resolve ``(types, subtypes, supertypes)`` across ordered fallback ``steps``."""
     empty = (set(), set(), set()) if container == "set" else ((), (), ()) if container == "tuple" else (frozenset(), frozenset(), frozenset())
@@ -301,13 +304,13 @@ def card_type_parts_resolved(
         elif step == "rec" and record_for_fn is not None:
             rec = record_for_fn(host_or_query, card)
             type_line = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
-        elif step == "ann" and isinstance(ann := getattr(card, "annotations", None), Mapping):
+        elif step == "ann" and isinstance(ann := getattr(card, "annotations", None), ann_mapping_cls):
             type_line = str(ann.get("type_line") or "")
         elif step == "card":
             type_line = str(getattr(card, "type_line", "") or "")
     if type_line:
         return _pack_parts(*type_parts_fn(type_line), container, normalize, False)
-    if ann_parts_fallback and isinstance(ann := getattr(card, "annotations", None), Mapping):
+    if ann_parts_fallback and isinstance(ann := getattr(card, "annotations", None), ann_mapping_cls):
         return _pack_parts(ann.get("types") or (), ann.get("subtypes") or (), ann.get("supertypes") or (), container, "casefold" if normalize == "none" else normalize, True)
     return empty
 
@@ -396,3 +399,373 @@ def is_creature_card_checked(
                 if any((str(t).strip().lower() if do_strip else str(t).lower()) == "creature" for t in vals):
                     return True
     return False
+
+
+# --- P4 canonical card record, type-line, keyword, and predicate queries ---
+
+
+def card_record_for_oid_hasattr(host_or_query: Any, card: Any) -> Any | None:
+    return card_record_for(host_or_query, card, by_oid_mode="hasattr", lookup_mode="direct")
+
+
+def card_record_for_name_lookup(host_or_query: Any, card: Any) -> Any | None:
+    return card_record_for(host_or_query, card, by_oid_mode="none", lookup_mode="direct")
+
+
+def card_record_for_oid_callable(host_or_query: Any, card: Any) -> Any | None:
+    return card_record_for(host_or_query, card, by_oid_mode="callable", lookup_mode="direct")
+
+
+def card_record_for_str_oid_hasattr(host_or_query: Any, card: Any) -> Any | None:
+    return card_record_for(
+        host_or_query, card, require_str_oracle_id=True, by_oid_mode="hasattr", lookup_mode="direct",
+    )
+
+
+def card_db_entry_by_oracle_id(host_or_query: Any, card: Any) -> Any | None:
+    return card_record_for(
+        host_or_query, card, require_card=True, by_oid_mode="callable", lookup_mode="none",
+    )
+
+
+def lookup_card_record_multi(host_or_query: Any, card: Any) -> Any | None:
+    db = getattr(host_or_query, "card_db", None) or getattr(host_or_query, "db", None)
+    if db is None:
+        return None
+    oracle_id = str(getattr(card, "oracle_id", "") or "")
+    name = str(getattr(card, "printed_name", "") or getattr(card, "name", "") or "")
+    for fn_name, arg in (
+        ("by_oracle_id", oracle_id), ("get_by_oracle_id", oracle_id),
+        ("lookup", name), ("by_name", name), ("get", name),
+    ):
+        if not arg:
+            continue
+        fn = getattr(db, fn_name, None)
+        if callable(fn):
+            try:
+                rec = fn(arg)
+                if rec is not None:
+                    return rec
+            except Exception:
+                continue
+    return None
+
+
+def lookup_card_record_with_attr(host_or_query: Any, card: Any) -> Any | None:
+    rec = getattr(card, "card_record", None) or getattr(card, "record", None)
+    if rec is not None:
+        return rec
+    db = resolve_card_db(host_or_query)
+    if db is None:
+        return None
+    oracle_id = str(getattr(card, "oracle_id", "") or "")
+    if oracle_id and hasattr(db, "by_oracle_id"):
+        try:
+            found = db.by_oracle_id(oracle_id)
+            if found is not None:
+                return found
+        except Exception:
+            pass
+    name = str(getattr(card, "printed_name", "") or "")
+    if name and hasattr(db, "lookup"):
+        try:
+            found = db.lookup(name)
+            if found is not None:
+                return found
+        except Exception:
+            pass
+    return None
+
+
+def effective_card_data(host_or_query: Any, card: Any) -> dict[str, Any]:
+    getter = getattr(host_or_query, "_effective_card_data", None)
+    if callable(getter):
+        data = getter(card)
+        if isinstance(data, Mapping):
+            return dict(data)
+    card_db = getattr(host_or_query, "card_db", None)
+    name = str(getattr(card, "printed_name", "") or "")
+    if card_db is not None and name:
+        try:
+            rec = card_db.lookup(name)
+        except Exception:
+            rec = None
+        if rec is not None:
+            return {
+                "name": rec.name, "type_line": rec.type_line or "",
+                "power": rec.power, "toughness": rec.toughness,
+                "keywords": list(getattr(rec, "keywords", ()) or ()),
+                "colors": list(getattr(rec, "colors", ()) or ()),
+            }
+    return {
+        "name": name, "type_line": str(getattr(card, "type_line", "") or ""),
+        "power": getattr(card, "printed_power", None),
+        "toughness": getattr(card, "printed_toughness", None),
+        "keywords": list(getattr(card, "keywords", ()) or ()),
+        "colors": list(getattr(card, "colors", ()) or ()),
+    }
+
+
+def card_type_line_eff_ann_card_db(host: Any, card: Any) -> str:
+    eff = getattr(host, "_effective_card_data", None)
+    if callable(eff):
+        data = eff(card)
+        if isinstance(data, Mapping):
+            tl = data.get("type_line")
+            if isinstance(tl, str) and tl.strip():
+                return tl
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        tl = ann.get("type_line")
+        if isinstance(tl, str) and tl.strip():
+            return tl
+    printed_tl = getattr(card, "type_line", None)
+    if isinstance(printed_tl, str) and printed_tl.strip():
+        return printed_tl
+    db = getattr(host, "db", None)
+    if db is not None and getattr(card, "oracle_id", None):
+        try:
+            rec = db.by_oracle_id(card.oracle_id)
+            if rec is not None and getattr(rec, "type_line", None):
+                return str(rec.type_line)
+        except Exception:
+            pass
+    return ""
+
+
+def card_type_line_ann_db_oid(host_or_query: Any, card: Any) -> str:
+    return card_type_line_ordered(
+        host_or_query, card, steps=("ann", "db"), require_card=True,
+        db_attrs=("card_db",), db_lookups=("by_oracle_id",), db_oid_mode="callable",
+        require_str=True, require_strip=True,
+    )
+
+
+def _card_type_line_eff_ann_card(host_or_query: Any, card: Any) -> str:
+    return card_type_line_ordered(
+        host_or_query, card, steps=("eff", "ann", "card"),
+        eff_catch=False, require_str=True, require_strip=True,
+    )
+
+
+def _card_type_line_ann_rec_oid_hasattr(host_or_query: Any, card: Any) -> str:
+    return card_type_line_ordered(
+        host_or_query, card, steps=("ann", "rec"), record_for_fn=card_record_for_oid_hasattr,
+        require_card=True, require_str=True, require_strip=False,
+    )
+
+
+def card_type_line_card_ann_rec_oid_hasattr(host_or_query: Any, card: Any) -> str:
+    return card_type_line_ordered(
+        host_or_query, card, steps=("card", "ann", "rec"), record_for_fn=card_record_for_oid_hasattr,
+        require_card=True, require_str=True, require_strip=False,
+    )
+
+
+def card_type_line_card_ann_rec_name(host_or_query: Any, card: Any) -> str:
+    return card_type_line_ordered(
+        host_or_query, card, steps=("card", "ann", "rec"), record_for_fn=card_record_for_name_lookup,
+        require_card=True, require_str=True, require_strip=False,
+    )
+
+
+def card_type_line_ann_rec_name(host_or_query: Any, card: Any) -> str:
+    return card_type_line_ordered(
+        host_or_query, card, steps=("ann", "rec"), record_for_fn=card_record_for_name_lookup,
+        require_card=True, require_str=True, require_strip=False,
+    )
+
+
+def card_type_line_card_ann_rec_str_oid(host_or_query: Any, card: Any) -> str:
+    return card_type_line_ordered(
+        host_or_query, card, steps=("card", "ann", "rec"), record_for_fn=card_record_for_str_oid_hasattr,
+        require_card=True, require_str=True, require_strip=False,
+    )
+
+
+def card_type_line_copied_ann_card_multi(host_or_query: Any, card: Any) -> str:
+    return card_type_line_ordered(
+        host_or_query, card, steps=("ann_copied", "ann", "card", "rec"),
+        record_for_fn=lookup_card_record_multi, require_str=False, require_strip=False,
+    )
+
+
+def card_type_line_card_ann_copied_attr(host_or_query: Any, card: Any) -> str:
+    return card_type_line_ordered(
+        host_or_query, card, steps=("card", "ann", "ann_copied", "rec"),
+        record_for_fn=lookup_card_record_with_attr, require_str=True, require_strip=False,
+    )
+
+
+def card_type_line_card_ann_attr_stripped(host_or_query: Any, card: Any) -> str:
+    return card_type_line_ordered(
+        host_or_query, card, steps=("card", "ann", "rec"),
+        record_for_fn=lookup_card_record_with_attr, require_str=True, require_strip=True,
+    )
+
+
+def card_types_and_subtypes_with_added(
+    host_or_query: Any, card: Any,
+) -> tuple[frozenset[str], frozenset[str]]:
+    types_found: set[str] = set()
+    subtypes_found: set[str] = set()
+    tl = card_type_line_card_ann_rec_oid_hasattr(host_or_query, card)
+    if tl:
+        types, subtypes, _ = type_parts(tl)
+        types_found.update(t.lower() for t in types)
+        subtypes_found.update(s.lower() for s in subtypes)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        added_types = ann.get("added_types")
+        if isinstance(added_types, (list, tuple, set, frozenset)):
+            types_found.update(str(t).strip().lower() for t in added_types if str(t).strip())
+        added_subtypes = ann.get("added_subtypes")
+        if isinstance(added_subtypes, (list, tuple, set, frozenset)):
+            subtypes_found.update(str(s).strip().lower() for s in added_subtypes if str(s).strip())
+    return frozenset(types_found), frozenset(subtypes_found)
+
+
+def card_types_with_added(host_or_query: Any, card: Any) -> frozenset[str]:
+    found: set[str] = set()
+    tl = card_type_line_card_ann_rec_oid_hasattr(host_or_query, card)
+    if tl:
+        types, _, _ = type_parts(tl)
+        found.update(t.lower() for t in types)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        added = ann.get("added_types")
+        if isinstance(added, (list, tuple, set, frozenset)):
+            found.update(str(t).strip().lower() for t in added if str(t).strip())
+    return frozenset(found)
+
+
+def card_types_name_lookup(host_or_query: Any, card: Any) -> frozenset[str]:
+    tl = card_type_line_card_ann_rec_name(host_or_query, card)
+    return frozenset(t.lower() for t in type_parts(tl)[0]) if tl else frozenset()
+
+
+def card_types_oid_hasattr(host_or_query: Any, card: Any) -> frozenset[str]:
+    tl = card_type_line_card_ann_rec_oid_hasattr(host_or_query, card)
+    return frozenset(t.lower() for t in type_parts(tl)[0]) if tl else frozenset()
+
+
+def card_keywords(host_or_query: Any, card: Any) -> set[str]:
+    kws: set[str] = set()
+    raw_kws = getattr(card, "keywords", None)
+    if raw_kws:
+        for k in raw_kws:
+            kws.add(str(k).strip().lower())
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        for field in ("keywords", "granted_keywords", "temporary_keywords"):
+            vals = ann.get(field)
+            if isinstance(vals, (list, tuple, set, frozenset)):
+                for k in vals:
+                    kws.add(str(k).strip().lower())
+            elif isinstance(vals, Mapping):
+                for k in vals.keys():
+                    kws.add(str(k).strip().lower())
+    rec = lookup_card_record_with_attr(host_or_query, card)
+    if rec is not None:
+        rec_kws = getattr(rec, "keywords", None)
+        if rec_kws:
+            for k in rec_kws:
+                kws.add(str(k).strip().lower())
+    return kws
+
+
+def is_creature_eff_ann_card(host_or_query: Any, card: Any) -> bool:
+    tl = _card_type_line_eff_ann_card(host_or_query, card)
+    return bool(tl) and "creature" in type_parts(tl)[0]
+
+
+def is_battlefield_creature_unphased(host_or_query: Any, card: Any) -> bool:
+    if card is None or getattr(card, "zone", None) != "battlefield" or getattr(card, "phased_out", False):
+        return False
+    tl = _card_type_line_ann_rec_oid_hasattr(host_or_query, card)
+    return bool(tl) and "creature" in type_parts(tl)[0]
+
+
+def is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
+    return (
+        card is not None
+        and getattr(card, "zone", None) == "battlefield"
+        and "creature" in card_types_oid_hasattr(host_or_query, card)
+    )
+
+
+def is_creature_card_or_flag(host_or_query: Any, card: Any) -> bool:
+    return is_card_type_or_annotation_flag(
+        host_or_query, card, "creature", "is_creature",
+        card_type_line_fn=card_type_line_card_ann_copied_attr, type_parts_fn=type_parts,
+    )
+
+
+def is_land_card_or_flag(host_or_query: Any, card: Any) -> bool:
+    return is_card_type_or_annotation_flag(
+        host_or_query, card, "land", "is_land",
+        card_type_line_fn=card_type_line_card_ann_copied_attr, type_parts_fn=type_parts,
+    )
+
+
+def is_card_type_or_token_flag(host_or_query: Any, card: Any, card_type: str, ann_key: str) -> bool:
+    tl = card_type_line_card_ann_attr_stripped(host_or_query, card)
+    if tl and card_type in type_parts(tl)[0]:
+        return True
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        if ann.get(ann_key) is True:
+            return True
+        if ann.get("token_types") and card_type in {str(t).lower() for t in ann.get("token_types") or ()}:
+            return True
+    return False
+
+
+def is_creature_or_token_flag(host_or_query: Any, card: Any) -> bool:
+    return is_card_type_or_token_flag(host_or_query, card, "creature", "is_creature")
+
+
+def is_artifact_or_token_flag(host_or_query: Any, card: Any) -> bool:
+    return is_card_type_or_token_flag(host_or_query, card, "artifact", "is_artifact")
+
+
+def card_type_parts_lower_frozen(
+    host_or_query: Any, card: Any,
+) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
+    """Return casefolded ``(types, subtypes, supertypes)`` frozensets (filtering falsy annotation entries)."""
+    return card_type_parts_resolved(
+        host_or_query, card, steps=("type_line_fn", "rec", "ann"), type_parts_fn=type_parts,
+        type_line_fn=card_type_line_card_ann_rec_oid_hasattr,
+        record_for_fn=card_record_for_oid_hasattr, require_card=True,
+        ann_parts_fallback=True, container="frozenset", normalize="casefold",
+        ann_mapping_cls=TypingMapping,
+    )
+
+
+def card_supertypes_types_subtypes(
+    host_or_query: Any, card: Any,
+) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
+    """Return casefolded ``(supertypes, types, subtypes)`` frozensets (unfiltered annotation fallback)."""
+    type_line = card_type_line_card_ann_rec_oid_hasattr(host_or_query, card)
+    if not type_line:
+        rec = card_record_for_oid_hasattr(host_or_query, card)
+        type_line = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
+    if not type_line:
+        ann = getattr(card, "annotations", None)
+        if isinstance(ann, TypingMapping):
+            type_line = str(ann.get("type_line") or "")
+    if type_line:
+        types, subtypes, supertypes = type_parts(type_line)
+        return (
+            frozenset(str(x).casefold() for x in supertypes),
+            frozenset(str(x).casefold() for x in types),
+            frozenset(str(x).casefold() for x in subtypes),
+        )
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, TypingMapping):
+        return (
+            frozenset(str(x).casefold() for x in (ann.get("supertypes") or ())),
+            frozenset(str(x).casefold() for x in (ann.get("types") or ())),
+            frozenset(str(x).casefold() for x in (ann.get("subtypes") or ())),
+        )
+    return frozenset(), frozenset(), frozenset()

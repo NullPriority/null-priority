@@ -85,25 +85,25 @@ P2_B4_42_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
+from .state_access import card_controller as _card_controller
 
 
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
+from .state_access import card_owner as _card_owner
 
 
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import on_battlefield as _on_battlefield
 
 
 def _in_hand(card: Any) -> bool:
@@ -125,7 +125,7 @@ def _card_type_line(card: Any) -> str:
 
 
 
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
+from .card_type_queries import lookup_card_record_with_attr as _lookup_card_record
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
@@ -185,10 +185,10 @@ def _card_printed_toughness(host_or_query: Any, card: Any) -> int | None:
     return 0
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_bd992ab6 as _ensure_annotations_list
+from .state_mutators import ensure_annotations_list as _ensure_annotations_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
 def _ensure_card_annotations_dict(card: Any) -> dict[str, Any]:
@@ -206,8 +206,8 @@ def _ensure_card_annotations_dict(card: Any) -> dict[str, Any]:
     return {}
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .event_logging import log_event_main1 as _log_event
+from .effect_source_binding import shared_bind_actor_source_fields
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
@@ -635,37 +635,44 @@ P2_B4_42_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_42_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B4_42_OPS:
-        return None
-    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b4_42_version", op=op, bind_fn=shared_bind_actor_source_fields)
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    from_versioned_actor_source,
+    make_declarative_op_effect_binder,
+)
 
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == PROGENITOR_MIMIC_OP:
-            if "chosen_ref" not in bound and item_ctx.get("chosen_ref"):
-                bound["chosen_ref"] = str(item_ctx["chosen_ref"])
-        elif op == READ_THE_RUNES_OP:
-            if "x_value" not in bound:
-                for key in ("x_value", "x", "mana_x"):
-                    if key in item_ctx and item_ctx[key] is not None:
-                        bound["x_value"] = max(0, int(item_ctx[key]))
-                        break
-            if "sacrifice_refs" not in bound and "sacrifice_refs" in item_ctx:
-                bound["sacrifice_refs"] = tuple(
-                    str(r) for r in (item_ctx["sacrifice_refs"] or ())
-                )
-            if "discard_refs" not in bound and "discard_refs" in item_ctx:
-                bound["discard_refs"] = tuple(
-                    str(r) for r in (item_ctx["discard_refs"] or ())
-                )
 
-    return bound
+def _coerce_nonneg_int_any(value: Any) -> int:
+    return max(0, int(value))
+
+
+def _coerce_str_tuple(value: Any) -> tuple[str, ...]:
+    return tuple(str(r) for r in (value or ()))
+
+
+bind_p2_b4_42_effect = make_declarative_op_effect_binder(
+    P2_B4_42_OPS,
+    from_versioned_actor_source("p2_b4_42_version", shared_bind_actor_source_fields),
+    {
+        PROGENITOR_MIMIC_OP: OpBindRule(
+            context_fields=(ContextField("chosen_ref", when="truthy", coerce=str),)
+        ),
+        READ_THE_RUNES_OP: OpBindRule(
+            context_fields=(
+                ContextField(
+                    "x_value",
+                    keys=("x_value", "x", "mana_x"),
+                    when="not_none",
+                    coerce=_coerce_nonneg_int_any,
+                ),
+                ContextField("sacrifice_refs", when="present", coerce=_coerce_str_tuple),
+                ContextField("discard_refs", when="present", coerce=_coerce_str_tuple),
+            )
+        ),
+    },
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------

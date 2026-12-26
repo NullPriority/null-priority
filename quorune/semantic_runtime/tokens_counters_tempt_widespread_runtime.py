@@ -16,6 +16,8 @@ Cards covered:
 
 from __future__ import annotations
 
+from .op_guarded_effect_binder import OpBindRule, make_declarative_op_effect_binder
+
 from dataclasses import dataclass
 from typing import Any, Mapping
 
@@ -77,23 +79,23 @@ _SPELL_OR_ABILITY_CAUSES: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import on_battlefield as _on_battlefield
 
 
-from .semantic_runtime_helpers_02 import shared_card_controller_811a1a86 as _card_controller
-from .semantic_runtime_helpers_02 import shared_bind_effect_player_and_source
+from .state_access import card_controller as _card_controller
+from .effect_source_binding import bind_effect_player_and_source as shared_bind_effect_player_and_source
 
 
 def _lookup_card_record(host_or_query: Any, card: Any) -> Any | None:
@@ -130,7 +132,7 @@ def _lookup_card_record(host_or_query: Any, card: Any) -> Any | None:
 
 
 from .event_logging import emit_coded_event
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
 def _emit_event(sink: Any, event_code: str, summary: str, payload: dict[str, Any]) -> None:
@@ -712,26 +714,22 @@ def execute_p2_b4_56_intent(sink: Any, intent: Any) -> dict[str, Any]:
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_56_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B4_56_OPS:
-        return None
-    _controller, _source_oid, _source_ref, bound = shared_bind_effect_player_and_source(
+bind_p2_b4_56_effect = make_declarative_op_effect_binder(
+    P2_B4_56_OPS,
+    lambda host, item, raw_effect, _op: shared_bind_effect_player_and_source(
         host, item, raw_effect, card_by_oid_or_ref_fn=_card_by_object_id_or_ref
-    )
-    ctx = getattr(item, "context", None)
-    if isinstance(ctx, Mapping):
-        for key in (
+    )[-1],
+    default_rule=OpBindRule(
+        copy_context_keys=(
             "target_ref",
             "target_object_id",
             "accepted_opponents",
             "opponent_decisions",
             "shuffling_player",
             "chosen_ref",
-        ):
-            if key in ctx and key not in bound:
-                bound[key] = ctx[key]
-    return bound
+        )
+    ),
+)
 
 
 __all__ = [

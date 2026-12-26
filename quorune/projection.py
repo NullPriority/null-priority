@@ -1,148 +1,68 @@
 from __future__ import annotations
 
-from bisect import bisect_right
 from dataclasses import replace
 import hashlib
 import json
-from itertools import islice
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from .semantic_runtime.player_designation_projection import is_public_companion, public_player_designations
-from .cast_lifecycles import FixedCastLifecycleKind, current_fixed_zone_cast_designation
 from .announced_counter_allocation import public_target_allocation_shares
 from .card_inspection_projection import (
-    CardInspectionProjection, _project_permanent_designations, oracle_fields, remember_effective_values, remember_printed_values,
+    CardInspectionProjection, oracle_fields, remember_effective_values, remember_printed_values,
 )
 from .carddb import CardDatabase
 from .characteristic_evaluation import evaluate_card_characteristics
-from .choice_forms import build_action_form, optional_draw_presentation, present_exile_options
-from .combat_constraints import captured_allows_empty_declaration
-from .permissions import (
-    CapabilityManager, turn_view_is_live, decision_context_for_capability, is_public_visibility,
-)
-from .attachments import attachment_target_ref
-from .commander import commander_damage_source, commander_damage_threshold
-from .commander_cast_counts import command_zone_tax
-from .continuous_effect_state import active_resolution_effects, is_fixed_target_color_effect
+from .permissions import CapabilityManager, turn_view_is_live, is_public_visibility
+from .continuous_effect_state import active_resolution_effects
 from .continuous_stat_operations import has_expiring_stat_effect
-from .counter_state import player_counter_snapshot
-from .untargeted_untap_model import UNTARGETED_UNTAP_OPERATION
 from .emblem_program_model import EMBLEM_PROGRAM_ANNOTATION
 from .event_log_projection import (
-    CardEventPresentation, TargetActivity, activity_event_page, combat_activity_detail, compact_activity_summary, journaled_move_name,
-    legacy_resolution_label, library_placement_presentation, live_event_tail, life_payment_summary, present_card_event, public_activity_cards,
-    public_activity_identity, public_activity_target_label, public_attack_assignments, public_attack_summary, public_block_summary,
-    public_damage_summary, public_event_source, public_mana_summary, public_outcome_summary,
+    CardEventPresentation, TargetActivity, activity_event_page, combat_activity_detail,
+    library_placement_presentation, live_event_tail, present_card_event, public_activity_cards,
+    public_activity_identity, public_activity_target_label, public_attack_assignments, public_event_source,
 )
 from .omen import omen_characteristic_face
-from .rules.action_catalog import visible_decision_payload
-from .rules.face_characteristic_values import current_face_mana_value
-from .semantic_choices.exile_until_same_name import EXILE_UNTIL_SAME_NAME_OFFER_OPERATION
+from .rules.face_characteristic_values import current_face_mana_value, printed_face_colors
 from .model import (
     CardInstance,
     Event,
     StackItem,
     GameState,
-    PlayerState,
     PLAYER_COUNTERS_FIELD,
 )
-from .native_rules import native as _native
+from .projection_decisions import (
+    _search_presentation,
+    present_authorized_library_choices,
+    present_resolution_choice,
+    present_trigger_order,
+    project_decision,
+    search_preview_cards,
+)
+from .projection_events import (
+    combat_hits_before,
+    departure_event_summary,
+    event_summary,
+    outside_event,
+    subsequent_public_events,
+    zone_event_summary,
+)
+from .projection_objects import (
+    _DISPLAY_FIELDS,
+    _NATIVE_MERGE_DISPLAY,
+    _commander_damage_rows,
+    _generic_player_counter_rows,
+    _public_mana_detail,
+    project_object,
+)
 from .protocol import detach_projection, projected_oracle_prefixes
 from .projection_packets import ProjectionCursor, ProjectionPacketOwner
 from .stack_trace_projection import build_public_stack_traces
-from .turn_priority_model import manual_main_priority, upcoming_turn_player
-from .util import stable_json, truncate
+from .turn_priority_model import upcoming_turn_player
+from .util import stable_json
 from .rules.exile_piles import EXILE_PILE_TAG_ANNOTATION
 from .zone_projection import project_zone
 from .zone_object_state import _LIBRARY_EXILE_STAY, face_down_exile_viewers
-from .rules.copied_flip_faces import current_flipped_status
 from .team import TeamLedger
-from .rules.face_characteristic_values import printed_face_colors
-
-
-_DISPLAY_FIELDS = (
-    ("name", "n", True), ("mana_cost", "m", True), ("mana_value", "mv", True),
-    ("type_line", "t", True), ("oracle_text", "o", True), ("power", "p", False),
-    ("toughness", "q", False), ("keywords", "k", False),
-)
-_NATIVE_MERGE_DISPLAY = getattr(_native, "merge_projected_card_display", None)
-
-
-def _public_mana_detail(player: Any) -> list[dict[str, Any]]:
-    """Project public mana lot metadata without private source refs or identities."""
-    from .mana_provenance import mana_origin_lots
-    from .mana_spend_rules import public_mana_restriction_label
-
-    try:
-        lots = mana_origin_lots(player)
-    except ValueError:
-        return []
-    if not any(lot.has_payment_traits for lot in lots):
-        return []
-    grouped: dict[tuple[str, str, bool, bool, str | None], int] = {}
-    for lot in lots:
-        retention = lot.retention if lot.retention is not None else "step"
-        label = public_mana_restriction_label(lot.restriction)
-        for color, amount in lot.bundle:
-            if amount <= 0:
-                continue
-            key = (color, retention, bool(lot.snow), bool(lot.treasure), label)
-            grouped[key] = grouped.get(key, 0) + amount
-    color_order = {c: i for i, c in enumerate("WUBRGC")}
-    result: list[dict[str, Any]] = []
-    for (color, retention, snow, treasure, label), amount in sorted(
-        grouped.items(),
-        key=lambda item: (color_order.get(item[0][0], 9), item[0][1], item[0][2], item[0][3], item[0][4] or ""),
-    ):
-        entry: dict[str, Any] = {
-            "color": color,
-            "amount": amount,
-            "retention": retention,
-        }
-        if snow:
-            entry["snow"] = True
-        if treasure:
-            entry["treasure"] = True
-        if label:
-            entry["restriction_label"] = label
-        result.append(entry)
-    return result
-
-
-def _commander_damage_rows(
-    state: GameState,
-    received: Mapping[str, int],
-) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    for damage_key, amount in sorted(received.items()):
-        if amount <= 0:
-            continue
-        source = commander_damage_source(state, damage_key)
-        rows.append(
-            {
-                "cid": (
-                    damage_key[:8]
-                    if source is None or source.legacy_oracle_identity
-                    else damage_key
-                ),
-                "n": source.printed_name if source is not None else damage_key[:8],
-                **(
-                    {"owner": source.owner}
-                    if source is not None and not source.legacy_oracle_identity
-                    else {}
-                ),
-                "amount": amount,
-            }
-        )
-    return rows
-
-
-def _generic_player_counter_rows(player: PlayerState) -> dict[str, int]:
-    return {
-        name: amount
-        for name, amount in player_counter_snapshot(player).items()
-        if name not in {"poison", "energy"}
-    }
 
 
 class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
@@ -599,191 +519,9 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
     def _obj(
         self, card: CardInstance, principal: str, *, public_hand: bool = False, known_library_top: bool = False,
     ) -> dict[str, Any]:
-        if principal not in {"analyst", "admin"}:
-            if (process_view := self._process_draw_view(card, principal)) is not None and process_view.get("face_down"):
-                return {
-                    "n": "?",
-                    "fd": 1,
-                    "held_during": process_view["held_during"],
-                    "reveal_deferred": process_view["reveal_deferred"],
-                    "owner_visible_slot": process_view["owner_visible_slot"],
-                    "characteristics": dict(process_view["characteristics"]),
-                }
-        visible = (
-            (public_hand and card.zone == "hand")
-            or (known_library_top and card.zone == "library")
-            or self._card_visible(card, principal)
+        return project_object(
+            self, card, principal, public_hand=public_hand, known_library_top=known_library_top,
         )
-        public_characteristics = card.zone in {"battlefield", "stack"}
-        resolution_effects = active_resolution_effects(self.state, card) if visible or public_characteristics else ()
-        effective = None
-        obj: dict[str, Any] = {"id": card.ref}
-        if visible and card.object_kind == "emblem":
-            obj.update(self._emblem_display(card))
-        elif visible:
-            if (card.permanent_composition is not None and not card.face_down
-                    and not card.permanent_composition.melded_face
-                    and not card.permanent_composition.parts[0].card_state.get("face_down")
-                    and not card.permanent_composition.parts[0].card_state.get("hidden_after_owner_left")):
-                obj["cid"] = card.permanent_composition.parts[0].card_state["oracle_id"][:8]
-            else:
-                obj["cid"] = card.oracle_id[:8]
-            self._add_activation_rows(obj, card, principal)
-            if card.printing is not None:
-                obj["printing"] = card.printing.to_dict()
-            effective = self._effective(card)
-            if card.face_down:
-                try:
-                    record = self.card_db.by_oracle_id(card.oracle_id)
-                    obj["n"] = record.name
-                except KeyError:
-                    obj["n"] = card.printed_name
-            else:
-                obj["n"] = effective["n"]
-            characteristic_override = bool(
-                effective.get("_characteristic_override")
-                or resolution_effects
-                or card.annotations.get("copy_overrides")
-                or card.annotations.get("continuous_add_types")
-                or card.annotations.get("continuous_add_subtypes")
-                or card.annotations.get("until_end_of_turn")
-                or card.temporary_keywords
-            )
-            if "room_doors" in effective:
-                obj["room_doors"] = effective["room_doors"]
-            if card.active_face or effective.get("face") is not None or characteristic_override or "room_doors" in effective:
-                obj["m"] = effective.get("m", "")
-                obj["t"] = effective.get("t", "")
-                obj["o"] = truncate(
-                    str(effective.get("o") or "").replace("\n", " / "),
-                    520,
-                )
-                if effective.get("p") is not None:
-                    obj["p"] = effective["p"]
-                if effective.get("q") is not None:
-                    obj["q"] = effective["q"]
-                if effective.get("k") and (card.zone != "battlefield" or card.face_down):
-                    obj["k"] = list(effective["k"])
-                if effective.get("face") is not None:
-                    obj["face"] = effective["face"]
-            if card.zone == "battlefield" and not card.face_down:
-                self._add_battlefield_details(obj, card, effective)
-        else:
-            obj["n"] = "?"
-        if card.zone == "battlefield" and effective is not None and not card.face_down and effective["k"]:
-            # Use evaluated abilities so grants, counters and lost abilities are reflected.
-            obj["k"] = list(effective["k"])
-        if public_characteristics and any(is_fixed_target_color_effect(effect) for effect in resolution_effects):
-            obj["colors"] = (effective if effective is not None else self._effective(card))["colors"]
-        if card.zone == "battlefield":
-            # CR 110.5 and 710.3. Status stays public independently of the
-            # current copy model, face visibility and tapped orientation.
-            if card.tapped:
-                obj["tap"] = 1
-            if current_flipped_status(self, card):
-                obj["flip"] = 1
-        from .rules.name_stickers import PLACEMENTS, placement_view
-
-        if visible and PLACEMENTS in card.annotations:
-            if markers := placement_view(card):
-                obj["stickers"] = markers
-        if card.face_down:
-            obj["fd"] = 1
-            if public_characteristics:
-                from .morph import public_face_down_status
-                if status := public_face_down_status(card):
-                    method, base = status
-                    obj["fd_method"] = method
-                    # Listed values precede continuous effects. Keep internal
-                    # ability fragments out of both stack and permanent views.
-                    obj["fd_base"] = {key: base[key] for key in (
-                        "name", "mana_cost", "mana_value", "text", "supertypes",
-                        "card_types", "subtypes", "colors", "abilities", "power", "toughness",
-                    )}
-                if card.zone == "battlefield":
-                    obj["fd_entry_order"] = card.zone_timestamp
-                    if self._attacked_last_turn(card):
-                        obj["fd_attacked_last_turn"] = True
-                elif card.zone == "stack":
-                    obj["fd_cast_order"] = card.zone_timestamp
-            if card.zone == "exile" and (designation := current_fixed_zone_cast_designation(card)):
-                if designation.kind is FixedCastLifecycleKind.FORETELL:
-                    obj["foretold"] = True
-                    obj["foretell_order"] = card.zone_timestamp
-                    # A printed cost can identify a hidden card. Only disclose
-                    # an additional price when we can verify it is nonprinted.
-                    try:
-                        printed = self.card_db.by_oracle_id(card.oracle_id)
-                    except KeyError:
-                        printed = None
-                    if printed is not None and isinstance(printed.oracle_text, str):
-                        from .cast_lifecycles import compile_fixed_cast_lifecycle
-
-                        prices = {
-                            spec.cost_text for index, line in enumerate(printed.oracle_text.splitlines())
-                            if line.strip().startswith("Foretell ")
-                            and (spec := compile_fixed_cast_lifecycle(
-                                material_line=line, oracle_line=line, line_index=index,
-                            )) is not None
-                        }
-                        if designation.lifecycle is not None and designation.lifecycle.cost_text not in prices:
-                            obj["foretell_cost"] = designation.lifecycle.cost_text
-        if card.counters:
-            obj["ctr"] = dict(card.counters)
-        if card.marked_damage:
-            obj["dmg"] = card.marked_damage
-            if card.zone == "battlefield" and (sources := self._marked_damage_sources(card)):
-                obj["damage_sources"] = sources
-        if card.regeneration_shields:
-            obj["regen"] = card.regeneration_shields
-        if card.is_token:
-            obj["tok"] = 1
-        if card.is_commander:
-            obj["cmd"] = 1
-            if card.zone == "command":
-                tax = command_zone_tax(self.state, card.owner, card)
-                if tax:
-                    obj["cmd_tax"] = tax
-            if visible and card.commander_designation_id is not None:
-                obj["cmd_id"] = card.commander_designation_id
-        if card.controller != card.owner:
-            obj["ctl"] = card.controller
-            if card.zone == "battlefield":
-                obj["owner"] = card.owner
-        if card.attached_to:
-            obj["at"] = (
-                attachment_target_ref(
-                    self.state.cards,
-                    self.state.players,
-                    card,
-                )
-                or card.attached_to
-            )
-        if card.attacking:
-            obj["atk"] = card.attacking
-        goaders = (
-            self.goading_players_resolver(card)
-            if self.goading_players_resolver is not None and card.zone == "battlefield" and card.attachments
-            else tuple(designation.player for designation in card.goaded_by)
-        )
-        if goaders:
-            obj["goad"] = sorted(goaders)
-        _project_permanent_designations(obj, card, visible=visible, cards=self.state.cards, is_public=self._event_card_public)
-        if card.zone == 'battlefield' and not card.phased_out and getattr(self.state, 'soulbond_pairs', None):
-            from .soulbond_state import paired_object_identity
-            partner = paired_object_identity(self.state, card)
-            if partner is not None:
-                obj['paired_with'] = self.state.cards[partner.object_id].ref
-        if card.zone=='battlefield' and 'prepared_designation' in card.annotations:
-            from .preparation import prepared_designation
-            obj['prepared']=prepared_designation(card) is not None
-        if card.class_level is not None:
-            obj["class_level"] = card.class_level
-        if card.unearthed:
-            obj["unearthed"] = True
-        if card.battle_protector:
-            obj["protect"] = card.battle_protector
-        return obj
 
     def _zone(
         self,
@@ -798,261 +536,19 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
         )
 
     def _decision(self, principal: str) -> dict[str, Any] | None:
-        decision = self.state.pending_decision
-        if decision is None:
-            return None
-        capability = CapabilityManager(self.state).capability_for(principal)
-        if capability is None:
-            return None
-        actor_key = capability.actor or principal
-        context = detach_projection(decision_context_for_capability(decision, capability))
-        if decision.kind == "combat.attackers" and "attack" in capability.allowed_actions:
-            context["allows_empty_attack"] = captured_allows_empty_declaration(
-                context.get("declaration_constraints"),
-            )
-        self._present_resolution_choice(decision, context, principal)
-        from .match_artwork_subject import present_attacker_previews
-        present_attacker_previews(context, decision, capability.actor, self.state.cards.values(),
-                                  self._event_card_public, lambda card: self._card_visible(card, principal))
-        if decision.kind == "trigger.order":
-            self._present_trigger_order(decision, context, capability.actor)
-        from .rules.mana_pool_payment import mana_pool_choice_context
-
-        context = mana_pool_choice_context(self.state, capability.actor, decision.kind, context)
-        from .land_entry_coordination import offer_land_entry_payment_recovery
-        offer_land_entry_payment_recovery(self.state, decision, capability.actor, context)
-        if principal not in {"analyst", "admin"}:
-            context = visible_decision_payload(self.state, actor_key, context)
-        if principal == f"pilot:{capability.actor}":
-            self._present_authorized_library_choices(context, principal)
-        if self.unblockable_attackers_resolver and decision.kind in {"combat.attackers", "combat.blockers"}:
-            attackers = (
-                (context.get("declaration_constraints") or {}).get("domains")
-                if decision.kind == "combat.attackers"
-                else context.get("attackers")
-            )
-            if attackers and (unblockable := self.unblockable_attackers_resolver(attackers)):
-                context["unblockable_attackers"] = list(unblockable)
-        if decision.kind == "replacement.order":
-            from .commander_zones import present_commander_replacement_options
-
-            present_commander_replacement_options(context, decision.continuation)
-            if capability.actor and principal == f"pilot:{capability.actor}":
-                from .choice_forms import present_pilot_replacement_options
-                present_pilot_replacement_options(
-                    context, decision.continuation, state=self.state, card_db=self.card_db,
-                    actor=capability.actor, public_source=self._event_public_source,
-                )
-        if decision.kind in {"search.exile_replacement", "exile.pile_choice"}:
-            present_exile_options(context, decision.kind, self.state.cards.values(), self._event_card_public, self._effective)
-        labels: dict[str, str] = {}
-        if decision.kind == "state.commander_zone" and context.get("origin") in {"graveyard", "exile"}:
-            origin = context["origin"]
-            commander = next((card for card in self.state.cards.values()
-                              if card.ref == context.get("commander")), None)
-            name = (
-                commander.printed_name if commander is not None and self._card_visible(commander, principal)
-                else "your commander"
-            )
-            context["prompt"] = f"Move {name} to the command zone?"
-            labels = {"command": "Move to command zone", "remain": f"Leave in {'the ' if origin == 'graveyard' else ''}{origin}"}
-        raw_actions = list(
-            (context.get("legal") or {}).get("actions")
-            or context.get("legal_actions")
-            or (
-                {"id": action, "action": action}
-                for action in capability.allowed_actions
-            )
-        )
-        legal_actions: list[dict[str, Any]] = []
-        for raw_action in raw_actions:
-            if not isinstance(raw_action, Mapping):
-                continue
-            action = detach_projection(dict(raw_action))
-            action_id = action.get("id")
-            if isinstance(action_id, str) and action_id in labels:
-                action["label"] = labels[action_id]
-            form = build_action_form(
-                action,
-                decision_kind=decision.kind,
-                context=context,
-            )
-            if form is not None:
-                action["form"] = form
-            legal_actions.append(action)
-        if (decision.kind == "combat.damage" and capability.actor and principal == f"pilot:{capability.actor}"
-                and self.damage_offer_presenter is not None):
-            self.damage_offer_presenter(capability.actor, legal_actions)
-        if decision.kind == "priority" and capability.actor and principal == f"pilot:{capability.actor}":
-            if self.priority_offer_presenter is not None:
-                self.priority_offer_presenter(capability.actor, legal_actions)
-            from .mana_undo import project_mana_undo_state
-
-            mana_undo = project_mana_undo_state(self.state, capability.actor, legal_actions)
-            if mana_undo is not None:
-                context["mana_undo"] = mana_undo
-        if (decision.kind == "priority" and "pass" in capability.allowed_actions
-                and manual_main_priority(self.state, capability.actor)):
-            context["manual_main_priority"] = True
-        if decision.kind == "priority" and principal.startswith("pilot:") and self.counterable_stack_resolver:
-            context.update(self.counterable_stack_resolver(legal_actions))
-        return {
-            "cap": capability.token,
-            "id": decision.decision_id,
-            "kind": decision.kind,
-            "actor": capability.actor,
-            "allow": list(capability.allowed_actions),
-            "legal_actions": legal_actions,
-            "sim": 1 if decision.simultaneous else 0,
-            "ctx": context,
-        }
+        return project_decision(self, principal)
 
     def _present_resolution_choice(self, decision, context, principal):
-        """Describe the current effect and the cards offered to this principal."""
-        operation = context.get("operation")
-        if operation == "offer_optional_mana_payment":
-            from .rules.opponent_event_mana_payment import present_automatic_draw_tax_decline
-
-            present_automatic_draw_tax_decline(context, decision, principal, self.state.stack)
-            return
-        if decision.kind == "semantic.choice" and (decision.continuation.get("effect") or {}).get("op") == EXILE_UNTIL_SAME_NAME_OFFER_OPERATION:
-            context["operation"] = EXILE_UNTIL_SAME_NAME_OFFER_OPERATION
-            return
-        if decision.kind == "semantic.choice" and operation == UNTARGETED_UNTAP_OPERATION:
-            from .choice_forms import present_land_ownership
-            present_land_ownership(context, self.state.cards.values())
-            return
-        is_search = decision.kind == "semantic.search" and operation == "search"
-        is_fetch = decision.kind == "search.fetch"
-        if not (is_search or is_fetch) and operation not in {"offer_optional_effect", "offer_draw", "scry"}:
-            return
-        item = next((row for row in self.state.stack if row.ref == context.get("stack")), None)
-        if item is None:
-            return
-        source = self.state.cards.get(item.source_object_id or item.card_object_id)
-        if source is not None and self._card_visible(source, principal):
-            source_name = self._effective(source)["n"]
-        else:
-            source_name = "Resolving ability"
-        presentation = {"source": source_name}
-        if operation == "scry":
-            presentation.update(title="Scry", detail="Put the card on the top or bottom of your library.")
-        elif operation == "offer_draw":
-            presentation.update(optional_draw_presentation(context, decision.actors))
-        elif is_search or is_fetch:
-            effect = (decision.continuation.get("selection") or {}).get("payload", {}).get("effect", {})
-            spec = context.get("search_spec") or {}
-            if effect and spec:
-                presentation.update(_search_presentation(effect, choosing=True))
-            if is_fetch:
-                # Describe the issued filter, never derive it from hidden
-                # results. A land with a matching subtype need not be basic.
-                types = [name.capitalize() for name in context.get("search_types", ()) if isinstance(name, str)]
-                if not types:
-                    subject = "a land"
-                elif types == ["Basic land"]:
-                    subject = "a basic land"
-                else:
-                    options = " or ".join(types) if len(types) < 3 else ", ".join(types[:-1]) + ", or " + types[-1]
-                    article = "an" if options.startswith(("A", "E", "I", "O", "U")) else "a"
-                    subject = f"{article} {options} card"
-                tapped = " tapped" if item.context.get("fetch_entry_tapped") else ""
-                presentation.update(
-                    title=f"Choose {subject}", detail=f"Put it onto the battlefield{tapped}, then shuffle.",
-                    accept="Choose selected land",
-                )
-            show_entry_life = is_fetch and not item.context.get("fetch_entry_tapped") and any(
-                action.get("choice_schema", {}).get("entry_pay_life") == "boolean"
-                for action in context.get("legal_actions", ())
-            )
-            context["preview_cards"] = self._search_preview_cards(
-                context.get("search_cards") or (), show_entry_life=show_entry_life,
-            )
-        else:
-            effects = (decision.continuation.get("effect") or {}).get("effects") or ()
-            if len(effects) != 1:
-                return
-            effect = effects[0]
-            if effect.get("op") == "resolve_targeted_attack_die_copy":
-                presentation.update(title="Roll another d20?", accept="Roll again", decline="Stop")
-            elif effect.get("op") == "search":
-                presentation.update(_search_presentation(effect, choosing=False))
-            elif effect.get("op") == "draw" and effect.get("count") == 1:
-                presentation.update(title="Draw a card?", accept="Draw")
-            else:
-                return
-        if "title" in presentation:
-            context["presentation"] = presentation
+        return present_resolution_choice(self, decision, context, principal)
 
     def _present_trigger_order(self, decision: Any, context: dict[str, Any], actor: str | None) -> None:
-        continuation = decision.continuation
-        batch_id = continuation.get("trigger_batch_id") or continuation.get("semantic_trigger_batch_id")
-        for batch in self.state.pending_trigger_batches:
-            if batch.batch_id != batch_id or batch.groups[0].controller != actor:
-                continue
-            offered = {row["id"]: row for row in context.get("triggers", ())}
-            previews = []
-            for item in batch.groups[0].items:
-                option = offered.get(item.ref)
-                if option is None:
-                    continue
-                occurrence = item.payload.get("context", {})
-                drawer = occurrence.get("player")
-                if occurrence.get("event") == "card.drawn" and isinstance(drawer, str) and drawer in self.state.players:
-                    option["label"] = f"Seat {drawer} drew a card · {option.get('label') or item.label}"
-                card = self.state.cards.get(item.source_object_id)
-                if card is not None and self._card_visible(card, "spectator"):
-                    previews.append({"id": item.ref, "n": card.printed_name, "cid": card.oracle_id[:8],
-                                     "artwork_seat": card.owner})
-            if previews:
-                context["preview_cards"] = previews
-            return
+        return present_trigger_order(self, decision, context, actor)
 
     def _present_authorized_library_choices(self, context: dict[str, Any], principal: str) -> None:
-        previews = {row["id"]: row for row in (context.get("preview_cards") or ())
-                    if isinstance(row, dict) and isinstance(row.get("id"), str)}
-        named = {row["id"]: row["name"] for row in (context.get("objects") or ())
-                 if isinstance(row, dict) and isinstance(row.get("id"), str) and isinstance(row.get("name"), str)}
-        if not previews and not named:
-            return
-        cards = {card.ref: card for card in self.state.cards.values()
-                 if card.zone == "library" and not card.face_down and (card.ref in previews or card.ref in named)}
-        # Use the offered order. The card table can have a different order after reload.
-        for ref in dict.fromkeys((*previews, *named)):
-            card = cards.get(ref)
-            if card is None:
-                continue
-            preview = previews.get(ref)
-            if preview is None and named.get(ref) == card.printed_name:
-                preview = self._obj(card, principal, known_library_top=True)
-                previews[ref] = preview
-            if preview is not None and preview.get("cid") == card.oracle_id[:8]:
-                preview["artwork_seat"] = card.owner
-        if previews:
-            context["preview_cards"] = list(previews.values())
+        return present_authorized_library_choices(self, context, principal)
 
     def _search_preview_cards(self, rows, *, show_entry_life: bool) -> list[dict[str, Any]]:
-        allowed = {
-            row["id"]: row["name"] for row in rows
-            if isinstance(row, Mapping) and "id" in row and "name" in row
-        }
-        previews = {}
-        entry_costs: dict[str, int] = {}
-        for card in self.state.cards.values():
-            if card.zone != "library" or card.ref not in allowed or card.face_down:
-                continue
-            preview = {"id": card.ref, "n": allowed[card.ref], "cid": card.oracle_id[:8]}
-            if card.printing:
-                preview["printing"] = card.printing.to_dict()
-            if show_entry_life and self.land_entry_life_resolver:
-                amount = entry_costs.get(card.oracle_id)
-                if amount is None:
-                    amount = self.land_entry_life_resolver(self.card_db.by_oracle_id(card.oracle_id))
-                    entry_costs[card.oracle_id] = amount
-                if amount:
-                    preview["entry_life"] = amount
-            previews[card.ref] = preview
-        return [previews[ref] for ref in allowed if ref in previews]
+        return search_preview_cards(self, rows, show_entry_life=show_entry_life)
 
     def _turn_snapshot(self) -> dict[str, Any]:
         graveyard_activity = next((
@@ -1550,189 +1046,16 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
         return public_activity_target_label(self.state, ref, self._event_public_source)
 
     def _event_summary(self, event: Event) -> str:
-        if event.summary == event.code and self._event_visible(event, "spectator"):
-            if summary := compact_activity_summary(
-                self.state, event, self._target_activity, public_card=self._event_card_public, label_for=self._cast_target_label,
-            ):
-                return summary
-        if payment := life_payment_summary(event, self._event_public_source, self._effective):
-            return payment
-        from .rules.secret_number_choices import REVEAL_EVENT, secret_number_reveal_summary
-
-        if event.code == REVEAL_EVENT:
-            return secret_number_reveal_summary(event.details.get("choices")) or event.summary
-        if event.code == "card.foretell":
-            return ("Foretold a card face down in exile." if event.details.get("destination") == "exile"
-                    else "Attempted to foretell a card.")
-        if event.code == "stack.cast":
-            summary = event.summary.rstrip(".")
-            origin = event.details.get("from")
-            mechanic = None
-            if event.details.get("cost_option") == "without_mana_cost":
-                follow = self._subsequent_public_events(event)
-                mechanics = {"cascade.resolve": "cascade", "suspend.cast.resolve": "suspend"}
-                stack_ref = event.details.get("stack")
-                mechanic = next((mechanics[row.code] for row in follow
-                                 if row.code in mechanics and row.details.get("cast_stack") == stack_ref), None)
-            if mechanic:
-                summary += f" from {mechanic}"
-            elif origin == "exile":
-                summary += " from exile"
-            return self._target_activity.targeted_summary(event, summary, self._cast_target_label)
-        if event.code in {"stack.activate", "stack.copy", "stack.trigger", "stack.retarget"} and event.details.get("targets"):
-            return self._target_activity.targeted_summary(event, event.summary.rstrip("."), self._cast_target_label)
-        if event.code == "card.suspend" and type(event.details.get("card")) is str:
-            card = self._cast_target_label(event.details["card"])
-            counters = event.details.get("time_counters")
-            if type(counters) is int:
-                return f"Suspended {card} with {counters} time {'counter' if counters == 1 else 'counters'}."
-        if event.code == "target.illegal" and isinstance(ref := event.details.get("target"), str):
-            name = self._target_activity.label(event, ref, self._cast_target_label)
-            return f"{name[:1].upper()}{name[1:]} is no longer a legal target."
-        if event.code == "stack.counter" and event.details.get("reason") == "all targets illegal on resolution":
-            prefix = f"{event.details.get('stack')} "
-            label = event.summary.removeprefix(prefix).removesuffix(" was countered.").rstrip(".")
-            return f"{label} did not resolve because all of its targets became illegal."
-        if event.code == "stack.trigger" and event.summary.endswith(" — Cascade."):
-            source = event.summary.partition(": ")[2].removesuffix(" — Cascade.")
-            if source:
-                return f"Cascade triggered for {source}."
-        if event.code in {"cascade.resolve", "suspend.cast.resolve"} and event.details.get("outcome") == "cast":
-            card = event.details.get("candidate")
-            if isinstance(card, str):
-                mechanic = "cascade" if event.code == "cascade.resolve" else "suspend"
-                return f"Cast {self._cast_target_label(card)} from {mechanic}."
-        if event.code == "state.commander_zone" and type(event.details.get("commander")) is str:
-            card = self._cast_target_label(event.details["commander"])
-            origin = event.details.get("origin")
-            zone = "the graveyard" if origin == "graveyard" else "exile"
-            if event.details.get("choice") == "command":
-                return f"{card} moved from {zone} to the command zone."
-            return f"{card} stayed in {zone}."
-        if event.code == "state.objects_ceased":
-            return self._target_activity.ceased_summary(event, self._cast_target_label)
-        if event.code == "permanent.characteristics" and event.summary.startswith("Fixed characteristics changed "):
-            refs = [ref for ref in (event.details.get("objects") or ())[:4] if isinstance(ref, str)]
-            names = self._target_activity.labels(event, refs, self._cast_target_label)
-            if names and names != "an object":
-                duration = event.summary.removeprefix("Fixed characteristics changed ")
-                if duration == "until your next turn." and event.actor in self.state.players:
-                    duration = f"until Seat {event.actor}'s next turn."
-                return f"{names[:1].upper()}{names[1:]} changed characteristics {duration}"
-        if event.code in {"zone.move", "permanent.destroyed", "permanent.exile", "state.creatures_died", "choice.sacrifice", "cost.sacrifice"}:
-            return self._zone_event_summary(event)
-        if event.code in {"mana.produce", "mana.undo"}:
-            return public_mana_summary(event, self._cast_target_label) or event.summary
-        if event.code == "combat.attack":
-            attack = public_attack_summary(event, self._cast_target_label)
-            if attack:
-                return attack
-        if event.code == "combat.block":
-            return public_block_summary(event, self._cast_target_label) or event.summary
-        if event.code in {"combat.damage", "effect.damage", "effect.damage.fixed_set"}:
-            return public_damage_summary(event, self._cast_target_label) or event.summary
-        if event.code == "player.eliminated":
-            return self._departure_event_summary(event)
-        if event.code in {"counter.add", "effect.life", "replacement.apply"} and self._event_visible(event, "spectator"):
-            return public_outcome_summary(
-                self.state, event, lambda ref: self._target_activity.label(event, ref, self._cast_target_label),
-            ) or event.summary
-        return event.summary
+        return event_summary(self, event)
 
     def _zone_event_summary(self, event: Event) -> str:
-        details = event.details
-        ref = details.get("object")
-        name = self._target_activity.label(event, ref, self._cast_target_label) if isinstance(ref, str) else "A card"
-        zone_names = {"battlefield": "the battlefield", "graveyard": "the graveyard",
-                      "library": "the library", "hand": "its owner's hand", "exile": "exile",
-                      "command": "the command zone", "stack": "the stack"}
-        destination = details.get("destination") or details.get("to")
-        zone = zone_names.get(destination)
-        if event.code == "permanent.exile":
-            if destination != "exile" or details.get("requested_destination") != "exile":
-                return event.summary
-            return f"{name} was exiled."
-        if event.code == "zone.move":
-            origin = zone_names.get(details.get("from"))
-            if not origin or not zone:
-                return event.summary
-            # This journal entry can name a card publicly even when the card is
-            # no longer visible in the current projection.
-            if name == "an object" and isinstance(ref, str):
-                name = journaled_move_name(event, ref) or name
-            cost = details.get("reason")
-            if origin == "the battlefield" and isinstance(cost, str):
-                if cost.endswith(" sacrifice cost"):
-                    return f"{name} was sacrificed as a casting cost and went to {zone}."
-                if cost == "activated ability cost":
-                    return f"{name} moved from {origin} to {zone} to pay for an ability."
-            return f"{name} moved from {origin} to {zone}."
-        if event.code == "permanent.destroyed":
-            reason = details.get("reason")
-            cause = ""
-            if details.get("cause") == "state_based_action":
-                hits = self._combat_hits_before(event, ref)
-                cause = " due to lethal damage or deathtouch"
-                if hits:
-                    damage = ", ".join(
-                        f"{amount} from {self._cast_target_label(source)}"
-                        for source, amount in hits[:4]
-                    )
-                    if len(hits) > 4:
-                        damage += f", and {len(hits) - 4} more assignments"
-                    cause = f" after taking combat damage ({damage})"
-            elif isinstance(reason, str) and legacy_resolution_label(self._subsequent_public_events(event), reason):
-                cause = f" by {reason}"
-            moved = f" and went to {zone}" if zone else ""
-            return f"{name} was destroyed{cause}{moved}."
-        if event.code == "cost.sacrifice":
-            source = details.get("spell")
-            spell = self._cast_target_label(source) if isinstance(source, str) else "an object"
-            cost = f" to cast {spell}" if spell != "an object" else " as a casting cost"
-            return f"Sacrificed {name}{cost}."
-        refs = [value for value in details.get("objects") or () if isinstance(value, str)]
-        names = [self._target_activity.label(event, value, self._cast_target_label) for value in refs[:4]]
-        if len(refs) > len(names):
-            names.append(f"{len(refs) - len(names)} more permanents")
-        if not names:
-            return event.summary
-        if event.code == "choice.sacrifice":
-            source = legacy_resolution_label(self._subsequent_public_events(event))
-            reason = f" while {source} resolved" if source else ""
-            return f"Sacrificed {', '.join(names)}{reason}."
-        if len(refs) == 1 and refs[0] in (details.get("put_in_graveyard") or ()):
-            for next_event in self._subsequent_public_events(event):
-                if next_event.code == "state.objects_ceased" and any(
-                    isinstance(row, Mapping) and row.get("object") == refs[0] and row.get("zone") == "graveyard"
-                    for row in next_event.details.get("objects") or ()
-                ):
-                    subject = names[0] if names[0] != "an object" else "A token or copy"
-                    return f"{subject} went to the graveyard as a state-based action."
-        # This aggregate historically reports proposed ordinary moves. Use
-        # the per-object destruction event for the cause and actual destination.
-        return f"State-based actions applied to {', '.join(names)}."
+        return zone_event_summary(self, event)
 
     def _subsequent_public_events(self, event: Event) -> Iterable[Event]:
-        index = bisect_right(self.state.events, event.event_id, key=lambda row: row.event_id)
-        for row in islice(self.state.events, index, index + 32):
-            if row.revision != event.revision:
-                break
-            if self._event_visible(row, "spectator"):
-                yield row
+        return subsequent_public_events(self, event)
 
     def _combat_hits_before(self, event: Event, target: Any) -> list[tuple[str, int]]:
-        index = bisect_right(self.state.events, event.event_id - 1, key=lambda row: row.event_id)
-        for offset in range(index - 1, max(-1, index - 33), -1):
-            row = self.state.events[offset]
-            if row.revision != event.revision or row.step != event.step:
-                break
-            if row.code != "combat.damage" or not self._event_visible(row, "spectator"):
-                continue
-            return [(hit["source"], hit["amount"]) for hit in row.details.get("damage_events") or ()
-                    if isinstance(hit, Mapping) and hit.get("target") == target
-                    and isinstance(hit.get("source"), str)
-                    and type(hit.get("amount")) is int and hit["amount"] > 0]
-        return []
+        return combat_hits_before(self, event, target)
 
     def _activity_cards(self, event: Event) -> list[dict[str, Any]]:
         if not self._event_visible(event, "spectator"):
@@ -1742,26 +1065,7 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
         )
 
     def _departure_event_summary(self, event: Event) -> str:
-        reason = event.details.get("reason")
-        if reason == "conceded":
-            return "Conceded the game."
-        player = self.state.players.get(event.actor)
-        if reason != "state-based loss" or player is None or player.in_game:
-            return event.summary
-        lost_to = []
-        if player.life <= 0:
-            lost_to.append(f"reaching {player.life} life")
-        if player.poison >= TeamLedger.read(self.state).poison_threshold(self.state.config):
-            lost_to.append(f"having {player.poison} poison counters")
-        if player.attempted_empty_draw:
-            lost_to.append("trying to draw from an empty library")
-        threshold = commander_damage_threshold(self.state.config)
-        for damage_key, amount in sorted(player.commander_damage_received.items()):
-            if threshold is not None and amount >= threshold:
-                source = commander_damage_source(self.state, damage_key)
-                name = f" from {source.printed_name}" if source is not None else ""
-                lost_to.append(f"taking {amount} commander damage{name}")
-        return "Lost the game after " + "; ".join(lost_to) + "." if lost_to else event.summary
+        return departure_event_summary(self, event)
 
     def _event_public_source(self, ref: str) -> CardInstance | None:
         item = next((row for row in self.state.stack if row.ref == ref), None)
@@ -1795,20 +1099,7 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
 
     @staticmethod
     def _outside_event(event):
-        # Use historical zones, never today's location of a changed object.
-        pending = [event.details if isinstance(event, Event) else getattr(event, "context", None)]
-        while pending:
-            row = pending.pop()
-            if isinstance(row, Mapping):
-                if any(row.get(field) in ("outside", "outside_game") for field in (
-                    "zone", "from", "to", "from_zone", "to_zone", "source_zone", "destination_zone",
-                    "origin", "destination", "previous_zone", "new_zone", "cast_origin",
-                )):
-                    return True
-                pending.extend(row.values())
-            elif isinstance(row, (list, tuple)):
-                pending.extend(row)
-        return False
+        return outside_event(event)
 
     def _activity_event_visible(self, event: Event, principal: str, seats=None) -> bool:
         if event.visibility and self._outside_event(event):
@@ -1875,28 +1166,15 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
         }
 
 
-def _search_presentation(effect: Mapping[str, Any], *, choosing: bool) -> dict[str, str]:
-    selector = effect.get("selector") or {}
-    basic = "basic" in (selector.get("supertypes") or ()) and "land" in (selector.get("types") or ())
-    destination = effect.get("destination")
-    if isinstance(destination, str) and destination == "battlefield":
-        detail = "The selected card enters the battlefield tapped." if effect.get("enters_tapped_override") else "Put the selection onto the battlefield."
-        confirm = "Put onto battlefield"
-    elif destination == "hand":
-        detail = "Put the selection into your hand."
-        confirm = "Put into hand"
-    elif destination == "exile":
-        detail = "Exile the selection."
-        confirm = "Exile selected cards"
-    else:
-        detail = ""
-        confirm = "Confirm selection"
-    zone = effect.get("zone", "library")
-    if (zone == "library" or "library" in zone) and effect.get("shuffle_after", True):
-        detail = (detail + " Shuffle the searched library afterward.").strip()
-    return {
-        "title": ("Choose a basic land" if choosing else "Search for a basic land?") if basic
-            else ("Choose cards from the search" if choosing else "Search for cards?"),
-        "detail": detail,
-        "accept": confirm if choosing else "Search",
-    }
+__all__ = [
+    "ProjectionCursor",
+    "ProjectionPacketOwner",
+    "StateProjector",
+    "_DISPLAY_FIELDS",
+    "_NATIVE_MERGE_DISPLAY",
+    "_commander_damage_rows",
+    "_generic_player_counter_rows",
+    "_public_mana_detail",
+    "_search_presentation",
+    "public_event_source",
+]

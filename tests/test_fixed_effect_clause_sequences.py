@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from common import reset_rules_fixture_session
-from common import DB_PATH, keep_all, load_assets, make_session
+from common import DB_PATH, assert_fixture_replays, keep_all, load_assets, make_session
 from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup, native_database_teardown
@@ -577,13 +577,7 @@ class FixedEffectClauseSequenceRuntimeTests(unittest.TestCase):
                 raise AssertionError(result.summary)
 
     def assert_replays(self, session, name: str):
-        expected_hash = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / name
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
-        self.assertEqual(expected_hash, replay["final_state_hash"])
+        assert_fixture_replays(self, session, self.db, name)
 
     def test_life_follows_shielded_destruction_and_replays(self):
         session = self.session_with_card(

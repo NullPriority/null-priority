@@ -8,7 +8,7 @@ from quorune.compiler.counter_templates import targeted_controller_payment_templ
 from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from native_database_fixture import native_database_teardown
-from tests.engine_card_fixture_support import assert_matches_pinned_if_available, put_named_card, setup_inline_card_suite_cls
+from tests.engine_card_fixture_support import assert_matches_pinned_if_available, put_named_card
 from runtime_assertion_support import assert_state_dict_roundtrip_hash
 
 

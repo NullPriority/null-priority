@@ -15,17 +15,17 @@ from .context import (
     shared_resolve_state_cards,
     shared_resolve_state_player,
 )
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
-from .semantic_runtime_helpers_03 import shared_is_creature_card_ae813483 as _is_creature_card
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import card_controller as _card_controller
+from .state_access import card_owner as _card_owner
+from .state_access import on_battlefield as _on_battlefield
+from .card_type_queries import card_type_line_card_ann_copied_attr as _card_type_line
+from .card_type_queries import is_creature_card_or_flag as _is_creature_card
+from .card_type_queries import lookup_card_record_with_attr as shared_lookup_card_record_f7917812
 
 def _card_printed_power(host_or_query: Any, card: Any) -> int:
     raw = getattr(card, "power", None)
@@ -46,11 +46,11 @@ def _card_printed_power(host_or_query: Any, card: Any) -> int:
         return int(s)
     return 0
 
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_bd992ab6 as _ensure_annotations_list
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
-from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
-from .semantic_runtime_helpers_03 import shared_is_creature_a9791df8 as _is_creature
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .state_mutators import ensure_annotations_list as _ensure_annotations_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_event_raw_active as _log_event
+from .card_type_queries import is_creature_card_or_flag as _is_creature
+from .effect_source_binding import shared_bind_actor_source_fields as shared_bind_actor_source_fields
 from ..target_predicates import controlled_creature_refs_unsorted
 from ..target_predicates import legal_battlefield_creature_refs_unsorted
 from .zone_target_queries import zone_seat_matching_refs as shared_zone_seat_matching_refs
@@ -476,38 +476,48 @@ P2_B5_06_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_06_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B5_06_OPS:
-        return None
-    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_06_version", op=op, bind_fn=shared_bind_actor_source_fields)
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    coerce_str_or_empty,
+    from_versioned_actor_source,
+    make_declarative_op_effect_binder,
+)
 
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op in (COMMON_GOAL_OP, COMMON_GOAL_TARGET_OP):
-            if "source_refs" not in bound and item_ctx.get("source_refs") is not None:
-                bound["source_refs"] = tuple(str(x) for x in item_ctx["source_refs"])
-            if "target_ref" not in bound and item_ctx.get("target_ref"):
-                bound["target_ref"] = str(item_ctx["target_ref"])
-        elif op == DATHON_OP:
-            if "mode" not in bound and item_ctx.get("mode"):
-                bound["mode"] = str(item_ctx["mode"])
-            if "target_ref" not in bound and item_ctx.get("target_ref"):
-                bound["target_ref"] = str(item_ctx["target_ref"])
-        elif op == DATHON_TEMBA_OP:
-            if "target_ref" not in bound and item_ctx.get("target_ref"):
-                bound["target_ref"] = str(item_ctx["target_ref"])
-        elif op == DATHON_SHAKA_OP:
-            if "_controller" not in bound and item_ctx.get("_controller"):
-                bound["_controller"] = str(item_ctx["_controller"])
-            if "card_ref" not in bound and item_ctx.get("card_ref"):
-                bound["card_ref"] = str(item_ctx["card_ref"])
-
-    return bound
+bind_p2_b5_06_effect = make_declarative_op_effect_binder(
+    P2_B5_06_OPS,
+    from_versioned_actor_source("p2_b5_06_version", shared_bind_actor_source_fields),
+    rules={
+        COMMON_GOAL_OP: OpBindRule(
+            context_fields=(
+                ContextField("source_refs", when="not_none", coerce=lambda v: tuple(str(x) for x in v)),
+                ContextField("target_ref", when="truthy", coerce=str),
+            ),
+        ),
+        COMMON_GOAL_TARGET_OP: OpBindRule(
+            context_fields=(
+                ContextField("source_refs", when="not_none", coerce=lambda v: tuple(str(x) for x in v)),
+                ContextField("target_ref", when="truthy", coerce=str),
+            ),
+        ),
+        DATHON_OP: OpBindRule(
+            context_fields=(
+                ContextField("mode", when="truthy", coerce=str),
+                ContextField("target_ref", when="truthy", coerce=str),
+            ),
+        ),
+        DATHON_TEMBA_OP: OpBindRule(
+            context_fields=(ContextField("target_ref", when="truthy", coerce=str),),
+        ),
+        DATHON_SHAKA_OP: OpBindRule(
+            context_fields=(
+                ContextField("_controller", when="truthy", coerce=str),
+                ContextField("card_ref", when="truthy", coerce=str),
+            ),
+        ),
+    },
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -985,27 +995,18 @@ P2_B5_53_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_53_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B5_53_OPS:
-        return None
-    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_53_version", op=op, bind_fn=shared_bind_actor_source_fields)
-
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == BISON_WHISTLE_OP:
-            if "destination" not in bound and "destination" in item_ctx:
-                bound["destination"] = str(item_ctx.get("destination") or "")
-        elif op in {CHONG_AND_LILY_OP, CHONG_AND_LILY_SAGA_TARGETS_OP}:
-            for key in ("mode", "saga_refs"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
-
-    return bound
+bind_p2_b5_53_effect = make_declarative_op_effect_binder(
+    P2_B5_53_OPS,
+    from_versioned_actor_source("p2_b5_53_version", shared_bind_actor_source_fields),
+    rules={
+        BISON_WHISTLE_OP: OpBindRule(
+            context_fields=(ContextField("destination", coerce=coerce_str_or_empty),),
+        ),
+        CHONG_AND_LILY_OP: OpBindRule(copy_context_keys=("mode", "saga_refs")),
+        CHONG_AND_LILY_SAGA_TARGETS_OP: OpBindRule(copy_context_keys=("mode", "saga_refs")),
+    },
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------

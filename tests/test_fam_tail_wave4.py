@@ -1,6 +1,5 @@
 """Wave 4 unlock for fam_tail_other: Oath of Eorl (Saga chapter III: indestructible counter + monarch)."""
 import scenario_protocol_fixture as scenario
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import unittest
@@ -14,6 +13,7 @@ from quorune.rules.target_set_result_sequences import target_set_result_sequence
 from native_database_fixture import native_database_teardown
 from session_fixture_support import setup_fixture_db_cls
 from card_setup_support import compile_exact_card_and_programs
+from capability_registry_support import registry_downgrading
 
 
 class FamTailWave4Tests(InheritedNativeFixture, unittest.TestCase):
@@ -30,11 +30,10 @@ class FamTailWave4Tests(InheritedNativeFixture, unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def _demoted_registry(self, capability_id):
-        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-        for entry in raw["capabilities"]:
-            if entry["id"] == capability_id:
-                entry["status"] = "implemented"
-        demoted = CapabilityRegistry(raw)
+        demoted = registry_downgrading(
+            capability_id,
+            registry_path=ROOT / "quorune/rules/capability-registry.json",
+        )
         demoted.mark_evidence_verified(self.registry.evidence_fingerprint)
         return demoted
 

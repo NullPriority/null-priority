@@ -244,9 +244,9 @@ class FixedManaBestowRuntimeTests(unittest.TestCase):
             zone_timestamp=engine.state.event_sequence + 1,
             known_to=["B"] if zone == "hand" else list(engine.seats),
         )
-        engine.state.cards[card.object_id] = card
-        engine.state.players["B"].zones[zone].append(card.object_id)
-        return card
+        from tests.engine_card_fixture_support import place_zone_card
+
+        return place_zone_card(engine.state, card, seat="B", strict=True)
 
     @staticmethod
     def add_target(engine) -> CardInstance:

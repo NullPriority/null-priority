@@ -64,18 +64,18 @@ P2_B5_27_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_effective_card_data_0d486ff2 as _effective_card_data
+from .card_type_queries import effective_card_data as _effective_card_data
 
 
 def _card_type_parts(host_or_query: Any, card: Any) -> tuple[set[str], set[str], set[str]]:
@@ -88,7 +88,7 @@ def _card_is_creature(host_or_query: Any, card: Any) -> bool:
     return "creature" in _card_type_parts(host_or_query, card)[0]
 
 
-from .semantic_runtime_helpers_01 import shared_effective_card_data_0d486ff2 as _shared_effective_card_data_0d486ff2
+from .card_type_queries import effective_card_data as _shared_effective_card_data_0d486ff2
 
 
 def _numeric_power(host_or_query: Any, card: Any) -> int:
@@ -108,16 +108,16 @@ def _numeric_power(host_or_query: Any, card: Any) -> int:
     plus = int(counters.get("+1/+1", 0) or 0)
     minus = int(counters.get("-1/-1", 0) or 0)
     return base + plus - minus
-from .semantic_runtime_helpers_02 import shared_resolve_item_controller_source_and_turn
+from .effect_source_binding import resolve_item_controller_source_and_turn as shared_resolve_item_controller_source_and_turn
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_ab9b1f3a as _ensure_stats_list
+from .state_mutators import ensure_stats_list_if_none as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_290c0436 as _ensure_annotations_list
+from .state_mutators import ensure_annotations_list as _ensure_annotations_list
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
 def _move_to_exile(sink: Any, owner_seat: str, card: Any, actor: str) -> None:

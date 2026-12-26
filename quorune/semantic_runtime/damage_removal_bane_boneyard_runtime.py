@@ -90,7 +90,7 @@ def _card_by_ref(host: Any, ref: str) -> Any | None:
     )
 
 
-from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
+from .card_type_queries import card_type_line_eff_ann_card_db as _card_type_line
 
 
 

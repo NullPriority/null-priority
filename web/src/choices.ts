@@ -1,4 +1,5 @@
 import type { ChoiceForm, JsonValue } from "./generated/protocol";
+import { asJsonList, asJsonRecord, isJsonRecord } from "./jsonRecord.ts";
 import { nativeReferenceSelectionIssues, type ReferenceSelectionIssue } from "./nativeBrowserRules.ts";
 
 export type ChoiceValues = Record<string, JsonValue>;
@@ -7,13 +8,9 @@ export const DAMAGE_ALLOCATION_FIELD = "damage_allocation";
 const COUNTER_ALLOCATION_FIELD = "target_counter_allocation";
 export const MANA_POOL_PAYMENT_FIELD = "mana_pool_payment";
 
-export function record(value: JsonValue | undefined): Record<string, JsonValue> {
-  return value && !Array.isArray(value) && typeof value === "object" ? value : {};
-}
+export const record = asJsonRecord;
 
-export function list(value: JsonValue | undefined): JsonValue[] {
-  return Array.isArray(value) ? value : [];
-}
+export const list = asJsonList;
 
 function stringValue(value: JsonValue | undefined): string {
   return value === undefined || value === null ? "" : String(value);
@@ -716,7 +713,7 @@ function fieldErrors(field: ChoiceField, values: ChoiceValues, compatibility: st
       const valid = Array.isArray(field.allowed_colors) && colors.length > 0
         && colors.every((color) => typeof color === "string" && /^[WUBRGC]$/.test(color))
         && typeof total === "number" && Number.isSafeInteger(total) && total >= 0
-        && value !== null && typeof value === "object" && !Array.isArray(value)
+        && isJsonRecord(value)
         && Object.keys(allocation).every((color) => colors.includes(color))
         && amounts.every((amount) => typeof amount === "number" && Number.isInteger(amount) && amount >= 0)
         && amounts.reduce<number>((sum, amount) => sum + Number(amount), 0) === total
@@ -828,7 +825,7 @@ function fieldErrors(field: ChoiceField, values: ChoiceValues, compatibility: st
     const budget = Number(exact ?? field.maximum_total);
     const total = amounts.reduce((sum, [, amount]) => sum + Number(amount), 0);
     const eachMaximum = Number(field.maximum_each ?? budget);
-    const valid = value !== null && typeof value === "object" && !Array.isArray(value)
+    const valid = isJsonRecord(value)
       && amounts.every(([ref, amount]) => refs.has(ref) && typeof amount === "number"
         && Number.isSafeInteger(amount) && amount >= Number(field.minimum_each ?? 0)
         && amount <= Math.min(eachMaximum, Number(refs.get(ref) ?? budget)))
@@ -841,7 +838,7 @@ function fieldErrors(field: ChoiceField, values: ChoiceValues, compatibility: st
     const count = entries.length;
     const keys = new Set(list(field.keys).map(String));
     const options = new Set(list(field.options).map(record).filter(row => row.available !== false).map(row => row.value));
-    if ((value !== undefined && (!value || typeof value !== "object" || Array.isArray(value))) ||
+    if ((value !== undefined && !isJsonRecord(value)) ||
         entries.some(([key, selected]) => !keys.has(key) || !options.has(selected))) {
       errors.push(label + " contains an unavailable row or choice.");
     }

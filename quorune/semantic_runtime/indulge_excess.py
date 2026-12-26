@@ -37,11 +37,9 @@ from ..entity_models import CardInstance
 from ..fixed_token_production import TREASURE_TOKEN_CHARACTERISTICS
 from ..turn_history import current_turn_history_events
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_resolve_state_87928090 as _resolve_state,
-)
+from .state_access import resolve_state as _resolve_state
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_sink_event as _log_event
 
 # ---------------------------------------------------------------------------
 # Identifiers & constants

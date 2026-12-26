@@ -1,3 +1,5 @@
+import { clampRange as clamp } from "./scene/atlas/motionMath.ts";
+
 export type FanBounds = Readonly<{
   width: number;
   height: number;
@@ -26,9 +28,6 @@ export type FanSlot = Readonly<{
   liftTop: number;
   liftScale: number;
 }>;
-
-const clamp = (value: number, minimum: number, maximum: number) =>
-  Math.min(Math.max(value, minimum), Math.max(minimum, maximum));
 
 export function layoutFan(bounds: FanBounds, total: number, cursor: number, start: number) {
   const left = bounds.leftInset ?? 0;

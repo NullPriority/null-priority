@@ -27,7 +27,7 @@ from .crew_capability_shapes import (
     self_vehicle_animation_effect,
 )
 from .dependency_validators import require_int
-from .p2_common import require_nonneg_int
+from .p2_common import require_nonneg_int, token_spec
 
 FAMILY_ID = "p2-b29-counter-eng"
 
@@ -37,16 +37,9 @@ MANA_ORDER = ("W", "U", "B", "R", "G", "C")
 GAVEL_DOUBLE_STRIKE_THRESHOLD = 4
 GAVEL_DOUBLE_STRIKE_CONDITION_KIND = "source_total_counters_at_least"
 
-FRACTAL_TOKEN_DEFINITION: dict[str, Any] = {
-    "name": "Fractal",
-    "characteristics": {
-        "type_line": "Token Creature — Fractal",
-        "power": "0",
-        "toughness": "0",
-        "colors": ["G", "U"],
-        "keywords": [],
-    },
-}
+FRACTAL_TOKEN_DEFINITION: dict[str, Any] = token_spec(
+    "Fractal", "Token Creature — Fractal", "0", "0", ["G", "U"], []
+)
 
 
 @dataclass(frozen=True, slots=True)

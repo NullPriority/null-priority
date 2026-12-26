@@ -33,7 +33,9 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_require_version_flag
-from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
+from .effect_source_binding import (
+    bind_item_controller_first_actor_source as shared_bind_item_controller_first_actor_source,
+)
 from ..rules.p2_host_helpers import lookup_card_by_ref
 
 # ---------------------------------------------------------------------------
@@ -220,7 +222,7 @@ def _record_annotation(sink: Any, entry: dict[str, Any]) -> None:
         annotations.append(dict(entry))
 
 
-from .semantic_runtime_helpers_01 import shared_emit_log_fbd20abb as _emit_log
+from .event_logging import log_sink_event as _emit_log
 
 
 def _resolution_source(sink: Any, source_ref: str | None) -> Any:

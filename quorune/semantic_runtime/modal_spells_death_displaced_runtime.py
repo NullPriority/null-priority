@@ -26,8 +26,9 @@ from typing import Any, Mapping, Sequence
 from ..replacement.immutable import FrozenMap, thaw_value
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
 from ..characteristic_evaluation import shared_is_historic_type_line
+from .op_guarded_effect_binder import make_op_dispatch_binder
 
 # ---------------------------------------------------------------------------
 # Card, template, capability, and op constants
@@ -838,23 +839,6 @@ P2_B2_12_INTENT_TYPES = (
 )
 
 
-def bind_p2_b2_12_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op == DEATH_IN_HEAVEN_CH12_OP:
-        return bind_death_in_heaven_mill_exile(host, item, raw_effect)
-    if op == DEATH_IN_HEAVEN_CH3_OP:
-        return bind_death_in_heaven_reanimate_cybermen(host, item, raw_effect)
-    if op == DISPLACED_DINOSAURS_OP:
-        return bind_displaced_dinosaurs_as_enters(host, item, raw_effect)
-    if op == DOOMSDAY_CONFLUENCE_OP:
-        return bind_doomsday_confluence_resolve(host, item, raw_effect)
-    return None
-
-
 def execute_p2_b2_12_intent(sink: Any, intent: Any) -> tuple[str, Any]:
     if isinstance(intent, DeathInHeavenMillExileIntent):
         return intent.actor, execute_death_in_heaven_mill_exile_intent(sink, intent)
@@ -1088,3 +1072,13 @@ __all__ = [
     "execute_p2_b2_12_intent",
     "is_historic_type_line",
 ]
+
+
+bind_p2_b2_12_effect = make_op_dispatch_binder(
+    {
+        DEATH_IN_HEAVEN_CH12_OP: bind_death_in_heaven_mill_exile,
+        DEATH_IN_HEAVEN_CH3_OP: bind_death_in_heaven_reanimate_cybermen,
+        DISPLACED_DINOSAURS_OP: bind_displaced_dinosaurs_as_enters,
+        DOOMSDAY_CONFLUENCE_OP: bind_doomsday_confluence_resolve,
+    }
+)

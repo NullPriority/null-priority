@@ -7,10 +7,10 @@ from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.creature_ability_activation import (
     LOYALTY_ABILITY_ACTIVATED, LOYALTY_ABILITY_ACTIVATION_CAPABILITY,
 )
+from runtime_assertion_support import assert_pilot_action_result
 
 
 SOURCE = "Ajani Unrelenting"
@@ -25,11 +25,7 @@ class LoyaltyActivationCadetTests(InheritedNativeFixture, unittest.TestCase):
     )
 
     def act(self, game, actor, command, *, accepted=True):
-        snapshot = authoritative_state_hash(game.state)
-        result = game.act(f"pilot:{actor}", command)
-        self.assertEqual(accepted, result.ok, result.summary)
-        if not accepted:
-            self.assertEqual(snapshot, authoritative_state_hash(game.state))
+        return assert_pilot_action_result(self, game, actor, command, expected_ok=accepted)
 
     def ready(self, game, source, *, mana=None):
         game.state.config.semantic_policy = "trusted_only"

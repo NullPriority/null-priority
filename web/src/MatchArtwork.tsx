@@ -4,6 +4,7 @@ import { readArtworkPreview, type ArtworkPixels, type ArtworkPreviewWidth } from
 import type { ArtworkFace } from "./ArtworkCardFace";
 import type { ArtworkCrop, ArtworkFrameSpec } from "./artwork-frame";
 import type { JsonValue } from "./generated/protocol";
+import { asJsonRecord as record } from "./jsonRecord.ts";
 import type { ProjectedView } from "./protocol";
 import { localCastOrigin, spellPrintDestination, tableauSpells } from "./tabletop/motion/cardTravel";
 import { planStackCues } from "./tabletop/motion/planStackMotion";
@@ -71,10 +72,6 @@ function sameArtworkStatus(current: Status, incoming: Status) {
 export type BoardPrint = Pick<Asset, "asset" | "src"> & { pending?: false }
   | { pending: true; withheld?: true; asset?: never; src?: never };
 const NO_BOARD_ARTWORK = new Map<string, BoardPrint>();
-
-function record(value: JsonValue | undefined): Record<string, JsonValue> {
-  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
-}
 
 function preloadKey(seat: string, oracle: string, face: number, token?: string) {
   return JSON.stringify([seat, token ?? oracle.slice(0, 8), face]);

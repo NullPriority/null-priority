@@ -8,22 +8,22 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
-from .semantic_runtime_helpers_02 import shared_require_controller_and_bind_source
-from .semantic_runtime_helpers_03 import shared_card_types_f5a10b6c as _card_types
-from .semantic_runtime_helpers_03 import shared_is_battlefield_creature_f433ba60 as _is_battlefield_creature
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
-from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
+from .effect_source_binding import require_controller_and_bind_source as shared_require_controller_and_bind_source
+from .card_type_queries import card_types_oid_hasattr as _card_types
+from .card_type_queries import is_battlefield_creature as _is_battlefield_creature
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_event_main1_strict as _log_event
 from ..rules.p2_common import apnap_order
-from .semantic_runtime_helpers_03 import shared_card_types_and_subtypes_4639e64a as _card_types_and_subtypes
+from .card_type_queries import card_types_and_subtypes_with_added as _card_types_and_subtypes
 from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
 from .direct_target_fields import extract_target_ref as _extract_target_ref
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from .effect_source_binding import bind_controller_source_object_fields as _bind_source_object_fields
 from .zone_target_queries import legal_battlefield_creatures_for_relation as shared_legal_battlefield_creatures_for_relation
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from ..mana import shared_spend_generic_mana
@@ -879,29 +879,35 @@ def execute_p2_b7_22_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b7_22_effect(
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    make_declarative_op_effect_binder,
+)
+
+
+def _bind_p2_b7_22_base(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B7_22_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     _controller, _source_ref, bound = shared_require_controller_and_bind_source(
         item, raw_effect, op, error_cls=SemanticNodeError
     )
-
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == WILDWOOD_TRACKER_OP:
-            if "condition_met" not in bound and "condition_met" in item_ctx:
-                bound["condition_met"] = bool(item_ctx["condition_met"])
-        elif op == EXHUME_OP:
-            for key in ("_seat_order", "_remaining_seats", "_selections"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
-
     return bound
+
+
+bind_p2_b7_22_effect = make_declarative_op_effect_binder(
+    P2_B7_22_OPS,
+    _bind_p2_b7_22_base,
+    rules={
+        WILDWOOD_TRACKER_OP: OpBindRule(
+            context_fields=(ContextField("condition_met", coerce=bool),),
+        ),
+        EXHUME_OP: OpBindRule(copy_context_keys=("_seat_order", "_remaining_seats", "_selections")),
+    },
+)
 
 
 # === p2_b7_24_runtime ===
@@ -1276,24 +1282,23 @@ def execute_p2_b7_24_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b7_24_effect(
+def _bind_p2_b7_24_base(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B7_24_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
-
+    op: Any,
+) -> dict[str, Any]:
+    _controller, _source_ref, bound = _bind_source_fields(item, raw_effect, op)
     target_ref = _extract_target_ref(item, bound)
     if target_ref:
         bound["target_ref"] = target_ref
-
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping) and op == SWEEP_AWAY_OP:
-        for key in ("is_attacking", "destination"):
-            if key not in bound and key in item_ctx:
-                bound[key] = item_ctx[key]
-
     return bound
+
+
+bind_p2_b7_24_effect = make_declarative_op_effect_binder(
+    P2_B7_24_OPS,
+    _bind_p2_b7_24_base,
+    rules={
+        SWEEP_AWAY_OP: OpBindRule(copy_context_keys=("is_attacking", "destination")),
+    },
+)

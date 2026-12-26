@@ -23,7 +23,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .event_logging import emit_log_event
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
 from .context import (
     shared_player_stats,
     shared_resolve_state_cards,
@@ -76,8 +76,8 @@ _MANA_SYMBOL_RE = re.compile(r"\{([^}]+)\}")
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6
+from .state_access import resolve_state as _resolve_state
+from .state_mutators import ensure_stats_list as shared_ensure_stats_list_789c30e6
 
 
 def _player_state(host_or_query: Any, seat: str) -> Any | None:
@@ -90,15 +90,15 @@ def _ensure_stats_list(pstate: Any, key: str) -> list[Any]:
     return shared_ensure_stats_list_789c30e6(pstate, key)
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca
+from .card_type_queries import card_record_for_oid_hasattr as shared_card_record_for_1d70c5ca
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:

@@ -117,13 +117,9 @@ class FightForTheThroneResult:
     delayed_trigger: FightForTheThroneDelayedTrigger | None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "counter_added_to": self.counter_added_to,
-            "fought": self.fought,
-            "damage_to_opponent_creature": self.damage_to_opponent_creature,
-            "damage_to_own_creature": self.damage_to_own_creature,
-            "delayed_trigger": self.delayed_trigger.to_dict() if self.delayed_trigger else None,
-        }
+        return _value_record_to_dict(
+            self, __class__, convert={"delayed_trigger": "optional_record"}
+        )
 
 
 def resolve_fight_for_the_throne(
@@ -481,16 +477,17 @@ class GenesisUltimatumResult:
     deferred_etb_trigger_sources: tuple[str, ...]
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "controller": self.controller,
-            "looked_card_ids": list(self.looked_card_ids),
-            "entered_battlefield_ids": list(self.entered_battlefield_ids),
-            "aura_attachments": dict(self.aura_attachments),
-            "put_into_hand_ids": list(self.put_into_hand_ids),
-            "revealed_hand_cards": self.revealed_hand_cards,
-            "exiled_self": self.exiled_self,
-            "deferred_etb_trigger_sources": list(self.deferred_etb_trigger_sources),
-        }
+        return _value_record_to_dict(
+            self,
+            __class__,
+            convert={
+                "looked_card_ids": "list",
+                "entered_battlefield_ids": "list",
+                "aura_attachments": "dict",
+                "put_into_hand_ids": "list",
+                "deferred_etb_trigger_sources": "list",
+            },
+        )
 
 
 def resolve_genesis_ultimatum(

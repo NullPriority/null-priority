@@ -31,6 +31,7 @@ from quorune.semantic_runtime.combat_triggers_12_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
 from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
+from runtime_assertion_support import make_basic_state
 from tests.fake_query_host_support import EventLogHost
 
 
@@ -50,29 +51,16 @@ class _FakeHost(EventLogHost):
 
 
 def _make_state(turn_sequence: int = 1) -> GameState:
-    p1 = PlayerState(seat="P1", name="P1", in_game=True)
-    p2 = PlayerState(seat="P2", name="P2", in_game=True)
-    for player in (p1, p2):
-        player.zones = {
-            "library": [],
-            "hand": [],
-            "battlefield": [],
-            "graveyard": [],
-            "exile": [],
-            "stack": [],
-            "command": [],
-        }
-    return GameState(
-        game_id="test_p2_sb_265_game",
-        config=GameConfig(seed=42),
-        players={"P1": p1, "P2": p2},
-        turn_order=["P1", "P2"],
-        cards={},
+    return make_basic_state(
+        "test_p2_sb_265_game",
+        seats=("P1", "P2"),
+        active_player=None,
+        seed=42,
+        turn_sequence=turn_sequence,
+        zones=("library", "hand", "battlefield", "graveyard", "exile", "stack", "command"),
         deck_names={"P1": "Deck1", "P2": "Deck2"},
         commander_oracle_ids={"P1": (), "P2": ()},
-        current_turn=None,
-        last_normal_turn_player=None,
-        turn_sequence=turn_sequence,
+        commander_empty_tuple=True,
     )
 
 

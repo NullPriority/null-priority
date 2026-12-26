@@ -20,6 +20,7 @@ from quorune.rules.name_stickers import PLACEMENTS, placements
 from quorune.tap_state import STUN_COUNTER_NAME, TapStateError, untap_permanent
 from quorune.zone_transitions import ZoneTransitionOwner
 from scripts.build_test_database import build_fixture_database
+from tests.engine_card_fixture_support import place_zone_card
 
 
 def _fixture_db(tmp: TemporaryDirectory) -> tuple[CardDatabase, DeckDefinition]:
@@ -85,9 +86,7 @@ class RulesCr122And400And405Wave3Tests(unittest.TestCase):
             known_to=list(host.seats),
             revealed_to=list(host.seats),
         )
-        host.state.cards[card.object_id] = card
-        host.state.players[seat].zones[zone].append(card.object_id)
-        return card
+        return place_zone_card(host.state, card, seat=seat, strict=True)
 
     def test_cr122_1d_stun_counter_replaces_untap_with_single_removal(self):
         session = self._session(12210, players=2)

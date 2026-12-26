@@ -32,13 +32,6 @@ from ..semantic_runtime.tokens_counters_17_runtime import (
     DECLARATION_IN_STONE_TARGET_HANDLER_ID,
     DeclarationInStoneResolveIntent,
 )
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
 from .model import automatic_preparation, intent_completion
 from .registry import describe_choice_passthrough
 

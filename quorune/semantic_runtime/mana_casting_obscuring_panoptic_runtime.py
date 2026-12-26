@@ -36,7 +36,7 @@ from ..trigger_participation import (
 )
 from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_bind_item_controller
 from .intents import IntentPlan
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
 
 # ---------------------------------------------------------------------------
 # Card & capability metadata

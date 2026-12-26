@@ -74,6 +74,7 @@ from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
 from capability_registry_support import registry_excluding_caps
 from session_fixture_support import register_exact_card_programs
+from engine_card_fixture_support import place_zone_card
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -236,10 +237,7 @@ class P1FourMultiResidualTests(InheritedNativeFixture, unittest.TestCase):
             known_to=list(engine.seats) if zone in ("battlefield", "graveyard", "stack", "exile") else [seat],
             revealed_to=list(engine.seats) if zone in ("battlefield", "graveyard", "stack", "exile") else [seat],
         )
-        engine.state.cards[card.object_id] = card
-        if zone in engine.state.players[seat].zones:
-            engine.state.players[seat].zones[zone].append(card.object_id)
-        return card
+        return place_zone_card(engine.state, card, seat=seat, if_present=True)
 
     # ------------------------------------------------------------------
     # Compilation & fail-closed capability checks

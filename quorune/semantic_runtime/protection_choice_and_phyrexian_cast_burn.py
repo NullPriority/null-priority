@@ -13,16 +13,14 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_resolve_state_87928090 as _resolve_state,
+from .event_logging import log_sink_event as _log_event
+from .state_access import (
+    card_controller as _card_controller,
+    resolve_state as _resolve_state,
 )
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
-)
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+from .card_lookup import card_by_ref as _card_by_ref
 
 
 def _card_ref(card: Any) -> str:
@@ -220,7 +218,7 @@ def can_pay_phyrexian_life(life_total: int, *, symbol_count: int = 1) -> bool:
 # ---------------------------------------------------------------------------
 
 
-from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
+from .state_access import state_cards_list as _iter_state_cards
 
 
 def _card_object_id(card: Any) -> str:
@@ -359,7 +357,7 @@ def _current_turn_sequence(host_or_query: Any, fallback: Any = None) -> int | No
     return None
 
 
-from .semantic_runtime_helpers_01 import shared_player_state as _player_state
+from .state_access import player_state as _player_state
 
 
 

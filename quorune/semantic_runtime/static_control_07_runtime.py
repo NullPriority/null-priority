@@ -12,8 +12,8 @@ from ..replacement import ReplacementClass, ReplacementEffect, SetField
 from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
 from .intents import IntentPlan, WinGameIntent
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
+from .card_lookup import card_by_ref_strict as _card_by_ref
+from .effect_source_binding import bind_item_controller_first_actor_source as shared_bind_item_controller_first_actor_source
 from .card_type_queries import card_type_line_ordered as shared_card_type_line_ordered
 from .draw_replacements import draw_cards_batch
 from .event_logging import emit_log_event
@@ -747,17 +747,14 @@ def execute_p2_b2_36_intent(sink: Any, intent: Any) -> tuple[str, Any]:
     raise TypeError(f"Unsupported p2_b2_36 intent {type(intent).__name__}")
 
 
-def bind_p2_b2_36_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op == GALLIFREY_PUT_OP:
-        return bind_gallifrey_upkeep_put(host, item, raw_effect)
-    if op == GALLIFREY_WIN_OP:
-        return bind_gallifrey_win_check(host, item, raw_effect)
-    return None
+from .op_guarded_effect_binder import make_op_dispatch_binder
+
+bind_p2_b2_36_effect = make_op_dispatch_binder(
+    {
+        GALLIFREY_PUT_OP: bind_gallifrey_upkeep_put,
+        GALLIFREY_WIN_OP: bind_gallifrey_win_check,
+    }
+)
 
 
 # === p2_b3_60_runtime ===

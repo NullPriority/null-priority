@@ -28,9 +28,7 @@ from ..semantic_runtime.bounce_discard_mill_drain import (
     legal_owner_hand_refs,
     legal_target_player_seats,
 )
-from ..semantic_runtime.semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-)
+from ..semantic_runtime.card_lookup import card_by_ref as _card_by_ref
 from .model import (
     ObjectChoice,
     ScalarChoice,
@@ -55,9 +53,7 @@ def _controls_zombie_after_bouncing(host_or_query: Any, controller: str, bounced
     Implements Compelling Deterrence's Scryfall ruling: check Zombie control after
     the target nonland permanent is returned to its owner's hand.
     """
-    from ..semantic_runtime.semantic_runtime_helpers_01 import (
-        shared_resolve_state_87928090 as _resolve_state,
-    )
+    from ..semantic_runtime.state_access import resolve_state as _resolve_state
     from ..semantic_runtime.bounce_discard_mill_drain import card_types_and_subtypes
 
     if not controller:

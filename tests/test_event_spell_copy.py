@@ -1609,7 +1609,6 @@ class DirectCastSpellTokenReferenceTests(unittest.TestCase):
                 self.test_exact_spell_adapts_current_then_departure_values_without_cast_choices()
 
 
-from inherited_composition_fixture import InheritedNativeFixture
 
 
 class DirectCastSpellTokenNativeTests(InheritedNativeFixture, unittest.TestCase):

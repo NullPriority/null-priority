@@ -24,7 +24,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import effective_type_line, type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError, shared_require_version_flag
-from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
+from .effect_source_binding import bind_item_controller_first_actor_source as shared_bind_item_controller_first_actor_source
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -78,10 +78,8 @@ P2_B3_51_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import (
-    shared_card_by_ref_974c62ad as _card_by_ref,
-    shared_ensure_annotations_list_4cc3399d as _ensure_state_annotations,
-)
+from .card_lookup import card_by_ref_strict as _card_by_ref
+from .state_mutators import ensure_annotations_list as _ensure_state_annotations
 
 
 def _is_on_battlefield(sink: Any, card: Any) -> bool:

@@ -18,7 +18,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 import random
 from typing import Any
-from .p2_common import apnap_order, require_nonneg_int, state_replay_hash
+from .p2_common import apnap_order, require_nonneg_int, state_replay_hash, token_characteristics, token_spec
 
 
 FAMILY_ID = "p2-b37"
@@ -70,16 +70,9 @@ def _is_sorcery(card: Mapping[str, Any]) -> bool:
 # Magma Opus ({6}{U}{R} Instant)
 # ---------------------------------------------------------------------------
 
-MAGMA_OPUS_ELEMENTAL_TOKEN: dict[str, Any] = {
-    "name": "Elemental",
-    "characteristics": {
-        "type_line": "Token Creature — Elemental",
-        "power": "4",
-        "toughness": "4",
-        "colors": ["U", "R"],
-        "keywords": [],
-    },
-}
+MAGMA_OPUS_ELEMENTAL_TOKEN: dict[str, Any] = token_spec(
+    "Elemental", "Token Creature — Elemental", "4", "4", ["U", "R"], []
+)
 
 TREASURE_TOKEN_DEFINITION: dict[str, Any] = {
     "name": "Treasure",
@@ -272,13 +265,13 @@ def resolve_manaform_hellkite_trigger(
     token = {
         "token_id": resolved_token_id,
         "name": "Dragon Illusion",
-        "characteristics": {
-            "type_line": "Token Creature — Dragon Illusion",
-            "power": str(actual_mana_spent),
-            "toughness": str(actual_mana_spent),
-            "colors": ["R"],
-            "keywords": ["flying", "haste"],
-        },
+        "characteristics": token_characteristics(
+            "Token Creature — Dragon Illusion",
+            str(actual_mana_spent),
+            str(actual_mana_spent),
+            ["R"],
+            ["flying", "haste"],
+        ),
         "dies_to_zero_toughness_sba": actual_mana_spent == 0,
     }
     return {

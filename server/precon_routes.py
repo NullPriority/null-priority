@@ -8,7 +8,7 @@ from typing import Any
 from fastapi import Depends, FastAPI, Path, Query
 from pydantic import Field
 
-from quorune import CardDatabase, deck_list_fingerprint
+from quorune import deck_list_fingerprint
 
 from .card_name_search import card_details
 from .deck_discovery import add_commander_art
@@ -18,14 +18,6 @@ from .store_errors import StoreForbidden, StoreNotFound
 
 class CopyPreconRequest(StrictModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
-
-
-def _card_details(
-    card_db: CardDatabase,
-    names: Any,
-    card_summary: Callable[[Any], dict[str, Any]],
-) -> dict[str, Any]:
-    return card_details(card_db, names, card_summary)
 
 
 def register_precon_routes(app: FastAPI, card_summary: Callable[[Any], dict[str, Any]]) -> None:
@@ -62,7 +54,7 @@ def register_precon_routes(app: FastAPI, card_summary: Callable[[Any], dict[str,
         except StoreNotFound as exc:
             raise _translate_store_error(exc) from exc
         add_commander_art([detail], runtime.card_db)
-        detail["card_details"] = _card_details(
+        detail["card_details"] = card_details(
             runtime.card_db,
             (entry["name"] for entry in detail["entries"]),
             card_summary,

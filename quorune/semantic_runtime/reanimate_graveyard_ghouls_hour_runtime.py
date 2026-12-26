@@ -86,10 +86,10 @@ P2_B4_09_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
 
 
 def _card_record(host_or_query: Any, card: Any) -> Any | None:
@@ -160,7 +160,7 @@ def active_players_apnap(host_or_query: Any, caster: str) -> tuple[str, ...]:
     )
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
 def _hour_of_eternity_copy_characteristics(sink: Any, card: Any) -> dict[str, Any]:

@@ -49,6 +49,7 @@ from quorune.semantic_runtime.stack_effect_binding import (
 from tests.common import resolve_pinned_card_db
 from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 from fake_runtime_support import FakeLogsSink
+from runtime_assertion_support import make_basic_state
 
 KERAL_OID = "0a865453-ddc8-4403-8f1e-5752e3582458"
 SCROUNGER_OID = "595f1dee-8c3b-44a6-9e71-a4bb4334b309"
@@ -68,33 +69,15 @@ def _make_state(
     life: int = 40,
     turn_sequence: int = 1,
 ) -> GameState:
-    players: dict[str, PlayerState] = {}
-    for seat in seats:
-        ps = PlayerState(seat=seat, name=seat, in_game=True)
-        ps.life = life
-        ps.zones = {
-            "library": [],
-            "hand": [],
-            "battlefield": [],
-            "graveyard": [],
-            "exile": [],
-            "command": [],
-            "stack": [],
-        }
-        players[seat] = ps
-    state = GameState(
-        game_id="test-p2-sb-327",
-        config=GameConfig(),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
+    return make_basic_state(
+        "test-p2-sb-327",
+        seats=seats,
+        active_player=None,
+        seed=None,
+        turn_sequence=turn_sequence,
+        life=life,
+        zones=("library", "hand", "battlefield", "graveyard", "exile", "command", "stack"),
     )
-    state.turn_sequence = turn_sequence
-    return state
 
 
 def _add_card(

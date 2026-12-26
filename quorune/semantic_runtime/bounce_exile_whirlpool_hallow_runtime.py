@@ -111,41 +111,41 @@ _MANA_SYMBOL_RE = re.compile(r"\{([^}]+)\}")
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-
-
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-
-
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-
-
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-
-
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
-
-
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
-
-
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-
-
-from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_graveyard
-
-
-from .semantic_runtime_helpers_02 import shared_in_exile_1ce0ba5a as _in_exile
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
 
 
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
+from .card_lookup import card_by_ref as _card_by_ref
+
+
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+
+
+from .state_access import card_controller as _card_controller
+
+
+from .state_access import card_owner as _card_owner
+
+
+from .state_access import on_battlefield as _on_battlefield
+
+
+from .state_access import in_graveyard as _in_graveyard
+
+
+from .state_access import in_exile as _in_exile
 
 
 
 
-from .semantic_runtime_helpers_03 import shared_is_creature_card_ae813483 as _is_creature_card
+from .card_type_queries import lookup_card_record_with_attr as _lookup_card_record
+
+
+
+
+from .card_type_queries import is_creature_card_or_flag as _is_creature_card
 
 
 def _mana_value_from_cost(mana_cost: str) -> int:
@@ -181,18 +181,18 @@ def _card_mana_value(host_or_query: Any, card: Any) -> int:
     return 0
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_bd992ab6 as _ensure_annotations_list
+from .state_mutators import ensure_annotations_list as _ensure_annotations_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
 from ..counter_state import ensure_card_counters_dict as _ensure_counters_dict
 
 
-from .semantic_runtime_helpers_03 import (
-    shared_current_turn_sequence_d6fcaa9f as _shared_current_turn_sequence,
-    shared_resolve_state_87928090 as _shared_resolve_state,
+from .state_access import (
+    current_turn_sequence as _shared_current_turn_sequence,
+    resolve_state as _shared_resolve_state,
 )
 
 
@@ -504,40 +504,41 @@ P2_B5_02_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_02_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B5_02_OPS:
-        return None
-    bound = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_02_version", op=op, bind_fn=_bind_actor_source_optional_ids)
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    TargetFallback,
+    from_versioned_actor_source,
+    make_declarative_op_effect_binder,
+)
 
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == WHIRLPOOL_WHELM_OP:
-            for key in (
-                "target_ref",
-                "opponent_seat",
-                "actor_placement",
-                "opponent_placement",
-                "put_on_top",
-            ):
-                if key not in bound and key in item_ctx and item_ctx[key] is not None:
-                    bound[key] = item_ctx[key]
-        elif op == WHIRLPOOL_WHELM_DEST_OP:
-            for key in ("target_ref", "put_on_top"):
-                if key not in bound and key in item_ctx and item_ctx[key] is not None:
-                    bound[key] = item_ctx[key]
-
-    targets = getattr(item, "targets", None)
-    if targets and op in (WHIRLPOOL_WHELM_OP, WHIRLPOOL_WHELM_DEST_OP):
-        first_target = targets[0]
-        if "target_ref" not in bound and isinstance(first_target, str):
-            bound["target_ref"] = first_target
-
-    return bound
+bind_p2_b5_02_effect = make_declarative_op_effect_binder(
+    P2_B5_02_OPS,
+    from_versioned_actor_source("p2_b5_02_version", _bind_actor_source_optional_ids),
+    rules={
+        WHIRLPOOL_WHELM_OP: OpBindRule(
+            context_fields=tuple(
+                ContextField(k, when="not_none")
+                for k in (
+                    "target_ref",
+                    "opponent_seat",
+                    "actor_placement",
+                    "opponent_placement",
+                    "put_on_top",
+                )
+            ),
+            target_fallback=TargetFallback("target_ref"),
+        ),
+        WHIRLPOOL_WHELM_DEST_OP: OpBindRule(
+            context_fields=(
+                ContextField("target_ref", when="not_none"),
+                ContextField("put_on_top", when="not_none"),
+            ),
+            target_fallback=TargetFallback("target_ref"),
+        ),
+    },
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------

@@ -38,7 +38,6 @@ from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
 )
-from inherited_composition_fixture import InheritedNativeFixture
 from test_controller_creature_keyword_absence import register_card
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.self_cast_reductions import (

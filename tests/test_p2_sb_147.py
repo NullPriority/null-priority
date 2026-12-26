@@ -63,6 +63,7 @@ from quorune.semantic_runtime.tokens_counters_curious_decoy_runtime import (
     bind_p2_b4_27_effect,
 )
 from session_fixture_support import make_deck as _make_deck
+from tests.engine_card_fixture_support import place_zone_card
 
 
 class TestP2Sb147(unittest.TestCase):
@@ -108,9 +109,7 @@ class TestP2Sb147(unittest.TestCase):
             controller=controller,
             annotations={"type_line": type_line},
         )
-        engine.state.cards[obj_id] = card
-        engine.state.players[controller].zones.setdefault(zone, []).append(obj_id)
-        return card
+        return place_zone_card(engine.state, card, seat=controller)
 
     def _oracle_id_for(self, card_name: str) -> str:
         row = self.db.lookup(card_name)

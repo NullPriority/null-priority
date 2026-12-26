@@ -58,6 +58,7 @@ from engine_advance_support import (
     set_phase_step,
     start_precombat_main,
 )
+from tests.engine_card_fixture_support import place_zone_card
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -108,9 +109,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
             known_to=list(engine.seats) if public else [seat],
             revealed_to=list(engine.seats) if public else [],
         )
-        engine.state.cards[card.object_id] = card
-        engine.state.players[seat].zones[zone].append(card.object_id)
-        return card
+        return place_zone_card(engine.state, card, seat=seat, strict=True)
 
     def register_typed_event_trigger(self, engine, source: CardInstance):
         from common import current_fixture_program_for_templates

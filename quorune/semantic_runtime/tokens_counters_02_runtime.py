@@ -1027,7 +1027,7 @@ P2_B2_32_OPS: frozenset[str] = frozenset({
 # ---------------------------------------------------------------------------
 
 
-from .semantic_runtime_helpers_03 import shared_require_matching_resolving_item as _require_resolving_item
+from .stack_item_queries import require_matching_resolving_item as _require_resolving_item
 
 
 

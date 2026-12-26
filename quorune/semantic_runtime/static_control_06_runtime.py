@@ -49,20 +49,17 @@ from ..connive import (
 )
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
-from .semantic_runtime_helpers_03 import shared_is_creature_card_ae813483 as _is_creature_card
-from .semantic_runtime_helpers_03 import shared_is_land_card_8c729111 as _is_land_card
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import card_controller as _card_controller
+from .state_access import card_owner as _card_owner
+from .card_type_queries import lookup_card_record_with_attr as _lookup_card_record
+from .card_type_queries import is_creature_card_or_flag as _is_creature_card
+from .card_type_queries import is_land_card_or_flag as _is_land_card
 from ..counter_state import ensure_card_counters_dict as _ensure_counters_dict
-from .semantic_runtime_helpers_03 import (
-    shared_current_turn_sequence_d6fcaa9f as _shared_current_turn_sequence,
-    shared_resolve_state_87928090 as _shared_resolve_state,
-)
+from .state_access import current_turn_sequence as _shared_current_turn_sequence, resolve_state as _shared_resolve_state
 
 
 def _log_event(
@@ -166,8 +163,8 @@ P2_B2_26_OPS: frozenset[str] = frozenset({
 # ---------------------------------------------------------------------------
 
 
-from .semantic_runtime_helpers_03 import shared_require_matching_resolving_item as _require_resolving_item
-from .semantic_runtime_helpers_03 import shared_build_teamwork_declaration_explicit
+from .stack_item_queries import require_matching_resolving_item as _require_resolving_item
+from .teamwork_cost import build_teamwork_declaration_explicit as shared_build_teamwork_declaration_explicit
 
 
 # ---------------------------------------------------------------------------

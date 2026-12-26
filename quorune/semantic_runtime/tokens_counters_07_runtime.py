@@ -20,15 +20,14 @@ from .context import (
 from .intents import IntentPlan
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import on_battlefield as _on_battlefield
 
 def _player_in_game(host_or_query: Any, seat: str) -> bool:
-    from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
+    from .state_access import resolve_state as shared_resolve_state_87928090
 
     state = shared_resolve_state_87928090(host_or_query)
     players = getattr(state, "players", None) or {}
@@ -37,7 +36,7 @@ def _player_in_game(host_or_query: Any, seat: str) -> bool:
         return False
     return bool(getattr(pstate, "in_game", True))
 
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
+from .card_type_queries import lookup_card_record_with_attr as _lookup_card_record
 def _graveyard_to_battlefield_zone_move_intent(
     intent: Any,
     card: Any,
@@ -59,12 +58,12 @@ def _graveyard_to_battlefield_zone_move_intent(
             entry_counter_cls(intent.counter, 1, intent.actor, intent.stack_ref, "122.6a"),
         ),
     )
-from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
-from .semantic_runtime_helpers_03 import shared_is_creature_card_ae813483 as _is_creature_card
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
-from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .card_type_queries import card_type_line_card_ann_copied_attr as _card_type_line
+from .card_type_queries import is_creature_card_or_flag as _is_creature_card
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_event_main1 as _log_event
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
+from .effect_source_binding import shared_bind_actor_source_fields
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
@@ -529,15 +528,20 @@ def execute_p2_b2_23_intent(sink: Any, intent: Any) -> tuple[str, Any]:
     raise TypeError(f"Unsupported p2_b2_23 intent {type(intent).__name__}")
 
 
-def bind_p2_b2_23_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op == CHARNEL_REANIMATE_OP:
-        return bind_charnel_serenade_reanimate(host, item, raw_effect)
-    if op == CHARNEL_EXILE_SELF_OP:
-        return bind_charnel_serenade_exile_self(host, item, raw_effect)
-    if op == DINOSAURS_TOKEN_OP:
-        return bind_dinosaurs_token(host, item, raw_effect)
-    return None
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    TargetFallback,
+    from_versioned_actor_source,
+    make_declarative_op_effect_binder,
+    make_op_dispatch_binder,
+)
+
+bind_p2_b2_23_effect = make_op_dispatch_binder({
+    CHARNEL_REANIMATE_OP: bind_charnel_serenade_reanimate,
+    CHARNEL_EXILE_SELF_OP: bind_charnel_serenade_exile_self,
+    DINOSAURS_TOKEN_OP: bind_dinosaurs_token,
+})
 
 
 # === p2_b4_52_runtime ===
@@ -948,37 +952,23 @@ P2_B4_52_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_52_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B4_52_OPS:
-        return None
-    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b4_52_version", op=op, bind_fn=shared_bind_actor_source_fields)
-
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == MARATH_ETB_OP:
-            if "mana_spent" not in bound and "mana_spent" in item_ctx:
-                bound["mana_spent"] = int(item_ctx["mana_spent"])
-        elif op == MARATH_ACT_OP:
-            for key in ("mode", "x_value", "target_ref", "cost_already_paid", "pay_mana_from_pool"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
-        elif op == MAYAEL_OP:
-            for key in ("chosen_ref", "bottom_order", "cost_already_paid", "pay_mana_from_pool"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
-
-    targets = getattr(item, "targets", None)
-    if targets and op == MARATH_ACT_OP and "target_ref" not in bound:
-        first_target = targets[0]
-        if isinstance(first_target, str):
-            bound["target_ref"] = first_target
-
-    return bound
+bind_p2_b4_52_effect = make_declarative_op_effect_binder(
+    P2_B4_52_OPS,
+    from_versioned_actor_source("p2_b4_52_version", shared_bind_actor_source_fields),
+    rules={
+        MARATH_ETB_OP: OpBindRule(
+            context_fields=(ContextField("mana_spent", coerce=int),),
+        ),
+        MARATH_ACT_OP: OpBindRule(
+            copy_context_keys=("mode", "x_value", "target_ref", "cost_already_paid", "pay_mana_from_pool"),
+            target_fallback=TargetFallback("target_ref", accept="str_only", guard="missing"),
+        ),
+        MAYAEL_OP: OpBindRule(
+            copy_context_keys=("chosen_ref", "bottom_order", "cost_already_paid", "pay_mana_from_pool"),
+        ),
+    },
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------

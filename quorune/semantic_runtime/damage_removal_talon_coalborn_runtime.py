@@ -64,23 +64,23 @@ P2_B6_44_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_232dc343 as _card_record_for
+from .card_type_queries import card_record_for_oid_callable as _card_record_for
 
 
-from .semantic_runtime_helpers_02 import shared_require_controller_and_bind_source
+from .effect_source_binding import require_controller_and_bind_source as shared_require_controller_and_bind_source
 
 
 
 def _card_type_line_e7000627(host_or_query: Any, card: Any) -> str:
-    from .semantic_runtime_helpers_01 import shared_card_record_for_232dc343
+    from .card_type_queries import card_record_for_oid_callable as shared_card_record_for_232dc343
     if card is None:
         return ""
     ann = getattr(card, "annotations", None)
@@ -117,10 +117,10 @@ def _card_is_token(card: Any) -> bool:
     return False
 
 
-from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
+from .state_access import is_battlefield_permanent as _is_battlefield_permanent
 
 
-from .semantic_runtime_helpers_01 import shared_is_in_game_player_22edccac as _is_in_game_player
+from .state_access import is_in_game_player as _is_in_game_player
 
 
 def _card_keywords_lower(host_or_query: Any, card: Any) -> set[str]:
@@ -142,7 +142,7 @@ def _card_keywords_lower(host_or_query: Any, card: Any) -> set[str]:
     return keywords
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
 def _get_counters(obj: Any) -> dict[str, int]:

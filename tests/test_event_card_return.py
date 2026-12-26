@@ -20,6 +20,7 @@ from quorune.record import authoritative_state_hash, checkpoint_envelope, replay
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_pilot_action_result
 
 
 class EventCardReturnCompilerTests(unittest.TestCase):
@@ -773,11 +774,7 @@ class OpponentSacrificeReturnTests(InheritedNativeFixture, unittest.TestCase):
         scenario.prepare_checkpoint(self, game, actor=actor, active=active, mana=mana)
 
     def submit(self, game, seat, response, *, accepted=True):
-        before = authoritative_state_hash(game.state)
-        outcome = game.act("pilot:" + seat, response)
-        self.assertEqual(accepted, outcome.ok, outcome.summary)
-        if not accepted:
-            self.assertEqual(before, authoritative_state_hash(game.state))
+        return assert_pilot_action_result(self, game, seat, response, expected_ok=accepted)
 
     def rites(self, game, spell, paid, *, seat="B"):
         self.priority(game, seat)

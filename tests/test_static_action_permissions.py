@@ -6,6 +6,7 @@ from dataclasses import replace
 import unittest
 from unittest import mock
 
+from engine_card_fixture_support import place_zone_card
 from common import reset_rules_fixture_session
 from common import keep_all, load_assets, make_session
 from common import minimal_card_record
@@ -645,8 +646,7 @@ class StaticActionPermissionRuntimeTests(unittest.TestCase):
             known_to=list(engine.seats),
             revealed_to=list(engine.seats),
         )
-        engine.state.cards[card.object_id] = card
-        engine.state.players[seat].zones["battlefield"].append(card.object_id)
+        place_zone_card(engine.state, card, seat=seat, strict=True)
         register_generated_programs(
             self.db,
             engine.semantics,
@@ -899,8 +899,7 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
             known_to=[],
             revealed_to=[],
         )
-        engine.state.cards[card.object_id] = card
-        engine.state.players[seat].zones[zone].append(card.object_id)
+        place_zone_card(engine.state, card, seat=seat, strict=True)
         register_generated_programs(
             self.db,
             engine.semantics,

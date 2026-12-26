@@ -18,6 +18,7 @@ import { DeckEditor, deckEditorText } from "./DeckEditor";
 import { DeckReadiness } from "./DeckReadiness";
 import { deckSubmissionNotice } from "./deckSubmissionNotice";
 import type { JsonValue } from "./generated/protocol";
+import { readableLabel } from "./formatLabel.ts";
 import type { SavedDeckSelection } from "./PlayLibrary";
 import { RoomCoverage, RoomGameSetup } from "./RoomGameSetup";
 import { CodexSeatForm } from "./CodexSeatForm";
@@ -33,8 +34,7 @@ const ROOM_DECK_FORM = "room-deck-form";
 const DEFAULT_DECK_NAME = "My Commander deck";
 
 function readable(value: JsonValue | undefined, fallback = "Unknown"): string {
-  const text = String(value ?? "").replaceAll("_", " ").trim();
-  return text ? text.replace(/\b\w/g, (letter) => letter.toUpperCase()) : fallback;
+  return readableLabel(value, { fallback, titleCase: true, separators: /_+/g });
 }
 
 export function inviteStorageKey(roomId: string): string {

@@ -1,6 +1,7 @@
 import type { HandZoneOffer } from "./handZoneOffers.ts";
 import type { PublicGameEvent } from "./api";
 import type { Decision, JsonValue, LegalAction } from "./generated/protocol";
+import { asJsonRecord, isJsonRecord } from "./jsonRecord.ts";
 import { nativeMandatorySelection, nativeOrderedTableSeats } from "./nativeBrowserRules.ts";
 
 export function actionTone(action: LegalAction): string {
@@ -176,7 +177,7 @@ export function modeLabel(mode: JsonValue, index: number): string {
 
 export function openingActionLabel(action: LegalAction, decision?: Decision | null) {
   const redraw = decision?.ctx.if_mulligan;
-  if (redraw && typeof redraw === "object" && !Array.isArray(redraw) && typeof redraw.draw === "number"
+  if (isJsonRecord(redraw) && typeof redraw.draw === "number"
     && typeof redraw.bottom === "number") {
     if (action.action === "mulligan") return redraw.bottom === 0 ? "Free mulligan"
       : "Mulligan to " + (redraw.resulting_hand_size ?? redraw.draw - redraw.bottom);
@@ -299,8 +300,8 @@ function counterPayment(value: JsonValue, verb: "Remove" | "Put"): string {
 export function paymentPrompt(action: LegalAction, label: string, count: number) {
   const price = (action.cost_summary ?? {}) as Record<string, JsonValue>;
   const raw = Array.isArray(price.choose_cost) ? price.choose_cost[0] : undefined;
-  const choice = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
-  const query = choice.q && typeof choice.q === "object" && !Array.isArray(choice.q) ? choice.q : {};
+  const choice = asJsonRecord(raw);
+  const query = asJsonRecord(choice.q);
   const required = Array.isArray(query.types_all) && query.types_all.length ? query.types_all : query.types_any;
   const exact = !choice.predicate_union && Array.isArray(required) && required.length === 1 ? required[0] : "";
   const kind = /\b(creature|artifact|enchantment|planeswalker|land|permanent|token|battle|instant|sorcery|card)s?\b/i.exec(String(choice.t || exact || label))?.[1]?.toLowerCase();
@@ -324,7 +325,7 @@ export function activationText(action: LegalAction, name?: string) {
   const effect = prefix && label.startsWith(prefix) ? label.slice(prefix.length) : label;
   const price = (action.cost_summary ?? {}) as Record<string, JsonValue>;
   const grant = price.granting_attachment;
-  if (grant && typeof grant === "object" && !Array.isArray(grant)
+  if (isJsonRecord(grant)
     && typeof grant.kind === "string" && typeof grant.card === "string") {
     const verb = grant.kind.charAt(0).toUpperCase() + grant.kind.slice(1);
     const start = effect.lastIndexOf(" — " + verb + " ");
@@ -454,7 +455,7 @@ export function choiceSubmitLabel(
   if (submitting) return "Submitting…";
   if (action.action === "activate") return "Pay cost and activate";
   if (action.action !== "cast") return action.form?.submit_label ?? "Submit";
-  const selectedPool = allocation && typeof allocation === "object" && !Array.isArray(allocation)
+  const selectedPool = isJsonRecord(allocation)
     && Object.keys(allocation).length > 0;
   const label = actionTitle(action);
   return manualMana || selectedPool ? label : `Auto-mana & ${label}`;

@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from common import load_assets
+from common import assert_fixture_replays, load_assets
 from declaration_support import compiled_declaration_fragments
 from quorune.abilities import parse_activated_abilities
 from quorune.declaration_costs import (
@@ -325,12 +325,7 @@ class RulesB6W5LiveEngineTests(unittest.TestCase):
         return engine._resolve_object(seat, ref, zones={"battlefield"})
 
     def _assert_replay(self, session):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "b6w5"
-            session.save(path)
-            replay = replay_record(path, self.db, verify=True)
-            self.assertTrue(replay["ok"], replay)
-            self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
+        assert_fixture_replays(self, session, self.db, "b6w5")
 
     def test_508_1j_live_execute_declaration_payments_orders_and_rolls_back_atomically(self):
         session = self._combat_session(50802051, players=2)

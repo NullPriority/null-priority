@@ -17,10 +17,10 @@ def _find_resolving_stack_item(sink: Any, stack_ref: str) -> Any | None:
             return candidate
     return None
 from ..replacement.immutable import FrozenMap
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_record_for_232dc343 as _card_record_for
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
+from .card_type_queries import card_record_for_oid_callable as _card_record_for
 def _card_type_line(host_or_query: Any, card: Any) -> str:
     if card is None:
         return ""
@@ -38,10 +38,10 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
         if isinstance(rec_tl, str) and rec_tl:
             return rec_tl
     return ""
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _ensure_stats_list
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
-from .semantic_runtime_helpers_01 import shared_is_in_game_player_22edccac as _is_in_game_player
-from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
+from .state_mutators import ensure_stats_list_setdefault as _ensure_stats_list
+from .event_logging import log_sink_event as _log_event
+from .state_access import is_in_game_player as _is_in_game_player
+from .state_access import is_battlefield_permanent as _is_battlefield_permanent
 
 
 # === p2_b2_53_runtime ===

@@ -59,6 +59,7 @@ from common import assert_saved_fixture_replay
 from capability_registry_support import load_trusted_registry
 from stack_item_support import prepare_session_main_priority
 from engine_advance_support import reset_session_checkpoint_and_logs
+from tests.engine_card_fixture_support import place_zone_card
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -615,8 +616,7 @@ class FixedPublicAlternativeCostRuntimeTests(unittest.TestCase):
             known_to=[seat] if zone == "hand" else list(engine.seats),
             revealed_to=[] if zone == "hand" else list(engine.seats),
         )
-        engine.state.cards[card.object_id] = card
-        engine.state.players[seat].zones[zone].append(card.object_id)
+        place_zone_card(engine.state, card, seat=seat, strict=True)
         register_generated_programs(
             self.db,
             engine.semantics,

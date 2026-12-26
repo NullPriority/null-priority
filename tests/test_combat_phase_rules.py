@@ -21,6 +21,7 @@ from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from stack_item_support import make_rules_fixture_session
 from engine_advance_support import clear_engine_priority
+from runtime_assertion_support import assert_pilot_action_result
 
 
 class CombatPhaseRuleTests(unittest.TestCase):
@@ -690,11 +691,7 @@ class GroupedOpponentAttackLifeTests(InheritedNativeFixture, unittest.TestCase):
     )
 
     def send(self, game, seat, command, *, valid=True):
-        before = authoritative_state_hash(game.state)
-        result = game.act(f"pilot:{seat}", command)
-        self.assertEqual(valid, result.ok, result.summary)
-        if not valid:
-            self.assertEqual(before, authoritative_state_hash(game.state))
+        return assert_pilot_action_result(self, game, seat, command, expected_ok=valid)
 
     def start(self, game, source, *, attacker="B", life=(5, 25, 40, 40)):
         self.assert_closed(game, source)

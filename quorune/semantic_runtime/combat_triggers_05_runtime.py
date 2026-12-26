@@ -13,12 +13,13 @@ from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from ..replacement.immutable import FrozenMap
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan, PayManaCostIntent, ZoneMoveIntent
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_02 import shared_require_controller_and_bind_source
-from .semantic_runtime_helpers_03 import shared_card_types_2a1d806a as _card_types
-from .semantic_runtime_helpers_03 import shared_require_matching_resolving_item as _require_current_resolving_stack_item
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
+from .effect_source_binding import require_controller_and_bind_source as shared_require_controller_and_bind_source
+from .card_type_queries import card_types_name_lookup as _card_types
+from .stack_item_queries import require_matching_resolving_item as _require_current_resolving_stack_item
+from .op_guarded_effect_binder import make_op_dispatch_binder
 
 
 # === p2_b2_35_runtime ===
@@ -729,21 +730,6 @@ def execute_p2_b2_35_intent(sink: Any, intent: Any) -> tuple[str, Any]:
     raise TypeError(f"Unsupported p2_b2_35 intent {type(intent).__name__}")
 
 
-def bind_p2_b2_35_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op == THRILL_KILL_SQUAD_OP:
-        return bind_thrill_kill_squad_etb(host, item, raw_effect)
-    if op == THRILL_KILL_DISCARD_OP:
-        return bind_thrill_kill_squad_discard(host, item, raw_effect)
-    if op == KATE_STEWART_ATTACK_OP:
-        return bind_kate_stewart_attack_pump(host, item, raw_effect)
-    return None
-
-
 # === p2_b5_50_runtime ===
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -1365,3 +1351,12 @@ __all__ = [
     "pay_thrill_kill_squad_cost",
     "queue_thrill_kill_squad_etb_trigger",
 ]
+
+
+bind_p2_b2_35_effect = make_op_dispatch_binder(
+    {
+        THRILL_KILL_SQUAD_OP: bind_thrill_kill_squad_etb,
+        THRILL_KILL_DISCARD_OP: bind_thrill_kill_squad_discard,
+        KATE_STEWART_ATTACK_OP: bind_kate_stewart_attack_pump,
+    }
+)

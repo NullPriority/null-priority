@@ -65,28 +65,28 @@ P2_B5_46_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-
-
-
-
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-
-
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
 
 
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
+from .state_access import on_battlefield as _on_battlefield
 
 
-from .semantic_runtime_helpers_03 import shared_is_creature_a9791df8 as _is_creature
+
+
+
+
+from .card_type_queries import card_type_line_card_ann_copied_attr as _card_type_line
+
+
+from .card_type_queries import is_creature_card_or_flag as _is_creature
 
 
 def _has_creature_subtype(host_or_query: Any, card: Any, subtype: str) -> bool:
@@ -214,8 +214,8 @@ def _apply_scry(
     return top_out, bottom_out
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .event_logging import log_sink_event as _log_event
+from .effect_source_binding import shared_bind_actor_source_fields
 
 
 # ---------------------------------------------------------------------------

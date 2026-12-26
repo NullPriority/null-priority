@@ -16,11 +16,13 @@ Cards covered:
 
 from __future__ import annotations
 
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
+
 from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..native_rules import native
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
 from ..target_predicates import legal_own_creature_refs
 
 # ---------------------------------------------------------------------------
@@ -72,28 +74,28 @@ P2_B5_31_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-
-
-
-
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
-
-
-from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf as _card_record_for
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
 
 
-from .semantic_runtime_helpers_03 import shared_card_types_2a1d806a as _card_types
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
+
+
+from .card_type_queries import card_record_for_name_lookup as _card_record_for
 
 
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf
+from .card_type_queries import card_types_name_lookup as _card_types
+
+
+
+
+from .card_type_queries import card_record_for_name_lookup as shared_card_record_for_371592cf
 def _card_mana_value(host_or_query: Any, card: Any) -> float | None:
     for attr in ("mana_value", "cmc"):
         val = getattr(card, attr, None)
@@ -179,19 +181,19 @@ def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
     return []
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _ensure_stats_list
+from .state_mutators import ensure_stats_list_setdefault as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
-from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
+from .state_access import is_battlefield_permanent as _is_battlefield_permanent
 
 
 
 def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e
-    from .semantic_runtime_helpers_03 import shared_card_types_2a1d806a
+    from .state_access import is_battlefield_permanent as shared_is_battlefield_permanent_dba5647e
+    from .card_type_queries import card_types_name_lookup as shared_card_types_2a1d806a
 
     if not shared_is_battlefield_permanent_dba5647e(card):
         return False
@@ -199,7 +201,7 @@ def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
 
 
 
-from .semantic_runtime_helpers_01 import shared_is_in_game_player_22edccac as _is_in_game_player
+from .state_access import is_in_game_player as _is_in_game_player
 
 
 def _is_legal_noncreature_artifact_mv_le_3(host_or_query: Any, card: Any) -> bool:
@@ -640,7 +642,7 @@ def _execute_rhinos_rampage_destroy_artifact(
     return actor, details
 
 
-from .semantic_runtime_helpers_02 import shared_move_card_to_graveyard_aed72672 as _move_card_to_graveyard
+from .card_movement import move_card_to_graveyard as _move_card_to_graveyard
 
 
 def execute_p2_b5_31_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]]:
@@ -657,13 +659,4 @@ def execute_p2_b5_31_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_31_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B5_31_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
-    return bound
+bind_p2_b5_31_effect = make_op_guarded_effect_binder(P2_B5_31_OPS, _bind_source_fields)

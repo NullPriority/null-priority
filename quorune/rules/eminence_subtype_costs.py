@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from ..native_rules import native
 native_eminence_other_subtype_applies = native.native_eminence_other_subtype_applies
 native_eminence_subtype_descriptor = native.native_eminence_subtype_descriptor
-from ..native_rules import native
 native_port_c10_eminence_metadata = native.native_port_c10_eminence_metadata
 native_port_c10_eminence_descriptor = native.native_port_c10_eminence_descriptor
 native_port_c10_eminence_parent = native.native_port_c10_eminence_parent

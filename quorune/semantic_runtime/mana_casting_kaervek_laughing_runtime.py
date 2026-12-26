@@ -27,7 +27,7 @@ from .context import (
     shared_resolve_state_cards,
     shared_resolve_state_player,
 )
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
 from ..characteristic_evaluation import type_parts
 from .card_type_queries import card_record_for as shared_card_record_for
 
@@ -92,10 +92,10 @@ P2_B6_19_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
 
 
 def _card_by_object_id_or_ref(host_or_query: Any, ident: str) -> Any | None:
@@ -196,13 +196,13 @@ def is_permanent_card(host_or_query: Any, card: Any) -> bool:
     return bool(types & PERMANENT_TYPES)
 
 
-from .semantic_runtime_helpers_01 import shared_is_in_game_player_22edccac as _is_in_game_player
+from .state_access import is_in_game_player as _is_in_game_player
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
-from .semantic_runtime_helpers_02 import shared_ensure_stats_list_f601924e as _ensure_stats_list
+from .state_mutators import ensure_stats_list_for_player as _ensure_stats_list
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 import re
 

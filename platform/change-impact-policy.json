@@ -3135,6 +3135,7 @@
         "quorune/semantic_runtime/zone_replacements.py",
         "quorune/token_creation.py",
         "scripts/work_selection_cohort_measurements.py",
+        "scripts/work_selection_cohort_grants_and_permanents.py",
         "tests/fixtures/entry-keyword-counter-choice-cards.json",
         "tests/fixtures/escaped-entry-counter-cards.json",
         "tests/fixtures/fixed-self-entry-counter-cards.json",
@@ -3877,6 +3878,7 @@
         "quorune/rules/activation/availability.py",
         "quorune/rules/activation/commit.py",
         "scripts/work_selection_cohort_measurements.py",
+        "scripts/work_selection_cohort_lifecycles.py",
         "tests/high_risk_interaction_support.py",
         "tests/test_fixed_mana_abilities.py",
         "tests/test_high_risk_interaction_assurance.py"
@@ -5311,6 +5313,7 @@
         "quorune/selection/searching.py",
         "quorune/selection/search_descriptor_validation.py",
         "scripts/work_selection_cohort_measurements.py",
+        "scripts/work_selection_cohort_zones_and_targets.py",
         "scripts/counted_library_search_measurement.py",
         "tests/fixtures/fixed-library-search-cards.json",
         "tests/fixtures/counted-library-search-cards.json",
@@ -5680,7 +5683,15 @@
       "id": "work-selection-cohort-measurement-generator",
       "patterns": [
         "scripts/update_work_selection_cohort_measurements.py",
-        "scripts/work_selection_cohort_measurements.py"
+        "scripts/work_selection_cohort_measurements.py",
+        "scripts/work_selection_cohort_probes.py",
+        "scripts/work_selection_cohort_common.py",
+        "scripts/work_selection_cohort_matchers.py",
+        "scripts/work_selection_cohort_events.py",
+        "scripts/work_selection_cohort_grants_and_permanents.py",
+        "scripts/work_selection_cohort_lifecycles.py",
+        "scripts/work_selection_cohort_queries.py",
+        "scripts/work_selection_cohort_zones_and_targets.py"
       ],
       "test_modules": [
         "test_rules_scheduler"

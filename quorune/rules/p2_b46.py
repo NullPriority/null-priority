@@ -13,14 +13,17 @@ No locked engine/compiler/registry files are modified by this module.
 """
 
 from __future__ import annotations
-from ..value_codec import record_to_dict as _value_record_to_dict
+from ..value_codec import (
+    record_from_dict as _value_record_from_dict,
+    record_to_dict as _value_record_to_dict,
+)
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 import random
 from typing import Any
 
-from .p2_common import state_replay_hash as _state_replay_hash
+from .p2_common import require_schema_version, state_replay_hash as _state_replay_hash
 
 from .p2_manifest import (
     ManifestedPermanent,
@@ -320,8 +323,7 @@ class TimotharBatToken:
     schema_version: int = 1
 
     def __post_init__(self) -> None:
-        if self.schema_version != 1:
-            raise ValueError("TimotharBatToken requires schema_version=1")
+        require_schema_version(self.schema_version, 1, message="TimotharBatToken requires schema_version=1")
         if type(self.token_ref) is not str or not self.token_ref:
             raise ValueError("TimotharBatToken requires a non-empty token_ref")
         if type(self.controller) is not str or not self.controller:
@@ -337,21 +339,12 @@ class TimotharBatToken:
 
     @classmethod
     def from_dict(cls, value: Any) -> TimotharBatToken:
-        expected = {
-            "schema_version",
-            "token_ref",
-            "controller",
-            "linked_exiled_card_ref",
-            "is_copy",
-        }
-        if not isinstance(value, Mapping) or set(value) != expected:
-            raise ValueError("TimotharBatToken fields are closed")
-        return cls(
-            schema_version=value["schema_version"],
-            token_ref=value["token_ref"],
-            controller=value["controller"],
-            linked_exiled_card_ref=value["linked_exiled_card_ref"],
-            is_copy=bool(value["is_copy"]),
+        return _value_record_from_dict(
+            cls, value, cls,
+            mapping_type=Mapping,
+            shape_error="TimotharBatToken fields are closed",
+            order=("schema_version", "token_ref", "controller", "linked_exiled_card_ref", "is_copy"),
+            convert={"is_copy": "bool"},
         )
 
 
@@ -482,8 +475,7 @@ class TrenzaloreClocktowerState:
     schema_version: int = 1
 
     def __post_init__(self) -> None:
-        if self.schema_version != 1:
-            raise ValueError("TrenzaloreClocktowerState requires schema_version=1")
+        require_schema_version(self.schema_version, 1, message="TrenzaloreClocktowerState requires schema_version=1")
         if type(self.source_ref) is not str or not self.source_ref:
             raise ValueError("TrenzaloreClocktowerState requires a non-empty source_ref")
         if type(self.controller) is not str or not self.controller:
@@ -492,34 +484,19 @@ class TrenzaloreClocktowerState:
             raise ValueError("time_counters must be non-negative")
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "schema_version": self.schema_version,
-            "source_ref": self.source_ref,
-            "controller": self.controller,
-            "time_counters": self.time_counters,
-            "tapped": self.tapped,
-            "exiled": self.exiled,
-        }
+        return _value_record_to_dict(
+            self, __class__,
+            order=("schema_version", "source_ref", "controller", "time_counters", "tapped", "exiled"),
+        )
 
     @classmethod
     def from_dict(cls, value: Any) -> TrenzaloreClocktowerState:
-        expected = {
-            "schema_version",
-            "source_ref",
-            "controller",
-            "time_counters",
-            "tapped",
-            "exiled",
-        }
-        if not isinstance(value, Mapping) or set(value) != expected:
-            raise ValueError("TrenzaloreClocktowerState fields are closed")
-        return cls(
-            schema_version=value["schema_version"],
-            source_ref=value["source_ref"],
-            controller=value["controller"],
-            time_counters=int(value["time_counters"]),
-            tapped=bool(value["tapped"]),
-            exiled=bool(value["exiled"]),
+        return _value_record_from_dict(
+            cls, value, cls,
+            mapping_type=Mapping,
+            shape_error="TrenzaloreClocktowerState fields are closed",
+            order=("schema_version", "source_ref", "controller", "time_counters", "tapped", "exiled"),
+            convert={"time_counters": "int", "tapped": "bool", "exiled": "bool"},
         )
 
 

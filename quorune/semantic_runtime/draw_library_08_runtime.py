@@ -15,19 +15,19 @@ from .context import (
     shared_player_stats,
     shared_resolve_state_player,
 )
-from .semantic_runtime_helpers_03 import shared_bind_item_card_actor_source_ref
+from .effect_source_binding import bind_item_card_actor_source_ref as shared_bind_item_card_actor_source_ref
 from .zone_target_queries import top_n_library_cards as shared_top_n_library_cards
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
-from .semantic_runtime_helpers_02 import shared_is_creature_b91ed467 as _is_creature
-from .semantic_runtime_helpers_01 import shared_log_event_4de3b2dd as _log_event
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a as _ensure_annotations_list
+from .state_access import resolve_state as _resolve_state
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
+from .card_type_queries import is_creature_eff_ann_card as _is_creature
+from .event_logging import log_sink_event_no_copy as _log_event
+from .state_mutators import ensure_annotations_list_copy as _ensure_annotations_list
 def _turn_seed(state: Any) -> Any:
     config = getattr(state, "config", None)
     if config is not None and getattr(config, "seed", None) is not None:
         return config.seed
     return getattr(state, "seed", 0)
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
+from .state_access import state_turn_sequence as _current_turn_sequence
 def _validate_intent_actor_source_target(
     intent: Any,
     intent_name: str,

@@ -1,5 +1,6 @@
 import type { ProjectedView } from "../protocol";
 import type { JsonValue } from "../generated/protocol";
+import { isJsonRecord } from "../jsonRecord.ts";
 import { selectedPrint } from "./selectedPrints.ts";
 
 export function isStarterRoom(room?: string) {
@@ -9,7 +10,7 @@ export function isStarterRoom(room?: string) {
 
 // Decorate visible cards only. Preserve raw packets for patching, hashing and replay.
 function withArt(value: JsonValue): JsonValue {
-  if (!value || typeof value !== "object" || Array.isArray(value)
+  if (!isJsonRecord(value)
     || value.fd || value.hidden || value.tok || value.printing || value.custom_art) return value;
   const id = typeof value.cid === "string" ? value.cid : value.n;
   const art = typeof id === "string" && selectedPrint(id);
@@ -28,9 +29,9 @@ function zones(record: Record<string, JsonValue>, keys: string[]) {
 export function tutorialView(view: ProjectedView): ProjectedView {
   const state = zones(view.state, ["stack"]);
   const players = state.players;
-  if (players && typeof players === "object" && !Array.isArray(players)) {
+  if (isJsonRecord(players)) {
     state.players = Object.fromEntries(Object.entries(players).map(([seat, player]) => [
-      seat, player && typeof player === "object" && !Array.isArray(player)
+      seat, isJsonRecord(player)
         ? zones(player, ["bf", "hand", "gy", "ex", "cmd", "known_top", "known_hand"]) : player,
     ]));
   }

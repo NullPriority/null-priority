@@ -88,28 +88,28 @@ P2_B4_35_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
+from .state_access import card_controller as _card_controller
 
 
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
+from .state_access import card_owner as _card_owner
 
 
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import on_battlefield as _on_battlefield
 
 
-from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_graveyard
+from .state_access import in_graveyard as _in_graveyard
 
 
 def _card_type_line(card: Any) -> str:
@@ -118,7 +118,7 @@ def _card_type_line(card: Any) -> str:
 
 
 
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
+from .card_type_queries import lookup_card_record_with_attr as _lookup_card_record
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
@@ -202,10 +202,10 @@ def _card_printed_toughness(host_or_query: Any, card: Any) -> int | None:
     return 0
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_bd992ab6 as _ensure_annotations_list
+from .state_mutators import ensure_annotations_list as _ensure_annotations_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
 def _ensure_card_annotations_dict(card: Any) -> dict[str, Any]:
@@ -223,8 +223,8 @@ def _ensure_card_annotations_dict(card: Any) -> dict[str, Any]:
     return {}
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .event_logging import log_event_main1 as _log_event
+from .effect_source_binding import shared_bind_actor_source_fields as shared_bind_actor_source_fields
 
 
 def _extract_copiable_profile(host_or_query: Any, card: Any) -> dict[str, Any]:
@@ -625,36 +625,55 @@ P2_B4_35_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_35_effect(
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    from_versioned_actor_source,
+    make_declarative_op_effect_binder,
+)
+
+
+def _p2_b4_35_post_bind(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B4_35_OPS:
-        return None
-    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b4_35_version", op=op, bind_fn=shared_bind_actor_source_fields)
-
+    op: Any,
+    bound: dict[str, Any],
+) -> dict[str, Any]:
     item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == GYRUS_ETB_OP and "mana_spent" not in bound:
-            for key in ("mana_spent_to_cast", "mana_spent", "total_mana_spent"):
-                if key in item_ctx and item_ctx[key] is not None:
-                    bound["mana_spent"] = int(item_ctx[key])
-                    break
-            else:
-                if "x_value" in item_ctx and item_ctx["x_value"] is not None:
-                    bound["mana_spent"] = max(0, 3 + int(item_ctx["x_value"]))
-        if op == GYRUS_ATTACK_OP:
-            if "defending_player" not in bound and item_ctx.get("defending_player"):
-                bound["defending_player"] = str(item_ctx["defending_player"])
-            if "target_ref" not in bound and item_ctx.get("target_ref"):
-                bound["target_ref"] = str(item_ctx["target_ref"])
-        if op == WALL_OF_STOLEN_IDENTITY_OP:
-            if "chosen_ref" not in bound and item_ctx.get("chosen_ref"):
-                bound["chosen_ref"] = str(item_ctx["chosen_ref"])
-
+    if isinstance(item_ctx, Mapping) and op == GYRUS_ETB_OP and "mana_spent" not in bound:
+        if "x_value" in item_ctx and item_ctx["x_value"] is not None:
+            bound["mana_spent"] = max(0, 3 + int(item_ctx["x_value"]))
     return bound
+
+
+bind_p2_b4_35_effect = make_declarative_op_effect_binder(
+    P2_B4_35_OPS,
+    from_versioned_actor_source("p2_b4_35_version", shared_bind_actor_source_fields),
+    {
+        GYRUS_ETB_OP: OpBindRule(
+            context_fields=(
+                ContextField(
+                    "mana_spent",
+                    keys=("mana_spent_to_cast", "mana_spent", "total_mana_spent"),
+                    when="not_none",
+                    coerce=int,
+                ),
+            )
+        ),
+        GYRUS_ATTACK_OP: OpBindRule(
+            context_fields=(
+                ContextField("defending_player", when="truthy", coerce=str),
+                ContextField("target_ref", when="truthy", coerce=str),
+            )
+        ),
+        WALL_OF_STOLEN_IDENTITY_OP: OpBindRule(
+            context_fields=(ContextField("chosen_ref", when="truthy", coerce=str),)
+        ),
+    },
+    coerce_op_str=True,
+    post_bind=_p2_b4_35_post_bind,
+)
 
 
 # ---------------------------------------------------------------------------

@@ -2,7 +2,6 @@
 from ..native_rules import native
 native_attack_draw_permanent_body = native.native_attack_draw_permanent_body
 native_attacking_subtype_count = native.native_attacking_subtype_count
-from ..native_rules import native
 native_port_c10_dragon_query = native.native_port_c10_dragon_query
 native_port_c10_dragon_query_valid = native.native_port_c10_dragon_query_valid
 native_port_c10_dragon_effects = native.native_port_c10_dragon_effects

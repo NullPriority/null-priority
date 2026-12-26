@@ -19,20 +19,20 @@ from .context import (
     shared_resolve_state_cards,
     shared_resolve_state_player,
 )
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 from .zone_target_queries import is_targetable_by_keywords_and_protections as shared_is_targetable_by_keywords_and_protections
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-from .semantic_runtime_helpers_03 import shared_is_creature_72afb50a as _is_creature
-from .semantic_runtime_helpers_03 import shared_card_keywords_d2a2fa31 as _card_keywords
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_4cc3399d as _ensure_annotations_list
-from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_904696f3 as _ensure_card_annotations_dict
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import card_controller as _card_controller
+from .state_access import on_battlefield as _on_battlefield
+from .card_type_queries import is_creature_or_token_flag as _is_creature
+from .card_type_queries import card_keywords as _card_keywords
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .state_mutators import ensure_annotations_list as _ensure_annotations_list
+from .state_mutators import ensure_card_annotations_dict as _ensure_card_annotations_dict
+from .state_access import current_turn_sequence as shared_current_turn_sequence_d6fcaa9f
+from .state_access import resolve_state as shared_resolve_state_87928090
 
 def _log_event(
     sink: Any,
@@ -65,7 +65,7 @@ def _ensure_counters_dict(card: Any) -> dict[str, int]:
     counters = {}
     setattr(card, "counters", counters)
     return counters
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .effect_source_binding import shared_bind_actor_source_fields
 from .event_logging import append_state_event
 from ..object_query import is_battlefield_creature
 
@@ -339,29 +339,33 @@ P2_B4_60_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_60_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B4_60_OPS:
-        return None
-    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b4_60_version", op=op, bind_fn=shared_bind_actor_source_fields)
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    coerce_str_or_empty,
+    coerce_str_or_none,
+    from_versioned_actor_source,
+    make_declarative_op_effect_binder,
+)
 
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == RAY_OF_COMMAND_OP:
-            if "target_ref" not in bound and item_ctx.get("target_ref") is not None:
-                bound["target_ref"] = str(item_ctx["target_ref"] or "")
-        if op == RUHAN_OP:
-            if "chosen_opponent" not in bound and item_ctx.get("chosen_opponent") is not None:
-                val = item_ctx.get("chosen_opponent")
-                bound["chosen_opponent"] = str(val) if val else None
-            if "combat_index" not in bound and item_ctx.get("combat_index") is not None:
-                bound["combat_index"] = int(item_ctx["combat_index"])
-
-    return bound
+bind_p2_b4_60_effect = make_declarative_op_effect_binder(
+    P2_B4_60_OPS,
+    from_versioned_actor_source("p2_b4_60_version", shared_bind_actor_source_fields),
+    {
+        RAY_OF_COMMAND_OP: OpBindRule(
+            context_fields=(
+                ContextField("target_ref", when="not_none", coerce=coerce_str_or_empty),
+            )
+        ),
+        RUHAN_OP: OpBindRule(
+            context_fields=(
+                ContextField("chosen_opponent", when="not_none", coerce=coerce_str_or_none),
+                ContextField("combat_index", when="not_none", coerce=int),
+            )
+        ),
+    },
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------

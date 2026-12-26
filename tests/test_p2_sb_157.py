@@ -77,6 +77,7 @@ from quorune.semantic_runtime.stack_effect_binding import (
     _bind_original_occurrence_result,
 )
 from session_fixture_support import make_deck as _make_deck
+from tests.engine_card_fixture_support import place_zone_card
 
 
 class TestP2Sb157(unittest.TestCase):
@@ -133,9 +134,7 @@ class TestP2Sb157(unittest.TestCase):
             owner=owner,
             controller=ctrl,
         )
-        engine.state.cards[object_id] = card
-        engine.state.players[owner].zones.setdefault(zone, []).append(object_id)
-        return card
+        return place_zone_card(engine.state, card, seat=owner)
 
     def test_wiring_and_registration_p2_sb_157(self) -> None:
         spec_path = (

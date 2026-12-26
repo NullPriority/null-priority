@@ -16,8 +16,8 @@ from ..continuous_effect_state import (
     create_resolution_continuous_effect,
     resolution_effect_source,
 )
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
+from .state_access import resolve_state as _resolve_state
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
 from .library_shuffle import deterministic_shuffle
 
 
@@ -91,7 +91,7 @@ P2_B2_13_OPS: frozenset[str] = frozenset({
 # Shared helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_03 import shared_require_matching_resolving_item as _require_resolving_item
+from .stack_item_queries import require_matching_resolving_item as _require_resolving_item
 from .event_logging import log_sink_state_event
 
 

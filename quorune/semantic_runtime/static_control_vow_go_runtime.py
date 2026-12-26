@@ -109,34 +109,34 @@ P2_B5_13_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
+from .state_access import card_controller as _card_controller
 from ..target_predicates import controlled_creature_refs_unsorted
 
 
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import on_battlefield as _on_battlefield
 
 
 
 
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
+from .card_type_queries import lookup_card_record_with_attr as _lookup_card_record
 
 
-from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
+from .card_type_queries import card_type_line_card_ann_copied_attr as _card_type_line
 
 
-from .semantic_runtime_helpers_03 import shared_is_creature_card_ae813483 as _is_creature_card
+from .card_type_queries import is_creature_card_or_flag as _is_creature_card
 
 
 def _is_dwarf(host_or_query: Any, card: Any) -> bool:
@@ -217,7 +217,7 @@ def _card_power(host_or_query: Any, card: Any) -> int:
     return total
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_bd992ab6 as _ensure_annotations_list
+from .state_mutators import ensure_annotations_list as _ensure_annotations_list
 
 
 def _ensure_card_annotations(card: Any) -> dict[str, Any]:
@@ -229,7 +229,7 @@ def _ensure_card_annotations(card: Any) -> dict[str, Any]:
     return new_anns
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
 from ..counter_state import ensure_card_counters_dict as _ensure_counters_dict
@@ -258,10 +258,7 @@ def _attach_equipment(state: Any, equipment: Any, target: Any) -> None:
         tgt_atts.append(eq_oid)
 
 
-from .semantic_runtime_helpers_03 import (
-    shared_current_turn_sequence_d6fcaa9f as _shared_current_turn_sequence,
-    shared_resolve_state_87928090 as _shared_resolve_state,
-)
+from .state_access import current_turn_sequence as _shared_current_turn_sequence, resolve_state as _shared_resolve_state
 
 
 def _log_event(
@@ -293,7 +290,7 @@ def _log_event(
                 details=dict(details),
             )
         )
-from .semantic_runtime_helpers_03 import shared_build_teamwork_declaration_explicit
+from .teamwork_cost import build_teamwork_declaration_explicit as shared_build_teamwork_declaration_explicit
 
 
 def build_teamwork_declaration(

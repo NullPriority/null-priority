@@ -314,7 +314,11 @@ def build_plan(
         if (
             phase != "pre-corpus"
             and (ROOT / "coverage" / "rules-dependency-queue.json").is_file()
-            and {'quorune/morph.py', 'scripts/work_selection_cohort_measurements.py'}.intersection(paths)
+            and {
+                'quorune/morph.py',
+                'scripts/work_selection_cohort_measurements.py',
+                'scripts/work_selection_cohort_lifecycles.py',
+            }.intersection(paths)
         ):
             steps.append(QuickStep(
                 "hybrid-face-down-probe-contract",
@@ -369,7 +373,11 @@ def build_plan(
                  "-p", "test_event_card_return.py", "-k",
                  "test_source_less_probe_keeps_literal_self_return_closed"),
             ))
-        if "scripts/work_selection_cohort_measurements.py" in paths:
+        if {
+            "scripts/work_selection_cohort_measurements.py",
+            "scripts/work_selection_cohort_matchers.py",
+            "scripts/work_selection_cohort_probes.py",
+        }.intersection(paths):
             steps.append(QuickStep(
                 "batch-measurement-probe-dispatch-contract",
                 (python, "-m", "unittest", "discover", "-s", "tests",

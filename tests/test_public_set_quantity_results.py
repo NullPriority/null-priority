@@ -234,7 +234,6 @@ class PublicSetQuantityNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.replay(s)
 
 
-from inherited_composition_fixture import InheritedNativeFixture
 
 
 class TappedArtifactCreatureUnionQuantityTests(InheritedNativeFixture, unittest.TestCase):

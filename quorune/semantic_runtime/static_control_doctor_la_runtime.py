@@ -23,7 +23,7 @@ from .context import (
     shared_bind_versioned_actor_source,
     shared_resolve_state_cards,
 )
-from .semantic_runtime_helpers_02 import shared_ensure_counters_e15ad74f as _ensure_card_counters_dict
+from .state_mutators import ensure_counters_dict as _ensure_card_counters_dict
 from .zone_target_queries import (
     is_targetable_by_keywords_and_protections as shared_is_targetable_by_keywords_and_protections,
     sorted_oid_battlefield_target_refs as shared_sorted_oid_battlefield_target_refs,
@@ -120,25 +120,25 @@ _NON_CREATURE_SUBTYPES: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
+from .state_access import card_controller as _card_controller
 
 
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import on_battlefield as _on_battlefield
 
 
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
+from .card_type_queries import lookup_card_record_with_attr as _lookup_card_record
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -182,7 +182,7 @@ def _is_creature(host_or_query: Any, card: Any) -> bool:
     return False
 
 
-from .semantic_runtime_helpers_03 import shared_card_keywords_d2a2fa31 as _card_keywords
+from .card_type_queries import card_keywords as _card_keywords
 
 
 def _is_targetable_by_im_a_doctor(
@@ -219,14 +219,14 @@ def _is_targetable_by_laan(
     )
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_4cc3399d as _ensure_annotations_list
+from .state_mutators import ensure_annotations_list as _ensure_annotations_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_904696f3 as _ensure_card_annotations_dict
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .state_mutators import ensure_card_annotations_dict as _ensure_card_annotations_dict
+from .effect_source_binding import shared_bind_actor_source_fields
 from .event_logging import log_event_with_defaults
 
 
@@ -457,30 +457,32 @@ P2_B5_08_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_08_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B5_08_OPS:
-        return None
-    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_08_version", op=op, bind_fn=shared_bind_actor_source_fields)
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    coerce_str_or_empty,
+    from_versioned_actor_source,
+    make_declarative_op_effect_binder,
+)
 
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if "target_ref" not in bound and item_ctx.get("target_ref") is not None:
-            bound["target_ref"] = str(item_ctx["target_ref"] or "")
-        if op == LAAN_OP:
-            if (
-                "trigger_condition_met" not in bound
-                and item_ctx.get("trigger_condition_met") is not None
-            ):
-                bound["trigger_condition_met"] = bool(
-                    item_ctx["trigger_condition_met"]
-                )
-
-    return bound
+bind_p2_b5_08_effect = make_declarative_op_effect_binder(
+    P2_B5_08_OPS,
+    from_versioned_actor_source("p2_b5_08_version", shared_bind_actor_source_fields),
+    {
+        LAAN_OP: OpBindRule(
+            context_fields=(
+                ContextField("target_ref", when="not_none", coerce=coerce_str_or_empty),
+                ContextField("trigger_condition_met", when="not_none", coerce=bool),
+            )
+        ),
+    },
+    default_rule=OpBindRule(
+        context_fields=(
+            ContextField("target_ref", when="not_none", coerce=coerce_str_or_empty),
+        )
+    ),
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------

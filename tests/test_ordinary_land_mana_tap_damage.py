@@ -427,12 +427,6 @@ class OrdinarySourceManaTapDamageTests(InheritedNativeFixture, unittest.TestCase
         self.assertIn(f"capability:undeclared_runtime_dependency:{SOURCE_MANA_TAP_TOKEN_CAPABILITY}",
                       mismatched["blockers"])
 
-    def orchard(self, game):
-        land = self.add(game.engine, "Forbidden Orchard")
-        self.assert_closed(game, land)
-        game.state.config.semantic_policy = "trusted_only"
-        return land
-
     def choose_orchard_opponent(self, game, opponent):
         decision = game.state.pending_decision
         self.assertEqual(("semantic.target", ["A"]), (decision.kind, decision.actors))

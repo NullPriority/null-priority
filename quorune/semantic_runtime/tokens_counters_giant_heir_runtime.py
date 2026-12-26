@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
 
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -67,17 +67,17 @@ P2_B6_09_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_4b00b89e as _card_type_line
+from .card_type_queries import card_type_line_card_ann_rec_name as _card_type_line
 
 
 from ..characteristic_evaluation import type_parts
@@ -95,10 +95,10 @@ def _card_type_parts(host_or_query: Any, card: Any) -> tuple[frozenset[str], fro
     )
 
 
-from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
+from .state_access import is_battlefield_permanent as _is_battlefield_permanent
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
 def _next_token_object_id(state: Any, prefix: str) -> str:
@@ -175,7 +175,7 @@ def _create_token(
     return token
 
 
-from .semantic_runtime_helpers_02 import shared_move_card_to_graveyard_aed72672 as _move_card_to_graveyard
+from .card_movement import move_card_to_graveyard as _move_card_to_graveyard
 
 
 def _attached_target_ids(attachment: Any) -> set[str]:

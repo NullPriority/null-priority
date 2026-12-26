@@ -21,7 +21,7 @@ import random
 from typing import Any, Mapping
 
 from .context import SemanticNodeError, shared_resolve_state_player
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from .effect_source_binding import bind_controller_source_object_fields as _bind_source_object_fields
 from .zone_target_queries import resolve_target_ref_from_effect_or_item as shared_resolve_target_ref_from_effect_or_item
 
 # ---------------------------------------------------------------------------
@@ -61,28 +61,28 @@ P2_B7_30_OPS: frozenset[str] = frozenset(
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_6554e55c as _current_turn_sequence
+from .state_access import current_turn_sequence_direct as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_e07b1332 as _card_by_ref
+from .card_lookup import card_by_key_or_ref_str as _card_by_ref
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_oid_687b2761 as _card_by_oid
+from .card_lookup import card_by_oid as _card_by_oid
 
 
 
 
 from ..characteristic_evaluation import type_parts
-from .semantic_runtime_helpers_01 import shared_card_type_line_09ca151d as _card_type_line
+from .card_type_queries import card_type_line_ann_db_oid as _card_type_line
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
@@ -174,10 +174,10 @@ def _find_stack_item(host_or_query: Any, target_ref: str) -> tuple[int, Any] | t
     return None, None
 
 
-from .semantic_runtime_helpers_02 import shared_is_spell_stack_item_f321c337 as _is_spell_stack_item
+from .stack_item_queries import is_spell_stack_item as _is_spell_stack_item
 
 
-from .semantic_runtime_helpers_03 import shared_is_uncounterable_7e8d8301 as _is_uncounterable
+from .stack_item_queries import is_uncounterable as _is_uncounterable
 
 
 def _can_pay_generic_mana(host_or_query: Any, seat: str, amount: int) -> bool:
@@ -220,10 +220,10 @@ def _spend_generic_mana(sink: Any, seat: str, amount: int, *, context: str) -> b
     return True
 
 
-from .semantic_runtime_helpers_02 import shared_move_card_to_zone_6f84c6d5 as _move_card_to_zone
+from .card_movement import move_card_to_zone_with_owner as _move_card_to_zone
 
 
-from .semantic_runtime_helpers_03 import shared_counter_stack_entry_f0e15e04 as _counter_stack_entry
+from .card_movement import counter_stack_entry as _counter_stack_entry
 
 
 def _count_named_in_graveyard(host_or_query: Any, controller: str, card_name: str) -> int:

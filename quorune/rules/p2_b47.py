@@ -44,7 +44,7 @@ from typing import Any
 
 from ..errors import GameRuleError
 from .dependency_validators import is_creature_mapping
-from .p2_common import apnap_order, non_empty_str, state_replay_hash
+from .p2_common import apnap_order, non_empty_str, state_replay_hash, token_spec
 from .p2_library_ops import shuffle_in_place_seeded
 
 FAMILY_ID = "p2-b47"
@@ -77,16 +77,9 @@ ALL_CAPABILITIES: tuple[str, ...] = (
     WOLFCALLERS_HOWL_CAPABILITY,
 )
 
-WOLFCALLERS_HOWL_TOKEN_DEFINITION: dict[str, Any] = {
-    "name": "Wolf",
-    "characteristics": {
-        "type_line": "Token Creature — Wolf",
-        "power": "2",
-        "toughness": "2",
-        "colors": ["G"],
-        "keywords": [],
-    },
-}
+WOLFCALLERS_HOWL_TOKEN_DEFINITION: dict[str, Any] = token_spec(
+    "Wolf", "Token Creature — Wolf", "2", "2", ["G"], []
+)
 
 WEATHERED_SENTINELS_BASE_STATS: dict[str, Any] = {
     "name": "Weathered Sentinels",

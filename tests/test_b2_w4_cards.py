@@ -14,7 +14,7 @@ from quorune.rules.library_selection_capability_shapes import (
     validate_revealed_top_hand_life,
 )
 from native_database_fixture import native_database_teardown
-from tests.engine_card_fixture_support import assert_matches_pinned_if_available, drain_stack_until_choice, make_card_suite_game, put_named_card, setup_inline_card_suite_cls
+from tests.engine_card_fixture_support import assert_matches_pinned_if_available, drain_stack_until_choice, make_card_suite_game, put_named_card
 from runtime_assertion_support import assert_state_dict_roundtrip_hash
 
 

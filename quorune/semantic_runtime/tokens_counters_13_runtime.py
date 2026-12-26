@@ -15,16 +15,16 @@ from ..entry_copy import copiable_oracle_id
 from ..replacement.immutable import freeze_value, thaw_value
 from .context import SemanticNodeError, shared_bind_actor_source, shared_resolve_state_player
 from ..rules.die_roll_occurrence import plan_fixed_die_roll
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
-from .semantic_runtime_helpers_01 import shared_log_event_4de3b2dd as _log_event
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a as _ensure_annotations_list
+from .state_access import resolve_state as _resolve_state
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
+from .event_logging import log_sink_event_no_copy as _log_event
+from .state_mutators import ensure_annotations_list_copy as _ensure_annotations_list
 def _turn_seed(state: Any) -> Any:
     config = getattr(state, "config", None)
     if config is not None and getattr(config, "seed", None) is not None:
         return config.seed
     return getattr(state, "seed", 0)
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
+from .state_access import state_turn_sequence as _current_turn_sequence
 
 
 def _ensure_counters_dict(card: Any) -> dict[str, int]:
@@ -95,7 +95,7 @@ P2_B2_30_OPS: frozenset[str] = frozenset({
 # Shared helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_03 import shared_require_matching_resolving_item as _require_resolving_item
+from .stack_item_queries import require_matching_resolving_item as _require_resolving_item
 from .library_shuffle import shuffle_library_with_method
 
 

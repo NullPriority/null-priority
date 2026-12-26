@@ -18,18 +18,19 @@ from .intents import IntentPlan
 from ..characteristic_evaluation import type_parts
 from ..entity_models import StackItem
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_6554e55c as _current_turn_sequence
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence_direct as _current_turn_sequence
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_sink_event as _log_event
+from .op_guarded_effect_binder import make_op_dispatch_binder
 def _card_db(host_or_query: Any) -> Any | None:
     card_db = getattr(host_or_query, "card_db", None)
     if card_db is None:
         engine = getattr(host_or_query, "engine", None)
         card_db = getattr(engine, "card_db", None)
     return card_db
-from .semantic_runtime_helpers_02 import shared_card_by_ref_a5850602 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from .card_lookup import card_by_ref_str_unchecked as _card_by_ref
+from .effect_source_binding import bind_controller_source_object_fields as _bind_source_object_fields
 from .card_type_queries import (
     card_type_line_ordered as shared_card_type_line_ordered,
     card_type_parts_resolved as shared_card_type_parts_resolved,
@@ -589,17 +590,6 @@ def execute_p2_b2_24_intent(sink: Any, intent: Any) -> tuple[str, Any]:
     if isinstance(intent, ForetoldSoldierExileForetoldIntent):
         return intent.actor, execute_foretold_soldier_exile_foretold_intent(sink, intent)
     raise TypeError(f"Unsupported p2_b2_24 intent {type(intent).__name__}")
-
-
-def bind_p2_b2_24_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op == ECSTATIC_BEAUTY_OP:
-        return bind_ecstatic_beauty(host, item, raw_effect)
-    if op == IMPENDING_FLUX_OP:
-        return bind_impending_flux(host, item, raw_effect)
-    if op == FORETOLD_SOLDIER_OP:
-        return bind_foretold_soldier_exile_foretold(host, item, raw_effect)
-    return None
 
 
 # === p2_b7_09_runtime ===
@@ -1352,3 +1342,12 @@ __all__ = [
     "execute_impending_flux_intent",
     "execute_p2_b2_24_intent",
 ]
+
+
+bind_p2_b2_24_effect = make_op_dispatch_binder(
+    {
+        ECSTATIC_BEAUTY_OP: bind_ecstatic_beauty,
+        IMPENDING_FLUX_OP: bind_impending_flux,
+        FORETOLD_SOLDIER_OP: bind_foretold_soldier_exile_foretold,
+    }
+)

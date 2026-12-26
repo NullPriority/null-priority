@@ -8,11 +8,11 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_effective_card_data_0d486ff2 as _effective_card_data
-from .semantic_runtime_helpers_01 import shared_effective_card_data_0d486ff2
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .card_type_queries import effective_card_data as _effective_card_data
+from .card_type_queries import effective_card_data as shared_effective_card_data_0d486ff2
 
 def _card_is_creature(host_or_query: Any, card: Any) -> bool:
     if card is None:
@@ -22,7 +22,7 @@ def _card_is_creature(host_or_query: Any, card: Any) -> bool:
     types, _subtypes, _supertypes = type_parts(type_line)
     return "creature" in types
 
-from .semantic_runtime_helpers_01 import shared_effective_card_data_0d486ff2 as _shared_effective_card_data_0d486ff2
+from .card_type_queries import effective_card_data as _shared_effective_card_data_0d486ff2
 
 
 def _numeric_power(host_or_query: Any, card: Any) -> int:
@@ -42,10 +42,10 @@ def _numeric_power(host_or_query: Any, card: Any) -> int:
     plus = int(counters.get("+1/+1", 0) or 0)
     minus = int(counters.get("-1/-1", 0) or 0)
     return base + plus - minus
-from .semantic_runtime_helpers_02 import shared_resolve_item_controller_source_and_turn
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_ab9b1f3a as _ensure_stats_list
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_290c0436 as _ensure_annotations_list
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
+from .effect_source_binding import resolve_item_controller_source_and_turn as shared_resolve_item_controller_source_and_turn
+from .state_mutators import ensure_stats_list_if_none as _ensure_stats_list
+from .state_mutators import ensure_annotations_list as _ensure_annotations_list
+from .event_logging import log_sink_event as _log_event
 from ..target_predicates import battlefield_creature_refs_from_zone
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .context import shared_resolve_state_cards
@@ -119,9 +119,9 @@ P2_B5_14_OPS: frozenset[str] = frozenset(
 
 
 
-from .semantic_runtime_helpers_03 import (
-    SharedTeamworkReadHostAdapter,
-    shared_legal_teamwork_tap_candidates,
+from .teamwork_cost import (
+    TeamworkReadHostAdapter as SharedTeamworkReadHostAdapter,
+    legal_teamwork_tap_candidates as shared_legal_teamwork_tap_candidates,
 )
 
 
@@ -182,8 +182,8 @@ def legal_teamwork_tap_candidates(host_or_query: Any, seat: str, source_ref: str
     )
 
 
-from .semantic_runtime_helpers_03 import shared_build_teamwork_declaration as build_teamwork_declaration
-from .semantic_runtime_helpers_03 import shared_validate_teamwork_payment
+from .teamwork_cost import build_teamwork_declaration as build_teamwork_declaration
+from .teamwork_cost import validate_teamwork_payment as shared_validate_teamwork_payment
 
 
 def validate_teamwork_payment(
@@ -198,7 +198,7 @@ def validate_teamwork_payment(
     )
 
 
-from .semantic_runtime_helpers_03 import shared_extract_teamwork_context as _extract_teamwork_context
+from .teamwork_cost import extract_teamwork_context as _extract_teamwork_context
 
 
 # ---------------------------------------------------------------------------

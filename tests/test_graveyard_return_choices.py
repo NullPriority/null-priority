@@ -13,7 +13,6 @@ from inherited_composition_fixture import InheritedNativeFixture
 from unittest.mock import patch
 
 from common import ROOT
-from inherited_composition_fixture import InheritedNativeFixture
 from quorune.object_query import ObjectQueryResult
 from quorune.replacement.immutable import FrozenMap
 from quorune.rules.graveyard_return_choices import (

@@ -97,15 +97,15 @@ P2_B5_36_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-
-
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+
+
+
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
 def _stack_item_by_ref_or_id(host_or_query: Any, identifier: str) -> Any | None:
@@ -118,22 +118,22 @@ def _stack_item_by_ref_or_id(host_or_query: Any, identifier: str) -> Any | None:
     return None
 
 
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
+from .state_access import card_controller as _card_controller
 
 
 
 
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import on_battlefield as _on_battlefield
 
 
 
 
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
+from .card_type_queries import lookup_card_record_with_attr as _lookup_card_record
 
 
 
 
-from .semantic_runtime_helpers_03 import shared_is_creature_a9791df8 as _is_creature
+from .card_type_queries import is_creature_card_or_flag as _is_creature
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> float:
@@ -158,19 +158,19 @@ def _card_mana_value(host_or_query: Any, card: Any) -> float:
 
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
+from .event_logging import log_event_raw_active as _log_event
 
 
 
 def _destroy_permanent(sink: Any, card: Any) -> bool:
     """Move ``card`` from battlefield to its owner's graveyard (CR 701.7)."""
-    from .semantic_runtime_helpers_01 import (
-        shared_card_controller_0e92d43a,
-        shared_card_owner_b8fc6491,
-        shared_on_battlefield_b40dc9a3,
-        shared_resolve_state_87928090,
+    from .state_access import (
+        card_controller as shared_card_controller_0e92d43a,
+        card_owner as shared_card_owner_b8fc6491,
+        on_battlefield as shared_on_battlefield_b40dc9a3,
+        resolve_state as shared_resolve_state_87928090,
     )
-    from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812
+    from .card_type_queries import lookup_card_record_with_attr as shared_lookup_card_record_f7917812
 
     if not shared_on_battlefield_b40dc9a3(card):
         return False
@@ -235,7 +235,7 @@ def _destroy_permanent(sink: Any, card: Any) -> bool:
     card.tapped = False
     return True
 
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .effect_source_binding import shared_bind_actor_source_fields
 
 
 def _apply_case(src: str, dst: str) -> str:

@@ -20,8 +20,8 @@ from ..library_order_model import (
 )
 from .context import SemanticNodeError
 from .intents import ShuffleLibraryIntent, IntentPlan
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f
+from .state_access import resolve_state as shared_resolve_state_87928090
+from .state_access import current_turn_sequence as shared_current_turn_sequence_d6fcaa9f
 
 
 @dataclass(frozen=True, slots=True)

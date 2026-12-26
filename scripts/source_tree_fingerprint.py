@@ -25,9 +25,6 @@ TRACKED_PLATFORM_OUTPUTS = frozenset(
 )
 
 
-def _git(root: Path, *args: str, input_bytes: bytes | None = None) -> bytes:
-    return _run_git(root, *args, input_bytes=input_bytes)
-
 
 def is_generated_report(
     relative: str,
@@ -64,7 +61,7 @@ def canonical_tracked_blob_oids(
         raise ValueError("tracked source paths containing newlines are unsupported")
     if not relative_paths:
         return []
-    output = _git(
+    output = _run_git(
         root,
         "hash-object",
         "--filters",
@@ -97,7 +94,7 @@ def tracked_worktree_source_fingerprint(root: Path) -> str:
     the commit that will contain it.
     """
 
-    output = _git(root, "ls-files", "-z")
+    output = _run_git(root, "ls-files", "-z")
     relative_paths = sorted(
         path.decode("utf-8", errors="strict")
         for path in output.split(b"\0")
@@ -120,7 +117,7 @@ def tracked_worktree_source_fingerprint(root: Path) -> str:
 
 
 def _ref_entries(root: Path, ref: str) -> list[tuple[str, str]]:
-    output = _git(root, "ls-tree", "-r", "-z", "--full-tree", ref)
+    output = _run_git(root, "ls-tree", "-r", "-z", "--full-tree", ref)
     entries: list[tuple[str, str]] = []
     for raw in output.split(b"\0"):
         if not raw:
@@ -143,7 +140,7 @@ def _markdown_blob_prefixes(root: Path, blob_oids: set[str]) -> dict[str, str]:
     if not blob_oids:
         return {}
     requested = sorted(blob_oids)
-    raw = _git(
+    raw = _run_git(
         root, "cat-file", "--batch",
         input_bytes=("\n".join(requested) + "\n").encode("ascii"),
     )

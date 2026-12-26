@@ -20,7 +20,6 @@ from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.controller_damage_redirection import CAPABILITY
 from scripts.build_test_database import build_fixture_database
 from damage_replacement_support import DamageReplacementPipelineBase
-from inherited_composition_fixture import InheritedNativeFixture
 from quorune.damage import (
     commit_prepared_damage_batch,
     prepare_damage_batch,

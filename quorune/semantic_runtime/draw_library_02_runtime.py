@@ -27,9 +27,9 @@ from .context import (
 from .intents import IntentPlan
 from ..rules.die_roll_occurrence import FixedDieRollOccurrence, plan_fixed_die_roll
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .state_access import resolve_state as shared_resolve_state_87928090
 
 
 def _game_seed(host_or_query: Any) -> int:
@@ -39,13 +39,13 @@ def _game_seed(host_or_query: Any) -> int:
     return int(seed) if isinstance(seed, int) and not isinstance(seed, bool) else 0
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_types_and_subtypes_4639e64a as _card_types_and_subtypes
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
-from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
-from .semantic_runtime_helpers_02 import shared_draw_one_card_dcb33937 as _draw_one_card
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_type_queries import card_types_and_subtypes_with_added as _card_types_and_subtypes
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_event_main1_strict as _log_event
+from .card_movement import draw_one_card_bool as _draw_one_card
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
 from .stack_item_queries import stack_source_ids as _source_ids
 from .zone_target_queries import plan_single_d20_roll as shared_plan_single_d20_roll
 
@@ -1268,37 +1268,36 @@ def execute_p2_b7_06_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b7_06_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B7_06_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
+def _make_bind_p2_b7_06_effect():
+    from .op_guarded_effect_binder import (
+        OpBindRule,
+        from_fields_binder,
+        make_declarative_op_effect_binder,
+    )
 
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == AEGAR_OP:
-            for key in (
-                "victim_ref",
-                "victim_controller",
-                "victim_types",
-                "excess_amount",
-                "damage_source_ref",
-                "damage_source_controller",
-                "damage_source_is_spell",
-                "damage_source_subtypes",
-                "qualifying_damage",
-            ):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
-        elif op == ARCANE_INVESTIGATOR_OP:
-            if "d20_roll_override" not in bound and "d20_roll_override" in item_ctx:
-                bound["d20_roll_override"] = item_ctx["d20_roll_override"]
+    return make_declarative_op_effect_binder(
+        P2_B7_06_OPS,
+        from_fields_binder(_bind_source_fields),
+        {
+            AEGAR_OP: OpBindRule(
+                copy_context_keys=(
+                    "victim_ref",
+                    "victim_controller",
+                    "victim_types",
+                    "excess_amount",
+                    "damage_source_ref",
+                    "damage_source_controller",
+                    "damage_source_is_spell",
+                    "damage_source_subtypes",
+                    "qualifying_damage",
+                )
+            ),
+            ARCANE_INVESTIGATOR_OP: OpBindRule(copy_context_keys=("d20_roll_override",)),
+        },
+    )
 
-    return bound
+
+bind_p2_b7_06_effect = _make_bind_p2_b7_06_effect()
 
 
 __all__ = [

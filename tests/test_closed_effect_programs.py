@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import DB_PATH, load_assets
+from common import DB_PATH, assert_fixture_replays, load_assets
 from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.adapters import compile_card_program
@@ -789,13 +789,7 @@ class ClosedEffectProgramRuntimeTests(unittest.TestCase):
                 raise AssertionError(result.summary)
 
     def assert_replays(self, session, name: str):
-        expected_hash = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / name
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
-        self.assertEqual(expected_hash, replay["final_state_hash"])
+        assert_fixture_replays(self, session, self.db, name)
 
     def test_private_scry_suspends_draw_and_life_then_replays(self):
         session = self.session_with_card(

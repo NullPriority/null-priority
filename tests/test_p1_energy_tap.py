@@ -9,7 +9,7 @@ from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.tap_state_capability_shapes import targeted_tap_state_node_capabilities
 from native_database_fixture import native_database_teardown
-from tests.engine_card_fixture_support import assert_matches_pinned_if_available, make_card_suite_game, put_named_card, setup_inline_card_suite_cls
+from tests.engine_card_fixture_support import assert_matches_pinned_if_available, make_card_suite_game, put_named_card
 from runtime_assertion_support import assert_state_dict_roundtrip_hash
 
 

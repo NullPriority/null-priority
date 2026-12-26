@@ -4,6 +4,8 @@ Bundles: p2_b3_21_runtime, p2_b4_57_runtime
 """
 from __future__ import annotations
 
+from .op_guarded_effect_binder import OpBindRule, make_declarative_op_effect_binder
+
 from dataclasses import dataclass
 from random import Random
 from typing import Any, Mapping
@@ -13,15 +15,15 @@ from ..replacement.immutable import FrozenMap
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError, shared_resolve_state_cards
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-from .semantic_runtime_helpers_02 import shared_card_controller_811a1a86 as _card_controller
-from .semantic_runtime_helpers_02 import shared_card_owner_fb9a405c as _card_owner
-from .semantic_runtime_helpers_02 import shared_bind_effect_player_and_source
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import on_battlefield as _on_battlefield
+from .state_access import card_controller as _card_controller
+from .state_access import card_owner as _card_owner
+from .effect_source_binding import bind_effect_player_and_source as shared_bind_effect_player_and_source
+from .state_access import resolve_card_db as _resolve_card_db
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 from .zone_move_intent import ZoneMoveRequest, _is_zone_transition_host, dispatch_zone_move
 from .card_type_queries import is_card_type_or_annotation_flag as shared_is_card_type_or_annotation_flag
 from .zone_target_queries import next_state_seq as shared_next_state_seq
@@ -1312,29 +1314,21 @@ def execute_p2_b4_57_intent(sink: Any, intent: Any) -> dict[str, Any]:
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_57_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B4_57_OPS:
-        return None
-    _controller, _source_oid, _source_ref, bound = shared_bind_effect_player_and_source(
+bind_p2_b4_57_effect = make_declarative_op_effect_binder(
+    P2_B4_57_OPS,
+    lambda host, item, raw_effect, _op: shared_bind_effect_player_and_source(
         host, item, raw_effect, card_by_oid_or_ref_fn=_card_by_object_id_or_ref
-    )
-    ctx = getattr(item, "context", None)
-    if isinstance(ctx, Mapping):
-        for key in (
+    )[-1],
+    default_rule=OpBindRule(
+        copy_context_keys=(
             "payments",
             "enforce_mana_pool",
             "target_ref",
             "target_object_id",
             "chosen_ref",
-        ):
-            if key in ctx and key not in bound:
-                bound[key] = ctx[key]
-    return bound
+        )
+    ),
+)
 
 
 __all__ = [
