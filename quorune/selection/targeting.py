@@ -30,6 +30,7 @@ from ..target_protection import TargetProtectionVerdict
 from ..target_protection_engine_adapter import target_protection_verdict_for_row
 from ..targets import (
     DEFENDING_CONTROLLER_RELATION,
+    OPPOSING_CONTROLLER_RELATION,
     TargetGroup,
     TargetPlan,
     available_modes,
@@ -652,6 +653,10 @@ class TargetSelectionOwnerMixin:
         elif group.controller_relation == DEFENDING_CONTROLLER_RELATION:
             if (self.state.phase != "combat" or target_controller == self.state.active_player
                     or target_controller not in self.active_seats):
+                return False
+        elif group.controller_relation == OPPOSING_CONTROLLER_RELATION:
+            if (target_controller not in self.active_seats
+                    or not self._player_relation_matches(target_controller, controller, "opponent")):
                 return False
         elif not self._relation_matches(target_controller, controller, group.controller_relation):
             return False

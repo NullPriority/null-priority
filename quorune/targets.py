@@ -136,6 +136,9 @@ def _target_zones(raw: Mapping[str, Any]) -> tuple[str, ...]:
 
 
 DEFENDING_CONTROLLER_RELATION = "defending_player"
+# Legacy object filters use "opponent" for both "you don't control" and
+# "an opponent controls". Preserve those records and represent CR 102.4 explicitly.
+OPPOSING_CONTROLLER_RELATION = "opposing_controller"
 
 
 def _target_relations(raw: Mapping[str, Any]) -> tuple[str, str, str]:
@@ -153,7 +156,7 @@ def _target_relations(raw: Mapping[str, Any]) -> tuple[str, str, str]:
         if name == "owner":
             allowed.add("spell_owner")
         elif name == "controller":
-            allowed.update((DEFENDING_CONTROLLER_RELATION, "active_player"))
+            allowed.update((DEFENDING_CONTROLLER_RELATION, OPPOSING_CONTROLLER_RELATION, "active_player"))
         if relation not in allowed:
             raise ValueError(f"Unknown {name} relation {relation!r}")
     return controller, owner, player
@@ -487,14 +490,16 @@ class TargetGroup:
 
     required_rules_name: str | None = None
 
-    def _validate_turn_relative_target(self):
-        if self.controller_relation not in (DEFENDING_CONTROLLER_RELATION, "active_player"):
+    def _validate_controller_target(self):
+        if self.controller_relation not in (DEFENDING_CONTROLLER_RELATION, OPPOSING_CONTROLLER_RELATION, "active_player"):
             return
         shape = self.zones, self.categories, self.types_any
         creature = shape == (("battlefield",), ("permanent",), ("creature",))
         opponent = (self.controller_relation == "active_player" and self.player_relation == "opponent"
                     and shape == (("player",), ("player",), ()))
         if not (creature or opponent) or self.controller_seat is not None or (self.min_targets, self.max_targets) != (1, 1):
+            if self.controller_relation == OPPOSING_CONTROLLER_RELATION:
+                raise ValueError("An opposing controller requires one battlefield creature")
             raise ValueError("A defending-player controller requires one battlefield creature")
 
     def _validate_public_name_filters(self) -> None:
@@ -547,7 +552,7 @@ class TargetGroup:
             raise ValueError("Entry exchange requires one battlefield permanent target")
         if self.aura_attachment is not None:
             validate_aura_attachment_target_group(self)
-        self._validate_turn_relative_target()
+        self._validate_controller_target()
         if any(type(value)is not bool for value in (self.distinct_controllers,self.retain_controller)):
             raise ValueError('Controller target constraints must be boolean')
         if (self.distinct_controllers or self.retain_controller) and (self.zones!=('battlefield',) or self.categories!=('permanent',)):
