@@ -290,6 +290,7 @@ class AnnouncedActivationXRuntimeTests(unittest.TestCase):
         self.private_replay(game, private)
 
     def test_artifact_tap_x_rejects_stale_double_payment_and_rolls_back(self):
+        self._assert_artifact_tap_offer_budget()
         game = self.session(71304211)
         source = self.add(game.engine, "Necron Overlord")
         source.acquired_control_turn_count = -1
@@ -360,6 +361,61 @@ class AnnouncedActivationXRuntimeTests(unittest.TestCase):
         with self.assertRaises(ActivationProposalError):
             commit_activation(stale.engine, plan, submission)
         self.assertEqual(before, authoritative_state_hash(stale.state))
+
+    def _assert_artifact_tap_offer_budget(self):
+        from quorune import cost_payments
+        from quorune.mana import ManaMode, ManaSource
+        from quorune.rules.activation import announced_artifact_payment as payment
+
+        game = self.session(71304214)
+        engine = game.engine
+        source = self.add(engine, "Necron Overlord")
+        source.acquired_control_turn_count = -1
+        self.prepare(game)
+        ability, = (a for a in engine._activated_abilities(source) if a.chooses_activation_x)
+        colors = "WUBRGC"
+        alternatives = [
+            tuple(ManaMode({color: 1}) for bit, color in enumerate(colors) if mask & (1 << bit))
+            for mask in range(1, 31)
+        ]
+        treasure = tuple(ManaMode({c: 1}, side_effects=({"op": "sacrifice_source"},)) for c in colors)
+        mixed = [(), (ManaMode({"C": 1}),), (ManaMode({"R": 3}),), (ManaMode({"G": 3}),)]
+        for modes, pool, maximum in (
+            (alternatives, 0, 15),
+            ([treasure] * 1000 + [()] * 500, 0, 750),
+            (mixed, 2, 3),
+        ):
+            with self.subTest(candidates=len(modes)):
+                refs = [f"artifact-{i}" for i in range(len(modes))]
+                sources = [ManaSource(ref, ref, "Mana source", choices)
+                           for ref, choices in zip(refs, modes, strict=True) if choices]
+                game.state.players["A"].mana_pool["C"] = pool
+                # Bound work structurally. An accidental subset search must fail
+                # on its first scalar probe instead of exhausting a large board.
+                with (patch.object(engine, "available_mana_sources", return_value=sources) as discover,
+                      patch.object(engine, "_target_snapshot", side_effect=lambda ref: {"object_id": ref}),
+                      patch.object(payment, "activation_requirements", wraps=payment.activation_requirements) as price,
+                      patch.object(cost_payments, "cost_affordability_quote",
+                                   return_value=self.fail) as quote):
+                    legal, ceiling = payment.artifact_tap_x_offer(engine, "A", source, ability, refs, ("B",))
+                self.assertEqual(refs, legal)
+                self.assertEqual(maximum, ceiling)
+                self.assertLessEqual(price.call_count, 1 + len(refs).bit_length())
+                self.assertLessEqual(discover.call_count, 1)
+                self.assertLessEqual(quote.call_count, 1)
+
+        # Force the planner route, where only one candidate can fund a
+        # two-mana price while the others remain free for selected taps.
+        payers = [ManaSource(str(i), str(i), "Mana source", (ManaMode({"C": n}),))
+                  for i, n in enumerate((1, 1, 2))]
+        game.state.players["A"].mana_pool["C"] = 0
+        with patch.object(engine, "available_mana_sources", return_value=payers):
+            pay = cost_payments.cost_affordability_quote(engine, "A", spend_context=None)
+            ids = frozenset(p.object_id for p in payers)
+            self.assertTrue(pay({"GENERIC": 2}, source_budget=(ids, 1)))
+            self.assertFalse(pay({"GENERIC": 3}, source_budget=(ids, 1)))
+            self.assertTrue(pay({"GENERIC": 3}, source_budget=(ids, 2)))
+            self.assertFalse(pay({"GENERIC": 1}, source_budget=(ids, 0)))
 
     def test_artifact_tap_x_resolves_independently_and_rechecks_opponent(self):
         for i, remove_source in enumerate((True, False)):

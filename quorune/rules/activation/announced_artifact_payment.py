@@ -87,18 +87,36 @@ def _artifact_tap_context(host, seat, source, ability):
     )
 
 
-def _tap_reservations(groups, count):
-    """Enumerate disjoint funding choices once per identical source profile."""
-    if not count:
-        yield set()
-        return
-    if not groups:
-        return
-    first, *rest = groups
-    minimum = max(0, count - sum(map(len, rest)))
-    for n in range(minimum, min(len(first), count) + 1):
-        for others in _tap_reservations(rest, count - n):
-            yield others.union(first[:n])
+def _generic_tap_capacities(host, seat, context, source_id, candidate_ids):
+    """Exact generic capacities only for independent, unpriced modes."""
+    from ...semantic_runtime.mana_spending import current_mana_spending_policy
+
+    if current_mana_spending_policy(host, seat, context) is not None:
+        return None
+    total = sum(host._spendable_mana_pool(seat, context).values())
+    amounts = dict.fromkeys(candidate_ids, 0)
+    seen = set()
+    for producer in host.available_mana_sources(seat, spend_context=context):
+        if producer.object_id == source_id:
+            continue
+        if producer.object_id in seen:
+            return None
+        seen.add(producer.object_id)
+        capacity = 0
+        for mode in producer.modes:
+            if (mode.price is not None or mode.triggered_mana or mode.tap_mana_multipliers
+                    or mode.land_mana_replacement_providers or mode.double_unspent
+                    or mode.devotion_color is not None or mode.artifact_hand_mana is not None
+                    or mode.intermediate_only or mode.restriction or mode.conditional or mode.requires_choice
+                    or not mode.base_fundable
+                    or any(effect.get("op") != "sacrifice_source" for effect in mode.side_effects)):
+                return None
+            # Several colors or modes are alternatives on one physical payer.
+            capacity = max(capacity, mode.total)
+        total += capacity
+        if producer.object_id in amounts:
+            amounts[producer.object_id] = capacity
+    return total, amounts
 
 
 def artifact_tap_x_offer(host, seat, source, ability, refs, targets):
@@ -109,8 +127,15 @@ def artifact_tap_x_offer(host, seat, source, ability, refs, targets):
         return [], 0
     context = _artifact_tap_context(host, seat, source, ability)
     affordable = cost_affordability_quote(host, seat, spend_context=context)
-    producers = {m.object_id: m for m in host.available_mana_sources(seat, spend_context=context)}
     ids = {ref: host._target_snapshot(ref)["object_id"] for ref in refs}
+    candidates = frozenset(ids.values())
+    capacity = _generic_tap_capacities(host, seat, context, source.object_id, candidates)
+    if capacity is not None:
+        from itertools import accumulate
+
+        total, amounts = capacity
+        # Reserving the cheapest X payers leaves the largest possible pool.
+        prefix = tuple(accumulate(sorted(amounts.values()), initial=0))
 
     def prices(x):
         result = []
@@ -123,34 +148,28 @@ def artifact_tap_x_offer(host, seat, source, ability, refs, targets):
                 result.append(price)
         return result
 
-    def payable(options, reserved):
-        return any(affordable(price, exclude_sources={source.object_id, *reserved}) for price in options)
+    def payable(options, count, specific=None):
+        for price in options:
+            if capacity is not None and not any(n for color, n in price.items() if color != "GENERIC"):
+                reserved = prefix[count] if specific is None else amounts[specific]
+                if total - reserved >= price.get("GENERIC", 0):
+                    return True
+            elif specific is not None:
+                if affordable(price, exclude_sources={source.object_id, specific}):
+                    return True
+            elif affordable(price, exclude_sources={source.object_id},
+                            source_budget=(candidates, len(candidates) - count)):
+                return True
+        return False
 
     one = prices(1)
-    legal = [ref for ref in refs if payable(one, {ids[ref]})]
-    groups = []
-    free = 0
-    for ref in legal:
-        oid = ids[ref]
-        if oid not in producers:
-            free += 1
-            continue
-        for group in groups:
-            a, b = producers[oid], producers[group[0]]
-            if (a.modes, a.snow, a.treasure) == (b.modes, b.snow, b.treasure):
-                group.append(oid)
-                break
-        else:
-            groups.append([oid])
-    # A larger X cannot cost less or require fewer objects. Nonproducers
-    # may always be reserved first without changing mana availability.
+    legal = [ref for ref in refs if payable(one, 1, ids[ref])]
+    # A funding plan consuming at most |A| - X candidate sources leaves
+    # X distinct untapped artifacts. Exact submitted refs are checked again.
     low, high = min(1, len(legal)), len(legal)
     while low < high:
         x = (low + high + 1) // 2
-        options = prices(x)
-        if payable(options, ()) and any(
-            payable(options, selected) for selected in _tap_reservations(groups, max(0, x - free))
-        ):
+        if payable(prices(x), x):
             low = x
         else:
             high = x - 1
