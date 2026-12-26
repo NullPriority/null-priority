@@ -6,6 +6,7 @@ import json,tempfile,unittest
 from dataclasses import replace
 from pathlib import Path
 from common import ROOT
+from fixture_db_support import attach_fixture_db_deck
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
@@ -19,9 +20,12 @@ class PaidSacrificeReturnTests(InheritedNativeFixture, unittest.TestCase):
     def setUpClass(cls):
         from common import DB_PATH
 
-        native_fixture.finish_native_database(cls, DB_PATH, deck_name="Paid sacrifice return")
+        attach_fixture_db_deck(
+            cls, DB_PATH, "Paid sacrifice return",
+            commander="Isamaru, Hound of Konda", land="Plains", land_count=30,
+        )
 
-    tearDownClass = native_database_teardown(temporary_attribute=None)
+    tearDownClass = native_fixture.native_database_teardown(temporary_attribute=None)
 
     def _scene(self, seed, *, zone="battlefield", creature="Grizzly Bears", seat="A"):
         game = self.session(seed)
