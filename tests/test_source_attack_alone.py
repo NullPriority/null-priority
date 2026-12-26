@@ -197,10 +197,14 @@ class SourceAttackAloneNativeTests(unittest.TestCase):
         self.attack(game, [(card, "B") for card in (source, equipped, enchanted, foreign, plain, ace)])
         self.assertEqual(1, self.trigger_count(game, source))
         self.assertIsNone(self.resolve(game))
+        for card, expected in ((equipped, (False, True, True)), (enchanted, (True, False, True)),
+                               (foreign, (True, False, False)), (plain, (False, False, False))):
+            current = game.state.cards[card.object_id]
+            self.assertEqual(expected, game.engine._attachment_public_state(current), card.ref)
         for card in (source, equipped, enchanted, ace):
-            self.assertIn("double strike", self._keywords(game, card))
+            self.assertIn("double strike", self._keywords(game, card), card.ref)
         for card in (foreign, idle, plain):
-            self.assertNotIn("double strike", self._keywords(game, card))
+            self.assertNotIn("double strike", self._keywords(game, card), card.ref)
         game = self.replay(game, load=True)
         self._flying_block(game, source, ground, spider, also_flying=(enchanted, foreign))
         life = game.state.players["B"].life
@@ -468,7 +472,11 @@ class SourceAttackAloneNativeTests(unittest.TestCase):
             )
 
         characteristic_owner = FIXED_RESOLUTION_CHARACTERISTICS_CAPABILITY
-        missing = registry_without_cap_transitive(ROOT / "quorune/rules/capability-registry.json", characteristic_owner)
+        withdrawn_registry = registry_without_cap_transitive(
+            ROOT / "quorune/rules/capability-registry.json", characteristic_owner,
+        )
+        self.assertIsNotNone(self.registry.capability(characteristic_owner))
+        self.assertIsNone(withdrawn_registry.capability(characteristic_owner))
         for index, (name, grant, owner) in enumerate((
             ("War Machine, Avenging Arsenal", "double strike", "combat.damage.participation.strike_steps"),
             ("Iron Man, Armored Avenger", "flying", "combat.block.flying"),
@@ -486,7 +494,8 @@ class SourceAttackAloneNativeTests(unittest.TestCase):
                 self.assertIn(SOURCE_ATTACK_SET, attack.coverage)
                 untagged = replace(attack, coverage=[c for c in attack.coverage if c != SOURCE_ATTACK_SET])
                 self.assertFalse(bound(untagged)["strict"])
-                for registry, expected in ((missing, "capability:missing:" + characteristic_owner),
+                self.assertIn("commander_review", withdrawn_registry.profiles)
+                for registry, expected in ((withdrawn_registry, "capability:missing:" + characteristic_owner),
                                            (None, "mechanic:cr-611-continuous-effects")):
                     denied = compile_oracle_card(card, capability_registry=registry, capability_profile="commander_review")
                     node, = [n for n in denied.faces[0].nodes if n.event == "creature.attacks"]
@@ -548,9 +557,9 @@ class SourceAttackAloneNativeTests(unittest.TestCase):
                 self.assertEqual(0, self.trigger_count(unqualified, source))
                 self.attack(game, [(source, "B"), (recipient, "B")])
                 control = self.replay(game, load=True)
-                with patch.object(zones_and_attachments, "_commit_temporary_stat_set", return_value=[]) as missing:
+                with patch.object(zones_and_attachments, "_commit_temporary_stat_set", return_value=[]) as omitted_grant:
                     self.assertIsNone(self.resolve(control))
-                    missing.assert_called_once()
+                    omitted_grant.assert_called_once()
                 self.assertIsNone(self.resolve(game))
                 if grant:
                     self.assertNotIn(grant, self._keywords(control, recipient))
