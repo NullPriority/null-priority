@@ -129,7 +129,7 @@ class NextSpellUndauntedTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(1, self.trigger_count(game, source))
         self.assertFalse(game.state.stack[-1].targets)
 
-    def _spell(self, game, card, *, remaining, granted=True):
+    def _spell(self, game, card, *, remaining, granted=True, earlier_legend=None):
         self.cast(game, "A", card)
         self.assertEqual(remaining, sum(game.state.players["A"].mana_pool.values()))
         current = game.state.cards[card.object_id]
@@ -138,7 +138,22 @@ class NextSpellUndauntedTests(InheritedNativeFixture, unittest.TestCase):
         for viewer in ("pilot:A", "pilot:B"):
             spell = game.packet(viewer, full=True)["state"]["stack"][0]
             self.assertEqual(granted, "Undaunted" in spell.get("k", []))
-        self.assertIsNone(self.resolve(game))
+        pending = self.resolve(game)
+        if earlier_legend is not None:
+            from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+            self.assertEqual(("state.legend", ["A"]), (pending.kind, pending.actors))
+            self.assertEqual({earlier_legend.ref, card.ref}, set(pending.payload_by_actor["A"]["keep_one"]))
+            before = self._windows(game)
+            self.assertEqual(1, len(before))
+            keep = {"action_id": "choose", "card": card.ref}
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:B", keep)
+            scenario.accepted_action(self, game.act, "pilot:A", keep)
+            self.assertEqual("graveyard", game.state.cards[earlier_legend.object_id].zone)
+            self.assertEqual("battlefield", game.state.cards[card.object_id].zone)
+            self.assertEqual(before, self._windows(game))
+            pending = self.resolve(game)
+        self.assertIsNone(pending)
         self.assertNotIn("Undaunted", game.engine._effective_card_data(game.state.cards[card.object_id])["keywords"])
 
     def test_vox_source(self):
@@ -175,7 +190,14 @@ class NextSpellUndauntedTests(InheritedNativeFixture, unittest.TestCase):
                        {"spell_queries": effect["spell_queries"][:1]}, {"keyword": "Flash"}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 validate_next_spell_cost_instruction({**effect, **change})
-        for change in ({"event": "step.begin"}, {"event_condition": enter["condition"]},
+        # An inconsistent header fails construction. Also reject a well-formed
+        # reversed subscription at the independent spell-grant authority.
+        with self.subTest(change={"event": "step.begin"}):
+            with self.assertRaisesRegex(ValueError, "primary event must match its first subscription"):
+                replace(program, event="step.begin")
+        reversed_pair = {**program.event_condition, "event_subscriptions": [step, enter]}
+        for change in ({"event": "step.begin", "event_condition": reversed_pair},
+                       {"event_condition": enter["condition"]},
                        {"cost_schema": {}}, {"effects": [{**effect, "keyword": "Flash"}]}):
             with self.subTest(change=change):
                 denied = bind_semantic_program_runtime(replace(program, **change),
@@ -270,7 +292,9 @@ class NextSpellUndauntedTests(InheritedNativeFixture, unittest.TestCase):
                 self._spell(game, sequence[0], remaining=7)
                 game = self.replay(game, load=True)
                 self.assertEqual(1, len(self._windows(game)))
-                self._spell(game, sequence[1], remaining=2, granted=False)
+                self._spell(game, sequence[1], remaining=2, granted=False,
+                            earlier_legend=sequence[0] if first == "The Eternity Elevator" else None)
+                self.assertEqual(1, len(self._windows(game)))
                 self._spell(game, sequence[2], remaining=0)
                 self.assertFalse(self._windows(game))
                 self.replay(game)
@@ -322,24 +346,43 @@ class NextSpellUndauntedTests(InheritedNativeFixture, unittest.TestCase):
 
         game, source = self._game(611205)
         spell = self.add(game.engine, "Obsianus Golem", zone="hand")
+        carrier = self.add(game.engine, "Sol Ring", zone="hand", ref="overlap-carrier")
         blink = self.add(game.engine, "Cloudshift", zone="hand")
         scenario.prepare_checkpoint(self, game, blink, mana={"C": 4, "U": 1, "W": 1})
         self._enter(game, source)
         self.assertIsNone(self.resolve(game))
-        # No castable card in the pin has both types. Use the proposed-face
-        # boundary on a separate branch and keep the actual cast unmodified.
+        # No castable card in the pin has both types. On a separate branch,
+        # cast a neutral artifact normally so neither grant is already consumed.
         branch = self.replay(game, load=True)
-        candidate = branch.state.cards[spell.object_id]
+        candidate = branch.state.cards[carrier.object_id]
+        self.assert_closed(branch, candidate)
         line = "Artifact Creature — Spacecraft"
         prices = active_next_spell_cost_reductions(branch.engine, "A", candidate, line)
         self.assertEqual([3], [p.generic_reduction for p in prices])
-        proposal = SimpleNamespace(seat="A")
+        original = self._windows(branch)
+        self.assertEqual(2, len(original))
+        self.cast(branch, "A", candidate)
+        self.assertFalse(any(branch.state.players["A"].mana_pool.values()))
+        self.assertEqual(original, self._windows(branch))
+        branch = self.replay(branch, load=True)
+        candidate = branch.state.cards[carrier.object_id]
+        item, = branch.state.stack
+        self.assertEqual(("spell", "A", candidate.object_id, "stack"),
+                         (item.kind, item.controller, item.card_object_id, candidate.zone))
+        self.assertNotIn("Undaunted", branch.engine._effective_card_data(candidate)["keywords"])
+        # Exercise the same typed overlap boundary on this live stack
+        # incarnation, leaving both printed grants in the original game intact.
+        proposal = SimpleNamespace(seat=item.controller)
         reservation = PendingNextSpellReservation.reserve(branch.engine, proposal, candidate, type_line=line)
         self.assertEqual(2, len(reservation.effects))
-        branch.engine.move_card(candidate.object_id, "stack", controller="A", log=False)
         attached = attach_reserved_spell_grants(reservation, branch.engine, proposal, candidate, consume=True)
         self.assertEqual(1, len(attached))
         self.assertFalse(self._windows(branch))
+        self.assertEqual(1, sum(op.op == "add_ability" and op.value == "Undaunted"
+                                for effect in active_resolution_effects(branch.state, candidate)
+                                for op in effect.operations))
+        self.assertEqual(2, len(self._windows(game)))
+        self.assertEqual("hand", game.state.cards[spell.object_id].zone)
 
         # Re-entry creates a second effect, even though the physical card
         # and current controller are the same.
