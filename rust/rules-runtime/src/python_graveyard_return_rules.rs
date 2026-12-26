@@ -971,7 +971,10 @@ fn each_graveyard_program_dependencies<'py>(program: &Value<'py>) -> PyResult<Va
 fn require_entry_mill_then_return(program: &Value<'_>, choice: &Value<'_>) -> PyResult<()> {
     let effects = program.getattr("effects")?;
     if !has_event_zone(program, "permanent.enter.self", "battlefield")?
-        || !program.getattr("ability_id")?.call_method1("startswith", ("trigger:",))?.is_truthy()?
+        || !program
+            .getattr("ability_id")?
+            .call_method1("startswith", ("trigger:",))?
+            .is_truthy()?
         || !program.getattr("event_condition")?.is_none()
         || !program.getattr("trigger_limit")?.is_none()
         || !program.getattr("target_schema")?.is_none()
@@ -980,7 +983,9 @@ fn require_entry_mill_then_return(program: &Value<'_>, choice: &Value<'_>) -> Py
         || effects.len()? != 2
         || !effects.get_item(1)?.eq(choice)?
     {
-        return Err(error("Artifact creature return requires the original untargeted entry trigger"));
+        return Err(error(
+            "Artifact creature return requires the original untargeted entry trigger",
+        ));
     }
     let mill = effects.get_item(0)?;
     if !map(&mill)?
@@ -989,7 +994,9 @@ fn require_entry_mill_then_return(program: &Value<'_>, choice: &Value<'_>) -> Py
         || !get(&mill, "player")?.eq("$controller")?
         || !exact_int(&get(&mill, "count")?, 3)?
     {
-        return Err(error("Artifact creature return requires its controller to mill three first"));
+        return Err(error(
+            "Artifact creature return requires its controller to mill three first",
+        ));
     }
     Ok(())
 }
@@ -1246,10 +1253,14 @@ fn all_program_dependencies<'py>(program: &Value<'py>) -> PyResult<Value<'py>> {
     )?;
     let defending = attr(py, RULES, "DEFENDING_NONLAND_RETURN_CAPABILITY")?;
     let artifact_return = attr(py, RULES, "ARTIFACT_CREATURE_RETURN_CAPABILITY")?;
-    if program.getattr("capability_dependencies")?.contains(&artifact_return)?
+    if program
+        .getattr("capability_dependencies")?
+        .contains(&artifact_return)?
         && !deps.contains(artifact_return)?
     {
-        return Err(error("Artifact creature return authority requires its ordered mill and return"));
+        return Err(error(
+            "Artifact creature return authority requires its ordered mill and return",
+        ));
     }
     if program
         .getattr("capability_dependencies")?

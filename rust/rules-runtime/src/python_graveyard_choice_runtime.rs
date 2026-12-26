@@ -1267,7 +1267,10 @@ fn artifact_mana_value(row: &Value<'_>) -> PyResult<u8> {
             return Ok(amount as u8);
         }
     }
-    Err(error(py, "Invalid mana value for an artifact creature return"))
+    Err(error(
+        py,
+        "Invalid mana value for an artifact creature return",
+    ))
 }
 
 fn artifact_return_layout<'py>(
@@ -1636,7 +1639,10 @@ fn complete_owned<'py>(
             && (!map(response)?
                 || !subset_fields(response, &["action", "action_id", "choice_schema", "cards"])?)
         {
-            return Err(error(py, "Use only the offered artifact creature card list"));
+            return Err(error(
+                py,
+                "Use only the offered artifact creature card list",
+            ));
         }
         let selected = bare_empty_list(response, "cards")?;
         let limit = if artifacts { refs.len()? } else { 2 };
