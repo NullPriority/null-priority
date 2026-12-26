@@ -155,8 +155,40 @@ class GraveyardTargetTokenCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_shared_capability_required(HOUR_ID, "target.cardinality.mana_announced_x")
         self.assertEqual(before, authoritative_state_hash(game.state))
         self._hour_cast(game, spell, models)
+        omitted = self.replay(game, load=True)
+        restored = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(1, len(self.tokens_for(game, models[0])))
+
+        # Keep the real cast and simultaneous exile. Omit only the reached creation instruction.
+        model, = models
+        reached = []
+
+        def omit_creation(host, item, intent, recipe):
+            arrival, = item.context["committed_graveyard_copy_set"]
+            card = host.state.cards[model.object_id]
+            reached.append((item.ref, intent.announced_refs, arrival["arrival"], card.zone))
+
+        stack_ref = omitted.state.stack[-1].ref
+        target_ref, = omitted.state.stack[-1].targets
+        with patch("quorune.rules.graveyard_exile_tokens._create_committed_copies", side_effect=omit_creation):
+            self.assertIsNone(self.resolve(omitted))
+        exiled = omitted.state.cards[model.object_id]
+        self.assertEqual([(stack_ref, (target_ref,), exiled.logical_object_id, "exile")], reached)
+        self.assertEqual("exile", exiled.zone)
+        self.assertFalse(self.tokens_for(omitted, model))
+        self.assertNotEqual(authoritative_state_hash(game.state), authoritative_state_hash(omitted.state))
+        self.assertFalse(any(event.code == "token.create" for event in omitted.state.events))
+
+        self.assertIsNone(self.resolve(restored))
+        self.assertEqual(exiled.logical_object_id, restored.state.cards[model.object_id].logical_object_id)
+        copy, = self.tokens_for(restored, model)
+        values = restored.engine._copyable_characteristics(copy)
+        self.assertEqual((model.object_id, 4, 4, ["B"]), (copy.annotations["copied_from"],
+                         int(values["power"]), int(values["toughness"]), values["colors"]))
+        self.assertEqual({"zombie"}, restored.engine._type_parts(values["type_line"])[1])
+        self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(restored.state))
+        self.replay(restored, load=True)
 
     def test_hour_announce_x(self):
         game, spell, models = self._hour_game(70791202, "Runeclaw Bear", "Grizzly Bears", "Elvish Visionary")
