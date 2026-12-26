@@ -59,8 +59,10 @@ class TribalCombatHitTriggerTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(observer.object_id, item.source_object_id)
         event = item.context
         self.assertIs(event["combat"], True)
-        self.assertEqual((dealer.logical_object_id, dealer.ref, "player", player, amount), (
-            event["source_logical_object_id"], event["source"], event["target_kind"],
+        # Trigger placement pins the observer. The damage receipt still identifies the dealer.
+        self.assertEqual(observer.logical_object_id, event["source_logical_object_id"])
+        self.assertEqual((f"{dealer.logical_object_id}|battlefield", dealer.ref, "player", player, amount), (
+            event["source_identity_key"], event["source"], event["target_kind"],
             event["target"], event["amount"],
         ))
         return event
@@ -187,6 +189,7 @@ class TribalCombatHitTriggerTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIsNone(self.resolve(game))
         self.attack(game, [(source, "C"), (extra, "C"), (split, "D")])
         first = self.hit(game, source, source, "C", 4)
+        self.assertEqual(1, first["damage_step"])
         self.assertIs(first["first_strike_step"], True)
         self.resolve_top(game)
         self.assertEqual(1, len(self.tokens(game)))
@@ -204,9 +207,14 @@ class TribalCombatHitTriggerTests(InheritedNativeFixture, unittest.TestCase):
         self.assertCountEqual([(source.ref, "C", 4), (extra.ref, "C", 1), (split.ref, "D", 1)],
                               [(event["source"], event["target"], event["amount"]) for event in events])
         self.assertEqual(1, len({event["event_id"] for event in events}))
+        dealers = {card.ref: card.logical_object_id for card in (source, extra, split)}
         for event in events:
             self.assertNotEqual(first["event_id"], event["event_id"])
-            self.assertIs(event["first_strike_step"], False)
+            # Both steps belong to the same two-step combat.
+            self.assertIs(event["first_strike_step"], True)
+            self.assertEqual(2, event["damage_step"])
+            self.assertEqual(source.logical_object_id, event["source_logical_object_id"])
+            self.assertEqual(dealers[event["source"]] + "|battlefield", event["source_identity_key"])
         self.assertEqual((31, 39), (game.state.players["C"].life, game.state.players["D"].life))
         for quantity in (2, 3, 4):
             self.resolve_top(game)
@@ -338,8 +346,7 @@ class TribalCombatHitTriggerTests(InheritedNativeFixture, unittest.TestCase):
                                       capability_closure=self.registry.closure(deps, profile=PROFILE).to_dict())
                     denied = bind_semantic_program_runtime(changed, capability_registry=self.registry, profile=PROFILE)
                     self.assertFalse(denied["strict"], denied)
-                    if program is hit:
-                        self.assertIn("capability:undeclared_runtime_dependency:" + cap, denied["blockers"])
+                    self.assertIn("capability:undeclared_runtime_dependency:" + cap, denied["blockers"])
 
         for old, new in (("another", "another nontoken"), ("you control", "an opponent controls"),
                          ("combat damage", "damage"), ("a player", "a planeswalker"),
@@ -364,9 +371,12 @@ class TribalCombatHitTriggerTests(InheritedNativeFixture, unittest.TestCase):
             omitted = compile_oracle_card(record, **opts)
             self.assertNotEqual("exact", omitted.status)
             self.assertTrue(omitted.faces[0].nodes[0].exact)
-        with patch("quorune.rules.tribal_combat_hit_triggers.matches_occurrence", return_value=False):
+        self.assertTrue(bind_semantic_program_runtime(hit, capability_registry=self.registry, profile=PROFILE)["strict"])
+        with patch("quorune.rules.tribal_combat_hit_triggers.matches_occurrence", return_value=False) as omitted_match:
             denied = bind_semantic_program_runtime(hit, capability_registry=self.registry, profile=PROFILE)
             self.assertFalse(denied["strict"], denied)
+            omitted_match.assert_called()
+            self.assertTrue(any(b.startswith("runtime_tribal_combat_hit:invalid:") for b in denied["blockers"]))
         restored, _ = register_card(self.db, self.registry, NAME)
         self.assertTrue(restored["strict_capability_ready"], restored["blockers"])
         game, source = self.world(30120118)
