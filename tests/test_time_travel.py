@@ -361,6 +361,8 @@ class ControllerAttackLibrarySuspendTests(InheritedNativeFixture, unittest.TestC
         if response == "Return the Favor":
             copy = game.state.stack[-1]
             self.assertEqual(("B", trigger.ref), (copy.controller, copy.context["copied_from_stack"]))
+            self.assertEqual(trigger.context["attack_transition"], copy.context["attack_transition"])
+            self.assertEqual("A", copy.context["controller"])
             self.resolve_top(game)
             self._assert_suspended(game, foreign, count=3)
             self.assertEqual("library", game.state.cards[own.object_id].zone)
@@ -516,7 +518,11 @@ class ControllerAttackLibrarySuspendTests(InheritedNativeFixture, unittest.TestC
         scenario.prepare_checkpoint(self, game)
         self._declare(game, source, attacker)
         self.assertIsNone(self.resolve(game))
-        self.until(game, lambda g: g.state.step == "upkeep" and g.state.active_player == "A")
+        for seat in "BCDA":
+            self.until(game, lambda g: g.state.step == "upkeep" and g.state.active_player == seat)
+            if seat != "A":
+                self.assertFalse(any(item.semantic_key == SUSPEND_UPKEEP_SEMANTIC_KEY
+                                     and item.source_object_id == card.object_id for item in game.state.stack))
         upkeep, = game.state.stack
         self.assertEqual(SUSPEND_UPKEEP_SEMANTIC_KEY, upkeep.semantic_key)
         self.cast_for(game, "B", stifle, [upkeep.ref])
@@ -726,8 +732,9 @@ class ControllerAttackLibrarySuspendTests(InheritedNativeFixture, unittest.TestC
                 self.assertNotIn(choice, json.dumps(view))
                 self.assertNotIn(cards[-1].ref, json.dumps(view))
             for principal in self.VIEWERS:
-                if principal != "pilot:D":
-                    self.assertNotIn(private.ref, json.dumps(game.packet(principal, full=True)))
+                # Only D and teammate C may inspect D's hand. Neither owns A's replacement.
+                packet = game.packet(principal, full=True)
+                self.assertEqual(principal in ("pilot:C", "pilot:D"), private.ref in json.dumps(packet), principal)
             command = {"action_id": "choose", "replacement": choice}
             reject(self, game, "pilot:B", command)
             reject(self, game, "pilot:C", command)
