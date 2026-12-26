@@ -460,6 +460,16 @@ class P2Sb12NukaNukeLauncherEngineTests(_RegisteredEquipment, unittest.TestCase)
     def watches(self, game):
         return [d for d in game.state.delayed_triggers if d.active and NUKA_RAD_WATCH_FIELD in d.condition]
 
+    def discard_at_cleanup(self, game, seat):
+        self.until(game, lambda g: g.state.pending_decision.kind == "cleanup.discard")
+        self.assertEqual(["pilot:" + seat], game.pending_principals())
+        choice = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]
+        count = choice["count"]
+        self.assertGreater(count, 0)
+        cards = [row["id"] for row in choice["hand"][:count]]
+        self.act_ok(game, seat, action_id="discard", cards=cards)
+        self.assertEqual(len(choice["hand"]) - count, len(game.state.players[seat].zones["hand"]))
+
     def test_registered_launcher_equip_stats_and_intimidate(self):
         game = self.session(120050)
         source = self.add(game.engine, "Nuka-Nuke Launcher", zone="hand")
@@ -497,6 +507,14 @@ class P2Sb12NukaNukeLauncherEngineTests(_RegisteredEquipment, unittest.TestCase)
         self.deny(game, "B", action_id="block", blocks={white.ref: carrier.ref})
         self.act_ok(game, "B", action_id="block", blocks={green.ref: carrier.ref})
         self.cast(game, "B", moon, [green.ref])
+        # B is the watched defender. The cast trigger resolves before Moonlace.
+        spell, grant = game.state.stack
+        self.assertEqual(moon.object_id, spell.card_object_id)
+        self.assertEqual((source.object_id, "B"), (grant.source_object_id, grant.context["watched_cast_controller"]))
+        self.resolve_top(game)
+        self.assertEqual(2, _rad(game.engine, "B"))
+        self.assertEqual(spell.ref, game.state.stack[-1].ref)
+        self.assertEqual(["G"], game.engine._target_snapshot(green.ref)["colors"])
         self.resolve_top(game)
         self.assertFalse(game.engine._target_snapshot(green.ref)["colors"])
         self.assertEqual([green.object_id], game.state.combat.blockers[carrier.object_id])
@@ -621,6 +639,7 @@ class P2Sb12NukaNukeLauncherEngineTests(_RegisteredEquipment, unittest.TestCase)
         self.assertEqual("exile", game.state.cards[flashback.object_id].zone)
         self.until(game, lambda g: g.state.active_player == "B" and g.state.step == "end_step")
         self.assertEqual(2, len(self.watches(game)))
+        self.discard_at_cleanup(game, "B")
         self.until(game, lambda g: g.state.active_player == "C" and g.state.step == "upkeep")
         self.assertFalse(self.watches(game))
         self.replay(game, load=True)
@@ -688,8 +707,10 @@ class P2Sb12NukaNukeLauncherEngineTests(_RegisteredEquipment, unittest.TestCase)
         self.assertIsNone(self.resolve(game))
         self.until(game, lambda g: g.state.active_player == "C" and g.state.step == "upkeep")
         self.assertEqual(1, len(self.watches(game)))
+        self.discard_at_cleanup(game, "C")
         self.until(game, lambda g: g.state.active_player == "B" and g.state.step == "end_step")
         self.assertEqual(1, len(self.watches(game)))
+        self.discard_at_cleanup(game, "B")
         self.until(game, lambda g: g.state.step == "upkeep")
         self.assertFalse(self.watches(game))
         self.replay(game, load=True)
