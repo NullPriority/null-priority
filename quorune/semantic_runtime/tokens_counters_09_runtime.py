@@ -75,19 +75,18 @@ from .zone_move_intent import shared_move_card_to_zone
 
 NUKA_NUKE_ORACLE_ID = "7fb88a5d-9b72-4da9-ade4-d09cadd7e1cb"
 NUKA_NUKE_NAME = "Nuka-Nuke Launcher"
-NUKA_NUKE_CAPABILITY = "trigger.attack.equipped_defending_player_cast_rad"
-NUKA_NUKE_ARM_OP = "p2_b1_17_nuka_nuke_arm_rad_watch"
+from ..rad_counter_model import (
+    ARM_CAST_RAD as NUKA_NUKE_ARM_OP,
+    CAST_RAD_DEPENDENCIES as NUKA_NUKE_RUNTIME_DEPS,
+    EQUIPPED_CAST_RAD as NUKA_NUKE_CAPABILITY,
+    GRANT_CAST_RAD as NUKA_NUKE_GRANT_OP,
+)
+
 NUKA_NUKE_ARM_HANDLER_ID = "p2.b1.17.nuka-nuke-arm-rad-watch.v1"
 NUKA_NUKE_ARM_TEMPLATE_ID = "p2-b1-17-nuka-nuke-arm-rad-watch-v1"
-NUKA_NUKE_GRANT_OP = "p2_b1_17_nuka_nuke_grant_rad"
 NUKA_NUKE_GRANT_HANDLER_ID = "p2.b1.17.nuka-nuke-grant-rad.v1"
 NUKA_RAD_WATCH_FIELD = "p2_b1_17_nuka_rad_watch"
 NUKA_RAD_WATCH_LABEL = "Defending player gets two rad counters whenever they cast a spell"
-NUKA_NUKE_RUNTIME_DEPS: tuple[str, ...] = (
-    "variant.rad.inherent_resolution",
-    "counter.producer.fixed_player_effect",
-    "trigger.placement.apnap",
-)
 
 PRE_WAR_ORACLE_ID = "c5782f70-05c6-4df9-812d-7ecbe2dbaaff"
 PRE_WAR_NAME = "Pre-War Formalwear"
@@ -103,16 +102,15 @@ PRE_WAR_RUNTIME_DEPS: tuple[str, ...] = (
 
 T45_ORACLE_ID = "370aced9-d8bc-4abe-b648-4c62b5aee5ba"
 T45_NAME = "T-45 Power Armor"
-T45_CAPABILITY = "trigger.upkeep.pay_energy_untap_equipped_keyword_counter"
-T45_UPKEEP_OP = "p2_b1_17_t45_upkeep_pay_energy"
+from ..rules.attachment_action_capability_shapes import (
+    EQUIPPED_UPKEEP_DEPENDENCIES as T45_RUNTIME_DEPS,
+    EQUIPPED_UPKEEP_PAYMENT as T45_CAPABILITY,
+    PAY_ENERGY_TO_UNTAP as T45_UPKEEP_OP,
+)
+
 T45_UPKEEP_HANDLER_ID = "choice.p2-b1-17.t45-upkeep-pay-energy.v1"
 T45_UPKEEP_TEMPLATE_ID = "p2-b1-17-t45-upkeep-pay-energy-v1"
 T45_KEYWORD_CHOICES: tuple[str, ...] = ("menace", "trample", "lifelink")
-T45_RUNTIME_DEPS: tuple[str, ...] = (
-    "activation.energy.fixed_payment",
-    "counter.producer.fixed_effect",
-    "trigger.placement.apnap",
-)
 
 P2_B1_17_CAPABILITIES: tuple[str, ...] = (
     NUKA_NUKE_CAPABILITY,
@@ -153,24 +151,10 @@ def bind_nuka_nuke_arm(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> d
     _require_resolving_trigger(item, label="Nuka-Nuke Launcher attack trigger")
     if item.context.get("event") != "creature.attacks":
         raise ValueError("Nuka-Nuke Launcher trigger requires a creature.attacks occurrence")
-    defending_player = item.context.get("defending_player")
-    if not isinstance(defending_player, str) or not defending_player.strip():
-        attacker_id = item.context.get("object_id")
-        if not isinstance(attacker_id, str) or not attacker_id:
-            card_ref = item.context.get("card")
-            if isinstance(card_ref, str) and card_ref:
-                attacker_card = next(
-                    (c for c in host.state.cards.values() if c.ref == card_ref),
-                    None,
-                )
-                attacker_id = attacker_card.object_id if attacker_card is not None else None
-        if isinstance(attacker_id, str) and attacker_id and hasattr(host, "_defending_player_for_attacker"):
-            attack_target = host.state.combat.attackers.get(attacker_id)
-            if isinstance(attack_target, str) and attack_target:
-                defending_player = host._defending_player_for_attacker(attacker_id, attack_target)
-    if not isinstance(defending_player, str) or not defending_player.strip():
-        raise ValueError("Nuka-Nuke Launcher attack trigger requires a defending_player")
-    rad_amount = raw_effect.get("rad_amount", 2)
+    from ..rad_counter_model import equipped_attack_defender
+
+    defending_player = equipped_attack_defender(host, item)
+    rad_amount = raw_effect.get("rad_amount")
     if type(rad_amount) is not int or rad_amount != 2:
         raise ValueError("Nuka-Nuke Launcher rad_amount must be 2")
     bound = dict(raw_effect)
@@ -187,7 +171,12 @@ def bind_nuka_nuke_grant(host: Any, item: Any, raw_effect: Mapping[str, Any]) ->
     del host
     _require_resolving_trigger(item, label="Nuka-Nuke Launcher delayed rad trigger")
     watched_player = raw_effect.get("_watched_player")
-    rad_amount = raw_effect.get("rad_amount", 2)
+    rad_amount = raw_effect.get("rad_amount")
+    if (item.context.get("event") != "spell.cast" or not item.context.get("delayed_trigger_ref")
+            or not item.source_object_id or not item.context.get("source_logical_object_id")
+            or watched_player != item.context.get("watched_cast_controller")
+            or type(raw_effect.get("p2_b1_17_version")) is not int or raw_effect["p2_b1_17_version"] != 1):
+        raise ValueError("Rad grant requires its original delayed spell-cast occurrence")
     if not isinstance(watched_player, str) or not watched_player.strip():
         raise ValueError("Nuka-Nuke Launcher delayed rad trigger requires a watched player")
     if type(rad_amount) is not int or rad_amount != 2:
@@ -233,33 +222,28 @@ def bind_pre_war_etb(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dic
     return bound
 
 
+def _equipped_recipient(host, item):
+    from ..attachment_references import AttachmentReferenceKind, AttachmentReferenceSpec
+    from .value_references import _resolve_attachment_reference
+
+    spec = AttachmentReferenceSpec(AttachmentReferenceKind.EQUIPPED, "creature", schema_version=2)
+    return _resolve_attachment_reference(host, spec.to_dict(), item)
+
+
 def bind_t45_upkeep(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any]:
-    """Bind T-45 Power Armor's upkeep trigger to its controller and source Equipment incarnation."""
-    del raw_effect
+    """Lock the live or last equipped creature only as payment is offered."""
     _require_resolving_trigger(item, label="T-45 Power Armor upkeep trigger")
-    if item.context.get("event") != "step.begin":
-        raise ValueError("T-45 Power Armor trigger requires a step.begin occurrence")
-    source_object_id = item.source_object_id
-    source_logical_object_id = item.context.get("source_logical_object_id")
-    if not isinstance(source_logical_object_id, str) or not source_logical_object_id:
-        source_card = host.state.cards.get(source_object_id) if isinstance(source_object_id, str) else None
-        if source_card is not None:
-            source_logical_object_id = source_card.logical_object_id
-    if (
-        not isinstance(source_object_id, str)
-        or not source_object_id
-        or not isinstance(source_logical_object_id, str)
-        or not source_logical_object_id
-    ):
-        raise ValueError("T-45 Power Armor upkeep trigger lost its source Equipment identity")
+    if (item.context.get("event") != "step.begin" or item.context.get("step") != "upkeep"
+            or item.context.get("player") != item.controller):
+        raise ValueError("Payment requires the Equipment controller's upkeep")
     return {
         "op": T45_UPKEEP_OP,
         "p2_b1_17_version": 1,
         "player": item.controller,
-        "source_object_id": source_object_id,
-        "source_logical_object_id": source_logical_object_id,
+        "source_object_id": item.source_object_id,
+        "source_logical_object_id": item.context.get("source_logical_object_id"),
+        "equipped_ref": _equipped_recipient(host, item),
     }
-
 
 # ---------------------------------------------------------------------------
 # 1. Nuka-Nuke Launcher — delayed spell.cast rad trigger & expiry
@@ -272,7 +256,9 @@ def validate_nuka_rad_watch_trigger(trigger: Any) -> None:
         trigger.event_kind != "spell.cast"
         or trigger.once is not False
         or not isinstance(cond, Mapping)
-        or cond.get(NUKA_RAD_WATCH_FIELD) != 1
+        or set(cond) != {NUKA_RAD_WATCH_FIELD, "watched_player", "rad_amount", "armed_turn_sequence"}
+        or type(cond.get(NUKA_RAD_WATCH_FIELD)) is not int
+        or cond[NUKA_RAD_WATCH_FIELD] != 1
         or type(cond.get("rad_amount")) is not int
         or cond["rad_amount"] != 2
         or type(cond.get("watched_player")) is not str
@@ -295,6 +281,7 @@ def bind_nuka_rad_watch_occurrence(host: Any, trigger: Any, item: Any, context: 
     del host
     if not nuka_rad_watch_matches(trigger, context):
         raise ValueError("Nuka-Nuke Launcher delayed rad trigger requires a spell cast by the watched player")
+    item.context["watched_cast_controller"] = trigger.condition["watched_player"]
     item.context["dynamic_effects"] = [
         {
             "op": NUKA_NUKE_GRANT_OP,
@@ -307,16 +294,17 @@ def bind_nuka_rad_watch_occurrence(host: Any, trigger: Any, item: Any, context: 
 
 def expire_nuka_nuke_rad_triggers(host: Any, *, active_player: str) -> None:
     """Expire Nuka-Nuke Launcher watches at the end of the defending player's next turn."""
+    from ..rules.team_combat import TeamCombat
+
     for trigger in host.state.delayed_triggers:
         if not trigger.active or trigger.event_kind != "spell.cast":
             continue
         cond = trigger.condition
         if not isinstance(cond, Mapping) or cond.get(NUKA_RAD_WATCH_FIELD) != 1:
             continue
-        if (
-            cond.get("watched_player") == active_player
-            and host.state.turn_sequence > int(cond.get("armed_turn_sequence", 0))
-        ):
+        validate_nuka_rad_watch_trigger(trigger)
+        if (host.state.turn_sequence > cond["armed_turn_sequence"]
+                and cond["watched_player"] in TeamCombat.turn_members(host.state, active_player)):
             trigger.active = False
 
 
@@ -349,7 +337,7 @@ class NukaNukeArmRadWatchHandler:
     handler_id: str = NUKA_NUKE_ARM_HANDLER_ID
     schema_version: int = 1
     family: str = "trigger.delayed"
-    rule_references: tuple[str, ...] = ("122.1", "508.1", "603.7", "725.1")
+    rule_references: tuple[str, ...] = ("122.1", "508.5", "508.7a", "603.7", "729.1")
     capability_dependencies: tuple[str, ...] = NUKA_NUKE_RUNTIME_DEPS
 
     def lower(
@@ -386,15 +374,13 @@ def execute_nuka_nuke_arm_intent(sink: Any, intent: NukaNukeArmRadWatchIntent) -
     item = _require_current_resolving_item(
         sink, intent, 'Nuka-Nuke Launcher requires its current resolving stack trigger'
     )
-    if intent.defending_player not in sink.state.players:
+    if intent.defending_player not in sink.active_seats:
         return None
     source_obj = intent.source_object_id
     source_lid = intent.source_logical_object_id
-    if source_obj and not source_lid:
-        source_card = sink.state.cards.get(source_obj)
-        source_lid = source_card.logical_object_id if source_card is not None else None
-    if source_lid and not source_obj:
-        source_lid = None
+    if (not source_obj or not source_lid or item.source_object_id != source_obj
+            or item.context.get("source_logical_object_id") != source_lid):
+        raise SemanticNodeError("Attachment watch lost its original source identity")
     trigger = schedule_delayed_trigger(
         sink,
         controller=intent.actor,
@@ -422,6 +408,7 @@ class NukaNukeGrantRadIntent:
     watched_player: str
     rad_amount: int
     reason: str
+    replacement_selections: tuple = ()
 
     def __post_init__(self) -> None:
         for label, value in (
@@ -442,7 +429,7 @@ class NukaNukeGrantRadHandler:
     handler_id: str = NUKA_NUKE_GRANT_HANDLER_ID
     schema_version: int = 1
     family: str = "counter.player"
-    rule_references: tuple[str, ...] = ("122.1", "603.7", "725.1")
+    rule_references: tuple[str, ...] = ("122.1", "603.7", "729.1")
     capability_dependencies: tuple[str, ...] = NUKA_NUKE_RUNTIME_DEPS
 
     def lower(
@@ -465,6 +452,7 @@ class NukaNukeGrantRadHandler:
             watched_player=watched_player,
             rad_amount=rad_amount,
             reason=context.default_reason,
+            replacement_selections=tuple(effect.get("_replacement_selections", ())),
         )
         return IntentPlan(self.operation, self.handler_id, (intent,))
 
@@ -484,6 +472,7 @@ def execute_nuka_nuke_grant_intent(sink: Any, intent: NukaNukeGrantRadIntent) ->
             amount=intent.rad_amount,
             reason=intent.reason,
             source_ref=intent.stack_ref,
+            replacement_selections=intent.replacement_selections,
         )
     )
     return {"player": intent.watched_player, "rad_gained": intent.rad_amount}
@@ -659,6 +648,7 @@ class T45UpkeepPayAndCounterIntent:
     source_object_id: str
     source_logical_object_id: str
     counter_kind: str
+    equipped_ref: str | None
     reason: str
 
     def __post_init__(self) -> None:
@@ -677,13 +667,7 @@ class T45UpkeepPayAndCounterIntent:
 
 
 def execute_t45_upkeep_intent(sink: Any, intent: T45UpkeepPayAndCounterIntent) -> dict[str, Any] | None:
-    """Atomically pay {E}, untap equipped creature, and place the chosen keyword counter."""
-    from ..attachments import current_attached_object_ref
-    from ..counter_placement import (
-        CounterPlacementRequest,
-        commit_prepared_counter_placements,
-        prepare_counter_placements,
-    )
+    """Pay and untap once. The counter follows through ordinary stack resolution."""
     from ..energy_payment import execute_energy_payment
     from ..tap_state import set_permanent_tapped
     from .energy_payment import PayEnergyIntent
@@ -691,11 +675,13 @@ def execute_t45_upkeep_intent(sink: Any, intent: T45UpkeepPayAndCounterIntent) -
     item = _require_current_resolving_item(
         sink, intent, 'T-45 Power Armor requires its current resolving stack trigger'
     )
-
+    if (item.source_object_id != intent.source_object_id
+            or item.context.get("source_logical_object_id") != intent.source_logical_object_id
+            or _equipped_recipient(sink, item) != intent.equipped_ref):
+        raise SemanticNodeError("Equipment payment has a stale source or recipient")
     player = sink.state.players.get(intent.actor)
     if player is None or player.energy < 1:
-        return None
-
+        raise SemanticNodeError("Insufficient energy for the chosen Equipment effect")
     execute_energy_payment(
         sink,
         PayEnergyIntent(
@@ -706,55 +692,11 @@ def execute_t45_upkeep_intent(sink: Any, intent: T45UpkeepPayAndCounterIntent) -
         ),
     )
 
-    source = sink.state.cards.get(intent.source_object_id)
-    if (
-        source is None
-        or source.zone != "battlefield"
-        or source.phased_out
-        or source.logical_object_id != intent.source_logical_object_id
-    ):
-        return {"paid": 1, "equipped": None, "counter": None}
-
-    equipped_ref = current_attached_object_ref(sink.state.cards, source)
-    if not equipped_ref:
-        return {"paid": 1, "equipped": None, "counter": None}
-
-    equipped = next(
-        (
-            card
-            for card in sink.state.cards.values()
-            if card.ref == equipped_ref and card.zone == "battlefield" and not card.phased_out
-        ),
-        None,
-    )
-    if equipped is None:
-        return {"paid": 1, "equipped": None, "counter": None}
-
-    set_permanent_tapped(
-        sink,
-        equipped.ref,
-        actor=intent.actor,
-        tapped=False,
-        reason=intent.reason,
-        logical_object_id=equipped.logical_object_id,
-    )
-    event_id = f"counter.place:{intent.stack_ref}:{equipped.ref}:t45_power_armor:{intent.counter_kind}"
-    prepared = prepare_counter_placements(
-        sink,
-        (
-            CounterPlacementRequest(
-                subject_kind="permanent",
-                subject_id=equipped.object_id,
-                counter_name=intent.counter_kind,
-                amount=1,
-                placing_player=intent.actor,
-                source_ref=source.ref,
-            ),
-        ),
-        event_ids=(event_id,),
-    )
-    commit_prepared_counter_placements(sink, prepared, reason=intent.reason)
-    return {"paid": 1, "equipped": equipped.ref, "counter": intent.counter_kind}
+    if intent.equipped_ref is not None:
+        set_permanent_tapped(
+            sink, intent.equipped_ref, actor=intent.actor, tapped=False, reason=intent.reason,
+        )
+    return {"paid": 1, "equipped": intent.equipped_ref}
 
 
 # ---------------------------------------------------------------------------

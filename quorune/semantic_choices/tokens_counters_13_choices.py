@@ -130,6 +130,7 @@ class T45UpkeepPayAndCounterChoiceHandler:
         "player",
         "source_object_id",
         "source_logical_object_id",
+        "equipped_ref",
     )
     private_data: tuple[str, ...] = ()
     projected_fields: tuple[str, ...] = (
@@ -155,6 +156,9 @@ class T45UpkeepPayAndCounterChoiceHandler:
             or type(source_object_id) is not str
             or not source_object_id
             or type(source_logical_object_id) is not str
+            or type(effect.get("p2_b1_17_version")) is not int or effect["p2_b1_17_version"] != 1
+            or "equipped_ref" not in effect
+            or (effect["equipped_ref"] is not None and not isinstance(effect["equipped_ref"], str))
             or not source_logical_object_id
         ):
             raise SemanticChoiceError("T-45 Power Armor upkeep effect is malformed")
@@ -187,9 +191,13 @@ class T45UpkeepPayAndCounterChoiceHandler:
         if (
             type(player) is not str
             or player not in query.active_seats
+            or player != continuation.semantic_frame.controller
             or type(source_object_id) is not str
             or not source_object_id
             or type(source_logical_object_id) is not str
+            or type(effect.get("p2_b1_17_version")) is not int or effect["p2_b1_17_version"] != 1
+            or "equipped_ref" not in effect
+            or (effect["equipped_ref"] is not None and not isinstance(effect["equipped_ref"], str))
             or not source_logical_object_id
         ):
             raise SemanticNodeChoiceError("T-45 Power Armor continuation is invalid")
@@ -210,10 +218,18 @@ class T45UpkeepPayAndCounterChoiceHandler:
             stack_ref=continuation.stack_ref,
             source_object_id=source_object_id,
             source_logical_object_id=source_logical_object_id,
+            equipped_ref=effect["equipped_ref"],
             counter_kind=selected,
             reason=reason,
         )
-        return intent_completion(intent=intent)
+        # A replacement-order choice must resume the placement alone. The
+        # preceding payment and untap are already committed at that point.
+        if intent.equipped_ref is None:
+            return intent_completion(intent=intent)
+        return intent_completion(intent=intent, prepend_effects=(FrozenMap({
+            "op": "place_counters", "card": intent.equipped_ref,
+            "counter": selected, "amount": 1, "source": "$source",
+        }),))
 
 
 # Avoid undefined name if malformed continuation hits that branch.

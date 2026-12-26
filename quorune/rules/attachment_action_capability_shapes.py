@@ -29,6 +29,67 @@ from ..creature_subtypes import canonical_creature_subtype
 from ..event_counter_reference import EVENT_ENTRY_OBJECT
 from .reconfigure import RECONFIGURE_CAPABILITY
 
+EQUIPPED_UPKEEP_PAYMENT = "trigger.upkeep.pay_energy_untap_equipped_keyword_counter"
+PAY_ENERGY_TO_UNTAP = "p2_b1_17_t45_upkeep_pay_energy"
+EQUIPPED_UPKEEP_DEPENDENCIES = (
+    "activation.energy.fixed_payment",
+    "counter.producer.fixed_effect",
+    "counter.characteristic.keyword",
+    "counter.placement.quantity_replacement",
+    "permanent.untap.effect",
+    "trigger.placement.apnap",
+    "attachment.reference.current_or_lki",
+    "object.reference.source_attachment_information",
+)
+
+
+def equipped_trigger_dependencies(program):
+    """Bind an equipment trigger to its occurrence, attachment history and exact result."""
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..attachment_references import AttachmentReferenceKind, AttachmentReferenceSpec
+    from ..rad_counter_model import ARM_CAST_RAD, CAST_RAD_DEPENDENCIES, EQUIPPED_CAST_RAD, GRANT_CAST_RAD
+    from ..replacement.immutable import thaw_value
+    from ..util import stable_json
+    from .effect_shape_walkers import nested_effects
+
+    attack = EQUIPPED_CAST_RAD in program.capability_dependencies
+    upkeep = EQUIPPED_UPKEEP_PAYMENT in program.capability_dependencies
+    if not attack and not upkeep and not any(
+        effect.get("op") in (ARM_CAST_RAD, GRANT_CAST_RAD, PAY_ENERGY_TO_UNTAP)
+        for effect in nested_effects(program.effects)
+    ):
+        return ()
+    operation = program.effects[0].get("op") if program.effects else None
+    if operation == ARM_CAST_RAD:
+        event = "creature.attacks"
+        condition = {"field": "source_attachment_target_ref", "op": "eq", "value": "$context.card"}
+        required = (EQUIPPED_CAST_RAD, *CAST_RAD_DEPENDENCIES)
+        reference = AttachmentReferenceSpec(AttachmentReferenceKind.EQUIPPED, "creature")
+        expected = {"op": ARM_CAST_RAD, "p2_b1_17_version": 1, "rad_amount": 2, "equipped": reference.to_dict()}
+    elif operation == PAY_ENERGY_TO_UNTAP:
+        event = "step.begin"
+        condition = {"all": [
+            {"field": "player", "op": "eq", "value": "$source.controller"},
+            {"field": "step", "op": "eq", "value": "upkeep"},
+        ]}
+        required = (EQUIPPED_UPKEEP_PAYMENT, *EQUIPPED_UPKEEP_DEPENDENCIES)
+        reference = AttachmentReferenceSpec(AttachmentReferenceKind.EQUIPPED, "creature", schema_version=2)
+        expected = {"op": PAY_ENERGY_TO_UNTAP, "p2_b1_17_version": 1, "equipped": reference.to_dict()}
+    else:
+        raise ValueError("Detached equipment result or delayed grant")
+    if (program.event != event or program.active_zone != "battlefield"
+            or not program.ability_id.startswith("trigger:")
+            or program.target_schema is not None or program.cost_schema is not None
+            or program.handlers or program.trigger_limit is not None
+            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+            or {"intervening_condition", "one_or_more_event_batch"}.intersection(program.coverage)
+            or stable_json(thaw_value(program.event_condition)) != stable_json(condition)
+            or stable_json(thaw_value(program.effects)) != stable_json([expected])
+            or (attack and operation != ARM_CAST_RAD) or (upkeep and operation != PAY_ENERGY_TO_UNTAP)):
+        raise ValueError("Equipment trigger requires its original occurrence, cost and result")
+    return required
+
+
 _EQUIPMENT_SET_BODY = "You may attach any number of target Equipment to it."
 
 

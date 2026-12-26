@@ -19,6 +19,54 @@ ENTRY_RAD_CHOICE_DEPENDENCIES = (
     RAD_CAPABILITY, "zone.change.destination_replacement",
 )
 
+EQUIPPED_CAST_RAD = "trigger.attack.equipped_defending_player_cast_rad"
+ARM_CAST_RAD = "p2_b1_17_nuka_nuke_arm_rad_watch"
+GRANT_CAST_RAD = "p2_b1_17_nuka_nuke_grant_rad"
+CAST_RAD_DEPENDENCIES = (
+    "variant.rad.inherent_resolution",
+    "counter.producer.fixed_player_effect",
+    "counter.placement.quantity_replacement",
+    "trigger.placement.apnap",
+    "trigger.event.normalized_public_action",
+    "trigger.event.normalized_spell_cast",
+    "attachment.reference.current_or_lki",
+)
+
+
+def equipped_attack_defender(host, item):
+    """Follow the attacker's own current or last combat edge (CR 508.5, 508.7)."""
+    from .attachment_references import AttachmentReferenceKind, SourceAttachmentSnapshot
+    from .combat_relationship_state import consistent_attack_recipient, current_attacker, sealed_attack_recipient
+
+    context = item.context
+    snapshot = SourceAttachmentSnapshot.from_dict(context.get("source_attachment_snapshot"))
+    attacker = snapshot.attached_object
+    if (snapshot.relation is not AttachmentReferenceKind.EQUIPPED
+            or snapshot.source.object_id != item.source_object_id
+            or snapshot.source.logical_object_id != context.get("source_logical_object_id")
+            or attacker is None or attacker.reference != context.get("card")):
+        raise ValueError("Attack trigger lost its original equipment or attacker identity")
+    combat = host.state.combat
+    oid = attacker.object_id
+    card = host.state.cards.get(oid)
+    previous = combat.last_attacks.get(oid)
+    if card is not None and card.logical_object_id == attacker.logical_object_id and current_attacker(combat, card):
+        edge = combat.attack_target_context.get(oid)
+        if not sealed_attack_recipient(host, oid, card.attacking, edge):
+            raise ValueError("Current attack recipient is inconsistent")
+        player = edge["defending_player"]
+    elif previous is not None and previous.get("attacker") == attacker.logical_object_id:
+        if not consistent_attack_recipient(oid, previous.get("target"), previous):
+            raise ValueError("Last attack recipient is inconsistent")
+        player = previous["defending_player"]
+    else:
+        # Combat may have ended. Never adopt a new incarnation's assignment.
+        player = context.get("defending_player")
+    if type(player) is not str or player not in host.state.players:
+        raise ValueError("Unknown defending player")
+    return player
+
+
 
 def entry_rad_choice_descriptor():
     return {
