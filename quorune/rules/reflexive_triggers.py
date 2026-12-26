@@ -243,6 +243,55 @@ def _place_reflexive_trigger(host, parent, consequence, *, paid_creature=None, s
     return refs[0] if scalar else refs
 
 
+_ATTACK_DEFENDER_VERSION = "reflexive_attack_defender_version"
+
+
+def _attack_defender(host, source_id, context, fallback):
+    """CR 508.5, 508.7a. Follow this incarnation's attack, not a new declaration."""
+    from ..combat_relationship_state import consistent_attack_recipient, current_attacker, sealed_attack_recipient
+    from ..target_source import BOUND_TARGETING_SOURCE_VERSION, TARGETING_SOURCE_CONTEXT, TargetingSourceBinding
+
+    source = TargetingSourceBinding.from_dict(context.get(TARGETING_SOURCE_CONTEXT))
+    if (source.schema_version != BOUND_TARGETING_SOURCE_VERSION or source.object_id != source_id
+            or source.logical_object_id != context.get("source_logical_object_id")
+            or fallback not in host.state.players):
+        raise ValueError("Defender target lost its initial attack identity")
+    combat = host.state.combat
+    card = host.state.cards.get(source_id)
+    last = combat.last_attacks.get(source_id)
+    if current_attacker(combat, card) and card.logical_object_id == source.logical_object_id:
+        edge = combat.attack_target_context.get(source_id)
+        if not sealed_attack_recipient(host, source_id, card.attacking, edge):
+            raise ValueError("Current attack recipient is inconsistent")
+    elif last is not None and last.get("attacker") == source.logical_object_id:
+        # A bounce or blink changes the live object's identity. The former
+        # attack still supplies its last defender, including a reselection.
+        if not consistent_attack_recipient(source_id, last.get("target"), last):
+            raise ValueError("Previous attack recipient is inconsistent")
+        edge = last
+    else:
+        # Never borrow a later incarnation's recipient.
+        return fallback
+    if edge["defending_player"] not in host.state.players:
+        raise ValueError("Unknown defending player")
+    return edge["defending_player"]
+
+
+def recheck_reflexive_defender(host, item, schema):
+    """Recheck the controlling seat while leaving the announced references intact."""
+    if _ATTACK_DEFENDER_VERSION not in item.context:
+        return schema
+    version = item.context[_ATTACK_DEFENDER_VERSION]
+    if (type(version) is not int or version != 1 or item.context.get("event") != "trigger.reflexive"
+            or not item.context.get("reflexive_parent")):
+        raise GameRuleError("Malformed reflexive defender target")
+    try:
+        seat = _attack_defender(host, item.source_object_id, item.context, schema.get("controller_seat"))
+    except (ValueError, TypeError, KeyError) as exc:
+        raise GameRuleError(str(exc)) from exc
+    return {**schema, "controller_seat": seat}
+
+
 def enqueue_reflexive_occurrences(host, parent, consequence, occurrences: ReflexiveOccurrences, *,
                                   paid_creature=None, source_id=None, source_context=None):
     """Queue a complete sealed batch immediately without persisting event IDs."""
@@ -290,12 +339,13 @@ def enqueue_reflexive_occurrences(host, parent, consequence, occurrences: Reflex
             if is_discard_defender_stat_child(consequence):
                 from .event_player_targets import bound_event_player_controller_schema
 
-                # The parent retained this attack's defender. Do not consult a
-                # later attack, the current turn order, or a returned source.
-                schema = bound_event_player_controller_schema(consequence.to_dict()["target_schema"], parent.context)
-                if (parent.context.get("event") != "creature.attacks"
-                        or schema["controller_seat"] not in host.state.players):
+                if parent.context.get("event") != "creature.attacks":
                     raise ValueError("The paid discard lost its original defending player")
+                defender = _attack_defender(host, source_id, context, parent.context.get("defending_player"))
+                schema = bound_event_player_controller_schema(
+                    consequence.to_dict()["target_schema"], {**parent.context, "defending_player": defender},
+                )
+                context[_ATTACK_DEFENDER_VERSION] = 1
             else:
                 schema = bind_target_schema(host, parent, consequence, source)
         except (ValueError, TypeError, KeyError) as exc:

@@ -4,6 +4,57 @@
   "source": "Pinned scryfall-current.sqlite3 plus explicitly synthetic reflexive rule controls",
   "cards": [
     {
+      "oracle_id": "eaffdf95-8e20-408d-99fa-3adc9e19523d",
+      "name": "Misleading Signpost",
+      "mana_cost": "{2}{U}",
+      "type_line": "Artifact",
+      "oracle_text": "Flash\nWhen this artifact enters during the declare attackers step, you may reselect which player or permanent target attacking creature is attacking. (It can't attack its controller or their permanents.)\n{T}: Add {U}.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "U"
+      ],
+      "color_identity": [
+        "U"
+      ],
+      "keywords": [
+        "Flash"
+      ],
+      "produced_mana": [
+        "U"
+      ],
+      "layout": "normal",
+      "released_at": "2026-10-02",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "cmc": 3.0
+    },
+    {
       "oracle_id": "a1464164-fbda-43b5-988e-6e1da9bd9eef",
       "name": "Armix, Filigree Thrasher",
       "mana_cost": "{2}{B}",
@@ -1362,6 +1413,36 @@
     }
   ],
   "rulings": [
+    {
+      "oracle_id": "eaffdf95-8e20-408d-99fa-3adc9e19523d",
+      "published_at": "2023-09-01",
+      "source": "wotc",
+      "comment": "Reselecting which player or permanent a creature is attacking doesn't cause \"whenever this creature attacks\" abilities to trigger."
+    },
+    {
+      "oracle_id": "eaffdf95-8e20-408d-99fa-3adc9e19523d",
+      "published_at": "2023-09-01",
+      "source": "wotc",
+      "comment": "You may cast Misleading Signpost outside of a declare attackers step. If Misleading Signpost enters the battlefield outside of a declare attackers step, its ability simply doesn't trigger."
+    },
+    {
+      "oracle_id": "eaffdf95-8e20-408d-99fa-3adc9e19523d",
+      "published_at": "2023-09-01",
+      "source": "wotc",
+      "comment": "If an ability targets something controlled by the \"defending player\" of an attacking creature and the defending player for that creature changes before that ability resolves, the ability won't resolve because its target has become illegal."
+    },
+    {
+      "oracle_id": "eaffdf95-8e20-408d-99fa-3adc9e19523d",
+      "published_at": "2023-09-01",
+      "source": "wotc",
+      "comment": "If you reselect which player or permanent an attacking creature is attacking, that creature is still considered to have attacked the player or permanent as declared, but it is now attacking the new player or permanent."
+    },
+    {
+      "oracle_id": "eaffdf95-8e20-408d-99fa-3adc9e19523d",
+      "published_at": "2023-09-01",
+      "source": "wotc",
+      "comment": "Reselecting which player or permanent a creature is attacking ignores all requirements, restrictions, and costs associated with attacking."
+    },
     {
       "oracle_id": "a1464164-fbda-43b5-988e-6e1da9bd9eef",
       "published_at": "2020-11-10",

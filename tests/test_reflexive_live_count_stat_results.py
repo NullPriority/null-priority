@@ -542,6 +542,81 @@ class DefenderDiscardStatTests(InheritedNativeFixture, unittest.TestCase):
                 ))
                 self.replay(game, load=True)
 
+        # CR 508.5 and 508.7a. Reselecting an attack changes the relevant
+        # defender without a second attack trigger or a new target choice.
+        for index, timing in enumerate(("before payment", "then blink", "after target", "other attacker")):
+            with self.subTest(reselection=timing):
+                game = self.session(5080700 + index)
+                source = self._source(game)
+                original = source.logical_object_id
+                ally = self.add(game.engine, "Grizzly Bears")
+                ally.acquired_control_turn_count = -1
+                defenders = {seat: self.add(game.engine, "Rumbling Baloth", seat=seat, ref=f"guard-{seat}")
+                             for seat in "BC"}
+                payment = self.add(game.engine, "Sol Ring", zone="hand")
+                signpost = self.add(game.engine, "Misleading Signpost", zone="hand", seat="B")
+                self.assert_closed(game, signpost)
+                for i in range(3):
+                    self.add(game.engine, "Island", seat="B", ref=f"signpost-blue-{i}")
+                if timing == "then blink":
+                    blink = self.add(game.engine, "Cloudshift", zone="hand")
+                    self.add(game.engine, "Plains", ref="blink-land")
+                parent = self._attack(game, source, others=((ally, "B"),))
+                history = game.state.combat.declared_player_attacks
+                if timing == "after target":
+                    self.assertEqual("semantic.choice", self.resolve(game).kind)
+                    self._pay(game, payment)
+                    child = self._target(game, defenders["B"])
+                redirected = ally if timing == "other attacker" else source
+                self.cast(game, "B", signpost)
+                self.assertEqual("semantic.target", self.resolve(game).kind)
+                command = {"action_id": "choose", "targets": [redirected.ref]}
+                self.reject(game, "pilot:A", command)
+                scenario.accepted_action(self, game.act, "pilot:B", command)
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                game = self.replay(game, load=True)
+                self.reject(game, "pilot:B", {"action_id": "choose", "choice": "A"})
+                scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "choice": "C"})
+                self.assertEqual(history, game.state.combat.declared_player_attacks)
+                self.assertEqual("C", game.state.combat.attackers[redirected.object_id])
+                self.assertEqual("C", game.state.combat.last_attacks[redirected.object_id]["defending_player"])
+                self.assertEqual(1, self.trigger_count(game, source))
+                waiting, = game.state.stack
+                if timing == "after target":
+                    self.assertEqual((child, [defenders["B"].ref]), (waiting.ref, list(waiting.targets)))
+                    self.assertEqual("B", waiting.context["target_schema_override"]["controller_seat"])
+                    game = self.replay(game, load=True)
+                    self.resolve_top(game)
+                    self.assertTrue(any(e.code == "stack.counter" and e.details.get("stack") == child
+                                        and e.details.get("reason") == "all targets illegal on resolution"
+                                        for e in game.state.events))
+                    for guard in defenders.values():
+                        self.assertEqual((4, 4), self._stats(game, guard))
+                else:
+                    self.assertEqual((parent, "B"), (waiting.ref, waiting.context["defending_player"]))
+                    if timing == "then blink":
+                        self.cast(game, "A", blink, [source.ref])
+                        self.resolve_top(game)
+                        self.assertNotEqual(original, game.state.cards[source.object_id].logical_object_id)
+                        self.assertNotIn(source.object_id, game.state.combat.attackers)
+                        self.assertEqual(original, game.state.combat.last_attacks[source.object_id]["attacker"])
+                    self.assertEqual("semantic.choice", self.resolve(game).kind)
+                    self._pay(game, payment)
+                    self.assertEqual("semantic.target", game.state.pending_decision.kind)
+                    seat, excluded = ("B", "C") if timing == "other attacker" else ("C", "B")
+                    offer = game.packet("pilot:A", full=True)["decision"]["ctx"]["target_schema"]
+                    self.assertEqual([defenders[seat].ref], offer["legal_refs"])
+                    self.assertEqual(original, game.state.stack[-1].context["source_logical_object_id"])
+                    self.reject(game, "pilot:A", {"action_id": "choose", "targets": [defenders[excluded].ref]})
+                    game = self.replay(game, load=True)
+                    self._target(game, defenders[seat])
+                    self.resolve_top(game)
+                    self.assertEqual((2, 2), self._stats(game, defenders[seat]))
+                    self.assertEqual((4, 4), self._stats(game, defenders[excluded]))
+                self.assertFalse(game.state.stack)
+                self.assertEqual("graveyard", game.state.cards[payment.object_id].zone)
+                self.replay(game, load=True)
+
     def test_discard_replacement_commits_once_before_reflexive_target(self):
         game = self.session(7010901)
         source = self._source(game)
