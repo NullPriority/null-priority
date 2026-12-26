@@ -491,7 +491,14 @@ class CastSpellSuspendTests(InheritedNativeFixture, unittest.TestCase):
                     denial = bind_semantic_program_runtime(reduced, capability_registry=self.registry,
                                                            profile="commander_review")
                     self.assertIn("capability:undeclared_runtime_dependency:" + dependency, denial["blockers"])
-                for mutant in (replace(trigger, event="spell.cast"), replace(trigger, event_condition=None),
+                if name == KANG:
+                    # A retained pair rejects a mismatched primary event at construction.
+                    with self.assertRaisesRegex(ValueError, "primary event must match its first subscription"):
+                        replace(trigger, event="spell.cast")
+                    wrong_event = replace(trigger, event="spell.cast", event_condition=second_controller_cast_condition())
+                else:
+                    wrong_event = replace(trigger, event="spell.cast")
+                for mutant in (wrong_event, replace(trigger, event_condition=None),
                                replace(trigger, effects=[{**effect, "cast_spell_suspend_version": 1}]),
                                replace(trigger, effects=[{**effect, timing: True}]),
                                replace(trigger, effects=[{**effect, timing: 3}]),
