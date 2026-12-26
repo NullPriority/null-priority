@@ -258,9 +258,17 @@ class GraveyardCreatureActivationGrantTests(InheritedNativeFixture, unittest.Tes
 
     @classmethod
     def setUpClass(cls):
+        from fixture_db_support import write_fixture_card_subset
+
         cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "all-graveyards-creature-grants.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures" / name for name in (
+        folder = Path(cls.temporary.name)
+        path = folder / "all-graveyards-creature-grants.sqlite3"
+        fixtures = ROOT / "tests/fixtures"
+        donors = [
+            write_fixture_card_subset(fixtures, folder, "p2-support-catalog.json", {"Necron Overlord"}),
+            write_fixture_card_subset(fixtures, folder, "reflexive-payment-cards.json", {"Armix, Filigree Thrasher"}),
+        ]
+        build_fixture_database([fixtures / name for name in (
             "battlefield-activation-grant-cards.json", "bound-effect-program-cards.json",
             "static-incarnation-prevention-cards.json", "rakdos-charm-cards.json",
             "different-name-creature-search-cards.json", "self-zone-move-cards.json",
@@ -270,7 +278,7 @@ class GraveyardCreatureActivationGrantTests(InheritedNativeFixture, unittest.Tes
             "activation-target-view-cards.json", "bound-static-declaration-cards.json",
             "public-value-cost-cards.json", "crew-power-bonus-cards.json", "hybrid-cycling-cards.json",
             "fixed-attachment-actions-cards.json",
-        )], path)
+        )] + donors, path)
         attach_fixture_db_deck(cls, path, 'Graveyard creature ability grants')
 
     accept = BattlefieldActivationGrantTests.accept
@@ -640,6 +648,76 @@ class GraveyardCreatureActivationGrantTests(InheritedNativeFixture, unittest.Tes
             )
         self.assertEqual("graveyard", game.state.cards[donor.object_id].zone)
         self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+
+    def test_trazyn_gains_overlord_after_death_but_not_armix_or_an_opponents_grants(self):
+        from quorune.activation_x import ARTIFACT_TAP_X_CAPABILITY
+
+        for attack in (True, False):
+            with self.subTest(attack=attack):
+                game = self.session(613161021 + int(attack))
+                source = self.add(game.engine, self.artifact_source)
+                source.acquired_control_turn_count = -1
+                donor = self.add(game.engine, "Necron Overlord", ref="own-overlord")
+                foreign = self.add(game.engine, "Necron Overlord", zone="graveyard", seat="B",
+                                   ref="foreign-overlord")
+                armix = self.add(game.engine, "Armix, Filigree Thrasher", zone="graveyard")
+                payer = self.add(game.engine, "Ornithopter", ref="legal-additional-tap")
+                wrong = self.add(game.engine, "Ornithopter", seat="B", ref="opposing-artifact")
+                removal = self.add(game.engine, "Murder", seat="B", zone="hand")
+                answer = self.add(game.engine, "Cremate", seat="C", zone="hand")
+                for card in (source, donor, armix):
+                    self.assert_closed(game, card)
+                self.prepare(game, mana={"C": 1})
+                game.state.players["B"].mana_pool.update({"C": 1, "B": 2})
+                game.state.players["C"].mana_pool["B"] = 1
+                self.checkpoint(game)
+                self.assertFalse(self.artifact_grants(game, source))
+                self.assertFalse(self.artifact_actions(game, source))
+                if attack:
+                    # The graveyard has an Armix attack trigger, never an
+                    # activation for Trazyn or a copied attack trigger.
+                    self.attack(game, [(source, "B")])
+                    self.assertEqual(0, self.trigger_count(game, source))
+                    self.assertFalse(game.state.stack)
+                    self.replay(game, load=True)
+                    continue
+                self.cast_for(game, "B", removal, [donor.ref])
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("graveyard", game.state.cards[donor.object_id].zone)
+                granted, = self.artifact_grants(game, source)
+                semantic = game.engine.semantics.get(granted.builtin_semantic_key)
+                self.assertEqual(donor.oracle_id, semantic.oracle_id)
+                self.assertIn(ARTIFACT_TAP_X_CAPABILITY, semantic.capability_dependencies)
+                offered, = self.artifact_actions(game, source).values()
+                self.assertEqual({"B", "C", "D"}, set(offered["target_schema"]["legal_refs"]))
+                self.assertEqual(1, offered["choice_schema"]["x"]["maximum"])
+                cost = offered["choice_schema"]["cost_objects"]
+                self.assertEqual(("tap", "x", [payer.ref]), (cost["payment"], cost["count_from"], cost["legal_refs"]))
+                command = {"action_id": offered["id"], "pay": "auto", "targets": ["D"],
+                           "x": 1, "cost_objects": [payer.ref]}
+                for seat, change in (("B", {}), ("A", {"targets": ["A"]}),
+                                     ("A", {"cost_objects": [source.ref]}),
+                                     ("A", {"cost_objects": [wrong.ref]}),
+                                     ("A", {"cost_objects": [donor.ref]}),
+                                     ("A", {"x": 2}), ("A", {"cost_objects": []})):
+                    assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, {**command, **change})
+                scenario.accepted_action(self, game.act, "pilot:A", command)
+                pending, = game.state.stack
+                self.assertEqual(("A", source.object_id, 1, ["D"]),
+                                 (pending.controller, pending.source_object_id, pending.x_value, pending.targets))
+                self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+                self.assertEqual(40, game.state.players["D"].life)
+                self.assertTrue(all(game.state.cards[c.object_id].tapped for c in (source, payer)))
+                self.assertFalse(any(game.state.cards[c.object_id].tapped for c in (donor, foreign, wrong)))
+                self.cast_for(game, "C", answer, [donor.ref])
+                self.resolve_top(game)
+                self.assertEqual("exile", game.state.cards[donor.object_id].zone)
+                self.assertFalse(self.artifact_grants(game, source))
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual([40, 40, 40, 39], [game.state.players[seat].life for seat in "ABCD"])
+                self.assertEqual("graveyard", game.state.cards[foreign.object_id].zone)
+                self.replay(game, load=True)
 
     def test_original_graveyard_static_binds_and_malformed_domain_fails_closed(self):
         from quorune.rules.activation.battlefield_grants import GRAVEYARD_CREATURE_ACTIVATION_GRANT_CAPABILITY
