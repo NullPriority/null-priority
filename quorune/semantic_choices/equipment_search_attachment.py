@@ -115,14 +115,15 @@ class EquipmentSearchAttachmentHandler:
         offered = effect["candidates"]
         if not isinstance(offered, Mapping) or not offered:
             raise SemanticChoiceError("Equipment choice requires the original candidates")
+        fields = set(response) - {"action", "action_id", "choice_schema"}
         if effect["phase"] == "attach":
-            chosen = response.get("objects", response.get("cards"))
-            if ("card" in response or len(offered) < 2 or offered != _recipients(effect, query, actor)
+            chosen = response.get("objects")
+            if (fields != {"objects"} or len(offered) < 2 or offered != _recipients(effect, query, actor)
                     or not isinstance(chosen, (tuple, list)) or len(chosen) != 1
                     or type(chosen[0]) is not str or chosen[0] not in offered):
                 raise SemanticChoiceError("Choose one offered creature that can still be equipped")
             return SemanticChoiceCompletion(prepend_effects=(_attach_effect(effect["equipment"], chosen[0]),))
-        if "objects" in response or "cards" in response:
+        if fields - {"card"}:
             raise SemanticChoiceError("The search accepts a single card reference or no selection")
         shuffle = FrozenMap(fixed_shuffle_effect(actor))
         selected = response.get("card")
