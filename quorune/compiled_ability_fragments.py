@@ -134,6 +134,10 @@ def _fragment_program_scopes(card):
     handler_zones, ability_zones = native.compiled_fragment_scopes(
         card, PUBLIC_ZONES, PUBLIC_DISCARD_DESTINATION_SCOPE,
     )
+    # Only the printed ability scope follows a face-up card into command.
+    # Preserve the native descriptor scope and both catalog selection paths.
+    if card.zone == "command" and card.face_down is False and getattr(card, "object_kind", None) == "card":
+        ability_zones.add("command")
     return handler_zones, ability_zones, CURRENT_ABILITY_FRAGMENT_COVERAGE, GRAVEYARD_SOURCE_ARRIVAL_EVENT
 
 
