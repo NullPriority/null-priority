@@ -15,7 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -53,19 +53,19 @@ P2_B6_10_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 from ..target_predicates import battlefield_creature_refs_from_cards
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
 
 
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf as _card_record_for
+from .card_type_queries import card_record_for_name_lookup as _card_record_for
 
 
 
@@ -73,7 +73,7 @@ from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf as _car
 
 def _card_types_and_subtypes(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str]]:
     from ..characteristic_evaluation import type_parts as _type_parts
-    from .semantic_runtime_helpers_02 import shared_card_type_line_57c22133
+    from .card_type_queries import card_type_line_ann_rec_name as shared_card_type_line_57c22133
 
     tl = shared_card_type_line_57c22133(host_or_query, card)
     if not tl:
@@ -142,18 +142,18 @@ def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
     return []
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _ensure_stats_list
+from .state_mutators import ensure_stats_list_setdefault as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
-from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
+from .state_access import is_battlefield_permanent as _is_battlefield_permanent
 
 
 
 def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e
+    from .state_access import is_battlefield_permanent as shared_is_battlefield_permanent_dba5647e
 
     if not shared_is_battlefield_permanent_dba5647e(card):
         return False
@@ -181,7 +181,7 @@ def _is_legal_controlled_food(host_or_query: Any, card: Any, controller: str) ->
     return False
 
 
-from .semantic_runtime_helpers_02 import shared_move_card_to_graveyard_aed72672 as _move_card_to_graveyard
+from .card_movement import move_card_to_graveyard as _move_card_to_graveyard
 
 
 def extract_x_value(item: Any, effect: Mapping[str, Any]) -> int:

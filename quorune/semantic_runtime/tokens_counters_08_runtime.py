@@ -18,14 +18,14 @@ from .context import (
 )
 from .intents import IntentPlan, PlacePlayerCountersIntent, ZoneMoveIntent
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
-from .semantic_runtime_helpers_03 import shared_is_creature_a9791df8 as _is_creature
-from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import card_controller as _card_controller
+from .state_access import on_battlefield as _on_battlefield
+from .card_type_queries import card_type_line_card_ann_copied_attr as _card_type_line
+from .card_type_queries import is_creature_card_or_flag as _is_creature
+from .event_logging import log_event_raw_active as _log_event
 
 
 def _get_player_stats(state: Any, seat: str) -> dict[str, Any] | None:
@@ -40,8 +40,8 @@ def _get_player_stats(state: Any, seat: str) -> dict[str, Any] | None:
     return stats
 
 
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
+from .effect_source_binding import shared_bind_actor_source_fields
 from ..characteristic_evaluation import type_parts
 from .draw_replacements import draw_one_card
 
@@ -192,15 +192,19 @@ def bind_rex_exile_brain_counter_effect(host: Any, item: Any, raw_effect: Mappin
     return bound
 
 
-def bind_p2_b1_15_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op == PLASMA_CASTER_COIN_OP:
-        return bind_plasma_caster_effect(host, item, raw_effect)
-    if op == REX_COMBAT_OP:
-        return bind_rex_combat_damage_effect(host, item, raw_effect)
-    if op == REX_EXILE_OP:
-        return bind_rex_exile_brain_counter_effect(host, item, raw_effect)
-    return None
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    from_versioned_actor_source,
+    make_declarative_op_effect_binder,
+    make_op_dispatch_binder,
+)
+
+bind_p2_b1_15_effect = make_op_dispatch_binder({
+    PLASMA_CASTER_COIN_OP: bind_plasma_caster_effect,
+    REX_COMBAT_OP: bind_rex_combat_damage_effect,
+    REX_EXILE_OP: bind_rex_exile_brain_counter_effect,
+})
 
 
 # ---------------------------------------------------------------------------
@@ -1120,33 +1124,25 @@ P2_B5_52_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_52_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B5_52_OPS:
-        return None
-    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_52_version", op=op, bind_fn=shared_bind_actor_source_fields)
-
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == THE_BLUE_SPIRIT_FLASH_OP:
-            if "creature_spells_cast" not in bound and "creature_spells_cast" in item_ctx:
-                bound["creature_spells_cast"] = int(item_ctx["creature_spells_cast"])
-        elif op == THE_BLUE_SPIRIT_DRAW_OP:
-            for key in ("entering_ref", "is_combat", "is_nontoken"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
-        elif op == ANIMAL_ATTENDANT_OP:
-            if "color" not in bound and "color" in item_ctx:
-                bound["color"] = str(item_ctx["color"])
-        elif op == ANIMAL_ATTENDANT_SPEND_OP:
-            if "target_ref" not in bound and "target_ref" in item_ctx:
-                bound["target_ref"] = str(item_ctx["target_ref"])
-
-    return bound
+bind_p2_b5_52_effect = make_declarative_op_effect_binder(
+    P2_B5_52_OPS,
+    from_versioned_actor_source("p2_b5_52_version", shared_bind_actor_source_fields),
+    rules={
+        THE_BLUE_SPIRIT_FLASH_OP: OpBindRule(
+            context_fields=(ContextField("creature_spells_cast", coerce=int),),
+        ),
+        THE_BLUE_SPIRIT_DRAW_OP: OpBindRule(
+            copy_context_keys=("entering_ref", "is_combat", "is_nontoken"),
+        ),
+        ANIMAL_ATTENDANT_OP: OpBindRule(
+            context_fields=(ContextField("color", coerce=str),),
+        ),
+        ANIMAL_ATTENDANT_SPEND_OP: OpBindRule(
+            context_fields=(ContextField("target_ref", coerce=str),),
+        ),
+    },
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------

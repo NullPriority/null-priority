@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import unittest
 
 from quorune.carddb import CardDatabase
-from fake_query_host_support import filter_query_rows
+from fake_query_host_support import RecordingCardHost, filter_query_rows
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.oracle_ir import compile_oracle_card
@@ -72,7 +72,7 @@ class _FakePlayer:
         }
 
 
-class _FakeHost:
+class _FakeHost(RecordingCardHost):
     def __init__(
         self,
         *,
@@ -81,7 +81,7 @@ class _FakeHost:
         turn_sequence: int = 1,
     ) -> None:
         players = {s: _FakePlayer(s) for s in seats}
-        self.state = SimpleNamespace(
+        state = SimpleNamespace(
             players=players,
             cards={},
             stack=[],
@@ -95,7 +95,7 @@ class _FakeHost:
             config=GameConfig(seed=seed),
             priority_player=seats[0],
         )
-        self.logs: list[dict] = []
+        super().__init__(state, log_mode="dict")
 
     def add_card(
         self,
@@ -159,28 +159,6 @@ class _FakeHost:
             self.state.players[card.controller].zones["stack"].append(object_id)
         else:
             target_player.zones[to_zone].append(object_id)
-
-    def _log(
-        self,
-        actor: str,
-        code: str,
-        summary: str,
-        details: dict,
-        *,
-        importance: int = 1,
-        changed_objects: list[str] | None = None,
-        changed_players: list[str] | None = None,
-    ) -> None:
-        self.state.event_sequence += 1
-        self.logs.append({
-            "actor": actor,
-            "code": code,
-            "summary": summary,
-            "details": details,
-            "importance": importance,
-            "changed_objects": changed_objects or [],
-            "changed_players": changed_players or [],
-        })
 
 
 class _FakeQuery:

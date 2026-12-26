@@ -22,7 +22,6 @@ from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as actions
 import test_self_public_zone_casting as zone_actions
 from native_database_fixture import native_database_teardown, finish_bound_native_database
-from tests.engine_card_fixture_support import bind_witness_methods
 
 FIXTURE=ROOT/'tests/fixtures/fixed-copy-type-exception-cards.json'
 

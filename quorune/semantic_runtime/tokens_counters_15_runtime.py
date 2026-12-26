@@ -7,13 +7,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_types_f2200280 as _card_types
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_type_queries import card_types_with_added as _card_types
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    from .semantic_runtime_helpers_03 import shared_card_types_f2200280
+    from .card_type_queries import card_types_with_added as shared_card_types_f2200280
 
     return (
         card is not None
@@ -21,11 +21,12 @@ def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
         and "creature" in shared_card_types_f2200280(host_or_query, card)
     )
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
-from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
-from .semantic_runtime_helpers_03 import shared_card_types_and_subtypes_4639e64a as _card_types_and_subtypes
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_event_main1_strict as _log_event
+from .card_type_queries import card_types_and_subtypes_with_added as _card_types_and_subtypes
+from .op_guarded_effect_binder import OpBindRule, from_fields_binder, make_declarative_op_effect_binder
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
 from .context import (
     shared_player_stats,
     shared_resolve_state_cards,
@@ -1187,26 +1188,21 @@ def execute_p2_b7_33_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b7_33_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B7_33_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
+def _coerce_move_target_ref(entry: Any) -> str:
+    if isinstance(entry, str):
+        return entry
+    if isinstance(entry, Mapping):
+        return str(entry.get("ref") or entry.get("target_ref") or "")
+    return ""
 
+
+def _post_bind_p2_b7_33(
+    host: Any, item: Any, raw_effect: Mapping[str, Any], op: Any, bound: dict[str, Any],
+) -> dict[str, Any]:
     if op == BLOOD_FOR_BONES_COST_OP:
         sac_ref = _extract_target_ref(item, bound, "sacrifice_ref")
         if sac_ref:
             bound["sacrifice_ref"] = sac_ref
-    elif op == BLOOD_FOR_BONES_OP:
-        item_ctx = getattr(item, "context", None)
-        if isinstance(item_ctx, Mapping):
-            for key in ("phase", "excluded_ref", "reanimate_ref", "raise_ref"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
     elif op == COMBINE_GUILDMAGE_MOVE_OP:
         from_ref = _extract_target_ref(item, bound, "from_ref", "source_creature_ref")
         to_ref = _extract_target_ref(item, bound, "to_ref", "destination_creature_ref")
@@ -1215,24 +1211,24 @@ def bind_p2_b7_33_effect(
             if isinstance(item_ctx, Mapping):
                 targets = item_ctx.get("targets")
                 if isinstance(targets, (list, tuple)) and len(targets) >= 2:
-                    t0, t1 = targets[0], targets[1]
                     if not from_ref:
-                        from_ref = (
-                            t0 if isinstance(t0, str)
-                            else str(t0.get("ref") or t0.get("target_ref") or "")
-                            if isinstance(t0, Mapping)
-                            else ""
-                        )
+                        from_ref = _coerce_move_target_ref(targets[0])
                     if not to_ref:
-                        to_ref = (
-                            t1 if isinstance(t1, str)
-                            else str(t1.get("ref") or t1.get("target_ref") or "")
-                            if isinstance(t1, Mapping)
-                            else ""
-                        )
+                        to_ref = _coerce_move_target_ref(targets[1])
         if from_ref:
             bound["from_ref"] = from_ref
         if to_ref:
             bound["to_ref"] = to_ref
-
     return bound
+
+
+bind_p2_b7_33_effect = make_declarative_op_effect_binder(
+    P2_B7_33_OPS,
+    from_fields_binder(_bind_source_fields),
+    rules={
+        BLOOD_FOR_BONES_OP: OpBindRule(
+            copy_context_keys=("phase", "excluded_ref", "reanimate_ref", "raise_ref"),
+        ),
+    },
+    post_bind=_post_bind_p2_b7_33,
+)

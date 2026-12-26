@@ -4,6 +4,8 @@ Bundles: p2_b3_59_runtime, p2_b6_58_runtime
 """
 from __future__ import annotations
 
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
+
 import random
 from dataclasses import dataclass
 from typing import Any, Mapping
@@ -11,7 +13,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import effective_type_line, type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError, shared_require_version_flag
-from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c
+from .card_type_queries import card_type_line_eff_ann_card_db as shared_card_type_line_80ceb73c
 
 def _is_creature_card(host: Any, card: Any) -> bool:
     tl = shared_card_type_line_80ceb73c(host, card)
@@ -53,12 +55,14 @@ def _emit_event(
                 pass
     if actor and hasattr(sink.state, "annotations") and isinstance(sink.state.annotations, list):
         sink.state.annotations.append({"code": code, "actor": actor, **details})
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
-from .semantic_runtime_helpers_02 import shared_card_by_ref_a5850602 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_sink_event as _log_event
+from .card_lookup import card_by_ref_str_unchecked as _card_by_ref
+from .effect_source_binding import (
+    bind_item_controller_first_actor_source as shared_bind_item_controller_first_actor_source,
+)
 
 
 # === p2_b3_59_runtime ===
@@ -371,18 +375,14 @@ def _execute_collision_of_realms(sink: Any, intent: CollisionOfRealmsIntent) -> 
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b3_59_effect(
-    host: Any, item: Any, raw_effect: Mapping[str, Any]
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B3_59_OPS:
-        return None
+def _bind_p2_b3_59_effect_impl(_host: Any, item: Any, raw_effect: Mapping[str, Any], op: Any) -> dict[str, Any]:
     shared_require_version_flag(raw_effect, "p2_b3_59_version", op, prefix="Invalid", op_label="op ", repr_op=True)
-
     bound = dict(raw_effect)
     shared_bind_item_controller_first_actor_source(item, bound)
-
     return bound
+
+
+bind_p2_b3_59_effect = make_op_guarded_host_effect_binder(P2_B3_59_OPS, _bind_p2_b3_59_effect_impl)
 
 
 # === p2_b6_58_runtime ===

@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from common import add_fixture_permanent, load_assets
+from common import add_fixture_permanent, assert_saved_fixture_replay, load_assets
 from quorune.compiled_morph import (
     current_face_down_spell_is_trusted,
     printed_face_down_cast_methods,
@@ -43,11 +43,7 @@ class RulesB4w3TbaMorphTests(unittest.TestCase):
         )
 
     def _assert_replay_ok(self, session, label: str, *, min_commands: int = 1):
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / label
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, label)
         self.assertGreaterEqual(replay["commands"], min_commands)
 
     def test_b4w3_703_4c_untap_tba_simultaneous_no_stack_no_priority_and_replay(self):

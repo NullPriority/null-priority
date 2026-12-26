@@ -24,12 +24,8 @@ from ..semantic_runtime.end_step_bolster_and_toughness_fight import (
     opponent_creature_refs,
     tapped_controlled_creature_count,
 )
-from ..semantic_runtime.semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-)
-from ..semantic_runtime.semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-)
+from ..semantic_runtime.state_access import card_controller as _card_controller
+from ..semantic_runtime.card_lookup import card_by_ref as _card_by_ref
 from .model import (
     ObjectChoice,
     SemanticChoiceCompletion,

@@ -23,9 +23,7 @@ from ..semantic_runtime.greatest_toughness_draw_and_regrow_shrink import (
     legal_battlefield_creature_refs,
     legal_graveyard_creature_refs,
 )
-from ..semantic_runtime.semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-)
+from ..semantic_runtime.card_lookup import card_by_ref as _card_by_ref
 from .model import (
     ObjectChoice,
     SemanticChoiceCompletion,

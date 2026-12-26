@@ -47,6 +47,7 @@ from engine_advance_support import (
     set_phase_step,
 )
 from session_fixture_support import teardown_prepared_rules_cls
+from runtime_assertion_support import assert_pilot_action_result
 
 
 FIXTURE = ROOT / "tests" / "fixtures" / "fixed-attachment-actions-cards.json"
@@ -1191,11 +1192,7 @@ class ControlledAuraOrEquipmentTests(InheritedNativeFixture, unittest.TestCase):
         return chosen
 
     def submit(self, game, seat, command, *, accepted=True):
-        before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertEqual(accepted, result.ok, result.summary)
-        if not accepted:
-            self.assertEqual(before, authoritative_state_hash(game.state))
+        return assert_pilot_action_result(self, game, seat, command, expected_ok=accepted)
 
     def announce(self, game, source, attachment, recipient):
         ability = self.ability(game, source)

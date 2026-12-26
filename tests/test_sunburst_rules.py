@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from engine_card_fixture_support import place_zone_card
 from common import ROOT, load_fixture_decks
 from quorune.carddb import CardDatabase
 from quorune.model import CardInstance, StackItem
@@ -552,10 +553,7 @@ class SunburstRuntimeTests(unittest.TestCase):
             known_to=list(engine.seats),
             revealed_to=list(engine.seats),
         )
-        engine.state.cards[card.object_id] = card
-        if zone in engine.state.players[seat].zones:
-            engine.state.players[seat].zones[zone].append(card.object_id)
-        return card
+        return place_zone_card(engine.state, card, seat=seat, if_present=True)
 
     def register_sunburst(self, engine, card: CardInstance):
         programs = [

@@ -11,7 +11,11 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Literal
 
 from ..entity_models import Event
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
+from .state_access import (
+    current_turn_sequence,
+    current_turn_sequence_strict,
+    resolve_state as shared_resolve_state_87928090,
+)
 
 _OMIT: Any = object()
 
@@ -544,6 +548,7 @@ def log_event_with_defaults(
     validate_turn_seq: bool = False,
     active_player_fn: Callable[[Any], Any] | None = None,
     active_player_fallback_actor: bool = True,
+    cast_active_player_str: bool = False,
     empty_actor_as_none: bool = False,
     default_phase: str = "",
     default_step: str = "",
@@ -586,6 +591,8 @@ def log_event_with_defaults(
         active_player = getattr(state, "active_player", None) or actor or None
     elif active_player_fallback_actor:
         active_player = getattr(state, "active_player", None) or actor
+        if cast_active_player_str:
+            active_player = str(active_player)
     else:
         active_player = getattr(state, "active_player", None)
 
@@ -722,6 +729,72 @@ def emit_coded_event(
         events.append({"code": code, "summary": summary, "details": dict(details)})
 
 
+def log_sink_event(
+    sink: Any,
+    actor: str,
+    code: str,
+    summary: str,
+    details: Mapping[str, Any],
+    *,
+    copy_details: bool = True,
+) -> None:
+    """Emit an event via ``sink._log(actor, code, summary, details)`` when callable."""
+    logger = getattr(sink, "_log", None)
+    if callable(logger):
+        logger(actor, code, summary, dict(details) if copy_details else details)
+
+
+def log_sink_event_no_copy(
+    sink: Any,
+    actor: str,
+    code: str,
+    summary: str,
+    details: dict[str, Any],
+) -> None:
+    """Emit an event via ``sink._log`` passing ``details`` without copying."""
+    log_sink_event(sink, actor, code, summary, details, copy_details=False)
+
+
+def log_event_main1_strict(sink: Any, actor: str, code: str, summary: str, details: Mapping[str, Any]) -> None:
+    log_event_with_defaults(
+        sink, actor, code, summary, details,
+        turn_sequence_fn=current_turn_sequence_strict, cast_active_player_str=True,
+        default_phase="main1", default_step="main1",
+    )
+
+
+def log_event_raw_active(sink: Any, actor: str, code: str, summary: str, details: Mapping[str, Any]) -> None:
+    log_event_with_defaults(
+        sink, actor, code, summary, details,
+        turn_sequence_fn=current_turn_sequence, active_player_fallback_actor=False,
+    )
+
+
+def log_event_main1(sink: Any, actor: str, code: str, summary: str, details: Mapping[str, Any]) -> None:
+    log_event_with_defaults(
+        sink, actor, code, summary, details,
+        turn_sequence_fn=current_turn_sequence, cast_active_player_str=True,
+        default_phase="main1", default_step="main1",
+    )
+
+
+def log_event_main1_callable(sink: Any, actor: str, code: str, summary: str, details: Mapping[str, Any]) -> None:
+    log_event_with_defaults(
+        sink, actor, code, summary, details,
+        use_callable_check=True, turn_sequence_fn=current_turn_sequence,
+        cast_active_player_str=True, default_phase="main1", default_step="main1",
+    )
+
+
+def log_event_sink_turn_main(sink: Any, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
+    log_event_with_defaults(
+        sink, actor, code, summary, details,
+        revision_mode="next_id", turn_sequence_fn=current_turn_sequence,
+        turn_seq_arg="sink", active_player_fallback_actor=False,
+        default_phase="main", default_step="main",
+    )
+
+
 __all__ = [
     "append_state_event",
     "build_and_append_event",
@@ -733,8 +806,15 @@ __all__ = [
     "emit_log_with_annotation",
     "emit_typed_event",
     "log_event_dict_fallback",
+    "log_event_main1",
+    "log_event_main1_callable",
+    "log_event_main1_strict",
+    "log_event_raw_active",
+    "log_event_sink_turn_main",
     "log_event_with_defaults",
     "log_event_with_id",
     "log_minimal_event",
+    "log_sink_event",
+    "log_sink_event_no_copy",
     "log_sink_state_event",
 ]

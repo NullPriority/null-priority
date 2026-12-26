@@ -15,8 +15,8 @@ from .intents import IntentPlan
 from ..characteristic_evaluation import effective_type_line, printed_type_line, type_parts
 from ..entity_models import StackItem
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
+from .effect_source_binding import bind_item_controller_first_actor_source as shared_bind_item_controller_first_actor_source
 from .event_logging import emit_log_with_annotation
 
 

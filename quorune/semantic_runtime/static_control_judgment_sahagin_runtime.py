@@ -63,7 +63,7 @@ P2_B5_58_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
 def _current_turn_sequence(host_or_query: Any) -> int:
@@ -82,13 +82,13 @@ def _current_turn_sequence(host_or_query: Any) -> int:
     return 0
 
 
-from .semantic_runtime_helpers_02 import shared_require_controller_and_bind_source
+from .effect_source_binding import require_controller_and_bind_source as shared_require_controller_and_bind_source
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf as _card_record_for
+from .card_type_queries import card_record_for_name_lookup as _card_record_for
 
 
 def _card_type_parts(host_or_query: Any, card: Any) -> tuple[set[str], set[str], set[str]]:
@@ -130,10 +130,11 @@ def count_controlled_equipment(host_or_query: Any, controller: str) -> int:
     )
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_1e099dcd as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .op_guarded_effect_binder import OpBindRule, make_declarative_op_effect_binder
+from .event_logging import log_sink_event as _log_event
 
 
 def _deal_damage_to_player(sink: Any, seat: str, amount: int) -> bool:
@@ -425,29 +426,23 @@ def execute_p2_b5_58_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_58_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B5_58_OPS:
-        return None
-    _controller, _source_ref, bound = shared_require_controller_and_bind_source(
-        item, raw_effect, op, error_cls=SemanticNodeError
-    )
+def _post_bind_p2_b5_58(
+    host: Any, item: Any, raw_effect: Mapping[str, Any], op: Any, bound: dict[str, Any],
+) -> dict[str, Any]:
     if op == SAHAGIN_OP:
         bound["mana_spent"] = _extract_mana_spent(raw_effect, item)
-        if "spell_ref" not in bound and isinstance(getattr(item, "context", None), Mapping):
-            if "spell_ref" in item.context:
-                bound["spell_ref"] = item.context["spell_ref"]
-        if "spell_type_line" not in bound and isinstance(getattr(item, "context", None), Mapping):
-            if "spell_type_line" in item.context:
-                bound["spell_type_line"] = item.context["spell_type_line"]
-        if "spell_is_noncreature" not in bound and isinstance(getattr(item, "context", None), Mapping):
-            if "spell_is_noncreature" in item.context:
-                bound["spell_is_noncreature"] = item.context["spell_is_noncreature"]
-        if "spell_controller" not in bound and isinstance(getattr(item, "context", None), Mapping):
-            if "spell_controller" in item.context:
-                bound["spell_controller"] = item.context["spell_controller"]
     return bound
+
+
+bind_p2_b5_58_effect = make_declarative_op_effect_binder(
+    P2_B5_58_OPS,
+    lambda host, item, raw_effect, op: shared_require_controller_and_bind_source(
+        item, raw_effect, op, error_cls=SemanticNodeError
+    )[2],
+    rules={
+        SAHAGIN_OP: OpBindRule(
+            copy_context_keys=("spell_ref", "spell_type_line", "spell_is_noncreature", "spell_controller"),
+        ),
+    },
+    post_bind=_post_bind_p2_b5_58,
+)

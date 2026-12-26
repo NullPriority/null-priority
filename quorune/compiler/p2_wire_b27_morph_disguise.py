@@ -14,7 +14,7 @@ from typing import Any
 
 from .dependency_gate import explicit_capabilities_gate
 from .gated_node import build_gated_activated_node, build_gated_mana_node
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .ir_model import OracleFaceIR, OracleNode, SourceSpan
 from .p2_face_registry import register_face_handler
 from .p2_wire_helpers import normalize_line
 
@@ -38,35 +38,9 @@ COMPONENT_POUCH_TABLE_LOW_TEXT = "1—9 | Put a component counter on this artifa
 COMPONENT_POUCH_TABLE_HIGH_TEXT = "10—20 | Put two component counters on this artifact."
 
 
-def _norm_line(material_line_for: Any, text: str) -> str:
-    return normalize_line(material_line_for(text))
-
-
 def _node_span_and_text(face: OracleFaceIR, node: OracleNode) -> tuple[SourceSpan, str]:
     span = SourceSpan(node.span.start, node.span.end, node.span.line)
     return span, face.oracle_text[span.start : span.end]
-
-
-def _blocked_residual(
-    residuals: list[Any],
-    *,
-    text: str,
-    span: SourceSpan,
-    reason: str,
-    blockers: tuple[str, ...],
-) -> tuple[str, ...]:
-    if not blockers:
-        return ()
-    return (
-        append_residual(
-            residuals,
-            kind="dependency_contract",
-            text=text,
-            span=span,
-            reason=reason,
-            blockers=blockers,
-        ),
-    )
 
 
 @register_face_handler(
@@ -89,10 +63,10 @@ def compile_component_pouch_faces(
             updated.append(face)
             continue
         if (
-            _norm_line(material_line_for, nodes[0].text) != COMPONENT_POUCH_MANA_TEXT.casefold()
-            or _norm_line(material_line_for, nodes[1].text) != COMPONENT_POUCH_ROLL_TEXT.casefold()
-            or _norm_line(material_line_for, nodes[2].text) != COMPONENT_POUCH_TABLE_LOW_TEXT.casefold()
-            or _norm_line(material_line_for, nodes[3].text) != COMPONENT_POUCH_TABLE_HIGH_TEXT.casefold()
+            normalize_line(material_line_for(nodes[0].text)) != COMPONENT_POUCH_MANA_TEXT.casefold()
+            or normalize_line(material_line_for(nodes[1].text)) != COMPONENT_POUCH_ROLL_TEXT.casefold()
+            or normalize_line(material_line_for(nodes[2].text)) != COMPONENT_POUCH_TABLE_LOW_TEXT.casefold()
+            or normalize_line(material_line_for(nodes[3].text)) != COMPONENT_POUCH_TABLE_HIGH_TEXT.casefold()
         ):
             updated.append(face)
             continue
@@ -162,7 +136,7 @@ def compile_component_pouch_faces(
         )
 
         span2, text2 = _node_span_and_text(face, nodes[2])
-        blocked2 = _blocked_residual(residuals, text=text2, span=span2, reason=reason, blockers=gate.blockers)
+        blocked2 = gate.blocked_residuals(residuals, text=text2, span=span2, reason=reason)
         low_node = OracleNode(
             node_id=nodes[2].node_id,
             kind="result_table_row",
@@ -191,7 +165,7 @@ def compile_component_pouch_faces(
         )
 
         span3, text3 = _node_span_and_text(face, nodes[3])
-        blocked3 = _blocked_residual(residuals, text=text3, span=span3, reason=reason, blockers=gate.blockers)
+        blocked3 = gate.blocked_residuals(residuals, text=text3, span=span3, reason=reason)
         high_node = OracleNode(
             node_id=nodes[3].node_id,
             kind="result_table_row",

@@ -434,10 +434,7 @@ def _early_source_and_choice_capabilities(effects, target_schema, mechanics, cos
             return result
 
 
-def _shared_and_source_result_capabilities(*,effects,target_schema,mechanics,cost_schema=None):
-    """Resolve exact source, target, library, and entry shapes before leaf composition."""
-    if (exile_result := _early_source_and_choice_capabilities(effects, target_schema, mechanics, cost_schema)) is not None:
-        return exile_result
+def _load_shared_and_source_result_imports():
     global _LAZY_IMPORTS__SHARED_AND_SOURCE_RESULT_CAPABILITIES
     if _LAZY_IMPORTS__SHARED_AND_SOURCE_RESULT_CAPABILITIES is None:
         from .graveyard_threshold_transform import FIELD as SURVEIL_TRANSFORM_FIELD, node_dependencies as surveil_transform_node
@@ -476,68 +473,30 @@ def _shared_and_source_result_capabilities(*,effects,target_schema,mechanics,cos
         from .opponents_graveyards_exile_cast import EXILE_OPERATION as GRAVEYARD_POOL_CAST_OPERATION
         from .announced_mana_value_target import announced_mana_value_node_capabilities, has_announced_mana_value_limit
         _LAZY_IMPORTS__SHARED_AND_SOURCE_RESULT_CAPABILITIES = (SURVEIL_TRANSFORM_FIELD, surveil_transform_node, DEPARTURE_MUTAGEN_FIELD, departure_counter_copy_node_capabilities, departure_counter_mutagen_node_capabilities, uses_departure_counter_copy, CAST_TRIGGER_LIFE_PAYMENT_FIELD, cast_trigger_life_payment_node_capabilities, RESOLUTION_TARGET_COLOR_FIELD, RESOLUTION_TARGET_COLOR_MECHANIC, HAND_GRAVEYARD_LAND_MECHANIC, hand_graveyard_land_node, OPPONENT_POWER_TREASURE, opponent_power_treasure, hand_threshold_draw, uses_hand_threshold_draw, SQUIRREL_COPY, squirrel_copy, CAST_HISTORY_COPY, cast_history_copy, MIXED_TAPPED_EXILE, mixed_tapped_exile, ANNOUNCED_DAMAGE_DRAW, announced_damage_draw_node, MIXED_OWNER_LIBRARY, mixed_owner_library_node, PROTECTED_ATTACK_PAYMENT_MECHANIC, OPTIONAL_SOURCE_DAMAGE_FIELD, optional_source_damage_node_capabilities, COLLECTIVE_SOURCE_DAMAGE_FIELD, collective_source_damage_node_capabilities, DISCARD_EXILE_MECHANIC, discarded_card_exile_node_capabilities, uses_discarded_card_exile, ATTACK_COUNTER_UNBLOCKABLE_MECHANIC, attack_counter_unblockable_node_capabilities, target_creature_power_node_capabilities, target_characteristic_token_node_capabilities, targeted_prevention_result_node_capabilities, is_source_shared_type_draw_discard, source_shared_type_draw_discard_dependencies, has_kicked_artifact_entry_limit, kicked_artifact_entry_node_capabilities, entry_x_support_node_capabilities, has_entry_x_support, entry_x_graveyard_target_node_capabilities, has_entry_x_target_limit, graveyard_pool_cast_node_capabilities, GRAVEYARD_TURN_PLAY_OPERATION, GRAVEYARD_POOL_CAST_OPERATION, announced_mana_value_node_capabilities, has_announced_mana_value_limit)
-    (SURVEIL_TRANSFORM_FIELD, surveil_transform_node, DEPARTURE_MUTAGEN_FIELD, departure_counter_copy_node_capabilities, departure_counter_mutagen_node_capabilities, uses_departure_counter_copy, CAST_TRIGGER_LIFE_PAYMENT_FIELD, cast_trigger_life_payment_node_capabilities, RESOLUTION_TARGET_COLOR_FIELD, RESOLUTION_TARGET_COLOR_MECHANIC, HAND_GRAVEYARD_LAND_MECHANIC, hand_graveyard_land_node, OPPONENT_POWER_TREASURE, opponent_power_treasure, hand_threshold_draw, uses_hand_threshold_draw, SQUIRREL_COPY, squirrel_copy, CAST_HISTORY_COPY, cast_history_copy, MIXED_TAPPED_EXILE, mixed_tapped_exile, ANNOUNCED_DAMAGE_DRAW, announced_damage_draw_node, MIXED_OWNER_LIBRARY, mixed_owner_library_node, PROTECTED_ATTACK_PAYMENT_MECHANIC, OPTIONAL_SOURCE_DAMAGE_FIELD, optional_source_damage_node_capabilities, COLLECTIVE_SOURCE_DAMAGE_FIELD, collective_source_damage_node_capabilities, DISCARD_EXILE_MECHANIC, discarded_card_exile_node_capabilities, uses_discarded_card_exile, ATTACK_COUNTER_UNBLOCKABLE_MECHANIC, attack_counter_unblockable_node_capabilities, target_creature_power_node_capabilities, target_characteristic_token_node_capabilities, targeted_prevention_result_node_capabilities, is_source_shared_type_draw_discard, source_shared_type_draw_discard_dependencies, has_kicked_artifact_entry_limit, kicked_artifact_entry_node_capabilities, entry_x_support_node_capabilities, has_entry_x_support, entry_x_graveyard_target_node_capabilities, has_entry_x_target_limit, graveyard_pool_cast_node_capabilities, GRAVEYARD_TURN_PLAY_OPERATION, GRAVEYARD_POOL_CAST_OPERATION, announced_mana_value_node_capabilities, has_announced_mana_value_limit) = _LAZY_IMPORTS__SHARED_AND_SOURCE_RESULT_CAPABILITIES
+    return _LAZY_IMPORTS__SHARED_AND_SOURCE_RESULT_CAPABILITIES
 
-    if any(SURVEIL_TRANSFORM_FIELD in effect for effect in effects):
-        return surveil_transform_node(effects, target_schema, cost_schema)
 
-    if any(DEPARTURE_MUTAGEN_FIELD in effect for effect in effects):
-        return departure_counter_mutagen_node_capabilities(effects, target_schema, cost_schema)
-    if any(uses_departure_counter_copy(effect) for effect in effects):
-        return departure_counter_copy_node_capabilities(
-            effects=effects, target_schema=target_schema, mechanics=mechanics, cost_schema=cost_schema,
-        )
-
-    if any(CAST_TRIGGER_LIFE_PAYMENT_FIELD in effect for effect in effects):
-        return cast_trigger_life_payment_node_capabilities(effects, target_schema)
-    if RESOLUTION_TARGET_COLOR_MECHANIC in mechanics or any(RESOLUTION_TARGET_COLOR_FIELD in effect for effect in effects):
-        from .conditional_target_preparation import resolution_target_color_node_capabilities
-        return resolution_target_color_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
-    if HAND_GRAVEYARD_LAND_MECHANIC in mechanics:
-        return hand_graveyard_land_node(effects,target_schema,mechanics)
-
-    if any(uses_hand_threshold_draw(effect.get("count")) for effect in effects):
-        return hand_threshold_draw(effects, target_schema) if cost_schema is None else ()
-
-    for mechanic, resolver in (
-        (SQUIRREL_COPY, squirrel_copy), (MIXED_TAPPED_EXILE, mixed_tapped_exile),
-        (CAST_HISTORY_COPY, cast_history_copy),
-        (OPPONENT_POWER_TREASURE, opponent_power_treasure), (ANNOUNCED_DAMAGE_DRAW, announced_damage_draw_node),
-        (MIXED_OWNER_LIBRARY, mixed_owner_library_node),
-    ):
-        if mechanic in mechanics:
-            return resolver(effects, target_schema, mechanics)
-    if PROTECTED_ATTACK_PAYMENT_MECHANIC in mechanics:
-        from .protected_attack_payments import protected_attack_payment_node_capabilities
-        return protected_attack_payment_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
-    if any(isinstance(effect, MappingABC) and COLLECTIVE_SOURCE_DAMAGE_FIELD in effect for effect in effects):
-        return collective_source_damage_node_capabilities(
-            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
-        )
-    from .discarded_card_exile import (
-        DISCARD_EXILE_MECHANIC, discarded_card_exile_node_capabilities,
-        graveyard_arrival_exile_node_capabilities, is_graveyard_arrival_exile, uses_discarded_card_exile,
-    )
-    if any(is_graveyard_arrival_exile(effect) for effect in effects):
-        return graveyard_arrival_exile_node_capabilities(
-            effects=effects, target_schema=target_schema, cost_schema=cost_schema,
-        )
-    if DISCARD_EXILE_MECHANIC in mechanics or any(uses_discarded_card_exile(effect) for effect in effects):
-        return discarded_card_exile_node_capabilities(
-            effects=effects, target_schema=target_schema, mechanics=mechanics, cost_schema=cost_schema,
-        )
-    if any(isinstance(effect, MappingABC) and OPTIONAL_SOURCE_DAMAGE_FIELD in effect for effect in effects):
-        return optional_source_damage_node_capabilities(
-            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
-        )
-
-    if ATTACK_COUNTER_UNBLOCKABLE_MECHANIC in mechanics:
-        if cost_schema is not None:
-            return ()
-        return attack_counter_unblockable_node_capabilities(
-            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
-        )
-
+def _match_shared_target_and_pool_capabilities(
+    *, effects, target_schema, mechanics, cost_schema, resolvers,
+):
+    (
+        target_creature_power_node_capabilities,
+        target_characteristic_token_node_capabilities,
+        targeted_prevention_result_node_capabilities,
+        is_source_shared_type_draw_discard,
+        source_shared_type_draw_discard_dependencies,
+        has_kicked_artifact_entry_limit,
+        kicked_artifact_entry_node_capabilities,
+        entry_x_support_node_capabilities,
+        has_entry_x_support,
+        entry_x_graveyard_target_node_capabilities,
+        has_entry_x_target_limit,
+        graveyard_pool_cast_node_capabilities,
+        GRAVEYARD_TURN_PLAY_OPERATION,
+        GRAVEYARD_POOL_CAST_OPERATION,
+        announced_mana_value_node_capabilities,
+        has_announced_mana_value_limit,
+    ) = resolvers
 
     if prevention := targeted_prevention_result_node_capabilities(
         effects=effects, target_schema=target_schema, cost_schema=cost_schema,
@@ -611,6 +570,78 @@ def _shared_and_source_result_capabilities(*,effects,target_schema,mechanics,cos
         )
     return _source_and_public_object_result_capabilities(
         effects=effects, target_schema=target_schema, mechanics=mechanics, cost_schema=cost_schema,
+    )
+
+
+def _shared_and_source_result_capabilities(*,effects,target_schema,mechanics,cost_schema=None):
+    """Resolve exact source, target, library, and entry shapes before leaf composition."""
+    if (exile_result := _early_source_and_choice_capabilities(effects, target_schema, mechanics, cost_schema)) is not None:
+        return exile_result
+    (SURVEIL_TRANSFORM_FIELD, surveil_transform_node, DEPARTURE_MUTAGEN_FIELD, departure_counter_copy_node_capabilities, departure_counter_mutagen_node_capabilities, uses_departure_counter_copy, CAST_TRIGGER_LIFE_PAYMENT_FIELD, cast_trigger_life_payment_node_capabilities, RESOLUTION_TARGET_COLOR_FIELD, RESOLUTION_TARGET_COLOR_MECHANIC, HAND_GRAVEYARD_LAND_MECHANIC, hand_graveyard_land_node, OPPONENT_POWER_TREASURE, opponent_power_treasure, hand_threshold_draw, uses_hand_threshold_draw, SQUIRREL_COPY, squirrel_copy, CAST_HISTORY_COPY, cast_history_copy, MIXED_TAPPED_EXILE, mixed_tapped_exile, ANNOUNCED_DAMAGE_DRAW, announced_damage_draw_node, MIXED_OWNER_LIBRARY, mixed_owner_library_node, PROTECTED_ATTACK_PAYMENT_MECHANIC, OPTIONAL_SOURCE_DAMAGE_FIELD, optional_source_damage_node_capabilities, COLLECTIVE_SOURCE_DAMAGE_FIELD, collective_source_damage_node_capabilities, DISCARD_EXILE_MECHANIC, discarded_card_exile_node_capabilities, uses_discarded_card_exile, ATTACK_COUNTER_UNBLOCKABLE_MECHANIC, attack_counter_unblockable_node_capabilities, *trailing_resolvers) = _load_shared_and_source_result_imports()
+
+    if any(SURVEIL_TRANSFORM_FIELD in effect for effect in effects):
+        return surveil_transform_node(effects, target_schema, cost_schema)
+
+    if any(DEPARTURE_MUTAGEN_FIELD in effect for effect in effects):
+        return departure_counter_mutagen_node_capabilities(effects, target_schema, cost_schema)
+    if any(uses_departure_counter_copy(effect) for effect in effects):
+        return departure_counter_copy_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanics=mechanics, cost_schema=cost_schema,
+        )
+
+    if any(CAST_TRIGGER_LIFE_PAYMENT_FIELD in effect for effect in effects):
+        return cast_trigger_life_payment_node_capabilities(effects, target_schema)
+    if RESOLUTION_TARGET_COLOR_MECHANIC in mechanics or any(RESOLUTION_TARGET_COLOR_FIELD in effect for effect in effects):
+        from .conditional_target_preparation import resolution_target_color_node_capabilities
+        return resolution_target_color_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
+    if HAND_GRAVEYARD_LAND_MECHANIC in mechanics:
+        return hand_graveyard_land_node(effects,target_schema,mechanics)
+
+    if any(uses_hand_threshold_draw(effect.get("count")) for effect in effects):
+        return hand_threshold_draw(effects, target_schema) if cost_schema is None else ()
+
+    for mechanic, resolver in (
+        (SQUIRREL_COPY, squirrel_copy), (MIXED_TAPPED_EXILE, mixed_tapped_exile),
+        (CAST_HISTORY_COPY, cast_history_copy),
+        (OPPONENT_POWER_TREASURE, opponent_power_treasure), (ANNOUNCED_DAMAGE_DRAW, announced_damage_draw_node),
+        (MIXED_OWNER_LIBRARY, mixed_owner_library_node),
+    ):
+        if mechanic in mechanics:
+            return resolver(effects, target_schema, mechanics)
+    if PROTECTED_ATTACK_PAYMENT_MECHANIC in mechanics:
+        from .protected_attack_payments import protected_attack_payment_node_capabilities
+        return protected_attack_payment_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
+    if any(isinstance(effect, MappingABC) and COLLECTIVE_SOURCE_DAMAGE_FIELD in effect for effect in effects):
+        return collective_source_damage_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+    from .discarded_card_exile import (
+        DISCARD_EXILE_MECHANIC, discarded_card_exile_node_capabilities,
+        graveyard_arrival_exile_node_capabilities, is_graveyard_arrival_exile, uses_discarded_card_exile,
+    )
+    if any(is_graveyard_arrival_exile(effect) for effect in effects):
+        return graveyard_arrival_exile_node_capabilities(
+            effects=effects, target_schema=target_schema, cost_schema=cost_schema,
+        )
+    if DISCARD_EXILE_MECHANIC in mechanics or any(uses_discarded_card_exile(effect) for effect in effects):
+        return discarded_card_exile_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanics=mechanics, cost_schema=cost_schema,
+        )
+    if any(isinstance(effect, MappingABC) and OPTIONAL_SOURCE_DAMAGE_FIELD in effect for effect in effects):
+        return optional_source_damage_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+
+    if ATTACK_COUNTER_UNBLOCKABLE_MECHANIC in mechanics:
+        if cost_schema is not None:
+            return ()
+        return attack_counter_unblockable_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+
+    return _match_shared_target_and_pool_capabilities(
+        effects=effects, target_schema=target_schema, mechanics=mechanics,
+        cost_schema=cost_schema, resolvers=trailing_resolvers,
     )
 
 
@@ -1109,170 +1140,180 @@ def _rolled_result_mechanics():
     }
 
 
+_SPECIAL_NODE_COVERED_MECHANICS_LITERALS = {
+    "continuous.resolution.target_basic_land_type_choice": "target-basic-land-type-choice",
+    "resolution.effect.controller_experience_draw_discard_damage": "fixed-experience-draw-discard-damage",
+    "token.creation.controller_upkeep_experience": "controller-upkeep-experience-token-quantity",
+    "counter.producer.end_step_controller_experience": "controller-end-step-experience-target-counters",
+    "continuous.resolution.controlled_basic_land_type_choice": "controlled-basic-land-type-choice",
+    "resolution.effect_program.optional_target_result": "fixed-optional-target-characteristic-result",
+    "resolution.effect_program.optional_nonbasic_land_controller_search": "fixed-optional-target-characteristic-result",
+    "permanent.flip.original_source": "optional-counter-end-step-source-flip",
+    "zone.reanimate.returned_creature_counters": "returned-creature-counters",
+    "counter.removal.chosen_kind": "chosen-counter-removal",
+    "resolution.event_player.optional_draw": "fixed-event-player-optional-draw",
+    'library.top.shared_type_optional_reveal': 'private-top-shared-type-reveal',
+    'library.top.revealed_shared_type.resolving_play': 'private-top-shared-type-play',
+    'stack.copy.targeted_fixed_discard_resolution': 'targeted-discard-resolving-copy',
+    'choice.public.planar_vote': 'public-planar-vote',
+    'choice.opponents.public_fame_or_fortune': 'public-fame-or-fortune',
+    'resolution.damage_dealer.subtype_controller_result': 'committed-subtype-damage-controller-result',
+    'resolution.choice.optional_source_damage': 'optional-source-damage-alternate',
+    'resolution.choice.collective_optional_source_damage': 'collective-optional-source-damage',
+    'combat.attack.payment.temporary_protected_defender': 'next-turn-protected-attack-payment',
+    'choice.affected_player.graveyard_exile': 'target-player-graveyard-exile-choice',
+    'quantity_expression.resolution_paid_creature_stat': 'optional-sacrifice-creature-stat-result',
+    'zone.move.owner_bottom_batch': 'private-owner-bottom-order',
+    'counter.producer.time_travel': 'time-travel',
+    'zone.exile.optional_nonland_mana_value_suspend': 'reciprocal-hand-suspend',
+    'damage.batch.target_shared_creature_type': 'shared-creature-type-damage',
+    'zone.reanimate.shared_type_sacrifice_departure': 'shared-type-sacrifice-return',
+    'life.loss.third_current_player': 'third-current-player-life-loss',
+    'keyword.recover.fixed_mana': 'recover-fixed-mana',
+    'keyword.recover.half_current_life': 'recover-half-current-life',
+    'quantity_expression.current_controller_life': 'current-controller-life-effect-amount',
+    'quantity_expression.all_player_turn_life_loss': 'all-player-turn-life-loss-amount',
+    'life.loss.per_player_public_quantity': 'per-player-public-query-life-loss',
+    'damage.batch.per_player_public_quantity': 'per-player-public-query-damage',
+    'damage.batch.per_player_current_life_fraction': 'per-player-current-life-fraction-damage',
+    'quantity_expression.target_player_public_query': 'target-player-public-query-amount',
+    'casting.resolution.targeted_graveyard': 'targeted-resolving-graveyard-cast',
+    'casting.permission.opponents_graveyard_exile_pool': 'opponents-graveyard-exile-pool-cast',
+    'casting.permission.owned_graveyard_until_cleanup_with_exile': 'owned-graveyard-play-exile-turn',
+    "casting.flashback.target_printed_mana_until_cleanup": "target-graveyard-printed-flashback",
+    "library.exile.each_opponent_top_free_one_turn_play": "each-opponent-top-exile-free-one-turn-play",
+    "trigger.etb.discard_two_draw_two_nonland_elementals": "etb-discard-two-draw-two-nonland-elementals",
+    "casting.flashback.graveyard_spell_set_until_cleanup": "graveyard-spell-set-flashback-until-cleanup",
+    'casting.resolution.random_own_graveyard_exile': 'random-own-graveyard-exile-cast',
+    'casting.resolution.graveyard_copies': 'resolving-graveyard-copy-cast',
+    'casting.resolution.fixed_bounded_hand': 'fixed-bounded-hand-free-cast',
+    "zone.mill.optional_land_from_current_owned_graveyard": "scoped-committed-controller-mill",
+}
+
+
+def _load_special_node_covered_mechanics_cache():
+    global _LAZY_IMPORTS_SPECIAL_NODE_COVERED_MECHANICS
+    from .well_rested_untap import CAPABILITY as GRANTED_UNTAP_RESULTS, MECHANIC as GRANTED_UNTAP_MECHANIC
+    from .attachment_reassignment import CAPABILITY as REASSIGN_CAPABILITY, MECHANIC as REASSIGN_MECHANIC
+    from .controlled_attachment_batch import CAPABILITY as ATTACHMENT_SET_CAPABILITY, MECHANIC as ATTACHMENT_SET_MECHANIC
+    from .creature_stat_counter_set import CAPABILITY as STAT_COUNTER_SET_CAPABILITY, MECHANIC as STAT_COUNTER_SET_MECHANIC
+    from .nonmana_activation_copy import ATTACHED_ACTIVATION_COPY_CAPABILITY, ATTACHED_ACTIVATION_COPY_MECHANIC
+    from .landfall_plains_return import CAPABILITY as PLAINS_RETURN_CAPABILITY, MECHANIC as PLAINS_RETURN_MECHANIC
+    from .artifact_mana_tap_control import EVENT_CAPABILITY as ARTIFACT_TAP_CAPABILITY, MECHANIC as ARTIFACT_TAP_MECHANIC
+    from .controller_damage_redirection import (
+        CAPABILITY as CONTROLLER_REDIRECTION_CAPABILITY, MECHANIC as CONTROLLER_REDIRECTION_MECHANIC,
+    )
+    from .combat_prevention_draw import CAPABILITY as COMBAT_PREVENTION_DRAW_CAPABILITY
+    from ..counter_placement_sets import (
+        SOURCE_POWER_COMBAT_TARGET_COUNTER_CAPABILITY, SOURCE_POWER_COMBAT_TARGET_COUNTER_MECHANIC,
+    )
+    from .controlled_counter_monstrosity import (
+        CONTROLLED_COUNTER_MONSTROSITY_CAPABILITY, CONTROLLED_COUNTER_MONSTROSITY_MECHANIC,
+    )
+    from .temporary_ability_grant import (
+        TEMPORARY_QUOTED_GRANT_MECHANIC, TEMPORARY_COMBAT_DRAW_UNBLOCKABLE_CAPABILITY,
+        TEMPORARY_COMBAT_DRAW_UNBLOCKABLE_MECHANIC,
+        TEMPORARY_LAND_MANA_GRANT_CAPABILITY, POWER_BOUNDED_COMBAT_DRAW_CAPABILITY, POWER_BOUNDED_COMBAT_DRAW_MECHANIC,
+    )
+    from .attack_counter_unblockable import (
+        ATTACK_COUNTER_UNBLOCKABLE_CAPABILITY, ATTACK_COUNTER_UNBLOCKABLE_MECHANIC,
+    )
+    from ..phasing_model import PHASE_OUT_CAPABILITY, PHASE_OUT_MECHANIC
+    from .source_counter_token_release import CAPABILITY as TOKEN_RELEASE_CAPABILITY, MECHANIC as TOKEN_RELEASE_MECHANIC
+    from ..conditional_target_preparation_model import RESOLUTION_TARGET_COLOR_CAPABILITY, RESOLUTION_TARGET_COLOR_MECHANIC
+    from .destruction_result_model import DESTRUCTION_CONTROLLER_TOKEN_CAPABILITY, DESTRUCTION_RESULT_MECHANIC
+    from .targeted_exile_token_results import TARGET_EXILE_TOKEN_CAPABILITY, TARGET_EXILE_TOKEN_MECHANIC
+    from ..creature_power_damage_model import CREATURE_POWER_DAMAGE_MECHANIC, CREATURE_SELF_DAMAGE_SET_CAPABILITY
+    from ..library_bottom_result_model import LIBRARY_BOTTOM_RESULT_CAPABILITY, LIBRARY_BOTTOM_RESULT_MECHANIC
+    from .temporary_occurrence_copy import TEMPORARY_OCCURRENCE_COPY_CAPABILITY, TEMPORARY_OCCURRENCE_COPY_MECHANIC
+    from ..linked_library_imprint_model import (
+        LIBRARY_IMPRINT_CAPABILITY, LIBRARY_IMPRINT_MECHANIC, LINKED_SAGA_LIBRARY_CAPABILITY, LINKED_SAGA_LIBRARY_MECHANIC,
+    )
+    from ..source_entry_cast_information import PAID_WHITE_ENTRY_TARGET_CAPABILITY, PAID_WHITE_ENTRY_TARGET_MECHANIC
+    from .discarded_card_exile import DISCARD_EXILE_CAPABILITY, DISCARD_EXILE_MECHANIC
+    from .discarded_card_cast import DISCARDED_CARD_CAST_CAPABILITY, DISCARDED_CARD_CAST_MECHANIC
+    from .next_personal_turn_protection import CAST_ENTRY_PROTECTION_CAPABILITY, CAST_ENTRY_PROTECTION_MECHANIC
+    from ..goad_instruction import (
+        HAND_COUNT_UNBLOCKABLE_CAPABILITY, HAND_COUNT_UNBLOCKABLE_MECHANIC,
+        WATCHED_COMBAT_DRAW_CAPABILITY, WATCHED_COMBAT_DRAW_MECHANIC,
+    )
+    from .paid_sacrifice_copy import CAPABILITY as PAID_SACRIFICE_COPY_CAPABILITY, MECHANIC as PAID_SACRIFICE_COPY_MECHANIC
+    from .cast_coin_transform import CAPABILITY as CAST_COIN_CAPABILITY, MECHANIC as CAST_COIN_MECHANIC
+    from .opposing_owner_entry_life import OPPOSING_OWNER_ENTRY_LIFE_CAPABILITY, OPPOSING_OWNER_ENTRY_LIFE_MECHANIC
+    from .owned_commander_amount import OWNED_COMMANDER_AMOUNT_CAPABILITY, OWNED_COMMANDER_AMOUNT_MECHANIC
+    from .departure_counter_copy import DEPARTURE_COUNTER_COPY_CAPABILITY, DEPARTURE_COUNTER_COPY_MECHANIC
+    from .source_death_legendary_counters import CAPABILITY as DEATH_COUNTER_SET_CAPABILITY, MECHANIC as DEATH_COUNTER_SET_MECHANIC
+    from .temporary_declaration_restrictions import SOURCE_CONTROLLED_BLOCK_CAPABILITY, SOURCE_CONTROLLED_BLOCK_MECHANIC
+    from .untap_tap_damage_grant import CAPABILITY as UNTAP_TAP_DAMAGE_CAPABILITY, MECHANIC as UNTAP_TAP_DAMAGE_MECHANIC
+    from .other_attacker_token_modes import CAPABILITY as OTHER_ATTACKERS_CAPABILITY, MECHANIC as OTHER_ATTACKERS_MECHANIC
+    from ..semantic_runtime.mass_sacrifice_reanimate_prior import (
+        MASS_SAC_REANIMATE_PRIOR_CAPABILITY, MASS_SAC_REANIMATE_PRIOR_MECHANIC,
+    )
+    from ..semantic_runtime.graveyard_adventure import (
+        GRAVEYARD_ADVENTURE_CAPABILITY, GRAVEYARD_ADVENTURE_MECHANIC,
+    )
+    mapping = {
+        GRANTED_UNTAP_RESULTS: GRANTED_UNTAP_MECHANIC,
+        OTHER_ATTACKERS_CAPABILITY: OTHER_ATTACKERS_MECHANIC,
+        UNTAP_TAP_DAMAGE_CAPABILITY: UNTAP_TAP_DAMAGE_MECHANIC,
+        SAGA_CHAPTER_GRANT_CAPABILITY: SAGA_CHAPTER_GRANT_MECHANIC,
+        ATTACHED_ACTIVATION_COPY_CAPABILITY: ATTACHED_ACTIVATION_COPY_MECHANIC,
+        CONTROLLER_REDIRECTION_CAPABILITY: CONTROLLER_REDIRECTION_MECHANIC,
+        PAID_SACRIFICE_COPY_CAPABILITY: PAID_SACRIFICE_COPY_MECHANIC,
+        SOURCE_CONTROLLED_BLOCK_CAPABILITY: SOURCE_CONTROLLED_BLOCK_MECHANIC,
+        PAID_WHITE_ENTRY_TARGET_CAPABILITY: PAID_WHITE_ENTRY_TARGET_MECHANIC,
+        CAST_ENTRY_PROTECTION_CAPABILITY: CAST_ENTRY_PROTECTION_MECHANIC,
+        MASS_SAC_REANIMATE_PRIOR_CAPABILITY: MASS_SAC_REANIMATE_PRIOR_MECHANIC,
+        GRAVEYARD_ADVENTURE_CAPABILITY: GRAVEYARD_ADVENTURE_MECHANIC,
+        OPPOSING_OWNER_ENTRY_LIFE_CAPABILITY: OPPOSING_OWNER_ENTRY_LIFE_MECHANIC,
+        OWNED_COMMANDER_AMOUNT_CAPABILITY: OWNED_COMMANDER_AMOUNT_MECHANIC,
+        DRAW_STEP_SETTLEMENT_CAPABILITY: DRAW_STEP_SETTLEMENT_MECHANIC,
+        **_rolled_result_mechanics(),
+        CAST_COIN_CAPABILITY: CAST_COIN_MECHANIC,
+        DEPARTURE_COUNTER_COPY_CAPABILITY: DEPARTURE_COUNTER_COPY_MECHANIC,
+        DEATH_COUNTER_SET_CAPABILITY: DEATH_COUNTER_SET_MECHANIC,
+        COMBAT_PREVENTION_DRAW_CAPABILITY: TEMPORARY_QUOTED_GRANT_MECHANIC,
+        "continuous.ability.temporary_each_color_protection": TEMPORARY_QUOTED_GRANT_MECHANIC,
+        "continuous.ability.temporary_commander_lifelink": TEMPORARY_QUOTED_GRANT_MECHANIC,
+        SOURCE_POWER_COMBAT_TARGET_COUNTER_CAPABILITY: SOURCE_POWER_COMBAT_TARGET_COUNTER_MECHANIC,
+        CONTROLLED_COUNTER_MONSTROSITY_CAPABILITY: CONTROLLED_COUNTER_MONSTROSITY_MECHANIC,
+        TEMPORARY_COMBAT_DRAW_UNBLOCKABLE_CAPABILITY: TEMPORARY_COMBAT_DRAW_UNBLOCKABLE_MECHANIC,
+        POWER_BOUNDED_COMBAT_DRAW_CAPABILITY: POWER_BOUNDED_COMBAT_DRAW_MECHANIC,
+        LIBRARY_IMPRINT_CAPABILITY: LIBRARY_IMPRINT_MECHANIC,
+        LINKED_SAGA_LIBRARY_CAPABILITY: LINKED_SAGA_LIBRARY_MECHANIC,
+        DISCARD_EXILE_CAPABILITY: DISCARD_EXILE_MECHANIC,
+        DISCARDED_CARD_CAST_CAPABILITY: DISCARDED_CARD_CAST_MECHANIC,
+        ATTACK_COUNTER_UNBLOCKABLE_CAPABILITY: ATTACK_COUNTER_UNBLOCKABLE_MECHANIC,
+        LIBRARY_BOTTOM_RESULT_CAPABILITY: LIBRARY_BOTTOM_RESULT_MECHANIC,
+        TEMPORARY_OCCURRENCE_COPY_CAPABILITY: TEMPORARY_OCCURRENCE_COPY_MECHANIC,
+        PLAINS_RETURN_CAPABILITY: PLAINS_RETURN_MECHANIC,
+        PHASE_OUT_CAPABILITY: PHASE_OUT_MECHANIC,
+        TOKEN_RELEASE_CAPABILITY: TOKEN_RELEASE_MECHANIC,
+        RESOLUTION_TARGET_COLOR_CAPABILITY: RESOLUTION_TARGET_COLOR_MECHANIC,
+        DESTRUCTION_CONTROLLER_TOKEN_CAPABILITY: DESTRUCTION_RESULT_MECHANIC,
+        TARGET_EXILE_TOKEN_CAPABILITY: TARGET_EXILE_TOKEN_MECHANIC,
+        CREATURE_SELF_DAMAGE_SET_CAPABILITY: CREATURE_POWER_DAMAGE_MECHANIC,
+        **_SPECIAL_NODE_COVERED_MECHANICS_LITERALS,
+        HAND_COUNT_UNBLOCKABLE_CAPABILITY: HAND_COUNT_UNBLOCKABLE_MECHANIC,
+        WATCHED_COMBAT_DRAW_CAPABILITY: WATCHED_COMBAT_DRAW_MECHANIC,
+        ATTACHMENT_SET_CAPABILITY: ATTACHMENT_SET_MECHANIC,
+        STAT_COUNTER_SET_CAPABILITY: STAT_COUNTER_SET_MECHANIC,
+        REASSIGN_CAPABILITY: REASSIGN_MECHANIC,
+        ARTIFACT_TAP_CAPABILITY: ARTIFACT_TAP_MECHANIC,
+    }
+    _LAZY_IMPORTS_SPECIAL_NODE_COVERED_MECHANICS = (
+        PAID_SACRIFICE_COPY_CAPABILITY,
+        TEMPORARY_LAND_MANA_GRANT_CAPABILITY,
+        TEMPORARY_QUOTED_GRANT_MECHANIC,
+        mapping,
+    )
+    return _LAZY_IMPORTS_SPECIAL_NODE_COVERED_MECHANICS
+
+
 def special_node_covered_mechanics(supplied):
     """Keep special capability coverage with its typed shape routing."""
-    global _LAZY_IMPORTS_SPECIAL_NODE_COVERED_MECHANICS
     if _LAZY_IMPORTS_SPECIAL_NODE_COVERED_MECHANICS is None:
-        from .well_rested_untap import CAPABILITY as GRANTED_UNTAP_RESULTS, MECHANIC as GRANTED_UNTAP_MECHANIC
-        from .attachment_reassignment import CAPABILITY as REASSIGN_CAPABILITY, MECHANIC as REASSIGN_MECHANIC
-        from .controlled_attachment_batch import CAPABILITY as ATTACHMENT_SET_CAPABILITY, MECHANIC as ATTACHMENT_SET_MECHANIC
-        from .creature_stat_counter_set import CAPABILITY as STAT_COUNTER_SET_CAPABILITY, MECHANIC as STAT_COUNTER_SET_MECHANIC
-        from .nonmana_activation_copy import ATTACHED_ACTIVATION_COPY_CAPABILITY, ATTACHED_ACTIVATION_COPY_MECHANIC
-        from .landfall_plains_return import CAPABILITY as PLAINS_RETURN_CAPABILITY, MECHANIC as PLAINS_RETURN_MECHANIC
-        from .artifact_mana_tap_control import EVENT_CAPABILITY as ARTIFACT_TAP_CAPABILITY, MECHANIC as ARTIFACT_TAP_MECHANIC
-        from .controller_damage_redirection import (
-            CAPABILITY as CONTROLLER_REDIRECTION_CAPABILITY, MECHANIC as CONTROLLER_REDIRECTION_MECHANIC,
-        )
-        from .combat_prevention_draw import CAPABILITY as COMBAT_PREVENTION_DRAW_CAPABILITY
-        from ..counter_placement_sets import (
-            SOURCE_POWER_COMBAT_TARGET_COUNTER_CAPABILITY, SOURCE_POWER_COMBAT_TARGET_COUNTER_MECHANIC,
-        )
-        from .controlled_counter_monstrosity import (
-            CONTROLLED_COUNTER_MONSTROSITY_CAPABILITY, CONTROLLED_COUNTER_MONSTROSITY_MECHANIC,
-        )
-        from .temporary_ability_grant import (
-            TEMPORARY_QUOTED_GRANT_MECHANIC, TEMPORARY_COMBAT_DRAW_UNBLOCKABLE_CAPABILITY,
-            TEMPORARY_COMBAT_DRAW_UNBLOCKABLE_MECHANIC,
-            TEMPORARY_LAND_MANA_GRANT_CAPABILITY, POWER_BOUNDED_COMBAT_DRAW_CAPABILITY, POWER_BOUNDED_COMBAT_DRAW_MECHANIC,
-        )
-        from .attack_counter_unblockable import (
-            ATTACK_COUNTER_UNBLOCKABLE_CAPABILITY, ATTACK_COUNTER_UNBLOCKABLE_MECHANIC,
-        )
-        from ..phasing_model import PHASE_OUT_CAPABILITY, PHASE_OUT_MECHANIC
-        from .source_counter_token_release import CAPABILITY as TOKEN_RELEASE_CAPABILITY, MECHANIC as TOKEN_RELEASE_MECHANIC
-        from ..conditional_target_preparation_model import RESOLUTION_TARGET_COLOR_CAPABILITY, RESOLUTION_TARGET_COLOR_MECHANIC
-        from .destruction_result_model import DESTRUCTION_CONTROLLER_TOKEN_CAPABILITY, DESTRUCTION_RESULT_MECHANIC
-        from .targeted_exile_token_results import TARGET_EXILE_TOKEN_CAPABILITY, TARGET_EXILE_TOKEN_MECHANIC
-        from ..creature_power_damage_model import CREATURE_POWER_DAMAGE_MECHANIC, CREATURE_SELF_DAMAGE_SET_CAPABILITY
-        from ..library_bottom_result_model import LIBRARY_BOTTOM_RESULT_CAPABILITY, LIBRARY_BOTTOM_RESULT_MECHANIC
-        from .temporary_occurrence_copy import TEMPORARY_OCCURRENCE_COPY_CAPABILITY, TEMPORARY_OCCURRENCE_COPY_MECHANIC
-        from ..linked_library_imprint_model import (
-            LIBRARY_IMPRINT_CAPABILITY, LIBRARY_IMPRINT_MECHANIC, LINKED_SAGA_LIBRARY_CAPABILITY, LINKED_SAGA_LIBRARY_MECHANIC,
-        )
-        from ..source_entry_cast_information import PAID_WHITE_ENTRY_TARGET_CAPABILITY, PAID_WHITE_ENTRY_TARGET_MECHANIC
-        from .discarded_card_exile import DISCARD_EXILE_CAPABILITY, DISCARD_EXILE_MECHANIC
-        from .discarded_card_cast import DISCARDED_CARD_CAST_CAPABILITY, DISCARDED_CARD_CAST_MECHANIC
-        from .next_personal_turn_protection import CAST_ENTRY_PROTECTION_CAPABILITY, CAST_ENTRY_PROTECTION_MECHANIC
-        from ..goad_instruction import (
-            HAND_COUNT_UNBLOCKABLE_CAPABILITY, HAND_COUNT_UNBLOCKABLE_MECHANIC,
-            WATCHED_COMBAT_DRAW_CAPABILITY, WATCHED_COMBAT_DRAW_MECHANIC,
-        )
-        from .paid_sacrifice_copy import CAPABILITY as PAID_SACRIFICE_COPY_CAPABILITY, MECHANIC as PAID_SACRIFICE_COPY_MECHANIC
-        from .cast_coin_transform import CAPABILITY as CAST_COIN_CAPABILITY, MECHANIC as CAST_COIN_MECHANIC
-        from .opposing_owner_entry_life import OPPOSING_OWNER_ENTRY_LIFE_CAPABILITY, OPPOSING_OWNER_ENTRY_LIFE_MECHANIC
-        from .owned_commander_amount import OWNED_COMMANDER_AMOUNT_CAPABILITY, OWNED_COMMANDER_AMOUNT_MECHANIC
-        from .departure_counter_copy import DEPARTURE_COUNTER_COPY_CAPABILITY, DEPARTURE_COUNTER_COPY_MECHANIC
-        from .source_death_legendary_counters import CAPABILITY as DEATH_COUNTER_SET_CAPABILITY, MECHANIC as DEATH_COUNTER_SET_MECHANIC
-        from .temporary_declaration_restrictions import SOURCE_CONTROLLED_BLOCK_CAPABILITY, SOURCE_CONTROLLED_BLOCK_MECHANIC
-        from .untap_tap_damage_grant import CAPABILITY as UNTAP_TAP_DAMAGE_CAPABILITY, MECHANIC as UNTAP_TAP_DAMAGE_MECHANIC
-        from .other_attacker_token_modes import CAPABILITY as OTHER_ATTACKERS_CAPABILITY, MECHANIC as OTHER_ATTACKERS_MECHANIC
-        from ..semantic_runtime.mass_sacrifice_reanimate_prior import (
-            MASS_SAC_REANIMATE_PRIOR_CAPABILITY, MASS_SAC_REANIMATE_PRIOR_MECHANIC,
-        )
-        from ..semantic_runtime.graveyard_adventure import (
-            GRAVEYARD_ADVENTURE_CAPABILITY, GRAVEYARD_ADVENTURE_MECHANIC,
-        )
-        mapping = {
-            GRANTED_UNTAP_RESULTS: GRANTED_UNTAP_MECHANIC,
-            OTHER_ATTACKERS_CAPABILITY: OTHER_ATTACKERS_MECHANIC,
-            UNTAP_TAP_DAMAGE_CAPABILITY: UNTAP_TAP_DAMAGE_MECHANIC,
-            SAGA_CHAPTER_GRANT_CAPABILITY: SAGA_CHAPTER_GRANT_MECHANIC,
-            ATTACHED_ACTIVATION_COPY_CAPABILITY: ATTACHED_ACTIVATION_COPY_MECHANIC,
-            CONTROLLER_REDIRECTION_CAPABILITY: CONTROLLER_REDIRECTION_MECHANIC,
-            PAID_SACRIFICE_COPY_CAPABILITY: PAID_SACRIFICE_COPY_MECHANIC,
-            SOURCE_CONTROLLED_BLOCK_CAPABILITY: SOURCE_CONTROLLED_BLOCK_MECHANIC,
-            PAID_WHITE_ENTRY_TARGET_CAPABILITY: PAID_WHITE_ENTRY_TARGET_MECHANIC,
-            CAST_ENTRY_PROTECTION_CAPABILITY: CAST_ENTRY_PROTECTION_MECHANIC,
-            MASS_SAC_REANIMATE_PRIOR_CAPABILITY: MASS_SAC_REANIMATE_PRIOR_MECHANIC,
-            GRAVEYARD_ADVENTURE_CAPABILITY: GRAVEYARD_ADVENTURE_MECHANIC,
-            OPPOSING_OWNER_ENTRY_LIFE_CAPABILITY: OPPOSING_OWNER_ENTRY_LIFE_MECHANIC,
-            OWNED_COMMANDER_AMOUNT_CAPABILITY: OWNED_COMMANDER_AMOUNT_MECHANIC,
-            DRAW_STEP_SETTLEMENT_CAPABILITY: DRAW_STEP_SETTLEMENT_MECHANIC,
-            **_rolled_result_mechanics(),
-            CAST_COIN_CAPABILITY: CAST_COIN_MECHANIC,
-            DEPARTURE_COUNTER_COPY_CAPABILITY: DEPARTURE_COUNTER_COPY_MECHANIC,
-            DEATH_COUNTER_SET_CAPABILITY: DEATH_COUNTER_SET_MECHANIC,
-            COMBAT_PREVENTION_DRAW_CAPABILITY: TEMPORARY_QUOTED_GRANT_MECHANIC,
-            "continuous.ability.temporary_each_color_protection": TEMPORARY_QUOTED_GRANT_MECHANIC,
-            "continuous.ability.temporary_commander_lifelink": TEMPORARY_QUOTED_GRANT_MECHANIC,
-            SOURCE_POWER_COMBAT_TARGET_COUNTER_CAPABILITY: SOURCE_POWER_COMBAT_TARGET_COUNTER_MECHANIC,
-            CONTROLLED_COUNTER_MONSTROSITY_CAPABILITY: CONTROLLED_COUNTER_MONSTROSITY_MECHANIC,
-            TEMPORARY_COMBAT_DRAW_UNBLOCKABLE_CAPABILITY: TEMPORARY_COMBAT_DRAW_UNBLOCKABLE_MECHANIC,
-            POWER_BOUNDED_COMBAT_DRAW_CAPABILITY: POWER_BOUNDED_COMBAT_DRAW_MECHANIC,
-            LIBRARY_IMPRINT_CAPABILITY: LIBRARY_IMPRINT_MECHANIC,
-            LINKED_SAGA_LIBRARY_CAPABILITY: LINKED_SAGA_LIBRARY_MECHANIC,
-            DISCARD_EXILE_CAPABILITY: DISCARD_EXILE_MECHANIC,
-            DISCARDED_CARD_CAST_CAPABILITY: DISCARDED_CARD_CAST_MECHANIC,
-            ATTACK_COUNTER_UNBLOCKABLE_CAPABILITY: ATTACK_COUNTER_UNBLOCKABLE_MECHANIC,
-            LIBRARY_BOTTOM_RESULT_CAPABILITY: LIBRARY_BOTTOM_RESULT_MECHANIC,
-            TEMPORARY_OCCURRENCE_COPY_CAPABILITY: TEMPORARY_OCCURRENCE_COPY_MECHANIC,
-            PLAINS_RETURN_CAPABILITY: PLAINS_RETURN_MECHANIC,
-            PHASE_OUT_CAPABILITY: PHASE_OUT_MECHANIC,
-            TOKEN_RELEASE_CAPABILITY: TOKEN_RELEASE_MECHANIC,
-            RESOLUTION_TARGET_COLOR_CAPABILITY: RESOLUTION_TARGET_COLOR_MECHANIC,
-            DESTRUCTION_CONTROLLER_TOKEN_CAPABILITY: DESTRUCTION_RESULT_MECHANIC,
-            TARGET_EXILE_TOKEN_CAPABILITY: TARGET_EXILE_TOKEN_MECHANIC,
-            CREATURE_SELF_DAMAGE_SET_CAPABILITY: CREATURE_POWER_DAMAGE_MECHANIC,
-            "continuous.resolution.target_basic_land_type_choice": "target-basic-land-type-choice",
-            "resolution.effect.controller_experience_draw_discard_damage": "fixed-experience-draw-discard-damage",
-            "token.creation.controller_upkeep_experience": "controller-upkeep-experience-token-quantity",
-            "counter.producer.end_step_controller_experience": "controller-end-step-experience-target-counters",
-            "continuous.resolution.controlled_basic_land_type_choice": "controlled-basic-land-type-choice",
-            "resolution.effect_program.optional_target_result": "fixed-optional-target-characteristic-result",
-            "resolution.effect_program.optional_nonbasic_land_controller_search": "fixed-optional-target-characteristic-result",
-            "permanent.flip.original_source": "optional-counter-end-step-source-flip",
-            "zone.reanimate.returned_creature_counters": "returned-creature-counters",
-            "counter.removal.chosen_kind": "chosen-counter-removal",
-            "resolution.event_player.optional_draw": "fixed-event-player-optional-draw",
-            'library.top.shared_type_optional_reveal': 'private-top-shared-type-reveal',
-            'library.top.revealed_shared_type.resolving_play': 'private-top-shared-type-play',
-            'stack.copy.targeted_fixed_discard_resolution': 'targeted-discard-resolving-copy',
-            'choice.public.planar_vote': 'public-planar-vote',
-            'choice.opponents.public_fame_or_fortune': 'public-fame-or-fortune',
-            'resolution.damage_dealer.subtype_controller_result': 'committed-subtype-damage-controller-result',
-            'resolution.choice.optional_source_damage': 'optional-source-damage-alternate',
-            'resolution.choice.collective_optional_source_damage': 'collective-optional-source-damage',
-            'combat.attack.payment.temporary_protected_defender': 'next-turn-protected-attack-payment',
-            'choice.affected_player.graveyard_exile': 'target-player-graveyard-exile-choice',
-            'quantity_expression.resolution_paid_creature_stat': 'optional-sacrifice-creature-stat-result',
-            'zone.move.owner_bottom_batch': 'private-owner-bottom-order',
-            'counter.producer.time_travel': 'time-travel',
-            'zone.exile.optional_nonland_mana_value_suspend': 'reciprocal-hand-suspend',
-            'damage.batch.target_shared_creature_type': 'shared-creature-type-damage',
-            'zone.reanimate.shared_type_sacrifice_departure': 'shared-type-sacrifice-return',
-            'life.loss.third_current_player': 'third-current-player-life-loss',
-            'keyword.recover.fixed_mana': 'recover-fixed-mana',
-            'keyword.recover.half_current_life': 'recover-half-current-life',
-            'quantity_expression.current_controller_life': 'current-controller-life-effect-amount',
-            'quantity_expression.all_player_turn_life_loss': 'all-player-turn-life-loss-amount',
-            'life.loss.per_player_public_quantity': 'per-player-public-query-life-loss',
-            'damage.batch.per_player_public_quantity': 'per-player-public-query-damage',
-            'damage.batch.per_player_current_life_fraction': 'per-player-current-life-fraction-damage',
-            'quantity_expression.target_player_public_query': 'target-player-public-query-amount',
-            'casting.resolution.targeted_graveyard': 'targeted-resolving-graveyard-cast',
-            'casting.permission.opponents_graveyard_exile_pool': 'opponents-graveyard-exile-pool-cast',
-            'casting.permission.owned_graveyard_until_cleanup_with_exile': 'owned-graveyard-play-exile-turn',
-            "casting.flashback.target_printed_mana_until_cleanup": "target-graveyard-printed-flashback",
-            "library.exile.each_opponent_top_free_one_turn_play": "each-opponent-top-exile-free-one-turn-play",
-            "trigger.etb.discard_two_draw_two_nonland_elementals": "etb-discard-two-draw-two-nonland-elementals",
-            "casting.flashback.graveyard_spell_set_until_cleanup": "graveyard-spell-set-flashback-until-cleanup",
-            'casting.resolution.random_own_graveyard_exile': 'random-own-graveyard-exile-cast',
-            'casting.resolution.graveyard_copies': 'resolving-graveyard-copy-cast',
-            'casting.resolution.fixed_bounded_hand': 'fixed-bounded-hand-free-cast',
-            HAND_COUNT_UNBLOCKABLE_CAPABILITY: HAND_COUNT_UNBLOCKABLE_MECHANIC,
-            WATCHED_COMBAT_DRAW_CAPABILITY: WATCHED_COMBAT_DRAW_MECHANIC,
-            ATTACHMENT_SET_CAPABILITY: ATTACHMENT_SET_MECHANIC,
-            STAT_COUNTER_SET_CAPABILITY: STAT_COUNTER_SET_MECHANIC,
-            REASSIGN_CAPABILITY: REASSIGN_MECHANIC,
-            "zone.mill.optional_land_from_current_owned_graveyard": "scoped-committed-controller-mill",
-            ARTIFACT_TAP_CAPABILITY: ARTIFACT_TAP_MECHANIC,
-        }
-        _LAZY_IMPORTS_SPECIAL_NODE_COVERED_MECHANICS = (
-            PAID_SACRIFICE_COPY_CAPABILITY,
-            TEMPORARY_LAND_MANA_GRANT_CAPABILITY,
-            TEMPORARY_QUOTED_GRANT_MECHANIC,
-            mapping,
-        )
+        _load_special_node_covered_mechanics_cache()
     PAID_SACRIFICE_COPY_CAPABILITY, TEMPORARY_LAND_MANA_GRANT_CAPABILITY, TEMPORARY_QUOTED_GRANT_MECHANIC, mapping = (
         _LAZY_IMPORTS_SPECIAL_NODE_COVERED_MECHANICS
     )

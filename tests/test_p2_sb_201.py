@@ -12,6 +12,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
+from engine_card_fixture_support import place_zone_card
 from quorune.model import CardInstance, PlayerState, StackItem
 from quorune.rules.casting.additional_tap_costs import TeamworkDeclaration
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
@@ -171,11 +172,7 @@ class _FakeSink(ConfigurableEventSink):
             controller=ctrl,
             tapped=tapped,
         )
-        self.state.cards[object_id] = card
-        zone_list = self.players[owner].zones.setdefault(zone, [])
-        if object_id not in zone_list:
-            zone_list.append(object_id)
-        return card
+        return place_zone_card(self.state, card, seat=owner, dedup=True)
 
 
 class TestP2Sb201(unittest.TestCase):

@@ -24,6 +24,14 @@ import time
 import tracemalloc
 from typing import Any, Callable
 
+if __package__:
+    from .tooling_io import write_json as _tooling_write_json
+else:
+    _repo_root = str(Path(__file__).resolve().parents[1])
+    if _repo_root not in sys.path:
+        sys.path.insert(0, _repo_root)
+    from scripts.tooling_io import write_json as _tooling_write_json
+
 PLAYERS = ("A", "B", "C", "D")
 ACTIVE_SEATS = ("A", "B", "C")
 PLAYER_STATES = (("A", True), ("B", True), ("C", True), ("D", False))
@@ -41,7 +49,7 @@ CMP_LESS_THAN_OWN = 0
 CMP_GREATER_THAN_OWN = 1
 
 
-def _configure_imports(repo: str, native_dir: str, *, allow_candidate_abi: bool) -> Any:
+def _configure_imports(repo: str, native_dir: str) -> Any:
     nd = str(Path(native_dir).resolve())
     rp = str(Path(repo).resolve())
     if rp not in sys.path:
@@ -50,17 +58,6 @@ def _configure_imports(repo: str, native_dir: str, *, allow_candidate_abi: bool)
         sys.path.insert(0, nd)
     import _quorune_rules_native as native_mod  # type: ignore
 
-    if allow_candidate_abi and getattr(native_mod, "PUBLIC_POWER_TOTALS_ABI", None) == 3:
-        # Load quorune.native_rules with candidate ABI 3 accepted only inside this benchmark process.
-        nr_path = Path(rp) / "quorune" / "native_rules.py"
-        src = nr_path.read_text(encoding="utf-8")
-        if '"PUBLIC_POWER_TOTALS_ABI": 2' in src:
-            import types
-            mod = types.ModuleType("quorune.native_rules")
-            mod.__file__ = str(nr_path)
-            mod.__package__ = "quorune"
-            exec(compile(src.replace('"PUBLIC_POWER_TOTALS_ABI": 2', '"PUBLIC_POWER_TOTALS_ABI": 3'), str(nr_path), "exec"), mod.__dict__)
-            sys.modules["quorune.native_rules"] = mod
     return native_mod
 
 
@@ -613,11 +610,10 @@ def main() -> int:
     ap.add_argument("--runs", type=int, default=7)
     ap.add_argument("--iters", type=int, default=500)
     ap.add_argument("--alloc-iters", type=int, default=50)
-    ap.add_argument("--allow-candidate-abi", action="store_true")
     ap.add_argument("--json-out", default="")
     args = ap.parse_args()
 
-    native_mod = _configure_imports(args.repo, args.native_dir, allow_candidate_abi=args.allow_candidate_abi)
+    native_mod = _configure_imports(args.repo, args.native_dir)
     print(f"native={native_mod.__file__} PUBLIC_POWER_TOTALS_ABI={getattr(native_mod, 'PUBLIC_POWER_TOTALS_ABI', None)}")
     _run_parity_checks(native_mod)
     print("PARITY CHECKS: ALL PASSED")
@@ -682,8 +678,12 @@ def main() -> int:
             })
 
     if args.json_out:
-        Path(args.json_out).write_text(
-            json.dumps({"native": native_mod.__file__, "plan_lookup": {"uncached": t_uncached, "cached": t_cached}, "results": results}, indent=2),
+        _tooling_write_json(
+            args.json_out,
+            {"native": native_mod.__file__, "plan_lookup": {"uncached": t_uncached, "cached": t_cached}, "results": results},
+            indent=2,
+            sort_keys=False,
+            trailing_newline=False,
             encoding="utf-8",
         )
         print(f"wrote {args.json_out}")

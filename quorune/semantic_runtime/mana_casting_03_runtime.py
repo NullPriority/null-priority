@@ -22,20 +22,21 @@ from .intents import IntentPlan
 from .zone_move_intent import ZoneMoveIntent
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
 from .zone_target_queries import is_targetable_by_keywords_and_protections as shared_is_targetable_by_keywords_and_protections
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_graveyard
-from .semantic_runtime_helpers_02 import shared_in_exile_1ce0ba5a as _in_exile
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
-from .semantic_runtime_helpers_03 import shared_is_creature_72afb50a as _is_creature
-from .semantic_runtime_helpers_03 import shared_card_keywords_d2a2fa31 as _card_keywords
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import card_controller as _card_controller
+from .state_access import card_owner as _card_owner
+from .state_access import on_battlefield as _on_battlefield
+from .state_access import in_graveyard as _in_graveyard
+from .state_access import in_exile as _in_exile
+from .state_access import resolve_card_db as _resolve_card_db
+from .card_type_queries import lookup_card_record_with_attr as _lookup_card_record
+from .card_type_queries import is_creature_or_token_flag as _is_creature
+from .card_type_queries import card_keywords as _card_keywords
+from .op_guarded_effect_binder import make_op_dispatch_binder
 
 
 # === p2_b2_47_runtime ===
@@ -476,15 +477,6 @@ def execute_p2_b2_47_intent(sink: Any, intent: Any) -> tuple[str, Any]:
     raise TypeError(f"Unsupported p2_b2_47 intent {type(intent).__name__}")
 
 
-def bind_p2_b2_47_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op == ASHCLOUD_PHOENIX_OP:
-        return bind_ashcloud_phoenix_return_face_down(host, item, raw_effect)
-    if op == EVERYTHING_COMES_TO_DUST_OP:
-        return bind_everything_comes_to_dust(host, item, raw_effect)
-    return None
-
-
 # === p2_b5_11_runtime ===
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -621,7 +613,7 @@ def _is_targetable_by_galion(
     )
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_list_stat
+from .state_mutators import ensure_stats_list as _ensure_list_stat
 
 
 def _append_card_annotation(card: Any, key: str, value: Any) -> None:
@@ -1288,3 +1280,11 @@ __all__ = [
     "execute_everything_comes_to_dust_intent",
     "execute_p2_b2_47_intent",
 ]
+
+
+bind_p2_b2_47_effect = make_op_dispatch_binder(
+    {
+        ASHCLOUD_PHOENIX_OP: bind_ashcloud_phoenix_return_face_down,
+        EVERYTHING_COMES_TO_DUST_OP: bind_everything_comes_to_dust,
+    }
+)

@@ -67,14 +67,14 @@ P2_B4_07_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
 def _resolve_db(host_or_query: Any) -> Any:
     return getattr(host_or_query, "db", None) or getattr(host_or_query, "card_db", None)
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
 from .library_shuffle import shuffle_library_with_method
 from .event_logging import log_minimal_event
 

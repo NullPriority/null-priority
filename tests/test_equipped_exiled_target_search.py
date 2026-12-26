@@ -18,13 +18,13 @@ from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.exiled_target_library_search import EXILED_TARGET_SEARCH_CAPABILITY, exiled_target_search_effects
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune import zone_transitions
 from quorune.zone_transitions import ZoneTransitionOwner
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 import test_mutate_cast_native as mutate_fixtures
+from runtime_assertion_support import assert_pilot_action_result
 
 
 ORIGINAL = "Sword of Hearth and Home"
@@ -64,11 +64,7 @@ class EquippedExiledTargetSearchTests(InheritedNativeFixture, unittest.TestCase)
         return int(game.state.players["A"].stats.get("shuffle_count", 0))
 
     def submit(self, game, seat, command, *, valid=True):
-        before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertEqual(valid, result.ok, result.summary)
-        if not valid:
-            self.assertEqual(before, authoritative_state_hash(game.state))
+        return assert_pilot_action_result(self, game, seat, command, expected_ok=valid)
 
     def assert_private(self, game, *cards):
         for seat in "BCD":

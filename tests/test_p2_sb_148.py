@@ -75,6 +75,7 @@ from quorune.semantic_runtime.combat_triggers_13_runtime import (
     nascent_metamorph_copy_rider,
 )
 from session_fixture_support import make_deck as _make_deck
+from tests.engine_card_fixture_support import place_zone_card
 
 
 class TestP2Sb148(unittest.TestCase):
@@ -149,14 +150,7 @@ class TestP2Sb148(unittest.TestCase):
             owner=owner,
             controller=ctrl,
         )
-        engine.state.cards[object_id] = card
-        target_player = ctrl if zone == "battlefield" else owner
-        zlist = engine.state.players[target_player].zones.setdefault(zone, [])
-        if to_top_of_library and zone == "library":
-            zlist.insert(0, object_id)
-        else:
-            zlist.append(object_id)
-        return card
+        return place_zone_card(engine.state, card, seat=ctrl if zone == "battlefield" else owner, insert_front=to_top_of_library and zone == "library")
 
     # ------------------------------------------------------------------
     # Spec, compiler, and registry wiring

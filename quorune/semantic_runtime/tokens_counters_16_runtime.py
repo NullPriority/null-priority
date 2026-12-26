@@ -4,6 +4,8 @@ Bundles: p2_b3_43_runtime, p2_b6_37_runtime
 """
 from __future__ import annotations
 
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
+
 from dataclasses import dataclass
 from typing import Any, Mapping
 
@@ -14,11 +16,11 @@ from .context import (
     shared_resolve_state_cards,
     shared_resolve_state_player,
 )
-from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
-from .semantic_runtime_helpers_01 import shared_ensure_stats_dict_a85c4446 as _ensure_stats_dict
+from .card_lookup import card_by_ref_strict as _card_by_ref
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .event_logging import log_sink_event as _log_event
+from .state_mutators import ensure_stats_dict_if_none as _ensure_stats_dict
 def _card_by_object_id_or_ref(host_or_query: Any, ident: str) -> Any | None:
     if not ident:
         return None
@@ -30,7 +32,7 @@ def _card_by_object_id_or_ref(host_or_query: Any, ident: str) -> Any | None:
         (card for card in cards.values() if getattr(card, "ref", None) == ident),
         None,
     )
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from .effect_source_binding import bind_controller_source_object_fields as _bind_source_object_fields
 from .card_type_queries import (
     card_record_for as shared_card_record_for,
     card_type_line_ordered as shared_card_type_line_ordered,
@@ -1096,16 +1098,7 @@ def execute_p2_b6_37_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # ---------------------------------------------------------------------------
 
 
-def bind_p2_b6_37_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_37_OPS:
-        return None
-    controller, source_ref, source_object_id, bound = _bind_source_object_fields(item, raw_effect, op)
-    return bound
+bind_p2_b6_37_effect = make_op_guarded_effect_binder(P2_B6_37_OPS, _bind_source_object_fields)
 
 
 __all__ = [

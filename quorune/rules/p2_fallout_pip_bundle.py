@@ -319,13 +319,15 @@ class OverseerCombatResult:
     reflexive_triggered: bool
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "paid": self.paid,
-            "quest_counters_removed": dict(self.quest_counters_removed),
-            "buffed_creature_ids": list(self.buffed_creature_ids),
-            "vigilance_granted_ids": list(self.vigilance_granted_ids),
-            "reflexive_triggered": self.reflexive_triggered,
-        }
+        return _value_record_to_dict(
+            self,
+            __class__,
+            convert={
+                "quest_counters_removed": "dict",
+                "buffed_creature_ids": "list",
+                "vigilance_granted_ids": "list",
+            },
+        )
 
 
 def resolve_overseer_beginning_of_combat(

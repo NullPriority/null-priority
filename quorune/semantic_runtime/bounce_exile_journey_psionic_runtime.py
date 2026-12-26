@@ -28,7 +28,7 @@ from typing import Any
 from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

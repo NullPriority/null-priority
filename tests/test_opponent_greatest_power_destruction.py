@@ -31,6 +31,7 @@ from quorune.semantic_choices.opponent_greatest_power_destruction import (
 )
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -151,9 +152,7 @@ class OpponentGreatestPowerDestructionTests(InheritedNativeFixture, unittest.Tes
         return game.state.cards[card.object_id].zone
 
     def _reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def _choose(self, game, card):
         result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "objects": [card.ref]})

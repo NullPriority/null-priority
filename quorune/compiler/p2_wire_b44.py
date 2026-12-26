@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from .gated_node import build_gated_triggered_node
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan
+from .ir_model import OracleFaceIR, SourceSpan
 from .p2_face_registry import register_face_handler
 from .p2_wire_helpers import normalize_line
 
@@ -25,10 +25,6 @@ _MAGUS_DEFENSE_TEXT = "• Defense! — Put a shield counter on target creature.
 _MAGUS_FIGHT_TEXT = "• Fight! — This creature fights up to one target creature an opponent controls."
 
 
-def _norm(text: str, material_line_for: Any) -> str:
-    return normalize_line(material_line_for(text))
-
-
 def _kept_residuals_for_nodes(face: OracleFaceIR, replaced_indices: set[int]) -> list[Any]:
     removed_ids = {
         rid
@@ -37,55 +33,6 @@ def _kept_residuals_for_nodes(face: OracleFaceIR, replaced_indices: set[int]) ->
         for rid in node.residual_ids
     }
     return [r for r in face.residuals if r.residual_id not in removed_ids]
-
-
-def _make_gated_node(
-    face: OracleFaceIR,
-    node: OracleNode,
-    residuals: list[Any],
-    *,
-    kind: str,
-    active_zone: str,
-    template_id: str,
-    effect: dict[str, Any],
-    mechanics: tuple[str, ...],
-    reason: str,
-    dependencies: tuple[str, ...],
-    capability_registry: Any,
-    capability_profile: str,
-    event: str | None = None,
-    event_condition: dict[str, Any] | None = None,
-    override_text: str | None = None,
-    override_span: SourceSpan | None = None,
-) -> OracleNode:
-    span = (
-        override_span
-        if override_span is not None
-        else SourceSpan(node.span.start, node.span.end, node.span.line)
-    )
-    text = (
-        override_text
-        if override_text is not None
-        else face.oracle_text[span.start : span.end]
-    )
-    return build_gated_triggered_node(
-        node_id=node.node_id,
-        line=text,
-        span=span,
-        dependencies=dependencies,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-        residuals=residuals,
-        active_zone=active_zone,
-        event=event,
-        event_condition=event_condition,
-        lowerable=False,
-        reason=reason,
-        template_id=template_id,
-        effects=(effect,),
-        mechanics=mechanics,
-        runtime_coverage=(),
-    )
 
 
 @register_face_handler(
@@ -103,16 +50,16 @@ def compile_magus_sisters_faces(
     """Lower Summon: Magus Sisters modal chapter header + 3 bullets, preserving keyword node."""
     updated: list[OracleFaceIR] = []
     expected_norms = (
-        _norm(_MAGUS_HEADER_TEXT, material_line_for),
-        _norm(_MAGUS_COMBINE_TEXT, material_line_for),
-        _norm(_MAGUS_DEFENSE_TEXT, material_line_for),
-        _norm(_MAGUS_FIGHT_TEXT, material_line_for),
+        normalize_line(material_line_for(_MAGUS_HEADER_TEXT)),
+        normalize_line(material_line_for(_MAGUS_COMBINE_TEXT)),
+        normalize_line(material_line_for(_MAGUS_DEFENSE_TEXT)),
+        normalize_line(material_line_for(_MAGUS_FIGHT_TEXT)),
     )
     for face in faces:
         if face.face_name != SUMMON_MAGUS_SISTERS_NAME or len(face.nodes) < 4:
             updated.append(face)
             continue
-        actual_norms = tuple(_norm(n.text, material_line_for) for n in face.nodes[:4])
+        actual_norms = tuple(normalize_line(material_line_for(n.text)) for n in face.nodes[:4])
         if actual_norms != expected_norms:
             updated.append(face)
             continue
@@ -122,31 +69,31 @@ def compile_magus_sisters_faces(
         end = face.nodes[3].span.end
         combined_span = SourceSpan(start, end, face.nodes[0].span.line)
         combined_text = face.oracle_text[start:end]
-        modal_node = _make_gated_node(
-            face,
-            face.nodes[0],
-            residuals,
-            kind="triggered_ability",
+        modal_node = build_gated_triggered_node(
+            node_id=face.nodes[0].node_id,
+            line=combined_text,
+            span=combined_span,
+            dependencies=SUMMON_MAGUS_SISTERS_DEPENDENCIES,
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+            residuals=residuals,
             active_zone="battlefield",
             event="saga.chapter",
             event_condition={"chapters": [1, 2, 3]},
+            lowerable=False,
+            reason=(
+                "Summon: Magus Sisters requires random eligible-mode selection before "
+                "targets, shield counters, and up-to-one fight."
+            ),
             template_id=MAGUS_SISTERS_MODAL_TEMPLATE_ID,
-            effect={"op": "p2_b44_magus_sisters_modal", "version": 1},
+            effects=({"op": "p2_b44_magus_sisters_modal", "version": 1},),
             mechanics=(
                 "p2-b44-summon-magus-sisters",
                 "cr-122-counters",
                 "cr-701-fight",
                 "cr-714-saga-cards",
             ),
-            reason=(
-                "Summon: Magus Sisters requires random eligible-mode selection before "
-                "targets, shield counters, and up-to-one fight."
-            ),
-            dependencies=SUMMON_MAGUS_SISTERS_DEPENDENCIES,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-            override_text=combined_text,
-            override_span=combined_span,
+            runtime_coverage=(),
         )
         new_nodes = (modal_node, *face.nodes[4:])
         updated.append(

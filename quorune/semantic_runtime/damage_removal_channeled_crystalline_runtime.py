@@ -25,11 +25,12 @@ from ..continuous_effect_model import (
     Layer,
 )
 from .context import SemanticNodeError, shared_require_version_flag
-from .semantic_runtime_helpers_03 import shared_bind_raw_actor_source_ref
+from .effect_source_binding import bind_raw_actor_source_ref as shared_bind_raw_actor_source_ref
 from .zone_move_intent import ZoneMoveRequest, _is_zone_transition_host, dispatch_zone_move
 from .card_type_queries import (
     card_has_type_via_parts as shared_card_has_type_via_parts,
     card_type_line_ordered as shared_card_type_line_ordered,
+    is_creature_card_checked,
 )
 
 # ---------------------------------------------------------------------------
@@ -90,15 +91,15 @@ P2_B4_26_OPS: frozenset[str] = frozenset(
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_f35c3c72 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref_strict as _card_by_object_id_or_ref
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -174,11 +175,9 @@ def _card_data_snapshot(host_or_query: Any, card: Any) -> dict[str, Any]:
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(
+        host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts,
+    )
 
 
 def _is_planeswalker(host_or_query: Any, card: Any) -> bool:
@@ -189,10 +188,10 @@ def _is_creature_or_planeswalker(host_or_query: Any, card: Any) -> bool:
     return _is_creature(host_or_query, card) or _is_planeswalker(host_or_query, card)
 
 
-from .semantic_runtime_helpers_02 import shared_on_battlefield_19a2d8a1 as _on_battlefield
+from .state_access import is_battlefield_permanent as _on_battlefield
 
 
-from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
+from .state_access import card_controller as _card_controller
 from .event_logging import log_event_with_id
 
 
@@ -515,33 +514,32 @@ P2_B4_26_INTENT_TYPES: tuple[type, ...] = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_26_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B4_26_OPS:
-        return None
+from .op_guarded_effect_binder import (
+    OpBindRule,
+    make_declarative_op_effect_binder,
+)
+
+
+def _bind_p2_b4_26_base(
+    host: Any, item: Any, raw_effect: Mapping[str, Any], op: Any
+) -> dict[str, Any]:
     shared_require_version_flag(raw_effect, "p2_b4_26_version", op)
+    return shared_bind_raw_actor_source_ref(item, raw_effect)
 
-    bound = shared_bind_raw_actor_source_ref(item, raw_effect)
 
-    ctx = getattr(item, "context", None) or {}
-    if op == CHANNELED_FORCE_COST_OP:
-        for key in ("x_value", "discard_refs", "card_refs"):
-            if key not in bound and key in ctx:
-                bound[key] = ctx[key]
-    elif op == CHANNELED_FORCE_RESOLVE_OP:
-        for key in ("x_value", "target_player", "damage_target_ref", "skip_damage_target"):
-            if key not in bound and key in ctx:
-                bound[key] = ctx[key]
-    elif op == CRYSTALLINE_RESONANCE_OP:
-        for key in ("target_ref", "copy_target_ref", "should_copy", "decline", "cycling_player"):
-            if key not in bound and key in ctx:
-                bound[key] = ctx[key]
-
-    return bound
+bind_p2_b4_26_effect = make_declarative_op_effect_binder(
+    P2_B4_26_OPS,
+    _bind_p2_b4_26_base,
+    rules={
+        CHANNELED_FORCE_COST_OP: OpBindRule(copy_context_keys=("x_value", "discard_refs", "card_refs")),
+        CHANNELED_FORCE_RESOLVE_OP: OpBindRule(
+            copy_context_keys=("x_value", "target_player", "damage_target_ref", "skip_damage_target"),
+        ),
+        CRYSTALLINE_RESONANCE_OP: OpBindRule(
+            copy_context_keys=("target_ref", "copy_target_ref", "should_copy", "decline", "cycling_player"),
+        ),
+    },
+)
 
 
 # ---------------------------------------------------------------------------

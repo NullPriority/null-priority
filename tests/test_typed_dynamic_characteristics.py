@@ -43,6 +43,7 @@ from common import assert_saved_fixture_replay
 from card_setup_support import find_owned_printed_card
 from fixture_db_support import attach_fixture_db_deck
 from tests.engine_card_fixture_support import bind_witness_methods
+from stub_state_support import NoRulingsDatabase
 
 
 CONDITIONAL_HANDLER = "ability.static.conditional-keyword.v1"
@@ -65,11 +66,7 @@ DYNAMIC_FRAGMENT = {
 }
 
 
-class _NoRulingsDatabase:
-    @staticmethod
-    def rulings(record):
-        del record
-        return ()
+_NoRulingsDatabase = NoRulingsDatabase
 
 
 def _permanent(text: str, *, suffix: int, name: str) -> CardRecord:

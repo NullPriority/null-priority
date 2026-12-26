@@ -17,10 +17,10 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.life_gain_permission import TEMPORARY_LIFE_TOTAL_PROHIBITION_CAPABILITY
 from quorune.life_state import available_life_for_payment, prepare_life_payment
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.life_prohibitions import life_payment_prohibited
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_pilot_action_result
 
 
 ORIGINAL = "Flare of Fortitude"
@@ -58,11 +58,7 @@ class TemporaryLifeTotalAndPermanentProtectionTests(InheritedNativeFixture, unit
         return {row["id"]: row for row in game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]}
 
     def submit(self, game, seat, command, *, valid=True):
-        before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertEqual(valid, result.ok, result.summary)
-        if not valid:
-            self.assertEqual(before, authoritative_state_hash(game.state))
+        return assert_pilot_action_result(self, game, seat, command, expected_ok=valid)
 
     def keywords(self, game, card):
         current = game.state.cards[card.object_id]

@@ -83,6 +83,7 @@ from quorune.tap_state import tap_declared_attackers
 from native_database_fixture import native_database_teardown
 from fixture_db_support import attach_fixture_db_deck
 from tests.engine_card_fixture_support import bind_witness_methods
+from stub_state_support import NoRulingsDatabase
 
 
 HANDLER_ID = "continuous.ability.fixed-query-keyword-grant.v1"
@@ -158,11 +159,7 @@ COMPLETE_CARD_LOWER_BOUND = (
 )
 
 
-class _NoRulingsDatabase:
-    @staticmethod
-    def rulings(record):
-        del record
-        return ()
+_NoRulingsDatabase = NoRulingsDatabase
 
 
 def _permanent(

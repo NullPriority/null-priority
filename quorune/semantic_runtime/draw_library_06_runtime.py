@@ -15,27 +15,16 @@ from .context import (
     shared_resolve_state_player,
 )
 from .intents import IntentPlan
-def _stack_source_ids(host: Any, item: Any) -> tuple[str | None, str | None]:
-    src_oid = item.source_object_id
-    src_lid = item.context.get("source_logical_object_id") if isinstance(item.context, Mapping) else None
-    if not src_lid and src_oid:
-        source_card = host.state.cards.get(src_oid)
-        if source_card is not None:
-            src_lid = source_card.logical_object_id
-    return (
-        src_oid if isinstance(src_oid, str) and src_oid else None,
-        src_lid if isinstance(src_lid, str) and src_lid else None,
-    )
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_6554e55c as _current_turn_sequence
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
-from .semantic_runtime_helpers_02 import shared_card_by_ref_e07b1332 as _card_by_ref
-from .semantic_runtime_helpers_02 import shared_card_by_oid_687b2761 as _card_by_oid
-from .semantic_runtime_helpers_01 import shared_card_db_entry_39b59279 as _card_db_entry
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .stack_item_queries import stack_source_ids as _stack_source_ids
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence_direct as _current_turn_sequence
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_sink_event as _log_event
+from .card_lookup import card_by_key_or_ref_str as _card_by_ref
+from .card_lookup import card_by_oid as _card_by_oid
+from .card_type_queries import card_db_entry_by_oracle_id as _card_db_entry
+from .effect_source_binding import bind_controller_source_object_fields as _bind_source_object_fields
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
 from ..characteristic_evaluation import effective_type_line, type_parts
 
 
@@ -695,15 +684,12 @@ def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
     return frozenset(colors)
 
 
+from .card_type_queries import is_creature_card_checked
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def is_green_creature_spell(host_or_query: Any, card: Any) -> bool:

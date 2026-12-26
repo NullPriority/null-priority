@@ -17,9 +17,9 @@ from .context import (
 from .intents import IntentPlan
 from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
 def _ensure_card_annotations_dict(card: Any) -> dict[str, Any]:
@@ -31,8 +31,8 @@ def _ensure_card_annotations_dict(card: Any) -> dict[str, Any]:
     return new_ann
 
 
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_03 import shared_build_teamwork_declaration_explicit
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
+from .teamwork_cost import build_teamwork_declaration_explicit as shared_build_teamwork_declaration_explicit
 
 
 # === p2_b2_01_runtime ===
@@ -559,15 +559,12 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
     return effective_type_line(host_or_query, card)
 
 
+from .card_type_queries import is_creature_card_checked
 from .event_logging import log_event_with_id
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def _is_spider(host_or_query: Any, card: Any) -> bool:

@@ -66,21 +66,21 @@ P2_B5_55_OPS: frozenset[str] = frozenset(
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-
-
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_02 import shared_card_controller_811a1a86 as _card_controller
+
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_02 import shared_card_owner_fb9a405c as _card_owner
+from .state_access import card_controller as _card_controller
+
+
+from .state_access import card_owner as _card_owner
 
 
 def _card_name(card: Any) -> str:
@@ -129,7 +129,7 @@ def _is_pipsqueak_card(card: Any) -> bool:
     return card_has_semantic_capability(card, PIPSQUEAK_CAPABILITY)
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
+from .event_logging import log_event_raw_active as _log_event
 
 
 def _move_card_to_zone(

@@ -25,6 +25,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from runtime_assertion_support import assert_pilot_action_result
 
 
 class GrantedKeywordEventCompilerTests(unittest.TestCase):
@@ -267,13 +268,7 @@ class TemporaryPaidFirebendingTests(InheritedNativeFixture, unittest.TestCase):
                         "commands": len(game.commands)}, indent=2) + "\n", encoding="utf-8")
 
     def act(self, game, seat, command, *, accepted=True):
-        from quorune.record import authoritative_state_hash
-
-        state_hash = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertEqual(accepted, result.ok, result.summary)
-        if not accepted:
-            self.assertEqual(state_hash, authoritative_state_hash(game.state))
+        return assert_pilot_action_result(self, game, seat, command, expected_ok=accepted)
 
     def actions(self, game):
         self.priority(game, "A")

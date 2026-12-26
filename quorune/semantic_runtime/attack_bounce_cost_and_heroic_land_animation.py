@@ -10,17 +10,15 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_card_owner_b8fc6491 as _card_owner,
-    shared_card_record_for_1d70c5ca as _card_record_for,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_resolve_state_87928090 as _resolve_state,
+from .state_access import (
+    card_controller as _card_controller,
+    card_owner as _card_owner,
+    resolve_state as _resolve_state,
 )
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-)
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
+from .event_logging import log_sink_event as _log_event
+from .card_lookup import card_by_ref as _card_by_ref
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -107,10 +105,10 @@ ATTACK_BOUNCE_COST_AND_HEROIC_LAND_ANIMATION_INTENT_TYPES: tuple[type[Any], ...]
 # ---------------------------------------------------------------------------
 
 
-from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
+from .state_access import state_cards_list as _iter_state_cards
 
 
-from .semantic_runtime_helpers_01 import shared_current_turn_sequence_with_default as _current_turn_sequence
+from .state_access import current_turn_sequence_with_default as _current_turn_sequence
 
 
 def _current_combat_index(host_or_query: Any, explicit: int | None = None) -> int:
@@ -126,7 +124,7 @@ def _current_combat_index(host_or_query: Any, explicit: int | None = None) -> in
     return 1
 
 
-from .semantic_runtime_helpers_03 import shared_card_type_parts_lower_frozen as _card_type_parts
+from .card_type_queries import card_type_parts_lower_frozen as _card_type_parts
 
 
 def _is_phased_out(card: Any) -> bool:

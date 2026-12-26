@@ -13,13 +13,14 @@ from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_types_f2200280 as _card_types
+from .state_access import resolve_state as _resolve_state
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_type_queries import card_types_with_added as _card_types
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
-from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_event_main1_strict as _log_event
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from .op_guarded_effect_binder import make_op_dispatch_binder
 
 
 # === p2_b1_16_runtime ===
@@ -962,19 +963,6 @@ def expire_bigger_on_the_inside_cascade_grants(stats: dict[str, Any]) -> None:
 # ---------------------------------------------------------------------------
 
 
-def bind_p2_b1_16_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op == NERD_RAGE_ATTACK_OP:
-        return bind_nerd_rage_attack_buff(host, item, raw_effect)
-    if op == OVERENCUMBERED_ETB_OP:
-        return bind_overencumbered_etb_tokens(host, item, raw_effect)
-    if op == OVERENCUMBERED_COMBAT_OP:
-        return bind_overencumbered_begin_combat_tax(host, item, raw_effect)
-    if op == BIGGER_ON_THE_INSIDE_OP:
-        return bind_bigger_on_the_inside_activated(host, item, raw_effect)
-    return None
-
-
 P2_B1_16_HANDLERS = (
     NerdRageAttackBuffHandler(),
     OverencumberedEtbTokensHandler(),
@@ -1341,3 +1329,13 @@ __all__ = [
     "overencumbered_blocks_combat_attacks",
     "pending_bigger_on_the_inside_cascade_count",
 ]
+
+
+bind_p2_b1_16_effect = make_op_dispatch_binder(
+    {
+        NERD_RAGE_ATTACK_OP: bind_nerd_rage_attack_buff,
+        OVERENCUMBERED_ETB_OP: bind_overencumbered_etb_tokens,
+        OVERENCUMBERED_COMBAT_OP: bind_overencumbered_begin_combat_tax,
+        BIGGER_ON_THE_INSIDE_OP: bind_bigger_on_the_inside_activated,
+    }
+)

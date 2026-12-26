@@ -23,7 +23,8 @@ from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_resolve_state_cards, shared_resolve_state_player
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from .card_type_queries import card_type_line_ordered
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -87,34 +88,22 @@ P2_B7_13_OPS: frozenset[str] = frozenset(
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl:
-            return rec_tl
-    return ""
+    return card_type_line_ordered(host_or_query, card, steps=("ann", "rec"), record_for_fn=_card_record_for, require_card=True, require_str=True, require_strip=False)
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
@@ -131,7 +120,7 @@ def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
     return frozenset(types_found)
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
 def _log_event(
@@ -144,7 +133,7 @@ def _log_event(
     log_event_with_defaults(sink, actor, code, summary, details, turn_sequence_fn=_current_turn_sequence, default_phase="main1", default_step="main1")
 
 
-from .semantic_runtime_helpers_02 import shared_draw_one_card_dcb33937 as _draw_one_card
+from .card_movement import draw_one_card_bool as _draw_one_card
 from .event_logging import log_event_with_defaults
 
 
@@ -579,25 +568,23 @@ def execute_p2_b7_13_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b7_13_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B7_13_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
+def _make_bind_p2_b7_13_effect():
+    from .op_guarded_effect_binder import (
+        OpBindRule,
+        from_fields_binder,
+        make_declarative_op_effect_binder,
+    )
 
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == LOREHOLD_COMMAND_OP:
-            for key in ("modes", "damage_target_ref", "life_target_seat", "sacrifice_ref"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
-        elif op == METEOR_SWARM_OP:
-            for key in ("x_value", "damage_division"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
+    return make_declarative_op_effect_binder(
+        P2_B7_13_OPS,
+        from_fields_binder(_bind_source_fields),
+        {
+            LOREHOLD_COMMAND_OP: OpBindRule(
+                copy_context_keys=("modes", "damage_target_ref", "life_target_seat", "sacrifice_ref")
+            ),
+            METEOR_SWARM_OP: OpBindRule(copy_context_keys=("x_value", "damage_division")),
+        },
+    )
 
-    return bound
+
+bind_p2_b7_13_effect = _make_bind_p2_b7_13_effect()

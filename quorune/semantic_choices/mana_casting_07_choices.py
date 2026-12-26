@@ -15,6 +15,7 @@ from ..semantic_runtime.mana_casting_08_runtime import (
     SUMMONS_NAME,
     SummonsOfSarumanCastChoiceIntent,
 )
+from .handler_mixins import TeamworkKeywordCastTimeHandlerMixin
 from .model import (
     ObjectChoice,
     ScalarChoice,
@@ -418,7 +419,7 @@ class TheFantasticFourChoiceHandler:
 # ---------------------------------------------------------------------------
 
 @dataclass(frozen=True, slots=True)
-class TooEvilToStayDeadKeywordChoiceHandler:
+class TooEvilToStayDeadKeywordChoiceHandler(TeamworkKeywordCastTimeHandlerMixin):
     operation: str = TOO_EVIL_TO_STAY_DEAD_KEYWORD_OP
     handler_id: str = TOO_EVIL_TO_STAY_DEAD_KEYWORD_HANDLER_ID
     schema_version: int = 1
@@ -428,19 +429,6 @@ class TooEvilToStayDeadKeywordChoiceHandler:
     continuation_fields: tuple[str, ...] = ()
     replay_fixture: str = "too_evil_to_stay_dead_keyword"
 
-    def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        return automatic_preparation(
-            continuation_effect=None,
-            reason="teamwork_keyword_cast_time_cost",
-        )
-
-    def complete(
-        self,
-        effect: Mapping[str, Any],
-        response: Any,
-        context: Any,
-    ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion()
 
 
 # ---------------------------------------------------------------------------

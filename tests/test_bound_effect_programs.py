@@ -49,7 +49,6 @@ from scripts.work_selection_cohort_measurements import _bound_effect_program_mea
 from scripts import work_selection_cohort_measurements as cohort_measurements
 from quorune.compiler.unlock_frontier import analyze_card_unlocks
 from native_database_fixture import native_database_teardown
-from tests.engine_card_fixture_support import bind_witness_methods
 
 
 FIXTURE = ROOT / "tests/fixtures/bound-effect-program-cards.json"

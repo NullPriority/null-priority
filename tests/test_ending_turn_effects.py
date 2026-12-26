@@ -16,9 +16,9 @@ from quorune.carddb import CardDatabase
 from quorune.compiler.extra_turn_templates import FIXED_END_TURN_CAPABILITY
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_pilot_action_result
 
 
 class EndingTurnEffectTests(InheritedNativeFixture, unittest.TestCase):
@@ -40,11 +40,7 @@ class EndingTurnEffectTests(InheritedNativeFixture, unittest.TestCase):
         cls.use_database(path)
 
     def submit(self, game, seat, command, valid=True):
-        before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertEqual(valid, result.ok, result.summary)
-        if not valid:
-            self.assertEqual(before, authoritative_state_hash(game.state))
+        return assert_pilot_action_result(self, game, seat, command, expected_ok=valid)
 
     def assert_new_program(self, game, card):
         self.assert_closed(game, card)

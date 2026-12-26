@@ -38,8 +38,7 @@ def prepare_shuffle(effect, context):
     return _automatic(effect, "Reveal from the shuffled library.", (intent,), _phase(REVEAL, context))
 
 
-def _identity(row):
-    return LibrarySelectionObjectIdentity(row.object_id, row.logical_object_id, row.ref)
+from .response_ref_lists import library_selection_identity as _identity
 
 
 def _reveal(effect, context):

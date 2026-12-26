@@ -40,10 +40,12 @@ Established retirement patterns:
   (`9 → 22`, `1,639` total handlers, `0` collisions); all 9 `p2_wire_*.py`
   modules use `@register_face_handler(..., source="<stem>")` (`trample_menace`
   retains compat `P2_FACE_HANDLERS` metadata string).
-- Numbered helper buckets retire directly into their semantic owners:
-  `semantic_choice_helpers_03.py` -> `model.py`,
-  `semantic_choice_helpers_02.py` -> `response_extraction.py` + owners, and
-  `semantic_runtime_helpers_12.py` -> leaf `context.py`.
+- Numbered helper buckets retire directly into their semantic owners. For
+  example, the historical, now-deleted bucket names
+  `semantic_choice_helpers_03.py`, `semantic_choice_helpers_02.py`, and
+  `semantic_runtime_helpers_12.py` were already migrated into `model.py`,
+  `response_extraction.py` + canonical owners, and leaf `context.py`,
+  respectively; do not look for those deleted filenames.
 - Keep shared test-support `.lookup()` helpers pure (`fixture_db_support.py`,
   `runtime_assertion_support.py`, `session_fixture_support.py`).
 

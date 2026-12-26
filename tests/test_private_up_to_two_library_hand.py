@@ -13,6 +13,7 @@ from quorune.variable_library_selection_model import (
     VARIABLE_UP_TO_TWO_HAND_SELECTION_VERSION, validate_variable_library_selection,
 )
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 SHADOW = "Shadow Prophecy"
@@ -77,9 +78,7 @@ class PrivateUpToTwoLibraryHandTests(InheritedNativeFixture, unittest.TestCase):
         return context, objects
 
     def reject(self, game, seat, fields):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, {"action_id": "choose", **fields})
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, {"action_id": "choose", **fields})
 
     def choose(self, game, cards):
         result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": cards})

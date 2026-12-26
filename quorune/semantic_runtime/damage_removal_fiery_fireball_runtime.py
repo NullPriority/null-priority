@@ -136,13 +136,13 @@ def validate_fiery_justice_division(
 # State inspection helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_object_id_or_ref_8f7d3371 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -199,7 +199,7 @@ def legal_damage_targets(host_or_query: Any) -> tuple[str, ...]:
     return tuple(player_targets + perm_targets)
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 from .event_logging import log_event_with_defaults
 
 

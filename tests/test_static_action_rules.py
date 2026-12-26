@@ -46,13 +46,11 @@ from quorune.semantic_runtime.untap_steps import current_untap_step_plan
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from engine_advance_support import reset_session_checkpoint_and_logs
+from tests.engine_card_fixture_support import place_zone_card
+from stub_state_support import NoRulingsDatabase
 
 
-class _NoRulingsDatabase:
-    @staticmethod
-    def rulings(record):
-        del record
-        return ()
+_NoRulingsDatabase = NoRulingsDatabase
 
 
 def _permanent(text: str, *, suffix: int) -> CardRecord:
@@ -269,8 +267,7 @@ class StaticActionRuleRuntimeTests(unittest.TestCase):
             known_to=[],
             revealed_to=[],
         )
-        engine.state.cards[card.object_id] = card
-        engine.state.players[seat].zones[zone].append(card.object_id)
+        place_zone_card(engine.state, card, seat=seat, strict=True)
         register_generated_programs(
             self.db,
             engine.semantics,

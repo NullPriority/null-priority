@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, keep_all, make_session, pass_current
+from common import ROOT, assert_fixture_replays, keep_all, make_session, pass_current
 from scripts.build_test_database import build_fixture_database, compact_ci_fixture_paths
 from quorune.carddb import CardDatabase
 from quorune.card_programs import bind_card_program_runtime
@@ -109,12 +109,7 @@ class CountedLibrarySearchTests(unittest.TestCase):
         self.fail("Printed search did not become available")
 
     def assert_replay(self, session):
-        expected = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as directory:
-            session.save(directory)
-            result = replay_record(directory, self.db, verify=True)
-        self.assertTrue(result["ok"], result)
-        self.assertEqual(expected, result["final_state_hash"])
+        assert_fixture_replays(self, session, self.db, "record")
 
     def test_buried_alive_moves_a_private_ordered_batch_and_replays(self):
         # CR 404.3 and 701.23b: choose the ordering of simultaneous arrivals

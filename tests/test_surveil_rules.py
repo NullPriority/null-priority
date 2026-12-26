@@ -35,6 +35,7 @@ from common import assert_saved_fixture_replay
 from card_setup_support import register_fixture_card
 from engine_advance_support import keep_all_and_clear_pending, reset_session_checkpoint_and_logs
 from session_fixture_support import teardown_prepared_rules_cls
+from tests.engine_card_fixture_support import place_zone_card
 
 
 SURVEIL_CAPABILITY = "library.surveil.fixed_controller"
@@ -317,9 +318,7 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
             zone_timestamp=engine.state.event_sequence + 1,
             known_to=list(engine.seats),
         )
-        engine.state.cards[card.object_id] = card
-        engine.state.players[seat].zones["battlefield"].append(card.object_id)
-        return card
+        return place_zone_card(engine.state, card, seat=seat, strict=True)
 
     def test_modified_surveil_invalid_amount_and_zero(self):
         from unittest.mock import Mock

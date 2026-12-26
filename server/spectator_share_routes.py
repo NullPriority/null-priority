@@ -12,7 +12,7 @@ from quorune.carddb import CardRecord
 from quorune.runtime import GameActor
 
 from .game_deck_routes import GameDeckRuntime, submitted_deck_display
-from .request_auth import HEX_ID_32_PATTERN, StrictModel, _bearer, _csrf, _guest, _runtime
+from .request_auth import HEX_ID_32_PATTERN, StrictModel, _bearer, _csrf, _guest, _runtime, private_no_store
 from .spectator_admission import WatchDecision
 from .spectator_delay import game_spectator_delay
 from .spectator_share import (
@@ -76,7 +76,7 @@ def register_spectator_share_routes(
     def outgoing(
         game_id: _ID, response: Response, guest: dict = Depends(_guest), runtime: _ShareRuntime = Depends(_runtime),
     ) -> dict:
-        response.headers["Cache-Control"] = "private, no-store"
+        private_no_store(response)
         try:
             _require_live_share(runtime, game_id, guest["guest_id"])
             return {"seats": viewer_spectator_shares(runtime.store, game_id, guest["guest_id"])}
@@ -88,7 +88,7 @@ def register_spectator_share_routes(
         game_id: _ID, body: _ShareRequest, response: Response, guest: dict = Depends(_guest),
         runtime: _ShareRuntime = Depends(_runtime),
     ) -> dict:
-        response.headers["Cache-Control"] = "private, no-store"
+        private_no_store(response)
         try:
             _require_live_share(runtime, game_id, guest["guest_id"])
             return request_spectator_share(runtime.store, game_id, guest["guest_id"], body.seat, body.scope)
@@ -99,7 +99,7 @@ def register_spectator_share_routes(
     def incoming(
         game_id: _ID, response: Response, guest: dict = Depends(_guest), runtime: _ShareRuntime = Depends(_runtime),
     ) -> dict:
-        response.headers["Cache-Control"] = "private, no-store"
+        private_no_store(response)
         try:
             _require_live_share(runtime, game_id, guest["guest_id"])
             return {"requests": owner_spectator_shares(runtime.store, game_id, guest["guest_id"])}
@@ -111,7 +111,7 @@ def register_spectator_share_routes(
         game_id: _ID, request_id: _ID, body: _ShareReview, response: Response, guest: dict = Depends(_guest),
         runtime: _ShareRuntime = Depends(_runtime),
     ) -> dict:
-        response.headers["Cache-Control"] = "private, no-store"
+        private_no_store(response)
         try:
             _require_live_share(runtime, game_id, guest["guest_id"])
             return {"status": decide_spectator_share(runtime.store, game_id, guest["guest_id"], request_id, body.decision)}
@@ -123,7 +123,7 @@ def register_spectator_share_routes(
         game_id: _ID, request_id: _ID, request: Request, response: Response, guest: dict = Depends(_guest),
         runtime: _ShareRuntime = Depends(_runtime),
     ) -> dict:
-        response.headers["Cache-Control"] = "private, no-store"
+        private_no_store(response)
         guest_id = guest["guest_id"]
         try:
             _require_live_share(runtime, game_id, guest_id)

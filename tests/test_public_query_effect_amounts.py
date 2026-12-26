@@ -69,13 +69,10 @@ from engine_advance_support import (
 )
 from tests.engine_card_fixture_support import bind_witness_methods
 import test_linked_exile_return as _helpers_mod
+from stub_state_support import NoRulingsDatabase
 
 
-class _NoRulingsDatabase:
-    @staticmethod
-    def rulings(record):
-        del record
-        return ()
+_NoRulingsDatabase = NoRulingsDatabase
 
 
 def query_amount_record(

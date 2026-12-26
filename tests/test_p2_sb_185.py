@@ -75,6 +75,7 @@ from quorune.semantic_runtime.stack_effect_binding import (
     _bind_original_occurrence_result,
 )
 from session_fixture_support import make_deck as _make_deck
+from tests.engine_card_fixture_support import place_zone_card
 
 
 class TestP2Sb185(unittest.TestCase):
@@ -131,17 +132,7 @@ class TestP2Sb185(unittest.TestCase):
             owner=owner,
             controller=controller or owner,
         )
-        engine.state.cards[object_id] = inst
-        pstate = engine.state.players[controller or owner]
-        if zone == "battlefield":
-            bf = pstate.zones.setdefault("battlefield", [])
-            if object_id not in bf:
-                bf.append(object_id)
-        else:
-            owner_zone = engine.state.players[owner].zones.setdefault(zone, [])
-            if object_id not in owner_zone:
-                owner_zone.append(object_id)
-        return inst
+        return place_zone_card(engine.state, inst, seat=(controller or owner) if zone == "battlefield" else owner, dedup=True)
 
     def _clear_battlefield(self, engine: CommanderEngine) -> None:
         for oid, card in list(engine.state.cards.items()):

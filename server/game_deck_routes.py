@@ -11,7 +11,7 @@ from quorune.deck import DeckDefinition
 
 from .card_name_search import card_details
 from .deck_discovery import _public_printing
-from .request_auth import HEX_ID_32_PATTERN, RequestRuntime, _guest, _runtime
+from .request_auth import HEX_ID_32_PATTERN, RequestRuntime, _guest, _runtime, private_no_store
 from .store import StoreForbidden
 
 
@@ -60,7 +60,7 @@ def register_game_deck_routes(
             _, deck_id, deck = runtime.store.game_submitted_deck(game_id, guest["guest_id"])
         except StoreForbidden as exc:
             raise HTTPException(403, "Only seated players can view their submitted deck.") from exc
-        response.headers["Cache-Control"] = "private, no-store"
+        private_no_store(response)
         result = submitted_deck_display(runtime, game_id, deck, card_summary)
         primer = runtime.store.submitted_deck_primer(game_id, guest["guest_id"], deck_id)
         if primer:

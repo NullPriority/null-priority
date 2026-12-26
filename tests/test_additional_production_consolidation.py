@@ -11,9 +11,11 @@ from quorune.semantic_choices import model
 from quorune.semantic_runtime.damage_removal_draconic_riddle_runtime import (
     _ensure_stats_list as ensure_draconic_stats_list,
 )
-from quorune.semantic_runtime.semantic_runtime_helpers_01 import shared_ensure_stats_list_1e099dcd
-from quorune.semantic_runtime.semantic_runtime_helpers_02 import shared_ensure_stats_list_f601924e
-from quorune.semantic_runtime.semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from quorune.semantic_runtime.effect_source_binding import shared_bind_actor_source_fields
+from quorune.semantic_runtime.state_mutators import (
+    ensure_stats_list as shared_ensure_stats_list_1e099dcd,
+    ensure_stats_list_for_player as shared_ensure_stats_list_f601924e,
+)
 
 
 class LegacyStatsListContractTests(unittest.TestCase):

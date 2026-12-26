@@ -77,22 +77,24 @@ P2_B5_45_OPS: frozenset[str] = frozenset(
 # Shared helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_02 import shared_card_owner_2134a8d8 as _card_owner
+from .state_access import card_owner as _card_owner
 
 
-from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
-from .semantic_runtime_helpers_02 import shared_resolve_item_controller_source_and_turn
+from .state_access import card_controller as _card_controller
+from .effect_source_binding import (
+    resolve_item_controller_source_and_turn as shared_resolve_item_controller_source_and_turn,
+)
 
 
 def _effective_card_data(host_or_query: Any, card: Any) -> dict[str, Any]:
@@ -190,7 +192,7 @@ def _numeric_power(host_or_query: Any, card: Any, fallback: int = 0) -> int:
 
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
+from .event_logging import log_sink_event as _log_event
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 

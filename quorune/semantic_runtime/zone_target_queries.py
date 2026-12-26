@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
+from .state_access import resolve_state as shared_resolve_state_87928090
 
 
 def zone_seat_matching_refs(

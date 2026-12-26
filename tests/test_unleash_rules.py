@@ -45,6 +45,7 @@ from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from engine_advance_support import reset_session_checkpoint_and_logs
+from tests.engine_card_fixture_support import place_zone_card
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -293,10 +294,7 @@ class UnleashRuntimeTests(unittest.TestCase):
             known_to=list(engine.seats) if public else [seat],
             revealed_to=list(engine.seats) if public else [],
         )
-        engine.state.cards[card.object_id] = card
-        if zone in engine.state.players[seat].zones:
-            engine.state.players[seat].zones[zone].append(card.object_id)
-        return card
+        return place_zone_card(engine.state, card, seat=seat, if_present=True)
 
     def register_unleash(self, engine, card: CardInstance, *, repeated: bool = False):
         record = self.db.by_oracle_id(card.oracle_id)

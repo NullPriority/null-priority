@@ -20,6 +20,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.loyalty_spell_results import CAPABILITY, HAND_COUNT_COUNTERS_CAPABILITY
 from scripts.build_test_database import build_fixture_database
 from fixture_db_support import attach_fixture_db_deck
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 NAME = "Ral, Monsoon Mage // Ral, Leyline Prodigy"
@@ -78,9 +79,7 @@ class FixedLoyaltySpellResultTests(InheritedNativeFixture, unittest.TestCase):
         return game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
 
     def reject(self, game, command, seat="A"):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def activate_index(self, game, source, index, **choices):
         from quorune.semantic_runtime.activated_abilities import activated_abilities_from_descriptors

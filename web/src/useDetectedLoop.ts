@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ProjectedView } from "./protocol";
 import { api, errorMessage, type DetectedLoop, type LoopResponse } from "./api";
+import { isJsonRecord } from "./jsonRecord.ts";
 
 export function useDetectedLoop(gameId: string, enabled: boolean, version: number | undefined, view?: ProjectedView | null) {
   const [status, setStatus] = useState<{ gameId: string; loop: DetectedLoop | null }>();
@@ -19,10 +20,10 @@ export function useDetectedLoop(gameId: string, enabled: boolean, version: numbe
     && Array.isArray(view.state.stack) && !view.state.stack.length;
   const boundary = ready ? view.events.at(-1) : undefined;
   const source = boundary?.source;
-  const ability = source && typeof source === "object" && !Array.isArray(source) && source.kind === "ability" ? source.label : null;
+  const ability = isJsonRecord(source) && source.kind === "ability" ? source.label : null;
   const checkId = ability && boundary?.pub === true && boundary.c === "stack.resolve" && boundary.a === seat
     && view?.events.some(row => row.pub === true && row.id !== boundary.id && row.c === "stack.resolve"
-      && row.a === seat && row.source && typeof row.source === "object" && !Array.isArray(row.source)
+      && row.a === seat && isJsonRecord(row.source)
       && row.source.kind === "ability" && row.source.label === ability)
     ? boundary.id : undefined;
   const [discovery, setDiscovery] = useState<number>();

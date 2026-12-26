@@ -4,6 +4,8 @@ Bundles: p2_b2_21_runtime, p2_b4_03_runtime
 """
 from __future__ import annotations
 
+from .op_guarded_effect_binder import make_op_dispatch_binder
+
 from dataclasses import dataclass
 from typing import Any, Mapping
 import copy
@@ -17,9 +19,8 @@ def _program_has_op(program: Any, op: str) -> bool:
     return any(isinstance(e, Mapping) and e.get("op") == op for e in effects)
 from ..characteristic_evaluation import effective_type_line, type_parts
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .state_access import resolve_state as _resolve_state
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
 from ..characteristic_evaluation import shared_is_historic_type_line
 
 
@@ -98,7 +99,7 @@ P2_B2_21_OPS: frozenset[str] = frozenset({
 # ---------------------------------------------------------------------------
 
 
-from .semantic_runtime_helpers_03 import shared_require_matching_resolving_item as _require_resolving_item
+from .stack_item_queries import require_matching_resolving_item as _require_resolving_item
 
 
 
@@ -745,19 +746,13 @@ class PeriBrownHistoricConvokeHandler:
 # ---------------------------------------------------------------------------
 
 
-def bind_p2_b2_21_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op == LEELA_OP:
-        return bind_leela_add_counter_effect(host, item, raw_effect)
-    if op in (NYSSA_SACRIFICE_OP, NYSSA_CHOOSE_TARGETS_OP, NYSSA_REFLEXIVE_OP):
-        return bind_nyssa_effect(host, item, raw_effect)
-    if op == PERI_BROWN_OP:
-        return dict(raw_effect)
-    return None
+bind_p2_b2_21_effect = make_op_dispatch_binder({
+    LEELA_OP: bind_leela_add_counter_effect,
+    NYSSA_SACRIFICE_OP: bind_nyssa_effect,
+    NYSSA_CHOOSE_TARGETS_OP: bind_nyssa_effect,
+    NYSSA_REFLEXIVE_OP: bind_nyssa_effect,
+    PERI_BROWN_OP: lambda _host, _item, raw_effect: dict(raw_effect),
+})
 
 
 P2_B2_21_INTENT_TYPES: tuple[type, ...] = (
@@ -871,12 +866,11 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
     return effective_type_line(host_or_query, card)
 
 
+from .card_type_queries import is_creature_card_checked
+
+
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def card_mana_value(host_or_query: Any, card: Any) -> int:

@@ -97,7 +97,6 @@ from quorune.zone_trigger_events import ZoneTransitionKind
 from native_database_fixture import native_database_teardown
 from session_fixture_support import (
     build_predicate_promoted_session,
-    create_uniform_commander_session,
 )
 from tests.engine_card_fixture_support import attach_engine_record_card
 

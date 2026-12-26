@@ -28,7 +28,7 @@ from .context import (
     shared_resolve_state_cards,
     shared_resolve_state_player,
 )
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from .effect_source_binding import bind_controller_source_object_fields as _bind_source_object_fields
 from .card_type_queries import card_type_parts_resolved as shared_card_type_parts_resolved
 
 # ---------------------------------------------------------------------------
@@ -76,19 +76,19 @@ P2_B7_07_OPS: frozenset[str] = frozenset({
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_6554e55c as _current_turn_sequence
+from .state_access import current_turn_sequence_direct as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_a5850602 as _card_by_ref
+from .card_lookup import card_by_ref_str_unchecked as _card_by_ref
 
 
 def _lookup_card_record(host_or_query: Any, card: Any) -> Any | None:
@@ -122,7 +122,7 @@ def _is_creature(host_or_query: Any, card: Any) -> bool:
     return "creature" in types
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_1c056b46 as _ensure_annotations
+from .state_mutators import ensure_card_annotations_dict as _ensure_annotations
 
 
 def _parse_int(value: Any, default: int = 0) -> int:

@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from .card_type_queries import card_types_and_subtypes_lower_frozen as shared_card_types_and_subtypes_lower_frozen
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
@@ -73,18 +73,18 @@ P2_B6_34_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_53d234fe as _card_record_for
+from .card_type_queries import card_record_for_str_oid_hasattr as _card_record_for
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_a6e0f76f as _card_type_line
+from .card_type_queries import card_type_line_card_ann_rec_str_oid as _card_type_line
 
 
 def _card_types_and_subtypes(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str]]:
@@ -116,7 +116,7 @@ def _card_mana_value(host_or_query: Any, card: Any) -> float | None:
     return None
 
 
-from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
+from .state_access import is_battlefield_permanent as _is_battlefield_permanent
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
@@ -132,10 +132,10 @@ def _is_volcanic_spite_target(host_or_query: Any, card: Any) -> bool:
     return bool(types & {"creature", "planeswalker", "battle"})
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_dict_a85c4446 as _ensure_stats_dict
+from .state_mutators import ensure_stats_dict_if_none as _ensure_stats_dict
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
 def _move_card_to_exile(sink: Any, card: Any, actor: str) -> None:

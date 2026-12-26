@@ -32,7 +32,8 @@ from .mana_casting_07_runtime import (
     legal_retarget_candidates_for_snapshot,
     parse_ordinary_mana_cost_requirements,
 )
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
+from .op_guarded_effect_binder import make_op_dispatch_binder
 
 # ---------------------------------------------------------------------------
 # Identifiers & dependency constants
@@ -590,21 +591,6 @@ def bind_repeated_reverberation_copy_effect(
 # ---------------------------------------------------------------------------
 
 
-def bind_p2_b3_10_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op in (HATCHERY_SLIVER_REPLICATE_OP, HATCHERY_SLIVER_GRANT_OP):
-        return bind_hatchery_sliver_effect(host, item, raw_effect)
-    if op == REPEATED_REVERBERATION_SCHEDULE_OP:
-        return bind_repeated_reverberation_schedule_effect(host, item, raw_effect)
-    if op == REPEATED_REVERBERATION_COPY_OP:
-        return bind_repeated_reverberation_copy_effect(host, item, raw_effect)
-    return None
-
-
 P2_B3_10_INTENT_TYPES: tuple[type, ...] = (
     RepeatedReverberationScheduleIntent,
     RepeatedReverberationCopyIntent,
@@ -752,3 +738,13 @@ __all__ = [
     "repeated_reverberation_cast_trigger_items",
     "repeated_reverberation_loyalty_trigger_items",
 ]
+
+
+bind_p2_b3_10_effect = make_op_dispatch_binder(
+    {
+        HATCHERY_SLIVER_REPLICATE_OP: bind_hatchery_sliver_effect,
+        HATCHERY_SLIVER_GRANT_OP: bind_hatchery_sliver_effect,
+        REPEATED_REVERBERATION_SCHEDULE_OP: bind_repeated_reverberation_schedule_effect,
+        REPEATED_REVERBERATION_COPY_OP: bind_repeated_reverberation_copy_effect,
+    }
+)

@@ -38,6 +38,7 @@ from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from fixture_db_support import attach_fixture_db_deck
+from stub_state_support import NoRulingsDatabase
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,11 +48,7 @@ TEMPLATE_ID = "continuous-fixed-query-granted-ability-v1"
 REGISTRY = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
-class _NoRulingsDatabase:
-    @staticmethod
-    def rulings(record):
-        del record
-        return ()
+_NoRulingsDatabase = NoRulingsDatabase
 
 
 def fixture_record(text: str, *, suffix: int = 1) -> CardRecord:

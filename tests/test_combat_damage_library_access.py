@@ -251,7 +251,7 @@ class CombatDamageLibraryAccessTests(InheritedNativeFixture, unittest.TestCase):
             return compile_oracle_card(original, capability_registry=self.registry, capability_profile=PROFILE)
 
         self.assertEqual("exact", compile_card().status)
-        with patch("quorune.compiler.trigger_result_templates._bound_source_combat_result", return_value=None):
+        with patch("quorune.compiler.trigger_source_event_results._bound_source_combat_result", return_value=None):
             result = compile_card()
             self.assertNotEqual("exact", result.status)
             self.assertTrue(any(row.span.line == 2 for row in result.material_residuals))

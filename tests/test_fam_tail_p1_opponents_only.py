@@ -20,6 +20,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry
 from native_database_fixture import native_database_teardown
 from session_fixture_support import setup_fixture_db_cls
+from capability_registry_support import registry_downgrading
 
 
 class FamTailP1OpponentsOnlyTests(InheritedNativeFixture, unittest.TestCase):
@@ -34,15 +35,6 @@ class FamTailP1OpponentsOnlyTests(InheritedNativeFixture, unittest.TestCase):
         )
 
     tearDownClass = native_database_teardown()
-
-    def _demoted_registry(self, capability_id):
-        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-        for entry in raw["capabilities"]:
-            if entry["id"] == capability_id:
-                entry["status"] = "implemented"
-        demoted = CapabilityRegistry(raw)
-        demoted.mark_evidence_verified(self.registry.evidence_fingerprint)
-        return demoted
 
     def _offer_for(self, game, seat, card):
         actions = game.packet(f"pilot:{seat}", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -60,7 +52,7 @@ class FamTailP1OpponentsOnlyTests(InheritedNativeFixture, unittest.TestCase):
         for p in progs:
             self.assertEqual([], bind_semantic_program_runtime(p, capability_registry=self.registry, profile="commander_review")["blockers"])
         for cap in ("activation.permission.public_battlefield", "permanent.destroy.effect"):
-            demoted = self._demoted_registry(cap)
+            demoted = registry_downgrading(cap, verified_fingerprint=self.registry.evidence_fingerprint)
             self.assertNotEqual(
                 "exact",
                 compile_oracle_card(vortex, capability_registry=demoted, capability_profile="commander_review").status,

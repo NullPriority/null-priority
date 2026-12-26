@@ -75,45 +75,45 @@ P2_B5_05_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
+from .state_access import card_controller as _card_controller
 
 
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-
-
-
+from .state_access import on_battlefield as _on_battlefield
 
 
 
 
 
-from .semantic_runtime_helpers_03 import shared_is_creature_card_ae813483 as _is_creature_card
+
+
+
+from .card_type_queries import is_creature_card_or_flag as _is_creature_card
 
 
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_bd992ab6 as _ensure_annotations_list
+from .state_mutators import ensure_annotations_list as _ensure_annotations_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
+from .event_logging import log_event_main1 as _log_event
 
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _draw_resolve_state
+from .state_access import resolve_state as _draw_resolve_state
 
 
 def _draw_one_card(sink: Any, actor: str) -> tuple[bool, str | None]:
@@ -155,7 +155,7 @@ def _draw_one_card(sink: Any, actor: str) -> tuple[bool, str | None]:
 
 from .effective_stats import effective_power_raw as _effective_power_raw
 
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .effect_source_binding import shared_bind_actor_source_fields
 
 
 def _rider_matches_card(entry: Mapping[str, Any], card: Any) -> bool:
@@ -518,36 +518,31 @@ P2_B5_05_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_05_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B5_05_OPS:
-        return None
-    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_05_version", op=op, bind_fn=shared_bind_actor_source_fields)
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    TargetFallback,
+    from_versioned_actor_source,
+    make_declarative_op_effect_binder,
+)
 
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op in (A_GOOD_DAY_TO_DIE_OP, CANTANKEROUS_CAPTAIN_OP):
-            if "target_ref" not in bound and item_ctx.get("target_ref"):
-                bound["target_ref"] = str(item_ctx["target_ref"])
-        elif op == A_GOOD_DAY_TO_DIE_DRAW_OP:
-            if "dead_object_id" not in bound and item_ctx.get("dead_object_id"):
-                bound["dead_object_id"] = str(item_ctx["dead_object_id"])
+_TARGET_REF_RULE = OpBindRule(
+    context_fields=(ContextField("target_ref", when="truthy", coerce=str),),
+    target_fallback=TargetFallback("target_ref", accept="str_only", guard="missing"),
+)
 
-    targets = getattr(item, "targets", None)
-    if targets:
-        first_target = targets[0]
-        if (
-            op in (A_GOOD_DAY_TO_DIE_OP, CANTANKEROUS_CAPTAIN_OP)
-            and "target_ref" not in bound
-            and isinstance(first_target, str)
-        ):
-            bound["target_ref"] = first_target
-
-    return bound
+bind_p2_b5_05_effect = make_declarative_op_effect_binder(
+    P2_B5_05_OPS,
+    from_versioned_actor_source("p2_b5_05_version", shared_bind_actor_source_fields),
+    {
+        A_GOOD_DAY_TO_DIE_OP: _TARGET_REF_RULE,
+        CANTANKEROUS_CAPTAIN_OP: _TARGET_REF_RULE,
+        A_GOOD_DAY_TO_DIE_DRAW_OP: OpBindRule(
+            context_fields=(ContextField("dead_object_id", when="truthy", coerce=str),)
+        ),
+    },
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------

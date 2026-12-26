@@ -18,6 +18,7 @@ from quorune.rules.fuse_model import FuseHalf, FuseSpec, FUSE_ANNOTATION
 from scripts.build_test_database import build_fixture_database
 import test_provoke_rules as controls
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 NAMES = ('Alive // Well', 'Double Jump // Flying Kick', 'Down // Dirty', 'Far // Away',
     'Profit // Loss', 'Protect // Serve', 'Toil // Trouble', 'Turn // Burn', 'Wear // Tear')
@@ -93,9 +94,7 @@ class FuseTests(unittest.TestCase):
                 and (face is None or row.get('face') == face))), None)
 
     def reject(self, session, command, *, principal='pilot:A'):
-        before = authoritative_state_hash(session.state)
-        result = scenario.rejected_action(self, session.act, principal, command)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, principal, command)
 
     def cast(self, session, source, payment, targets=(), *, fused=True, face=None, option=None, seat='A'):
         row = self.cast_row(session, source, fused=fused, face=face, seat=seat)

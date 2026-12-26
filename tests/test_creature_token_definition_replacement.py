@@ -31,6 +31,7 @@ from quorune.semantic_runtime.token_replacements import (
     resolve_token_creation_replacements,
 )
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_pilot_action_result
 
 
 ORIGINAL = "Divine Visitation"
@@ -79,11 +80,7 @@ class CreatureTokenDefinitionReplacementTests(InheritedNativeFixture, unittest.T
         return game, source, cards
 
     def submit(self, game, seat, command, *, valid=True):
-        before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertEqual(valid, result.ok, result.summary)
-        if not valid:
-            self.assertEqual(before, authoritative_state_hash(game.state))
+        return assert_pilot_action_result(self, game, seat, command, expected_ok=valid)
 
     def test_mixed_creation_replaces_only_current_creatures_and_rebuilds_event_types(self):
         compiled = static_creature_token_definition_replacement_handler(self.db.lookup(ORIGINAL).oracle_text)

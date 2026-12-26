@@ -10,7 +10,7 @@ from quorune.next_turn_attack_restriction_model import (
     DIRECTIONAL_ATTACK_CAPABILITY, ResolvedDirectionalAttackRestriction,
 )
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
+from runtime_assertion_support import assert_pilot_action_result
 
 
 SOURCE = "Teyo, Geometric Tactician"
@@ -25,11 +25,7 @@ class DirectionalAttackRestrictionTests(InheritedNativeFixture, unittest.TestCas
     )
 
     def act(self, game, actor, command, *, accepted=True):
-        before = authoritative_state_hash(game.state)
-        result = game.act("pilot:"+actor, command)
-        self.assertEqual(accepted, result.ok, result.summary)
-        if not accepted:
-            self.assertEqual(before, authoritative_state_hash(game.state))
+        return assert_pilot_action_result(self, game, actor, command, expected_ok=accepted)
 
     def ready(self, game, source, *, mana=None):
         for player in game.state.players.values():

@@ -198,7 +198,6 @@ class UpkeepHandDifferenceCompilerTests(unittest.TestCase):
 
 from pathlib import Path
 import tempfile
-from dataclasses import replace
 from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture

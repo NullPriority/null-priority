@@ -33,16 +33,16 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from .semantic_runtime_helpers_01 import (
-    shared_card_record_for_371592cf,
-    shared_on_battlefield_b40dc9a3,
-    shared_resolve_state_87928090,
+from .card_type_queries import card_record_for_name_lookup as shared_card_record_for_371592cf
+from .state_access import (
+    on_battlefield as shared_on_battlefield_b40dc9a3,
+    resolve_state as shared_resolve_state_87928090,
 )
-from .semantic_runtime_helpers_02 import (
-    shared_current_turn_sequence_3606e6e2,
-    shared_current_turn_sequence_d6fcaa9f,
-    shared_lookup_card_record_f7917812,
+from .state_access import (
+    current_turn_sequence_strict as shared_current_turn_sequence_3606e6e2,
+    current_turn_sequence as shared_current_turn_sequence_d6fcaa9f,
 )
+from .card_type_queries import lookup_card_record_with_attr as shared_lookup_card_record_f7917812
 
 
 def _parse_int_stat(raw: Any, *, strip: bool = False) -> int | None:

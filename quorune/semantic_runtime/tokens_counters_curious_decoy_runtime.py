@@ -21,7 +21,7 @@ from ..characteristic_evaluation import type_parts
 from ..entity_models import CardInstance
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError, shared_require_version_flag, shared_resolve_state_player
-from .semantic_runtime_helpers_03 import shared_bind_raw_actor_source_ref
+from .effect_source_binding import bind_raw_actor_source_ref as shared_bind_raw_actor_source_ref
 from ..rules.p2_host_helpers import active_seat
 
 # ---------------------------------------------------------------------------
@@ -65,10 +65,10 @@ P2_B4_27_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
 def _active_seat(state: Any, fallback: str = "") -> str:
@@ -86,7 +86,7 @@ def _ordered_seats(state: Any, fallback_actor: str = "") -> tuple[str, ...]:
     return turn_order
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -116,16 +116,16 @@ def _is_artifact(host_or_query: Any, card: Any) -> bool:
     return "artifact" in types
 
 
-from .semantic_runtime_helpers_02 import shared_is_creature_b91ed467 as _is_creature
+from .card_type_queries import is_creature_eff_ann_card as _is_creature
 
 
-from .semantic_runtime_helpers_02 import shared_on_battlefield_19a2d8a1 as _on_battlefield
+from .state_access import is_battlefield_permanent as _on_battlefield
 
 
-from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
+from .state_access import card_controller as _card_controller
 
 
-from .semantic_runtime_helpers_02 import shared_card_owner_2134a8d8 as _card_owner
+from .state_access import card_owner as _card_owner
 
 
 def _ensure_stats_list(player_state: Any, key: str) -> list[dict[str, Any]]:
@@ -134,7 +134,7 @@ def _ensure_stats_list(player_state: Any, key: str) -> list[dict[str, Any]]:
     return ensure_stats_list(player_state, key, copy_mapping=True, copy_tuple_bucket=True)
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_b0ad1a91 as _log_event
+from .event_logging import log_event_main1_callable as _log_event
 
 
 def _draw_one_card(sink: Any, controller: str) -> str | None:

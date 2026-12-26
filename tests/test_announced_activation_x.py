@@ -23,6 +23,7 @@ from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_scalar_mill_wording as controls
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class AnnouncedActivationXCompilerTests(unittest.TestCase):
@@ -575,9 +576,7 @@ class HybridAnnouncedSacrificeRuntimeTests(unittest.TestCase):
                 if row["id"].startswith("activate:" + source.ref + ":")]
 
     def reject(self, session, principal, response):
-        before = authoritative_state_hash(session.state)
-        result = scenario.rejected_action(self, session.act, "pilot:" + principal, response)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, "pilot:" + principal, response)
 
     def test_original_hybrid_announced_sacrifice_executes_both_arms_and_replays(self):
         for seed, x, mana, color, expected in (

@@ -17,6 +17,7 @@ from quorune.rules.permanent_resolution_choices import (
     permanent_type_destruction_result,
 )
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 GATHERING = "Season of Gathering"
@@ -79,9 +80,7 @@ class GatheringResolutionTests(InheritedNativeFixture, unittest.TestCase):
         result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def reject(self, game, actor, command):
-        previous = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
-        self.assertEqual(previous, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + actor, command)
 
     def cast_modes(self, game, source, aliases, submitted):
         scenario.prepare_checkpoint(self, game, mana={"C": 4, "G": 2})

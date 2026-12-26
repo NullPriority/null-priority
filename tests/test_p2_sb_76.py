@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import unittest
 
 from fake_query_host_support import filter_query_rows
+from fake_runtime_support import ConfigurableEventSink
 
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.model import CardInstance, Event, StackItem
@@ -68,9 +69,14 @@ class _FakeState:
         self.events: list[Event] = []
 
 
-class _FakeSink:
+class _FakeSink(ConfigurableEventSink):
+    _turn_seq_mode = "one"
+    _active_player_mode = "actor"
+    _phase = "main1"
+    _step = "main1"
+
     def __init__(self, seats: tuple[str, ...] = ("A", "B", "C", "D")) -> None:
-        self.state = _FakeState(seats)
+        super().__init__(_FakeState(seats))
         self.extra_turns: list[tuple[str, str | None]] = []
         self.draws: list[tuple[str, int, str]] = []
         self._seq = 0
@@ -140,35 +146,6 @@ class _FakeSink:
         card.zone = destination
         if destination in owner_zones and object_id not in owner_zones[destination]:
             owner_zones[destination].append(object_id)
-
-    def _log(
-        self,
-        actor: str,
-        kind: str,
-        message: str,
-        details: dict | None = None,
-        *,
-        importance: int = 1,
-        changed_players: list[str] | None = None,
-    ) -> None:
-        self.state.events.append(
-            Event(
-                event_id=len(self.state.events) + 1,
-                revision=len(self.state.events) + 1,
-                turn_sequence=1,
-                active_player=actor,
-                phase="main1",
-                step="main1",
-                actor=actor,
-                code=kind,
-                summary=message,
-                details=details or {},
-                visibility="public",
-                importance=importance,
-                changed_objects=[],
-                changed_players=list(changed_players or []),
-            )
-        )
 
 
 class _FakeQuery:

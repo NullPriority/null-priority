@@ -16,7 +16,7 @@ from ..continuous_effect_state import (
 )
 from ..phasing import phase_out_permanents
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
+from .card_lookup import card_by_ref_strict as _card_by_ref
 from .card_type_queries import (
     card_has_type_via_parts as shared_card_has_type_via_parts,
     card_type_parts_merged as shared_card_type_parts_merged,

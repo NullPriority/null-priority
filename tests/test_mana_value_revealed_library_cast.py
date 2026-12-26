@@ -305,7 +305,7 @@ class AttackingPowerLibraryLookTests(InheritedNativeFixture, unittest.TestCase):
         node, = (node for node in ir.faces[0].nodes if node.event == "creature.attacks")
         self.assertEqual(ATTACK_POWER_LOOK_CONDITION, FrozenMap(node.event_condition))
         self.assertEqual((attacking_power_look_instruction(),), node.effects)
-        with patch("quorune.compiler.trigger_result_templates._attacking_power_library_look_result", return_value=None):
+        with patch("quorune.compiler.trigger_control_and_counter_results._attacking_power_library_look_result", return_value=None):
             without_owner = compile_oracle_card(card, **options)
         self.assertEqual(1, len(without_owner.material_residuals))
         for old, new in (("you attack,", "you attack a player,"), ("attacking creatures", "creatures"),

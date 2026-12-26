@@ -71,6 +71,7 @@ from quorune.semantic_runtime.bounce_exile_02_runtime import (
     floorboards_madness_rider,
 )
 from session_fixture_support import make_deck as _make_deck
+from tests.engine_card_fixture_support import place_zone_card
 
 
 class TestP2Sb152(unittest.TestCase):
@@ -124,9 +125,7 @@ class TestP2Sb152(unittest.TestCase):
             owner=owner,
             controller=owner,
         )
-        engine.state.cards[object_id] = card
-        engine.state.players[owner].zones.setdefault(zone, []).append(object_id)
-        return card
+        return place_zone_card(engine.state, card, seat=owner)
 
     def test_wire_spec_and_registry_registration_p2_sb_152(self) -> None:
         spec_path = (

@@ -16,6 +16,7 @@ from uuid import uuid4
 from zipfile import ZipFile
 
 from . import artwork_type_policy as typography
+from . import deck_artwork_revisions as _revisions
 from quorune.carddb import CardDatabase, PrintedCardFace
 from quorune.card_printing import CardPrinting
 from quorune.deck import DeckDefinition
@@ -623,114 +624,127 @@ class ArtworkStore:
                 keys[key] = briefs.setdefault(brief, len(briefs))
         return {"briefs": list(briefs), "keys": keys}
 
+    def _read_candidates(
+        self, db: sqlite3.Connection, deck: ArtworkDeck, selected_revision: str | None,
+    ) -> list[dict]:
+        candidates = []
+        for row in db.execute(
+            """SELECT c.id, c.oracle, c.face, c.origin, c.status, c.approved, c.attempt, c.asset,
+                      target.copy_number,
+                      portrait.kind AS presentation_kind, portrait.display_name,
+                      generation.expires_at, generation.failure, queue.queued_at, queue.started_at,
+                      blank.candidate IS NOT NULL AS overart_blank,
+                      text_warning.candidate IS NOT NULL AS text_check_warning, typography.report AS typography_report,
+                      studio.candidate IS NOT NULL AS layered, adjustment.focus AS studio_focus,
+                      (SELECT COUNT(*) FROM art_candidate_layer_proofs
+                       WHERE candidate=c.id AND role IN ('illustration','frame','foreground'))=3 AS editable_layers,
+                      source.format AS overart_source, bleed.candidate IS NOT NULL AS overart_bleed,
+                      CASE WHEN target.copy_number IS NOT NULL THEN
+                        (personal.asset = c.asset AND personal.presentation_kind IS portrait.kind
+                         AND personal.display_name IS portrait.display_name
+                         AND personal.crop_specification IS candidate_crop.specification)
+                      ELSE (chosen.asset = c.asset AND chosen_print.kind IS portrait.kind
+                       AND chosen_print.display_name IS portrait.display_name
+                       AND chosen_crop.specification IS candidate_crop.specification) END AS is_selected
+               FROM art_candidates c LEFT JOIN art_candidate_presentations portrait ON portrait.candidate=c.id
+               LEFT JOIN art_generation_progress generation ON generation.candidate=c.id
+               LEFT JOIN art_render_queue queue ON queue.candidate=c.id
+               LEFT JOIN art_overart_blanks blank ON blank.candidate=c.id
+               LEFT JOIN art_overart_bleed bleed ON bleed.candidate=c.id
+               LEFT JOIN art_overart_sources source ON source.candidate=c.id
+               LEFT JOIN art_candidate_text_warnings text_warning ON text_warning.candidate=c.id
+               LEFT JOIN art_candidate_typography typography ON typography.candidate=c.id
+               LEFT JOIN art_candidate_studio_layers studio ON studio.candidate=c.id
+               LEFT JOIN art_studio_adjustments adjustment ON adjustment.candidate=c.id
+               LEFT JOIN art_candidate_crops candidate_crop ON candidate_crop.candidate=c.id
+               LEFT JOIN art_candidate_copy_targets target ON target.candidate=c.id
+               LEFT JOIN art_revision_copy_faces personal ON personal.revision=?1 AND personal.oracle=c.oracle
+                 AND personal.face=c.face AND personal.copy_number=target.copy_number
+               LEFT JOIN art_revision_faces chosen ON chosen.revision=?1 AND chosen.oracle=c.oracle AND chosen.face=c.face
+               LEFT JOIN art_revision_face_presentations chosen_print
+                 ON chosen_print.revision=chosen.revision AND chosen_print.oracle=chosen.oracle AND chosen_print.face=chosen.face
+               LEFT JOIN art_revision_face_crops chosen_crop
+                 ON chosen_crop.revision=chosen.revision AND chosen_crop.oracle=chosen.oracle AND chosen_crop.face=chosen.face
+               WHERE c.owner=? AND c.deck=? AND c.digest=? ORDER BY c.rowid DESC""",
+            (selected_revision, *deck.key),
+        ):
+            value = {key: row[key] for key in ("id", "oracle", "face", "origin", "status", "approved", "attempt")}
+            value.update(self._generation_state(row))
+            if row["copy_number"] is not None:
+                value["copy_number"] = row["copy_number"]
+            if row["is_selected"]:
+                value["is_selected"] = True
+            if row["presentation_kind"] is not None:
+                value.update(kind=row["presentation_kind"], display_name=row["display_name"])
+            if row["studio_focus"]:
+                value["studio_focus"] = row["studio_focus"]
+            if row["editable_layers"]:
+                value["editable_layers"] = True
+            if row["layered"]:
+                value["layered"] = True
+            if row["overart_blank"]:
+                value["overart_blank"] = True
+            if row["overart_bleed"]:
+                value["overart_bleed"] = True
+            if row["overart_source"]:
+                value["overart_source"] = row["overart_source"]
+            candidates.append(value)
+        return candidates
+
+    def _read_revisions(
+        self, db: sqlite3.Connection, deck: ArtworkDeck, selected_revision: str | None,
+    ) -> list[dict]:
+        revisions = [
+            {
+                **dict(row),
+                "faces": [
+                    self._workspace_face(face, selected=selected_revision == row["id"])
+                    for face in db.execute(
+                        """SELECT f.oracle, f.face, f.asset, p.kind, p.face_digest, p.display_name,
+                                  c.specification AS crop, frame.specification AS frame
+                           FROM art_revision_faces f
+                           LEFT JOIN art_revision_face_presentations p USING (revision,oracle,face)
+                           LEFT JOIN art_revision_face_crops c USING (revision,oracle,face)
+                           LEFT JOIN art_revision_frames frame USING (revision)
+                           WHERE f.revision=? ORDER BY f.oracle,f.face""", (row["id"],),
+                    )
+                ],
+            }
+            for row in db.execute(
+                "SELECT id, name FROM art_revisions WHERE owner=? AND deck=? AND digest=? ORDER BY rowid DESC",
+                deck.key,
+            )
+        ]
+        by_revision = {row["id"]: row for row in revisions}
+        for row in db.execute(
+            """SELECT f.revision, f.oracle, f.face, f.copy_number, f.asset, f.presentation_kind AS kind,
+                      f.presentation_digest AS face_digest, f.display_name, f.crop_specification AS crop,
+                      frame.specification AS frame
+               FROM art_revision_copy_faces f JOIN art_revisions r ON r.id=f.revision
+               LEFT JOIN art_revision_frames frame ON frame.revision=f.revision
+               WHERE (r.owner,r.deck,r.digest)=(?,?,?) ORDER BY f.oracle,f.face,f.copy_number""",
+            deck.key,
+        ):
+            by_revision[row["revision"]].setdefault("copy_faces", []).append({
+                **self._workspace_face(row, selected=bool(selected_revision and selected_revision == row["revision"])),
+                "copy_number": row["copy_number"],
+            })
+        return revisions
+
     def read(self, deck: ArtworkDeck, *, include_recipes: bool = False) -> dict:
         with self.connection() as db:
             profile = self._profile(db, deck)
-            candidates = []
-            for row in db.execute(
-                """SELECT c.id, c.oracle, c.face, c.origin, c.status, c.approved, c.attempt, c.asset,
-                          target.copy_number,
-                          portrait.kind AS presentation_kind, portrait.display_name,
-                          generation.expires_at, generation.failure, queue.queued_at, queue.started_at,
-                          blank.candidate IS NOT NULL AS overart_blank,
-                          text_warning.candidate IS NOT NULL AS text_check_warning, typography.report AS typography_report,
-                          studio.candidate IS NOT NULL AS layered, adjustment.focus AS studio_focus,
-                          (SELECT COUNT(*) FROM art_candidate_layer_proofs
-                           WHERE candidate=c.id AND role IN ('illustration','frame','foreground'))=3 AS editable_layers,
-                          source.format AS overart_source, bleed.candidate IS NOT NULL AS overart_bleed,
-                          CASE WHEN target.copy_number IS NOT NULL THEN
-                            (personal.asset = c.asset AND personal.presentation_kind IS portrait.kind
-                             AND personal.display_name IS portrait.display_name
-                             AND personal.crop_specification IS candidate_crop.specification)
-                          ELSE (chosen.asset = c.asset AND chosen_print.kind IS portrait.kind
-                           AND chosen_print.display_name IS portrait.display_name
-                           AND chosen_crop.specification IS candidate_crop.specification) END AS is_selected
-                   FROM art_candidates c LEFT JOIN art_candidate_presentations portrait ON portrait.candidate=c.id
-                   LEFT JOIN art_generation_progress generation ON generation.candidate=c.id
-                   LEFT JOIN art_render_queue queue ON queue.candidate=c.id
-                   LEFT JOIN art_overart_blanks blank ON blank.candidate=c.id
-                   LEFT JOIN art_overart_bleed bleed ON bleed.candidate=c.id
-                   LEFT JOIN art_overart_sources source ON source.candidate=c.id
-                   LEFT JOIN art_candidate_text_warnings text_warning ON text_warning.candidate=c.id
-                   LEFT JOIN art_candidate_typography typography ON typography.candidate=c.id
-                   LEFT JOIN art_candidate_studio_layers studio ON studio.candidate=c.id
-                   LEFT JOIN art_studio_adjustments adjustment ON adjustment.candidate=c.id
-                   LEFT JOIN art_candidate_crops candidate_crop ON candidate_crop.candidate=c.id
-                   LEFT JOIN art_candidate_copy_targets target ON target.candidate=c.id
-                   LEFT JOIN art_revision_copy_faces personal ON personal.revision=?1 AND personal.oracle=c.oracle
-                     AND personal.face=c.face AND personal.copy_number=target.copy_number
-                   LEFT JOIN art_revision_faces chosen ON chosen.revision=?1 AND chosen.oracle=c.oracle AND chosen.face=c.face
-                   LEFT JOIN art_revision_face_presentations chosen_print
-                     ON chosen_print.revision=chosen.revision AND chosen_print.oracle=chosen.oracle AND chosen_print.face=chosen.face
-                   LEFT JOIN art_revision_face_crops chosen_crop
-                     ON chosen_crop.revision=chosen.revision AND chosen_crop.oracle=chosen.oracle AND chosen_crop.face=chosen.face
-                   WHERE c.owner=? AND c.deck=? AND c.digest=? ORDER BY c.rowid DESC""",
-                (profile["selected"] if profile else None, *deck.key),
-            ):
-                value = {key: row[key] for key in ("id", "oracle", "face", "origin", "status", "approved", "attempt")}
-                value.update(self._generation_state(row))
-                if row["copy_number"] is not None:
-                    value["copy_number"] = row["copy_number"]
-                if row["is_selected"]:
-                    value["is_selected"] = True
-                if row["presentation_kind"] is not None:
-                    value.update(kind=row["presentation_kind"], display_name=row["display_name"])
-                if row["studio_focus"]:
-                    value["studio_focus"] = row["studio_focus"]
-                if row["editable_layers"]:
-                    value["editable_layers"] = True
-                if row["layered"]:
-                    value["layered"] = True
-                if row["overart_blank"]:
-                    value["overart_blank"] = True
-                if row["overart_bleed"]:
-                    value["overart_bleed"] = True
-                if row["overart_source"]:
-                    value["overart_source"] = row["overart_source"]
-                candidates.append(value)
-            revisions = [
-                {
-                    **dict(row),
-                    "faces": [
-                        self._workspace_face(face, selected=profile is not None and profile["selected"] == row["id"])
-                        for face in db.execute(
-                            """SELECT f.oracle, f.face, f.asset, p.kind, p.face_digest, p.display_name,
-                                      c.specification AS crop, frame.specification AS frame
-                               FROM art_revision_faces f
-                               LEFT JOIN art_revision_face_presentations p USING (revision,oracle,face)
-                               LEFT JOIN art_revision_face_crops c USING (revision,oracle,face)
-                               LEFT JOIN art_revision_frames frame USING (revision)
-                               WHERE f.revision=? ORDER BY f.oracle,f.face""", (row["id"],),
-                        )
-                    ],
-                }
-                for row in db.execute(
-                    "SELECT id, name FROM art_revisions WHERE owner=? AND deck=? AND digest=? ORDER BY rowid DESC",
-                    deck.key,
-                )
-            ]
-            by_revision = {row["id"]: row for row in revisions}
-            for row in db.execute(
-                """SELECT f.revision, f.oracle, f.face, f.copy_number, f.asset, f.presentation_kind AS kind,
-                          f.presentation_digest AS face_digest, f.display_name, f.crop_specification AS crop,
-                          frame.specification AS frame
-                   FROM art_revision_copy_faces f JOIN art_revisions r ON r.id=f.revision
-                   LEFT JOIN art_revision_frames frame ON frame.revision=f.revision
-                   WHERE (r.owner,r.deck,r.digest)=(?,?,?) ORDER BY f.oracle,f.face,f.copy_number""",
-                deck.key,
-            ):
-                by_revision[row["revision"]].setdefault("copy_faces", []).append({
-                    **self._workspace_face(row, selected=bool(profile and profile["selected"] == row["revision"])),
-                    "copy_number": row["copy_number"],
-                })
+            selected = profile["selected"] if profile else None
+            candidates = self._read_candidates(db, deck, selected)
+            revisions = self._read_revisions(db, deck, selected)
             extra = {}
             if include_recipes:
-                extra["printing_recipes"] = self._printing_recipes(db, deck, profile["selected"] if profile else None)
+                extra["printing_recipes"] = self._printing_recipes(db, deck, selected)
         return {
             **extra,
             "deck_revision": deck.digest, "theme": profile["theme"] if profile else "",
             "reference": profile["reference"] if profile else "",
-            "selected_revision": profile["selected"] if profile else None,
+            "selected_revision": selected,
             "candidates": candidates, "revisions": revisions,
         }
 
@@ -974,81 +988,15 @@ class ArtworkStore:
         submission_id: str | None = None, pending_limit: int | None = None, queued: bool = False,
         copy_number: int | None = None,
     ) -> tuple[str, int, str, str, str]:
-        with self.connection(write=True) as db:
-            if pending_limit is not None:
-                pending = db.execute(
-                    "SELECT COUNT(*) FROM art_candidates c JOIN art_generation_progress p ON p.candidate=c.id "
-                    "WHERE c.owner=? AND c.status='pending' AND p.expires_at>?",
-                    (deck.owner, time()),
-                ).fetchone()[0]
-                if pending >= pending_limit:
-                    raise ArtworkQueueFull(f"Wait for one of your {pending_limit} pending artwork renders to finish.")
-            if candidate is not None:
-                row = self._candidate(db, deck, candidate)
-                if row["origin"] != "generation" or self._generation_state(row)["status"] == "pending":
-                    raise ArtworkConflict("This candidate cannot be retried right now.")
-                attempt = row["attempt"] + 1
-                db.execute(
-                    """UPDATE art_candidates SET status='pending', approved=0, attempt=?, asset=NULL WHERE id=?""",
-                    (attempt, candidate),
-                )
-                db.execute("UPDATE art_candidate_presentations SET reviewed_asset=NULL WHERE candidate=?", (candidate,))
-                db.execute("DELETE FROM art_candidate_text_warnings WHERE candidate=?", (candidate,))
-                proofs = db.execute(
-                    "SELECT role,asset FROM art_candidate_layer_proofs WHERE candidate=?", (candidate,),
-                ).fetchall()
-                # On a failed lettering pass, spend only one new request using the saved composite.
-                if row["status"] != "failed" or not any(proof["role"] == "composite" for proof in proofs):
-                    db.execute("DELETE FROM art_candidate_layer_proofs WHERE candidate=?", (candidate,))
-                    for proof in proofs:
-                        self._delete_orphan(db, proof["asset"])
-                if row["presentation_kind"] == "full_card":
-                    typography.pin(db, deck, candidate, row["theme"])
-                self._start_generation_attempt(db, candidate, queued)
-                self._delete_orphan(db, row["asset"])
-                return candidate, attempt, row["theme"], row["reference"], row["subject"]
-            profile = self._profile(db, deck)
-            theme = art_direction if art_direction is not None else profile["theme"] if profile else ""
-            reference = profile["reference"] if profile else ""
-            if not theme and feedback_face_digest is None:
-                raise ArtworkConflict("Save a deck theme before generating artwork.")
-            candidate = submission_id or uuid4().hex
-            if submission_id and db.execute("SELECT 1 FROM art_candidates WHERE id=?", (submission_id,)).fetchone():
-                raise ArtworkConflict("This artwork generation request has already started.")
-            origin = "feedback" if feedback_face_digest is not None else "generation"
-            db.execute(
-                """INSERT INTO art_candidates(id,owner,deck,digest,oracle,face,origin,theme,subject,attempt,status)
-                   VALUES(?,?,?,?,?,?,?,?,?,1,'pending')""",
-                (candidate, *deck.key, oracle, face, origin, theme, subject),
-            )
-            self._add_presentation(db, candidate, presentation, crop=crop)
-            self._write_candidate_reference(db, candidate, reference)
-            if presentation and presentation.kind == "full_card":
-                typography.pin(db, deck, candidate, theme)
-            if copy_number is not None:
-                db.execute("INSERT INTO art_candidate_copy_targets VALUES(?,?)", (candidate, copy_number))
-            if use_original_printing or source_png is not None or source_printing:
-                db.execute("INSERT INTO art_candidate_printing_references(candidate,asset) VALUES(?,?)",
-                           (candidate, self._asset(db, source_png) if source_png is not None else None))
-            if flavor:
-                db.execute("INSERT INTO art_candidate_flavor VALUES (?,?)", (candidate, flavor))
-            if source_printing:
-                db.execute("INSERT INTO art_candidate_source_printings VALUES(?,?)",
-                           (candidate, json.dumps(source_printing)))
-            if studio_adjustment is not None:
-                focus, source_png = studio_adjustment
-                db.execute("INSERT INTO art_studio_adjustments VALUES (?,?,?)",
-                           (candidate, focus, self._asset(db, source_png)))
-            if layered:
-                db.execute("INSERT INTO art_candidate_studio_layers VALUES (?)", (candidate,))
-            if overart_blank:
-                db.execute("INSERT INTO art_overart_blanks VALUES (?)", (candidate,))
-                if overart_bleed:
-                    db.execute("INSERT INTO art_overart_bleed VALUES (?)", (candidate,))
-            if feedback_face_digest is not None:
-                db.execute("INSERT INTO art_candidate_face_pins VALUES(?,?)", (candidate, feedback_face_digest))
-            self._start_generation_attempt(db, candidate, queued)
-        return candidate, 1, theme, reference, subject
+        return _revisions.begin_generation(
+            self, deck, oracle, face, subject, candidate=candidate, presentation=presentation,
+            feedback_face_digest=feedback_face_digest, crop=crop, overart_blank=overart_blank,
+            overart_bleed=overart_bleed, use_original_printing=use_original_printing,
+            art_direction=art_direction, layered=layered, studio_adjustment=studio_adjustment,
+            source_png=source_png, source_printing=source_printing, flavor=flavor,
+            submission_id=submission_id, pending_limit=pending_limit, queued=queued,
+            copy_number=copy_number,
+        )
 
     def studio_flavor(self, deck: ArtworkDeck, candidate: str) -> str:
         with self.connection() as db:
@@ -1311,60 +1259,10 @@ class ArtworkStore:
         self, deck: ArtworkDeck, revision: str | None, candidate: str | None, oracle: str, face: int,
         face_digest: str, name: str, *, edits_only: bool = False, copy_number: int | None = None,
     ) -> str | None:
-        with self.connection(write=True) as db:
-            profile = self._profile(db, deck)
-            if (profile["selected"] if profile is not None else None) != revision:
-                raise ArtworkConflict("The selected artwork changed. Open the current revision first.")
-            if revision is not None:
-                self._revision(db, deck, revision)
-            review = self.reviewed_edit if edits_only else self.reviewed_face
-            edited = review(db, deck, candidate, oracle, face, face_digest) if candidate is not None else None
-            if edited is not None:
-                target = db.execute("SELECT copy_number FROM art_candidate_copy_targets WHERE candidate=?",
-                                    (candidate,)).fetchone()
-                if target and target["copy_number"] != copy_number:
-                    raise ArtworkConflict("Apply this draft to its numbered copy.")
-            indexed = self._selected_faces(db, revision)
-            frame = self._revision_frame(db, revision) if revision else None
-            if copy_number is not None:
-                prior_copy = db.execute(
-                    "SELECT asset FROM art_revision_copy_faces WHERE (revision,oracle,face,copy_number)=(?,?,?,?)",
-                    (revision, oracle, face, copy_number),
-                ).fetchone()
-                if edited is None and prior_copy is None:
-                    return revision
-                updated = self.write_revision(db, deck, name, list(indexed.values()), frame=frame, copy_from=revision)
-                if edited is None:
-                    db.execute("DELETE FROM art_revision_copy_faces WHERE (revision,oracle,face,copy_number)=(?,?,?,?)",
-                               (updated, oracle, face, copy_number))
-                else:
-                    db.execute("INSERT OR REPLACE INTO art_revision_copy_faces VALUES(?,?,?,?,?,?,?,?,?,?)", (
-                        updated, oracle, face, copy_number, edited["asset"], edited["presentation_kind"],
-                        face_digest, edited["display_name"], edited["crop_specification"], self._revision_recipe(edited),
-                    ))
-                if not indexed and not db.execute("SELECT 1 FROM art_revision_copy_faces WHERE revision=?", (updated,)).fetchone():
-                    db.execute("DELETE FROM art_revisions WHERE id=?", (updated,))
-                    updated = None
-                self._write_selection(db, deck, updated)
-                return updated
-            original = indexed.get((oracle, face))
-            if original is None:
-                if edits_only:
-                    raise ArtworkConflict("The selected artwork does not contain this card face.")
-                if edited is None:
-                    return revision
-            if edited is None:
-                del indexed[(oracle, face)]
-            else:
-                fields = ("asset", "presentation_kind", "presentation_digest", "display_name", "crop_specification")
-                if (original is not None and all(original[field] == edited[field] for field in fields)
-                        and self._revision_recipe(original) == self._revision_recipe(edited)):
-                    return revision
-                indexed[(oracle, face)] = edited
-            has_copies = db.execute("SELECT 1 FROM art_revision_copy_faces WHERE revision=?", (revision,)).fetchone()
-            updated = self.write_revision(db, deck, name, list(indexed.values()), frame=frame, copy_from=revision) if indexed or has_copies else None
-            self._write_selection(db, deck, updated)
-            return updated
+        return _revisions.replace_selected_face(
+            self, deck, revision, candidate, oracle, face, face_digest, name,
+            edits_only=edits_only, copy_number=copy_number,
+        )
 
     @staticmethod
     def _selected_faces(db: sqlite3.Connection, revision: str | None) -> dict[tuple[str, int], sqlite3.Row]:
@@ -1386,67 +1284,10 @@ class ArtworkStore:
         face_review: Callable[[str, int, str], tuple[str, bool]], *, override_manual_review: bool = False,
     ) -> dict:
         """Apply one reviewed draft per face and copy in one immutable revision."""
-        with self.connection(write=True) as db:
-            profile = self._profile(db, deck)
-            if (profile["selected"] if profile is not None else None) != revision:
-                raise ArtworkConflict("The selected artwork changed. Open the current revision first.")
-            if revision is not None:
-                self._revision(db, deck, revision)
-            selected = self._selected_faces(db, revision)
-            applied = []
-            manual = overridden = 0
-            seen = set()
-            approved = []
-            copies = []
-            active_type = typography.current(db, deck)
-            for candidate, attempt in candidates:
-                row = self._candidate(db, deck, candidate)
-                target = db.execute("SELECT copy_number FROM art_candidate_copy_targets WHERE candidate=?",
-                                    (candidate,)).fetchone()
-                number = target["copy_number"] if target else None
-                face = row["oracle"], row["face"]
-                destination = (*face, number)
-                if destination in seen:
-                    raise ArtworkConflict("Choose one draft per card face and copy.")
-                seen.add(destination)
-                if row["status"] != "ready" or row["attempt"] != attempt or not row["asset"]:
-                    raise ArtworkConflict("A draft changed. Refresh the workspace before applying.")
-                if (row["presentation_kind"] != "full_card" or row["overart_blank"] or row["overart_source"]):
-                    raise ArtworkConflict("Apply all requires complete card drafts.")
-                digest, layout_needs_review = face_review(*face, row["theme"])
-                if row["presentation_digest"] != digest:
-                    raise ArtworkConflict("A draft no longer matches its saved card face.")
-                if row["typography_profile"] and not typography.matches_profile(row, active_type):
-                    manual += 1
-                    continue
-                if (row["typography_report"] and typography.needs_review(json.loads(row["typography_report"]))
-                        and not row["approved"]):
-                    manual += 1
-                    continue
-                if row["text_check_warning"] or layout_needs_review:
-                    if not override_manual_review:
-                        manual += 1
-                        continue
-                    overridden += 1
-                entry = {"candidate": candidate, "oracle": face[0], "face": face[1]}
-                if number is None:
-                    selected[face] = row
-                else:
-                    entry["copy_number"] = number
-                    copies.append((*destination, row["asset"], row["presentation_kind"], digest,
-                                   row["display_name"], row["crop_specification"], self._revision_recipe(row)))
-                approved.append((row["asset"], candidate))
-                applied.append(entry)
-            if applied:
-                db.executemany("UPDATE art_candidate_presentations SET reviewed_asset=? WHERE candidate=?", approved)
-                db.executemany("UPDATE art_candidates SET approved=1 WHERE id=?", [(row["candidate"],) for row in applied])
-                frame = self._revision_frame(db, revision) if revision else None
-                name = "Apply all with review override" if overridden else "Apply all verified drafts"
-                revision = self.write_revision(db, deck, name, list(selected.values()), frame=frame, copy_from=revision)
-                db.executemany("INSERT OR REPLACE INTO art_revision_copy_faces VALUES(?,?,?,?,?,?,?,?,?,?)",
-                               [(revision, *copy) for copy in copies])
-                self._write_selection(db, deck, revision)
-            return {"revision": revision, "applied": applied, "manual_review": manual, "overridden_review": overridden}
+        return _revisions.apply_ready_faces(
+            self, deck, revision, candidates, face_review,
+            override_manual_review=override_manual_review,
+        )
 
     def create_revision(self, deck: ArtworkDeck, name: str, candidates: list[str]) -> str:
         with self.connection(write=True) as db:
@@ -1528,98 +1369,7 @@ class ArtworkStore:
         db: sqlite3.Connection, source: ArtworkDeck, target: ArtworkDeck, plan: ArtworkCarry,
     ) -> dict:
         """Copy immutable approved references inside the library save transaction."""
-        if source.owner != target.owner or source.digest != plan.deck_revision or source.deck_id == target.deck_id:
-            raise ArtworkConflict("Artwork carry requires the exact previous saved revision and a new deck revision.")
-        selected = db.execute(
-            """SELECT r.name, p.selected FROM deck_artwork.art_revisions r
-               LEFT JOIN deck_artwork.art_profiles p ON p.owner=r.owner AND p.deck=r.deck AND p.digest=r.digest
-               WHERE r.owner=? AND r.deck=? AND r.digest=? AND r.id=?""",
-            (*source.key, plan.artwork_revision),
-        ).fetchone()
-        if selected is None:
-            raise ArtworkNotFound("Artwork revision not found.")
-        if selected["selected"] != plan.artwork_revision:
-            raise ArtworkConflict("The selected artwork changed. Reopen the deck before carrying it forward.")
-
-        retained = []
-        off_deck = unverified = 0
-        for row in db.execute(
-            """SELECT f.oracle, f.face, f.asset, portrait.kind, portrait.display_name,
-                      COALESCE(portrait.face_digest, pin.face_digest) AS face_digest,
-                      crop.specification AS crop_specification, recipe.brief AS recipe_brief
-               FROM deck_artwork.art_revision_faces f
-               LEFT JOIN deck_artwork.art_revision_face_recipes recipe
-                 ON (recipe.revision,recipe.oracle,recipe.face)=(f.revision,f.oracle,f.face)
-               LEFT JOIN deck_artwork.art_revision_face_presentations portrait
-                 ON portrait.revision=f.revision AND portrait.oracle=f.oracle AND portrait.face=f.face
-               LEFT JOIN deck_artwork.art_revision_face_pins pin
-                 ON pin.revision=f.revision AND pin.oracle=f.oracle AND pin.face=f.face
-               LEFT JOIN deck_artwork.art_revision_face_crops crop
-                 ON crop.revision=f.revision AND crop.oracle=f.oracle AND crop.face=f.face
-               WHERE f.revision=? ORDER BY f.oracle, f.face""", (plan.artwork_revision,),
-        ):
-            expected = plan.current_faces.get((row["oracle"], row["face"]))
-            if expected is None:
-                off_deck += 1
-            elif row["face_digest"] != expected:
-                unverified += 1
-            else:
-                retained.append(row)
-
-        copies = []
-        for row in db.execute("SELECT * FROM deck_artwork.art_revision_copy_faces WHERE revision=?", (plan.artwork_revision,)):
-            expected = plan.current_faces.get((row["oracle"], row["face"]))
-            if expected is None or plan.copy_counts.get(row["oracle"], 0) < max(2, row["copy_number"]):
-                off_deck += 1
-            elif row["presentation_digest"] != expected:
-                unverified += 1
-            else:
-                copies.append(row)
-        revision = uuid4().hex if retained or copies else None
-        if revision:
-            db.execute("INSERT INTO deck_artwork.art_revisions VALUES(?,?,?,?,?)", (revision, *target.key, selected["name"]))
-            # Carrying a selection must never reverse an explicit withdrawal.
-            db.execute("""
-                INSERT OR IGNORE INTO deck_artwork_opt_out(deck_id)
-                SELECT ? WHERE EXISTS (SELECT 1 FROM deck_artwork_opt_out WHERE deck_id=?)
-                  OR EXISTS (SELECT 1 FROM deck_artwork.art_publication_tokens
-                             WHERE (owner,deck,digest)=(?,?,?) AND token='withdrawn')
-            """, (target.deck_id, source.deck_id, *source.key))
-            db.execute("""
-                INSERT INTO deck_artwork.art_revision_frames(revision, specification)
-                SELECT ?, specification FROM deck_artwork.art_revision_frames WHERE revision=?
-            """, (revision, plan.artwork_revision))
-            db.executemany(
-                "INSERT INTO deck_artwork.art_revision_faces VALUES(?,?,?,?)",
-                [(revision, row["oracle"], row["face"], row["asset"]) for row in retained],
-            )
-            db.executemany(
-                "INSERT INTO deck_artwork.art_revision_face_recipes VALUES(?,?,?,?)",
-                [(revision, row["oracle"], row["face"], row["recipe_brief"]) for row in retained if row["recipe_brief"]],
-            )
-            db.executemany(
-                "INSERT INTO deck_artwork.art_revision_face_presentations VALUES(?,?,?,?,?,?)",
-                [(revision, row["oracle"], row["face"], row["kind"], row["face_digest"], row["display_name"])
-                 for row in retained if row["kind"] is not None],
-            )
-            db.executemany(
-                "INSERT INTO deck_artwork.art_revision_face_pins VALUES(?,?,?,?)",
-                [(revision, row["oracle"], row["face"], row["face_digest"])
-                 for row in retained if row["kind"] is None],
-            )
-            db.executemany(
-                "INSERT INTO deck_artwork.art_revision_face_crops VALUES(?,?,?,?)",
-                [(revision, row["oracle"], row["face"], row["crop_specification"])
-                 for row in retained if row["crop_specification"] is not None],
-            )
-            db.executemany("INSERT INTO deck_artwork.art_revision_copy_faces VALUES(?,?,?,?,?,?,?,?,?,?)",
-                           [(revision, *tuple(row)[1:]) for row in copies])
-            db.execute(
-                """INSERT INTO deck_artwork.art_profiles(owner, deck, digest, selected) VALUES(?,?,?,?)
-                   ON CONFLICT(owner, deck, digest) DO UPDATE SET selected=excluded.selected""",
-                (*target.key, revision),
-            )
-        return {"revision": revision, "carried": len(retained) + len(copies), "off_deck": off_deck, "unverified": unverified}
+        return _revisions.carry_selected(db, source, target, plan)
 
     def image(self, deck: ArtworkDeck, identifier: str, *, face: tuple[str, int] | None = None,
               copy_number: int | None = None) -> ArtworkImage:

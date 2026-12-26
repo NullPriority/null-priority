@@ -179,7 +179,7 @@ def _ensure_annotations(card: Any) -> dict[str, Any]:
     return ann
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 from .event_logging import log_event_with_defaults
 
 

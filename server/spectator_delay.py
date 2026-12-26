@@ -197,8 +197,10 @@ class SpectatorDelayBuffer:
 
 
 def _warming() -> HTTPException:
+    from .request_auth import PRIVATE_NO_STORE
+
     return HTTPException(425, {"code": "spectator_delay_waiting", "message": "Waiting for the delayed spectator view."},
-                         headers={"Cache-Control": "private, no-store"})
+                         headers={"Cache-Control": PRIVATE_NO_STORE})
 
 
 class SpectatorDelay:

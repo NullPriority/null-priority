@@ -6,7 +6,6 @@ import json
 import unittest
 from pathlib import Path
 
-from pathlib import Path
 from tempfile import TemporaryDirectory
 from tests.session_fixture_support import open_recovery_db
 

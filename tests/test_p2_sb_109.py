@@ -84,30 +84,21 @@ def _add_card(
     tapped: bool = False,
     extra_annotations: dict | None = None,
 ) -> CardInstance:
+    from tests.engine_card_fixture_support import attach_engine_record_card
+
     rec = db.lookup(card_name)
     assert rec is not None, f"Card not found in DB: {card_name}"
     oid = object_id or ref
-    ann: dict = {
+    inst = attach_engine_record_card(
+        engine, rec, owner, zone, object_id=oid, ref=ref, owner=owner, tapped=tapped
+    )
+    inst.annotations.update({
         "type_line": rec.type_line,
         "mana_value": rec.mana_value,
         "colors": list(rec.colors),
-    }
+    })
     if extra_annotations:
-        ann.update(extra_annotations)
-    inst = CardInstance(
-        object_id=oid,
-        ref=ref,
-        oracle_id=rec.oracle_id,
-        printed_name=rec.name,
-        owner=owner,
-        controller=owner,
-        zone=zone,
-        tapped=tapped,
-        marked_damage=0,
-        annotations=ann,
-    )
-    engine.state.cards[oid] = inst
-    engine.state.players[owner].zones.setdefault(zone, []).append(oid)
+        inst.annotations.update(extra_annotations)
     return inst
 
 

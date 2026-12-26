@@ -28,15 +28,15 @@ from .context import (
     shared_bind_versioned_actor_source,
     shared_player_stats,
 )
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
-from .semantic_runtime_helpers_03 import shared_is_creature_a9791df8 as _is_creature
-from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import card_controller as _card_controller
+from .state_access import card_owner as _card_owner
+from .state_access import on_battlefield as _on_battlefield
+from .card_type_queries import card_type_line_card_ann_copied_attr as _card_type_line
+from .card_type_queries import is_creature_card_or_flag as _is_creature
+from .event_logging import log_event_raw_active as _log_event
 
 
 def _get_player_stats(state: Any, seat: str) -> dict[str, Any] | None:
@@ -51,7 +51,7 @@ def _get_player_stats(state: Any, seat: str) -> dict[str, Any] | None:
     return stats
 
 
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .effect_source_binding import shared_bind_actor_source_fields
 from .zone_target_queries import zone_seat_matching_refs as shared_zone_seat_matching_refs
 from .library_shuffle import shuffle_library
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
@@ -722,27 +722,33 @@ P2_B5_51_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_51_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B5_51_OPS:
-        return None
-    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_51_version", op=op, bind_fn=shared_bind_actor_source_fields)
+def _make_bind_p2_b5_51_effect():
+    from .op_guarded_effect_binder import (
+        ContextField,
+        OpBindRule,
+        coerce_str_or_empty,
+        from_versioned_actor_source,
+        make_declarative_op_effect_binder,
+    )
 
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == KATARA_TOPH_OP:
-            if "creature_ref" not in bound and "creature_ref" in item_ctx:
-                bound["creature_ref"] = str(item_ctx.get("creature_ref") or "")
-        elif op == TALE_OF_MOMO_OP:
-            for key in ("target_ref", "search_mode", "searched_library"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
+    return make_declarative_op_effect_binder(
+        P2_B5_51_OPS,
+        from_versioned_actor_source("p2_b5_51_version", shared_bind_actor_source_fields),
+        {
+            KATARA_TOPH_OP: OpBindRule(
+                context_fields=(
+                    ContextField("creature_ref", when="present", coerce=coerce_str_or_empty),
+                )
+            ),
+            TALE_OF_MOMO_OP: OpBindRule(
+                copy_context_keys=("target_ref", "search_mode", "searched_library")
+            ),
+        },
+        coerce_op_str=True,
+    )
 
-    return bound
+
+bind_p2_b5_51_effect = _make_bind_p2_b5_51_effect()
 
 
 # ---------------------------------------------------------------------------

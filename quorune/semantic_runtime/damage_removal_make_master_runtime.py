@@ -17,6 +17,8 @@ Cards covered:
 
 from __future__ import annotations
 
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
+
 from dataclasses import dataclass
 from typing import Any, Mapping
 
@@ -24,7 +26,7 @@ from ..characteristic_evaluation import type_parts
 from ..fixed_token_production import TREASURE_TOKEN_CHARACTERISTICS
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError, shared_require_version_flag
-from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
+from .effect_source_binding import bind_item_controller_first_actor_source as shared_bind_item_controller_first_actor_source
 from ..rules.p2_host_helpers import filtered_active_seats
 
 # ---------------------------------------------------------------------------
@@ -81,10 +83,10 @@ CITIZEN_TOKEN_CHARACTERISTICS: dict[str, Any] = {
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
+from .card_lookup import card_by_ref_strict as _card_by_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
+from .card_type_queries import card_type_line_eff_ann_card_db as _card_type_line
 
 
 def _is_on_battlefield(sink: Any, card: Any) -> bool:
@@ -105,12 +107,11 @@ from ..object_query import controlled_creature_refs as _controlled_creature_refs
 from .event_logging import emit_log_with_annotation
 
 
+from .card_type_queries import is_creature_card_checked
+
+
 def is_creature_card(host: Any, card: Any) -> bool:
-    tl = _card_type_line(host, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(host, card, type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def _active_seats(query_or_sink: Any) -> list[str]:
@@ -355,15 +356,11 @@ def _execute_master_of_ceremonies(
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b3_48_effect(
-    host: Any, item: Any, raw_effect: Mapping[str, Any]
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B3_48_OPS:
-        return None
+def _bind_p2_b3_48_effect_impl(_host: Any, item: Any, raw_effect: Mapping[str, Any], op: Any) -> dict[str, Any]:
     shared_require_version_flag(raw_effect, "p2_b3_48_version", op, prefix="Invalid", op_label="op ", repr_op=True)
-
     bound = dict(raw_effect)
     shared_bind_item_controller_first_actor_source(item, bound)
-
     return bound
+
+
+bind_p2_b3_48_effect = make_op_guarded_host_effect_binder(P2_B3_48_OPS, _bind_p2_b3_48_effect_impl)

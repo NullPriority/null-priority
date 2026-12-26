@@ -18,12 +18,12 @@ from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap
 from .context import SemanticNodeError
 from ..characteristic_evaluation import type_parts
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
-from .semantic_runtime_helpers_02 import shared_card_by_ref_cbfd3851 as _card_by_ref
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_sink_event as _log_event
+from .card_lookup import card_by_ref_str as _card_by_ref
 from .card_type_queries import card_record_for as shared_card_record_for
 from .draw_replacements import draw_cards_batch
 from .library_shuffle import shuffle_library_in_place

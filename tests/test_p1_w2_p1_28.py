@@ -5,6 +5,7 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 import unittest
 
+from engine_card_fixture_support import place_zone_card
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime
@@ -83,10 +84,7 @@ class P1Wave28AuditAndE2ETests(InheritedNativeFixture, unittest.TestCase):
             known_to=list(engine.seats) if zone == "battlefield" else [seat],
             revealed_to=list(engine.seats) if zone == "battlefield" else [seat],
         )
-        engine.state.cards[card.object_id] = card
-        if zone in engine.state.players[seat].zones:
-            engine.state.players[seat].zones[zone].append(card.object_id)
-        return card
+        return place_zone_card(engine.state, card, seat=seat, if_present=True)
 
     def _cast_spell(self, game, ref: str, *, x: int | None = None, seat: str = "A"):
         pkt = game.packet(f"pilot:{seat}", full=True)

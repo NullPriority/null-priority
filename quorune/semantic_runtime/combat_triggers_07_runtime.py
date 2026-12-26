@@ -14,16 +14,15 @@ from .context import (
     shared_resolve_state_cards,
     shared_resolve_state_player,
 )
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import card_controller as _card_controller
+from .state_access import on_battlefield as _on_battlefield
 
 def _player_in_game(host_or_query: Any, seat: str) -> bool:
-    from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
+    from .state_access import resolve_state as shared_resolve_state_87928090
 
     state = shared_resolve_state_87928090(host_or_query)
     players = getattr(state, "players", None) or {}
@@ -32,9 +31,9 @@ def _player_in_game(host_or_query: Any, seat: str) -> bool:
         return False
     return bool(getattr(pstate, "in_game", True))
 
-from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
-from .semantic_runtime_helpers_03 import shared_is_creature_card_ae813483 as _is_creature_card
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812
+from .card_type_queries import card_type_line_card_ann_copied_attr as _card_type_line
+from .card_type_queries import is_creature_card_or_flag as _is_creature_card
+from .card_type_queries import lookup_card_record_with_attr as shared_lookup_card_record_f7917812
 
 def _card_printed_power(host_or_query: Any, card: Any) -> int:
     raw = getattr(card, "power", None)
@@ -55,10 +54,10 @@ def _card_printed_power(host_or_query: Any, card: Any) -> int:
         return int(s)
     return 0
 
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_bd992ab6 as _ensure_annotations_list
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
-from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .state_mutators import ensure_annotations_list as _ensure_annotations_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_event_main1 as _log_event
+from .effect_source_binding import shared_bind_actor_source_fields
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
@@ -1047,43 +1046,39 @@ P2_B4_37_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_37_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B4_37_OPS:
-        return None
-    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b4_37_version", op=op, bind_fn=shared_bind_actor_source_fields)
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    TargetFallback,
+    from_versioned_actor_source,
+    make_declarative_op_effect_binder,
+)
 
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == PREDICT_OP:
-            if "target_player" not in bound and item_ctx.get("target_player"):
-                bound["target_player"] = str(item_ctx["target_player"])
-            if "chosen_name" not in bound and item_ctx.get("chosen_name"):
-                bound["chosen_name"] = str(item_ctx["chosen_name"])
-        elif op == ARAHBO_EMINENCE_OP:
-            if "target_ref" not in bound and item_ctx.get("target_ref"):
-                bound["target_ref"] = str(item_ctx["target_ref"])
-        elif op == ARAHBO_ATTACK_OP:
-            if "attacker_ref" not in bound and item_ctx.get("attacker_ref"):
-                bound["attacker_ref"] = str(item_ctx["attacker_ref"])
-            if "pay_mana" not in bound and "pay_mana" in item_ctx:
-                bound["pay_mana"] = bool(item_ctx["pay_mana"])
-            if "mana_already_paid" not in bound and item_ctx.get("mana_already_paid"):
-                bound["mana_already_paid"] = bool(item_ctx["mana_already_paid"])
-
-    targets = getattr(item, "targets", None)
-    if targets:
-        first_target = targets[0]
-        if op == PREDICT_OP and "target_player" not in bound and isinstance(first_target, str):
-            bound["target_player"] = first_target
-        elif op == ARAHBO_EMINENCE_OP and "target_ref" not in bound and isinstance(first_target, str):
-            bound["target_ref"] = first_target
-
-    return bound
+bind_p2_b4_37_effect = make_declarative_op_effect_binder(
+    P2_B4_37_OPS,
+    from_versioned_actor_source("p2_b4_37_version", shared_bind_actor_source_fields),
+    rules={
+        PREDICT_OP: OpBindRule(
+            context_fields=(
+                ContextField("target_player", when="truthy", coerce=str),
+                ContextField("chosen_name", when="truthy", coerce=str),
+            ),
+            target_fallback=TargetFallback("target_player"),
+        ),
+        ARAHBO_EMINENCE_OP: OpBindRule(
+            context_fields=(ContextField("target_ref", when="truthy", coerce=str),),
+            target_fallback=TargetFallback("target_ref"),
+        ),
+        ARAHBO_ATTACK_OP: OpBindRule(
+            context_fields=(
+                ContextField("attacker_ref", when="truthy", coerce=str),
+                ContextField("pay_mana", coerce=bool),
+                ContextField("mana_already_paid", when="truthy", coerce=bool),
+            ),
+        ),
+    },
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------

@@ -20,8 +20,7 @@ from .model import (
 from .model import automatic_preparation, requested_preparation
 
 
-def _identity(row):
-    return LibrarySelectionObjectIdentity(row.object_id, row.logical_object_id, row.ref)
+from .response_ref_lists import library_selection_identity as _identity
 
 
 def _wire_rows(rows):

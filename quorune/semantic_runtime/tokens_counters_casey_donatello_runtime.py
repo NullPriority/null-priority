@@ -85,32 +85,32 @@ P2_B5_38_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-
-
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-
-
-
-
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-
-
-
-
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
-
-
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
 
 
 
 
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30
+
+
+from .state_access import card_owner as _card_owner
+
+
+from .state_access import on_battlefield as _on_battlefield
+
+
+
+
+
+
+
+
+from .card_type_queries import card_type_line_card_ann_copied_attr as shared_card_type_line_53d94f30
 from ..characteristic_evaluation import type_parts
 
 def _card_is_creature(host_or_query: Any, card: Any) -> bool:
@@ -142,8 +142,8 @@ def _player_seats_in_order(host_or_query: Any) -> tuple[str, ...]:
     return tuple(seat for seat in ordered if seat in in_game)
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .event_logging import log_event_raw_active as _log_event
+from .effect_source_binding import shared_bind_actor_source_fields
 
 
 def _exile_top_library_card(sink: Any, seat: str) -> Any | None:
@@ -423,35 +423,44 @@ P2_B5_38_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_38_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B5_38_OPS:
-        return None
-    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_38_version", op=op, bind_fn=shared_bind_actor_source_fields)
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    coerce_list_or_empty,
+    from_versioned_actor_source,
+    make_declarative_op_effect_binder,
+)
 
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == CASEY_RAPH_OP:
-            for key in ("modes", "exile_target", "treasure_target"):
-                if key not in bound and key in item_ctx:
-                    val = item_ctx.get(key)
-                    bound[key] = list(val) if isinstance(val, (list, tuple)) else val
-        elif op in (CASEY_RAPH_EXILE_TOP_OP, CASEY_RAPH_TREASURES_OP):
-            if "target_player" not in bound and "target_player" in item_ctx:
-                bound["target_player"] = item_ctx.get("target_player")
-            if "excluded_player" not in bound and "excluded_player" in item_ctx:
-                bound["excluded_player"] = item_ctx.get("excluded_player")
-        elif op == DONATELLO_OP:
-            for key in ("creature_refs", "target_players"):
-                if key not in bound and key in item_ctx:
-                    val = item_ctx.get(key) or ()
-                    bound[key] = list(val)
 
-    return bound
+def _coerce_seq_to_list(val: Any) -> Any:
+    return list(val) if isinstance(val, (list, tuple)) else val
+
+
+_CASEY_RAPH_RULE = OpBindRule(
+    context_fields=(
+        ContextField("modes", coerce=_coerce_seq_to_list),
+        ContextField("exile_target", coerce=_coerce_seq_to_list),
+        ContextField("treasure_target", coerce=_coerce_seq_to_list),
+    ),
+)
+_CASEY_PLAYER_RULE = OpBindRule(copy_context_keys=("target_player", "excluded_player"))
+
+bind_p2_b5_38_effect = make_declarative_op_effect_binder(
+    P2_B5_38_OPS,
+    from_versioned_actor_source("p2_b5_38_version", shared_bind_actor_source_fields),
+    rules={
+        CASEY_RAPH_OP: _CASEY_RAPH_RULE,
+        CASEY_RAPH_EXILE_TOP_OP: _CASEY_PLAYER_RULE,
+        CASEY_RAPH_TREASURES_OP: _CASEY_PLAYER_RULE,
+        DONATELLO_OP: OpBindRule(
+            context_fields=(
+                ContextField("creature_refs", coerce=coerce_list_or_empty),
+                ContextField("target_players", coerce=coerce_list_or_empty),
+            ),
+        ),
+    },
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------

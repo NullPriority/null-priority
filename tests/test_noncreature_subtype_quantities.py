@@ -189,6 +189,7 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.record import authoritative_state_hash
 from quorune.turn_step_owner import TURN_STEPS
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class NoncreatureSubtypeQuantityNativeTests(InheritedNativeFixture, unittest.TestCase):
@@ -201,9 +202,7 @@ class NoncreatureSubtypeQuantityNativeTests(InheritedNativeFixture, unittest.Tes
     )
 
     def reject(self, s, seat, command):
-        before = authoritative_state_hash(s.state)
-        result = scenario.rejected_action(self, s.act, 'pilot:'+seat, command)
-        self.assertEqual(before, authoritative_state_hash(s.state))
+        assert_rejected_action_preserves_state_hash(self, s, 'pilot:'+seat, command)
 
     def activate(self, s, seat, source):
         self.priority(s, seat)

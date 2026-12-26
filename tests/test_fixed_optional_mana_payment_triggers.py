@@ -1575,12 +1575,7 @@ if __name__ == "__main__":
 
 
 from dataclasses import replace
-import unittest
 
-from quorune.fixed_effect_payment import FixedEffectPaymentSpec
-from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
-from quorune.semantic_choices import SemanticChoiceError, SnapshotSemanticChoiceQuery
 from quorune.util import mana_cost_to_vector
 from common import assert_saved_fixture_replay
 

@@ -24,6 +24,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 WHIP = "Bladehold War-Whip"
@@ -79,9 +80,7 @@ class OtherEquipmentEquipReductionTests(InheritedNativeFixture, unittest.TestCas
         return row
 
     def _reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def _submit(self, game, seat, command):
         result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)

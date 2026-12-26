@@ -10,7 +10,7 @@ import tempfile
 from unittest.mock import patch
 import unittest
 
-from common import ROOT, advance_fixture_turn, keep_all, load_assets, make_session, pass_current
+from common import ROOT, advance_fixture_turn, assert_fixture_replays, keep_all, load_assets, make_session, pass_current
 from quorune.compiler.fixed_control_templates import fixed_control_effect_template
 from quorune.compiler.fixed_control_templates import fixed_control_set_effect_template
 from quorune.compiler.untap_step_templates import static_untap_step_handler
@@ -407,12 +407,7 @@ class FixedControlGameplayTests(unittest.TestCase):
 
     @_capability_validation_snapshot()
     def replay(self, session):
-        expected = authoritative_state_hash(session.engine.state)
-        with tempfile.TemporaryDirectory() as directory:
-            session.save(directory)
-            replay = replay_record(directory, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
-        self.assertEqual(expected, replay["final_state_hash"])
+        assert_fixture_replays(self, session, self.db, "record")
 
     def test_printed_typed_aura_control_and_attachment_loss_replay(self):
         # The pinned Aura enchants a Giant its controller controls. Its enter

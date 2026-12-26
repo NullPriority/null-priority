@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, errorMessage, gameOpenBlockLabel, request, type GameOpenBlock } from "./api";
+import { mediumDateTimeFormat as calendar } from "./formatLabel";
 import "./ai-match-history.css";
 
 const formatLabels = {
@@ -26,7 +27,6 @@ type HistoryView = { query: string; data: MatchHistory; verified: boolean };
 
 const states = { active: "Playing", paused: "Paused", complete: "Completed", aborted: "Abandoned" };
 const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 });
-const calendar = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 function count(value: number, one: string, many = one + "s") {
   return String(value) + " " + (value === 1 ? one : many);

@@ -748,7 +748,6 @@ class BoundedHandCastRuntimeTests(unittest.TestCase):
                 self.assertEqual(3,len([c for c in s.state.cards.values() if c.zone=='battlefield' and c.object_kind=='token' and c.controller=='A']));self.replay(s,load=True)
 
 
-from inherited_composition_fixture import InheritedNativeFixture
 
 
 ELECTRODOMINANCE = "Electrodominance"

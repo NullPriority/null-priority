@@ -64,9 +64,10 @@ class Rw603TriggerRuleTests(unittest.TestCase):
             known_to=viewers,
             revealed_to=list(viewers),
         )
-        engine.state.cards[card.object_id] = card
+        from tests.engine_card_fixture_support import place_zone_card
+
         owner_zone = controller or seat if zone == "battlefield" else seat
-        engine.state.players[owner_zone].zones[zone].append(card.object_id)
+        place_zone_card(engine.state, card, seat=owner_zone, strict=True)
         if not any(
             program.trust_level == "trusted"
             for program in engine.semantics.programs_for_oracle(record.oracle_id)

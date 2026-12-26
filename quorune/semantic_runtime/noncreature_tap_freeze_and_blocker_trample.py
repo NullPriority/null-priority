@@ -9,18 +9,15 @@ from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_card_owner_b8fc6491 as _card_owner,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_resolve_state_87928090 as _resolve_state,
-)
+from .event_logging import log_sink_event as _log_event
+from .state_access import card_controller as _card_controller, card_owner as _card_owner, resolve_state as _resolve_state
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
+from .card_type_queries import (
+    card_type_line_card_ann_rec_oid_hasattr as _card_type_line,
+    is_creature_card_checked,
 )
+from .card_lookup import card_by_ref as _card_by_ref
 from ..mana import shared_deduct_generic_mana_pool
 
 # ---------------------------------------------------------------------------
@@ -153,11 +150,9 @@ def _card_zone(card: Any) -> str:
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(
+        host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts,
+    )
 
 
 def _card_keywords_lower(card: Any) -> set[str]:

@@ -25,6 +25,7 @@ from quorune.rules.temporary_self_copy import (
 )
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 WEAVE = "Mirrorweave"
@@ -109,9 +110,7 @@ class TemporaryCreatureCopySetTests(InheritedNativeFixture, unittest.TestCase):
         scenario.prepare_checkpoint(self, game, mana=mana)
 
     def _reject(self, game, command, actor="A"):
-        before = authoritative_state_hash(game.state)
-        rejected = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + actor, command)
 
     def _act(self, game, command, actor="A"):
         action = scenario.accepted_action(self, game.act, "pilot:" + actor, command)

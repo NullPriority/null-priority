@@ -45,6 +45,7 @@ from quorune.semantic_runtime.static_control_tandem_porcelain_runtime import (
 )
 from tests.common import resolve_pinned_card_db
 from fake_runtime_support import ConfigurableEventSink
+from tests.engine_card_fixture_support import place_zone_card
 
 TANDEM_TAKEDOWN_OID = "e8b0edb8-6a69-4760-9bcd-969c6c898a16"
 PORCELAIN_ZEALOT_OID = "4c11bda3-903f-4b7c-9e5e-f6c5c91977cf"
@@ -111,9 +112,7 @@ class _FakeSink(ConfigurableEventSink):
         )
         if counters:
             card.counters = dict(counters)
-        self.state.cards[str(object_id)] = card
-        self.state.players[ctrl].zones.setdefault(zone, []).append(str(object_id))
-        return card
+        return place_zone_card(self.state, card, seat=ctrl)
 
     def make_stack_item(
         self,

@@ -13,6 +13,7 @@ from quorune.public_quantity_mana_abilities import (
 )
 from quorune.public_quantity_mana_model import CONTROLLED_LAND_SUBTYPE_PAIR_MANA_CAPABILITY
 from quorune.record import authoritative_state_hash
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 PROFILE = "commander_review"
 
@@ -40,9 +41,7 @@ class ControlledLandSubtypePairManaTests(InheritedNativeFixture, unittest.TestCa
         return offer
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def activate_mana(self, game, card, amount, *, check_rejections=False):
         offer = self.mana_offer(game, card)

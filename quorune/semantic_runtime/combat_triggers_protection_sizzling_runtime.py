@@ -31,7 +31,10 @@ from ..rules.p2_common import apnap_order
 from ..rules.temporary_declaration_restrictions import temporary_declaration_restriction
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_require_version_flag
-from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c
+from .card_type_queries import (
+    card_type_line_eff_ann_card_db as shared_card_type_line_80ceb73c,
+    is_creature_card_checked,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -73,10 +76,10 @@ P2_B3_50_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
 def _validate_intent_actor_source_target(
     intent: Any,
     intent_name: str,
@@ -96,11 +99,7 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def card_mana_value(host_or_query: Any, card: Any) -> int:
@@ -203,7 +202,7 @@ def sizzling_soloist_resolution_count_this_turn(
     )
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_4de3b2dd as _log_event
+from .event_logging import log_sink_event_no_copy as _log_event
 
 
 # ---------------------------------------------------------------------------

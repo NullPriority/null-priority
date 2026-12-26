@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from common import keep_all, load_assets, make_session, pass_current
+from common import assert_saved_fixture_replay, keep_all, load_assets, make_session, pass_current
 from quorune.counter_placement import (
     CounterPlacementRequest,
     place_counters,
@@ -188,11 +188,7 @@ class KeywordCounterCompositionTests(unittest.TestCase):
 
     def assert_replays(self, session, name: str) -> None:
         expected_hash = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / name
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, name)
         self.assertEqual(expected_hash, replay["final_state_hash"])
         self.assertEqual(len(session.commands), replay["commands"])
 

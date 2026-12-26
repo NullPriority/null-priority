@@ -18,6 +18,7 @@ from scripts.shard_result_validation import (
     validate_result_document,
 )
 from scripts.test_shards import load_manifest
+from scripts.verify_ci_needs import validate_dependency_results
 
 
 class NightlyCertificationError(ValueError):
@@ -40,28 +41,14 @@ EXPECTED_DEPENDENCIES = frozenset(
 
 
 def validate_dependencies(needs: Mapping) -> None:
-    observed = set(needs)
-    if observed != EXPECTED_DEPENDENCIES:
-        raise NightlyCertificationError(
-            "Nightly dependency graph is incomplete or unreviewed: "
-            + json.dumps(
-                {
-                    "missing": sorted(EXPECTED_DEPENDENCIES - observed),
-                    "unknown": sorted(observed - EXPECTED_DEPENDENCIES),
-                },
-                sort_keys=True,
-            )
-        )
-    failed = sorted(
-        name
-        for name in EXPECTED_DEPENDENCIES
-        if not isinstance(needs.get(name), Mapping)
-        or needs[name].get("result") != "success"
+    validate_dependency_results(
+        needs,
+        EXPECTED_DEPENDENCIES,
+        error_type=NightlyCertificationError,
+        graph_error="Nightly dependency graph is incomplete or unreviewed",
+        failed_prefix="Nightly dependencies did not all pass",
+        include_graph_diff=True,
     )
-    if failed:
-        raise NightlyCertificationError(
-            f"Nightly dependencies did not all pass: {failed}"
-        )
 
 
 def expected_assignments(platforms: tuple[str, ...] = ("ubuntu", "windows")) -> tuple[tuple[str, str, str], ...]:

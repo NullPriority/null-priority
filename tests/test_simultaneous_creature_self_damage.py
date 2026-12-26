@@ -28,6 +28,7 @@ from quorune.rules.creature_power_damage_capability_shapes import fixed_creature
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 from native_database_fixture import finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 SOLAR = "Solar Blaze"
@@ -458,9 +459,7 @@ class CreatedTokenFightNativeTests(InheritedNativeFixture, unittest.TestCase):
                 if card.zone == "battlefield" and card.is_token and card.printed_name == "Phyrexian Beast Token"]
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def test_predation_pairs_original_tokens_in_one_fight_batch(self):
         game = self.session(7011401)

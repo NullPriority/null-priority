@@ -1,4 +1,5 @@
 import { fetchAudioBytes } from "./fetchAudioBytes.ts";
+import { stepSeededLcg } from "../../seededRng.ts";
 
 // One local mono recording, packed without inter-clip silence. The cue
 // offsets are in 32 kHz source frames, independent of the device rate.
@@ -74,7 +75,7 @@ export function foley(ctx: BaseAudioContext, body: Surface) {
   const drag = body === "turn" || body === "slide" || body === "tension";
   const end = Math.floor(length * .72);
   for (let i = 0; i < length; i++) {
-    state = Math.imul(1664525, state) + 1013904223 | 0;
+    state = stepSeededLcg(state);
     const x = i / length;
     mid += (state / 2147483648 - mid) * (heavy ? .096 : .52);
     low += (mid - low) * (heavy ? .016 : .063);

@@ -10,19 +10,17 @@ from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_card_owner_b8fc6491 as _card_owner,
-    shared_card_record_for_1d70c5ca as _card_record_for,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_resolve_state_87928090 as _resolve_state,
+from .state_access import (
+    card_controller as _card_controller,
+    card_owner as _card_owner,
+    resolve_state as _resolve_state,
 )
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
+from .event_logging import log_sink_event as _log_event
 from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_require_controller_and_bind_source,
-)
+from .card_lookup import card_by_ref as _card_by_ref
+from .effect_source_binding import require_controller_and_bind_source as shared_require_controller_and_bind_source
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -163,7 +161,7 @@ def _resolve_card_in_state(host_or_query: Any, ref: str) -> Any | None:
     return _card_by_ref(host_or_query, ref) if hasattr(host_or_query, "state") else None
 
 
-from .semantic_runtime_helpers_01 import shared_player_state as _player_state_for
+from .state_access import player_state as _player_state_for
 
 
 def _zone_id_list(pstate: Any, zone_name: str) -> list[str]:

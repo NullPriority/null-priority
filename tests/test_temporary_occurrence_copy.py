@@ -198,7 +198,7 @@ class TemporaryOccurrenceCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_exact_copy_result_omission_preserves_the_original_trigger_residual(self):
-        with patch("quorune.compiler.trigger_result_templates._temporary_occurrence_copy_result", return_value=None):
+        with patch("quorune.compiler.trigger_binding_result_fallback._temporary_occurrence_copy_result", return_value=None):
             report, _ = register_card(self.db, self.registry, RENEGADE)
             self.assertFalse(report["strict_capability_ready"], report)
 

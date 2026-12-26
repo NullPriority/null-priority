@@ -43,6 +43,7 @@ from stub_state_support import (
     StubStackItem as _StubStackItem,
 )
 from fake_runtime_support import FakeStateDictEventSink
+from stub_state_support import StubCard
 
 
 # ---------------------------------------------------------------------------
@@ -50,32 +51,18 @@ from fake_runtime_support import FakeStateDictEventSink
 # ---------------------------------------------------------------------------
 
 
-@dataclass
-class _StubCard:
-    ref: str
-    object_id: str
-    owner: str
-    controller: str
-    printed_name: str
-    type_line: str
-    zone: str = "battlefield"
-    tapped: bool = False
-    phased_out: bool = False
-    marked_damage: int = 0
-    keywords: tuple[str, ...] = ()
-    annotations: dict[str, Any] = field(default_factory=dict)
 
 
 class _StubState:
     def __init__(self, seats: tuple[str, ...] = ("p1", "p2"), turn_sequence: int = 1) -> None:
         self.players: dict[str, _StubPlayer] = {s: _StubPlayer(seat=s) for s in seats}
-        self.cards: dict[str, _StubCard] = {}
+        self.cards: dict[str, StubCard] = {}
         self.turn_order: tuple[str, ...] = seats
         self.turn_sequence: int = turn_sequence
         self.annotations: list[dict[str, Any]] = []
         self.events: list[dict[str, Any]] = []
 
-    def add_card(self, card: _StubCard) -> _StubCard:
+    def add_card(self, card: StubCard) -> StubCard:
         self.cards[card.object_id] = card
         if card.zone in self.players[card.owner].zones:
             self.players[card.owner].zones[card.zone].append(card.object_id)
@@ -83,7 +70,7 @@ class _StubState:
 
 
 class _StubSink(FakeStateDictEventSink):
-    def _effective_card_data(self, card: _StubCard) -> Any:
+    def _effective_card_data(self, card: StubCard) -> Any:
         return type("_Rec", (), {"type_line": card.type_line, "name": card.printed_name})()
 
     def _type_parts(self, type_line: str) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
@@ -139,10 +126,10 @@ def _case_test_team_pump_must_block_and_execution_wire_specs_and_registry() -> N
 def _case_test_predatory_rampage_locks_team_pump_and_ignores_later_creatures() -> None:
     state = _StubState(("p1", "p2"), turn_sequence=3)
     sink = _StubSink(state)
-    c_early = state.add_card(_StubCard("c1", "o1", "p1", "p1", "Bear", "Creature — Bear"))
-    c_opp = state.add_card(_StubCard("c2", "o2", "p2", "p2", "Goblin", "Creature — Goblin"))
+    c_early = state.add_card(StubCard(ref="c1", object_id="o1", owner="p1", controller="p1", printed_name="Bear", type_line="Creature — Bear"))
+    c_opp = state.add_card(StubCard(ref="c2", object_id="o2", owner="p2", controller="p2", printed_name="Goblin", type_line="Creature — Goblin"))
     c_phased = state.add_card(
-        _StubCard("c3", "o3", "p1", "p1", "Ghost", "Creature — Spirit", phased_out=True)
+        StubCard(ref="c3", object_id="o3", owner="p1", controller="p1", printed_name="Ghost", type_line="Creature — Spirit", phased_out=True)
     )
 
     handler = PredatoryRampageChoiceHandler()
@@ -167,7 +154,7 @@ def _case_test_predatory_rampage_locks_team_pump_and_ignores_later_creatures() -
     assert predatory_rampage_pump_for_turn(sink, c_early, 4) == (0, 0)
 
     # Ruling 3 (2012-07-01): creatures entering later or gained control of later do not get +3/+3.
-    c_late = state.add_card(_StubCard("c4", "o4", "p1", "p1", "Elf", "Creature — Elf"))
+    c_late = state.add_card(StubCard(ref="c4", object_id="o4", owner="p1", controller="p1", printed_name="Elf", type_line="Creature — Elf"))
     c_opp.controller = "p1"
     assert predatory_rampage_pump_for_turn(sink, c_late, 3) == (0, 0)
     assert predatory_rampage_pump_for_turn(sink, c_opp, 3) == (0, 0)
@@ -177,22 +164,14 @@ def _case_test_predatory_rampage_locks_team_pump_and_ignores_later_creatures() -
 def _case_test_predatory_rampage_must_block_dynamic_and_blocking_ability_exceptions() -> None:
     state = _StubState(("p1", "p2", "p3"), turn_sequence=2)
     sink = _StubSink(state)
-    opp_untapped = state.add_card(_StubCard("b1", "ob1", "p2", "p2", "Soldier", "Creature — Soldier"))
+    opp_untapped = state.add_card(StubCard(ref="b1", object_id="ob1", owner="p2", controller="p2", printed_name="Soldier", type_line="Creature — Soldier"))
     opp_tapped = state.add_card(
-        _StubCard("b2", "ob2", "p2", "p2", "Tapped Guard", "Creature — Guard", tapped=True)
+        StubCard(ref="b2", object_id="ob2", owner="p2", controller="p2", printed_name="Tapped Guard", type_line="Creature — Guard", tapped=True)
     )
     opp_cant = state.add_card(
-        _StubCard(
-            "b3",
-            "ob3",
-            "p2",
-            "p2",
-            "Pacified",
-            "Creature — Human",
-            annotations={"cant_block": True},
-        )
+        StubCard(ref="b3", object_id="ob3", owner="p2", controller="p2", printed_name="Pacified", type_line="Creature — Human", annotations={"cant_block": True})
     )
-    opp_cost = state.add_card(_StubCard("b4", "ob4", "p2", "p2", "Taxed", "Creature — Wizard"))
+    opp_cost = state.add_card(StubCard(ref="b4", object_id="ob4", owner="p2", controller="p2", printed_name="Taxed", type_line="Creature — Wizard"))
 
     execute_team_pump_must_block_and_destroy_shrink_others_intent(
         sink, PredatoryRampageIntent(controller="p1", source_ref="src1", turn_sequence=2)
@@ -207,7 +186,7 @@ def _case_test_predatory_rampage_must_block_dynamic_and_blocking_ability_excepti
     assert is_under_predatory_rampage_must_block(sink, "p2", 3) is False
 
     # Ruling 4: creature entering later under opponent's control MUST also block if able.
-    opp_late = state.add_card(_StubCard("b5", "ob5", "p2", "p2", "Flash Wolf", "Creature — Wolf"))
+    opp_late = state.add_card(StubCard(ref="b5", object_id="ob5", owner="p2", controller="p2", printed_name="Flash Wolf", type_line="Creature — Wolf"))
     assert creature_must_block_this_turn(sink, opp_late.ref, 2, has_attackers=True) is True
 
     # Ruling 5: tapped, cant_block, cost-gated, or no attackers -> NOT forced to block.
@@ -254,10 +233,10 @@ def _case_test_predatory_rampage_must_block_dynamic_and_blocking_ability_excepti
 def _case_test_public_execution_destroys_target_and_shrinks_only_locked_others() -> None:
     state = _StubState(("p1", "p2", "p3"), turn_sequence=5)
     sink = _StubSink(state)
-    target = state.add_card(_StubCard("t1", "ot1", "p2", "p2", "Giant", "Creature — Giant"))
-    other_a = state.add_card(_StubCard("a1", "oa1", "p2", "p2", "Elf A", "Creature — Elf"))
-    other_b = state.add_card(_StubCard("a2", "oa2", "p2", "p2", "Elf B", "Creature — Elf"))
-    third_creature = state.add_card(_StubCard("z1", "oz1", "p3", "p3", "Third", "Creature — Human"))
+    target = state.add_card(StubCard(ref="t1", object_id="ot1", owner="p2", controller="p2", printed_name="Giant", type_line="Creature — Giant"))
+    other_a = state.add_card(StubCard(ref="a1", object_id="oa1", owner="p2", controller="p2", printed_name="Elf A", type_line="Creature — Elf"))
+    other_b = state.add_card(StubCard(ref="a2", object_id="oa2", owner="p2", controller="p2", printed_name="Elf B", type_line="Creature — Elf"))
+    third_creature = state.add_card(StubCard(ref="z1", object_id="oz1", owner="p3", controller="p3", printed_name="Third", type_line="Creature — Human"))
 
     handler = PublicExecutionChoiceHandler()
     item = _StubStackItem("s2", "src2", "p1", "Public Execution")
@@ -286,7 +265,7 @@ def _case_test_public_execution_destroys_target_and_shrinks_only_locked_others()
     assert public_execution_shrink_for_turn(sink, third_creature, 5) == (0, 0)
 
     # Ruling 2 (2012-07-01): creature entering or gained control of later is unaffected.
-    late = state.add_card(_StubCard("l1", "ol1", "p2", "p2", "Late", "Creature — Elf"))
+    late = state.add_card(StubCard(ref="l1", object_id="ol1", owner="p2", controller="p2", printed_name="Late", type_line="Creature — Elf"))
     third_creature.controller = "p2"
     assert public_execution_shrink_for_turn(sink, late, 5) == (0, 0)
     assert public_execution_shrink_for_turn(sink, third_creature, 5) == (0, 0)
@@ -297,9 +276,9 @@ def _case_test_public_execution_fizzles_on_illegal_target_with_no_shrink() -> No
     state = _StubState(("p1", "p2"), turn_sequence=2)
     sink = _StubSink(state)
     target = state.add_card(
-        _StubCard("t1", "ot1", "p2", "p2", "Hexproof", "Creature — Elf", keywords=("hexproof",))
+        StubCard(ref="t1", object_id="ot1", owner="p2", controller="p2", printed_name="Hexproof", type_line="Creature — Elf", keywords=("hexproof",))
     )
-    other = state.add_card(_StubCard("a1", "oa1", "p2", "p2", "Ally", "Creature — Elf"))
+    other = state.add_card(StubCard(ref="a1", object_id="oa1", owner="p2", controller="p2", printed_name="Ally", type_line="Creature — Elf"))
 
     # Ruling 1 (2012-07-01): illegal target -> fizzles, NO creature gets -2/-0.
     _actor, details = execute_team_pump_must_block_and_destroy_shrink_others_intent(
@@ -317,29 +296,12 @@ def _case_test_public_execution_indestructible_and_regeneration_still_shrink_oth
     state = _StubState(("p1", "p2"), turn_sequence=6)
     sink = _StubSink(state)
     indestr = state.add_card(
-        _StubCard(
-            "i1",
-            "oi1",
-            "p2",
-            "p2",
-            "God",
-            "Creature — God",
-            keywords=("indestructible",),
-        )
+        StubCard(ref="i1", object_id="oi1", owner="p2", controller="p2", printed_name="God", type_line="Creature — God", keywords=("indestructible",))
     )
     regen = state.add_card(
-        _StubCard(
-            "r1",
-            "or1",
-            "p2",
-            "p2",
-            "Troll",
-            "Creature — Troll",
-            marked_damage=2,
-            annotations={"regeneration_shield": 1},
-        )
+        StubCard(ref="r1", object_id="or1", owner="p2", controller="p2", printed_name="Troll", type_line="Creature — Troll", marked_damage=2, annotations={"regeneration_shield": 1})
     )
-    bystander = state.add_card(_StubCard("b1", "ob1", "p2", "p2", "Bear", "Creature — Bear"))
+    bystander = state.add_card(StubCard(ref="b1", object_id="ob1", owner="p2", controller="p2", printed_name="Bear", type_line="Creature — Bear"))
 
     # Ruling 3 (2013-07-01): indestructible target survives, others still get -2/-0.
     _a1, d1 = execute_team_pump_must_block_and_destroy_shrink_others_intent(
@@ -372,9 +334,9 @@ def _case_test_public_execution_replay_and_privacy_invariants() -> None:
     def _run_once() -> tuple[dict[str, Any], list[dict[str, Any]]]:
         state = _StubState(("p1", "p2"), turn_sequence=4)
         sink = _StubSink(state)
-        state.add_card(_StubCard("t1", "ot1", "p2", "p2", "Target", "Creature — Ogre"))
-        state.add_card(_StubCard("o1", "oo1", "p2", "p2", "Other", "Creature — Goblin"))
-        state.add_card(_StubCard("h1", "oh1", "p2", "p2", "Secret", "Instant", zone="hand"))
+        state.add_card(StubCard(ref="t1", object_id="ot1", owner="p2", controller="p2", printed_name="Target", type_line="Creature — Ogre"))
+        state.add_card(StubCard(ref="o1", object_id="oo1", owner="p2", controller="p2", printed_name="Other", type_line="Creature — Goblin"))
+        state.add_card(StubCard(ref="h1", object_id="oh1", owner="p2", controller="p2", printed_name="Secret", type_line="Instant", zone="hand"))
         _actor, details = execute_team_pump_must_block_and_destroy_shrink_others_intent(
             sink, PublicExecutionIntent(controller="p1", source_ref="src", target_ref="t1", turn_sequence=4)
         )

@@ -31,6 +31,7 @@ from ..semantic_runtime.tokens_counters_18_runtime import (
     stonebinders_familiar_count_exiled_cards,
     stonebinders_familiar_should_trigger,
 )
+from .handler_mixins import NoOpCompleteHost4ArgMixin
 from .model import (
     SemanticChoiceCompletion,
     SemanticChoicePreparation,
@@ -40,7 +41,7 @@ from .model import choice_source_binding
 
 
 @dataclass(frozen=True)
-class StarnheimUnleashedChoiceHandler:
+class StarnheimUnleashedChoiceHandler(NoOpCompleteHost4ArgMixin):
     handler_id: str = STARNHEIM_UNLEASHED_HANDLER_ID
     operation: str = STARNHEIM_UNLEASHED_OP
     capability: str = STARNHEIM_UNLEASHED_CAPABILITY
@@ -81,19 +82,10 @@ class StarnheimUnleashedChoiceHandler:
             intent=intent,
         )
 
-    def complete(
-        self,
-        host_or_query: Any,
-        item: Any,
-        effect: Mapping[str, Any],
-        response: Any,
-    ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion(
-        )
 
 
 @dataclass(frozen=True)
-class StonebindersFamiliarChoiceHandler:
+class StonebindersFamiliarChoiceHandler(NoOpCompleteHost4ArgMixin):
     handler_id: str = STONEBINDERS_FAMILIAR_HANDLER_ID
     operation: str = STONEBINDERS_FAMILIAR_OP
     capability: str = STONEBINDERS_FAMILIAR_CAPABILITY
@@ -164,15 +156,6 @@ class StonebindersFamiliarChoiceHandler:
             intent=intent,
         )
 
-    def complete(
-        self,
-        host_or_query: Any,
-        item: Any,
-        effect: Mapping[str, Any],
-        response: Any,
-    ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion(
-        )
 
 
 P2_B7_15_CHOICE_HANDLERS: tuple[Any, ...] = (

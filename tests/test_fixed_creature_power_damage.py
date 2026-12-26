@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from common import reset_rules_fixture_session
-from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import ROOT, assert_fixture_replays, keep_all, make_session, load_fixture_decks
 from common import minimal_card_record
 from damage_replacement_support import quantity_descriptor
 from inherited_composition_fixture import InheritedNativeFixture
@@ -551,13 +551,7 @@ class FixedCreaturePowerDamageRuntimeTests(unittest.TestCase):
         self.fail("Resolution did not stabilize")
 
     def assert_replays(self, session, label: str) -> None:
-        expected = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / label
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
-        self.assertEqual(expected, replay["final_state_hash"])
+        assert_fixture_replays(self, session, self.db, label)
 
     def test_source_death_trigger_captures_power_and_damage_lki(self):
         session = self.session(40208, card_name="Death Archer")

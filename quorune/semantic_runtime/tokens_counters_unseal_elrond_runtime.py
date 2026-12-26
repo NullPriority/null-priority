@@ -75,10 +75,10 @@ P2_B6_35_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
 
 
 def _active_seat(host_or_query: Any) -> str:
@@ -91,12 +91,13 @@ def _active_seat(host_or_query: Any) -> str:
     return turn_order[0] if turn_order else ""
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca
+from .card_type_queries import card_record_for_oid_hasattr as shared_card_record_for_1d70c5ca
+from .card_type_queries import is_creature_card_checked
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -117,11 +118,7 @@ from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def _is_phased_out(card: Any) -> bool:
@@ -167,7 +164,8 @@ def _append_player_stat(state: Any, seat: str, key: str, entry: dict[str, Any]) 
             bucket.append(entry)
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .op_guarded_effect_binder import OpBindRule, make_declarative_op_effect_binder
+from .event_logging import log_sink_event as _log_event
 
 
 def _nonneg_int(value: Any, default: int = 0) -> int:
@@ -537,27 +535,23 @@ def execute_p2_b6_35_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b6_35_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_35_OPS:
-        return None
-    controller = str(
-        raw_effect.get("controller")
-        or getattr(item, "controller", "")
-        or ""
-    )
-    source_ref = str(
-        raw_effect.get("source_ref")
-        or getattr(item, "ref", "")
-        or ""
-    )
-    bound = shared_bind_controller_source(raw_effect, controller, source_ref)
-    if op == UNSEAL_THE_NECROPOLIS_OP:
-        bound.setdefault("mill_count", UNSEAL_MILL_COUNT)
-    elif op == ELROND_SCRY_OP:
+def _post_bind_p2_b6_35(
+    host: Any, item: Any, raw_effect: Mapping[str, Any], op: Any, bound: dict[str, Any],
+) -> dict[str, Any]:
+    if op == ELROND_SCRY_OP:
         bound["scry_count"] = _extract_scry_count(raw_effect, item)
     return bound
+
+
+bind_p2_b6_35_effect = make_declarative_op_effect_binder(
+    P2_B6_35_OPS,
+    lambda host, item, raw_effect, op: shared_bind_controller_source(
+        raw_effect,
+        str(raw_effect.get("controller") or getattr(item, "controller", "") or ""),
+        str(raw_effect.get("source_ref") or getattr(item, "ref", "") or ""),
+    ),
+    rules={
+        UNSEAL_THE_NECROPOLIS_OP: OpBindRule(defaults={"mill_count": UNSEAL_MILL_COUNT}),
+    },
+    post_bind=_post_bind_p2_b6_35,
+)

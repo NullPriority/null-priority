@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from common import keep_all, load_assets, make_session
+from common import assert_fixture_replays, keep_all, load_assets, make_session
 from declaration_support import compiled_declaration_fragments
 from quorune.ability_fragments import ability_fragment_to_dict
 from quorune.aura import SimpleEnchantSpec
@@ -75,12 +75,7 @@ class RulesRW508AttackersTests(unittest.TestCase):
         return engine._resolve_object(seat, ref, zones={"battlefield"})
 
     def _assert_replay(self, session):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "rw508"
-            session.save(path)
-            replay = replay_record(path, self.db, verify=True)
-            self.assertTrue(replay["ok"], replay)
-            self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
+        assert_fixture_replays(self, session, self.db, "rw508")
 
     def test_rw508_1c_only_attack_alone_scopes_trigger_variable_and_allows_other_pair(self):
         session = self._combat_session(50800101, players=2)

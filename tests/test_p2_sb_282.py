@@ -33,6 +33,7 @@ from quorune.semantic_runtime.combat_triggers_hexgold_chandra_runtime import (
     pyreling_eot_state,
 )
 from tests.common import resolve_pinned_card_db
+from fake_query_host_support import EventLogHost
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 from runtime_assertion_support import make_basic_state as _make_basic_state
 
@@ -41,29 +42,15 @@ CHANDRAS_PYRELING_ORACLE_ID = "5291deb9-0b89-42c2-bde6-26f88931c3f4"
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
-class _MiniHost:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        from quorune.model import Event
-
-        next_id = len(self.state.events) + 1
-        self.state.events.append(
-            Event(
-                event_id=f"{code}-{next_id}",
-                revision=next_id,
-                turn_sequence=self.state.turn_sequence,
-                active_player=actor,
-                phase="main1",
-                step="main1",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+def _MiniHost(state: GameState, card_db: CardDatabase) -> EventLogHost:
+    return EventLogHost(
+        state,
+        card_db,
+        revision_mode="count",
+        actor_as_active_player=True,
+        phase_override="main1",
+        step_override="main1",
+    )
 
 
 def _make_state(turn_sequence: int = 1) -> GameState:

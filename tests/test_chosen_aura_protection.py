@@ -18,6 +18,7 @@ from scripts.build_test_database import build_fixture_database
 import test_attached_protection_exceptions as controls
 from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class ChosenAuraProtectionTests(unittest.TestCase):
@@ -236,9 +237,7 @@ class BenevolentBlessingTests(unittest.TestCase):
                        source_timestamp=game.engine._next_zone_timestamp())
 
     def reject(self, game, actor, action):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + actor, action)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + actor, action)
 
     def white_blessing(self, game, aura, body):
         self.cast(game, "A", aura, [body.ref], {"C": 1, "W": 1})

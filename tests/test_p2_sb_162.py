@@ -67,6 +67,7 @@ from quorune.semantic_runtime.static_control_progenitor_read_runtime import (
     resolve_progenitor_mimic_upkeep_triggers,
 )
 from session_fixture_support import make_deck as _make_deck
+from tests.engine_card_fixture_support import place_attr_zone_card
 
 
 class TestP2Sb162(unittest.TestCase):
@@ -130,11 +131,7 @@ class TestP2Sb162(unittest.TestCase):
             controller=ctrl,
         )
         card.is_token = is_token
-        engine.state.cards[object_id] = card
-        zone_list = engine.state.players[ctrl if zone == "battlefield" else owner].zones.get(zone)
-        if isinstance(zone_list, list) and object_id not in zone_list:
-            zone_list.append(object_id)
-        return card
+        return place_attr_zone_card(engine.state, card, seat=ctrl if zone == "battlefield" else owner, use_zones_get=True, dedup=True)
 
     def _context(self, engine: CommanderEngine, actor: str = "p1") -> SimpleNamespace:
         return SimpleNamespace(state=engine.state, card_db=self.db, actor=actor)

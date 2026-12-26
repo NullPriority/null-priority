@@ -5,6 +5,7 @@ import { isFigure, type Figure } from "./motion/figureCatalog";
 import { readEffects, type Loadout } from "./motion/effectLibrary";
 import { evolves, localPrint, sleeveStyles, stockSleeve, type Sleeve, type SleeveStyle } from "./sleeveArt";
 import { worldSetting, type Setting } from "./scene/worlds";
+import { readStorageJson, removeStorageKey, writeStorageJson } from "../storageUtils.ts";
 
 export type DeckLook = {
   figure?: Figure;
@@ -18,16 +19,12 @@ const key = (guest: string, type: string, id: string) =>
   "np:meridian:looks:1:" + JSON.stringify([guest, type, id]);
 
 function read(guest: string, type: string, id: string) {
-  try { return JSON.parse(localStorage.getItem(key(guest, type, id)) ?? "null"); }
-  catch { return null; }
+  return readStorageJson<any>(key(guest, type, id), null);
 }
 
 function write(guest: string, type: string, id: string, value: unknown) {
-  try {
-    if (value) localStorage.setItem(key(guest, type, id), JSON.stringify(value));
-    else localStorage.removeItem(key(guest, type, id));
-    return true;
-  } catch { return false; }
+  if (value) return writeStorageJson(key(guest, type, id), value);
+  return removeStorageKey(key(guest, type, id));
 }
 
 // Deck and profile values are deliberately stored separately. A revision copies
@@ -141,8 +138,7 @@ function pinSleeve(guest: string, game: string, seat: string, preset?: SleeveSty
   const previous: Pin = read(guest, "locked", game);
   if (previous?.seat === seat && (previous.style === "Custom" || sleeveStyles.includes(previous.style))
       && Number.isInteger(previous.rank) && previous.rank >= 0 && previous.rank <= 3) return previous;
-  let saved: { style?: string; print?: string } | undefined;
-  try { saved = JSON.parse(localStorage.getItem(tableSleeveKey(guest)) ?? "null"); } catch { /* Defaults */ }
+  const saved = readStorageJson<{ style?: string; print?: string } | null>(tableSleeveKey(guest), null) ?? undefined;
   const style = preset ?? sleeveStyles.find(id => id === saved?.style) ?? sleeveStyles["ABCD".indexOf(seat)] ?? "Meridian";
   const pin: Pin = { seat, style, rank: evolves(style) ? progress(guest, style).rank : 0 };
   if (!preset && saved?.style === "Custom" && typeof saved.print === "string") {

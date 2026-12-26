@@ -29,9 +29,7 @@ from ..semantic_runtime.modal_charm_and_graveyard_exile_growth import (
     legal_target_creature_refs,
     noncreature_nonland_hand_refs_for,
 )
-from ..semantic_runtime.semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-)
+from ..semantic_runtime.card_lookup import card_by_ref as _card_by_ref
 from .model import (
     ObjectChoice,
     ScalarChoice,

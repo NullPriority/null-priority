@@ -183,9 +183,6 @@ def _snapshot_metadata() -> dict[str, Any]:
     }
 
 
-def _write_json(path: Path, value: Any) -> None:
-    _tooling_write_json(path, value, indent=2, sort_keys=True)
-
 
 def _cache_root(raw: str | None) -> Path:
     if raw is None:
@@ -540,7 +537,7 @@ def _run_owner_unlocked(
         ),
         **_snapshot_metadata(),
     }
-    _write_json(stage / _RECEIPT_RELATIVE_ROOT / "owners" / f"{owner}.json", receipt)
+    _tooling_write_json(stage / _RECEIPT_RELATIVE_ROOT / "owners" / f"{owner}.json", receipt)
     if transfer is not None:
         frontier = _spec(specs, "card-unlock-frontier")
         frontier_identity = _owner_identity(frontier, specs, database)
@@ -718,7 +715,7 @@ def stage_bundle(
         "outputs": hashes,
         **_snapshot_metadata(),
     }
-    _write_json(stage / _RECEIPT_RELATIVE_ROOT / "bundle.json", receipt)
+    _tooling_write_json(stage / _RECEIPT_RELATIVE_ROOT / "bundle.json", receipt)
     return receipt
 
 

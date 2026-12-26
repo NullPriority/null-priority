@@ -28,6 +28,7 @@ from quorune.stack_spell_targeting import (
 from scripts.build_test_database import build_fixture_database
 from scripts.compact_ci_dependencies import read_card_fixture
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -165,9 +166,7 @@ class SpellTargetingCounterTests(InheritedNativeFixture, unittest.TestCase):
         return action
 
     def _reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def _hand(self, game, seat):
         return set(game.state.players[seat].zones["hand"])

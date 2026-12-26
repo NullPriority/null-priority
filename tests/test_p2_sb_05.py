@@ -62,11 +62,7 @@ from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.trigger_processing import begin_pending_trigger_batch, enqueue_trigger_batch
-from session_fixture_support import (
-    build_registered_semantics,
-    create_seeded_engine,
-    make_deck,
-)
+from session_fixture_support import build_predicate_promoted_session
 from tests.engine_card_fixture_support import attach_engine_record_card
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -109,22 +105,20 @@ def _target_trigger_programs(sem: SemanticRegistry) -> list:
 
 
 def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = make_deck("P2 SB05 Test", "Isamaru, Hound of Konda", [("Mountain", 40)])
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     cap_reg = _cloned_registry_with_sb05_trusted()
     records = [db.by_oracle_id(oid) for oid in _TARGET_OIDS]
     target_set: set[str] = set()
-    sem, target_keys = build_registered_semantics(
+    session = build_predicate_promoted_session(
         db,
         records,
+        deck_name="P2 SB05 Test",
+        fillers=(("Mountain", 40),),
+        seed=seed,
         capability_registry=cap_reg,
-        capability_profile="commander_review",
-        trust_level="provisional",
         promote_predicate=lambda prog: prog.key in target_set,
         pre_promote=lambda s: target_set.update(p.key for p in _target_trigger_programs(s)),
     )
-    engine = create_seeded_engine(db, decks, seed=seed, first_player="A", semantics=sem)
-    p2_session.trust_program_keys(engine, target_keys)
+    engine = session.engine
     engine._p2_sb05_synth = {}  # type: ignore[attr-defined]
     orig_by_oid = engine.card_db.by_oracle_id
     orig_require_oid = engine.card_db.require_oracle_id
@@ -141,8 +135,6 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
 
     engine.card_db.by_oracle_id = _by_oid  # type: ignore[method-assign]
     engine.card_db.require_oracle_id = _require_oid  # type: ignore[method-assign]
-    session = CommanderSession._from_opening(db, decks, engine)
-    p2_session.finish_declared_mulligans(session)
     return session, cap_reg
 
 

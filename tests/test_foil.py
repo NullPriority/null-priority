@@ -24,6 +24,7 @@ from quorune.rules.casting_additional_costs import FixedZoneChangeAdditionalCost
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.rules.island_pair_discard_cost import ISLAND_PAIR_DISCARD_CAPABILITY, island_pair_discard_cost
 from quorune.semantics import SemanticRegistry
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class FoilTests(InheritedNativeFixture, unittest.TestCase):
@@ -49,9 +50,7 @@ class FoilTests(InheritedNativeFixture, unittest.TestCase):
                     if action["id"] == f"cast:{foil.ref}")
 
     def _reject(self, session, seat, response):
-        before = authoritative_state_hash(session.state)
-        result = scenario.rejected_action(self, session.act, "pilot:" + seat, response)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, "pilot:" + seat, response)
 
     def _pending_command(self, session, seat):
         context = session.packet("pilot:" + seat, full=True)["decision"]["ctx"]

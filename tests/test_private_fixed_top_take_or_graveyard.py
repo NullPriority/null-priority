@@ -15,6 +15,7 @@ from quorune.rules.library_selection_capability_shapes import (
     PRIVATE_FIXED_TOP_TAKE_OR_GRAVEYARD_CAPABILITY,
     validate_private_fixed_top_take_or_graveyard,
 )
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 PROFILE = "commander_review"
 
@@ -36,9 +37,7 @@ class PrivateFixedTopTakeOrGraveyardTests(InheritedNativeFixture, unittest.TestC
         scenario.prepare_checkpoint(self, game)
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def act(self, game, seat, command):
         result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)

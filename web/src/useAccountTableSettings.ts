@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type SetStateAction } from "r
 
 import { api, type TablePreferenceChanges } from "./api";
 import { nativeDisplayRule } from "./nativeBrowserRules.ts";
+import { readStorageJson, removeStorageKey, writeStorageJson } from "./storageUtils.ts";
 import {
   DEFAULT_TABLE_COLORS, loadTableColors, parseTableColors, parseTablePreferences,
   type TableColors, type TablePreferences,
@@ -12,12 +13,7 @@ function draftKey(guestId: string): string {
 }
 
 function loadDraft(guestId: string): TablePreferenceChanges {
-  try {
-    const raw = sessionStorage.getItem(draftKey(guestId));
-    return raw ? JSON.parse(raw) ?? {} : {};
-  } catch {
-    return {};
-  }
+  return readStorageJson<TablePreferenceChanges | null>(draftKey(guestId), null, "session") ?? {};
 }
 
 function mergeChanges(before: TablePreferenceChanges, after: TablePreferenceChanges): TablePreferenceChanges {
@@ -26,12 +22,8 @@ function mergeChanges(before: TablePreferenceChanges, after: TablePreferenceChan
 }
 
 function saveDraft(guestId: string, changes: TablePreferenceChanges): void {
-  try {
-    if (Object.keys(changes).length) sessionStorage.setItem(draftKey(guestId), JSON.stringify(changes));
-    else sessionStorage.removeItem(draftKey(guestId));
-  } catch {
-    // Server persistence still works when the browser disables tab storage.
-  }
+  if (Object.keys(changes).length) writeStorageJson(draftKey(guestId), changes, "session");
+  else removeStorageKey(draftKey(guestId), "session");
 }
 
 function preferenceDifference(before: TablePreferences, after: TablePreferences): Partial<TablePreferences> {

@@ -25,6 +25,7 @@ from ..rules.p2_common import apnap_order
 from ..rules.random_selection import log_numeric_result, roll_fixed_die
 from .context import SemanticNodeError, shared_require_version_flag
 from ..characteristic_evaluation import effective_type_line, type_parts
+from .card_type_queries import is_creature_card_checked
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -65,10 +66,10 @@ P2_B4_13_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -78,11 +79,7 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def _is_token(card: Any) -> bool:
@@ -200,7 +197,7 @@ def _roll_d20_for_spell(
     return roll_fixed_die(20, seed=seed, instruction_key=instruction_key, seat=seat)
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_4de3b2dd as _log_event
+from .event_logging import log_sink_event_no_copy as _log_event
 
 
 # ---------------------------------------------------------------------------

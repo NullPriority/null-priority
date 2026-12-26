@@ -51,8 +51,7 @@ def _choice_state(effect, query, actor):
     return tuple(selections), remaining
 
 
-def _offer(rows):
-    return tuple((row.controller, row.ref, row.logical_object_id) for row in rows)
+from .response_ref_lists import controller_ref_and_logical_identities as _offer
 
 
 def prepare_greatest_power_destruction(effect, context):

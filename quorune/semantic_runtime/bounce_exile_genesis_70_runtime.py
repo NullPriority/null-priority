@@ -77,43 +77,43 @@ P2_B5_04_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
+from .state_access import card_controller as _card_controller
 from ..target_predicates import legal_battlefield_creature_refs_unsorted
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
+from .state_access import card_owner as _card_owner
 
 
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import on_battlefield as _on_battlefield
 
 
-from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_graveyard
+from .state_access import in_graveyard as _in_graveyard
 
 
-from .semantic_runtime_helpers_02 import shared_in_library_320add69 as _in_library
-
-
-
+from .state_access import in_library as _in_library
 
 
 
-from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
 
 
-from .semantic_runtime_helpers_03 import shared_is_creature_card_ae813483 as _is_creature_card
+
+from .card_type_queries import card_type_line_card_ann_copied_attr as _card_type_line
+
+
+from .card_type_queries import is_creature_card_or_flag as _is_creature_card
 
 
 def _is_spacecraft(host_or_query: Any, card: Any) -> bool:
@@ -144,8 +144,8 @@ def _is_basic_land_card(host_or_query: Any, card: Any) -> bool:
     return False
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .event_logging import log_event_main1 as _log_event
+from .effect_source_binding import shared_bind_actor_source_fields
 
 
 def _mana_pool_dict(pstate: Any) -> dict[str, int] | None:
@@ -346,45 +346,42 @@ P2_B5_04_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_04_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B5_04_OPS:
-        return None
-    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_04_version", op=op, bind_fn=shared_bind_actor_source_fields)
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    TargetFallback,
+    coerce_str_or_none,
+    from_versioned_actor_source,
+    make_declarative_op_effect_binder,
+)
 
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == GENESIS_OP:
-            if "pay" not in bound and "pay" in item_ctx:
-                bound["pay"] = bool(item_ctx["pay"])
-            if "card_ref" not in bound and item_ctx.get("card_ref"):
-                bound["card_ref"] = str(item_ctx["card_ref"])
-        elif op == GENESIS_RETURN_OP:
-            if "card_ref" not in bound and item_ctx.get("card_ref"):
-                bound["card_ref"] = str(item_ctx["card_ref"])
-        elif op == LIGHT_YEARS_OP:
-            if "target_ref" not in bound and item_ctx.get("target_ref"):
-                bound["target_ref"] = str(item_ctx["target_ref"])
-        elif op == LIGHT_YEARS_SEARCH_OP:
-            if "card_ref" not in bound and "card_ref" in item_ctx:
-                raw_cr = item_ctx["card_ref"]
-                bound["card_ref"] = str(raw_cr) if raw_cr else None
-            if "decline" not in bound and "decline" in item_ctx:
-                bound["decline"] = bool(item_ctx["decline"])
-
-    targets = getattr(item, "targets", None)
-    if targets:
-        first_target = targets[0]
-        if op == LIGHT_YEARS_OP and "target_ref" not in bound and isinstance(first_target, str):
-            bound["target_ref"] = first_target
-        elif op == GENESIS_RETURN_OP and "card_ref" not in bound and isinstance(first_target, str):
-            bound["card_ref"] = first_target
-
-    return bound
+bind_p2_b5_04_effect = make_declarative_op_effect_binder(
+    P2_B5_04_OPS,
+    from_versioned_actor_source("p2_b5_04_version", shared_bind_actor_source_fields),
+    rules={
+        GENESIS_OP: OpBindRule(
+            context_fields=(
+                ContextField("pay", coerce=bool),
+                ContextField("card_ref", when="truthy", coerce=str),
+            ),
+        ),
+        GENESIS_RETURN_OP: OpBindRule(
+            context_fields=(ContextField("card_ref", when="truthy", coerce=str),),
+            target_fallback=TargetFallback("card_ref"),
+        ),
+        LIGHT_YEARS_OP: OpBindRule(
+            context_fields=(ContextField("target_ref", when="truthy", coerce=str),),
+            target_fallback=TargetFallback("target_ref"),
+        ),
+        LIGHT_YEARS_SEARCH_OP: OpBindRule(
+            context_fields=(
+                ContextField("card_ref", coerce=coerce_str_or_none),
+                ContextField("decline", coerce=bool),
+            ),
+        ),
+    },
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------

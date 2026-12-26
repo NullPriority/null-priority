@@ -19,7 +19,7 @@ import re
 from typing import Any, Mapping
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
 
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -56,24 +56,24 @@ P2_B6_41_OPS: frozenset[str] = frozenset(
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 from ..target_predicates import battlefield_creature_refs_from_cards
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
-
-
-
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
 
 
 
-from .semantic_runtime_helpers_03 import shared_is_battlefield_creature_f433ba60 as _is_battlefield_creature
+
+
+
+from .card_type_queries import is_battlefield_creature as _is_battlefield_creature
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
@@ -144,10 +144,10 @@ def _creature_has_toxic(host_or_query: Any, card: Any) -> bool:
     return False
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
+from .event_logging import log_event_main1_strict as _log_event
 
 
 def _move_card_to_exile(

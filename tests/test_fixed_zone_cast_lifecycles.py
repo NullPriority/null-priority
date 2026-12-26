@@ -1124,7 +1124,6 @@ class FixedZoneCastLifecycleRuntimeTests(unittest.TestCase):
         )
 
 
-from inherited_composition_fixture import InheritedNativeFixture
 from common import assert_saved_fixture_replay
 
 

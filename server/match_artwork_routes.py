@@ -186,49 +186,54 @@ async def _match_artwork_image(store, runtime, member, game_id, owner, reference
     return _private(result)
 
 
+def _artwork_member(runtime: MatchArtworkRuntime, game: str, guest: str) -> dict:
+    try:
+        return runtime.store.game_membership(game, guest)
+    except StoreForbidden as exc:
+        raise _translate_store_error(exc) from exc
+
+
+def _artwork_submitted(runtime: MatchArtworkRuntime, game: str, guest: str) -> tuple[str, ArtworkDeck]:
+    try:
+        seat, deck_id, deck = runtime.store.game_submitted_deck(game, guest)
+    except (StoreForbidden, StoreNotFound) as exc:
+        raise _translate_store_error(exc) from exc
+    attached = match_artwork_decks(runtime.store, game).get(seat)
+    return seat, attached or ArtworkDeck.from_deck(guest, deck_id, deck)
+
+
+def _artwork_status(
+    store: MatchArtworkStore, runtime: MatchArtworkRuntime, game: str, membership: dict,
+) -> dict:
+    result = store.status(game)
+    decks = match_artwork_decks(runtime.store, game)
+    revisions = store.selected_revisions(game, decks)
+    if version := saved_artwork_version(revisions):
+        result.update(active=True, saved_version=version, approved_seats=sorted(revisions))
+    if version := public_artwork_version(runtime.store):
+        result.update(active=True, public_version=version)
+    if not membership["spectator"] and (revision := revisions.get(membership["seat"])):
+        result.update(owner_revision=revision)
+    return result
+
+
 def register_match_artwork_routes(app: FastAPI, storage: Path) -> None:
     router = APIRouter(prefix="/api/v1/games/{game_id}/artwork")
     store = MatchArtworkStore(storage)
     app.state.match_artwork = store
 
-    def member(runtime: MatchArtworkRuntime, game: str, guest: str) -> dict:
-        try:
-            return runtime.store.game_membership(game, guest)
-        except StoreForbidden as exc:
-            raise _translate_store_error(exc) from exc
-
-    def submitted(runtime: MatchArtworkRuntime, game: str, guest: str) -> tuple[str, ArtworkDeck]:
-        try:
-            seat, deck_id, deck = runtime.store.game_submitted_deck(game, guest)
-        except (StoreForbidden, StoreNotFound) as exc:
-            raise _translate_store_error(exc) from exc
-        attached = match_artwork_decks(runtime.store, game).get(seat)
-        return seat, attached or ArtworkDeck.from_deck(guest, deck_id, deck)
-
-    def artwork_status(runtime: MatchArtworkRuntime, game: str, guest: str, membership: dict) -> dict:
-        result = store.status(game)
-        decks = match_artwork_decks(runtime.store, game)
-        revisions = store.selected_revisions(game, decks)
-        if version := saved_artwork_version(revisions):
-            result.update(active=True, saved_version=version, approved_seats=sorted(revisions))
-        if version := public_artwork_version(runtime.store):
-            result.update(active=True, public_version=version)
-        if not membership["spectator"] and (revision := revisions.get(membership["seat"])):
-            result.update(owner_revision=revision)
-        return result
-
     @router.get("/status")
     def status(game_id: _ID, guest: dict = Depends(_guest), runtime: MatchArtworkRuntime = Depends(_runtime)):
-        membership = member(runtime, game_id, guest["guest_id"])
+        membership = _artwork_member(runtime, game_id, guest["guest_id"])
         policy = game_spectator_delay(runtime.store, game_id) if membership["spectator"] else None
         if policy is not None and policy.holds(guest["guest_id"], membership):
             return _private({"active": False})
-        return _private(artwork_status(runtime, game_id, guest["guest_id"], membership))
+        return _private(_artwork_status(store, runtime, game_id, membership))
 
     @router.get("/mine")
     def mine(game_id: _ID, guest: dict = Depends(_guest), runtime: MatchArtworkRuntime = Depends(_runtime)):
         owner = guest["guest_id"]
-        seat, attached = submitted(runtime, game_id, owner)
+        seat, attached = _artwork_submitted(runtime, game_id, owner)
         choices = []
         for option in store.options(owner, attached.digest):
             try:
@@ -255,7 +260,7 @@ def register_match_artwork_routes(app: FastAPI, storage: Path) -> None:
     @router.get("/preload")
     def preload(game_id: _ID, guest: dict = Depends(_guest), runtime: MatchArtworkRuntime = Depends(_runtime)):
         owner = guest["guest_id"]
-        membership = member(runtime, game_id, owner)
+        membership = _artwork_member(runtime, game_id, owner)
         policy = game_spectator_delay(runtime.store, game_id) if membership["spectator"] else None
         if policy is not None and policy.holds(owner, membership):
             return _private({"version": None, "faces": [], "originals": []})
@@ -265,7 +270,7 @@ def register_match_artwork_routes(app: FastAPI, storage: Path) -> None:
     def select(game_id: _ID, choice: ArtworkChoice, guest: dict = Depends(_guest),
                runtime: MatchArtworkRuntime = Depends(_runtime)):
         owner = guest["guest_id"]
-        seat, attached = submitted(runtime, game_id, owner)
+        seat, attached = _artwork_submitted(runtime, game_id, owner)
         chosen = attached
         if choice.deck is not None:
             try:
@@ -276,7 +281,7 @@ def register_match_artwork_routes(app: FastAPI, storage: Path) -> None:
             except (StoreConflict, StoreNotFound) as exc:
                 raise _translate_store_error(exc) from exc
         store.select(game_id, seat, chosen, choice.revision, use_default=choice.use_default)
-        return _private(artwork_status(runtime, game_id, owner, member(runtime, game_id, owner)))
+        return _private(_artwork_status(store, runtime, game_id, _artwork_member(runtime, game_id, owner)))
 
     @router.get("/image")
     async def image(
@@ -288,7 +293,7 @@ def register_match_artwork_routes(app: FastAPI, storage: Path) -> None:
         preview_width: Annotated[int, Query(ge=488, le=976)] = 976,
     ):
         return await _match_artwork_image(
-            store, runtime, member, game_id, guest["guest_id"], reference, face, known, preview, preview_width,
+            store, runtime, _artwork_member, game_id, guest["guest_id"], reference, face, known, preview, preview_width,
         )
 
     app.include_router(router)

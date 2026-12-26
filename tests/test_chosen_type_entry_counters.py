@@ -28,6 +28,7 @@ from quorune.semantic_runtime.entry_designations import CountedCreatureTypeEntry
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 from native_database_fixture import finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 BANNER = "Banner of Kinship"
@@ -125,9 +126,7 @@ class ChosenTypeEntryCounterTests(InheritedNativeFixture, unittest.TestCase):
         return game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
 
     def _reject(self, game, actor, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + actor, command)
 
     def _choose(self, game, replacement, **response):
         command = {"action_id": "choose", "replacement": replacement, **response}

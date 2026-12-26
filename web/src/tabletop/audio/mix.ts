@@ -1,3 +1,5 @@
+import { readStorageJson, writeStorageJson } from "../../storageUtils.ts";
+
 export const labels = {
   music: "Music",
   ambience: "Ambience",
@@ -16,14 +18,12 @@ const key = "np:meridian-audio:v1";
 
 function read(): Mix {
   const clean = { ...defaults };
-  try {
-    const input = JSON.parse(localStorage.getItem(key) ?? "{}");
-    for (const k of ["master", ...channels] as const) {
-      const n = input?.[k];
-      if (Number.isFinite(n)) clean[k] = Math.max(0, Math.min(100, Math.round(n)));
-    }
-    clean.muted = input?.muted === true;
-  } catch { /* In-memory controls work in storage-restricted tabs. */ }
+  const input = readStorageJson<Record<string, unknown>>(key, {});
+  for (const k of ["master", ...channels] as const) {
+    const n = input?.[k];
+    if (typeof n === "number" && Number.isFinite(n)) clean[k] = Math.max(0, Math.min(100, Math.round(n)));
+  }
+  clean.muted = input?.muted === true;
   return clean;
 }
 
@@ -50,7 +50,7 @@ export function subscribeMix(update: () => void) {
 }
 export function setMix(patch: Partial<Mix>) {
   mix = { ...getMix(), ...patch };
-  try { localStorage.setItem(key, JSON.stringify(mix)); } catch { /* session only */ }
+  writeStorageJson(key, mix);
   broadcast();
 }
 export function audible(m: Mix) {

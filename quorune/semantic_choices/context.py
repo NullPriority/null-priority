@@ -12,9 +12,7 @@ from ..object_query import ObjectQueryResult
 from ..counter_permission import ALLOW_ALL_COUNTERS, CounterPermissionSnapshot, CounterPlacementFact
 from ..life_gain_permission import ALLOW_ALL_LIFE_GAIN,LifeGainPermissionSnapshot
 from ..semantic_runtime.context import SemanticSourceContext
-from ..semantic_runtime.semantic_runtime_helpers_03 import (
-    shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref,
-)
+from ..semantic_runtime.card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 from ..discard_effect_origin import DiscardEffectOrigin
 from ..explore_action_model import explore_action_version
 from ..dungeon_progress import DungeonJourney

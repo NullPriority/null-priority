@@ -18,16 +18,11 @@ from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_bind_controller_source
-from .semantic_runtime_helpers_01 import (
-    shared_card_owner_b8fc6491 as _card_owner,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_resolve_state_87928090 as _resolve_state,
-)
+from .event_logging import log_sink_event as _log_event
+from .state_access import card_owner as _card_owner, resolve_state as _resolve_state
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-)
+from .card_lookup import card_by_ref as _card_by_ref
 
 
 def _card_ref(card: Any) -> str:
@@ -87,7 +82,7 @@ ATTACK_DEFENDER_GY_REANIMATE_INTENT_TYPES: tuple[type[Any], ...] = (
 # ---------------------------------------------------------------------------
 
 
-from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
+from .state_access import state_cards_list as _iter_state_cards
 
 
 def _card_zcc(card: Any) -> int | None:
@@ -153,7 +148,7 @@ def legal_opponent_seats(host_or_query: Any, controller: str) -> tuple[str, ...]
     return tuple(seat for seat in _active_seat_order(host_or_query) if seat and seat != controller)
 
 
-from .semantic_runtime_helpers_03 import shared_card_type_parts_lower_frozen as _card_type_parts
+from .card_type_queries import card_type_parts_lower_frozen as _card_type_parts
 
 
 def is_creature_card(host_or_query: Any, card: Any) -> bool:

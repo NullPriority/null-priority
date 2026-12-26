@@ -17,6 +17,7 @@ from .context import (
     shared_resolve_state_player,
 )
 from .intents import IntentPlan
+from .op_guarded_effect_binder import make_op_dispatch_binder
 def _program_has_op(program: Any, op: str) -> bool:
     if program is None:
         return False
@@ -24,13 +25,13 @@ def _program_has_op(program: Any, op: str) -> bool:
     return any(isinstance(e, Mapping) and e.get("op") == op for e in effects)
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import card_controller as _card_controller
+from .state_access import on_battlefield as _on_battlefield
+from .card_type_queries import lookup_card_record_with_attr as _lookup_card_record
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
 from .card_type_queries import (
     card_type_line_ordered as shared_card_type_line_ordered,
     is_card_type_or_annotation_flag as shared_is_card_type_or_annotation_flag,
@@ -684,17 +685,6 @@ def bind_ian_saga_replicate_effect(host: Any, item: Any, raw_effect: Mapping[str
 # ---------------------------------------------------------------------------
 
 
-def bind_p2_b2_20_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op == BILL_POTTS_OP:
-        return bind_bill_potts_copy_effect(host, item, raw_effect)
-    if op == CLARA_OSWALD_OP:
-        return bind_clara_pregame_color_effect(host, item, raw_effect)
-    if op == IAN_CHESTERTON_OP:
-        return bind_ian_saga_replicate_effect(host, item, raw_effect)
-    return None
-
-
 P2_B2_20_INTENT_TYPES: tuple[type, ...] = (BillPottsCopyIntent,)
 
 
@@ -1341,3 +1331,12 @@ __all__ = [
     "legal_retarget_candidates_for_snapshot",
     "parse_ordinary_mana_cost_requirements",
 ]
+
+
+bind_p2_b2_20_effect = make_op_dispatch_binder(
+    {
+        BILL_POTTS_OP: bind_bill_potts_copy_effect,
+        CLARA_OSWALD_OP: bind_clara_pregame_color_effect,
+        IAN_CHESTERTON_OP: bind_ian_saga_replicate_effect,
+    }
+)

@@ -15,26 +15,26 @@ from .context import (
     shared_resolve_state_cards,
     shared_resolve_state_player,
 )
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf as _card_record_for
-from .semantic_runtime_helpers_02 import shared_card_type_line_4b00b89e as _card_type_line
-from .semantic_runtime_helpers_03 import shared_card_types_2a1d806a as _card_types
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _ensure_stats_list
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
-from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
+from .card_type_queries import card_record_for_name_lookup as _card_record_for
+from .card_type_queries import card_type_line_card_ann_rec_name as _card_type_line
+from .card_type_queries import card_types_name_lookup as _card_types
+from .state_mutators import ensure_stats_list_setdefault as _ensure_stats_list
+from .event_logging import log_sink_event as _log_event
+from .state_access import is_battlefield_permanent as _is_battlefield_permanent
 
 def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e
-    from .semantic_runtime_helpers_03 import shared_card_types_2a1d806a
+    from .state_access import is_battlefield_permanent as shared_is_battlefield_permanent_dba5647e
+    from .card_type_queries import card_types_name_lookup as shared_card_types_2a1d806a
 
     if not shared_is_battlefield_permanent_dba5647e(card):
         return False
     return "creature" in shared_card_types_2a1d806a(host_or_query, card)
 
-from .semantic_runtime_helpers_02 import shared_move_card_to_graveyard_aed72672 as _move_card_to_graveyard
+from .card_movement import move_card_to_graveyard as _move_card_to_graveyard
 def _ensure_stats_dict(player_state: Any, key: str) -> dict[str, Any]:
     stats = getattr(player_state, "stats", None)
     if not isinstance(stats, dict):
@@ -45,8 +45,8 @@ def _ensure_stats_dict(player_state: Any, key: str) -> dict[str, Any]:
         bucket = {}
         stats[key] = bucket
     return bucket
-from .semantic_runtime_helpers_01 import shared_is_in_game_player_22edccac as _is_in_game_player
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .state_access import is_in_game_player as _is_in_game_player
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
 from ..target_predicates import legal_own_creature_refs
 
 
@@ -749,16 +749,11 @@ P2_B6_12_OPS: frozenset[str] = frozenset(
 
 
 
+from .card_type_queries import card_type_parts_resolved
+
+
 def _card_type_parts_lower(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return (frozenset(), frozenset(), frozenset())
-    types, subtypes, supertypes = type_parts(tl)
-    return (
-        frozenset(t.lower() for t in types),
-        frozenset(s.lower() for s in subtypes),
-        frozenset(sp.lower() for sp in supertypes),
-    )
+    return card_type_parts_resolved(host_or_query, card, steps=("type_line_fn",), type_parts_fn=type_parts, type_line_fn=_card_type_line, container="frozenset", normalize="lower")
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:

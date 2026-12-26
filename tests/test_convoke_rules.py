@@ -42,13 +42,10 @@ from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from card_setup_support import find_owned_printed_card
 from engine_advance_support import reset_session_checkpoint_and_logs, start_precombat_main
+from stub_state_support import NoRulingsDatabase
 
 
-class _NoRulingsDatabase:
-    @staticmethod
-    def rulings(record):
-        del record
-        return ()
+_NoRulingsDatabase = NoRulingsDatabase
 
 
 class ConvokeModelTests(unittest.TestCase):

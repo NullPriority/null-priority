@@ -66,24 +66,24 @@ P2_B5_49_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-
-
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
+
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
+from .state_access import card_controller as _card_controller
 
 
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import card_owner as _card_owner
+
+
+from .state_access import on_battlefield as _on_battlefield
 
 
 
@@ -100,7 +100,7 @@ def _card_has_any_type(
 ) -> bool:
     from collections.abc import Mapping as _Mapping
     from ..characteristic_evaluation import type_parts as _type_parts
-    from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30
+    from .card_type_queries import card_type_line_card_ann_copied_attr as shared_card_type_line_53d94f30
 
     tl = shared_card_type_line_53d94f30(host_or_query, card)
     if tl:
@@ -120,8 +120,8 @@ def _card_is_creature(host_or_query: Any, card: Any) -> bool:
     return _card_has_any_type(host_or_query, card, frozenset({"creature"}))
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .event_logging import log_event_raw_active as _log_event
+from .effect_source_binding import shared_bind_actor_source_fields
 
 
 def _next_token_id(state: Any, prefix: str) -> tuple[str, str]:
@@ -327,23 +327,16 @@ P2_B5_49_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_49_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B5_49_OPS:
-        return None
-    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_49_version", op=op, bind_fn=shared_bind_actor_source_fields)
+from .op_guarded_effect_binder import OpBindRule, from_versioned_actor_source, make_declarative_op_effect_binder
 
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping) and op == LOST_DAYS_OP:
-        for key in ("target_ref", "position"):
-            if key not in bound and key in item_ctx:
-                bound[key] = item_ctx.get(key)
-
-    return bound
+bind_p2_b5_49_effect = make_declarative_op_effect_binder(
+    P2_B5_49_OPS,
+    from_versioned_actor_source("p2_b5_49_version", shared_bind_actor_source_fields),
+    rules={
+        LOST_DAYS_OP: OpBindRule(copy_context_keys=("target_ref", "position")),
+    },
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------

@@ -5,6 +5,7 @@ import { PrivateProfileCommunity } from "./ProfileCommunity";
 import { useSpectatorRequests } from "./SpectatorAdmission";
 import { nativeDisplayRule } from "./nativeBrowserRules";
 import { useVisibleRoomPoll } from "./RoomSocial";
+import { mediumDateTimeFormat } from "./formatLabel";
 
 type OnGame = (gameId: string, roomId?: string) => void;
 
@@ -234,7 +235,7 @@ export function PlayerProfileView({ onGame, accountTable, meridian }: {
           return <li key={game.game_id} className="profile-recent-entry">
             <span id={summaryId}>
               <time dateTime={game.created_at}>
-                {new Date(game.created_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+                {mediumDateTimeFormat.format(new Date(game.created_at))}
               </time>
               {Object.hasOwn(profileFormatLabels, game.format_profile) && " · " + profileFormatLabels[game.format_profile]}
               {game.player_count ? " · " + game.player_count + " players" : " · Table size unavailable"}

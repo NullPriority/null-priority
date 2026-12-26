@@ -23,7 +23,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from common import add_fixture_permanent, load_assets
+from common import add_fixture_permanent, assert_saved_fixture_replay, load_assets
 from quorune import CommanderEngine, GameConfig
 from quorune.continuous_effect_model import ContinuousEffectDuration
 from quorune.continuous_effect_state import (
@@ -57,11 +57,7 @@ class RulesB9w10TurnBasedActionTests(unittest.TestCase):
         )
 
     def _assert_replay_ok(self, session, label: str, *, min_commands: int = 1):
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / label
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, label)
         self.assertGreaterEqual(replay["commands"], min_commands)
         self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
 

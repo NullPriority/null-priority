@@ -560,8 +560,6 @@ class ChosenNameRevealCompilerTests(unittest.TestCase):
 
 
 import json
-import tempfile
-import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture

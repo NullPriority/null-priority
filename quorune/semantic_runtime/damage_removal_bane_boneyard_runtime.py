@@ -90,17 +90,14 @@ def _card_by_ref(host: Any, ref: str) -> Any | None:
     )
 
 
-from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
-
-
+from .card_type_queries import (
+    card_type_line_eff_ann_card_db as _card_type_line,
+    is_creature_card_checked,
+)
 
 
 def _is_creature_card(host: Any, card: Any) -> bool:
-    tl = _card_type_line(host, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(host, card, type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def graveyard_creature_refs(host: Any) -> tuple[str, ...]:

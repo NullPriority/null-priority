@@ -39,6 +39,7 @@ from quorune.session import CommanderSession
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from fixture_db_support import attach_fixture_db_deck
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 def cycling_record(
@@ -716,9 +717,7 @@ class SharkTyphoonCyclingTests(InheritedNativeFixture, unittest.TestCase):
         return game, card
 
     def reject(self, game, seat, payload):
-        previous = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, payload)
-        self.assertEqual(previous, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, payload)
 
     def verify_cycling_value(self, seed, x, profile, *, redirect=False):
         from quorune.rules.cycling_activation_x import PaidCyclingX, RECEIPT_FIELD

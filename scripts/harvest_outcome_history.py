@@ -8,7 +8,6 @@ import json
 import os
 from pathlib import Path
 import re
-import subprocess
 from typing import Any, Iterator, Mapping, Sequence
 
 from quorune.util import stable_json_sha256 as _hash
@@ -32,7 +31,10 @@ from quorune.work_selection_history_metrics import (
     incomparable_catalog_metrics,
     valid_catalog_snapshot_change,
 )
-from scripts.tooling_io import run_git as _tooling_run_git
+from scripts.tooling_io import (
+    read_json as _tooling_read_json,
+    run_git as _tooling_run_git,
+)
 
 
 HARVEST_HISTORY_SCHEMA_VERSION = 3
@@ -148,12 +150,13 @@ def _durable_main_tip(root: Path) -> str:
         "refs/heads/main",
         "refs/remotes/origin/HEAD",
     ):
-        completed = subprocess.run(
-            ["git", "rev-parse", "--verify", f"{reference}^{{commit}}"],
-            cwd=root,
+        completed = _tooling_run_git(
+            root,
+            "rev-parse",
+            "--verify",
+            f"{reference}^{{commit}}",
             check=False,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
+            return_result=True,
         )
         if completed.returncode == 0:
             resolved = completed.stdout.decode().strip()
@@ -168,12 +171,14 @@ def _require_landed_harvest_head(root: Path, head_commit: str) -> None:
     """Reject feature-only receipt commits that a squash merge can discard."""
 
     durable_tip = _durable_main_tip(root)
-    landed = subprocess.run(
-        ["git", "merge-base", "--is-ancestor", head_commit, durable_tip],
-        cwd=root,
+    landed = _tooling_run_git(
+        root,
+        "merge-base",
+        "--is-ancestor",
+        head_commit,
+        durable_tip,
         check=False,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        return_result=True,
     )
     if landed.returncode != 0:
         raise HarvestOutcomeHistoryError(
@@ -284,52 +289,13 @@ def _architecture_metrics(value: Mapping[str, Any]) -> dict[str, int]:
     }
 
 
-def _receipt_from_reports(
-    *,
-    commit: str,
-    reports: Mapping[str, tuple[str, bytes, dict[str, Any]]],
-    shared_blob_receipts: Mapping[str, Mapping[str, str]] | None = None,
-) -> dict[str, Any]:
-    program = reports[_PROGRAM_PATH][2]
-    oracle = reports[_ORACLE_PATH][2]
-    frontier = reports[_FRONTIER_PATH][2]
-    interactions = reports[_INTERACTIONS_PATH][2]
-    architecture = reports[_ARCHITECTURE_PATH][2]
-    program_snapshot = program.get("card_data_snapshot")
-    oracle_snapshot = oracle.get("card_data_snapshot")
-    frontier_snapshot = frontier.get("card_data_snapshot")
-    identity_fields = {
-        "schema_version",
-        "card_count",
-        "oracle_source_sha256",
-        "rulings_source_sha256",
-        "scryfall_oracle_updated_at",
-        "scryfall_rulings_updated_at",
-    }
-    program_identity = {
-        field: program_snapshot.get(field) for field in identity_fields
-    } if isinstance(program_snapshot, Mapping) else None
-    oracle_identity = {
-        field: oracle_snapshot.get(field) for field in identity_fields
-    } if isinstance(oracle_snapshot, Mapping) else None
-    frontier_identity = {
-        field: frontier_snapshot.get(field) for field in identity_fields
-    } if isinstance(frontier_snapshot, Mapping) else None
-    if (
-        not isinstance(program_snapshot, Mapping)
-        or not isinstance(oracle_snapshot, Mapping)
-        or not isinstance(frontier_snapshot, Mapping)
-        or program_identity != oracle_identity
-        or program_identity != frontier_identity
-        or int(program.get("cards_considered") or -1)
-        != int(frontier.get("cards_considered") or -2)
-        or program.get("compiler_version") is None
-        or not frontier.get("fingerprint")
-    ):
-        raise HarvestOutcomeHistoryError(
-            f"Corpus receipts disagree at commit {commit}"
-        )
-    cards = frontier.get("cards")
+def _frontier_card_inventory(
+    cards: Any, *, commit: str
+) -> tuple[
+    int,
+    dict[str, tuple[str, str, str]],
+    dict[tuple[str, str, str], tuple[str, str | None, str, bool]],
+]:
     if not isinstance(cards, list):
         raise HarvestOutcomeHistoryError(
             f"Frontier receipt lacks complete cards at commit {commit}"
@@ -385,6 +351,57 @@ def _receipt_from_reports(
                 str(ability.get("kind") or ""),
                 bool(ability.get("lowerable")),
             )
+    return exact_abilities, card_states, ability_carriers
+
+
+def _receipt_from_reports(
+    *,
+    commit: str,
+    reports: Mapping[str, tuple[str, bytes, dict[str, Any]]],
+    shared_blob_receipts: Mapping[str, Mapping[str, str]] | None = None,
+) -> dict[str, Any]:
+    program = reports[_PROGRAM_PATH][2]
+    oracle = reports[_ORACLE_PATH][2]
+    frontier = reports[_FRONTIER_PATH][2]
+    interactions = reports[_INTERACTIONS_PATH][2]
+    architecture = reports[_ARCHITECTURE_PATH][2]
+    program_snapshot = program.get("card_data_snapshot")
+    oracle_snapshot = oracle.get("card_data_snapshot")
+    frontier_snapshot = frontier.get("card_data_snapshot")
+    identity_fields = {
+        "schema_version",
+        "card_count",
+        "oracle_source_sha256",
+        "rulings_source_sha256",
+        "scryfall_oracle_updated_at",
+        "scryfall_rulings_updated_at",
+    }
+    program_identity = {
+        field: program_snapshot.get(field) for field in identity_fields
+    } if isinstance(program_snapshot, Mapping) else None
+    oracle_identity = {
+        field: oracle_snapshot.get(field) for field in identity_fields
+    } if isinstance(oracle_snapshot, Mapping) else None
+    frontier_identity = {
+        field: frontier_snapshot.get(field) for field in identity_fields
+    } if isinstance(frontier_snapshot, Mapping) else None
+    if (
+        not isinstance(program_snapshot, Mapping)
+        or not isinstance(oracle_snapshot, Mapping)
+        or not isinstance(frontier_snapshot, Mapping)
+        or program_identity != oracle_identity
+        or program_identity != frontier_identity
+        or int(program.get("cards_considered") or -1)
+        != int(frontier.get("cards_considered") or -2)
+        or program.get("compiler_version") is None
+        or not frontier.get("fingerprint")
+    ):
+        raise HarvestOutcomeHistoryError(
+            f"Corpus receipts disagree at commit {commit}"
+        )
+    exact_abilities, card_states, ability_carriers = _frontier_card_inventory(
+        frontier.get("cards"), commit=commit
+    )
     program_statuses = _status_counts(
         program.get("status_counts"), "program.status_counts"
     )
@@ -1086,11 +1103,7 @@ def _transition_measurement_is_policy_valid(
     measurement: Mapping[str, Any],
 ) -> bool:
     try:
-        catalog = json.loads(
-            (repository / _RULES_SUBSYSTEMS_PATH).read_text(
-                encoding="utf-8"
-            )
-        )
+        catalog = _tooling_read_json(repository / _RULES_SUBSYSTEMS_PATH)
         coverage = catalog["work_selection"]["coverage_family"]
         bundle = next(
             row
@@ -1115,7 +1128,7 @@ def _transition_measurement_receipt(
         return None
     path = repository / _COHORT_MEASUREMENTS_PATH
     try:
-        artifact = json.loads(path.read_text(encoding="utf-8"))
+        artifact = _tooling_read_json(path)
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise HarvestOutcomeHistoryError(
             "Generated transition cohort measurement is unavailable"
@@ -1506,7 +1519,7 @@ def _validate_content_entry(
 
 def _read_tracked_history(repository: Path) -> Mapping[str, Any]:
     try:
-        value = json.loads((repository / _HISTORY_PATH).read_text(encoding="utf-8"))
+        value = _tooling_read_json(repository / _HISTORY_PATH)
     except (OSError, UnicodeError, json.JSONDecodeError):
         return {}
     if not isinstance(value, dict):
@@ -1973,16 +1986,12 @@ def _content_transition_is_landed(
     repository: Path, transition_id: str
 ) -> bool:
     durable_tip = _durable_main_tip(repository)
-    completed = subprocess.run(
-        [
-            "git",
-            "show",
-            f"{durable_tip}:coverage/harvest-outcome-history.json",
-        ],
-        cwd=repository,
+    completed = _tooling_run_git(
+        repository,
+        "show",
+        f"{durable_tip}:coverage/harvest-outcome-history.json",
         check=False,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
+        return_result=True,
     )
     if completed.returncode != 0:
         return False
@@ -2040,16 +2049,12 @@ def _tracked_legacy_entries(
     return result
 
 
-@_historical_semantic_projection_scope()
-def build_harvest_outcome_history(
-    root: str | Path,
-    provenance: Any,
-    transition_declaration: Any = None,
-    forecast_corrections: Any = None,
-    *,
-    base_bundle: Path | None = None,
-) -> dict[str, Any]:
-    repository = Path(root).resolve()
+def _build_legacy_entries(
+    repository: Path,
+    provenance_rows: Sequence[Mapping[str, Any]],
+    cached_legacy_entries: Sequence[dict[str, Any]],
+    receipt_fn: Any,
+) -> list[dict[str, Any]]:
     expected = {
         "bundle_id",
         "candidate_ids",
@@ -2058,28 +2063,6 @@ def build_harvest_outcome_history(
         "head_commit",
     }
     seen_bundles: set[str] = set()
-    receipt_cache: dict[str, dict[str, Any]] = {}
-
-    def receipt(commit: str) -> dict[str, Any]:
-        value = receipt_cache.get(commit)
-        if value is None:
-            value = _receipt(repository, commit)
-            receipt_cache[commit] = value
-        return value
-
-    def durable_receipt() -> dict[str, Any]:
-        commit = _durable_main_tip(repository)
-        if commit not in receipt_cache:
-            receipt_cache[commit] = _durable_report_receipt(
-                repository, commit, base_bundle=base_bundle,
-            )
-        return receipt_cache[commit]
-
-    provenance_rows = _provenance_rows(provenance)
-    tracked_history = _read_tracked_history(repository)
-    cached_legacy_entries = _tracked_legacy_entries(
-        repository, provenance_rows, history=tracked_history,
-    )
     entries: list[dict[str, Any]] = []
     for index, row in enumerate(provenance_rows):
         if set(row) != expected:
@@ -2118,18 +2101,21 @@ def build_harvest_outcome_history(
             repository, row.get("head_commit"), "head_commit"
         )
         _require_landed_harvest_head(repository, head_commit)
-        ancestor = subprocess.run(
-            ["git", "merge-base", "--is-ancestor", base_commit, head_commit],
-            cwd=repository,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+        ancestor = _tooling_run_git(
+            repository,
+            "merge-base",
+            "--is-ancestor",
+            base_commit,
+            head_commit,
+            check=False,
+            return_result=True,
         )
         if ancestor.returncode != 0 or base_commit == head_commit:
             raise HarvestOutcomeHistoryError(
                 "Harvest base must be a strict ancestor of its head"
             )
-        base = receipt(base_commit)
-        head = receipt(head_commit)
+        base = receipt_fn(base_commit)
+        head = receipt_fn(head_commit)
         if (
             base["card_data_snapshot"] != head["card_data_snapshot"]
             or base["cards_considered"] != head["cards_considered"]
@@ -2152,6 +2138,44 @@ def build_harvest_outcome_history(
                 **_transition_metrics(base, head),
             }
         )
+    return entries
+
+
+@_historical_semantic_projection_scope()
+def build_harvest_outcome_history(
+    root: str | Path,
+    provenance: Any,
+    transition_declaration: Any = None,
+    forecast_corrections: Any = None,
+    *,
+    base_bundle: Path | None = None,
+) -> dict[str, Any]:
+    repository = Path(root).resolve()
+    receipt_cache: dict[str, dict[str, Any]] = {}
+
+    def receipt(commit: str) -> dict[str, Any]:
+        value = receipt_cache.get(commit)
+        if value is None:
+            value = _receipt(repository, commit)
+            receipt_cache[commit] = value
+        return value
+
+    def durable_receipt() -> dict[str, Any]:
+        commit = _durable_main_tip(repository)
+        if commit not in receipt_cache:
+            receipt_cache[commit] = _durable_report_receipt(
+                repository, commit, base_bundle=base_bundle,
+            )
+        return receipt_cache[commit]
+
+    provenance_rows = _provenance_rows(provenance)
+    tracked_history = _read_tracked_history(repository)
+    cached_legacy_entries = _tracked_legacy_entries(
+        repository, provenance_rows, history=tracked_history,
+    )
+    entries = _build_legacy_entries(
+        repository, provenance_rows, cached_legacy_entries, receipt,
+    )
     if not entries:
         raise HarvestOutcomeHistoryError(
             "Harvest history requires at least one immutable outcome"

@@ -13,6 +13,7 @@ from quorune.record import authoritative_state_hash
 from quorune.semantic_runtime.combat_metadata import active_goading_players
 import test_bounded_hand_casts as hand_cast
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 FRONT = "Slicer, Hired Muscle"
@@ -49,9 +50,7 @@ class SlicerNativeTests(InheritedNativeFixture, unittest.TestCase):
         result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def effective(self, game, card):
         return game.engine._effective_card_data(self.current(game, card))

@@ -28,6 +28,7 @@ from quorune.rules.library_selection_capability_shapes import (
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 from native_database_fixture import finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 HORN = "Herald's Horn"
@@ -120,9 +121,7 @@ class ChosenTypeTopCardTests(InheritedNativeFixture, unittest.TestCase):
         scenario.prepare_checkpoint(self, game, actor=actor, active=actor, mana=mana)
 
     def _reject(self, game, actor, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + actor, command)
 
     def _choose(self, game, command):
         self._reject(game, "D", command)

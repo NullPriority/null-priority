@@ -15,7 +15,7 @@ from .context import (
     shared_bind_versioned_actor_source,
     shared_resolve_state_player,
 )
-from .semantic_runtime_helpers_03 import shared_bind_item_card_actor_source_ref
+from .effect_source_binding import bind_item_card_actor_source_ref as shared_bind_item_card_actor_source_ref
 from .intents import ShuffleLibraryIntent
 from .roll_d4_treasure_pass_right import player_to_right
 from .zone_move_intent import ZoneMoveIntent
@@ -26,17 +26,17 @@ def _card_by_ref(sink: Any, ref: str) -> Any | None:
     )
 from ..rules.die_roll_occurrence import plan_fixed_die_roll
 from ..turn_history import current_turn_history_events
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_is_creature_b91ed467 as _is_creature
-from .semantic_runtime_helpers_01 import shared_log_event_4de3b2dd as _log_event
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a as _ensure_annotations_list
+from .state_access import resolve_state as _resolve_state
+from .card_type_queries import is_creature_eff_ann_card as _is_creature
+from .event_logging import log_sink_event_no_copy as _log_event
+from .state_mutators import ensure_annotations_list_copy as _ensure_annotations_list
 def _turn_seed(state: Any) -> Any:
     config = getattr(state, "config", None)
     if config is not None and getattr(config, "seed", None) is not None:
         return config.seed
     return getattr(state, "seed", 0)
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_logical_incarnation_613ac2d5 as _logical_incarnation
+from .state_access import state_turn_sequence as _current_turn_sequence
+from .state_access import logical_incarnation as _logical_incarnation
 
 
 # === p2_b3_15_runtime ===

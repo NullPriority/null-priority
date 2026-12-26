@@ -6,7 +6,6 @@ import difflib
 import hashlib
 import json
 from pathlib import Path
-import subprocess
 import sys
 import tomllib
 
@@ -18,6 +17,7 @@ try:
     from scripts.source_tree_fingerprint import (
         SOURCE_TREE_FINGERPRINT_ALGORITHM,
     )
+    from scripts.tooling_io import run_git
 except ModuleNotFoundError:  # Direct execution from scripts/.
     from architecture_observability import (  # type: ignore[no-redef]
         load_json_object as _load_json,
@@ -26,6 +26,7 @@ except ModuleNotFoundError:  # Direct execution from scripts/.
     from source_tree_fingerprint import (  # type: ignore[no-redef]
         SOURCE_TREE_FINGERPRINT_ALGORITHM,
     )
+    from tooling_io import run_git  # type: ignore[no-redef]
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -134,9 +135,14 @@ def _input_fingerprint(value: dict) -> str:
 
 def _file_count(relative: str) -> int:
     """Count the paths included in the Git source checkpoint."""
-    tracked = subprocess.check_output(
-        ["git", "ls-files", "--cached", "--deduplicate", "-z", "--", f"{relative}/"],
-        cwd=ROOT,
+    tracked = run_git(
+        ROOT,
+        "ls-files",
+        "--cached",
+        "--deduplicate",
+        "-z",
+        "--",
+        f"{relative}/",
     )
     return tracked.count(b"\0")
 

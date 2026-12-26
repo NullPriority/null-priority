@@ -22,7 +22,7 @@ from quorune.rules.committed_mill_cards import (
 )
 from quorune.semantic_runtime.cast_costs import active_fixed_spell_cost_reductions
 from scripts.build_test_database import build_fixture_database
-from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash, assert_pilot_action_result
 
 
 BELUNA = "Beluna Grandsquall // Seek Thrills"
@@ -252,11 +252,7 @@ class RequiredCreatureMillAdventureTests(InheritedNativeFixture, unittest.TestCa
     )
 
     def send(self, game, seat, command, *, valid=True):
-        before = authoritative_state_hash(game.state)
-        result = game.act(f"pilot:{seat}", command)
-        self.assertEqual(valid, result.ok, result.summary)
-        if not valid:
-            self.assertEqual(before, authoritative_state_hash(game.state))
+        return assert_pilot_action_result(self, game, seat, command, expected_ok=valid)
 
     def top_cards(self, game, names, *, seat="A"):
         cards = tuple(self.add(game.engine, name, seat=seat, zone="library", ref=f"manual-{seat}-library-{index}")

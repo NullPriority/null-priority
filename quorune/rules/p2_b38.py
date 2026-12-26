@@ -19,7 +19,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 import re
 from typing import Any
-from .p2_common import state_replay_hash
+from .p2_common import is_creature as _is_creature_type_line, state_replay_hash, token_spec
 from .spell_closure_common import is_unconditional_direct_spell_program
 
 
@@ -269,12 +269,6 @@ def resolve_merciful_mandate(
 def can_cast_mirror_match(current_step: str) -> bool:
     """Mirror Match can only be cast during the declare blockers step."""
     return current_step == "declare_blockers"
-
-
-def _is_creature_type_line(type_line: str) -> bool:
-    left = type_line.split("—", 1)[0].split("--", 1)[0]
-    tokens = {tok.lower() for tok in left.split()}
-    return "creature" in tokens
 
 
 def _normalize_copiable_characteristics(attacker: Mapping[str, Any]) -> dict[str, Any]:
@@ -722,16 +716,9 @@ def apply_observed_stasis_static(creature_state: Mapping[str, Any]) -> dict[str,
 # 7. Occult Epiphany ({X}{U} Instant)
 # ---------------------------------------------------------------------------
 
-OCCULT_EPIPHANY_SPIRIT_TOKEN: dict[str, Any] = {
-    "name": "Spirit",
-    "characteristics": {
-        "type_line": "Token Creature — Spirit",
-        "power": "1",
-        "toughness": "1",
-        "colors": ["W"],
-        "keywords": ["flying"],
-    },
-}
+OCCULT_EPIPHANY_SPIRIT_TOKEN: dict[str, Any] = token_spec(
+    "Spirit", "Token Creature — Spirit", "1", "1", ["W"], ["flying"],
+)
 
 
 def extract_card_types(type_line: str) -> frozenset[str]:
@@ -753,15 +740,15 @@ class OccultEpiphanyResult:
     empty_library_draw: bool
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "x_value": self.x_value,
-            "drawn_refs": list(self.drawn_refs),
-            "discarded_refs": list(self.discarded_refs),
-            "discarded_card_types": list(self.discarded_card_types),
-            "spirit_token_count": self.spirit_token_count,
-            "spirit_token_definition": dict(self.spirit_token_definition),
-            "empty_library_draw": self.empty_library_draw,
-        }
+        return _value_record_to_dict(
+            self, __class__,
+            convert={
+                "drawn_refs": "list",
+                "discarded_refs": "list",
+                "discarded_card_types": "list",
+                "spirit_token_definition": "dict",
+            },
+        )
 
 
 def resolve_occult_epiphany(

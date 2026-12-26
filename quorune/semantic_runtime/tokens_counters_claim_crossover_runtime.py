@@ -120,56 +120,59 @@ P2_B5_20_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 
 
 def _active_seat(host_or_query: Any, fallback: str = "") -> str:
     return active_seat(host_or_query, resolve_state_fn=_resolve_state, use_turn_order=False, fallback=fallback)
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
+from .state_access import card_controller as _card_controller
 
 
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
+from .state_access import card_owner as _card_owner
 
 
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import on_battlefield as _on_battlefield
 
 
-from .semantic_runtime_helpers_02 import shared_in_exile_1ce0ba5a as _in_exile
-
-
-
+from .state_access import in_exile as _in_exile
 
 
 
 
 
-from .semantic_runtime_helpers_03 import shared_is_creature_card_ae813483 as _is_creature_card
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_bd992ab6 as _ensure_annotations_list
+
+from .card_type_queries import is_creature_card_or_flag as _is_creature_card
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
+from .state_mutators import ensure_annotations_list as _ensure_annotations_list
+
+
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
 from ..counter_state import ensure_card_counters_dict as _ensure_counters_dict
 
 
-from .semantic_runtime_helpers_03 import (
-    shared_current_turn_sequence_d6fcaa9f as _shared_current_turn_sequence,
-    shared_resolve_state_87928090 as _shared_resolve_state,
+from .state_access import (
+    current_turn_sequence as _shared_current_turn_sequence,
+    resolve_state as _shared_resolve_state,
 )
+
+
+from .event_logging import log_event_with_id
 
 
 def _log_event(
@@ -179,28 +182,7 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    if hasattr(sink, "_log"):
-        sink._log(actor, code, summary, dict(details))
-        return
-    state = _shared_resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                event_id=len(events) + 1,
-                revision=int(getattr(state, "revision", 0) or 0),
-                turn_sequence=_shared_current_turn_sequence(state),
-                active_player=getattr(state, "active_player", None),
-                phase=str(getattr(state, "phase", "") or "main"),
-                step=str(getattr(state, "step", "") or "main"),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    log_event_with_id(sink, actor, code, summary, details, event_id_mode="int", revision_mode="state", active_player_mode="raw", turn_sequence_fn=_shared_current_turn_sequence, turn_seq_arg="state", default_phase="main", default_step="main")
 
 
 def _move_card_to_zone(

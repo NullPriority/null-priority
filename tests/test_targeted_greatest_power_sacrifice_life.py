@@ -23,6 +23,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database, read_card_fixture
 from test_controller_creature_keyword_absence import register_card
 from tests.engine_card_fixture_support import bind_witness_methods
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -122,9 +123,7 @@ class TargetedGreatestPowerSacrificeLifeTests(InheritedNativeFixture, unittest.T
         return set(row["options"])
 
     def _reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def _prepare_consume(self, game, card, *, target="B"):
         scenario.prepare_checkpoint(self, game, card, mana={"C": 2, "W": 1, "B": 1})

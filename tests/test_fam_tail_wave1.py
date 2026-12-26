@@ -1,6 +1,5 @@
 """Wave 1 unlocks for fam_tail_other: Rakshasa Gravecaller, Keskit, Scrapheap Scrounger, Despoiler of Souls."""
 import scenario_protocol_fixture as scenario
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import unittest
@@ -16,6 +15,7 @@ from quorune.rules.token_creation_capability_shapes import fixed_token_creation_
 from native_database_fixture import native_database_teardown
 from session_fixture_support import setup_fixture_db_cls
 from card_setup_support import compile_exact_card_and_programs
+from capability_registry_support import registry_downgrading
 
 
 class FamTailWave1Tests(InheritedNativeFixture, unittest.TestCase):
@@ -30,15 +30,6 @@ class FamTailWave1Tests(InheritedNativeFixture, unittest.TestCase):
         )
 
     tearDownClass = native_database_teardown()
-
-    def _demoted_registry(self, capability_id):
-        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-        for entry in raw["capabilities"]:
-            if entry["id"] == capability_id:
-                entry["status"] = "implemented"
-        demoted = CapabilityRegistry(raw)
-        demoted.mark_evidence_verified(self.registry.evidence_fingerprint)
-        return demoted
 
     def test_fam_tail_wave1_compile_exact_trusted_and_fail_closed(self):
         cases = (
@@ -59,7 +50,7 @@ class FamTailWave1Tests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual(expected_count, len(programs))
                 self.assertTrue(all(p.trust_level == "trusted" for p in programs))
 
-                demoted = self._demoted_registry(required_cap)
+                demoted = registry_downgrading(required_cap, verified_fingerprint=self.registry.evidence_fingerprint)
                 demoted_ir = compile_oracle_card(
                     record,
                     capability_registry=demoted,

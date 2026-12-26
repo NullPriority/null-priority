@@ -206,7 +206,7 @@ class OpponentCreatureThresholdUpkeepSearchTests(InheritedNativeFixture, unittes
                 self.assertNotEqual("exact", compile_oracle_card(
                     changed, capability_registry=self.registry, capability_profile=PROFILE,
                 ).status)
-        with patch("quorune.compiler.trigger_result_templates._upkeep_opponent_threshold_search_result", return_value=None):
+        with patch("quorune.compiler.trigger_control_and_counter_results._upkeep_opponent_threshold_search_result", return_value=None):
             self.assertNotEqual("exact", compile_oracle_card(
                 record, capability_registry=self.registry, capability_profile=PROFILE,
             ).status)

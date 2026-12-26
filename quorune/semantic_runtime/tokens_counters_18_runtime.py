@@ -15,16 +15,16 @@ from .context import (
     shared_resolve_state_cards,
     shared_resolve_state_player,
 )
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_emit_log_fbd20abb as _emit_log
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
+from .event_logging import log_sink_event as _emit_log
 from ..entity_models import CardInstance
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
-from .semantic_runtime_helpers_01 import shared_ensure_stats_dict_c290c436 as _ensure_stats_dict
-from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .state_mutators import ensure_stats_dict as _ensure_stats_dict
+from .event_logging import log_event_main1_strict as _log_event
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
 
 
 def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
@@ -108,23 +108,11 @@ P2_B6_38_OPS: frozenset[str] = frozenset(
 
 
 
+from .card_type_queries import card_type_line_ordered
+
+
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl:
-        return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl:
-            return rec_tl
-    return ""
+    return card_type_line_ordered(host_or_query, card, steps=("card", "ann", "rec"), record_for_fn=_card_record_for, require_card=True, require_str=True, require_strip=False)
 
 
 
@@ -1020,20 +1008,14 @@ def execute_p2_b7_15_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b7_15_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B7_15_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
+from .op_guarded_effect_binder import OpBindRule, from_fields_binder, make_declarative_op_effect_binder
 
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == STARNHEIM_UNLEASHED_OP:
-            for key in (
+bind_p2_b7_15_effect = make_declarative_op_effect_binder(
+    P2_B7_15_OPS,
+    from_fields_binder(_bind_source_fields),
+    rules={
+        STARNHEIM_UNLEASHED_OP: OpBindRule(
+            copy_context_keys=(
                 "was_foretold",
                 "foretold",
                 "cast_mode",
@@ -1042,18 +1024,16 @@ def bind_p2_b7_15_effect(
                 "x_value",
                 "chosen_x",
                 "x",
-            ):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
-        elif op == STONEBINDERS_FAMILIAR_OP:
-            for key in (
+            ),
+        ),
+        STONEBINDERS_FAMILIAR_OP: OpBindRule(
+            copy_context_keys=(
                 "exiled_refs",
                 "exiled_card_count",
                 "active_player",
                 "turn_sequence",
                 "qualifying",
-            ):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
-
-    return bound
+            ),
+        ),
+    },
+)

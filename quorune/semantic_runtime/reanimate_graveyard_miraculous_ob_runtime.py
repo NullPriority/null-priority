@@ -18,7 +18,9 @@ from typing import Any, Mapping
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
 
 from ..characteristic_evaluation import type_parts
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from .effect_source_binding import (
+    bind_controller_source_object_fields as _bind_source_object_fields,
+)
 from ..target_predicates import battlefield_creature_refs_from_cards
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .context import (
@@ -67,25 +69,25 @@ P2_B6_46_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
 
 
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_232dc343 as _card_record_for
+from .card_type_queries import card_record_for_oid_callable as _card_record_for
 
 
 
 
 
 def _card_type_line_e7000627(host_or_query: Any, card: Any) -> str:
-    from .semantic_runtime_helpers_01 import shared_card_record_for_232dc343
+    from .card_type_queries import card_record_for_oid_callable as shared_card_record_for_232dc343
     if card is None:
         return ""
     ann = getattr(card, "annotations", None)
@@ -137,10 +139,10 @@ def _is_own_graveyard_creature(
     return _is_creature_card(host_or_query, card)
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _ensure_stats_list
+from .state_mutators import ensure_stats_list_setdefault as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
 def _record_rider_on_state(

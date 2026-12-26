@@ -18,6 +18,7 @@ from quorune.replacement.immutable import thaw_value
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.node_capability_shapes import temporary_declaration_restriction_node_capabilities
 from quorune.stack_target_change_model import SingleStackTargetChangeSpec
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -130,9 +131,7 @@ class UntimelyMalfunctionNativeTests(InheritedNativeFixture, unittest.TestCase):
         return item
 
     def reject(self, game, actor, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + actor, command)
 
     def commit_mode(self, game, actor, source, mode, targets, invalid=()):
         offer = self.offer(game, actor, source)

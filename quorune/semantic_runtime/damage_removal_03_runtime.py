@@ -16,21 +16,21 @@ from .context import (
     shared_require_version_flag,
     shared_resolve_state_cards,
 )
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
-from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_bd992ab6 as _ensure_annotations_list
-from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
-from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_graveyard
-from .semantic_runtime_helpers_03 import shared_is_land_card_8c729111 as _is_land_card
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import card_controller as _card_controller
+from .state_access import card_owner as _card_owner
+from .state_access import on_battlefield as _on_battlefield
+from .card_type_queries import lookup_card_record_with_attr as _lookup_card_record
+from .card_type_queries import card_type_line_card_ann_copied_attr as _card_type_line
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .state_mutators import ensure_annotations_list as _ensure_annotations_list
+from .event_logging import log_event_main1 as _log_event
+from .state_access import in_graveyard as _in_graveyard
+from .card_type_queries import is_land_card_or_flag as _is_land_card
+from .effect_source_binding import shared_bind_actor_source_fields
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from ..token_creation_identity import next_token_object_id_from_len
 from ..object_query import is_battlefield_creature
@@ -1107,43 +1107,55 @@ P2_B5_01_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_01_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B5_01_OPS:
-        return None
-    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_01_version", op=op, bind_fn=shared_bind_actor_source_fields)
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    TargetFallback,
+    from_versioned_actor_source,
+    make_declarative_op_effect_binder,
+)
 
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == SCATTERING_STROKE_OP:
-            for key in ("target_stack_id", "opponent_seat", "actor_placement", "opponent_placement"):
-                if key not in bound and item_ctx.get(key) is not None:
-                    bound[key] = str(item_ctx[key])
-        elif op == SCATTERING_STROKE_MANA_OP:
-            if "amount" not in bound and item_ctx.get("amount") is not None:
-                bound["amount"] = int(item_ctx["amount"])
-            if "add_mana" not in bound and item_ctx.get("add_mana") is not None:
-                bound["add_mana"] = bool(item_ctx["add_mana"])
-        elif op == VENGEFUL_REBIRTH_OP:
-            for key in ("graveyard_card_ref", "damage_target_ref"):
-                if key not in bound and item_ctx.get(key) is not None:
-                    bound[key] = str(item_ctx[key])
 
-    targets = getattr(item, "targets", None)
-    if targets:
-        if op == SCATTERING_STROKE_OP and "target_stack_id" not in bound and isinstance(targets[0], str):
-            bound["target_stack_id"] = targets[0]
-        elif op == VENGEFUL_REBIRTH_OP:
+def _post_bind_p2_b5_01(
+    host: Any, item: Any, raw_effect: Mapping[str, Any], op: Any, bound: dict[str, Any]
+) -> dict[str, Any]:
+    if op == VENGEFUL_REBIRTH_OP:
+        targets = getattr(item, "targets", None)
+        if targets:
             if "graveyard_card_ref" not in bound and len(targets) >= 1 and isinstance(targets[0], str):
                 bound["graveyard_card_ref"] = targets[0]
             if "damage_target_ref" not in bound and len(targets) >= 2 and isinstance(targets[1], str):
                 bound["damage_target_ref"] = targets[1]
-
     return bound
+
+
+bind_p2_b5_01_effect = make_declarative_op_effect_binder(
+    P2_B5_01_OPS,
+    from_versioned_actor_source("p2_b5_01_version", shared_bind_actor_source_fields),
+    rules={
+        SCATTERING_STROKE_OP: OpBindRule(
+            context_fields=tuple(
+                ContextField(k, when="not_none", coerce=str)
+                for k in ("target_stack_id", "opponent_seat", "actor_placement", "opponent_placement")
+            ),
+            target_fallback=TargetFallback("target_stack_id", accept="str_only", guard="missing"),
+        ),
+        SCATTERING_STROKE_MANA_OP: OpBindRule(
+            context_fields=(
+                ContextField("amount", when="not_none", coerce=int),
+                ContextField("add_mana", when="not_none", coerce=bool),
+            ),
+        ),
+        VENGEFUL_REBIRTH_OP: OpBindRule(
+            context_fields=(
+                ContextField("graveyard_card_ref", when="not_none", coerce=str),
+                ContextField("damage_target_ref", when="not_none", coerce=str),
+            ),
+        ),
+    },
+    coerce_op_str=True,
+    post_bind=_post_bind_p2_b5_01,
+)
 
 
 # ---------------------------------------------------------------------------

@@ -22,7 +22,7 @@ import re
 from typing import Any, Mapping, Sequence
 
 from .context import SemanticNodeError, shared_require_version_flag, shared_resolve_state_player
-from .semantic_runtime_helpers_03 import shared_bind_raw_actor_source_ref
+from .effect_source_binding import bind_raw_actor_source_ref as shared_bind_raw_actor_source_ref
 from .revealed_library_top import shared_top_library_cards
 
 # ---------------------------------------------------------------------------
@@ -88,10 +88,10 @@ P2_B4_29_OPS: frozenset[str] = frozenset(
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 from .event_logging import log_minimal_event
 
 

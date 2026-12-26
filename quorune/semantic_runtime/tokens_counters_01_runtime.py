@@ -32,7 +32,7 @@ def _source_ids_from_item(host: Any, item: Any) -> tuple[str, str]:
     return src_oid, src_lid
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
+from .card_type_queries import card_type_line_eff_ann_card_db as _card_type_line
 def _emit_event(
     sink: Any,
     code: str,

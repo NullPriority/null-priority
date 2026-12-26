@@ -24,6 +24,7 @@ from typing import Any, Mapping, Sequence
 from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import card_has_semantic_capability, SemanticNodeError, shared_require_version_flag
 from ..rules.p2_host_helpers import host_card_record
+from .card_type_queries import is_creature_card_checked
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -88,10 +89,10 @@ _REMINDER_RE = re.compile(r"\([^()]*\)")
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
 
 
 def _card_record(host_or_query: Any, card: Any) -> Any | None:
@@ -142,11 +143,7 @@ from .event_logging import log_minimal_event
 
 
 def is_creature_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def graveyard_cards_of_permanent_type(

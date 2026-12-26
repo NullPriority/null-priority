@@ -69,6 +69,7 @@ from quorune.semantic_runtime.stack_effect_binding import (
     _bind_original_occurrence_result,
 )
 from session_fixture_support import make_deck as _make_deck
+from tests.engine_card_fixture_support import place_zone_card
 
 
 class TestP2Sb181(unittest.TestCase):
@@ -132,14 +133,7 @@ class TestP2Sb181(unittest.TestCase):
             owner=owner,
             controller=controller or owner,
         )
-        engine.state.cards[object_id] = card
-        zone_list = engine.state.players[owner].zones.setdefault(zone, [])
-        if object_id not in zone_list:
-            if insert_top:
-                zone_list.insert(0, object_id)
-            else:
-                zone_list.append(object_id)
-        return card
+        return place_zone_card(engine.state, card, seat=owner, dedup=True, insert_front=insert_top)
 
     def _make_stack_item(
         self,

@@ -44,18 +44,16 @@ from typing import Any
 from ..characteristic_evaluation import type_parts
 from ..manifest import MANIFEST_MARKER, library_face_down_annotations
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_ensure_annotations_1c056b46 as _ensure_annotations,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_resolve_state_87928090 as _resolve_state,
+from .state_access import resolve_state as _resolve_state
+from .state_mutators import (
+    ensure_stats_list as _ensure_stats_list,
+    ensure_card_annotations_dict as _ensure_annotations,
 )
+from .event_logging import log_sink_event as _log_event
 from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
-    shared_current_turn_sequence_3606e6e2 as _current_turn_sequence,
-)
+from .card_lookup import card_by_ref as _card_by_ref
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

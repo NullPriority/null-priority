@@ -24,7 +24,7 @@ from .context import (
     shared_bind_actor_source,
     shared_require_version_flag,
 )
-from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
+from .card_lookup import card_by_ref_strict as _card_by_ref
 def _is_token(card: Any) -> bool:
     if bool(getattr(card, "is_token", False)):
         return True
@@ -32,8 +32,8 @@ def _is_token(card: Any) -> bool:
     if isinstance(ann, Mapping) and bool(ann.get("is_token")):
         return True
     return False
-from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_4cc3399d as _ensure_annotations_list
+from .card_type_queries import card_type_line_eff_ann_card_db as _card_type_line
+from .state_mutators import ensure_annotations_list as _ensure_annotations_list
 from .card_type_queries import card_type_parts_merged as shared_card_type_parts_merged
 from .event_logging import emit_log_event
 

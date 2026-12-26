@@ -22,6 +22,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.life_prohibitions import collect_life_gain_permissions
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_pilot_action_result
 
 
 ORIGINAL = "Platinum Emperion"
@@ -54,11 +55,7 @@ class LifeTotalProhibitionTests(InheritedNativeFixture, unittest.TestCase):
         cls.use_database(database)
 
     def submit(self, game, seat, command, *, valid=True):
-        before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertEqual(valid, result.ok, result.summary)
-        if not valid:
-            self.assertEqual(before, authoritative_state_hash(game.state))
+        return assert_pilot_action_result(self, game, seat, command, expected_ok=valid)
 
     def actions(self, game, seat):
         self.priority(game, seat)

@@ -5,7 +5,7 @@ import { savedDeckOptionLabel } from "./deckOptionLabel";
 import { preconReadinessDetail, preconReadinessLabel } from "./preconFilters";
 
 const collections = ["saved", "followed", "liked", "discover", "precon"] as const;
-type Collection = typeof collections[number];
+export type Collection = typeof collections[number];
 const names = { saved: "Saved", followed: "Followed", liked: "Liked", discover: "Discover", precon: "Precons" };
 const pageSize = 24;
 

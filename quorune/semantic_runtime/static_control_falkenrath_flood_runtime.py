@@ -14,13 +14,15 @@ Cards covered:
 
 from __future__ import annotations
 
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
+
 from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import effective_type_line, type_parts
 from ..entity_models import Event
 from .context import card_has_semantic_capability, SemanticNodeError, shared_require_version_flag
-from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
+from .effect_source_binding import bind_item_controller_first_actor_source as shared_bind_item_controller_first_actor_source
 from ..rules.p2_host_helpers import host_card_record, lookup_card_by_ref
 
 # ---------------------------------------------------------------------------
@@ -719,15 +721,11 @@ def execute_p2_b4_02_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_02_effect(
-    host: Any, item: Any, raw_effect: Mapping[str, Any]
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B4_02_OPS:
-        return None
+def _bind_p2_b4_02_effect_impl(_host: Any, item: Any, raw_effect: Mapping[str, Any], op: Any) -> dict[str, Any]:
     shared_require_version_flag(raw_effect, "p2_b4_02_version", op, prefix="Invalid", op_label="op ", repr_op=True)
-
     bound = dict(raw_effect)
     shared_bind_item_controller_first_actor_source(item, bound)
-
     return bound
+
+
+bind_p2_b4_02_effect = make_op_guarded_host_effect_binder(P2_B4_02_OPS, _bind_p2_b4_02_effect_impl)

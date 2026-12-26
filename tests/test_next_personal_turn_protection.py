@@ -28,6 +28,7 @@ from quorune.rules.next_personal_turn_protection import NEXT_PERSONAL_TURN_PROTE
 from quorune.semantic_runtime.life_prohibitions import life_payment_prohibited
 from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ORIGINAL = "Teferi's Protection"
@@ -55,9 +56,7 @@ class NextPersonalTurnProtectionTests(InheritedNativeFixture, unittest.TestCase)
         return {row["id"]: row for row in game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]}
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def until_following_turn(self, game, after, seat):
         def reached(current):

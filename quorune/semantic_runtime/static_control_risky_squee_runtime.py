@@ -22,7 +22,7 @@ from typing import Any, Mapping
 
 from ..rules.random_selection import resolve_coin
 from .context import SemanticNodeError, shared_require_version_flag
-from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
+from .effect_source_binding import bind_item_controller_first_actor_source as shared_bind_item_controller_first_actor_source
 from ..rules.p2_host_helpers import lookup_card_by_ref
 from ..characteristic_evaluation import type_parts
 
@@ -79,7 +79,7 @@ def _card_by_ref(host: Any, ref: str | None) -> Any | None:
     return lookup_card_by_ref(host, ref, unwrap_state=True, require_mapping=True)
 
 
-from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
+from .card_type_queries import card_type_line_eff_ann_card_db as _card_type_line
 
 
 def _is_on_battlefield(card: Any) -> bool:
@@ -131,7 +131,7 @@ def _turn_sequence(host: Any) -> int:
     return int(getattr(state, "turn_sequence", 0) or 0)
 
 
-from .semantic_runtime_helpers_01 import shared_emit_log_fbd20abb as _emit_log
+from .event_logging import log_sink_event as _emit_log
 from ..object_query import controlled_creature_refs as _controlled_creature_refs
 
 

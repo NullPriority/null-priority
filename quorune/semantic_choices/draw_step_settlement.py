@@ -8,6 +8,7 @@ from ..fixed_hand_putback_model import FixedHandPutbackOrder
 from ..replacement.immutable import FrozenMap
 from ..rules.draw_step_drawing_settlement import DRAW_STEP_SETTLEMENT_VERSION_FIELD
 from ..semantic_runtime.intents import MoveObjectsSimultaneouslyIntent, PayLifeIntent
+from .choice_row_helpers import card_ref_name_rows
 from .model import (
     ObjectChoice,
     ScalarChoice,
@@ -61,10 +62,6 @@ def _remaining(effect, hand):
     return ordered
 
 
-def _visible_cards(rows):
-    return [{"id": row.ref, "name": row.printed_name} for row in rows]
-
-
 def _options(query, actor):
     if query.player_life_for_payment(actor) >= _LIFE_PAYMENT:
         return ("pay_life", "top")
@@ -92,7 +89,7 @@ def prepare_draw_step_settlement(effect, context):
         return requested_preparation(
             prompt=prompt,
             choice=choice,
-            public_context=FrozenMap({**public_context, "objects": _visible_cards((current,))}),
+            public_context=FrozenMap({**public_context, "objects": card_ref_name_rows((current,))}),
             continuation_effect=FrozenMap(effect),
         )
     if set(effect) != _BASE:
@@ -110,7 +107,7 @@ def prepare_draw_step_settlement(effect, context):
             visibility="actor_private", owner_relation="actor",
             schema_extras=FrozenMap({"order": "first_to_last"}),
         ),
-        public_context=FrozenMap({**public_context, "objects": _visible_cards(hand.values())}),
+        public_context=FrozenMap({**public_context, "objects": card_ref_name_rows(hand.values())}),
         continuation_effect=FrozenMap({
             **base, _ELIGIBLE_FIELD: {ref: row.logical_object_id for ref, row in hand.items()},
         }),

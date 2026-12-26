@@ -23,7 +23,7 @@ from ..rules.p2_host_helpers import lookup_card_by_ref
 
 def _card_by_ref(host: Any, ref: str) -> Any | None:
     return lookup_card_by_ref(host, ref, unwrap_state=True)
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .event_logging import log_sink_event as _log_event
 def _graveyard_to_battlefield_zone_move_intent(
     intent: Any,
     card: Any,
@@ -45,7 +45,7 @@ def _graveyard_to_battlefield_zone_move_intent(
             entry_counter_cls(intent.counter, 1, intent.actor, intent.stack_ref, "122.6a"),
         ),
     )
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 

@@ -29,6 +29,7 @@ from quorune.rules.active_turn_second_action import (
     active_turn_second_action_runtime_dependencies,
 )
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 def copy_host():
@@ -1609,7 +1610,6 @@ class DirectCastSpellTokenReferenceTests(unittest.TestCase):
                 self.test_exact_spell_adapts_current_then_departure_values_without_cast_choices()
 
 
-from inherited_composition_fixture import InheritedNativeFixture
 
 
 class DirectCastSpellTokenNativeTests(InheritedNativeFixture, unittest.TestCase):
@@ -1867,9 +1867,7 @@ class ArchaicAndVastlandsNativeTests(InheritedNativeFixture, unittest.TestCase):
         result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def cast_face(self, game, source, name, *, payment=None):
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]

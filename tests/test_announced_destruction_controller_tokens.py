@@ -16,6 +16,7 @@ from quorune.rules.announced_destruction_controller_tokens import (
     ANNOUNCED_DESTRUCTION_CONTROLLER_TOKEN_CAPABILITY, AnnouncedDestructionControllerTokens,
 )
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -48,9 +49,7 @@ class AnnouncedDestructionControllerTokenTests(InheritedNativeFixture, unittest.
             self.assertEqual(1, len({card.zone_timestamp for card in tokens}))
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def test_martial_coup_lowering_requires_the_protection_and_locked_x(self):
         from unittest.mock import patch

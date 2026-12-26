@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
+import { createSeededRng as randomSource } from "../../../seededRng.ts";
 import { useFrame, useThree } from "@react-three/fiber";
 import {
   BufferGeometry, Color, DynamicDrawUsage, Float32BufferAttribute, Group,
@@ -13,14 +14,6 @@ import { ease as smooth } from "./ease";
 type Props = { world: World; size: Size; layout: BoardLayout; perspective: boolean; enabled: boolean; reserved:readonly Rect[] };
 const tau = Math.PI * 2;
 const { sin, cos, max, min, sqrt } = Math;
-
-function randomSource(seed: number) {
-  let state = seed;
-  return () => {
-    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
-    return state / 4294967296;
-  };
-}
 
 // Sculpt a closed geodesic surface. Each cut plane clips the volume, then a
 // recessed bowl and raised lip are cut into the remaining mantle. Weld the

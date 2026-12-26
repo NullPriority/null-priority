@@ -24,7 +24,7 @@ from typing import Any
 from ..entity_models import CardInstance
 from .context import SemanticNodeError, shared_require_version_flag
 from .permanent_goad_control import _apply_permanent_goad
-from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
+from .effect_source_binding import bind_item_controller_first_actor_source as shared_bind_item_controller_first_actor_source
 from ..rules.p2_host_helpers import lookup_card_by_ref
 
 LIFE_OF_THE_PARTY_NAME = "Life of the Party"

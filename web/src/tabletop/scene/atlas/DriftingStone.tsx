@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
+import { createSeededRng } from "../../../seededRng.ts";
 import { useFrame, useThree } from "@react-three/fiber";
 import {
   BufferGeometry,
@@ -20,10 +21,7 @@ type Props = { world: World; size: Size; layout: BoardLayout; perspective: boole
 const { sin, cos, abs, pow, PI } = Math,
   tau = PI * 2;
 const fract = (x: number) => x - Math.floor(x);
-function hash(seed: number) {
-  let state = (seed ^ 0x9e3779b9) >>> 0;
-  return () => ((state = (Math.imul(state, 1664525) + 1013904223) | 0) >>> 0) / 4294967296;
-}
+const hash = (seed: number) => createSeededRng((seed ^ 0x9e3779b9) >>> 0);
 const path = (count: number) => Array.from({ length: count }, (_, i) => i);
 const paint = (tone: string) => new Color(tone);
 type Vertex = [number, number, number];

@@ -75,6 +75,7 @@ from quorune.semantic_runtime.tokens_counters_netherborn_selective_runtime impor
     top_library_cards,
     validate_selective_adaptation_assignments,
 )
+from tests.engine_card_fixture_support import place_zone_card
 
 
 def _make_deck(name: str, commanders: str | tuple[str, ...], fillers: list[tuple[str, int]]) -> DeckDefinition:
@@ -149,11 +150,7 @@ class TestP2Sb149(unittest.TestCase):
         )
         if is_commander:
             setattr(card, "is_commander", True)
-        engine.state.cards[object_id] = card
-        zone_list = engine.state.players[owner].zones.setdefault(zone, [])
-        if object_id not in zone_list:
-            zone_list.append(object_id)
-        return card
+        return place_zone_card(engine.state, card, seat=owner, dedup=True)
 
     def test_wire_spec_registry_and_compile_p2_sb_149(self) -> None:
         spec_path = (

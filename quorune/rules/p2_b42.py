@@ -17,13 +17,19 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
+from ..value_codec import (
+    record_from_dict as _value_record_from_dict,
+    record_to_dict as _value_record_to_dict,
+)
 from .p2_common import (
     apnap_order,
     has_subtype,
     is_creature,
     non_empty_str,
     require_nonneg_int as _require_non_negative_int,
+    require_schema_version,
     state_replay_hash,
+    token_spec,
 )
 from .p2_shield_counters import (
     _copy_positive_counters as _copy_counters,
@@ -126,42 +132,26 @@ class ShieldBrokerControlEffect:
     schema_version: int = 1
 
     def __post_init__(self) -> None:
-        if self.schema_version != 1:
-            raise ValueError("ShieldBrokerControlEffect requires schema_version=1")
+        require_schema_version(self.schema_version, 1, message="ShieldBrokerControlEffect requires schema_version=1")
         non_empty_str(self.source_ref, "source_ref", strip=False)
         non_empty_str(self.controller, "controller", strip=False)
         non_empty_str(self.target_ref, "target_ref", strip=False)
         non_empty_str(self.previous_controller, "previous_controller", strip=False)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "schema_version": self.schema_version,
-            "source_ref": self.source_ref,
-            "controller": self.controller,
-            "target_ref": self.target_ref,
-            "previous_controller": self.previous_controller,
-            "active": self.active,
-        }
+        return _value_record_to_dict(
+            self, __class__,
+            order=("schema_version", "source_ref", "controller", "target_ref", "previous_controller", "active"),
+        )
 
     @classmethod
     def from_dict(cls, value: Any) -> ShieldBrokerControlEffect:
-        expected = {
-            "schema_version",
-            "source_ref",
-            "controller",
-            "target_ref",
-            "previous_controller",
-            "active",
-        }
-        if not isinstance(value, Mapping) or set(value) != expected:
-            raise ValueError("ShieldBrokerControlEffect fields are closed")
-        return cls(
-            schema_version=value["schema_version"],
-            source_ref=value["source_ref"],
-            controller=value["controller"],
-            target_ref=value["target_ref"],
-            previous_controller=value["previous_controller"],
-            active=bool(value["active"]),
+        return _value_record_from_dict(
+            cls, value, cls,
+            mapping_type=Mapping,
+            shape_error="ShieldBrokerControlEffect fields are closed",
+            order=("schema_version", "source_ref", "controller", "target_ref", "previous_controller", "active"),
+            convert={"active": "bool"},
         )
 
 
@@ -543,16 +533,9 @@ SOLDIER_MODE_CREATE = "create_soldier_token"
 SOLDIER_MODE_BUFF = "buff_soldiers"
 SOLDIER_MODES = (SOLDIER_MODE_CREATE, SOLDIER_MODE_BUFF)
 
-SOLDIER_TOKEN_DEFINITION: dict[str, Any] = {
-    "name": "Soldier",
-    "characteristics": {
-        "type_line": "Token Creature — Soldier",
-        "power": "1",
-        "toughness": "1",
-        "colors": ["W"],
-        "keywords": [],
-    },
-}
+SOLDIER_TOKEN_DEFINITION: dict[str, Any] = token_spec(
+    "Soldier", "Token Creature — Soldier", "1", "1", ["W"],
+)
 
 
 def controls_a_commander(
@@ -657,8 +640,7 @@ class GoadDirective:
     schema_version: int = 1
 
     def __post_init__(self) -> None:
-        if self.schema_version != 1:
-            raise ValueError("GoadDirective requires schema_version=1")
+        require_schema_version(self.schema_version, 1, message="GoadDirective requires schema_version=1")
         non_empty_str(self.goaded_by, "goaded_by", strip=False)
         non_empty_str(self.creature_id, "creature_id", strip=False)
         non_empty_str(self.until_next_turn_of, "until_next_turn_of", strip=False)

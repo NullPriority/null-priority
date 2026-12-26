@@ -52,6 +52,7 @@ from quorune.rules.p2_linked_zone_etb import (
 from quorune.token_creation import create_tokens
 from quorune.zone_transitions import ZoneTransitionOwner
 from native_database_fixture import native_database_teardown
+from tests.engine_card_fixture_support import place_zone_card
 
 
 CANDIDATE_DB_PATH = resolve_pinned_card_db()
@@ -118,14 +119,7 @@ class P2LinkedZoneEtbTests(unittest.TestCase):
             ref=card_ref,
             zone_timestamp=engine._next_zone_timestamp(),
         )
-        engine.state.cards[oid] = card
-        engine.state.players[owner].zones.setdefault(zone, [])
-        if zone in ("hand", "graveyard", "library"):
-            engine.state.players[owner].zones[zone].append(oid)
-        else:
-            engine.state.players[ctrl].zones.setdefault(zone, [])
-            engine.state.players[ctrl].zones[zone].append(oid)
-        return card
+        return place_zone_card(engine.state, card, seat=owner if zone in ("hand", "graveyard", "library") else ctrl)
 
     def _identity(self, card: CardInstance) -> ContinuousObjectIdentity:
         return ContinuousObjectIdentity(card.object_id, card.logical_object_id)

@@ -683,6 +683,25 @@ def assert_targeted_program_capability_closed(
     test_case.assertTrue(expected_capabilities.issubset(programs[0].capability_dependencies))
 
 
+def assert_pilot_action_result(
+    test_case: Any,
+    game: Any,
+    seat: str,
+    command: Mapping[str, Any],
+    *,
+    expected_ok: bool = True,
+) -> Any:
+    """Assert pilot action outcome matches ``expected_ok`` and preserves hash when rejected."""
+    from quorune.record import authoritative_state_hash
+
+    before = authoritative_state_hash(game.state)
+    result = game.act(f"pilot:{seat}", command)
+    test_case.assertEqual(expected_ok, result.ok, result.summary)
+    if not expected_ok:
+        test_case.assertEqual(before, authoritative_state_hash(game.state))
+    return result
+
+
 def assert_rejected_action_preserves_state_hash(
     test_case: Any,
     session: Any,

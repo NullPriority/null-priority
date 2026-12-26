@@ -486,6 +486,60 @@ def _prepare_deck(
     return deck, shared
 
 
+async def _assign_codex_seat(
+    runtime: _Runtime, room_id: str, seat: Literal["A", "B", "C", "D"],
+    request: Request, guest_id: str,
+) -> dict[str, Any]:
+    room = await asyncio.to_thread(_require_host, runtime, room_id, guest_id)
+    lobby = runtime.codex_lobby
+    token = _bearer(request) or ""
+    await asyncio.to_thread(require_live_permission, runtime.store, guest_id, token, "match.codex")
+    lobby.require_provider()
+    target = next((row for row in room["seats"] if row["seat"] == seat), None)
+    if target is None:
+        raise HTTPException(404, "Seat not found.")
+    body = await _read_body(request, _SeatRequest, 160 * 1024)
+    if body.replace_own_seat:
+        if not target["mine"] or target.get("codex"):
+            raise HTTPException(409, "You can only hand your own occupied seat to Codex.")
+    elif target["guest_id"] is not None or target.get("codex"):
+        raise HTTPException(409, f"Seat {seat} is already occupied.")
+    model = next((row for row in await lobby.catalog() if row["id"] == body.model), None)
+    if (model is None or body.reasoning_effort not in model["reasoning_efforts"]
+            or (body.ultrafast and not model["ultrafast"])):
+        raise HTTPException(422, "This Codex model does not offer the selected reasoning or speed.")
+    config = CodexSeatConfig(
+        body.model, body.reasoning_effort, body.ultrafast, body.call_limit, body.instructions.strip(),
+        ultrafast_available=model["ultrafast"],
+    )
+    try:
+        deck, shared_source = await asyncio.to_thread(_prepare_deck, runtime, body, guest_id)
+        preflight, prepared = await runtime.room_rules.review_submission(
+            deck, retained_snapshots=runtime.retained_card_databases,
+            checked_revision=(guest_id, body.saved_deck_id) if body.saved_deck_id else None,
+        )
+        if has_integrity_blocker(preflight):
+            raise StoreConflict("This deck needs a card data review before Codex can use it.")
+        if not programs_ready(preflight):
+            if shared_source is not None or body.precon_id:
+                raise StoreConflict("Codex needs rules support for every card. Choose another deck.")
+            raise StoreConflict("Check this deck in the visual editor. Codex needs trusted programs for every card.")
+        await asyncio.to_thread(require_live_permission, runtime.store, guest_id, token, "match.codex")
+        deck_id = await asyncio.to_thread(
+            runtime.store.assign_codex_seat,
+            room_id, guest_id, seat, config, deck, fingerprint=deck_list_fingerprint(deck), preflight=preflight,
+            replace_own_seat=body.replace_own_seat, source_deck_id=body.saved_deck_id,
+            token=token, backfill=body.backfill, shared_source=shared_source,
+        )
+        runtime.room_rules.remember_deck(deck_id, prepared)
+        runtime.warm_room_artwork(room_id)
+        return {"room": await asyncio.to_thread(runtime.store.room, room_id, guest_id)}
+    except (StoreForbidden, StoreNotFound, StoreConflict) as exc:
+        raise _translate_store_error(exc) from exc
+    except (KeyError, ValueError, MoxfieldFetchError, DeckImportError) as exc:
+        raise HTTPException(422, str(exc).strip("'")[:600]) from None
+
+
 def register_codex_lobby_routes(app: FastAPI) -> None:
     router = APIRouter(prefix="/api/v1/rooms/{room_id}/codex-seats")
 
@@ -509,54 +563,7 @@ def register_codex_lobby_routes(app: FastAPI) -> None:
         room_id: str, seat: Literal["A", "B", "C", "D"], request: Request, guest: dict[str, Any] = Depends(_guest),
         runtime: _Runtime = Depends(_runtime),
     ) -> dict[str, Any]:
-        guest_id = guest["guest_id"]
-        room = await asyncio.to_thread(_require_host, runtime, room_id, guest_id)
-        lobby = runtime.codex_lobby
-        await asyncio.to_thread(require_live_permission, runtime.store, guest_id, _bearer(request) or "", "match.codex")
-        lobby.require_provider()
-        target = next((row for row in room["seats"] if row["seat"] == seat), None)
-        if target is None:
-            raise HTTPException(404, "Seat not found.")
-        body = await _read_body(request, _SeatRequest, 160 * 1024)
-        if body.replace_own_seat:
-            if not target["mine"] or target.get("codex"):
-                raise HTTPException(409, "You can only hand your own occupied seat to Codex.")
-        elif target["guest_id"] is not None or target.get("codex"):
-            raise HTTPException(409, f"Seat {seat} is already occupied.")
-        model = next((row for row in await lobby.catalog() if row["id"] == body.model), None)
-        if (model is None or body.reasoning_effort not in model["reasoning_efforts"]
-                or (body.ultrafast and not model["ultrafast"])):
-            raise HTTPException(422, "This Codex model does not offer the selected reasoning or speed.")
-        config = CodexSeatConfig(
-            body.model, body.reasoning_effort, body.ultrafast, body.call_limit, body.instructions.strip(),
-            ultrafast_available=model["ultrafast"],
-        )
-        try:
-            deck, shared_source = await asyncio.to_thread(_prepare_deck, runtime, body, guest_id)
-            preflight, prepared = await runtime.room_rules.review_submission(
-                deck, retained_snapshots=runtime.retained_card_databases,
-                checked_revision=(guest_id, body.saved_deck_id) if body.saved_deck_id else None,
-            )
-            if has_integrity_blocker(preflight):
-                raise StoreConflict("This deck needs a card data review before Codex can use it.")
-            if not programs_ready(preflight):
-                if shared_source is not None or body.precon_id:
-                    raise StoreConflict("Codex needs rules support for every card. Choose another deck.")
-                raise StoreConflict("Check this deck in the visual editor. Codex needs trusted programs for every card.")
-            await asyncio.to_thread(require_live_permission, runtime.store, guest_id, _bearer(request) or "", "match.codex")
-            deck_id = await asyncio.to_thread(
-                runtime.store.assign_codex_seat,
-                room_id, guest_id, seat, config, deck, fingerprint=deck_list_fingerprint(deck), preflight=preflight,
-                replace_own_seat=body.replace_own_seat, source_deck_id=body.saved_deck_id,
-                token=_bearer(request) or "", backfill=body.backfill, shared_source=shared_source,
-            )
-            runtime.room_rules.remember_deck(deck_id, prepared)
-            runtime.warm_room_artwork(room_id)
-            return {"room": await asyncio.to_thread(runtime.store.room, room_id, guest_id)}
-        except (StoreForbidden, StoreNotFound, StoreConflict) as exc:
-            raise _translate_store_error(exc) from exc
-        except (KeyError, ValueError, MoxfieldFetchError, DeckImportError) as exc:
-            raise HTTPException(422, str(exc).strip("'")[:600]) from None
+        return await _assign_codex_seat(runtime, room_id, seat, request, guest["guest_id"])
 
     @router.patch("/{seat}/speed", dependencies=[Depends(_csrf)])
     async def room_speed(

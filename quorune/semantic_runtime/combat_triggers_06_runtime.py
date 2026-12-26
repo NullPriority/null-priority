@@ -15,14 +15,14 @@ from ..replacement.immutable import FrozenMap
 from ..rules.p2_common import apnap_order
 from .context import card_has_rules_name, SemanticNodeError, shared_bind_actor_source
 from .intents import RecordChoiceIntent
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_02 import shared_card_owner_2134a8d8 as _card_owner
-from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import card_owner as _card_owner
+from .state_access import card_controller as _card_controller
 from ..util import parse_optional_int as _parse_optional_int
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _record_log
+from .event_logging import log_sink_event as _record_log
 from ..combat import resolve_defending_player as _combat_resolve_defending_player
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 

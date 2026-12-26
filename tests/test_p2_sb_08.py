@@ -86,7 +86,6 @@ from quorune.zone_trigger_events import ZoneTransitionKind
 from session_fixture_support import (
     build_predicate_promoted_session,
     resolve_until_choice_or_clear as _resolve_all_stack,
-    create_uniform_commander_session,
 )
 from tests.engine_card_fixture_support import attach_engine_record_card
 

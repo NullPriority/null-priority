@@ -344,10 +344,7 @@ def _turn_damage_resolution_template(text, *, card_name, source_is_permanent):
     )
 
 
-def _source_context_resolution_template(
-    text: str, *, card_name: str, source_is_permanent: bool | None,
-    source_card_types: Sequence[str],
-) -> CompiledEffectTemplate | None:
+def _source_context_lazy_imports():
     global _LAZY_IMPORTS__SOURCE_CONTEXT_RESOLUTION_TEMPLATE
     if _LAZY_IMPORTS__SOURCE_CONTEXT_RESOLUTION_TEMPLATE is None:
         from .exile_distributed_copy import exile_distributed_copy_template
@@ -363,96 +360,24 @@ def _source_context_resolution_template(
         from ..rules.graveyard_exchange_model import graveyard_exchange_effects
         from ..linked_exile_return_model import LINKED_EXILE_RETURN_MECHANIC
         _LAZY_IMPORTS__SOURCE_CONTEXT_RESOLUTION_TEMPLATE = (exile_distributed_copy_template, coin_stack_control_template, fixed_source_sacrifice_template, attachment_reassignment_template, private_hand_collection_template, cast_history_token_copy_template, squirrel_token_copy_template, hand_graveyard_land_template, controller_hand_count_draw_and_size_template, monarch_exile_pair, graveyard_exchange_effects, LINKED_EXILE_RETURN_MECHANIC)
-    (exile_distributed_copy_template, coin_stack_control_template, fixed_source_sacrifice_template, attachment_reassignment_template, private_hand_collection_template, cast_history_token_copy_template, squirrel_token_copy_template, hand_graveyard_land_template, controller_hand_count_draw_and_size_template, monarch_exile_pair, graveyard_exchange_effects, LINKED_EXILE_RETURN_MECHANIC) = _LAZY_IMPORTS__SOURCE_CONTEXT_RESOLUTION_TEMPLATE
+    return _LAZY_IMPORTS__SOURCE_CONTEXT_RESOLUTION_TEMPLATE
 
-    if source_is_permanent is False and (distributed_copy := exile_distributed_copy_template(text)):
-        return distributed_copy
-    if source_is_permanent is False:
-        from .per_player_query_life import corrupted_opponent_poison_threshold_life_template
 
-        if corrupted_loss := corrupted_opponent_poison_threshold_life_template(text):
-            return corrupted_loss
-    if source_is_permanent:
-        from ..rules.source_power_self_counters import self_power_counters_template
-
-        if self_power := self_power_counters_template(text, source_is_permanent=source_is_permanent):
-            return self_power
-        from ..rules.opponent_damage_target import opponent_damage_target_template
-
-        opposing_damage = opponent_damage_target_template(
-            text, card_name=card_name, source_is_permanent=source_is_permanent,
-        )
-        if opposing_damage is not None:
-            return opposing_damage
-    forced = _forced_block_status_template(text)
-    if forced is not None:
-        return forced
-
-    stack_change = (
-        _single_stack_target_change_template(text, source_is_permanent=source_is_permanent)
-        or _stack_target_change_mana_value_loss_template(text, source_is_permanent=source_is_permanent)
-        or _optional_stack_target_change_template(text, source_is_permanent=source_is_permanent)
-        or coin_stack_control_template(text, source_is_permanent=source_is_permanent)
-        or _stack_spell_control_template(text, source_is_permanent=source_is_permanent)
-        or _stack_target_change_payment_template(text, source_is_permanent=source_is_permanent)
-        or stack_spell_exile_template(text, source_is_permanent=source_is_permanent)
-    )
-    if stack_change is not None:
-        return stack_change
-    turn_damage = _turn_damage_resolution_template(text, card_name=card_name, source_is_permanent=source_is_permanent)
-    if turn_damage is not None:return turn_damage
-    sacrifice = fixed_source_sacrifice_template(text, source_name=card_name,
-        source_is_permanent=source_is_permanent)
-    if sacrifice is not None:return sacrifice
-    color = fixed_target_color_template(text)
-    if color is not None:
-        return color
-    detain = fixed_detain_effect_template(text)
-    if detain is not None:
-        return detain
-    action_prohibition = fixed_direct_action_prohibition_template(text)
-    if action_prohibition is not None:
-        return action_prohibition
-    goad = fixed_goad_effect_template(text)
-    if goad is not None:return goad
-
-    if reassignment := attachment_reassignment_template(text):
-        return reassignment
-    connive = fixed_connive_effect_template(text, source_name=card_name, source_is_permanent=source_is_permanent)
-    if connive is not None:return connive
-    endure = fixed_endure_effect_template(text, source_name=card_name, source_is_permanent=source_is_permanent)
-    if endure is not None:
-        return endure
-    if "earthbend" in text.casefold():
-        earthbend = earthbend_effect_template(text, source_name=card_name)
-        if earthbend is not None:
-            return earthbend
-    blight = fixed_blight_effect_template(text)
-    if blight is not None:
-        return blight
-    turn_result = fixed_extra_turn_effect_template(text)
-    if turn_result is not None:
-        return turn_result
-    scheduled_skip = scheduled_turn_skip_effect_template(text)
-    if scheduled_skip is not None:
-        return scheduled_skip
-    from ..rules.target_spell_counter_protection import target_spell_counter_protection_template
-
-    target_uncounterable = target_spell_counter_protection_template(text)
-    if target_uncounterable is not None:
-        return target_uncounterable
-    untap_restriction = next_player_untap_effect_template(text)
-    if untap_restriction is not None:
-        return untap_restriction
-    capacity = temporary_block_capacity_template(text, source_name=card_name,
-        source_is_permanent=source_is_permanent, source_card_types=source_card_types)
-    if capacity is not None:return capacity
-    toughness=temporary_toughness_assignment_template(text)
-    if toughness is not None:return toughness
-    as_unblocked=temporary_as_unblocked_template(text,source_name=card_name,source_is_permanent=source_is_permanent,source_card_types=source_card_types)
-    if as_unblocked is not None:return as_unblocked
-    permission=temporary_defender_permission_template(text,source_name=card_name,source_is_permanent=source_is_permanent,source_card_types=tuple(source_card_types))
-    if permission is not None:return permission
+def _source_context_followup_template(
+    text: str,
+    *,
+    card_name: str,
+    source_is_permanent: bool | None,
+    source_card_types: Sequence[str],
+    private_hand_collection_template,
+    cast_history_token_copy_template,
+    squirrel_token_copy_template,
+    hand_graveyard_land_template,
+    controller_hand_count_draw_and_size_template,
+    monarch_exile_pair,
+    graveyard_exchange_effects,
+    LINKED_EXILE_RETURN_MECHANIC,
+) -> CompiledEffectTemplate | None:
     collection = private_hand_collection_template(text)
     if collection is not None:
         return collection
@@ -510,6 +435,145 @@ def _source_context_resolution_template(
         return ("graveyard-exile-sacrifice-return-v1", graveyard_exchange_effects(), None,
                 (LINKED_EXILE_RETURN_MECHANIC,))
     return linked_exile_return_effect_template(text, card_name=card_name, source_is_permanent=source_is_permanent)
+
+
+def _source_context_preamble_template(
+    text: str,
+    *,
+    card_name: str,
+    source_is_permanent: bool | None,
+    exile_distributed_copy_template,
+    coin_stack_control_template,
+) -> CompiledEffectTemplate | None:
+    if source_is_permanent is False and (distributed_copy := exile_distributed_copy_template(text)):
+        return distributed_copy
+    if source_is_permanent is False:
+        from .per_player_query_life import corrupted_opponent_poison_threshold_life_template
+
+        if corrupted_loss := corrupted_opponent_poison_threshold_life_template(text):
+            return corrupted_loss
+    if source_is_permanent:
+        from ..rules.source_power_self_counters import self_power_counters_template
+
+        if self_power := self_power_counters_template(text, source_is_permanent=source_is_permanent):
+            return self_power
+        from ..rules.opponent_damage_target import opponent_damage_target_template
+
+        opposing_damage = opponent_damage_target_template(
+            text, card_name=card_name, source_is_permanent=source_is_permanent,
+        )
+        if opposing_damage is not None:
+            return opposing_damage
+    forced = _forced_block_status_template(text)
+    if forced is not None:
+        return forced
+    return (
+        _single_stack_target_change_template(text, source_is_permanent=source_is_permanent)
+        or _stack_target_change_mana_value_loss_template(text, source_is_permanent=source_is_permanent)
+        or _optional_stack_target_change_template(text, source_is_permanent=source_is_permanent)
+        or coin_stack_control_template(text, source_is_permanent=source_is_permanent)
+        or _stack_spell_control_template(text, source_is_permanent=source_is_permanent)
+        or _stack_target_change_payment_template(text, source_is_permanent=source_is_permanent)
+        or stack_spell_exile_template(text, source_is_permanent=source_is_permanent)
+    )
+
+
+def _source_context_resolution_template(
+    text: str, *, card_name: str, source_is_permanent: bool | None,
+    source_card_types: Sequence[str],
+) -> CompiledEffectTemplate | None:
+    (
+        exile_distributed_copy_template,
+        coin_stack_control_template,
+        fixed_source_sacrifice_template,
+        attachment_reassignment_template,
+        private_hand_collection_template,
+        cast_history_token_copy_template,
+        squirrel_token_copy_template,
+        hand_graveyard_land_template,
+        controller_hand_count_draw_and_size_template,
+        monarch_exile_pair,
+        graveyard_exchange_effects,
+        LINKED_EXILE_RETURN_MECHANIC,
+    ) = _source_context_lazy_imports()
+
+    preamble = _source_context_preamble_template(
+        text,
+        card_name=card_name,
+        source_is_permanent=source_is_permanent,
+        exile_distributed_copy_template=exile_distributed_copy_template,
+        coin_stack_control_template=coin_stack_control_template,
+    )
+    if preamble is not None:
+        return preamble
+    turn_damage = _turn_damage_resolution_template(text, card_name=card_name, source_is_permanent=source_is_permanent)
+    if turn_damage is not None:return turn_damage
+    sacrifice = fixed_source_sacrifice_template(text, source_name=card_name,
+        source_is_permanent=source_is_permanent)
+    if sacrifice is not None:return sacrifice
+    color = fixed_target_color_template(text)
+    if color is not None:
+        return color
+    detain = fixed_detain_effect_template(text)
+    if detain is not None:
+        return detain
+    action_prohibition = fixed_direct_action_prohibition_template(text)
+    if action_prohibition is not None:
+        return action_prohibition
+    goad = fixed_goad_effect_template(text)
+    if goad is not None:return goad
+
+    if reassignment := attachment_reassignment_template(text):
+        return reassignment
+    connive = fixed_connive_effect_template(text, source_name=card_name, source_is_permanent=source_is_permanent)
+    if connive is not None:return connive
+    endure = fixed_endure_effect_template(text, source_name=card_name, source_is_permanent=source_is_permanent)
+    if endure is not None:
+        return endure
+    if "earthbend" in text.casefold():
+        earthbend = earthbend_effect_template(text, source_name=card_name)
+        if earthbend is not None:
+            return earthbend
+    blight = fixed_blight_effect_template(text)
+    if blight is not None:
+        return blight
+    turn_result = fixed_extra_turn_effect_template(text)
+    if turn_result is not None:
+        return turn_result
+    scheduled_skip = scheduled_turn_skip_effect_template(text)
+    if scheduled_skip is not None:
+        return scheduled_skip
+    from ..rules.target_spell_counter_protection import target_spell_counter_protection_template
+
+    target_uncounterable = target_spell_counter_protection_template(text)
+    if target_uncounterable is not None:
+        return target_uncounterable
+    untap_restriction = next_player_untap_effect_template(text)
+    if untap_restriction is not None:
+        return untap_restriction
+    capacity = temporary_block_capacity_template(text, source_name=card_name,
+        source_is_permanent=source_is_permanent, source_card_types=source_card_types)
+    if capacity is not None:return capacity
+    toughness=temporary_toughness_assignment_template(text)
+    if toughness is not None:return toughness
+    as_unblocked=temporary_as_unblocked_template(text,source_name=card_name,source_is_permanent=source_is_permanent,source_card_types=source_card_types)
+    if as_unblocked is not None:return as_unblocked
+    permission=temporary_defender_permission_template(text,source_name=card_name,source_is_permanent=source_is_permanent,source_card_types=tuple(source_card_types))
+    if permission is not None:return permission
+    return _source_context_followup_template(
+        text,
+        card_name=card_name,
+        source_is_permanent=source_is_permanent,
+        source_card_types=source_card_types,
+        private_hand_collection_template=private_hand_collection_template,
+        cast_history_token_copy_template=cast_history_token_copy_template,
+        squirrel_token_copy_template=squirrel_token_copy_template,
+        hand_graveyard_land_template=hand_graveyard_land_template,
+        controller_hand_count_draw_and_size_template=controller_hand_count_draw_and_size_template,
+        monarch_exile_pair=monarch_exile_pair,
+        graveyard_exchange_effects=graveyard_exchange_effects,
+        LINKED_EXILE_RETURN_MECHANIC=LINKED_EXILE_RETURN_MECHANIC,
+    )
 
 
 def _source_independent_resolution_template(text: str) -> CompiledEffectTemplate | None:

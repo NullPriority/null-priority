@@ -11,15 +11,18 @@ from .context import card_has_semantic_capability, ReadOnlyHandlerContext, Seman
 from .intents import IntentPlan
 from . import parley
 from ..characteristic_evaluation import type_parts
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_resolve_item_controller_source_and_turn
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_effective_card_data_0d486ff2 as _effective_card_data
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .effect_source_binding import (
+    resolve_item_controller_source_and_turn as shared_resolve_item_controller_source_and_turn,
+)
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .card_type_queries import effective_card_data as _effective_card_data
+from .event_logging import log_sink_event as _log_event
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
 from ..target_predicates import battlefield_creature_refs_from_zone
 from ..object_query import is_battlefield_creature
+from .op_guarded_effect_binder import make_op_dispatch_binder
 
 
 # === p2_b2_04_runtime ===
@@ -199,23 +202,6 @@ def _apnap_active_seats(host: Any) -> tuple[str, ...]:
 # ---------------------------------------------------------------------------
 # Occurrence binders (invoked from stack_effect_binding.py)
 # ---------------------------------------------------------------------------
-
-
-def bind_p2_b2_04_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op == IMMORTAL_OBLIGATION_OP:
-        return bind_immortal_obligation(host, item, raw_effect)
-    if op == parley.COUNTER_OP:
-        return parley.bind_counter_trigger(item, raw_effect)
-    if op == INNOCUOUS_PARLEY_OP:
-        return bind_innocuous_researcher_parley(host, item, raw_effect)
-    if op == INNOCUOUS_END_STEP_OP:
-        return bind_innocuous_researcher_end_step(host, item, raw_effect)
-    if op == KAUST_DAMAGE_OP:
-        return bind_kaust_combat_damage_draw(host, item, raw_effect)
-    if op == KAUST_TURN_UP_OP:
-        return bind_kaust_turn_face_up(host, item, raw_effect)
-    return None
 
 
 def bind_immortal_obligation(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any]:
@@ -1322,3 +1308,17 @@ __all__ = [
     "immortal_obligation_block_prohibits",
     "source_was_turned_face_up_this_turn",
 ]
+
+
+bind_p2_b2_04_effect = make_op_dispatch_binder(
+    {
+        IMMORTAL_OBLIGATION_OP: bind_immortal_obligation,
+        parley.COUNTER_OP: lambda _host, item, raw_effect: parley.bind_counter_trigger(
+            item, raw_effect
+        ),
+        INNOCUOUS_PARLEY_OP: bind_innocuous_researcher_parley,
+        INNOCUOUS_END_STEP_OP: bind_innocuous_researcher_end_step,
+        KAUST_DAMAGE_OP: bind_kaust_combat_damage_draw,
+        KAUST_TURN_UP_OP: bind_kaust_turn_face_up,
+    }
+)

@@ -1,5 +1,4 @@
 """Complete P1 Ozai, the Phoenix King and bonus Omnath, Locus of the Void (total unspent mana)."""
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import unittest
@@ -18,6 +17,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry
 from native_database_fixture import native_database_teardown
 from session_fixture_support import setup_fixture_db_cls
+from capability_registry_support import registry_downgrading
 
 
 class FamTailP1OzaiTests(InheritedNativeFixture, unittest.TestCase):
@@ -32,15 +32,6 @@ class FamTailP1OzaiTests(InheritedNativeFixture, unittest.TestCase):
         )
 
     tearDownClass = native_database_teardown()
-
-    def _demoted_registry(self, capability_id):
-        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-        for entry in raw["capabilities"]:
-            if entry["id"] == capability_id:
-                entry["status"] = "implemented"
-        demoted = CapabilityRegistry(raw)
-        demoted.mark_evidence_verified(self.registry.evidence_fingerprint)
-        return demoted
 
     def _keywords(self, game, card):
         data = game.engine._effective_card_data(game.state.cards[card.object_id])
@@ -59,7 +50,7 @@ class FamTailP1OzaiTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual(expected_count, len(progs))
                 self.assertTrue(all(p.trust_level == "trusted" for p in progs))
                 for cap in ("continuous.characteristics.query_count_modifier", "mana.pool.static_color_retention", "quantity_expression.controller_unspent_green_mana"):
-                    demoted = self._demoted_registry(cap)
+                    demoted = registry_downgrading(cap, verified_fingerprint=self.registry.evidence_fingerprint)
                     self.assertNotEqual("exact", compile_oracle_card(rec, capability_registry=demoted, capability_profile="commander_review").status)
 
     def test_fam_tail_p1_ozai_negative_quantity_guards(self):

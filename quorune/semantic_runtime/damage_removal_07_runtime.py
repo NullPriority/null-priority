@@ -10,10 +10,10 @@ from typing import Any, Mapping
 from .context import SemanticNodeError, shared_bind_controller_source
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from ..characteristic_evaluation import effective_type_line, type_parts
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 from .card_type_queries import card_record_for as shared_card_record_for
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
 
 
 def _next_synthetic_object_id(state: Any, prefix: str) -> str:

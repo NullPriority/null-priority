@@ -13,6 +13,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry
 from native_database_fixture import native_database_teardown
 from session_fixture_support import setup_fixture_db_cls
+from capability_registry_support import registry_downgrading
 
 
 class FamTailP1FireLordOzaiAttackTests(InheritedNativeFixture, unittest.TestCase):
@@ -27,15 +28,6 @@ class FamTailP1FireLordOzaiAttackTests(InheritedNativeFixture, unittest.TestCase
         )
 
     tearDownClass = native_database_teardown()
-
-    def _demoted_registry(self, capability_id):
-        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-        for entry in raw["capabilities"]:
-            if entry["id"] == capability_id:
-                entry["status"] = "implemented"
-        demoted = CapabilityRegistry(raw)
-        demoted.mark_evidence_verified(self.registry.evidence_fingerprint)
-        return demoted
 
     def _advance_to_combat_attackers(self, game):
         for _ in range(40):
@@ -98,7 +90,7 @@ class FamTailP1FireLordOzaiAttackTests(InheritedNativeFixture, unittest.TestCase
             "mana.production.player_attack_combat_retained",
             "choice.affected_player.fixed_sacrifice",
         ):
-            demoted = self._demoted_registry(cap)
+            demoted = registry_downgrading(cap, verified_fingerprint=self.registry.evidence_fingerprint)
             self.assertNotEqual(
                 "exact",
                 compile_oracle_card(witness, capability_registry=demoted, capability_profile="commander_review").status,

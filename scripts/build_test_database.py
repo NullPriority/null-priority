@@ -20,12 +20,12 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 if __package__:
-    from .tooling_io import read_json
+    from .tooling_io import read_json, sha256_file, write_json
 else:
     _scripts_dir = str(Path(__file__).resolve().parent)
     if _scripts_dir not in sys.path:
         sys.path.insert(0, _scripts_dir)
-    from tooling_io import read_json
+    from tooling_io import read_json, sha256_file, write_json
 
 from quorune.carddb import CardDatabase, CardRecord, SCHEMA_VERSION, build_card_database
 from quorune.deck import DeckLoader
@@ -293,7 +293,7 @@ def _builder_source_digest() -> str:
             signature = (info.st_size, info.st_mtime_ns)
             cached = _BUILDER_FILE_DIGEST_CACHE.get(source)
             if cached is None or cached[0] != signature:
-                file_digest = hashlib.sha256(source.read_bytes()).hexdigest()
+                file_digest = sha256_file(source)
                 _BUILDER_FILE_DIGEST_CACHE[source] = (signature, file_digest)
             else:
                 file_digest = cached[1]
@@ -431,7 +431,6 @@ def _publish_cache_entry(
 ) -> None:
     """Copy a newly built DB into the read-only content-addressed cache."""
     db_tmp: Path | None = None
-    receipt_tmp: Path | None = None
     token = f"{os.getpid()}.{uuid.uuid4().hex}"
     try:
         cache_db.parent.mkdir(parents=True, exist_ok=True)
@@ -487,23 +486,27 @@ def _publish_cache_entry(
                 "fts_enabled": build_result["fts_enabled"],
             },
         }
-        receipt_tmp = receipt_path.parent / f".{cache_key}.{token}.json.tmp"
-        receipt_tmp.write_text(stable_json(receipt) + "\n", encoding="utf-8")
-        os.replace(receipt_tmp, receipt_path)
-        receipt_tmp = None
+        write_json(
+            receipt_path,
+            receipt,
+            compact=True,
+            sort_keys=True,
+            ensure_ascii=False,
+            trailing_newline=True,
+            atomic=True,
+        )
     except OSError:
         return
     finally:
-        for leftover in (db_tmp, receipt_tmp):
-            if leftover is not None:
-                try:
-                    os.chmod(leftover, stat.S_IREAD | stat.S_IWRITE)
-                except OSError:
-                    pass
-                try:
-                    leftover.unlink(missing_ok=True)
-                except OSError:
-                    pass
+        if db_tmp is not None:
+            try:
+                os.chmod(db_tmp, stat.S_IREAD | stat.S_IWRITE)
+            except OSError:
+                pass
+            try:
+                db_tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def _build_fixture_database_uncached(

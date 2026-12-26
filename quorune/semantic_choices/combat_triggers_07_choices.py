@@ -19,6 +19,7 @@ from ..rules.p2_b1_w02 import (
 )
 from ..semantic_runtime.intents import PayManaCostIntent
 from ..semantic_runtime.combat_triggers_14_runtime import HavocEaterEtbIntent
+from .choice_row_helpers import is_creature_choice_row
 from .model import (
     ObjectChoice,
     ScalarChoice,
@@ -83,10 +84,6 @@ from ..semantic_runtime.combat_triggers_11_runtime import (
 
 
 # === p2_b1_w02_choices ===
-def _is_creature_row(row: Any) -> bool:
-    return "creature" in {str(t).casefold() for t in row.types}
-
-
 def _is_pirate_row(row: Any) -> bool:
     return "pirate" in {str(s).casefold() for s in row.subtypes}
 
@@ -103,7 +100,7 @@ def _eligible_havoc_eater_targets(
     candidates: dict[str, tuple[str, str]] = {}
     by_opponent: dict[str, list[str]] = {opp: [] for opp in opponents}
     for row in query.objects(zones=("battlefield",)):
-        if row.phased_out or not _is_creature_row(row):
+        if row.phased_out or not is_creature_choice_row(row):
             continue
         if row.controller not in opp_set:
             continue
@@ -218,7 +215,7 @@ class HavocEaterEtbChoiceHandler:
                 or row.phased_out
                 or row.controller != opp
                 or row.logical_object_id != expected_logical
-                or not _is_creature_row(row)
+                or not is_creature_choice_row(row)
                 or not _is_targetable_by(row, player)
             ):
                 continue

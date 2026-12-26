@@ -36,6 +36,7 @@ from quorune.semantic_runtime.draw_library_play_stolen_runtime import (
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
 from fake_runtime_support import ConfigurableEventSink
+from runtime_assertion_support import make_basic_state
 
 SPEC_PATH = Path(__file__).resolve().parents[1] / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_05.json"
 
@@ -64,16 +65,23 @@ def _make_state(
 
     ``battlefield`` entries are ``(object_id, name, controller, type_line)``.
     """
-    p1 = PlayerState(seat="p1", name="p1", in_game=True)
-    p2 = PlayerState(seat="p2", name="p2", in_game=True)
-    p1.life = 40
-    p2.life = 40
-    p1.zones.setdefault("library", [])
-    p2.zones.setdefault("library", [])
-    p1.zones.setdefault("battlefield", [])
-    p2.zones.setdefault("battlefield", [])
-
-    cards: dict[str, CardInstance] = {}
+    state = make_basic_state(
+        "test_p2_sb_245",
+        active_player=None,
+        seed=245,
+        turn_sequence=turn_sequence,
+        life=40,
+        zones=("library", "battlefield"),
+        deck_names={"p1": "d1", "p2": "d2"},
+        commander_oracle_ids={"p1": (), "p2": ()},
+        commander_empty_tuple=True,
+        turn_order=("p1", "p2"),
+        current_turn=_FakeTurn(active_player),
+        last_normal_turn_player=active_player,
+    )
+    p1 = state.players["p1"]
+    p2 = state.players["p2"]
+    cards = state.cards
     for oid in p1_library:
         cards[oid] = CardInstance(
             object_id=oid,
@@ -103,18 +111,6 @@ def _make_state(
         target_player = p1 if controller == "p1" else p2
         target_player.zones["battlefield"].append(oid)
 
-    state = GameState(
-        game_id="test_p2_sb_245",
-        config=GameConfig(seed=245),
-        players={"p1": p1, "p2": p2},
-        turn_order=("p1", "p2"),
-        cards=cards,
-        deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": (), "p2": ()},
-        current_turn=_FakeTurn(active_player),
-        last_normal_turn_player=active_player,
-    )
-    state.turn_sequence = turn_sequence
     return _FakeSink(state, card_db)
 
 

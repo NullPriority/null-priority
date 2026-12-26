@@ -16,7 +16,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 from .dependency_validators import is_creature_mapping
-from .p2_common import apnap_order, state_replay_hash
+from .p2_common import apnap_order, state_replay_hash, token_spec
 
 
 FAMILY_ID = "p2-b34-saboteur-util"
@@ -72,16 +72,9 @@ def _is_token(obj: Mapping[str, Any]) -> bool:
 # Deekah, Fractal Theorist ({4}{U} Legendary Creature — Human Wizard, 3/3)
 # ---------------------------------------------------------------------------
 
-DEEKAH_FRACTAL_TOKEN_DEFINITION: dict[str, Any] = {
-    "name": "Fractal",
-    "characteristics": {
-        "type_line": "Token Creature — Fractal",
-        "power": "0",
-        "toughness": "0",
-        "colors": ["G", "U"],
-        "keywords": [],
-    },
-}
+DEEKAH_FRACTAL_TOKEN_DEFINITION: dict[str, Any] = token_spec(
+    "Fractal", "Token Creature — Fractal", "0", "0", ["G", "U"], []
+)
 
 
 def deekah_magecraft_triggers(event: Mapping[str, Any], controller: str) -> bool:
@@ -356,16 +349,9 @@ def resolve_guiltfeeder_trigger(
 # Heidegger, Shinra Executive ({3}{W} Legendary Creature — Human Soldier, 3/3)
 # ---------------------------------------------------------------------------
 
-HEIDEGGER_SOLDIER_TOKEN_DEFINITION: dict[str, Any] = {
-    "name": "Soldier",
-    "characteristics": {
-        "type_line": "Token Creature — Soldier",
-        "power": "1",
-        "toughness": "1",
-        "colors": ["W"],
-        "keywords": [],
-    },
-}
+HEIDEGGER_SOLDIER_TOKEN_DEFINITION: dict[str, Any] = token_spec(
+    "Soldier", "Token Creature — Soldier", "1", "1", ["W"], []
+)
 
 
 def heidegger_soldier_count(

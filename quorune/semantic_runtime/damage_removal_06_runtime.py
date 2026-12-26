@@ -13,23 +13,23 @@ from .context import (
     shared_bind_versioned_actor_source,
     shared_resolve_state_cards,
 )
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import card_controller as _card_controller
+from .state_access import card_owner as _card_owner
+from .state_access import on_battlefield as _on_battlefield
 def _in_hand(card: Any) -> bool:
     return str(getattr(card, "zone", "") or "").lower() == "hand"
-from .semantic_runtime_helpers_02 import shared_in_library_320add69 as _in_library
-from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
-from .semantic_runtime_helpers_03 import shared_is_land_card_8c729111 as _is_land_card
-from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
-from .semantic_runtime_helpers_02 import shared_move_card_276ac44c as _move_card
-from .semantic_runtime_helpers_03 import shared_draw_one_card_e484da44 as _draw_one_card
+from .state_access import in_library as _in_library
+from .card_type_queries import card_type_line_card_ann_copied_attr as _card_type_line
+from .card_type_queries import is_land_card_or_flag as _is_land_card
+from .event_logging import log_event_raw_active as _log_event
+from .card_movement import move_card_with_fallback as _move_card
+from .card_movement import draw_one_card_ref as _draw_one_card
 from ..rules.p2_common import apnap_order
-from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_graveyard
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .state_access import in_graveyard as _in_graveyard
+from .effect_source_binding import shared_bind_actor_source_fields
 from .zone_move_intent import shared_move_card_to_owner_hand
 from .zone_target_queries import zone_seat_matching_refs as shared_zone_seat_matching_refs
 from .library_shuffle import shuffle_library
@@ -316,43 +316,41 @@ P2_B5_03_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_03_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B5_03_OPS:
-        return None
-    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_03_version", op=op, bind_fn=shared_bind_actor_source_fields)
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    TargetFallback,
+    coerce_list_or_empty,
+    coerce_str_or_none,
+    from_versioned_actor_source,
+    make_declarative_op_effect_binder,
+)
 
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == CHAIN_LIGHTNING_OP:
-            if "target_ref" not in bound and item_ctx.get("target_ref"):
-                bound["target_ref"] = str(item_ctx["target_ref"])
-        elif op == CHAIN_LIGHTNING_COPY_OP:
-            for key in ("original_target_ref", "new_target_ref"):
-                if key not in bound and item_ctx.get(key) is not None:
-                    bound[key] = str(item_ctx[key]) if item_ctx[key] else None
-            for flag in ("pay_rr", "copy_spell"):
-                if flag not in bound and flag in item_ctx:
-                    bound[flag] = bool(item_ctx[flag])
-        elif op == EDGE_OF_AUTUMN_OP:
-            if "card_ref" not in bound and "card_ref" in item_ctx:
-                raw_card = item_ctx.get("card_ref")
-                bound["card_ref"] = str(raw_card) if raw_card else None
-        elif op == EDGE_OF_AUTUMN_CYCLING_OP:
-            if "sacrifice_land_ref" not in bound and item_ctx.get("sacrifice_land_ref"):
-                bound["sacrifice_land_ref"] = str(item_ctx["sacrifice_land_ref"])
-
-    targets = getattr(item, "targets", None)
-    if targets:
-        first_target = targets[0]
-        if op == CHAIN_LIGHTNING_OP and "target_ref" not in bound and isinstance(first_target, str):
-            bound["target_ref"] = first_target
-
-    return bound
+bind_p2_b5_03_effect = make_declarative_op_effect_binder(
+    P2_B5_03_OPS,
+    from_versioned_actor_source("p2_b5_03_version", shared_bind_actor_source_fields),
+    rules={
+        CHAIN_LIGHTNING_OP: OpBindRule(
+            context_fields=(ContextField("target_ref", when="truthy", coerce=str),),
+            target_fallback=TargetFallback("target_ref", accept="str_only", guard="missing"),
+        ),
+        CHAIN_LIGHTNING_COPY_OP: OpBindRule(
+            context_fields=(
+                ContextField("original_target_ref", when="not_none", coerce=coerce_str_or_none),
+                ContextField("new_target_ref", when="not_none", coerce=coerce_str_or_none),
+                ContextField("pay_rr", when="present", coerce=bool),
+                ContextField("copy_spell", when="present", coerce=bool),
+            ),
+        ),
+        EDGE_OF_AUTUMN_OP: OpBindRule(
+            context_fields=(ContextField("card_ref", when="present", coerce=coerce_str_or_none),),
+        ),
+        EDGE_OF_AUTUMN_CYCLING_OP: OpBindRule(
+            context_fields=(ContextField("sacrifice_land_ref", when="truthy", coerce=str),),
+        ),
+    },
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -967,34 +965,22 @@ P2_B5_26_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_26_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B5_26_OPS:
-        return None
-    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_26_version", op=op, bind_fn=shared_bind_actor_source_fields)
+_P2_B5_26_LIST_RULE = OpBindRule(
+    context_fields=(
+        ContextField("modes", when="present", coerce=coerce_list_or_empty),
+        ContextField("card_refs", when="present", coerce=coerce_list_or_empty),
+    ),
+)
 
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == CALL_DAMAGE_CONTROL_OP:
-            if "modes" not in bound and "modes" in item_ctx:
-                raw_modes = item_ctx.get("modes") or ()
-                bound["modes"] = list(raw_modes)
-            if "card_refs" not in bound and "card_refs" in item_ctx:
-                raw_refs = item_ctx.get("card_refs") or ()
-                bound["card_refs"] = list(raw_refs)
-        elif op == CALL_DAMAGE_CONTROL_RETURN_OP:
-            if "modes" not in bound and "modes" in item_ctx:
-                raw_modes = item_ctx.get("modes") or ()
-                bound["modes"] = list(raw_modes)
-            if "card_refs" not in bound and "card_refs" in item_ctx:
-                raw_refs = item_ctx.get("card_refs") or ()
-                bound["card_refs"] = list(raw_refs)
-
-    return bound
+bind_p2_b5_26_effect = make_declarative_op_effect_binder(
+    P2_B5_26_OPS,
+    from_versioned_actor_source("p2_b5_26_version", shared_bind_actor_source_fields),
+    rules={
+        CALL_DAMAGE_CONTROL_OP: _P2_B5_26_LIST_RULE,
+        CALL_DAMAGE_CONTROL_RETURN_OP: _P2_B5_26_LIST_RULE,
+    },
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------

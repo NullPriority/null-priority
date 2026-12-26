@@ -24,7 +24,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from ..rules.random_selection import flip_fixed_coin
 from .context import card_has_semantic_capability, SemanticNodeError, shared_require_version_flag
-from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
+from .effect_source_binding import bind_item_controller_first_actor_source as shared_bind_item_controller_first_actor_source
 from .draw_replacements import draw_cards_batch
 from types import SimpleNamespace
 
@@ -90,7 +90,7 @@ def _card_by_ref(sink: Any, ref: str | None) -> Any | None:
     )
 
 
-from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
+from .card_type_queries import card_type_line_eff_ann_card_db as _card_type_line
 
 
 def _is_on_battlefield(card: Any) -> bool:

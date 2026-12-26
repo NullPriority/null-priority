@@ -275,29 +275,56 @@ authored-production size; measure accepted-card throughput separately.
   `dispatch_face_handlers`. Neutral aliases (`FaceHandler`,
   `register_face_handler`, `discover_face_handlers`, `dispatch_face_handlers`,
   `load_face_spec_handlers`) back all 9 `p2_wire_*.py` modules.
-- **Numbered helper retirements:** `12/15` numbered helper buckets retired
-  (`0/3` `semantic_choice_helpers_*` remaining; `semantic_runtime_helpers_04`,
-  `05` → `card_type_queries.py` + `zone_target_queries.py`, `06`, `07`, `08`,
-  `09`, `10`, `11`, and `12` retired). `3/15` remain at `1,902` physical lines
-  (`01`: `459`, `02`: `546`, `03`: `897`), down from `9,967` lines. Shared
-  test-support `.lookup()` helpers remain pure in `fixture_db_support.py`,
-  `runtime_assertion_support.py`, and `session_fixture_support.py`.
+- **Numbered helper retirements:** `15/15` numbered helper buckets retired
+  (`0/3` `semantic_choice_helpers_*` and `0/15` `semantic_runtime_helpers_*`
+  remaining, down from `9,967` physical lines). Responsibilities now live in
+  cohesive mechanic owners (`state_access.py`, `card_lookup.py`,
+  `state_mutators.py`, `teamwork_cost.py`, `card_type_queries.py`,
+  `zone_target_queries.py`, `effective_stats.py`, `event_logging.py`,
+  `effect_source_binding.py`, `stack_item_queries.py`, and
+  `card_movement.py`). Shared test-support `.lookup()` helpers remain pure in
+  `fixture_db_support.py`, `runtime_assertion_support.py`, and
+  `session_fixture_support.py`.
 - **Rule binder, placement, and module splits:** `p2_bind_common.py` retired
-  into `op_guarded_effect_binder.py`; `place_card_instance` and
-  `place_state_card` retired; `test_neutral_face_handler_registry` registered.
+  into `op_guarded_effect_binder.py`, which now also provides declarative
+  per-op and dispatch binder factories (`make_declarative_op_effect_binder`,
+  `make_op_dispatch_binder`). `stack_effect_binding.py` replaced its
+  2,029-line lazy-import chain with a progressive lazy op-indexed dispatcher
+  (`2,749 → 1,254` lines; `_bind_original_occurrence_result` `2,029 → 16`
+  lines; warm miss `31.5×` faster). `quorune/rules/p2_common.py` gained
+  `token_characteristics`, `token_spec`, `require_schema_version`, and
+  `require_closed_mapping` (with `value_codec.py` reused across codec-shaped
+  `rules/p2_*.py` records). `place_card_instance` and `place_state_card`
+  retired; `test_neutral_face_handler_registry` registered.
   `objects_stack_and_tokens.py` split (`1,736 → 852` lines +
-  `temporary_characteristic_effects.py`); `server/deck_artwork_routes.py` split
-  (`1,692 → 1,045` lines + `deck_artwork_models.py` +
-  `deck_artwork_generation_routes.py`). `server/request_auth.py` centralizes
-  ID/hash validators across 32 `server/*.py` files.
-  `quorune/semantic_runtime/effective_stats.py` and
-  `quorune/semantic_runtime/stack_item_queries.py` consolidate Layer-7c stat
-  and stack-item lookup duplicates. `resolution_condition_shapes.py` (max
-  function `163 → 74` lines) and `fixed_effect_clause_shapes.py` (max function
-  `157 → 76` lines) are table-driven.
-  `quorune/engine.py:_ability_choice_payable` replaced `O(12!)` DFS with exact
-  Kuhn bipartite matching (`6,839 / 6,840` logical lines).
-  `scripts/tooling_io.py` is shared by 61 scripts.
+  `temporary_characteristic_effects.py`); monolith facades split across
+  `report.py` (`1,740 → 207` lines), `preflight.py` (`1,312 → 594` lines),
+  `cli.py` (`1,489 → 837` lines), `carddb.py` (`2,183 → 1,023` lines),
+  `runtime.py` (`1,706 → 1,411` lines), `projection.py`
+  (`1,902 → 1,180` lines), `session.py` (`2,230 → 1,561` lines / `1,436`
+  logical), `work_selection.py` (`1,553 → 707` lines),
+  `event_log_projection.py` (`1,278 → 238` lines),
+  `reusable_pieces/generation.py` (`1,576 → 743` lines), `codex_cli.py`
+  (`1,213 → 880` lines), `characteristic_fragments.py` (`1,426 → 555` lines),
+  `fixed_mana_abilities.py` (`1,279 → 494` lines), `public_zone_moves.py`
+  (`1,567 → 1,054` lines), and `library_search_model.py`
+  (`1,583 → 805` lines). `server/` splits include `app.py` (`create_app`
+  `530 → 155` lines + `room_routes.py` + `game_routes.py`),
+  `deck_artwork_routes.py` (`1,692 → 1,045` lines), `deck_artwork.py`
+  (`1,657 → 1,394` lines), `deck_workspace.py` (`877 → 463` lines),
+  `codex_seat_runner.py` (`1,274 → 615` lines), and `store.py`
+  (`1,865 → 1,151` lines); `server/request_auth.py` centralizes ID/hash
+  validators across 32 `server/*.py` files. `web/src/` adds pure Node-24-safe
+  `jsonRecord.ts` and `formatLabel.ts`, splits `api.ts` (`1,229 → 127` line
+  barrel) and `ChoiceForm.tsx` (`1,446 → 426` lines + `choiceControls/`).
+  `scripts/work_selection_cohort_measurements.py` split from `9,431` lines into
+  9 flat modules with call-time facade patch resolution.
+  `resolution_condition_shapes.py` (max function `163 → 74` lines) and
+  `fixed_effect_clause_shapes.py` (max function `157 → 76` lines) are
+  table-driven. `quorune/engine.py:_ability_choice_payable` replaced `O(12!)`
+  DFS with exact Kuhn bipartite matching (`6,839 / 6,840` logical lines).
+  `scripts/tooling_io.py` is shared by 63 scripts (with unit tests in
+  `tests/test_tooling_io.py`).
 - **Native loader & verified pilots:** `0` raw `_quorune_rules_native` bypasses
   remain in `quorune/`, `server/`, or `scripts/` (`44/44` ABI checks in
   `native_rules.py`).
@@ -310,9 +337,13 @@ authored-production size; measure accepted-card throughput separately.
     (`30/30` `N >= 8` faster and lower-alloc, `25/30` strict GO,
     `1.12×–4.67×`, `-17%` to `-58%` allocs).
   - Pilot #3 (`python_power_aggregate.rs`, `PUBLIC_POWER_TOTALS_ABI=3`): 8/9 new
-    scenarios faster vs Python and hybrid.
+    scenarios faster vs Python and hybrid. Exports `public_characteristic_reduce`
+    and `public_seat_counts` remain reserved (`public_characteristic_reduce`
+    benchmarked `0.82×–0.95×` on `power_distinct_ctrl` because
+    `object_query_result(...)` dominates wall time).
   - Pilot #4 (`public_board_mana.rs`, zero ABI bump): `1.15×–1.55×` faster.
-- **Contract note:** `quorune/semantic_choices/response_extraction.py` and
-  `response_ref_lists.py` enforce runtime `isinstance(..., TypingMapping)`
-  (`from typing import Mapping as TypingMapping`) so spoofed classes and
-  `MagicMock(spec=dict)` are rejected as `SemanticChoiceError`.
+- **Contract note:** `quorune/semantic_choices/response_extraction.py`,
+  `response_ref_lists.py`, `quorune/semantic_runtime/state_access.py`, and
+  `card_type_queries.py` enforce runtime `isinstance(..., TypingMapping)`
+  (`from typing import Mapping as TypingMapping`) where legacy contracts reject
+  spoofed classes and `MagicMock(spec=dict)`.

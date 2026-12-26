@@ -21,7 +21,10 @@ No locked engine/compiler/registry files are modified by this module.
 """
 
 from __future__ import annotations
-from ..value_codec import record_to_dict as _value_record_to_dict
+from ..value_codec import (
+    record_from_dict as _value_record_from_dict,
+    record_to_dict as _value_record_to_dict,
+)
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -33,7 +36,9 @@ from .p2_common import (
     is_instant_or_sorcery,
     non_empty_str,
     require_nonneg_int as _require_non_negative_int,
+    require_schema_version,
     state_replay_hash,
+    token_spec,
 )
 from .dependency_validators import card_mana_value_from_mapping
 from .p2_shield_counters import (
@@ -199,8 +204,7 @@ class ValigarmandaState:
     schema_version: int = 1
 
     def __post_init__(self) -> None:
-        if self.schema_version != 1:
-            raise ValueError("ValigarmandaState requires schema_version=1")
+        require_schema_version(self.schema_version, 1, message="ValigarmandaState requires schema_version=1")
         non_empty_str(self.source_ref, "source_ref", strip=False)
         non_empty_str(self.controller, "controller", strip=False)
         _require_non_negative_int(self.lore_counters, "lore_counters")
@@ -216,21 +220,12 @@ class ValigarmandaState:
 
     @classmethod
     def from_dict(cls, value: Any) -> ValigarmandaState:
-        expected = {
-            "schema_version",
-            "source_ref",
-            "controller",
-            "lore_counters",
-            "exiled_card_ids",
-        }
-        if not isinstance(value, Mapping) or set(value) != expected:
-            raise ValueError("ValigarmandaState fields are closed")
-        return cls(
-            schema_version=value["schema_version"],
-            source_ref=value["source_ref"],
-            controller=value["controller"],
-            lore_counters=value["lore_counters"],
-            exiled_card_ids=tuple(value["exiled_card_ids"]),
+        return _value_record_from_dict(
+            cls, value, cls,
+            mapping_type=Mapping,
+            shape_error="ValigarmandaState fields are closed",
+            order=("schema_version", "source_ref", "controller", "lore_counters", "exiled_card_ids"),
+            convert={"exiled_card_ids": "tuple"},
         )
 
 
@@ -343,16 +338,9 @@ def resolve_valigarmanda_chapter_234(
 # 3. Summon: Good King Mog XII ({4}{W} Saga Moogle, 4/4, Flying, Lifelink)
 # ---------------------------------------------------------------------------
 
-MOOGLE_TOKEN_DEFINITION: dict[str, Any] = {
-    "name": "Moogle",
-    "characteristics": {
-        "type_line": "Token Creature — Moogle",
-        "power": "1",
-        "toughness": "2",
-        "colors": ["W"],
-        "keywords": ["Lifelink"],
-    },
-}
+MOOGLE_TOKEN_DEFINITION: dict[str, Any] = token_spec(
+    "Moogle", "Token Creature — Moogle", "1", "2", ["W"], ["Lifelink"],
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -366,39 +354,25 @@ class MogXIIState:
     schema_version: int = 1
 
     def __post_init__(self) -> None:
-        if self.schema_version != 1:
-            raise ValueError("MogXIIState requires schema_version=1")
+        require_schema_version(self.schema_version, 1, message="MogXIIState requires schema_version=1")
         non_empty_str(self.source_ref, "source_ref", strip=False)
         non_empty_str(self.controller, "controller", strip=False)
         _require_non_negative_int(self.turn_number, "turn_number")
         _require_non_negative_int(self.active_delayed_triggers, "active_delayed_triggers")
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "schema_version": self.schema_version,
-            "source_ref": self.source_ref,
-            "controller": self.controller,
-            "turn_number": self.turn_number,
-            "active_delayed_triggers": self.active_delayed_triggers,
-        }
+        return _value_record_to_dict(
+            self, __class__,
+            order=("schema_version", "source_ref", "controller", "turn_number", "active_delayed_triggers"),
+        )
 
     @classmethod
     def from_dict(cls, value: Any) -> MogXIIState:
-        expected = {
-            "schema_version",
-            "source_ref",
-            "controller",
-            "turn_number",
-            "active_delayed_triggers",
-        }
-        if not isinstance(value, Mapping) or set(value) != expected:
-            raise ValueError("MogXIIState fields are closed")
-        return cls(
-            schema_version=value["schema_version"],
-            source_ref=value["source_ref"],
-            controller=value["controller"],
-            turn_number=value["turn_number"],
-            active_delayed_triggers=value["active_delayed_triggers"],
+        return _value_record_from_dict(
+            cls, value, cls,
+            mapping_type=Mapping,
+            shape_error="MogXIIState fields are closed",
+            order=("schema_version", "source_ref", "controller", "turn_number", "active_delayed_triggers"),
         )
 
 
@@ -867,16 +841,9 @@ def resolve_valefor_chapter_234(
 # 7. Summoner's Sending ({1}{W} Enchantment)
 # ---------------------------------------------------------------------------
 
-SPIRIT_TOKEN_DEFINITION: dict[str, Any] = {
-    "name": "Spirit",
-    "characteristics": {
-        "type_line": "Token Creature — Spirit",
-        "power": "1",
-        "toughness": "1",
-        "colors": ["W"],
-        "keywords": ["Flying"],
-    },
-}
+SPIRIT_TOKEN_DEFINITION: dict[str, Any] = token_spec(
+    "Spirit", "Token Creature — Spirit", "1", "1", ["W"], ["Flying"],
+)
 
 
 def resolve_summoners_sending_trigger(

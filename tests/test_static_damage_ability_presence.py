@@ -25,6 +25,7 @@ import test_bound_effect_programs as bound_controls
 import test_self_public_zone_casting as zone_controls
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 from tests.engine_card_fixture_support import bind_witness_methods
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 CAPABILITY = 'damage.prevention.static_fixed'
@@ -61,9 +62,7 @@ class StaticDamageAbilityPresenceTests(unittest.TestCase):
         self.fail('Expected ordinary priority for '+seat)
 
     def reject(self, s, command, *, seat='D'):
-        before = authoritative_state_hash(s.state)
-        result = scenario.rejected_action(self, s.act, 'pilot:'+seat, command)
-        self.assertEqual(before, authoritative_state_hash(s.state))
+        assert_rejected_action_preserves_state_hash(self, s, 'pilot:'+seat, command)
 
     def cast(self, s, card, targets=(), *, seat='A', payment):
         self.priority(s, seat)

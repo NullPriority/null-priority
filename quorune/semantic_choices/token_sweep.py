@@ -16,9 +16,7 @@ from .model import (
 from .model import automatic_preparation, requested_preparation
 
 
-def _choice(group):
-    return OrderingChoice("cards", group.refs, visibility="public",
-                          schema_extras=FrozenMap({"order": "bottom_to_top"}))
+from .response_ref_lists import bottom_to_top_cards_ordering_choice
 
 
 def _offer(effect, orders, selections):
@@ -28,7 +26,7 @@ def _offer(effect, orders, selections):
     }})
     return requested_preparation(
         prompt="Order the cards entering your graveyard from bottom to top.",
-        choice=_choice(group),
+        choice=bottom_to_top_cards_ordering_choice(group, visibility="public"),
         public_context=FrozenMap({"operation": effect["op"], "stack": effect[TOKEN_SWEEP_RESULT_FIELD]["stack_ref"]}),
         continuation_effect=saved,
     )
@@ -91,7 +89,7 @@ def complete_token_sweep(continuation, response, query):
         if (group is None or effect["player"] != group.owner or group.owner not in query.active_seats
                 or set(response) - {"cards", "action", "action_id", "choice_schema"} or "cards" not in response
                 or response.get("action", "choose") != "choose"
-                or ("choice_schema" in response and FrozenMap(response["choice_schema"]) != FrozenMap(_choice(group).choice_schema()))):
+                or ("choice_schema" in response and FrozenMap(response["choice_schema"]) != FrozenMap(bottom_to_top_cards_ordering_choice(group, visibility="public").choice_schema()))):
             raise ValueError("The graveyard owner must submit the offered permutation")
         orders = orders.submit(group.owner, response["cards"])
         next_group = orders.current_group

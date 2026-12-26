@@ -24,6 +24,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.sacrifice_prohibition_model import ResolvedSacrificeProhibition
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -144,9 +145,7 @@ class GreatestPowerAffectedSacrificeTests(InheritedNativeFixture, unittest.TestC
         return data
 
     def _reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        rejected = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def _choose(self, game, seat, card):
         accepted = game.act("pilot:" + seat, {"action_id": "choose", "cards": [card.ref]})

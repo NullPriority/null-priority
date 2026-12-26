@@ -152,7 +152,6 @@ class FirstExileCascadeTests(InheritedNativeFixture, unittest.TestCase):
             self.assertNotEqual("exact", compile_oracle_card(original, **options).status)
 
 
-from inherited_composition_fixture import InheritedNativeFixture
 
 
 class FirstControllerCastCascadeTests(InheritedNativeFixture, unittest.TestCase):

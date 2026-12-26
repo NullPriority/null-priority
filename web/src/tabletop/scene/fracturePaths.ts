@@ -1,5 +1,6 @@
 import { Vector3 } from "three";
 import { pacing } from "../motion/effectLibrary";
+import { createSeededRng } from "../../seededRng.ts";
 import type { Act } from "../motion/useResolution";
 
 type Segment = { from: Vector3; to: Vector3; start: number; end: number; width: number };
@@ -12,8 +13,7 @@ export function fracturePaths(act: Act): Segment[] {
   const paths: Segment[] = [];
   const origin = new Vector3(act.focus.x, .28, act.focus.z);
   const tips = [{ position:origin, delay:0 }];
-  let state = (act.nonce * 31 + 991) | 0;
-  const next = () => ((state = (Math.imul(state,1664525)+1013904223)>>>0) / 4294967296);
+  const next = createSeededRng((act.nonce * 31 + 991) | 0);
   for (const mark of act.marks.slice(0, pacing.maxRows).sort((a,b) => a.delay-b.delay)) {
     const goal = new Vector3(mark.position.x, .28, mark.position.z);
     let root = tips[0];

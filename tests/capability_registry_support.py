@@ -74,6 +74,7 @@ def registry_downgrading(
     capability_id: str,
     *,
     registry_path: Path | str = DEFAULT_CAPABILITY_REGISTRY,
+    verified_fingerprint: str | None = None,
 ) -> CapabilityRegistry:
     raw = read_capability_registry_document(Path(registry_path))
     found = False
@@ -83,7 +84,10 @@ def registry_downgrading(
             found = True
     if not found:
         raise AssertionError(f"Unknown capability {capability_id}")
-    return CapabilityRegistry(raw)
+    registry = CapabilityRegistry(raw)
+    if verified_fingerprint is not None:
+        registry.mark_evidence_verified(verified_fingerprint)
+    return registry
 
 
 def build_registry_with_caps(

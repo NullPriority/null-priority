@@ -26,6 +26,7 @@ from quorune.semantic_choices.context import SemanticChoiceContext
 from quorune.semantic_choices.graveyard_return import GraveyardReturnChoiceHandler
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -141,9 +142,7 @@ class GreatestPowerGraveyardReturnTests(InheritedNativeFixture, unittest.TestCas
         return game.state.cards[card.object_id].zone
 
     def _reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def test_actual_hag_returns_the_live_cda_maximum_automatically_after_a_response(self):
         game = self.session(77141001)

@@ -7,7 +7,6 @@ from quorune.session import CommanderSession
 from quorune.rules.variant_setup import DraftProgram, prepare_draft
 from tests.test_draft import boosters, submit
 from tests.test_impl255_02 import DraftCatalog, REVEAL, manifest, run_draft
-from quorune.rules.variant_setup import prepare_draft
 from quorune.variant_setup import Profile
 from tests import test_repair278_host as fixtures
 from fake_runtime_support import make_prismatic_piper_fixture_host

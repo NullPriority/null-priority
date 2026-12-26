@@ -219,9 +219,9 @@ class RenownRuntimeTests(unittest.TestCase):
             known_to=visible,
             revealed_to=visible if zone == "battlefield" else [],
         )
-        engine.state.cards[card.object_id] = card
-        engine.state.players[seat].zones[zone].append(card.object_id)
-        return card
+        from tests.engine_card_fixture_support import place_zone_card
+
+        return place_zone_card(engine.state, card, seat=seat, strict=True)
 
     def register_renown(
         self,

@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, errorMessage, request } from "./api";
 import { parseLobbyRoute } from "./lobbyRoutes";
+import { copyTextToClipboard } from "./clipboard";
 import "./replay-playlists.css";
 
 type ChapterReference = { game_id: string; chapter_id: string };
@@ -207,7 +208,7 @@ export function ReplayPlaylists({ chapterLink, compact = false }: { chapterLink?
       {sharedLink && <div className="replay-playlists-add">
         <label>Share link<input value={sharedLink} readOnly /></label>
         <button type="button" className="quiet-button" disabled={busy} onClick={() => void run(async () => {
-          await navigator.clipboard.writeText(sharedLink);
+          if (!(await copyTextToClipboard(sharedLink))) throw new Error("Could not copy share link.");
           setNotice("Share link copied.");
         })}>Copy share link</button>
       </div>}

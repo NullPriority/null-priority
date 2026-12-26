@@ -29,9 +29,7 @@ from ..semantic_runtime.clue_end_step_and_exile_burn import (
     legal_burn_from_within_targets,
     legal_hand_creature_refs,
 )
-from ..semantic_runtime.semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-)
+from ..semantic_runtime.card_lookup import card_by_ref as _card_by_ref
 from .model import (
     ObjectChoice,
     SemanticChoiceCompletion,

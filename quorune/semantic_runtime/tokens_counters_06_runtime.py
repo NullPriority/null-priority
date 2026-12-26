@@ -8,7 +8,6 @@ import copy
 from dataclasses import dataclass, replace
 import hashlib
 from typing import Any, Mapping
-from dataclasses import dataclass
 from random import Random
 
 from ..replacement.immutable import thaw_value
@@ -29,9 +28,8 @@ def _is_targetable_by(host: Any, card: Any, actor: str) -> bool:
 from ..characteristic_evaluation import effective_type_line, type_parts
 from ..rules.p2_common import mana_value_from_cost
 from ..entity_models import StackItem
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
+from .state_access import resolve_state as _resolve_state
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
 def _card_record(host_or_query: Any, card: Any) -> Any | None:
     getter = getattr(host_or_query, "card_record", None)
     if callable(getter):
@@ -49,7 +47,8 @@ def _card_record(host_or_query: Any, card: Any) -> Any | None:
             except Exception:
                 return None
     return None
-from .semantic_runtime_helpers_01 import shared_emit_log_fbd20abb as _emit_log
+from .card_type_queries import is_creature_card_checked
+from .event_logging import log_sink_event as _emit_log
 
 
 # === p2_b2_28_runtime ===
@@ -874,11 +873,9 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(
+        host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts,
+    )
 
 
 def _is_permanent_card(host_or_query: Any, card: Any) -> bool:

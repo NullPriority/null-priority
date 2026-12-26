@@ -167,10 +167,8 @@ class TargetLandTypePureTests(unittest.TestCase):
 
 
 """Normal original-card admission and actual temporary basic-type choices."""
-import json,tempfile,unittest
+import json, tempfile
 from pathlib import Path
-from dataclasses import replace
-from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_recipient_control as seat_actions

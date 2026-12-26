@@ -429,3 +429,12 @@ class StubMutableCardDB(StubCardDB):
 
     def rulings_for_oracle(self, oracle_id: str) -> tuple[object, ...]:
         return ()
+
+
+class NoRulingsDatabase:
+    """Minimal rulings database stub returning no rulings for any record."""
+
+    @staticmethod
+    def rulings(record: Any) -> tuple[object, ...]:
+        del record
+        return ()

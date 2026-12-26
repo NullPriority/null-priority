@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
 
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
 from ..target_predicates import battlefield_creature_refs_from_cards
 
 # ---------------------------------------------------------------------------
@@ -67,18 +67,18 @@ P2_B5_60_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf as _card_record_for
+from .card_type_queries import card_record_for_name_lookup as _card_record_for
 
 
 
@@ -116,18 +116,18 @@ from .effective_stats import effective_int_stat as _effective_int_stat
 
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _ensure_stats_list
+from .state_mutators import ensure_stats_list_setdefault as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
 
 
 
 def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e
-    from .semantic_runtime_helpers_03 import shared_card_types_2a1d806a
+    from .state_access import is_battlefield_permanent as shared_is_battlefield_permanent_dba5647e
+    from .card_type_queries import card_types_name_lookup as shared_card_types_2a1d806a
 
     if not shared_is_battlefield_permanent_dba5647e(card):
         return False

@@ -69,23 +69,23 @@ P2_B4_49_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
+from .state_access import card_controller as _card_controller
 
 
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
+from .state_access import card_owner as _card_owner
 
 
 def _zone_lower(card: Any) -> str:
@@ -106,10 +106,10 @@ def _in_hand(card: Any) -> bool:
 
 
 
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
+from .card_type_queries import lookup_card_record_with_attr as _lookup_card_record
 
 
-from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
+from .card_type_queries import card_type_line_card_ann_copied_attr as _card_type_line
 
 
 def _is_land_permanent(host_or_query: Any, card: Any) -> bool:
@@ -166,11 +166,11 @@ def _is_targetable_by(
     return True
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .event_logging import log_event_main1 as _log_event
+from .effect_source_binding import shared_bind_actor_source_fields
 
 
 def _move_card_safe(sink: Any, card: Any, destination_zone: str) -> bool:
@@ -400,28 +400,32 @@ P2_B4_49_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_49_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B4_49_OPS:
-        return None
-    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b4_49_version", op=op, bind_fn=shared_bind_actor_source_fields)
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    from_versioned_actor_source,
+    make_declarative_op_effect_binder,
+)
 
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == CAPRICIOUS_EFREET_OP:
-            for key in ("own_target_ref", "opponent_target_refs", "random_index"):
-                if key not in bound and key in item_ctx and item_ctx[key] is not None:
-                    bound[key] = item_ctx[key]
-        elif op == CRUEL_ULTIMATUM_OP:
-            for key in ("target_opponent", "sacrifice_ref", "discard_refs", "return_ref"):
-                if key not in bound and key in item_ctx and item_ctx[key] is not None:
-                    bound[key] = item_ctx[key]
-
-    return bound
+bind_p2_b4_49_effect = make_declarative_op_effect_binder(
+    P2_B4_49_OPS,
+    from_versioned_actor_source("p2_b4_49_version", shared_bind_actor_source_fields),
+    rules={
+        CAPRICIOUS_EFREET_OP: OpBindRule(
+            context_fields=tuple(
+                ContextField(k, when="not_none")
+                for k in ("own_target_ref", "opponent_target_refs", "random_index")
+            ),
+        ),
+        CRUEL_ULTIMATUM_OP: OpBindRule(
+            context_fields=tuple(
+                ContextField(k, when="not_none")
+                for k in ("target_opponent", "sacrifice_ref", "discard_refs", "return_ref")
+            ),
+        ),
+    },
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------

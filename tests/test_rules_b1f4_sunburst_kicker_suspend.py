@@ -3,6 +3,7 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from stack_item_support import make_rules_fixture_session
 from engine_advance_support import reset_session_checkpoint_and_logs, set_phase_step
+from engine_card_fixture_support import place_zone_card
 """Focused conformance tests for CR 702.44 (Sunburst), CR 702.33 (Kicker), and CR 702.62 (Suspend)."""
 
 from dataclasses import replace
@@ -156,10 +157,7 @@ class B1F4SunburstRulesTests(unittest.TestCase):
             known_to=list(engine.seats) if public else [seat],
             revealed_to=list(engine.seats) if public else [],
         )
-        engine.state.cards[card.object_id] = card
-        if zone in engine.state.players[seat].zones:
-            engine.state.players[seat].zones[zone].append(card.object_id)
-        return card
+        return place_zone_card(engine.state, card, seat=seat, if_present=True)
 
     def _register_sunburst_programs(self, engine, card: CardInstance, *, oracle_text: str | None = None):
         base_record = self.db.by_oracle_id(card.oracle_id)
@@ -417,8 +415,7 @@ class B1F4SuspendRulesTests(unittest.TestCase):
             known_to=list(engine.seats) if public else [seat],
             revealed_to=list(engine.seats) if public else [],
         )
-        engine.state.cards[card.object_id] = card
-        engine.state.players[seat].zones[zone].append(card.object_id)
+        place_zone_card(engine.state, card, seat=seat, strict=True)
         register_generated_programs(
             self.db,
             engine.semantics,

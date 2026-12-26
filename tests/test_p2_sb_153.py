@@ -82,6 +82,7 @@ from quorune.semantic_runtime.static_control_prismatic_rayami_runtime import (
     should_prevent_damage_from_source,
 )
 from session_fixture_support import make_deck as _make_deck
+from tests.engine_card_fixture_support import place_zone_card
 
 
 _RED_CREATURE_OID = "30997b43-fc13-41d3-8064-1ccc2cb6fd2b"      # Raging Goblin
@@ -151,11 +152,7 @@ class TestP2Sb153(unittest.TestCase):
         card.tapped = tapped
         if counters:
             card.counters = dict(counters)
-        engine.state.cards[object_id] = card
-        zone_list = engine.state.players[owner].zones.setdefault(zone, [])
-        if object_id not in zone_list:
-            zone_list.append(object_id)
-        return card
+        return place_zone_card(engine.state, card, seat=owner, dedup=True)
 
     def test_wire_spec_and_registry_p2_sb_153(self) -> None:
         handlers = load_p2_wire_spec_handlers()

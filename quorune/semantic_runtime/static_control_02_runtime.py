@@ -21,19 +21,19 @@ from .context import (
 from .intents import IntentPlan
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 from .zone_move_intent import ZoneMoveRequest, _is_zone_transition_host, dispatch_zone_move
 from .zone_target_queries import is_targetable_by_keywords_and_protections as shared_is_targetable_by_keywords_and_protections
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-from .semantic_runtime_helpers_02 import shared_in_library_320add69 as _in_library
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
-from .semantic_runtime_helpers_03 import shared_card_type_line_e3629961 as _card_type_line
-from .semantic_runtime_helpers_03 import shared_is_creature_72afb50a as _is_creature
-from .semantic_runtime_helpers_03 import shared_card_keywords_d2a2fa31 as _card_keywords
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
+from .state_access import card_controller as _card_controller
+from .state_access import card_owner as _card_owner
+from .state_access import on_battlefield as _on_battlefield
+from .state_access import in_library as _in_library
+from .card_type_queries import lookup_card_record_with_attr as _lookup_card_record
+from .card_type_queries import card_type_line_card_ann_attr_stripped as _card_type_line
+from .card_type_queries import is_creature_or_token_flag as _is_creature
+from .card_type_queries import card_keywords as _card_keywords
 def _active_players(host_or_query: Any, actor: str) -> tuple[str, ...]:
     state = _resolve_state(host_or_query)
     players = getattr(state, "players", None) or {}
@@ -48,9 +48,9 @@ def _active_players(host_or_query: Any, actor: str) -> tuple[str, ...]:
             continue
         result.append(seat)
     return tuple(result)
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
-from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_904696f3 as _ensure_card_annotations_dict
-from .semantic_runtime_helpers_03 import shared_log_event_b593ccdd as _log_event
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .state_mutators import ensure_card_annotations_dict as _ensure_card_annotations_dict
+from .event_logging import log_event_sink_turn_main as _log_event
 def _apply_temp_pt_mod(
     card: Any,
     power_delta: int,
@@ -95,7 +95,7 @@ def _remove_temp_pt_mods_by_tag(card: Any, source_tag: str) -> int:
         anns["power_mod"] = int(anns.get("power_mod", 0) or 0) - int(m.get("power_delta", 0) or 0)
         anns["toughness_mod"] = int(anns.get("toughness_mod", 0) or 0) - int(m.get("toughness_delta", 0) or 0)
     return len(removed)
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .effect_source_binding import shared_bind_actor_source_fields
 from .library_shuffle import shuffle_library
 
 
@@ -1036,35 +1036,51 @@ P2_B5_23_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_23_effect(
+def _p2_b5_23_post_bind(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B5_23_OPS:
-        return None
-    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_23_version", op=op, bind_fn=shared_bind_actor_source_fields)
-
+    op: Any,
+    bound: dict[str, Any],
+) -> dict[str, Any]:
     item_ctx = getattr(item, "context", None)
-    if op == RESTORATIVE_OP and isinstance(item_ctx, Mapping):
-        for key in (
-            "target_player",
-            "target_creature_ref",
-            "chosen_land_ref",
-            "fail_to_find",
-        ):
-            if key not in bound and item_ctx.get(key) is not None:
-                bound[key] = item_ctx[key]
-    elif op == TEAM_UP_OP and isinstance(item_ctx, Mapping):
+    if op == TEAM_UP_OP and isinstance(item_ctx, Mapping):
         if "attacker_refs" not in bound and item_ctx.get("attacker_refs") is not None:
             raw_refs = item_ctx["attacker_refs"]
             if isinstance(raw_refs, (list, tuple)):
                 bound["attacker_refs"] = tuple(str(r) for r in raw_refs if r)
-        if "defender_ref" not in bound and item_ctx.get("defender_ref") is not None:
-            bound["defender_ref"] = str(item_ctx["defender_ref"] or "")
-
     return bound
+
+
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    coerce_str_or_empty,
+    from_versioned_actor_source,
+    make_declarative_op_effect_binder,
+)
+
+bind_p2_b5_23_effect = make_declarative_op_effect_binder(
+    P2_B5_23_OPS,
+    from_versioned_actor_source("p2_b5_23_version", shared_bind_actor_source_fields),
+    {
+        RESTORATIVE_OP: OpBindRule(
+            context_fields=(
+                ContextField("target_player", when="not_none"),
+                ContextField("target_creature_ref", when="not_none"),
+                ContextField("chosen_land_ref", when="not_none"),
+                ContextField("fail_to_find", when="not_none"),
+            )
+        ),
+        TEAM_UP_OP: OpBindRule(
+            context_fields=(
+                ContextField("defender_ref", when="not_none", coerce=coerce_str_or_empty),
+            )
+        ),
+    },
+    coerce_op_str=True,
+    post_bind=_p2_b5_23_post_bind,
+)
 
 
 # ---------------------------------------------------------------------------

@@ -152,7 +152,7 @@ def _on_battlefield(card: Any) -> bool:
     return str(getattr(card, "zone", "") or "").casefold() == "battlefield"
 
 
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
+from .state_access import card_controller as _card_controller
 
 
 def _card_name(card: Any) -> str:
@@ -189,7 +189,7 @@ def _card_keywords(card: Any) -> set[str]:
     return out
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_1e099dcd as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .event_logging import log_event_with_defaults
 

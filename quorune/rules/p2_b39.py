@@ -13,7 +13,10 @@ No locked engine/compiler/registry files are modified by this module.
 """
 
 from __future__ import annotations
-from ..value_codec import record_to_dict as _value_record_to_dict
+from ..value_codec import (
+    record_from_dict as _value_record_from_dict,
+    record_to_dict as _value_record_to_dict,
+)
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -22,6 +25,7 @@ from typing import Any
 from .p2_common import (
     non_empty_str,
     require_nonneg_int,
+    require_schema_version,
     state_replay_hash as _state_replay_hash,
 )
 
@@ -307,8 +311,7 @@ class ParapetThrasherTurnState:
     schema_version: int = 1
 
     def __post_init__(self) -> None:
-        if self.schema_version != 1:
-            raise ValueError("ParapetThrasherTurnState requires schema_version=1")
+        require_schema_version(self.schema_version, 1, message="ParapetThrasherTurnState requires schema_version=1")
         non_empty_str(self.source_ref, "source_ref", strip=False)
         non_empty_str(self.controller, "controller", strip=False)
         require_nonneg_int(self.turn_number, "turn_number")
@@ -327,21 +330,12 @@ class ParapetThrasherTurnState:
 
     @classmethod
     def from_dict(cls, value: Any) -> ParapetThrasherTurnState:
-        expected = {
-            "schema_version",
-            "source_ref",
-            "controller",
-            "turn_number",
-            "chosen_modes",
-        }
-        if not isinstance(value, Mapping) or set(value) != expected:
-            raise ValueError("ParapetThrasherTurnState fields are closed")
-        return cls(
-            schema_version=value["schema_version"],
-            source_ref=value["source_ref"],
-            controller=value["controller"],
-            turn_number=value["turn_number"],
-            chosen_modes=tuple(value["chosen_modes"]),
+        return _value_record_from_dict(
+            cls, value, cls,
+            mapping_type=Mapping,
+            shape_error="ParapetThrasherTurnState fields are closed",
+            order=("schema_version", "source_ref", "controller", "turn_number", "chosen_modes"),
+            convert={"chosen_modes": "tuple"},
         )
 
 
@@ -648,8 +642,7 @@ class HandSizeModifier:
     schema_version: int = 1
 
     def __post_init__(self) -> None:
-        if self.schema_version != 1:
-            raise ValueError("HandSizeModifier requires schema_version=1")
+        require_schema_version(self.schema_version, 1, message="HandSizeModifier requires schema_version=1")
         if self.kind not in ("no_max", "set", "delta"):
             raise ValueError(f"Invalid HandSizeModifier kind {self.kind!r}")
         if self.kind == "no_max" and self.value is not None:
@@ -669,15 +662,11 @@ class HandSizeModifier:
 
     @classmethod
     def from_dict(cls, value: Any) -> HandSizeModifier:
-        expected = {"schema_version", "source_ref", "kind", "value", "timestamp"}
-        if not isinstance(value, Mapping) or set(value) != expected:
-            raise ValueError("HandSizeModifier fields are closed")
-        return cls(
-            schema_version=value["schema_version"],
-            source_ref=value["source_ref"],
-            kind=value["kind"],
-            value=value["value"],
-            timestamp=value["timestamp"],
+        return _value_record_from_dict(
+            cls, value, cls,
+            mapping_type=Mapping,
+            shape_error="HandSizeModifier fields are closed",
+            order=("schema_version", "source_ref", "kind", "value", "timestamp"),
         )
 
 
@@ -752,37 +741,29 @@ class PredatorsHourExiledCard:
     schema_version: int = 1
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "schema_version": self.schema_version,
-            "card_id": self.card_id,
-            "owner": self.owner,
-            "controller_permission": self.controller_permission,
-            "face_down": self.face_down,
-            "any_color_mana_to_cast": self.any_color_mana_to_cast,
-            "exiled_by_source_ref": self.exiled_by_source_ref,
-        }
+        return _value_record_to_dict(
+            self, __class__,
+            order=(
+                "schema_version", "card_id", "owner", "controller_permission",
+                "face_down", "any_color_mana_to_cast", "exiled_by_source_ref",
+            ),
+        )
 
     @classmethod
     def from_dict(cls, value: Any) -> PredatorsHourExiledCard:
-        expected = {
-            "schema_version",
-            "card_id",
-            "owner",
-            "controller_permission",
-            "face_down",
-            "any_color_mana_to_cast",
-            "exiled_by_source_ref",
-        }
-        if not isinstance(value, Mapping) or set(value) != expected:
-            raise ValueError("PredatorsHourExiledCard fields are closed")
-        return cls(
-            schema_version=value["schema_version"],
-            card_id=value["card_id"],
-            owner=value["owner"],
-            controller_permission=value["controller_permission"],
-            face_down=bool(value["face_down"]),
-            any_color_mana_to_cast=bool(value["any_color_mana_to_cast"]),
-            exiled_by_source_ref=str(value["exiled_by_source_ref"]),
+        return _value_record_from_dict(
+            cls, value, cls,
+            mapping_type=Mapping,
+            shape_error="PredatorsHourExiledCard fields are closed",
+            order=(
+                "schema_version", "card_id", "owner", "controller_permission",
+                "face_down", "any_color_mana_to_cast", "exiled_by_source_ref",
+            ),
+            convert={
+                "face_down": "bool",
+                "any_color_mana_to_cast": "bool",
+                "exiled_by_source_ref": "str",
+            },
         )
 
 
