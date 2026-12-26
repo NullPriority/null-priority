@@ -35,6 +35,7 @@ DEPENDENCIES = (
     "damage.result.player_life",
     "trigger.subscription.fixed_multi_event",
     "trigger.event.normalized_public_action",
+    "trigger.event.normalized_self_attack",
     "trigger.event.normalized_zone_change",
     "trigger.effect.fixed_event",
     "trigger.placement.apnap",

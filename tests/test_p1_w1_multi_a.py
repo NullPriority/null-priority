@@ -911,6 +911,7 @@ class BalorNativeTests(InheritedNativeFixture, unittest.TestCase):
             return result["blockers"]
 
         for key in (BALOR_CAP, "trigger.subscription.fixed_multi_event", "trigger.event.normalized_public_action",
+                    "trigger.event.normalized_self_attack",
                     "trigger.event.normalized_zone_change", "trigger.effect.fixed_event", "trigger.placement.apnap",
                     "effect.target_opponent_draw_discard_random", "effect.target_opponent_sacrifice_nontoken_artifact",
                     "effect.source_damage_target_opponent_hand_size", "choice.modal.fixed_nonrepeating",
@@ -923,6 +924,16 @@ class BalorNativeTests(InheritedNativeFixture, unittest.TestCase):
                                   capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
                 self.assertIn("capability:undeclared_runtime_dependency:" + key, blockers)
         self.assert_shared_capability_required(source.oracle_id, "trigger.subscription.fixed_multi_event")
+        # Blocking only the individual attack occurrence must deny this trigger
+        # even with public actions and the multi-event subscription still trusted.
+        exact = self.assert_shared_capability_required(source.oracle_id, "trigger.event.normalized_self_attack")
+        flying, modal = exact.faces[0].nodes
+        self.assertNotIn("trigger.event.normalized_self_attack", flying.capability_dependencies)
+        self.assertIn("trigger.event.normalized_self_attack", modal.capability_dependencies)
+        self.assertEqual(
+            {"event": "creature.attacks", "condition": {"field": "card", "op": "eq", "value": "$source.ref"}},
+            modal.event_condition["event_subscriptions"][0],
+        )
         denied(active_zone="graveyard")
         with self.assertRaisesRegex(ValueError, "primary event must match"):
             replace(program, event="creature.dies")
