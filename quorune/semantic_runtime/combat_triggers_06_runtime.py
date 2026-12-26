@@ -271,9 +271,6 @@ P2_B3_01_INTENT_TYPES: tuple[type, ...] = (
 # Intent executors
 # ---------------------------------------------------------------------------
 
-THE_RANI_MARK_STATIC_KEY = f"{THE_RANI_ORACLE_ID}:static:front:n1:token:1"
-
-
 def mark_static_descriptor():
     return {
         "handler_id": "continuous.attached.fixed-characteristics.v1", "schema_version": 1,
@@ -288,23 +285,60 @@ def mark_static_descriptor():
     }
 
 
-def _mark_characteristics(sink):
-    """Use only the source-pinned component present when the game began."""
-    from ..ability_fragments import StaticComponentSpec, ability_fragment_to_dict
-    from ..declaration_fragments import AttachedGoadSpec
-    from ..enchant_spec import SimpleEnchantSpec
-    from ..replacement.immutable import thaw_value
+def _mark_component_key(sink, parent):
+    """Resolve slot one of this issued trigger's quoted token abilities."""
+    from ..compiler.generated_program_identity import generated_ability_id
+    from ..replacement.immutable import immutable_fingerprint
 
-    key = THE_RANI_MARK_STATIC_KEY
+    provenance = parent.provenance or {}
+    face = provenance.get("face_id")
+    template = provenance.get("template_id")
+    span = provenance.get("source_span")
+    line = span.get("line") if isinstance(span, Mapping) else None
+    if (not parent.oracle_id or not face or type(template) is not str or not template
+            or type(line) is not int or line < 1
+            or parent.key != f"{parent.oracle_id}:{parent.ability_id}"
+            or THE_RANI_MARK_CAPABILITY not in attached_goad_trigger_dependencies(parent)
+            or not sink.semantic_program_is_current_trusted(parent)):
+        raise SemanticNodeError("Missing or stale Aura token producer")
+    ability = generated_ability_id(
+        kind="granted_static_ability", face_id=face, line=line, static_declaration=True,
+        node_id=f"{parent.ability_id}:token-static:1",
+    )
+    key = f"{parent.oracle_id}:{ability}"
     current = sink.semantics.get(key)
-    if (current is None or current.oracle_id != THE_RANI_ORACLE_ID
+    if (not ability or current is None or current.key != key or current.ability_id != ability
+            or current.oracle_id != parent.oracle_id
             or current.provenance.get("granted_only") is not True
+            or current.provenance.get("template_id") != template + "-token-static"
+            or any(not provenance.get(field) or current.provenance.get(field) != provenance[field]
+                   for field in ("face_id", "source_oracle_hash", "source_rulings_hash"))
             or current.effects or current.active_zone != "battlefield"
             or current.event != "characteristics.evaluate"
-            or [thaw_value(d) for d in current.handlers] != [mark_static_descriptor()]
+            or len(current.handlers) != 1
+            or immutable_fingerprint(current.handlers[0]) != immutable_fingerprint(mark_static_descriptor())
             or "continuous.attached.fixed_characteristics" not in current.capability_dependencies
             or not sink.semantic_program_is_current_trusted(current)):
         raise SemanticNodeError("Missing or changed attached bonus on the Aura")
+    return key
+
+
+def _mark_characteristics(sink, intent):
+    """Use the stack's pinned ability, even after its original source leaves."""
+    from ..ability_fragments import StaticComponentSpec, ability_fragment_to_dict
+    from ..declaration_fragments import AttachedGoadSpec
+    from ..enchant_spec import SimpleEnchantSpec
+
+    item = sink.state.stack[-1] if sink.state.stack else None
+    if (item is None or item.ref != intent.stack_ref or item.controller != intent.actor
+            or item.kind not in {"triggered_ability", "triggered_ability_copy"}
+            or item.context.get("currently_resolving") is not True or tuple(item.targets) != (intent.target_ref,)
+            or not item.semantic_key):
+        raise SemanticNodeError("Aura token requires its resolving trigger and announced target")
+    parent = sink.semantics.get(item.semantic_key)
+    if parent is None or parent.key != item.semantic_key:
+        raise SemanticNodeError("Missing Aura token trigger program")
+    key = _mark_component_key(sink, parent)
     return {
         "type_line": "Token Enchantment — Aura", "literal_token_name_version": 1, "colors": ["R"],
         "oracle_text": "Enchant creature\nEnchanted creature gets +2/+2 and is goaded.",
@@ -327,7 +361,7 @@ def execute_the_rani_mark_token_intent(
     with sink.transaction():
         refs = create_tokens(
             sink, actor, name=THE_RANI_MARK_TOKEN_NAME, quantity=1,
-            characteristics=_mark_characteristics(sink), aura_target_ref=target.ref, reason=intent.reason,
+            characteristics=_mark_characteristics(sink, intent), aura_target_ref=target.ref, reason=intent.reason,
         )
         if not refs:
             return actor, {"created": False, "reason": "token_creation_suppressed"}

@@ -105,8 +105,10 @@ def _build_session(db: CardDatabase, seed: int = 33001) -> tuple[CommanderSessio
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
 
     def _pre_promote(sem: SemanticRegistry) -> None:
-        ensure_girl_noble_vanishing_programs(sem)
-        ensure_girl_horse_static_program(sem)
+        chapter_one, = sem.programs_for_oracle(GIRL_ORACLE_ID, event="saga.chapter.1")
+        chapter_two, = sem.programs_for_oracle(GIRL_ORACLE_ID, event="saga.chapter.2")
+        ensure_girl_noble_vanishing_programs(sem, chapter_one)
+        ensure_girl_horse_static_program(sem, chapter_two)
         ensure_master_formed_anew_copy_program(sem)
 
     session = build_predicate_promoted_session(
@@ -317,6 +319,48 @@ class P2Sb33GirlInFireplaceTests(InheritedNativeFixture, unittest.TestCase):
             self.assertIsNone(self.resolve(game))
         self.assertEqual(pinned, game.engine.semantics.card_program_for_oracle(GIRL_ORACLE_ID).fingerprint)
         return game, saga, noble
+
+    def test_registered_token_chapters_require_their_own_quoted_grants(self):
+        from dataclasses import replace
+        from types import SimpleNamespace
+        from quorune.semantic_runtime.context import SemanticNodeError
+        from quorune.semantic_runtime import tokens_counters_girl_master_runtime as tokens
+
+        game, _, _ = self._chapter_game(2)
+        registry = game.engine.semantics
+        chapter_one, = registry.programs_for_oracle(GIRL_ORACLE_ID, event="saga.chapter.1")
+        chapter_two, = registry.programs_for_oracle(GIRL_ORACLE_ID, event="saga.chapter.2")
+        self.assertEqual((GIRL_NOBLE_UPKEEP_KEY, GIRL_NOBLE_SACRIFICE_KEY),
+                         ensure_girl_noble_vanishing_programs(registry, chapter_one))
+        self.assertEqual(GIRL_HORSE_STATIC_KEY, ensure_girl_horse_static_program(registry, chapter_two))
+        for parent, wrong, key, check, definition in (
+            (chapter_one, chapter_two, GIRL_NOBLE_UPKEEP_KEY, ensure_girl_noble_vanishing_programs, tokens._NOBLE),
+            (chapter_one, chapter_two, GIRL_NOBLE_SACRIFICE_KEY, ensure_girl_noble_vanishing_programs, tokens._NOBLE),
+            (chapter_two, chapter_one, GIRL_HORSE_STATIC_KEY, ensure_girl_horse_static_program, tokens._HORSE),
+        ):
+            with self.subTest(child=key):
+                child = registry.get(key)
+                with self.assertRaises(SemanticNodeError):
+                    check(registry, wrong)
+                with self.assertRaises(SemanticNodeError):
+                    check(registry, replace(parent, effects=wrong.effects))
+                for altered in ({"quantity": True}, {"name": "Foreign Token"}, {"p2_b2_18_version": True}):
+                    with self.assertRaises(SemanticNodeError):
+                        definition.require_instruction({**parent.effects[0], **altered}, "A")
+                for changed in (
+                    None, registry.get(GIRL_HORSE_STATIC_KEY if parent is chapter_one else GIRL_NOBLE_UPKEEP_KEY),
+                    replace(child, oracle_id="unrelated-supplier"),
+                    replace(child, ability_id=parent.ability_id),
+                    replace(child, event_condition=parent.event_condition),
+                    replace(child, provenance={**child.provenance, "granted_only": False}),
+                    replace(child, provenance={**child.provenance, "semantic_hash": "unrelated"}),
+                    replace(child, provenance={**child.provenance, "source_span": wrong.provenance["source_span"]}),
+                    replace(child, handlers=[]) if parent is chapter_two else replace(child, effects=[]),
+                ):
+                    lookup = SimpleNamespace(get=lambda slot: changed if slot == key else registry.get(slot))
+                    with self.assertRaises(SemanticNodeError):
+                        check(lookup, parent)
+        self.replay(game, load=True)
 
     def test_registered_saga_order_lore_and_final_sacrifice(self):
         game, saga, _ = self._chapter_game(3)

@@ -50,7 +50,6 @@ from quorune.semantic_runtime.combat_triggers_06_runtime import (
     THE_RANI_MARK_HANDLER_ID,
     THE_RANI_MARK_OP,
     THE_RANI_MARK_TOKEN_NAME,
-    THE_RANI_MARK_STATIC_KEY,
     THE_RANI_NAME,
     THE_RANI_ORACLE_ID,
     THE_SEVENTH_DOCTOR_HANDLER_ID,
@@ -66,6 +65,7 @@ from tests.engine_card_fixture_support import attach_engine_record_card
 from tests.session_fixture_support import build_predicate_promoted_session
 from engine_advance_support import set_phase_step
 
+THE_RANI_MARK_STATIC_KEY = f"{THE_RANI_ORACLE_ID}:static:front:n1:token:1"
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
 _FRAGMENT_PATH = _ROOT / "tests" / "fixtures" / "cap-fragments" / "p2_sb_61.json"
@@ -518,6 +518,31 @@ class P2Sb61TheRaniTests(InheritedNativeFixture, unittest.TestCase):
             owner.attached_goad_trigger_dependencies(replace(program, target_schema=None))
         with self.assertRaises(ValueError):
             owner.attached_goad_trigger_dependencies(replace(program, event_condition=None))
+
+        # Keep the actual issued trigger. Substitute only its quoted definition at lookup.
+        registry = game.engine.semantics
+        child = registry.get(THE_RANI_MARK_STATIC_KEY)
+        self.assertEqual(child.key, owner._mark_component_key(game.engine, program))
+        original_get = type(registry).get
+        altered = owner.mark_static_descriptor()
+        altered["modifier"]["power"] = 3
+
+        def substitute(current, key):
+            if current is registry and key == child.key:
+                return supplied
+            return original_get(current, key)
+
+        for case, supplied in (
+            ("absent", None),
+            ("foreign source", replace(child, oracle_id=THE_SEVENTH_DOCTOR_ORACLE_ID)),
+            ("not granted", replace(child, provenance={**child.provenance, "granted_only": False})),
+            ("stale", replace(child, provenance={**child.provenance, "source_oracle_hash": "stale"})),
+            ("wrong bonus", replace(child, handlers=[altered])),
+        ):
+            with self.subTest(component=case), patch.object(type(registry), "get", substitute):
+                with self.assertRaises(owner.SemanticNodeError):
+                    owner._mark_component_key(game.engine, program)
+        self.assertEqual(child.key, owner._mark_component_key(game.engine, program))
 
         def observe():
             game, _, bears, _ = self._mark_game(seed=12760423)

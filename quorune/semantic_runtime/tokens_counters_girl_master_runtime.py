@@ -26,7 +26,7 @@ from dataclasses import dataclass
 import hashlib
 from typing import Any, Mapping
 
-from ..replacement.immutable import thaw_value
+from ..replacement.immutable import immutable_fingerprint, thaw_value
 from .context import (
     card_has_semantic_capability,
     ReadOnlyHandlerContext,
@@ -213,35 +213,136 @@ def _sha256_text(text: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _token_program(semantics, key, event):
+@dataclass(frozen=True, slots=True)
+class _ChapterTokenDefinition:
+    event: str
+    template: str
+    capability: str
+    operation: str
+    name: str
+    vanishing: int | None = None
+
+    def instruction(self):
+        return {
+            "op": self.operation, "p2_b2_18_version": 1, "quantity": 1, "name": self.name,
+            **({"vanishing": self.vanishing} if self.vanishing is not None else {}),
+        }
+
+    def require_instruction(self, effect, actor):
+        raw = dict(effect)
+        if (raw.pop("_controller", actor) != actor
+                or immutable_fingerprint(raw) != immutable_fingerprint(self.instruction())):
+            raise SemanticNodeError("Unexpected chapter token instruction")
+
+    def require_supplier(self, parent):
+        from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+        if (parent is None or parent.event != self.event or parent.active_zone != "battlefield"
+                or CURRENT_ABILITY_FRAGMENT_COVERAGE not in parent.coverage
+                or parent.provenance.get("template_id") != self.template
+                or parent.provenance.get("granted_only") or self.capability not in parent.capability_dependencies
+                or parent.handlers or parent.trigger_limit is not None or parent.target_schema is not None
+                or parent.cost_schema is not None or not parent.oracle_id
+                or parent.key != f"{parent.oracle_id}:{parent.ability_id}"
+                or parent.event_condition != {"field": "card", "op": "eq", "value": "$source.ref"}
+                or immutable_fingerprint(parent.effects) != immutable_fingerprint([self.instruction()])):
+            raise SemanticNodeError("Missing or changed chapter token definition")
+        span = parent.provenance.get("source_span")
+        face = parent.provenance.get("face_id")
+        if (not isinstance(span, Mapping) or not isinstance(face, str) or not face
+                or any(type(span.get(k)) is not int for k in ("line", "start", "end"))
+                or parent.ability_id != f"trigger:{face}:n{span['line']}"):
+            raise SemanticNodeError("Missing chapter token source span")
+        return parent
+
+    def resolving_supplier(self, sink, item, intent):
+        parent = self.require_supplier(sink.semantics.get(item.semantic_key))
+        if (item.kind != "triggered_ability" or item.context.get("event") != self.event
+                or item.semantic_key != parent.key or not sink.semantic_program_is_current_trusted(parent)
+                or intent.name != self.name or intent.quantity != 1
+                or getattr(intent, "vanishing", None) != self.vanishing):
+            raise SemanticNodeError("Token instruction does not match its resolving chapter")
+        return parent
+
+
+_NOBLE = _ChapterTokenDefinition("saga.chapter.1", GIRL_CH1_TEMPLATE_ID, GIRL_CH1_CAPABILITY,
+                                 GIRL_CH1_OP, "Human Noble Token", 3)
+_HORSE = _ChapterTokenDefinition("saga.chapter.2", GIRL_CH2_TEMPLATE_ID, GIRL_CH2_CAPABILITY,
+                                 GIRL_CH2_OP, "Horse Token")
+
+
+def _token_program(semantics, parent, ability_id, event, template):
+    """Match the real generated child to its supplier, including the quoted source span."""
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+    key = f"{parent.oracle_id}:{ability_id}"
     program = semantics.get(key)
-    if (program is None or program.oracle_id != GIRL_ORACLE_ID
-            or program.provenance.get("granted_only") is not True
+    if (program is None or program.key != key or program.oracle_id != parent.oracle_id
+            or program.ability_id != ability_id or program.provenance.get("granted_only") is not True
             or program.active_zone != "battlefield" or program.event != event
-            or key != f"{GIRL_ORACLE_ID}:{program.ability_id}"):
+            or program.provenance.get("template_id") != template
+            or program.target_schema is not None or program.cost_schema is not None
+            or program.trigger_limit is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
         raise SemanticNodeError("Missing or changed source-pinned chapter token ability")
+    for field in ("source_oracle_hash", "source_rulings_hash", "semantic_hash", "face_id"):
+        if not parent.provenance.get(field) or program.provenance.get(field) != parent.provenance[field]:
+            raise SemanticNodeError("Chapter token and supplier disagree on source provenance")
+    outer = parent.provenance["source_span"]
+    quote = program.provenance.get("source_span")
+    if (not isinstance(quote, Mapping) or any(type(quote.get(k)) is not int for k in ("line", "start", "end"))
+            or quote["line"] != outer["line"]
+            or not outer["start"] <= quote["start"] < quote["end"] <= outer["end"]):
+        raise SemanticNodeError("Token grant must belong to the resolving chapter")
     return program
 
 
-def ensure_girl_noble_vanishing_programs(semantics: Any) -> tuple[str, str]:
+def ensure_girl_noble_vanishing_programs(semantics: Any, parent) -> tuple[str, str]:
     """Check both compiler-generated children before the token can be created."""
-    for key, event, action in (
-        (GIRL_NOBLE_UPKEEP_KEY, "step.begin", "vanishing_upkeep"),
-        (GIRL_NOBLE_SACRIFICE_KEY, "counter.removed", "vanishing_sacrifice"),
+    from ..continuous_conditions import (
+        FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD,
+        FixedPublicStateConditionKind, FixedPublicStateConditionSpec,
+    )
+
+    _NOBLE.require_supplier(parent)
+    has_time = FixedPublicStateConditionSpec(
+        FixedPublicStateConditionKind.SOURCE_COUNTER_AT_LEAST, amount=1, counter_name="time",
+    )
+    upkeep = {"all": [
+        {"field": "player", "op": "eq", "value": "$source.controller"},
+        {"field": "step", "op": "eq", "value": "upkeep"},
+        {"field": FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD, "op": "truthy",
+         "value": True, "condition": has_time.to_dict()},
+    ]}
+    last = {"all": [
+        {"field": "card", "op": "eq", "value": "$source.ref"},
+        {"field": "counter", "op": "eq", "value": "time"},
+        {"field": "counter_before", "op": "gt", "value": 0},
+        {"field": "counter_after", "op": "eq", "value": 0},
+    ]}
+    keys = []
+    for slot, event, action in (
+        (1, "step.begin", "vanishing_upkeep"),
+        (2, "counter.removed", "vanishing_sacrifice"),
     ):
-        program = _token_program(semantics, key, event)
+        program = _token_program(semantics, parent, f"{parent.ability_id}:granted:token:{slot}",
+                                 event, action.replace("_", "-") + "-v1")
+        expected = {"op": "fixed_self_counter_keyword_action", "action": action,
+                    "amount": 1, "source": "$source"}
         if (program.handlers or "counter.lifecycle.vanishing" not in program.capability_dependencies
-                or tuple(program.effects) != ({"op": "fixed_self_counter_keyword_action",
-                                               "action": action, "amount": 1, "source": "$source"},)):
+                or "granted_triggered_ability" not in program.coverage
+                or ("intervening_condition" in program.coverage) != (slot == 1)
+                or immutable_fingerprint(program.event_condition) != immutable_fingerprint(upkeep if slot == 1 else last)
+                or immutable_fingerprint(program.effects) != immutable_fingerprint([expected])):
             raise SemanticNodeError("Invalid Vanishing lifecycle")
-    return (GIRL_NOBLE_UPKEEP_KEY, GIRL_NOBLE_SACRIFICE_KEY)
+        keys.append(program.key)
+    return keys[0], keys[1]
 
 
-def _girl_noble_token_characteristics(sink) -> dict[str, Any]:
+def _girl_noble_token_characteristics(sink, parent) -> dict[str, Any]:
     from ..ability_fragments import GrantedTriggeredAbilitySpec, ability_fragment_to_dict
 
     fragments = []
-    for key in ensure_girl_noble_vanishing_programs(sink.semantics):
+    for key in ensure_girl_noble_vanishing_programs(sink.semantics, parent):
         child = sink.semantics.get(key)
         if not sink.semantic_program_is_current_trusted(child):
             raise SemanticNodeError("Vanishing requires both current token abilities")
@@ -290,9 +391,10 @@ class GirlChapter1TokenHandler:
         if context.source is None or not context.source.stack_ref:
             raise SemanticNodeError("Girl Chapter I requires a resolving Saga chapter trigger")
         actor = context.query.require_active_seat(context.actor)
-        quantity = effect.get("quantity", 1)
-        vanishing = effect.get("vanishing", 3)
-        name = str(effect.get("name") or "Human Noble Token")
+        _NOBLE.require_instruction(effect, actor)
+        quantity = effect["quantity"]
+        vanishing = effect["vanishing"]
+        name = effect["name"]
         intent = GirlChapter1TokenIntent(
             actor=actor,
             stack_ref=context.source.stack_ref,
@@ -327,7 +429,7 @@ def execute_girl_chapter_1_intent(sink: Any, intent: GirlChapter1TokenIntent) ->
         name=intent.name,
         quantity=intent.quantity,
         tapped=False,
-        characteristics=_girl_noble_token_characteristics(sink),
+        characteristics=_girl_noble_token_characteristics(sink, _NOBLE.resolving_supplier(sink, item, intent)),
         effect_entry_counters=(
             EffectEntryCounter("time", intent.vanishing, intent.actor, intent.stack_ref, "702.63a"),
         ),
@@ -392,16 +494,20 @@ def girl_horse_static_descriptor():
     }
 
 
-def ensure_girl_horse_static_program(semantics: Any) -> str:
-    child = _token_program(semantics, GIRL_HORSE_STATIC_KEY, "characteristics.evaluate")
-    if (child.effects or not {"continuous.ability.fixed_query_keyword_grant", "combat.block.horsemanship"}.issubset(
-            child.capability_dependencies)
-            or [thaw_value(d) for d in child.handlers] != [girl_horse_static_descriptor()]):
+def ensure_girl_horse_static_program(semantics: Any, parent) -> str:
+    _HORSE.require_supplier(parent)
+    ability = parent.ability_id.removeprefix("trigger:")
+    child = _token_program(semantics, parent, f"static:{ability}:token:1",
+                           "characteristics.evaluate", _HORSE.template + "-token-static")
+    if (child.effects or child.event_condition is not None
+            or not {"continuous.ability.fixed_query_keyword_grant", "combat.block.horsemanship"}.issubset(
+                child.capability_dependencies)
+            or immutable_fingerprint(child.handlers) != immutable_fingerprint([girl_horse_static_descriptor()])):
         raise SemanticNodeError("Invalid Horse token static component")
-    return GIRL_HORSE_STATIC_KEY
+    return child.key
 
 
-def _girl_horse_token_characteristics() -> dict[str, Any]:
+def _girl_horse_token_characteristics(key) -> dict[str, Any]:
     from ..ability_fragments import StaticComponentSpec, ability_fragment_to_dict
 
     return {
@@ -412,7 +518,7 @@ def _girl_horse_token_characteristics() -> dict[str, Any]:
         "keywords": [],
         "oracle_text": GIRL_HORSE_TEXT,
         "ability_fragments": [
-            ability_fragment_to_dict(StaticComponentSpec(GIRL_HORSE_STATIC_KEY))
+            ability_fragment_to_dict(StaticComponentSpec(key))
         ],
     }
 
@@ -445,8 +551,9 @@ class GirlChapter2TokenHandler:
         if context.source is None or not context.source.stack_ref:
             raise SemanticNodeError("Girl Chapter II requires a resolving Saga chapter trigger")
         actor = context.query.require_active_seat(context.actor)
-        quantity = effect.get("quantity", 1)
-        name = str(effect.get("name") or "Horse Token")
+        _HORSE.require_instruction(effect, actor)
+        quantity = effect["quantity"]
+        name = effect["name"]
         intent = GirlChapter2TokenIntent(
             actor=actor,
             stack_ref=context.source.stack_ref,
@@ -465,7 +572,8 @@ def execute_girl_chapter_2_intent(sink: Any, intent: GirlChapter2TokenIntent) ->
         sink, intent, 'Girl Chapter II requires its current resolving stack trigger'
     )
 
-    key = ensure_girl_horse_static_program(sink.semantics)
+    parent = _HORSE.resolving_supplier(sink, item, intent)
+    key = ensure_girl_horse_static_program(sink.semantics, parent)
     if not sink.semantic_program_is_current_trusted(sink.semantics.get(key)):
         raise SemanticNodeError("Missing current Doctor horsemanship component")
     created_refs = create_tokens(
@@ -474,7 +582,7 @@ def execute_girl_chapter_2_intent(sink: Any, intent: GirlChapter2TokenIntent) ->
         name=intent.name,
         quantity=intent.quantity,
         tapped=False,
-        characteristics=_girl_horse_token_characteristics(),
+        characteristics=_girl_horse_token_characteristics(key),
         reason=intent.reason,
     )
     return tuple(created_refs)
