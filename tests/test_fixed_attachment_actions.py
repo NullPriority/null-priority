@@ -203,18 +203,13 @@ ENTRY_EQUIPMENT_ORIGINALS = (
 
 
 class EquipmentSearchAttachmentTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.bound_native_database_setup(
-        filename="equipment-search-attachment.sqlite3",
-        sources=(
-            "bound-effect-program-cards.json",
-            "printed-source-attachment-cards.json",
-            "entry-equipment-attachment-cards.json",
-            "copied-aura-token-entry-cards.json",
-            "reconfigure-cards.json",
-            "loyalty-reanimation-characteristics-cards.json",
-        ),
-        deck_name="Search and attach Equipment",
-    )
+    @classmethod
+    def setUpClass(cls):
+        from common import DB_PATH
+
+        native_fixture.finish_native_database(cls, DB_PATH, deck_name="Search and attach Equipment")
+
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _activate(self, game, giant):
         self.priority(game, "A")
@@ -284,7 +279,7 @@ class EquipmentSearchAttachmentTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(701_230_102)
         giant = self.add(game.engine, "Stonehewer Giant")
         equipment = self.add(game.engine, "Stormrider Rig", zone="library", ref="private-rig")
-        lands = [self.add(game.engine, "Generic Bound Plains", ref=f"plains-{i}") for i in range(2)]
+        lands = [self.add(game.engine, "Plains", ref=f"plains-{i}") for i in range(2)]
         scenario_fixture.prepare_checkpoint(self, game, giant, equipment)
         self.attack(game, [(giant, "B")])
         self.assertFalse(game.state.cards[giant.object_id].tapped)
