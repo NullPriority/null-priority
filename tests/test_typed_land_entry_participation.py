@@ -345,6 +345,8 @@ class TypedLandEntryRuntimeTests(unittest.TestCase):
             self.db, session, self.capabilities, record, seat="A", zone="hand", ref="Dual",
             register_programs=register_current_fixture_programs, card_cls=CardInstance,
         )
+        source.known_to = ["A"]
+        source.revealed_to = []
         if force_tapped:
             add_fixture_card(
                 self.db, session, self.capabilities, self.db.lookup("Root Maze", fuzzy=False),
@@ -391,12 +393,21 @@ class TypedLandEntryRuntimeTests(unittest.TestCase):
         assert_fixture_replays(self, session, self.db, "typed-dual-land")
 
     def test_typed_dual_lands_enter_tapped_then_activate_each_intrinsic_mana_ability(self):
+        from capability_registry_support import add_fixture_card
+        from common import add_fixture_permanent, assert_fixture_replays, register_current_fixture_programs
         from runtime_assertion_support import advance_journey_until
 
         cases = (
             (self.db.lookup("Contaminated Aquifer", fuzzy=False), {"island": "U", "swamp": "B"}),
             (self.db.lookup("Idyllic Beachfront", fuzzy=False), {"plains": "W", "island": "U"}),
             (self.db.lookup("Sunlit Marsh", fuzzy=False), {"plains": "W", "swamp": "B"}),
+            (self.db.lookup("Sacred Peaks", fuzzy=False), {"mountain": "R", "plains": "W"}),
+            (self.db.lookup("Molten Tributary", fuzzy=False), {"island": "U", "mountain": "R"}),
+            (self.db.lookup("Tangled Islet", fuzzy=False), {"forest": "G", "island": "U"}),
+            (self.db.lookup("Haunted Mire", fuzzy=False), {"swamp": "B", "forest": "G"}),
+            (self.db.lookup("Radiant Grove", fuzzy=False), {"forest": "G", "plains": "W"}),
+            (self.db.lookup("Wooded Ridgeline", fuzzy=False), {"mountain": "R", "forest": "G"}),
+            (self.db.lookup("Geothermal Bog", fuzzy=False), {"swamp": "B", "mountain": "R"}),
         )
         exercised = set()
         for record, colors in cases:
@@ -404,6 +415,7 @@ class TypedLandEntryRuntimeTests(unittest.TestCase):
                 with self.subTest(card=record.name, subtype=subtype, color=color):
                     session, object_id, play = self.stage_typed_dual(record)
                     self.assertNotIn("pay_life", play.get("choice_schema", {}))
+                    self.assertNotIn(play["id"], json.dumps(session.packet("pilot:B", full=True)))
                     scenario.accepted_action(self, session.act, "pilot:A", {"action_id": play["id"]})
                     land = session.state.cards[object_id]
                     self.assertEqual(("battlefield", True), (land.zone, land.tapped))
@@ -434,7 +446,65 @@ class TypedLandEntryRuntimeTests(unittest.TestCase):
             ("0aea7e5d-40d7-46c7-a8a6-479cb8061e49", "U"),
             ("a5e5a259-5fa7-4b01-93cb-a2b4aaf80927", "W"),
             ("a5e5a259-5fa7-4b01-93cb-a2b4aaf80927", "B"),
+            ("fb69bc57-f05a-41c2-9b7b-9a9761ef0cd3", "R"),
+            ("fb69bc57-f05a-41c2-9b7b-9a9761ef0cd3", "W"),
+            ("58c592ed-20fc-481b-909b-2315567e5f20", "U"),
+            ("58c592ed-20fc-481b-909b-2315567e5f20", "R"),
+            ("4b1f68a2-b606-4c64-bd44-a9714808316d", "G"),
+            ("4b1f68a2-b606-4c64-bd44-a9714808316d", "U"),
+            ("b0b58a03-462c-4964-97c7-42bc777ec23e", "B"),
+            ("b0b58a03-462c-4964-97c7-42bc777ec23e", "G"),
+            ("32c91719-f3dd-4cc7-9e32-7d5ccf18f07c", "G"),
+            ("32c91719-f3dd-4cc7-9e32-7d5ccf18f07c", "W"),
+            ("c2ca3e20-23ca-4d2a-88a1-5e98ff884abb", "R"),
+            ("c2ca3e20-23ca-4d2a-88a1-5e98ff884abb", "G"),
+            ("e3b67368-1dd6-419b-a95d-7131b1dba23f", "B"),
+            ("e3b67368-1dd6-419b-a95d-7131b1dba23f", "R"),
         }, exercised)
+
+        # A basic type qualifies the card for the matching fetch, never for
+        # the Basic supertype alone. Check every candidate, including omissions.
+        for fetch, eligible in (
+            ("Prismatic Vista", set()),
+            ("Verdant Catacombs", {"Contaminated Aquifer", "Sunlit Marsh", "Tangled Islet", "Haunted Mire",
+                                  "Radiant Grove", "Wooded Ridgeline", "Geothermal Bog"}),
+            ("Flooded Strand", {"Contaminated Aquifer", "Idyllic Beachfront", "Sunlit Marsh", "Sacred Peaks",
+                                "Molten Tributary", "Tangled Islet", "Radiant Grove"}),
+        ):
+            with self.subTest(fetch=fetch):
+                game = self.session(305615, players=2)
+                engine = game.engine
+                source = add_fixture_permanent(engine, self.db, seat="A", name=fetch, ref="fetch")
+                library = {}
+                for index, (record, _) in enumerate((*cases, (self.db.lookup("Forest"), {}))):
+                    card = add_fixture_card(
+                        self.db, game, self.capabilities, record, seat="A", zone="library",
+                        ref=f"private-dual-{index}", register_programs=register_current_fixture_programs,
+                        card_cls=CardInstance,
+                    )
+                    card.known_to = []
+                    card.revealed_to = []
+                    library[record.name] = card
+                self.stage_main(engine)
+                self.issue_priority(engine)
+                reset_session_checkpoint_and_logs(game, game.state, checkpoint_envelope)
+                action, = (a for a in self.legal_actions(game) if a.get("source") == source.ref)
+                scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
+                advance_journey_until(self, game, lambda s: s.state.pending_decision.kind == "search.fetch")
+                choice = game.packet("pilot:A", full=True)["decision"]
+                offered = {a["id"] for a in choice["ctx"]["search_cards"]}
+                self.assertEqual(eligible, {n for n, c in library.items() if n != "Forest" and c.ref in offered})
+                self.assertEqual(fetch != "Flooded Strand", library["Forest"].ref in offered)
+                self.assertNotIn("private-dual-", json.dumps(game.packet("pilot:B", full=True)))
+                before = authoritative_state_hash(game.state)
+                invalid = next(c for c in library.values() if c.ref not in offered)
+                scenario.rejected_action(self, game.act, "pilot:A", {"action_id": "choose", "search_card": invalid.ref})
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                selected = library[sorted(eligible)[0] if eligible else "Forest"]
+                scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "search_card": selected.ref})
+                moved = game.state.cards[selected.object_id]
+                self.assertEqual(("battlefield", bool(eligible)), (moved.zone, moved.tapped))
+                assert_fixture_replays(self, game, self.db, "typed-dual-search")
 
     def test_typed_shock_lands_payment_tapped_entry_and_intrinsic_mana(self):
         from common import assert_fixture_replays
