@@ -300,11 +300,74 @@ class CommittedDestructionQuantityTests(InheritedNativeFixture, unittest.TestCas
                                           for stat in ("power", "toughness")))
         return tokens
 
+    def _check_collective_authorities(self, record, program):
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.evidence_storage import read_evidence_document
+        from scripts.update_capability_evidence import discover_tests
+
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
+        known = set(discover_tests(ROOT).values())
+
+        def bind(candidate):
+            return bind_semantic_program_runtime(candidate, capability_registry=self.registry, profile=PROFILE)
+
+        baseline = bind(program)
+        self.assertTrue(baseline["strict"], baseline["blockers"])
+        for owner, independent in (
+            ("permanent.destroy.fixed_set", "Raise the Alarm"),
+            (DESTRUCTION_RESULT_CAPABILITY, "Raise the Alarm"),
+            ("token.creation.fixed_definition", "Fumigate"),
+        ):
+            with self.subTest(withdrawn=owner):
+                self.assertIn(owner, program.capability_dependencies)
+                self.assertIn(owner, baseline["required_registered_capabilities"])
+
+                # Recompute the genuine remaining closure. Even a reachable
+                # transitive permission cannot stand in for a direct one.
+                remaining = [cap for cap in program.capability_dependencies if cap != owner]
+                detached = replace(program, capability_dependencies=remaining,
+                                   capability_closure=self.registry.closure(remaining, profile=PROFILE).to_dict())
+                denial = bind(detached)
+                self.assertFalse(denial["strict"])
+                self.assertIn("capability:undeclared_runtime_dependency:" + owner, denial["blockers"])
+                self.assertNotIn("capability:closure_binding_mismatch", denial["blockers"])
+
+                # Independently withdraw one registry row with a freshly
+                # validated index and a spell that can still bind without it.
+                document = deepcopy(raw)
+                row = next(r for r in document["capabilities"] if r["id"] == owner)
+                self.assertEqual("trusted", row["status"])
+                row.update(status="blocked", blockers=["Withheld destruction follow-up dependency"])
+                withdrawn = build_verified_capability_registry(
+                    document, declaration_source=declarations, discovered_test_ids=known,
+                )
+                closure = withdrawn.closure((owner,), profile=PROFILE)
+                blocker = "status:" + owner + ":blocked"
+                self.assertIn(blocker, closure.blockers)
+                self.assertFalse(any("unverified" in reason for reason in closure.blockers))
+                residual = compile_oracle_card(record, capability_registry=withdrawn, capability_profile=PROFILE)
+                self.assertNotEqual("exact", residual.status)
+                reasons = [b for r in residual.material_residuals for b in r.blockers]
+                self.assertTrue({blocker, "capability:" + blocker}.intersection(reasons), reasons)
+                self.assertFalse(any("unverified" in reason for reason in reasons), reasons)
+                refused, _ = register_card(self.db, withdrawn, COLLECTIVE)
+                self.assertFalse(refused["strict_capability_ready"])
+                sibling, _ = register_card(self.db, withdrawn, independent)
+                self.assertTrue(sibling["strict_capability_ready"], sibling["blockers"])
+                self.assertEqual(baseline, bind(program))
+
+        restored, _ = register_card(self.db, self.registry, COLLECTIVE)
+        self.assertTrue(restored["strict_capability_ready"], restored["blockers"])
+
+
     def test_collective_original(self):
         record = self.db.lookup(COLLECTIVE, fuzzy=False)
         self.assertEqual("b1a6d794-0e48-4bbe-b3a3-d9957ed1bfbf", record.oracle_id)
         self.assertEqual(2, len(self.db.rulings(record)))
-        ir = self.assert_shared_capability_required(record.oracle_id, DESTRUCTION_RESULT_CAPABILITY)
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile=PROFILE)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
         node, = ir.faces[0].nodes
         self.assertTrue(node.lowerable)
         self.assertEqual((0, len(record.oracle_text)), (node.span.start, node.span.end))
@@ -314,9 +377,7 @@ class CommittedDestructionQuantityTests(InheritedNativeFixture, unittest.TestCas
         self.assertEqual("capability_closed", report["trust_basis"])
         program, = semantics.programs_for_oracle(record.oracle_id)
         self.assertIsNone(program.target_schema)
-        self.assertLessEqual({
-            "permanent.destroy.fixed_set", DESTRUCTION_RESULT_CAPABILITY, "token.creation.fixed_definition",
-        }, set(program.capability_dependencies))
+        self._check_collective_authorities(record, program)
         effect, = program.effects
         self.assertEqual("destroy_all", effect["op"])
         self.assertEqual(("creature",), tuple(effect["set"]["query"]["types_all"]))
@@ -356,6 +417,10 @@ class CommittedDestructionQuantityTests(InheritedNativeFixture, unittest.TestCas
         self.cast_for(game, "A", theft, [stolen.ref], reserve={"W": 2})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("A", game.state.cards[stolen.object_id].controller)
+        action = self.action(game, "A", spell)["id"]
+        for forged in ({"targets": [own.ref]}, {"x": 1}):
+            command = {"action_id": action, "pay": "auto", **forged}
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
         self.cast_for(game, "A", spell)
         self.assertFalse(game.state.stack[-1].targets)
         self.assertFalse(any(game.state.players["A"].mana_pool.values()))
@@ -366,8 +431,42 @@ class CommittedDestructionQuantityTests(InheritedNativeFixture, unittest.TestCas
                                  {"action_id": ability, "targets": [changed.ref], "pay": "auto"})
         self.resolve_top(game)
         self.assertIn("artifact", game.engine._effective_type_parts(game.state.cards[changed.object_id])[0])
+        # Resolve the same issued sweep twice. Remove only the follow-up
+        # snapshot's artifact exclusion, leaving destruction and the committed
+        # intersection, token definition and replacement system intact.
+        from quorune import destruction_sets
+        from quorune.rules.destruction_result_model import NONARTIFACT_CREATURES_SCOPE
+
+        snapshot = destruction_sets.snapshot_destruction_set
+        omitted = []
+
+        def without_artifact_exclusion(query, *, spec, **kwargs):
+            if spec != NONARTIFACT_CREATURES_SCOPE:
+                return snapshot(query, spec=spec, **kwargs)
+            unrestricted = replace(spec, query=replace(spec.query, excluded_types=()))
+            candidates = snapshot(query, spec=unrestricted, **kwargs)
+            omitted.append({row.object_id for row in candidates.permanents})
+            return candidates
+
+        before = authoritative_state_hash(game.state)
+        mutant = self.replay(game, load=True)
+        with patch.object(destruction_sets, "snapshot_destruction_set", without_artifact_exclusion):
+            self.assertIsNone(self.resolve(mutant))
+        self.assertIs(snapshot, destruction_sets.snapshot_destruction_set)
+        victims = (own, stolen, changed, other, artifact)
+        self.assertTrue(omitted)
+        for candidates in omitted:
+            self.assertEqual({card.object_id for card in victims}, candidates)
+        self.assertTrue(all(mutant.state.cards[card.object_id].zone == "graveyard" for card in victims))
+        mutation, = [event for event in mutant.state.events if event.code == "effect.permanent.destroy_set"]
+        self.assertEqual(5, mutation.details["destroyed_count"])
+        self._borg(mutant, 5)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+        # With the real filter restored, the printed artifact and the
+        # creature turned into an artifact still die and produce no tokens.
         self.assertIsNone(self.resolve(game))
-        for victim in (own, stolen, changed, other, artifact):
+        for victim in victims:
             self.assertEqual("graveyard", game.state.cards[victim.object_id].zone)
         self.assertIn(stolen.object_id, game.state.players["B"].zones["graveyard"])
         for permanent in (coating, land):
@@ -384,6 +483,16 @@ class CommittedDestructionQuantityTests(InheritedNativeFixture, unittest.TestCas
         victim = self.add(game.engine, "Grizzly Bears", seat="C")
         rest = self.add(game.engine, "Rest in Peace")
         leyline = self.add(game.engine, "Leyline of the Void", seat="B")
+        private = self.add(game.engine, "Generic Bound Growth", seat="C", zone="hand", ref="collective-private")
+
+        def check_views(current):
+            self.assertEqual(["pilot:C"], current.pending_principals())
+            self.assertIn(private.ref, json.dumps(current.packet("pilot:C", full=True)))
+            for principal in ("pilot:A", "pilot:B", "pilot:D", "spectator"):
+                packet = current.packet(principal, full=True)
+                self.assertIsNone(packet["decision"])
+                self.assertNotIn(private.ref, json.dumps(packet))
+
         game.state.players["B"].mana_pool["B"] = 1
         scenario.prepare_checkpoint(self, game, spell, skeletons, rest, leyline, mana={"C": 5, "W": 2})
         self.cast_for(game, "A", spell)
@@ -397,7 +506,9 @@ class CommittedDestructionQuantityTests(InheritedNativeFixture, unittest.TestCas
         self.assertEqual("battlefield", game.state.cards[victim.object_id].zone)
         self.assertEqual(1, game.state.cards[skeletons.object_id].regeneration_shields)
         self._borg(game, 0)
+        check_views(game)
         game = self.replay(game, load=True)
+        check_views(game)
         options = game.packet("pilot:C", full=True)["decision"]["ctx"]["options"]
         self.assertEqual(2, len(options))
         command = {"action_id": "choose", "replacement": options[0]["id"]}
@@ -414,6 +525,8 @@ class CommittedDestructionQuantityTests(InheritedNativeFixture, unittest.TestCas
         survivor = game.state.cards[skeletons.object_id]
         self.assertEqual(("battlefield", 0), (survivor.zone, survivor.regeneration_shields))
         self._borg(game, 1)
+        for principal in ("pilot:A", "pilot:B", "pilot:D", "spectator"):
+            self.assertNotIn(private.ref, json.dumps(game.packet(principal, full=True)))
         self.replay(game)
 
     def test_collective_tokens(self):
