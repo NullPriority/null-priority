@@ -267,6 +267,7 @@ class ResolutionLockedSetTests(InheritedNativeFixture, unittest.TestCase):
         return spell
 
     def test_wolf_original(self):
+        from quorune.characteristic_fragments import CharacteristicQuantityScope, CharacteristicQuantitySpec
         from quorune.object_predicate import ObjectQuerySpec
         from quorune.query_effect_amount_model import PublicQueryAmountSpec
 
@@ -295,8 +296,13 @@ class ResolutionLockedSetTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(amount, PublicQueryAmountSpec.from_dict(effect["toughness"]))
         self.assertTrue(amount.binding_id)
         self.assertEqual(-1, amount.coefficient)
-        self.assertEqual(("artifact", "creature"), amount.quantity.query.types_all)
-        self.assertEqual("source_controller", amount.quantity.controller_relation)
+        self.assertEqual(
+            CharacteristicQuantitySpec(
+                scope=CharacteristicQuantityScope.CONTROLLER_ZONE,
+                query=ObjectQuerySpec(zones=("battlefield",), types_all=("artifact", "creature")),
+            ),
+            amount.quantity,
+        )
         for changed in (
             card.oracle_text.replace(" until end of turn", ""),
             card.oracle_text.replace("until end of turn", "until your next upkeep"),
@@ -503,7 +509,7 @@ class ResolutionLockedSetTests(InheritedNativeFixture, unittest.TestCase):
                 ir = compile_oracle_card(card, capability_registry=denied, capability_profile=profile)
                 blockers = {b for residual in ir.material_residuals for b in residual.blockers}
                 self.assertNotEqual("exact", ir.status)
-                self.assertTrue(any(f"status:{owner}:blocked" in b for b in blockers), blockers)
+                self.assertIn(f"capability:status:{owner}:blocked", blockers)
                 self.assertFalse(any("evidence_index:unverified" in b for b in blockers), blockers)
                 self.assertFalse(strict(denied))
         self.assertTrue(strict(self.registry))
