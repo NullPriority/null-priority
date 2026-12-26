@@ -275,6 +275,7 @@ def _quantity_followup_plan(plan: IntentPlan) -> bool:
     from .rules.token_mill_repeat import TokenMillRepeatIntent
     from .source_sacrifice_model import FixedSourceSacrificeIntent
     from .rules.library_bottom_results import LibraryBottomResultIntent
+    from .rules.graveyard_return_subtype_draw import ReturnGraveyardCardSubtypeDrawIntent
     from .semantic_runtime.graveyard_card_result_intent import GraveyardCardCounterLifeIntent
     from .semantic_runtime.graveyard_exile_branch_intent import GraveyardExileBranchIntent
     from .semantic_runtime.graveyard_exile_token_intent import GraveyardExileTokenIntent
@@ -323,6 +324,7 @@ def _quantity_followup_plan(plan: IntentPlan) -> bool:
         or isinstance(intent, (EntryCountersIntent, TokenMillRepeatIntent, LibraryBottomResultIntent, EarthbendIntent, GraveyardCardCounterLifeIntent, GraveyardExileBranchIntent,
             GraveyardExileTokenIntent, GraveyardExileTypeOutcomeIntent, TargetedGraveyardExileOutcomeIntent,
             CommittedTargetExileIntent, ExileDistributedCopyIntent, ReturnedCreatureCounterIntent))
+        or isinstance(intent, ReturnGraveyardCardSubtypeDrawIntent)
         or isinstance(intent, RandomGraveyardReturnIntent) and intent.selection.exile_for_cast
         or isinstance(intent, GraveyardRecyclingIntent) and intent.recycling.gain_life_for_nonlands
         or isinstance(intent, DistributedTokenCreationIntent) and (
@@ -775,11 +777,17 @@ def _resume_semantic_replacement(
             "Replacement continuation stack object no longer exists"
         )
     host._validate_semantic_frame(restored.thaw_semantic_frame(), item)
+    from .effect_runtime.cast_spell_suspend import bind_suspension_counter_choice
+
+    current_effect = restored.thaw_effect()
     try:
-        validate_counter_event_subjects(host, restored.batch.events)
+        replay = bind_suspension_counter_choice(host, item, current_effect, selection, restored.batch.events)
+        if replay is None:
+            validate_counter_event_subjects(host, restored.batch.events)
+        else:
+            selection = replay
     except CounterPlacementError as exc:
         raise error_type(str(exc)) from exc
-    current_effect = restored.thaw_effect()
     life_answers = current_effect.pop("_life_answers", None)
     from .rules.library_bottom_results import library_bottom_input_snapshot
 
