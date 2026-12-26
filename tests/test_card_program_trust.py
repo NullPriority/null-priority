@@ -1116,6 +1116,10 @@ class CardProgramTrustTests(unittest.TestCase):
         )
         self.assertIn(("prevention.damage.half_rounded_up.v1", "prevention.damage.fixed"), component_families)
         self.assertIn(
+            ("continuous.characteristics.linked-exile-modifier.v1", "continuous.characteristics.linked_exile_modifier"),
+            component_families,
+        )
+        self.assertIn(
             ("participation.draw-step.command-emblem.v1", "participation.draw_step.command_emblem"),
             component_families,
         )
@@ -1381,6 +1385,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "continuous.characteristics.conditional_chosen_designation",
                 "continuous.characteristics.linked_color_protection",
                 "continuous.characteristics.linked_exile_creature",
+                "continuous.characteristics.linked_exile_modifier",
                 "continuous.ability.linked_exile_activations",
                 "continuous.ability.linked_self_exile_activations",
                 "continuous.characteristics.linked_card_type_protection",

@@ -232,8 +232,16 @@ class P2WireSa75Tests(unittest.TestCase):
         blockers = {b for r in denied.faces[0].residuals for b in r.blockers}
         self.assertIn("capability:missing:" + CAP_ASSAULTRON_DOMINATOR, blockers)
         unregistered = compile_oracle_card(card, capability_registry=None, capability_profile=PROFILE)
-        self.assertIn("capability:" + CAP_ASSAULTRON_DOMINATOR,
-                      {b for r in unregistered.faces[0].residuals for b in r.blockers})
+        # Without a registry the generic trigger gate reports untrusted mechanics.
+        self.assertNotEqual("exact", unregistered.status)
+        attack = unregistered.faces[0].nodes[-1]
+        self.assertEqual(nodes[-1].template_id, attack.template_id)
+        self.assertFalse(attack.exact)
+        self.assertTrue(attack.residual_ids)
+        attack_blockers = {b for r in unregistered.material_residuals
+                           if r.residual_id in attack.residual_ids for b in r.blockers}
+        self.assertLessEqual({"mechanic:fixed-counter-event-trigger", "mechanic:fixed-optional-mana-payment"},
+                             attack_blockers)
 
     def test_p2_wire_sa_75_assaultron_dominator_rulings(self) -> None:
         attacker = {"id": "r1", "controller": "p1", "types": ("Artifact", "Creature"), "subtypes": ("Robot",)}

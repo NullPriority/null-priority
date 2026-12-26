@@ -323,6 +323,11 @@ def effect_descriptor_capability_dependencies(effect, registered):
 
     if versioned_rad_player_counter_effect(effect):
         return (*registered["capability_dependencies"], RAD_CAPABILITY)
+    if registered["operation"] == "remove_counters":
+        from ..rules.suspended_time_triggers import direct_removal_dependencies
+
+        if suspended := direct_removal_dependencies(effect):
+            return suspended
     if registered["operation"] == "exile_public_graveyard_card_result":
         from ..rules.graveyard_card_results import graveyard_card_counter_life_payload_dependencies
 

@@ -213,13 +213,15 @@ def _external_trigger(host, item, actor, version):
         from ..attack_transition_model import AttackTransitionEvent
 
         declaration = AttackTransitionEvent.from_dict(item.context.get("attack_transition"))
+        # Stack copies may retain the original triggered_ability kind (CR 707.10).
+        copied = item.kind == "triggered_ability_copy" or "copied_from_stack" in item.context
         if (not declaration.assignments or declaration.transition_id != item.context.get("event_id")
                 or item.context.get("controller") != declaration.active_player
                 or len(declaration.assignments) != item.context.get("attacker_count")
                 or version == CONTROLLER_LIBRARY_EXILE_VERSION and (
                     type(item.context.get("attacker_count")) is not int or not item.source_object_id
-                    or item.kind == "triggered_ability" and actor != declaration.active_player
-                    or item.kind == "triggered_ability_copy" and (
+                    or not copied and actor != declaration.active_player
+                    or copied and (
                         type(item.context.get("copied_from_stack")) is not str
                         or item.context["copied_from_stack"] in ("", item.ref)))
                 or version == LIBRARY_EXILE_VERSION and not any(

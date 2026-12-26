@@ -188,9 +188,12 @@ def execute_time_travel(host, intent):
         return
     prepared = prepare_counter_placements(host, additions, selections=intent.replacement_selections)
     placement = plan_prepared_counter_placement_commit(host, prepared)
-    removed = plan_counter_changes(host, removals).transitions
+    removal = plan_counter_changes(host, removals)
+    if removal.ledger != placement.state_plan.ledger:
+        raise GameRuleError("Time travel counter plans disagree on the current teams")
+    removed = removal.transitions
     placed = placement.state_plan.transitions
-    committed = commit_counter_changes(host, CounterStatePlan((*removed, *placed)))
+    committed = commit_counter_changes(host, CounterStatePlan((*removed, *placed), ledger=removal.ledger))
     # Observe battlefield removals after all simultaneous changes, before stabilization.
     dispatch_counter_removal_events(host, capture_counter_removal_events(host, committed))
     finish_counter_placement_commit(host, placement, placed, reason="Time travel")
