@@ -260,6 +260,8 @@ class CreatureMillPlayerTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertFalse(game.state.players["C"].in_game)
                 game = self.replay(game, load=True)
                 start = len(game.state.events)
+                libraries = {seat: tuple(player.zones["library"]) for seat, player in game.state.players.items()
+                             if player.in_game}
                 self.assertIsNone(self.resolve(game))
                 events = game.state.events[start:]
                 self.assertEqual(case in {"both", "only-player"}, any(
@@ -267,6 +269,18 @@ class CreatureMillPlayerTests(InheritedNativeFixture, unittest.TestCase):
                     and e.details.get("counter_kind") == "rules" for e in events))
                 self.assertEqual([("C", 3)] if case == "blink" else [],
                                  [(e.details["player"], e.details["count"]) for e in events if e.code == "card.mill"])
+                # CR 608.2b. A surviving creature target allows resolution, but the
+                # missing player does not become a new instruction to mill the controller.
+                self.assertEqual(int(case == "departed-player"), sum(
+                    e.code == "effect.target.skipped" and e.details.get("stack") == trigger
+                    and e.details.get("operation") == "mill" for e in events))
+                if case == "departed-player":
+                    self.assertTrue(any(e.code == "target.illegal" and e.details.get("stack") == trigger
+                                        and e.details.get("target") == "C" and e.details.get("group") == "clause_1"
+                                        for e in events))
+                for seat, before in libraries.items():
+                    expected_library = before[:-3] if case == "blink" and seat == "C" else before
+                    self.assertEqual(expected_library, tuple(game.state.players[seat].zones["library"]), seat)
                 if case != "both":
                     expected = "graveyard" if case == "departed-player" else "battlefield"
                     self.assertEqual(expected, game.state.cards[victim.object_id].zone)
