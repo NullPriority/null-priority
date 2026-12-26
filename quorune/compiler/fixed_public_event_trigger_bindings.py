@@ -336,6 +336,16 @@ def _public_spell_action_spec(material_line: str, *, card_name: str | None) -> F
         return _spell_spec("spell.cast_or_copy", "opponent_instant_or_sorcery_action", "they lose 1 life.",
                            "fixed-counter-magecraft-spell-action-trigger-v1", _SPELL_ACTION_MECH,
                            condition=opponent_spell_action_condition())
+    copied = re.fullmatch(
+        r"Whenever you copy an instant spell, (?P<body>put a \+1/\+1 counter on (?P<source>.+)\.)",
+        material_line, re.IGNORECASE,
+    )
+    if copied and _source_subject(copied["source"], card_name=card_name):
+        from ..rules.event_spell_copy import INSTANT_COPY_COUNTER_TEMPLATE, controller_instant_copy_condition
+
+        return _spell_spec("spell.cast_or_copy", "controller_copies_instant", copied["body"],
+                           INSTANT_COPY_COUNTER_TEMPLATE, _SPELL_ACTION_MECH,
+                           condition=controller_instant_copy_condition())
     if magecraft := _MAGECRAFT_TRIGGER.fullmatch(material_line):
         return _spell_spec("spell.cast_or_copy", "magecraft_instant_or_sorcery", magecraft.group("body"),
                            "fixed-counter-magecraft-spell-action-trigger-v1", _SPELL_ACTION_MECH,
@@ -783,6 +793,19 @@ def _paid_artifact_entrant_copy_spec(material_line: str) -> FixedPublicEventBind
                       template="fixed-counter-artifact-entry-trigger-v1", condition=entry_condition())
 
 
+def _nontoken_artifact_entry_spec(material_line: str) -> FixedPublicEventBindingSpec | None:
+    match = re.fullmatch(
+        r"Whenever a nontoken artifact you control enters, (?P<body>put a quest counter on this enchantment\..+)",
+        material_line, re.I,
+    )
+    if match is None:
+        return None
+    from ..rules.source_counter_token_threshold import VARIANT, entry_condition
+
+    return _zone_spec("artifact.enter", VARIANT, match["body"],
+                      template="fixed-counter-artifact-entry-trigger-v1", condition=entry_condition())
+
+
 def _other_nontoken_creature_entry_spec(material_line: str) -> FixedPublicEventBindingSpec | None:
     from ..token_copy_recipient_model import OTHER_NONTOKEN_CREATURE_ENTRY, other_nontoken_creature_entry_condition
 
@@ -801,6 +824,7 @@ def _closed_public_zone_event_spec(
         or _controlled_entry_spec(material_line)
         or _other_nontoken_creature_entry_spec(material_line)
         or _paid_artifact_entrant_copy_spec(material_line)
+        or _nontoken_artifact_entry_spec(material_line)
         or _graveyard_departure_spec(material_line)
     )
 

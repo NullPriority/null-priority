@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 
-from .reanimation_followup import BattlefieldEntryFollowup
+from .reanimation_followup import BattlefieldEntryFollowup, LandfallHandEntry
 from .attacking_card_entry import (
     ATTACKING_CARD_ENTRY_CAPABILITY, ATTACKING_HAND_RETURN_VERSION, DelayedAttackingHandReturn,
     decode_hand_attacking_entry,
@@ -17,6 +17,7 @@ HAND_ENTRY_FOLLOWUP_VERSION = 2
 DISTINCT_LAND_ENTRY_TEMPLATE = "private-hand-entry-distinct-land-counters-v1"
 HAND_ENTRY_SUBTYPE_LIFE_VERSION = 4
 HAND_ENTRY_DRAW_REPEAT_VERSION = 5
+LANDFALL_HAND_ENTRY_VERSION = 7
 HAND_ENTRY_DRAW_REPEAT_CAPABILITY = "zone.move.repeat_private_land_entry_draw"
 HAND_ENTRY_DRAW_REPEAT_MECHANICS = ("fixed-private-hand-entry", "fixed-public-zone-move")
 HAND_ENTRY_DRAW_REPEAT_DEPENDENCIES = (
@@ -105,7 +106,7 @@ def _decode_subtype_life(effect: Mapping) -> HandEntrySubtypeLife:
 
 def decode_hand_entry_followup(
     effect: Mapping,
-) -> BattlefieldEntryFollowup | HandEntrySubtypeLife | HandEntryDrawRepeat | DelayedAttackingHandReturn | None:
+) -> BattlefieldEntryFollowup | HandEntrySubtypeLife | HandEntryDrawRepeat | DelayedAttackingHandReturn | LandfallHandEntry | None:
     if decode_hand_attacking_entry(effect):
         if effect["schema_version"] == ATTACKING_HAND_RETURN_VERSION:
             return DelayedAttackingHandReturn.from_dict(effect["followup"])
@@ -116,6 +117,16 @@ def decode_hand_entry_followup(
     version = effect.get("schema_version")
     if fields != HAND_ENTRY_FOLLOWUP_FIELDS or type(version) is not int:
         raise ValueError("Private hand entry requires its complete versioned follow-up")
+    if version == LANDFALL_HAND_ENTRY_VERSION:
+        from ..object_predicate import ObjectQuerySpec
+        from ..replacement.immutable import FrozenMap
+
+        query = effect.get("hand_entry_query" if effect.get("op") == "move" else "query")
+        creature = ObjectQuerySpec(zones=("hand",), types_all=("creature",)).canonical_dict()
+        if (not isinstance(query, Mapping) or FrozenMap(query) != FrozenMap(creature)
+                or effect.get("tapped") is not False):
+            raise ValueError("Landfall hand entry requires the original untapped creature selection")
+        return LandfallHandEntry.from_dict(effect["followup"])
     if version == HAND_ENTRY_SUBTYPE_LIFE_VERSION:
         return _decode_subtype_life(effect)
     if version == HAND_ENTRY_DRAW_REPEAT_VERSION:
@@ -242,9 +253,10 @@ def distinct_land_entry_capabilities(effects, target_schema, active_zone, cost, 
         {**cost, "text": "{T}", "mana": {**cost["mana"], "GENERIC": 0}},
     ):
         return ()
-    return fixed_private_hand_entry_node_capabilities(
+    hand = fixed_private_hand_entry_node_capabilities(
         effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
     )
+    return (*hand, "activation.mana_cost.static_generic", "activation.tap_untap_cost.haste") if hand else ()
 
 
 def distinct_land_entry_runtime_dependencies(program):
@@ -272,6 +284,28 @@ def distinct_land_entry_runtime_dependencies(program):
     return required
 
 
+def landfall_hand_entry_dependencies(program):
+    from ..replacement.immutable import FrozenMap
+    from .effect_shape_walkers import nested_effects
+    from .landfall_plains_return import LAND_CONDITION
+    from .reanimation_followup import LANDFALL_ENTRY_CAPABILITY, landfall_entry_dependencies
+
+    if (LANDFALL_ENTRY_CAPABILITY not in getattr(program, "capability_dependencies", ())
+            and not any(row.get("op") == "put_card_from_hand" and row.get("schema_version") == LANDFALL_HAND_ENTRY_VERSION
+                        for row in nested_effects(program.effects))):
+        return ()
+    if (len(program.effects) != 1 or (program.event, program.active_zone) != ("land.enter", "battlefield")
+            or program.handlers or program.trigger_limit is not None or program.target_schema is not None
+            or program.cost_schema is not None or FrozenMap(program.event_condition or {}) != LAND_CONDITION):
+        raise ValueError("The linked hand entry requires the original controller's land entry")
+    effect = program.effects[0]
+    if (set(effect) != {"op", "player", "query", "tapped", "schema_version", "followup"}
+            or effect["op"] != "put_card_from_hand" or effect["player"] != "$controller"
+            or not isinstance(decode_hand_entry_followup(effect), LandfallHandEntry)):
+        raise ValueError("Landfall requires the entire private entry and linked result")
+    return landfall_entry_dependencies()
+
+
 def hand_entry_followup_runtime_dependencies(program):
     """Recover the minimum runtime authority from nested effect payloads."""
     from .public_zone_move_capability_shapes import fixed_private_hand_entry_node_capabilities
@@ -281,6 +315,7 @@ def hand_entry_followup_runtime_dependencies(program):
         raise ValueError("The repeat requires its exact original self-entry effect")
 
     required = set(departure_draw_land_bounded_hand_runtime_dependencies(program))
+    required.update(landfall_hand_entry_dependencies(program))
     required.update(distinct_land_entry_runtime_dependencies(program))
 
     def visit(value):
@@ -289,7 +324,11 @@ def hand_entry_followup_runtime_dependencies(program):
                 owned = fixed_private_hand_entry_node_capabilities(effects=(value,), target_schema=None,
                     mechanic_ids=("fixed-private-hand-entry", "fixed-public-zone-move"))
                 followup = decode_hand_entry_followup(value)
-                if isinstance(followup, HandEntryDrawRepeat):
+                if isinstance(followup, LandfallHandEntry):
+                    from .reanimation_followup import LANDFALL_ENTRY_CAPABILITY
+
+                    valid = LANDFALL_ENTRY_CAPABILITY in owned and LANDFALL_ENTRY_CAPABILITY in required
+                elif isinstance(followup, HandEntryDrawRepeat):
                     valid = (
                         set(HAND_ENTRY_DRAW_REPEAT_DEPENDENCIES) <= set(owned)
                         and _hand_land_entry_draw_repeat_program_matches(program)

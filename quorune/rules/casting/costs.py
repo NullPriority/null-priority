@@ -410,7 +410,8 @@ def _cast_schema_and_mechanics(
         with_fixed_public_alternative_costs,
     ):
         schema = (
-            augment(host, card, schema, suppress_source_costs=suppress_source_costs, seat=seat)
+            augment(host, card, schema, suppress_source_costs=suppress_source_costs, seat=seat,
+                    cast_type_line=cast_type_line)
             if augment is with_replicate_cost_schema
             else augment(host, card, schema, suppress_source_costs=suppress_source_costs)
         )

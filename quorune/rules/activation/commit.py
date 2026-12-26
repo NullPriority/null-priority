@@ -624,9 +624,15 @@ def _pay_activation_object_choices(host, proposal, source, ability, response):
             if materials != craft_materials(host, proposal.seat, source, ability, response):
                 raise ActivationProposalError("Craft material changed during payment")
         from .. import artifact_model_activation as model
+        from ...delayed_object_model import PAID_RETURN_CAPABILITY
+        from ..sacrifice_battlefield_return import pay_delayed_sacrifice
+
+        payment_program = host.semantics.get(proposal.semantic_key) if proposal.semantic_key and ability.choices else None
         if model.kind(ability) == "paid":
             paid_objects = model.pay(host, proposal.seat, source, ability, response)
             paid_stat_context = model.receipt(host, paid_objects)
+        elif payment_program is not None and PAID_RETURN_CAPABILITY in payment_program.capability_dependencies:
+            paid_objects, paid_stat_context = pay_delayed_sacrifice(host, proposal, source, ability, response)
         else:
             paid_objects = _pay_selected_object_costs(host, proposal, source, ability, response)
         if materials:

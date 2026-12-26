@@ -344,6 +344,41 @@ def source_departure_land_bounded_hand_node(*, node_id, line, material_line, spa
     )
 
 
+def landfall_hand_entry_node(*, node_id, line, material_line, span, capability_registry,
+                             capability_profile, residuals):
+    from ..rules.hand_entry_followup import LANDFALL_HAND_ENTRY_VERSION, decode_hand_entry_followup
+    from ..rules.landfall_plains_return import LAND_CONDITION
+    from ..rules.reanimation_followup import (
+        LANDFALL_ENTRY_TEMPLATE, LandfallHandEntry, landfall_entry_dependencies,
+    )
+    from .gated_node import build_gated_triggered_node
+
+    text = " ".join(material_line.split()).casefold()
+    text = text.removeprefix("landfall — ").removeprefix("landfall - ")
+    prefix = "whenever a land you control enters, "
+    if not text.startswith(prefix):
+        return None
+    entry_text, separator, tail = text[len(prefix):].partition(". ")
+    if (not separator or entry_text != "you may put a creature card from your hand onto the battlefield"
+            or tail != ("that creature gains haste. at the beginning of the next end step, "
+                        "put it on the bottom of your library. when you do, draw a card.")):
+        return None
+    entry = fixed_private_hand_entry_effect_template(entry_text + ".")
+    if entry is None:
+        return None
+    effect = {**entry.effects[0], "schema_version": LANDFALL_HAND_ENTRY_VERSION,
+              "followup": LandfallHandEntry().to_dict()}
+    decode_hand_entry_followup(effect)
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, event="land.enter", event_condition=thaw_value(LAND_CONDITION),
+        effects=(effect,), template_id=LANDFALL_ENTRY_TEMPLATE,
+        mechanics=("cr-603-handling-triggered-abilities", "trigger-event-normalized-zone-change", *entry.mechanics),
+        dependencies=landfall_entry_dependencies(), capability_registry=capability_registry,
+        capability_profile=capability_profile, residuals=residuals,
+        reason="Landfall requires a private creature entry, linked haste, delayed return and reflexive draw",
+    )
+
+
 def fixed_private_hand_entry_followup_template(text):
     from ..rules.hand_entry_followup import HAND_ENTRY_FOLLOWUP_VERSION, decode_hand_entry_followup
     from .reanimation_followup_templates import fixed_battlefield_entry_followup

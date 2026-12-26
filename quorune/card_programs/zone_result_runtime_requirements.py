@@ -281,6 +281,7 @@ def _linked_zone_move_requirements(program, required, blockers):
 
 
 def _source_bound_zone_move_resolvers():
+    from ..rules.sacrifice_battlefield_return import paid_sacrifice_return_program_dependencies
     from ..rules.private_opponent_library_cast_shapes import private_opponent_library_cast_program_dependencies
     from ..rules.source_bound_delayed_return import source_bound_return_runtime_dependencies
     from ..rules.death_battlefield_return import death_battlefield_return_runtime_dependencies
@@ -297,6 +298,7 @@ def _source_bound_zone_move_resolvers():
         (reveal_program_dependencies, "hand_or_library_top_creature_reveal"),
         (private_opponent_library_cast_program_dependencies, 'private_opponent_library_cast'),
         (source_bound_return_runtime_dependencies, 'source_bound_delayed_return'),
+        (paid_sacrifice_return_program_dependencies, 'paid_sacrifice_end_step_return'),
         (target_death_return_runtime_dependencies, 'target_death_return_to_hand'),
         (death_battlefield_return_runtime_dependencies, 'death_battlefield_return'),
         (returned_toughness_life_program_dependencies, 'returned_toughness_life'),
@@ -312,6 +314,7 @@ def _hand_inspection_resolvers():
 
 
 def _zone_move_counter_and_return_resolvers():
+    from ..rules.graveyard_return_subtype_draw import graveyard_return_subtype_draw_runtime_dependencies
     from ..stack_counter import (
         announced_x_counter_runtime_dependencies, controller_poisoned_counter_runtime_dependencies,
         creature_count_counter_runtime_dependencies, greatest_permanent_mv_counter_runtime_dependencies,
@@ -340,6 +343,7 @@ def _zone_move_counter_and_return_resolvers():
     from ..rules.public_zone_move_capability_shapes import (
         artifact_haste_return_program_dependencies, chosen_color_permanent_return_runtime_dependencies,
         chosen_type_tap_state_runtime_dependencies,
+        exiled_flashback_hand_runtime_dependencies,
         selected_graveyards_draw_runtime_dependencies,
         targeted_same_turn_graveyard_return_runtime_dependencies,
         triggered_source_exile_runtime_dependencies,
@@ -373,9 +377,11 @@ def _zone_move_counter_and_return_resolvers():
         (chosen_color_permanent_return_runtime_dependencies, 'chosen_color_permanent_return'),
         (artifact_haste_return_program_dependencies, 'artifact_haste_return'),
         (chosen_type_tap_state_runtime_dependencies, 'chosen_type_tap_state'),
+        (exiled_flashback_hand_runtime_dependencies, 'exiled_flashback_hand'),
         (selected_graveyards_draw_runtime_dependencies, 'selected_graveyards_draw'),
         (targeted_same_turn_graveyard_return_runtime_dependencies, 'targeted_same_turn_graveyard_return'),
         (public_graveyard_return_runtime_dependencies, 'public_graveyard_return'),
+        (graveyard_return_subtype_draw_runtime_dependencies, 'graveyard_return_subtype_draw'),
         (opposing_graveyard_return_runtime_dependencies, 'opposing_graveyard_return'),
         (targeted_graveyard_cast_runtime_dependencies, 'targeted_graveyard_cast'),
         (graveyard_copy_cast_runtime_dependencies, 'graveyard_copy_cast'),

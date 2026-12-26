@@ -13,6 +13,7 @@ from ..rules.entrant_x_reflexive import ENTRANT_X_VARIANT
 from ..attack_batch_model import DIRECT_PLAYER_ATTACK_VARIANTS
 from ..dungeon_progress import DUNGEON_COMPLETION_TRIGGER_VARIANT
 from ..token_copy_recipient_model import OTHER_NONTOKEN_CREATURE_ENTRY
+from ..rules import source_counter_token_threshold
 from ..rules.opponent_blight import OPPONENT_BLIGHT_ENTRY_VARIANT
 from ..rules.event_subscriptions import (
     COMBAT_PARTICIPANT_DAMAGE_VARIANT, CREATURE_DEATH_OR_LIBRARY_GRAVEYARD_VARIANT,
@@ -27,6 +28,7 @@ ATTACHED_CREATURE_ATTACK_VARIANTS = frozenset({"enchanted_creature_attacks", "eq
 
 PUBLIC_EVENT_BINDING_CLOSURE_VARIANTS = frozenset(
     {
+        "controller_copies_instant",
         'source_attacks_unblocked',
         'source_or_controlled_commander_attacks_alone',
         PHASE_IN_TOKEN_VARIANT,
@@ -63,6 +65,7 @@ PUBLIC_EVENT_BINDING_CLOSURE_VARIANTS = frozenset(
         'controlled_token_enters',
         "another_controlled_colorless_creature_enters",
         "other_controlled_nontoken_artifact_creature_or_vehicle_enters",
+        source_counter_token_threshold.VARIANT,
         OTHER_NONTOKEN_CREATURE_ENTRY,
         "another_controlled_creature_power_at_most",
         ENTRANT_X_VARIANT,
@@ -204,6 +207,9 @@ def fixed_public_event_allows_counter_placement(binding, effects, target_schema,
     from ..rules.tap_state_capability_shapes import is_source_untap_counter_sequence
     from ..rules.well_rested_untap import has_instructions as has_granted_untap_instructions
     from ..unblocked_attacker_model import UNBLOCKED_ATTACKER_EVENT, unblocked_defender_poison_effect
+    if source_counter_token_threshold.matches_entry(binding):
+        return source_counter_token_threshold.ordered_result(effects, target_schema)
+
     if binding.event.value == "damage.dealt.self" and binding.variant == "source_damage_player":
         from ..rules.event_player_result_shapes import damaged_player_poison
 

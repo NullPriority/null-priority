@@ -143,6 +143,13 @@ def resolve_semantic_value(host: SemanticValueHost, value: Any, item: Any) -> An
             return resolve_experience_amount(host, value, item)
         except (KeyError, TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
+    from ..rules import source_counter_token_threshold
+
+    if source_counter_token_threshold.uses(value):
+        try:
+            return source_counter_token_threshold.resolve(host, value, item)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     from ..rules import opponent_hand_threshold_draw, opponent_power_treasure
 
     if opponent_hand_threshold_draw.uses(value):

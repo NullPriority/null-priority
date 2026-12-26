@@ -847,5 +847,188 @@ class PrivateHandCollectionRuntimeTests(unittest.TestCase):
         self.assertEqual("battlefield", session.state.cards[own_creature.object_id].zone)
         self.replay(session, load=True)
 
+
+@bind_witness_methods(PrivateHandCollectionRuntimeTests, "session", "add", "ready", "checkpoint",
+                      "resolve", "replay", "cast", "choose", "_arex_scene")
+class ThreeLandEntryTests(unittest.TestCase):
+    """Use the selected original catalog in both lanes, including the mutation controls."""
+
+    register_fixture_cards_on_add = True
+
+    @classmethod
+    def setUpClass(cls):
+        from common import DB_PATH
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+
+        cls.db = cls.enterClassContext(CardDatabase(DB_PATH))
+        cls.registry = load_default_capability_registry()
+        leader = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Private land entries",
+            [DeckEntry(leader, 1, "commander"), DeckEntry("Plains", 99)], [leader])
+
+    def _compile_entry(self):
+        record = self.db.by_oracle_id(AREX_ID)
+        self.assertEqual(AREX, record.name)
+        return compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+
+    def test_arex_specialist_requires_each_direct_owner(self):
+        from inherited_composition_fixture import InheritedNativeFixture
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.compiler.hand_entry_collection_templates import private_hand_collection_template
+        from quorune.rules.private_hand_entry_shapes import (
+            DRAW_THEN_LAND_ENTRY_CAPABILITY, DRAW_THEN_LAND_ENTRY_TEMPLATE,
+            draw_then_land_entry_runtime_dependencies, private_hand_collection_node_capabilities,
+        )
+
+        game, source, _ = self._arex_scene(291080, draws=("Island", "Plains", "Swamp"))
+        program, = (p for p in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if p.event == "permanent.enter.self")
+        self.assertTrue(game.engine.semantic_program_is_current_trusted(program))
+        ir = self._compile_entry()
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = (n for n in ir.faces[0].nodes if n.template_id == DRAW_THEN_LAND_ENTRY_TEMPLATE)
+        required = {
+            DRAW_THEN_LAND_ENTRY_CAPABILITY, "zone.draw.library_to_hand",
+            "zone.move.private_hand_collection", "zone.move.fixed_private_hand_choice",
+            "zone.change.destination_replacement", "attachment.aura.typed_restriction",
+            "trigger.event.normalized_zone_change", "trigger.placement.apnap",
+        }
+        self.assertEqual(required, set(draw_then_land_entry_runtime_dependencies(program)))
+        self.assertLessEqual(required, set(node.capability_dependencies))
+        self.assertNotIn("quantity_expression.distinct_public_names", node.capability_dependencies)
+        draw, entry = node.effects
+        spec = entry["selection"]
+        self.assertEqual((4, 3, True), (spec["schema_version"], spec["maximum"], spec["tapped"]))
+        self.assertIsNone(private_hand_collection_template(
+            "You may put up to three land cards from your hand onto the battlefield tapped."))
+        self.assertFalse(private_hand_collection_node_capabilities(
+            effects=(entry,), target_schema=None, mechanic_ids=node.mechanics))
+        self.assertFalse(private_hand_collection_node_capabilities(
+            effects=(draw, entry), target_schema={"count": 1}, mechanic_ids=node.mechanics))
+
+        def bind(value):
+            return bind_semantic_program_runtime(value, capability_registry=self.registry, profile="commander_review")
+
+        self.assertTrue(bind(program)["strict"])
+        for key in sorted(required):
+            with self.subTest(blocked=key):
+                InheritedNativeFixture.assert_shared_capability_required(self, AREX_ID, key)
+            with self.subTest(undeclared=key):
+                remaining = [k for k in program.capability_dependencies if k != key]
+                closure = self.registry.closure(remaining, profile="commander_review").to_dict()
+                denied = bind(replace(program, capability_dependencies=remaining, capability_closure=closure))
+                self.assertFalse(denied["strict"])
+                self.assertIn("capability:undeclared_runtime_dependency:" + key, denied["blockers"])
+        self.assertTrue(bind(program)["strict"])
+
+    def test_arex_omitted_draw_entry_compiler_is_detected_and_restored(self):
+        from quorune.compiler import hand_entry_templates as owner
+        from quorune.rules.private_hand_entry_shapes import DRAW_THEN_LAND_ENTRY_TEMPLATE
+
+        original = owner.fixed_draw_then_hand_entry_template
+        baseline = self._compile_entry()
+        self.assertEqual("exact", baseline.status)
+        calls = []
+
+        def omit(text, *, entry_collection=False):
+            if entry_collection and " ".join(text.split()).casefold().startswith("draw three cards."):
+                calls.append(text)
+                return None
+            return original(text, entry_collection=entry_collection)
+
+        with patch.object(owner, "fixed_draw_then_hand_entry_template", new=omit):
+            absent = self._compile_entry()
+            self.assertTrue(calls)
+            self.assertNotEqual("exact", absent.status)
+            self.assertNotIn(DRAW_THEN_LAND_ENTRY_TEMPLATE, {n.template_id for n in absent.faces[0].nodes})
+        self.assertIs(owner.fixed_draw_then_hand_entry_template, original)
+        self.assertEqual(baseline.semantic_hash, self._compile_entry().semantic_hash)
+
+    def _play_three_lands(self):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        game, source, drawn = self._arex_scene(291081, draws=("Island", "Plains", "Swamp"))
+        held = self.add(game.engine, "Mountain", zone="hand", ref="original-held-land")
+        game.state.players["A"].land_plays_remaining = 1
+        decision = self.cast(game, source, AREX_COST)
+        self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
+        expected = [held, *drawn]
+        self.assertCountEqual([c.object_id for c in expected],
+                              game.state.players["A"].zones["hand"], "third draw missing")
+        schema = game.packet("pilot:A", full=True)["decision"]["legal_actions"][0]["choice_schema"]
+        self.assertEqual((0, 3, True), (schema["minimum"], schema["maximum"], schema["optional"]),
+                         "three-card offer lost")
+        self.assertCountEqual([c.ref for c in expected], schema["legal_refs"])
+        for seat in "BCD":
+            view = game.packet("pilot:" + seat, full=True)
+            self.assertIsNone(view["decision"])
+            for c in expected:
+                self.assertNotIn(c.ref, json.dumps(view))
+        chosen = expected[:3]
+        refs = [c.ref for c in chosen]
+        for seat, cards in (("B", refs), ("A", [c.ref for c in expected]), ("A", [held.ref, held.ref])):
+            assert_rejected_action_preserves_state_hash(
+                self, game, "pilot:" + seat, {"action_id": "choose", "cards": cards})
+        self.assertIsNone(self.choose(game, refs))
+        arrivals = [game.state.cards[c.object_id] for c in chosen]
+        self.assertEqual([("battlefield", "A")] * 3, [(c.zone, c.controller) for c in arrivals])
+        self.assertEqual([True] * 3, [c.tapped for c in arrivals], "tapped instruction lost")
+        self.assertEqual(1, len({c.zone_timestamp for c in arrivals}))
+        self.assertEqual([drawn[-1].object_id], game.state.players["A"].zones["hand"])
+        self.assertEqual(1, game.state.players["A"].land_plays_remaining)
+        for seat in "BCD":
+            view = json.dumps(game.packet("pilot:" + seat, full=True))
+            self.assertNotIn(drawn[-1].ref, view)
+            for ref in refs:
+                self.assertIn(ref, view)
+        self.replay(game, load=True)
+
+    def test_arex_selected_catalog_private_batch_and_replay(self):
+        self._play_three_lands()
+
+    def test_arex_runtime_omissions_are_detected_and_restored(self):
+        from quorune.semantic_choices import hand_entry_collections as choices
+        from quorune.semantic_choices import simultaneous_movement as moves
+        from quorune.semantic_runtime import generic
+
+        count, choice, prepare = generic._count, choices.ObjectChoice, moves._prepare_private_hand_entry
+        hits = []
+
+        def two_draws(effect):
+            n = count(effect)
+            if n == 3 and effect.get("op") == "draw" and effect.get("private") is True:
+                hits.append("draw")
+                return 2
+            return n
+
+        def two_slots(**kwargs):
+            if kwargs.get("maximum") == 3 and kwargs.get("field_name") == "cards":
+                hits.append("limit")
+                kwargs["maximum"] = 2
+            return choice(**kwargs)
+
+        def untapped(host, intent, cards, entry):
+            mover = prepare(host, intent, cards, entry)
+            if intent.selection.maximum == 3 and entry.get("tapped") is True:
+                hits.append("entry")
+                entry["tapped"] = False
+            return mover
+
+        self._play_three_lands()
+        for label, owner, name, mutant, message in (
+            ("draw", generic, "_count", two_draws, "third draw missing"),
+            ("limit", choices, "ObjectChoice", two_slots, "three-card offer lost"),
+            ("entry", moves, "_prepare_private_hand_entry", untapped, "tapped instruction lost"),
+        ):
+            with self.subTest(omitted=label):
+                hits.clear()
+                original = getattr(owner, name)
+                with patch.object(owner, name, new=mutant), self.assertRaisesRegex(AssertionError, message):
+                    self._play_three_lands()
+                self.assertEqual({label}, set(hits))
+                self.assertIs(getattr(owner, name), original)
+                self._play_three_lands()
+
 if __name__ == "__main__":
     unittest.main()

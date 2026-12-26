@@ -183,10 +183,53 @@ def _quoted_demon_death_node(parent):
     )
 
 
+def _fixed_token_ability_children(parent, capability_registry, capability_profile):
+    """Resolve only the quoted abilities of the exact fixed-token recipes."""
+    from dataclasses import replace
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from .ir_model import OracleNode, SourceSpan
+
+    def quote(text):
+        start = parent.span.start + parent.text.index(text)
+        return SourceSpan(start, start + len(text), parent.span.line)
+
+    if parent.template_id == "p2-b2-18-girl-chapter-1-human-noble-v1":
+        from .vanishing_nodes import vanishing_lifecycle_nodes
+
+        text = "vanishing 3"
+        lifecycle = vanishing_lifecycle_nodes(
+            node_id=parent.node_id, line=text, span=quote(text), residuals=[],
+            capability_registry=capability_registry, capability_profile=capability_profile,
+        )
+        return tuple(replace(child, kind="granted_triggered_ability",
+                             node_id=f"{parent.node_id}:token-ability:{index}")
+                     for index, child in enumerate(lifecycle, 1))
+    if parent.template_id == "p2-b2-18-girl-chapter-2-horse-horsemanship-v1":
+        from ..semantic_runtime.tokens_counters_girl_master_runtime import GIRL_HORSE_TEXT, girl_horse_static_descriptor
+
+        text, handler = GIRL_HORSE_TEXT, girl_horse_static_descriptor()
+        capabilities = ("combat.block.horsemanship", "continuous.ability.fixed_query_keyword_grant")
+    elif parent.template_id == "p2-b3-01-the-rani-mark-token-v1":
+        from ..semantic_runtime.combat_triggers_06_runtime import mark_static_descriptor
+
+        text, handler = "Enchanted creature gets +2/+2 and is goaded.", mark_static_descriptor()
+        capabilities = ("continuous.attached.fixed_characteristics",)
+    else:
+        return ()
+    return (OracleNode(
+        node_id=parent.node_id + ":token-static:1", kind="granted_static_ability",
+        text=text, span=quote(text), active_zone="battlefield", event="characteristics.evaluate",
+        lowerable=True, exact=True, template_id=parent.template_id + "-token-static",
+        handlers=(handler,), capability_dependencies=capabilities,
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+    ),)
+
+
 def generated_node_groups(
     face: Any,
     *,
     ability_id_for: Callable[[Any], str | None],
+    capability_registry=None, capability_profile="commander_review",
 ) -> tuple[tuple[Any, ...], ...]:
     """Group source nodes that describe one physical spell ability."""
 
@@ -206,6 +249,13 @@ def generated_node_groups(
             if (node.template_id == "p2-b2-08-clavileno-attack-bless-vampire-v1"
                     and node.exact and node.lowerable and not node.residual_ids):
                 groups.append([_quoted_demon_death_node(node)])
+            if (node.template_id in {
+                    "p2-b2-18-girl-chapter-1-human-noble-v1", "p2-b2-18-girl-chapter-2-horse-horsemanship-v1",
+                    "p2-b3-01-the-rani-mark-token-v1",
+            } and node.exact and node.lowerable and not node.residual_ids):
+                groups.extend([child] for child in _fixed_token_ability_children(
+                    node, capability_registry, capability_profile,
+                ))
     return tuple(tuple(group) for group in groups)
 
 
@@ -805,7 +855,9 @@ def programs_from_generated_ir(
             kind=node.kind, face_id=face.face_id, line=node.span.line,
             static_declaration=is_static_declaration(node), node_id=node.node_id,
         )
-        for nodes in generated_node_groups(face, ability_id_for=ability_id_for):
+        for nodes in generated_node_groups(
+                face, ability_id_for=ability_id_for, capability_registry=capability_registry,
+                capability_profile=capability_profile):
             program = program_from_generated_node_group(
                 record=record, face=face, nodes=nodes, ir=ir, rulings_hash=rulings_hash,
                 authored_by=authored_by, trust_level=trust_level,

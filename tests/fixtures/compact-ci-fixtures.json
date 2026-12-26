@@ -5212,6 +5212,34 @@
       "symbol": "PhyrexianSelectedZoneChangeCostTests.test_three_exact_originals_keep_each_price_component_and_all_printed_abilities"
     },
     {
+      "card_names": [],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [
+        "169a26d2-7bc9-4403-9c92-98d4bd5ca4f3",
+        "8d38194e-b607-4ff4-9c19-0e8636d463bf",
+        "dd01ef1f-f6be-498f-82e0-dc04833e685f",
+        "e103f422-85c0-43f8-8a2f-8b7863e503fa"
+      ],
+      "rationale": "The four land ability tables identify the original Oracle records for twelve printed and granted programs.",
+      "source": "tests/test_preflight_v080.py",
+      "symbol": "SemanticPreflightV2Tests.test_exact_land_lines_require_current_bound_entry_and_grant_pairs"
+    },
+    {
+      "card_names": [],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [
+        "169a26d2-7bc9-4403-9c92-98d4bd5ca4f3",
+        "8d38194e-b607-4ff4-9c19-0e8636d463bf",
+        "dd01ef1f-f6be-498f-82e0-dc04833e685f",
+        "e103f422-85c0-43f8-8a2f-8b7863e503fa"
+      ],
+      "rationale": "Each of the four land records is recompiled after withholding a required ability or substituting a sibling.",
+      "source": "tests/test_preflight_v080.py",
+      "symbol": "SemanticPreflightV2Tests.test_typed_land_source_coverage_rejects_missing_children_and_unrelated_siblings"
+    },
+    {
       "card_names": [
         "Gandalf, Goblins' Bane // Flameshape"
       ],

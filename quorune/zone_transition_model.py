@@ -71,6 +71,14 @@ def filter_prohibited_zone_transitions(host, changes, kinds, cause):
     return filter_triggered_token_moves(host, changes, kinds, cause)
 
 
+def validate_single_move_options(*, defer_control_sync: bool, entry_instruction: str | None) -> None:
+    """Validate move policies before looking up the requested object."""
+    if type(defer_control_sync) is not bool:
+        raise GameRuleError("Zone-move control synchronization policy must be boolean")
+    if entry_instruction is not None and entry_instruction not in ("transformed", "converted"):
+        raise GameRuleError("Entry face instruction must be transformed or converted")
+
+
 def validate_simultaneous_controllers(changes, controllers, aura_targets, active_seats):
     return ZoneTransitionModel.validate_controllers(changes, controllers, aura_targets, active_seats)
 

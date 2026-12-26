@@ -1959,7 +1959,7 @@ def _revalidate_cast_contracts(
     except ValueError as exc:
         raise CastProposalError(str(exc), reason='stale_multikicker_contract') from exc
     try:
-        validate_replicate_commit(host, card, selected_option)
+        validate_replicate_commit(host, card, selected_option, seat=proposal.seat, cast_type_line=proposal.type_line)
     except ValueError as exc:
         raise CastProposalError(str(exc), reason='stale_replicate_contract') from exc
     try:
@@ -2264,7 +2264,8 @@ def _prepare_cast_announcement(host, proposal, card, record, program, selected_o
         prepared_item.context.update(foretell_context or {})
         host.state.stack.append(prepared_item)
         pending_effects = PendingNextSpellReservation.reserve(host, proposal, card, type_line=proposal.type_line)
-        pending_effects.attach(host, proposal, card, consume=False)
+        from ...next_spell_costs import attach_reserved_spell_grants
+        attach_reserved_spell_grants(pending_effects, host, proposal, card, consume=False)
         placement = _PlacedSpell(prepared_item, card.logical_object_id, prepared_item.stack_id,
                                  _PlacedSpell.capture(prepared_item), payment)
         observe_cast_source_placement(host, prepared_item)
@@ -2584,9 +2585,9 @@ def _commit_cast_costs_and_stack_body(
     if prepared_item is None:
         host.state.stack.append(item)
         from .spell_context import PendingNextSpellReservation
-        PendingNextSpellReservation.reserve(host, proposal, card, type_line=proposal.type_line).attach(
-            host, proposal, card, consume=True,
-        )
+        from ...next_spell_costs import attach_reserved_spell_grants
+        reserved = PendingNextSpellReservation.reserve(host, proposal, card, type_line=proposal.type_line)
+        attach_reserved_spell_grants(reserved, host, proposal, card, consume=True)
     commit_cast_permissions(host, item, card, proposal, selected_option)
     if 'waterbend_payment' in selected_option:
         from ...waterbend import WaterbendPayment

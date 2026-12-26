@@ -56,6 +56,20 @@ def payload_dependencies(value):
     return DEPENDENCIES
 
 
+def source_death_token_capabilities(effect, target_schema, mechanic_ids):
+    """Return None for unrelated effects and no authority for invalid death tokens."""
+    if FIELD not in effect:
+        return None
+    if target_schema is not None or not {
+        "cr-111-tokens", "fixed-token-declaration-fragment", "cr-509-declare-blockers-step",
+    }.issubset(mechanic_ids):
+        return ()
+    try:
+        return payload_dependencies(effect)
+    except (TypeError, ValueError):
+        return ()
+
+
 def runtime_dependencies(program):
     if (CAPABILITY not in program.capability_dependencies and program.provenance.get("template_id") != TEMPLATE
             and not contains_nested_key((program.effects, program.handlers, program.target_schema), FIELD)):

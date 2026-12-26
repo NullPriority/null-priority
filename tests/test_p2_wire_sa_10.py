@@ -14,7 +14,16 @@ PROMISE_OF_KAHLESS_CAPS = ('spell.reanimate.optional_sac_klingon_or_warrior_retu
 SWORD_OF_KAHLESS_CAPABILITY = 'static.equipped.plus2_attack_top5_klingon_or_warrior_to_battlefield'
 SWORD_OF_KAHLESS_CAPS = ('continuous.attached.fixed_characteristics', 'static.equipped.plus2_attack_top5_klingon_or_warrior_to_battlefield', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 TRIBBLE_CLUSTER_CAPABILITY = 'trigger.dies.create_x_tribble_tokens_lki_power'
-TRIBBLE_CLUSTER_CAPS = ('token.creation.fixed_definition', 'trigger.dies.create_x_tribble_tokens_lki_power', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+TRIBBLE_CLUSTER_CAPS = (
+    TRIBBLE_CLUSTER_CAPABILITY,
+    'quantity_expression.scalar_effect_amount',
+    'trigger.event.normalized_zone_change',
+    'trigger.event.normalized_public_action',
+    'trigger.effect.fixed_event',
+    'trigger.placement.apnap',
+    'token.creation.fixed_definition',
+    'combat.declaration.typed_components',
+)
 TUVOK_CAPABILITY = 'trigger.etb.declare_attackers_reselect_up_to_two'
 TUVOK_CAPS = ('combat.attack.reselect_batch_recipients', 'combat.attack.reselect_recipient', 'trigger.etb.declare_attackers_reselect_up_to_two', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 USS_DEFIANT_CAPABILITY = 'trigger.etb.phase_out_self_and_up_to_one_creature'
@@ -115,7 +124,7 @@ class P2WireSA10CompilerTests(unittest.TestCase):
             if handler.source.startswith("p2_wire_specs.sa_01_14:sa-10-")
             for name in handler.face_names
         }
-        self.assertEqual(claimed, set(FAMILY_CARDS) - {"The Sword of Kahless", "U.S.S. Defiant, Mirror Migrant"})
+        self.assertEqual(claimed, set(FAMILY_CARDS) - {"The Sword of Kahless", "U.S.S. Defiant, Mirror Migrant", "Tribble Cluster"})
 
     def test_p2_wire_sa_10_all_cards_exact_with_caps(self) -> None:
         for card_name in FAMILY_CARDS:
@@ -145,14 +154,16 @@ class P2WireSA10CompilerTests(unittest.TestCase):
 
         tribble_ir = compile_oracle_card(
             self.db.lookup("Tribble Cluster"),
-            capability_registry=self.reg_with_caps,
+            capability_registry=load_default_capability_registry(),
             capability_profile="commander_review",
         )
         tribble_nodes = {n.node_id: n for n in tribble_ir.faces[0].nodes}
         self.assertEqual(tribble_nodes["front:n1"].template_id, "fixed-counter-step-trigger-v1")
         self.assertTrue(tribble_nodes["front:n1"].lowerable)
-        self.assertEqual(tribble_nodes["front:n2"].template_id, "p2-sa-10-tribble-cluster-dies-v1")
-        self.assertFalse(tribble_nodes["front:n2"].lowerable)
+        self.assertEqual(tribble_nodes["front:n2"].template_id, "source-death-power-declaration-tokens-v1")
+        self.assertTrue(tribble_nodes["front:n2"].lowerable)
+        self.assertEqual("creature.dies.self", tribble_nodes["front:n2"].event)
+        self.assertEqual(set(TRIBBLE_CLUSTER_CAPS), set(tribble_nodes["front:n2"].capability_dependencies))
 
         tuvok_ir = compile_oracle_card(
             self.db.lookup("Tuvok, Chief Tactical Officer"),

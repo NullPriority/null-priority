@@ -7504,6 +7504,8 @@
       "patterns": [
         "quorune/compiler/attached_granted_ability_nodes.py",
         "quorune/compiler/entry_copy_ability_nodes.py",
+        "quorune/entry_copy.py",
+        "quorune/semantic_runtime/entry_copy.py",
         "quorune/compiler/granted_static_costs.py",
         "quorune/compiler/nonleaf_effect_closure.py",
         "quorune/rules/granted_static_costs.py",
@@ -7511,13 +7513,19 @@
         "tests/fixtures/copiable-entry-ability-grant-cards.json",
         "tests/fixtures/granted-static-cost-cards.json",
         "tests/test_copiable_entry_ability_grants.py",
-        "tests/test_granted_static_costs.py"
+        "tests/test_granted_static_costs.py",
+        "tests/test_nested_entry_copy.py",
+        "tests/test_p2_wire_sa_02.py"
       ],
       "test_modules": [
         "test_additional_token_compiler",
         "test_card_program_trust",
         "test_copiable_entry_ability_grants",
         "test_copy_objects",
+        "test_distinct_land_names",
+        "test_legendary_snow_copy_entry",
+        "test_nested_entry_copy",
+        "test_p2_wire_sa_02",
         "test_fixed_controller_effect_sequences",
         "test_fixed_copy_type_exceptions",
         "test_granted_keyword_events",
@@ -11571,6 +11579,23 @@
         "test_fixed_source_characteristic_effects",
         "test_semantic_choice_characterization",
         "test_own_graveyard_type_return"
+      ]
+    },
+    {
+      "id": "graveyard-return-subtype-draw",
+      "patterns": [
+        "quorune/rules/graveyard_return_subtype_draw.py",
+        "quorune/compiler/fixed_instruction_program_closure.py",
+        "quorune/card_programs/zone_result_runtime_requirements.py",
+        "quorune/semantic_runtime/return_to_hand_handlers.py",
+        "quorune/return_to_hand.py",
+        "tests/test_b3_w6_cards.py"
+      ],
+      "test_modules": [
+        "test_b3_w6_cards",
+        "test_targeted_return_to_hand_effect_clauses",
+        "test_return_to_hand_rules",
+        "test_redirected_draws"
       ]
     },
     {
@@ -17792,6 +17817,12 @@
         "quorune/rules/opponent_event_mana_payment.py",
         "quorune/rules/event_spell_copy.py",
         "quorune/compiler/fixed_stack_spell_copy.py",
+        "quorune/compiler/fixed_counter_trigger_nodes.py",
+        "quorune/compiler/event_counter_results.py",
+        "quorune/compiler/fixed_public_event_trigger_bindings.py",
+        "quorune/compiler/public_event_closure_variants.py",
+        "quorune/spell_copy_engine_adapter.py",
+        "quorune/rules/spell_cast_events.py",
         "quorune/compiler/spell_cast_predicates.py",
         "quorune/rules/stack_spell_copy_shapes.py",
         "quorune/rules/prior_qualified_cast_copy.py",
@@ -17809,6 +17840,8 @@
         "test_fixed_stack_spell_copy",
         "test_fixed_counter_event_triggers",
         "test_fixed_counter_player_cast_triggers",
+        "test_qualified_spell_ordinals",
+        "test_ability_word_event_triggers",
         "test_card_program_trust"
       ]
     },
@@ -17861,14 +17894,24 @@
       "patterns": [
         "quorune/compiler/fixed_public_event_trigger_bindings.py",
         "quorune/compiler/attack_event_results.py",
+        "quorune/compiler/fixed_resolution_characteristic_queries.py",
+        "quorune/rules/fixed_resolution_characteristic_shapes.py",
         "tests/test_source_attack_alone.py",
-        "tests/fixtures/source-attack-alone-cards.json"
+        "tests/fixtures/source-attack-alone-cards.json",
+        "quorune/compiler/fixed_counter_trigger_nodes.py",
+        "tests/fixtures/declared-attacker-keyword-grants-cards.json",
+        "tests/test_p2_wire_sa_23.py",
+        "tests/test_p2_wire_sa_30.py"
       ],
       "test_modules": [
         "test_source_attack_alone",
         "test_qualified_attack_subjects",
         "test_fixed_counter_event_triggers",
-        "test_card_program_trust"
+        "test_card_program_trust",
+        "test_goro_goro_attack_activation",
+        "test_declared_attacker_keyword_grants",
+        "test_p2_wire_sa_23",
+        "test_p2_wire_sa_30"
       ]
     },
     {
@@ -19926,6 +19969,10 @@
         "quorune/delayed_object_model.py",
         "quorune/delayed_object_actions.py",
         "quorune/compiler/delayed_object_templates.py",
+        "quorune/compiler/activation_paid_sacrifice_results.py",
+        "quorune/rules/activation/commit.py",
+        "quorune/rules/sacrifice_battlefield_return.py",
+        "quorune/card_programs/zone_result_runtime_requirements.py",
         "quorune/compiler/trigger_result_templates.py",
         "quorune/compiler/fixed_public_event_trigger_bindings.py",
         "quorune/rules/occurrence_object_results.py",
@@ -19937,18 +19984,26 @@
         "quorune/rules/delayed_counter_shapes.py",
         "tests/test_delayed_counter_actions.py",
         "tests/test_delayed_counter_native.py",
-        "tests/fixtures/delayed-counter-action-cards.json"
+        "tests/fixtures/delayed-counter-action-cards.json",
+        "quorune/compiler/nonleaf_effect_closure.py",
+        "tests/test_p2_wire_sa_09.py"
       ],
       "test_modules": [
         "test_delayed_object_actions",
         "test_delayed_object_native",
+        "test_activation_paid_sacrifice_stats",
+        "test_delayed_public_exile_return_sets",
+        "test_source_death_delayed_hand_return",
+        "test_p2_wire_sa_09",
         "test_fixed_counter_event_triggers",
         "test_repeatable_object_action_triggers",
         "test_source_block_pair",
         "test_card_program_trust",
         "test_delayed_counter_actions",
         "test_delayed_counter_native",
-        "test_fixed_counter_removal_effects"
+        "test_fixed_counter_removal_effects",
+        "test_hand_entry_followup",
+        "test_command_zone_commander_return"
       ]
     },
     {
@@ -20645,6 +20700,7 @@
       "id": "source-counter-then-scalar-result",
       "patterns": [
         "quorune/compiler/source_counter_quantity_sequences.py",
+        "quorune/rules/source_counter_token_threshold.py",
         "quorune/compiler/declared_effect_amounts.py",
         "quorune/rules/token_creation_capability_shapes.py",
         "quorune/semantic_runtime/distributed_token_creation.py",
@@ -20652,14 +20708,27 @@
         "quorune/compiler/trigger_result_templates.py",
         "quorune/compiler/effect_template_composition.py",
         "tests/test_source_counter_quantity_sequences.py",
-        "tests/fixtures/source-counter-quantity-cards.json"
+        "tests/fixtures/source-counter-quantity-cards.json",
+        "quorune/compiler/fixed_public_event_trigger_bindings.py",
+        "quorune/compiler/public_event_closure_variants.py",
+        "quorune/rules/closed_effect_program_shapes.py",
+        "quorune/semantic_runtime/values.py",
+        "tests/test_p2_wire_sa_03.py",
+        "quorune/card_programs/descriptor_requirements.py"
       ],
       "test_modules": [
         "test_source_counter_quantity_sequences",
+        "test_source_counter_amounts",
+        "test_p2_wire_sa_03",
         "test_scalar_effect_amounts",
         "test_closed_effect_programs",
         "test_fixed_source_effect_sequences",
-        "test_card_program_trust"
+        "test_card_program_trust",
+        "test_fixed_token_creation_effects",
+        "test_token_entry_boundaries",
+        "test_history_entry_characteristics",
+        "test_fixed_replicate",
+        "test_borg_cube"
       ]
     },
     {
@@ -20896,11 +20965,13 @@
     {
       "id": "public-set-quantity-and-source-counter-modifiers",
       "patterns": [
+        "quorune/compiler/fixed_public_characteristic_sets.py",
         "quorune/compiler/public_query_effect_amounts.py",
         "quorune/compiler/scalar_effect_amounts.py",
         "quorune/compiler/source_counter_modifiers.py",
         "tests/test_public_set_quantity_results.py",
-        "tests/fixtures/public-set-quantity-cards.json"
+        "tests/fixtures/public-set-quantity-cards.json",
+        "tests/test_p2_wire_sa_01.py"
       ],
       "test_modules": [
         "test_public_set_quantity_results",
@@ -20908,7 +20979,8 @@
         "test_public_query_effect_amounts",
         "test_scalar_effect_amounts",
         "test_public_scalar_stat_definitions",
-        "test_card_program_trust"
+        "test_card_program_trust",
+        "test_p2_wire_sa_01"
       ]
     },
     {
@@ -21933,6 +22005,10 @@
     {
       "id": "next-eligible-spell-cost-reduction",
       "patterns": [
+        "quorune/compiler/fixed_public_multi_event_bindings.py",
+        "quorune/compiler/trigger_runtime_coverage.py",
+        "quorune/self_cast_reductions.py",
+        "quorune/rules/casting/spell_context.py",
         "quorune/next_spell_cost_model.py",
         "quorune/next_spell_costs.py",
         "quorune/compiler/next_spell_cost_templates.py",
@@ -21942,16 +22018,23 @@
         "quorune/rules/casting/commit.py",
         "quorune/rules/temporary_cast_restrictions.py",
         "tests/test_next_spell_cost_reductions.py",
-        "tests/fixtures/next-spell-cost-reduction-cards.json"
+        "tests/fixtures/next-spell-cost-reduction-cards.json",
+        "tests/test_p2_wire_sa_11.py"
       ],
       "test_modules": [
         "test_next_spell_cost_reductions",
+        "test_undaunted",
+        "test_rules_b8w4_casting",
+        "test_scheduled_event_pairs",
+        "test_p2_wire_sa_11",
         "test_fixed_spell_cost_reductions",
         "test_card_program_trust",
         "test_game_record_v3",
         "test_qualified_attack_subjects",
         "test_scalar_effect_amounts",
-        "test_public_query_effect_amounts"
+        "test_public_query_effect_amounts",
+        "test_fixed_replicate",
+        "test_squad_paid_entry_copy"
       ]
     },
     {
@@ -22581,6 +22664,8 @@
     {
       "id": "private-hand-collection-contract",
       "patterns": [
+        "quorune/rules/communicator_attack.py",
+        "tests/test_granted_attack_attachment_counters.py",
         "quorune/private_hand_entry_model.py",
         "quorune/compiler/hand_entry_collection_templates.py",
         "quorune/semantic_choices/hand_entry_collections.py",
@@ -22588,9 +22673,17 @@
         "quorune/semantic_runtime/private_hand_entry_intent.py",
         "quorune/rules/private_hand_entry_shapes.py",
         "tests/fixtures/private-hand-collection-cards.json",
-        "tests/test_private_hand_collections.py"
+        "tests/test_private_hand_collections.py",
+        "quorune/compiler/attached_granted_ability_nodes.py",
+        "quorune/semantic_runtime/stack_instruction_preparation.py",
+        "tests/test_p2_wire_sa_09.py",
+        "quorune/card_programs/binding.py",
+        "quorune/semantic_choices/engine_coordination.py"
       ],
       "test_modules": [
+        "test_granted_attack_attachment_counters",
+        "test_p2_wire_sa_09",
+        "test_event_spell_copy",
         "test_private_hand_collections",
         "test_fixed_entwine",
         "test_hand_entry_expansion",
@@ -25237,6 +25330,7 @@
       ],
       "test_modules": [
         "test_graveyard_exile_tokens",
+        "test_graveyard_target_token_copy",
         "test_graveyard_exile_branches",
         "test_fixed_token_creation_effects",
         "test_card_program_trust"
@@ -28721,6 +28815,33 @@
       ]
     },
     {
+      "id": "linked-graveyard-assimilation",
+      "patterns": [
+        "quorune/compiler/borg_assimilation.py",
+        "quorune/compiler/linked_death_upkeep.py",
+        "quorune/compiler/p2_wire_specs/sa_01_14.json",
+        "quorune/rules/borg_assimilation.py",
+        "quorune/rules/borg_entry_setting.py",
+        "quorune/rules/linked_death_upkeep.py",
+        "quorune/rules/p2_sa_01.py",
+        "quorune/semantic_choices/borg_assimilation.py",
+        "quorune/semantic_runtime/borg_return_intent.py",
+        "tests/test_borg_cube.py",
+        "tests/test_p2_wire_sa_01.py"
+      ],
+      "test_modules": [
+        "test_borg_cube",
+        "test_p2_wire_sa_01",
+        "test_ordinary_saddle",
+        "test_linked_ability_exile_state",
+        "test_rules_b12w5_assim_dmg",
+        "test_rules_rw607_linked",
+        "test_repair277_entry",
+        "test_repair279_links",
+        "test_repair281_linked"
+      ]
+    },
+    {
       "id": "linked-batch-ability-return",
       "patterns": [
         "quorune/compiler/linked_batch_departure_return.py",
@@ -29182,6 +29303,29 @@
       "test_modules": [
         "test_ward_discard_replay",
         "test_trigger_processing_owner"
+      ]
+    },
+    {
+      "id": "revealed-top-distinct-land-cast",
+      "patterns": [
+        "quorune/compiler/bound_trigger_result_templates.py",
+        "quorune/compiler/p2_wire_specs/sa_01_14.json",
+        "quorune/rules/shared_type_library*.py",
+        "quorune/rules/special_node_shapes.py",
+        "quorune/rules/distinct_public_names.py",
+        "quorune/rules/ripple_casting.py",
+        "quorune/rules/resolving_cast_payments.py",
+        "quorune/semantic_choices/shared_type_library*.py",
+        "tests/test_kinship_revealed_play.py",
+        "tests/test_p2_wire_sa_03.py"
+      ],
+      "test_modules": [
+        "test_kinship_revealed_play",
+        "test_p2_wire_sa_03",
+        "test_mandatory_shared_creature_reveal_cast",
+        "test_bounded_hand_casts",
+        "test_typed_land_entry_participation",
+        "test_card_program_trust"
       ]
     },
     {
@@ -34788,6 +34932,9 @@
     {
       "id": "second-cast-copy-and-suspend",
       "patterns": [
+        "quorune/compiler/bound_trigger_result_templates.py",
+        "quorune/zone_transitions.py",
+        "quorune/replacement_decisions.py",
         "quorune/cast_lifecycles.py",
         "quorune/compiler/cast_spell_suspend_templates.py",
         "quorune/compiler/fixed_stack_spell_copy.py",
@@ -34802,13 +34949,22 @@
         "quorune/rules/special_node_shapes.py",
         "quorune/suspend.py",
         "tests/fixtures/cast-spell-suspend-cards.json",
-        "tests/test_cast_spell_suspend.py"
+        "tests/test_cast_spell_suspend.py",
+        "quorune/zone_object_state.py",
+        "quorune/zone_transition_model.py",
+        "tests/test_p2_wire_sa_20.py",
+        "tests/test_p2_wire_sa_23.py"
       ],
       "test_modules": [
+        "test_p2_wire_sa_20",
+        "test_p2_wire_sa_23",
+        "test_suspend_intervening_condition",
+        "test_suspend_lifecycle_authority",
         "test_card_program_trust",
         "test_cast_spell_suspend",
         "test_event_spell_copy",
-        "test_suspend_rules"
+        "test_suspend_rules",
+        "test_rules_kw2_suspend_goad_msc"
       ]
     },
     {
@@ -34862,14 +35018,23 @@
     {
       "id": "optional-draw-public-library-choice",
       "patterns": [
+        "quorune/compiler/draw_templates.py",
+        "quorune/compiler/runtime_templates.py",
+        "quorune/semantic_runtime/draw_replacements.py",
+        "quorune/rules/library_selection.py",
         "quorune/drawing/library_choice_coordination.py",
         "quorune/drawing/model.py",
         "quorune/drawing/transaction.py",
         "quorune/replacement/operations.py",
         "tests/test_draw_discard_replacement.py",
-        "tests/fixtures/draw-discard-replacement-cards.json"
+        "tests/fixtures/draw-discard-replacement-cards.json",
+        "tests/test_p2_wire_sa_07.py",
+        "tests/test_draw_replacement_components.py"
       ],
       "test_modules": [
+        "test_p2_wire_sa_07",
+        "test_draw_replacement_components",
+        "test_library_selection_knowledge",
         "test_draw_discard_replacement",
         "test_draw_coordinator_iteration",
         "test_card_program_trust"
@@ -39321,14 +39486,24 @@
       "id": "brave-the-elements",
       "patterns": [
         "quorune/compiler/source_protection_choices.py",
+        "quorune/compiler/token_templates.py",
+        "quorune/compiler/p2_wire_specs/sa_01_14.json",
         "quorune/effect_runtime/zones_and_attachments.py",
+        "quorune/rules/p2_sa_02.py",
         "quorune/rules/source_protection_choice_shapes.py",
         "rust/rules-runtime/src/python_outcome_templates.rs",
         "tests/fixtures/brave-the-elements-cards.json",
-        "tests/test_brave_the_elements.py"
+        "tests/test_brave_the_elements.py",
+        "tests/test_p2_wire_sa_02.py"
       ],
       "test_modules": [
-        "test_brave_the_elements"
+        "test_brave_the_elements",
+        "test_b7_w4_wave4",
+        "test_source_protection_choices",
+        "test_fixed_token_creation_effects",
+        "test_p2_wire_sa_02",
+        "test_702_protection",
+        "test_card_program_trust"
       ]
     },
     {
@@ -40494,15 +40669,24 @@
       "id": "source-death-power-rad",
       "patterns": [
         "quorune/compiler/source_death_counter_shuffle.py",
+        "quorune/compiler/fixed_token_production_templates.py",
+        "quorune/rules/source_death_token_quantity.py",
+        "quorune/rules/token_creation_capability_shapes.py",
         "quorune/rules/event_player_result_shapes.py",
         "quorune/rules/source_death_power_rad.py",
         "quorune/semantic_runtime/stack_effect_binding.py",
         "rust/rules-runtime/src/qualified_zone_event_bindings.rs",
         "tests/fixtures/source-death-power-rad-cards.json",
-        "tests/test_source_death_power_rad.py"
+        "tests/test_source_death_power_rad.py",
+        "tests/test_fixed_token_production.py",
+        "tests/test_p2_wire_sa_10.py"
       ],
       "test_modules": [
-        "test_source_death_power_rad"
+        "test_source_death_power_rad",
+        "test_death_power_basic_land_search",
+        "test_fixed_token_production",
+        "test_p2_wire_sa_10",
+        "test_fixed_token_creation_effects"
       ]
     },
     {
@@ -41354,6 +41538,552 @@
       ],
       "test_modules": [
         "test_source_equipment_quantity"
+      ]
+    },
+    {
+      "id": "sacrifice-for-hand-entry-counters",
+      "patterns": [
+        "quorune/compiler/activation_paid_sacrifice_results.py",
+        "quorune/effect_runtime/linked_zone_movement.py",
+        "quorune/entry_counter_model.py",
+        "quorune/hand_entry_move.py",
+        "quorune/hand_entry_queries.py",
+        "quorune/replacement/entry_counter_application.py",
+        "quorune/rules/hand_entry_followup.py",
+        "quorune/rules/public_zone_move_capability_shapes.py",
+        "quorune/semantic_choices/object_selection.py",
+        "tests/test_hand_entry_expansion.py",
+        "tests/test_p2_wire_sa_02.py"
+      ],
+      "test_modules": [
+        "test_activation_paid_sacrifice_stats",
+        "test_external_entry_counters",
+        "test_hand_entry_expansion",
+        "test_hand_entry_followup",
+        "test_p2_wire_sa_02",
+        "test_station_symbol_native"
+      ]
+    },
+    {
+      "id": "distinct-land-names-private-hand-collection",
+      "patterns": [
+        "quorune/compiler/hand_entry_collection_templates.py",
+        "quorune/compiler/hand_entry_templates.py",
+        "quorune/compiler/source_self_effect_templates.py",
+        "quorune/private_hand_entry_model.py",
+        "quorune/rules/event_outcome_shapes.py",
+        "quorune/rules/private_hand_entry_shapes.py",
+        "tests/test_p2_wire_sa_07.py",
+        "tests/test_private_hand_collections.py"
+      ],
+      "test_modules": [
+        "test_any_number_sacrifice",
+        "test_distinct_land_names",
+        "test_draw_replacement_components",
+        "test_external_entry_counters",
+        "test_hand_entry_expansion",
+        "test_loyalty_spell_results",
+        "test_p2_wire_sa_07",
+        "test_private_hand_collections"
+      ]
+    },
+    {
+      "id": "entry-source-and-optional-target-phasing",
+      "patterns": [
+        "quorune/compiler/source_self_effect_templates.py",
+        "quorune/phasing.py",
+        "quorune/phasing_model.py",
+        "quorune/rules/occurrence_object_results.py",
+        "quorune/rules/trigger_source_information.py",
+        "quorune/semantic_runtime/effect_handlers.py",
+        "tests/test_any_number_phase_out.py",
+        "tests/test_p2_wire_sa_10.py"
+      ],
+      "test_modules": [
+        "test_announced_phase_out",
+        "test_any_number_phase_out",
+        "test_p2_wire_sa_10",
+        "test_phasing",
+        "test_target_announcements"
+      ]
+    },
+    {
+      "id": "destruction-followup-controller-token-allocation",
+      "patterns": [
+        "quorune/compiler/destruction_followup_templates.py",
+        "quorune/rules/destruction_result_model.py",
+        "tests/test_destruction_controller_tokens.py",
+        "tests/test_p2_wire_sa_05.py"
+      ],
+      "test_modules": [
+        "test_committed_destruction_followups",
+        "test_destruction_controller_tokens",
+        "test_fixed_token_creation_effects",
+        "test_p2_wire_sa_05"
+      ]
+    },
+    {
+      "id": "shared-granted-replicate-payment",
+      "patterns": [
+        "quorune/compiler/replicate_nodes.py",
+        "quorune/replicate.py",
+        "quorune/replicate_model.py",
+        "quorune/rules/casting/commit.py",
+        "quorune/rules/casting/costs.py",
+        "quorune/rules/casting/replicate_costs.py",
+        "quorune/semantic_runtime/cast_costs.py",
+        "quorune/semantic_runtime/replicate.py",
+        "tests/test_fixed_replicate.py",
+        "tests/test_p2_wire_sa_05.py"
+      ],
+      "test_modules": [
+        "test_fixed_replicate",
+        "test_p2_sb_35",
+        "test_p2_sb_70",
+        "test_p2_wire_sa_05",
+        "test_repair275_casting",
+        "test_repair277_payment",
+        "test_repair278_payment",
+        "test_repair283_payments"
+      ]
+    },
+    {
+      "id": "owned-commander-entry-attack-reveal-land",
+      "patterns": [
+        "quorune/compiler/early_typed_event_nodes.py",
+        "quorune/compiler/fixed_public_multi_event_bindings.py",
+        "quorune/compiler/nonleaf_effect_closure.py",
+        "quorune/rules/owned_commander_occurrences.py",
+        "tests/test_norns_choirmaster.py",
+        "tests/test_p2_wire_sa_05.py"
+      ],
+      "test_modules": [
+        "test_norns_choirmaster",
+        "test_p2_wire_sa_05",
+        "test_reveal_until_library_selection",
+        "test_reveal_until_reflexive"
+      ]
+    },
+    {
+      "id": "optional-fight-watched-death-draw",
+      "patterns": [
+        "quorune/compiler/creature_power_damage_templates.py",
+        "quorune/compiler/early_typed_event_nodes.py",
+        "quorune/creature_power_damage.py",
+        "quorune/rules/creature_power_damage_capability_shapes.py",
+        "quorune/rules/event_outcome_shapes.py",
+        "quorune/rules/watched_death_counter_draw.py",
+        "tests/test_fixed_creature_power_damage.py",
+        "tests/test_p2_wire_sa_09.py"
+      ],
+      "test_modules": [
+        "test_damage_redirection",
+        "test_fixed_creature_power_damage",
+        "test_p2_wire_sa_09",
+        "test_prepared_creature_power_damage_native",
+        "test_rules_rw703_tba"
+      ]
+    },
+    {
+      "id": "station-hand-entry-reanimation-followup",
+      "patterns": [
+        "quorune/compiler/early_typed_event_nodes.py",
+        "quorune/compiler/hand_entry_templates.py",
+        "quorune/replacement/replay.py",
+        "quorune/rules/hand_entry_followup.py",
+        "quorune/rules/public_zone_move_capability_shapes.py",
+        "quorune/rules/reanimation_followup.py",
+        "quorune/semantic_choices/intent_replacement.py",
+        "quorune/semantic_choices/zone_intent_host.py",
+        "quorune/semantic_choices/zone_move_identity.py",
+        "tests/test_hand_entry_followup.py",
+        "tests/test_p2_wire_sa_11.py",
+        "tests/test_station_symbol_native.py"
+      ],
+      "test_modules": [
+        "test_hand_entry_expansion",
+        "test_hand_entry_followup",
+        "test_p2_wire_sa_11",
+        "test_reanimation_entry_counters",
+        "test_reanimation_followup",
+        "test_station_symbol_native",
+        "test_station_symbols"
+      ]
+    },
+    {
+      "id": "spacecraft-anthem-named-search",
+      "patterns": [
+        "quorune/card_programs/binding.py",
+        "quorune/compiler/continuous_templates.py",
+        "quorune/compiler/named_search_templates.py",
+        "quorune/compiler/public_state_queries.py",
+        "quorune/compiler/trigger_runtime_coverage.py",
+        "quorune/library_search_model.py",
+        "quorune/named_search_model.py",
+        "quorune/rules/named_searches.py",
+        "quorune/selection/search_descriptor_validation.py",
+        "quorune/semantic_choices/named_zone_search.py",
+        "tests/test_named_zone_searches.py",
+        "tests/test_p2_wire_sa_02.py"
+      ],
+      "test_modules": [
+        "test_additional_combat_and_main",
+        "test_attacking_card_entry",
+        "test_continuous_compiler_hardening",
+        "test_fixed_library_searches",
+        "test_kinship_revealed_play",
+        "test_named_zone_searches",
+        "test_nonlegendary_library_graveyard",
+        "test_p2_wire_sa_02",
+        "test_qualified_attack_subjects",
+        "test_qualified_library_searches",
+        "test_station_charge_boundaries",
+        "test_station_symbol_native",
+        "test_station_symbols"
+      ]
+    },
+    {
+      "id": "paid-sacrifice-discover",
+      "patterns": [
+        "quorune/compiler/activated_effect_gates.py",
+        "quorune/compiler/activation_paid_sacrifice_results.py",
+        "quorune/compiler/discover_templates.py",
+        "quorune/discover_casting.py",
+        "quorune/discover_cleanup.py",
+        "quorune/discover_model.py",
+        "quorune/fixed_top_exile.py",
+        "quorune/rules/activation/proposal.py",
+        "quorune/rules/discover_capability_shapes.py",
+        "quorune/rules/p2_sa_07.py",
+        "quorune/semantic_choices/fixed_top_exile.py",
+        "quorune/semantic_runtime/stack_effect_binding.py",
+        "tests/test_discover_rules.py",
+        "tests/test_p2_wire_sa_07.py"
+      ],
+      "test_modules": [
+        "test_announced_hand_discard_costs",
+        "test_discover_rules",
+        "test_distinct_land_names",
+        "test_fixed_replicate",
+        "test_graveyard_copy_cast",
+        "test_kinship_revealed_play",
+        "test_p2_wire_sa_07"
+      ]
+    },
+    {
+      "id": "generated-ability-wire-migration-controls",
+      "patterns": [
+        "quorune/compiler/p2_wire_specs/sa_01_14.json"
+      ],
+      "test_modules": [
+        "test_any_number_phase_out",
+        "test_delayed_object_native",
+        "test_destruction_controller_tokens",
+        "test_discover_rules",
+        "test_draw_discard_replacement",
+        "test_fixed_creature_power_damage",
+        "test_fixed_replicate",
+        "test_fixed_token_production",
+        "test_granted_attack_attachment_counters",
+        "test_hand_entry_expansion",
+        "test_hand_entry_followup",
+        "test_named_zone_searches",
+        "test_nested_entry_copy",
+        "test_neutral_face_handler_registry",
+        "test_next_spell_cost_reductions",
+        "test_norns_choirmaster",
+        "test_p2_wire_sa_05",
+        "test_p2_wire_sa_07",
+        "test_p2_wire_sa_09",
+        "test_p2_wire_sa_10",
+        "test_p2_wire_sa_11",
+        "test_private_hand_collections",
+        "test_public_set_quantity_results",
+        "test_source_counter_quantity_sequences",
+        "test_station_symbol_native"
+      ]
+    },
+    {
+      "id": "announced-graveyard-exile-copies",
+      "patterns": [
+        "quorune/compiler/declared_effect_amounts.py",
+        "quorune/compiler/graveyard_exile_token_templates.py",
+        "quorune/compiler/nonleaf_effect_closure.py",
+        "quorune/graveyard_exile_token_model.py",
+        "quorune/rules/fixed_homogeneous_target_set_capability_shapes.py",
+        "quorune/rules/graveyard_exile_tokens.py",
+        "quorune/semantic_runtime/graveyard_exile_token_handlers.py",
+        "quorune/semantic_runtime/graveyard_exile_token_intent.py",
+        "tests/test_graveyard_target_token_copy.py",
+        "tests/test_p2_sb_129.py"
+      ],
+      "test_modules": [
+        "test_graveyard_target_token_copy",
+        "test_graveyard_exile_tokens",
+        "test_graveyard_exile_copy_zombie",
+        "test_graveyard_exile_branches",
+        "test_p2_sb_129",
+        "test_card_program_trust"
+      ]
+    },
+    {
+      "id": "composed-land-preflight",
+      "patterns": [
+        "quorune/preflight.py",
+        "quorune/preflight_coverage.py",
+        "quorune/preflight_text.py",
+        "tests/fixtures/batch-interaction-recovery-cards.json",
+        "tests/fixtures/entry-color-composition-cards.json",
+        "tests/test_entry_color_composition.py",
+        "tests/test_fam_replacement_wave1.py",
+        "tests/test_preflight_v080.py",
+        "tests/test_retaining_attack_grant.py"
+      ],
+      "test_modules": [
+        "test_entry_color_composition",
+        "test_fam_replacement_wave1",
+        "test_preflight_v080",
+        "test_retaining_attack_grant",
+        "test_batch_interaction_recovery",
+        "test_typed_land_entry_participation",
+        "test_p2_wire_sa_50"
+      ]
+    },
+    {
+      "id": "equipped-rad-and-energy-triggers",
+      "patterns": [
+        "quorune/card_programs/independent_seat_runtime_requirements.py",
+        "quorune/rad_counter_model.py",
+        "quorune/rules/attachment_action_capability_shapes.py",
+        "quorune/semantic_choices/tokens_counters_13_choices.py",
+        "quorune/semantic_runtime/tokens_counters_09_runtime.py",
+        "tests/test_p2_sb_12.py"
+      ],
+      "test_modules": [
+        "test_p2_sb_12",
+        "test_attack_reselection",
+        "test_rad_counters",
+        "test_fixed_energy_payments",
+        "test_equipped_color_upkeep_counter",
+        "test_attached_untap_restraints",
+        "test_counter_placement_replacements",
+        "test_fixed_counter_event_triggers",
+        "test_card_program_trust"
+      ]
+    },
+    {
+      "id": "owned-exiled-flashback-return",
+      "patterns": [
+        "quorune/card_programs/zone_result_runtime_requirements.py",
+        "quorune/compiler/fixed_owner_zone_move_templates.py",
+        "quorune/rules/public_zone_move_capability_shapes.py",
+        "tests/test_face_up_exiled_card_owner_shuffle.py",
+        "tests/test_p2_sb_154.py"
+      ],
+      "test_modules": [
+        "test_face_up_exiled_card_owner_shuffle",
+        "test_fixed_public_zone_moves",
+        "test_temporary_graveyard_flashback",
+        "test_p2_sb_154",
+        "test_flashback_rules"
+      ]
+    },
+    {
+      "id": "source-sacrifice-and-end-step-spirits",
+      "patterns": [
+        "quorune/compiler/early_typed_event_nodes.py",
+        "quorune/compiler/scheduled_player_triggers.py",
+        "quorune/compiler/source_sacrifice_templates.py",
+        "quorune/player_maximum.py",
+        "quorune/replacement_decisions.py",
+        "quorune/rules/scheduled_player_shapes.py",
+        "quorune/rules/source_sacrifice_shapes.py",
+        "quorune/semantic_runtime/source_sacrifice.py",
+        "quorune/semantic_runtime/stack_effect_binding.py",
+        "quorune/source_sacrifice_model.py",
+        "tests/test_fixed_source_sacrifice.py",
+        "tests/test_opponent_greater_metrics.py",
+        "tests/test_p2_sb_124.py"
+      ],
+      "test_modules": [
+        "test_fixed_source_sacrifice",
+        "test_opponent_greater_metrics",
+        "test_p2_sb_124",
+        "test_opposing_end_step_advantage",
+        "test_self_zone_move_rules",
+        "test_source_sacrifice_payments"
+      ]
+    },
+    {
+      "id": "permanent-gift-trigger-binding",
+      "patterns": [
+        "quorune/compiler/gift_card_spells.py",
+        "quorune/rules/gift_card_spells.py",
+        "tests/test_rules_b7w3_gift_refs.py",
+        "tests/test_rules_b7w4_gift_kicker.py"
+      ],
+      "test_modules": [
+        "test_rules_b7w4_gift_kicker",
+        "test_rules_b7w3_gift_refs",
+        "test_rules_b1w14_gift_bilbo_kellan"
+      ]
+    },
+    {
+      "id": "linked-landfall-exile-play",
+      "patterns": [
+        "quorune/rules/linked_landfall_play.py",
+        "quorune/semantic_choices/tokens_counters_09_choices.py",
+        "quorune/semantic_runtime/tokens_counters_08_runtime.py",
+        "tests/test_p2_sb_10.py"
+      ],
+      "test_modules": [
+        "test_p2_sb_10"
+      ]
+    },
+    {
+      "id": "pirate-combat-library-access",
+      "patterns": [
+        "quorune/rules/combat_damage_library_access.py",
+        "quorune/semantic_runtime/mana_casting_02_runtime.py",
+        "tests/test_p2_sb_49.py"
+      ],
+      "test_modules": [
+        "test_p2_sb_49"
+      ]
+    },
+    {
+      "id": "goaded-event-token-investigate",
+      "patterns": [
+        "quorune/card_programs/binding.py",
+        "quorune/compiler/program_composition.py",
+        "quorune/semantic_choices/combat_triggers_03_choices.py",
+        "quorune/semantic_runtime/combat_triggers_06_runtime.py",
+        "quorune/trigger_conditions.py",
+        "quorune/trigger_discovery.py",
+        "tests/test_p2_sb_61.py"
+      ],
+      "test_modules": [
+        "test_p2_sb_61"
+      ]
+    },
+    {
+      "id": "time-travel-combat-damage",
+      "patterns": [
+        "quorune/compiler/program_composition.py",
+        "quorune/rules/time_travel.py",
+        "quorune/semantic_runtime/tokens_counters_girl_master_runtime.py",
+        "tests/test_p2_sb_33.py"
+      ],
+      "test_modules": [
+        "test_p2_sb_33"
+      ]
+    },
+    {
+      "id": "wire-p2-b1-15-owner-controls",
+      "patterns": [
+        "quorune/compiler/p2_wire_specs/p2_b1_15.json"
+      ],
+      "test_modules": [
+        "test_neutral_face_handler_registry",
+        "test_p2_sb_10"
+      ]
+    },
+    {
+      "id": "wire-p2-b1-17-owner-controls",
+      "patterns": [
+        "quorune/compiler/p2_wire_specs/p2_b1_17.json"
+      ],
+      "test_modules": [
+        "test_neutral_face_handler_registry",
+        "test_p2_sb_12"
+      ]
+    },
+    {
+      "id": "wire-p2-b2-18-owner-controls",
+      "patterns": [
+        "quorune/compiler/p2_wire_specs/p2_b2_18.json"
+      ],
+      "test_modules": [
+        "test_neutral_face_handler_registry",
+        "test_p2_sb_33"
+      ]
+    },
+    {
+      "id": "wire-p2-b2-34-owner-controls",
+      "patterns": [
+        "quorune/compiler/p2_wire_specs/p2_b2_34.json"
+      ],
+      "test_modules": [
+        "test_neutral_face_handler_registry",
+        "test_p2_sb_49"
+      ]
+    },
+    {
+      "id": "wire-p2-b3-01-owner-controls",
+      "patterns": [
+        "quorune/compiler/p2_wire_specs/p2_b3_01.json"
+      ],
+      "test_modules": [
+        "test_neutral_face_handler_registry",
+        "test_p2_sb_61"
+      ]
+    },
+    {
+      "id": "wire-p2-b4-04-owner-controls",
+      "patterns": [
+        "quorune/compiler/p2_wire_specs/p2_b4_04.json"
+      ],
+      "test_modules": [
+        "test_fixed_source_sacrifice",
+        "test_neutral_face_handler_registry",
+        "test_opponent_greater_metrics",
+        "test_p2_sb_124"
+      ]
+    },
+    {
+      "id": "wire-p2-b4-09-owner-controls",
+      "patterns": [
+        "quorune/compiler/p2_wire_specs/p2_b4_09.json"
+      ],
+      "test_modules": [
+        "test_graveyard_target_token_copy",
+        "test_neutral_face_handler_registry",
+        "test_p2_sb_129"
+      ]
+    },
+    {
+      "id": "wire-p2-b4-34-owner-controls",
+      "patterns": [
+        "quorune/compiler/p2_wire_specs/p2_b4_34.json"
+      ],
+      "test_modules": [
+        "test_face_up_exiled_card_owner_shuffle",
+        "test_neutral_face_handler_registry",
+        "test_p2_sb_154"
+      ]
+    },
+    {
+      "id": "wire-sa-15-28-owner-controls",
+      "patterns": [
+        "quorune/compiler/p2_wire_specs/sa_15_28.json"
+      ],
+      "test_modules": [
+        "test_cast_spell_suspend",
+        "test_neutral_face_handler_registry",
+        "test_p2_wire_sa_20",
+        "test_p2_wire_sa_23",
+        "test_source_attack_alone"
+      ]
+    },
+    {
+      "id": "wire-sa-29-42-owner-controls",
+      "patterns": [
+        "quorune/compiler/p2_wire_specs/sa_29_42.json"
+      ],
+      "test_modules": [
+        "test_neutral_face_handler_registry",
+        "test_p2_wire_sa_30",
+        "test_source_attack_alone"
       ]
     }
   ],

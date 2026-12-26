@@ -3,7 +3,6 @@
 Cards covered with residual baseline IR (wired via ``quorune.compiler.p2_wire_sa_01``):
 - Alexander, Ship's Fool (front:n2 activated reveal-each, draw, max-MV random opponent damage)
 - Assimilate the Wounded (front:n1 for each opponent, assimilate creature card that died this turn)
-- Assimilation Assessor (front:n2 attack trigger assimilate creature card exiled with it)
 - B'Elanna Torres, Scrapper (front:n2 activated Surveil 2, optional reveal artifact draw or 2 +1/+1 counters)
 - Battle of Wolf 359 (front:n1 nonartifact creatures get -X/-X until end of turn, X = artifact creatures you control)
 
@@ -30,13 +29,13 @@ FAMILY_ID = "sa-01"
 RESIDUAL_CARDS: tuple[str, ...] = (
     "Alexander, Ship's Fool",
     "Assimilate the Wounded",
-    "Assimilation Assessor",
     "B'Elanna Torres, Scrapper",
     "Battle of Wolf 359",
 )
 
 ALREADY_EXACT_CARDS: tuple[str, ...] = (
     "Amanda Grayson, Logic's Link",
+    "Assimilation Assessor",
 )
 
 FAMILY_CARDS: tuple[str, ...] = tuple(sorted((*RESIDUAL_CARDS, *ALREADY_EXACT_CARDS)))
@@ -159,9 +158,7 @@ def resolve_alexander_ships_fool(
 
 
 # ---------------------------------------------------------------------------
-# 2 & 3. Assimilate keyword action (CR 701.72)
-#        - Assimilate the Wounded ({2}{B} Instant)
-#        - Assimilation Assessor ({4}{B} Artifact Creature — Borg)
+# 2. Assimilate the Wounded ({2}{B} Instant, CR 701.72)
 # ---------------------------------------------------------------------------
 
 
@@ -253,40 +250,6 @@ def resolve_assimilate_the_wounded(
         "assimilated": assimilated,
         "skipped_illegal": skipped_illegal,
     }
-
-
-def resolve_assimilation_assessor_attack(
-    exiled_cards: Sequence[Mapping[str, Any]],
-    *,
-    source_incarnation_id: str,
-    chosen_card_id: str | None,
-    controller: str,
-) -> dict[str, Any]:
-    """Resolve Assimilation Assessor's attack trigger (CR 607.2a / 701.72).
-
-    Only creature cards exiled *with this incarnation* of Assimilation Assessor are eligible.
-    """
-    _non_empty_str(source_incarnation_id, "source_incarnation_id")
-    _non_empty_str(controller, "controller")
-
-    eligible = [
-        card
-        for card in exiled_cards
-        if card.get("zone") == "exile"
-        and card.get("exiled_by_incarnation_id") == source_incarnation_id
-        and "creature" in {t.casefold() for t in card.get("card_types", ())}
-    ]
-    if not eligible:
-        return {"assimilated": None, "eligible_count": 0}
-    if chosen_card_id is None:
-        raise ValueError("chosen_card_id is required when an eligible linked creature card is exiled")
-    for card in eligible:
-        if card.get("card_id") == chosen_card_id:
-            return {
-                "assimilated": apply_assimilate_type_change(card, controller=controller),
-                "eligible_count": len(eligible),
-            }
-    raise ValueError(f"card {chosen_card_id!r} is not an eligible creature card exiled with {source_incarnation_id!r}")
 
 
 # ---------------------------------------------------------------------------
@@ -411,7 +374,6 @@ __all__ = [
     "is_assimilate_the_wounded_legal_target",
     "resolve_alexander_ships_fool",
     "resolve_assimilate_the_wounded",
-    "resolve_assimilation_assessor_attack",
     "resolve_battle_of_wolf_359",
     "resolve_belanna_torres_activation",
     "state_replay_hash",

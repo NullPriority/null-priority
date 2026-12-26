@@ -6,7 +6,11 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from capability_registry_support import registry_without_cap, build_wired_capability_registry
+from capability_registry_support import (
+    build_wired_capability_registry,
+    registry_without_cap,
+    registry_without_cap_transitive,
+)
 # Migrated to quorune/compiler/p2_wire_specs/sa_29_42.json:
 CONSPICUOUS_SNOOP_CAPABILITY = 'static.library_top_goblin_grants_activated_abilities'
 CONSPICUOUS_SNOOP_CAPS: tuple[str, ...] = (
@@ -140,7 +144,7 @@ class P2WireSA30CompilerTests(unittest.TestCase):
             if handler.source == "p2_wire_sa_30"
             for name in handler.face_names
         }
-        self.assertEqual(claimed, set(FAMILY_CARDS))
+        self.assertEqual(claimed, set(FAMILY_CARDS) - {"War Machine, Avenging Arsenal"})
 
     def test_p2_wire_sa_30_all_cards_exact_with_caps(self) -> None:
         for card_name in FAMILY_CARDS:
@@ -170,7 +174,9 @@ class P2WireSA30CompilerTests(unittest.TestCase):
         wm_nodes = {n.node_id: n for n in wm_ir.faces[0].nodes}
         self.assertEqual(wm_nodes["front:n1"].template_id, "printed-keyword-list-v1")
         self.assertTrue(wm_nodes["front:n1"].lowerable)
-        self.assertFalse(wm_nodes["front:n2"].lowerable)
+        self.assertTrue(wm_nodes["front:n2"].lowerable)
+        self.assertIn("continuous.resolution.fixed_characteristics_until_end_of_turn",
+                      wm_nodes["front:n2"].capability_dependencies)
 
         wl_ir = compile_oracle_card(
             self.db.lookup("Willie Lumpkin, Postman"),
@@ -211,8 +217,27 @@ class P2WireSA30CompilerTests(unittest.TestCase):
 
     def test_p2_wire_sa_30_fail_closed_without_caps_or_none(self) -> None:
         for card_name, cap_id, _deps in _WIRED_CAP_SPECS:
+            if cap_id == WAR_MACHINE_CAPABILITY:
+                cap_id = "continuous.resolution.fixed_characteristics_until_end_of_turn"
             with self.subTest(card=card_name, cap=cap_id):
                 record = self.db.lookup(card_name)
+                if card_name == "War Machine, Avenging Arsenal":
+                    for registry, blocker in (
+                        (registry_without_cap_transitive(_DEFAULT_REGISTRY_PATH, cap_id), f"capability:missing:{cap_id}"),
+                        (None, "mechanic:cr-611-continuous-effects"),
+                    ):
+                        ir = compile_oracle_card(
+                            record, capability_registry=registry, capability_profile="commander_review",
+                        )
+                        self.assertNotEqual("exact", ir.status)
+                        attack, = [n for n in ir.faces[0].nodes if n.event == "creature.attacks"]
+                        self.assertFalse(attack.exact)
+                        blockers = {b for r in ir.material_residuals if r.residual_id in attack.residual_ids
+                                    for b in r.blockers}
+                        self.assertIn(blocker, blockers)
+                        if registry is None:
+                            self.assertIn("mechanic:double strike", blockers)
+                    continue
                 assert_wire_card_missing_capability(
                     self, record, cap_id,
                     lambda: compile_oracle_card, lambda: (lambda missing_cap: registry_without_cap(_DEFAULT_REGISTRY_PATH, missing_cap)),

@@ -366,7 +366,10 @@ def _cast_trigger_sacrifice_counter_program_dependencies(program):
 def event_outcome_node_capabilities(*, effects, target_schema, mechanic_ids):
     from .combat_damage_controller_reflection import reflection_node_capabilities
     from .received_damage_watch import watched_damage_node_capabilities
+    from .creature_power_damage_capability_shapes import entry_fight_draw_node_capabilities
 
+    if required := entry_fight_draw_node_capabilities(effects, target_schema, mechanic_ids):
+        return required
     if required := reflection_node_capabilities(effects, target_schema):
         return required
     if required := watched_damage_node_capabilities(effects, target_schema):
@@ -436,6 +439,7 @@ _EVENT_OUTCOME_PRE_SUBTYPE_RESOLVERS = (
     ("library_creature_arrival", "arrival_program_dependencies"),
     ("combat_damage_controller_reflection", "reflection_runtime_dependencies"),
     ("received_damage_watch", "watched_damage_runtime_dependencies"),
+    ("creature_power_damage_capability_shapes", "entry_fight_draw_program_dependencies"),
     ("combat_receiving_life", "combat_receiving_life_runtime_dependencies"),
     ("source_subtype_progression", "ring_damage_outcome_program_dependencies"),
     ("paid_creature_library_search", "paid_creature_search_program_dependencies"),
@@ -462,6 +466,7 @@ _EVENT_OUTCOME_POST_SUBTYPE_RESOLVERS = (
     ("extra_turn_shapes", "fixed_extra_turn_end_step_loss_runtime_dependencies"),
 )
 _EVENT_OUTCOME_TAIL_RESOLVERS = (
+    ("private_hand_entry_shapes", "draw_then_land_entry_runtime_dependencies"),
     ("shared_type_library", "mandatory_shared_type_cast_program_dependencies"),
     ("event_counter_threshold", "source_depletion_counter_program_dependencies"),
     ("paid_noncreature_counter_transform", "paid_cast_transform_runtime_dependencies"),
@@ -559,6 +564,7 @@ def _conditional_event_outcome_dependencies(program):
 
 
 def event_outcome_program_is_closed(program):
+    from .private_hand_entry_shapes import DRAW_THEN_LAND_ENTRY_CAPABILITY
     from ..meld_model import MELD_CAPABILITY
     from .combat_receiving_life import uses_combat_receiving_life
     from .faction_trigger_model import FACTION_DRAW_CAPABILITY
@@ -573,6 +579,7 @@ def event_outcome_program_is_closed(program):
         and (len(program.effects) == 1 or MELD_CAPABILITY in required or uses_combat_receiving_life(program.effects)
              or CAST_TRIGGER_SACRIFICE_COUNTER_CAPABILITY in required
              or CAST_EVENT_COUNTER_BIRDS_CAPABILITY in required
+             or DRAW_THEN_LAND_ENTRY_CAPABILITY in required
              or SOURCE_DEPLETION_THRESHOLD_CAPABILITY in required
              or PAID_CAST_TRANSFORM_CAPABILITY in required
              or FACTION_DRAW_CAPABILITY in required

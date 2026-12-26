@@ -709,6 +709,11 @@ def build_activation_proposal(
     announced_x = binding.value if binding is not None else None
     semantic_key = host._semantic_key_for_ability(source, ability)
     program = host.semantics.get(semantic_key)
+    from ...fixed_top_exile import DISTINCT_LANDS_CAPABILITY
+
+    if (program is not None and DISTINCT_LANDS_CAPABILITY in program.capability_dependencies
+            and any(key in data for data in (submitted, response) for key in ("x", "count", "discard_cards"))):
+        raise ActivationProposalError("This activation counts lands at resolution", reason="invalid_activation_x")
     random_target = has_random_activation_target(program)
     advertised = _validate_submitted_activation_offer(
         host, request, source, ability, response, random_target=random_target,

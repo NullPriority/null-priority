@@ -305,6 +305,38 @@ def _closed_return_choice(effect: Mapping[str, Any]) -> bool:
     return bool(expected is not None and predicate == expected)
 
 
+EXILED_FLASHBACK_HAND_CAPABILITY = "zone.single_owner_move.exiled_flashback_to_hand"
+EXILED_FLASHBACK_HAND_DEPENDENCIES = (
+    EXILED_FLASHBACK_HAND_CAPABILITY, FIXED_OWNER_ZONE_MOVE_CAPABILITY,
+    "target.revalidate_resolution", "zone.change.destination_replacement",
+)
+
+
+def owned_exiled_flashback_target():
+    return {"zones": ["exile"], "categories": ["card"], "count": 1, "owner_relation": "you",
+            "face_down": False, "keywords_all": ["flashback"]}
+
+
+def _owned_exiled_flashback_move(effect, target_schema):
+    return (effect == {"op": "move", "card": "$target.0", "destination": "hand"}
+            and isinstance(target_schema, Mapping)
+            and stable_json(thaw_value(target_schema)) == stable_json(owned_exiled_flashback_target()))
+
+
+def exiled_flashback_hand_runtime_dependencies(program):
+    schema = program.target_schema
+    candidate = (isinstance(schema, Mapping) and "exile" in (schema.get("zones") or ())
+                 and any(e.get("op") == "move" and e.get("destination") == "hand"
+                         and e.get("card") == "$target.0" for e in program.effects))
+    if EXILED_FLASHBACK_HAND_CAPABILITY not in program.capability_dependencies and not candidate:
+        return ()
+    if (not is_unconditional_direct_spell_program(program) or program.trigger_limit is not None
+            or len(program.effects) != 1 or FIXED_OWNER_ZONE_MOVE_MECHANIC not in program.coverage
+            or not _owned_exiled_flashback_move(program.effects[0], schema)):
+        raise ValueError("Exile to hand requires the original owned face-up flashback target and move")
+    return EXILED_FLASHBACK_HAND_DEPENDENCIES
+
+
 def fixed_owner_zone_move_node_capabilities(
     *,
     effects: Sequence[Mapping[str, Any]],
@@ -355,6 +387,8 @@ def fixed_owner_zone_move_node_capabilities(
         return mixed_ordinal_capabilities(effect, target_schema)
     if {FIELD, ENTRY_FIELD, SPELL_FIELD, OPPOSING_SPELL_FIELD}.intersection(effect):
         return opponent_spell_or_permanent_return_capabilities(effect, target_schema)
+    if _owned_exiled_flashback_move(effect, target_schema):
+        return EXILED_FLASHBACK_HAND_DEPENDENCIES
     if target_schema == owned_permanent_library_bottom_target_schema():
         expected = {"op": "move", "card": "$target.0", "destination": "library", "position": "bottom"}
         return (FIXED_OWNER_ZONE_MOVE_CAPABILITY, "target.revalidate_resolution") if effect == expected else ()
@@ -991,6 +1025,9 @@ def fixed_private_hand_entry_node_capabilities(
         return tuple(dict.fromkeys((*base, ATTACKING_CARD_ENTRY_CAPABILITY, *return_caps)))
     if followup is None:
         return base
+    from .reanimation_followup import LandfallHandEntry, landfall_entry_dependencies
+    if isinstance(followup, LandfallHandEntry):
+        return tuple(dict.fromkeys((*base, *landfall_entry_dependencies())))
     if isinstance(followup, HandEntrySubtypeLife):
         return (*base, *HAND_ENTRY_SUBTYPE_LIFE_CAPABILITIES)
     if isinstance(followup, HandEntryDrawRepeat):

@@ -13,10 +13,6 @@ ALEXANDER_CAPABILITY = 'activation.reveal_top_each_player_draw_random_opponent_m
 ALEXANDER_CAPS = ('activation.reveal_top_each_player_draw_random_opponent_max_mv_damage', 'damage.result.random_opponent_creature', 'zone.draw.library_to_hand')
 ASSIMILATE_THE_WOUNDED_CAPABILITY = 'spell.assimilate.each_opponent_graveyard_died_this_turn'
 ASSIMILATE_THE_WOUNDED_CAPS = ('spell.assimilate.each_opponent_graveyard_died_this_turn', 'zone.reanimate.entry_counters', 'zone.reanimate.fixed_target_set')
-ASSIMILATION_ASSESSOR_CAPABILITY = 'trigger.attack.assimilate_linked_exiled_creature'
-ASSIMILATION_ASSESSOR_CAPS = ('trigger.attack.assimilate_linked_exiled_creature', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'zone.reanimate.entry_counters')
-BATTLE_OF_WOLF_359_CAPABILITY = 'spell.pump.nonartifact_creatures_minus_controlled_artifact_creatures'
-BATTLE_OF_WOLF_359_CAPS = ('spell.pump.nonartifact_creatures_minus_controlled_artifact_creatures',)
 BELANNA_TORRES_CAPABILITY = 'activation.surveil_two_optional_reveal_artifact_draw_or_counters'
 BELANNA_TORRES_CAPS = ('activation.surveil_two_optional_reveal_artifact_draw_or_counters', 'counter.producer.fixed_effect', 'library.surveil.fixed_controller', 'zone.draw.library_to_hand')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
@@ -24,13 +20,11 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from quorune.rules.p2_sa_01 import (
     ALREADY_EXACT_CARDS,
     FAMILY_CARDS,
-    RESIDUAL_CARDS,
     apply_assimilate_type_change,
     card_mana_value_in_library,
     is_assimilate_the_wounded_legal_target,
     resolve_alexander_ships_fool,
     resolve_assimilate_the_wounded,
-    resolve_assimilation_assessor_attack,
     resolve_battle_of_wolf_359,
     resolve_belanna_torres_activation,
     state_replay_hash,
@@ -58,22 +52,10 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] 
         ("205.1a", "205.1b", "205.3m", "404.1", "608.2", "608.2b", "613.1d", "614.1c", "701.72"),
     ),
     (
-        "Assimilation Assessor",
-        ASSIMILATION_ASSESSOR_CAPABILITY,
-        tuple(c for c in ASSIMILATION_ASSESSOR_CAPS if c != ASSIMILATION_ASSESSOR_CAPABILITY),
-        ("205.1a", "205.1b", "205.3m", "406.2", "603.2", "607.2a", "613.1d", "614.1c", "701.72"),
-    ),
-    (
         "B'Elanna Torres, Scrapper",
         BELANNA_TORRES_CAPABILITY,
         tuple(c for c in BELANNA_TORRES_CAPS if c != BELANNA_TORRES_CAPABILITY),
         ("121.1", "122.1a", "401.3", "602.2", "701.20", "701.25"),
-    ),
-    (
-        "Battle of Wolf 359",
-        BATTLE_OF_WOLF_359_CAPABILITY,
-        tuple(c for c in BATTLE_OF_WOLF_359_CAPS if c != BATTLE_OF_WOLF_359_CAPABILITY),
-        ("608.2", "611.2c", "613.4c"),
     ),
 )
 
@@ -111,8 +93,9 @@ class P2WireSa01CompilerTests(unittest.TestCase):
             if handler.source.startswith("p2_wire_specs.sa_01_14:sa-01-")
             for name in handler.face_names
         }
-        self.assertEqual(claimed, set(RESIDUAL_CARDS))
-        for exact_card in ALREADY_EXACT_CARDS:
+        self.assertEqual(claimed, {spec[0] for spec in _WIRED_CAP_SPECS})
+        self.assertEqual(set(FAMILY_CARDS) - claimed, {*ALREADY_EXACT_CARDS, "Battle of Wolf 359"})
+        for exact_card in (*ALREADY_EXACT_CARDS, "Battle of Wolf 359"):
             self.assertNotIn(exact_card, claimed)
 
     def test_p2_wire_sa_01_all_cards_exact_with_caps(self) -> None:
@@ -135,7 +118,6 @@ class P2WireSa01CompilerTests(unittest.TestCase):
     def test_p2_wire_sa_01_preserves_already_exact_nodes(self) -> None:
         for card_name, expected_exact_tpl in (
             ("Alexander, Ship's Fool", "printed-keyword-list-v1"),
-            ("Assimilation Assessor", "move-fixed-public-set-79de76f31ffb4602-v1"),
             ("B'Elanna Torres, Scrapper", "printed-keyword-list-v1"),
         ):
             record = self.db.lookup(card_name)
@@ -146,7 +128,31 @@ class P2WireSa01CompilerTests(unittest.TestCase):
             )
             self.assertEqual(ir.faces[0].nodes[0].template_id, expected_exact_tpl)
             self.assertTrue(ir.faces[0].nodes[0].exact)
-            self.assertEqual(card_name != "Assimilation Assessor", ir.faces[0].nodes[1].lowerable)
+            self.assertTrue(ir.faces[0].nodes[1].lowerable)
+
+        registry = load_default_capability_registry()
+        opts = dict(capability_registry=registry, capability_profile="commander_review")
+        assessor = self.db.lookup("Assimilation Assessor", fuzzy=False)
+        paired = compile_oracle_card(assessor, **opts)
+        self.assertEqual("exact", paired.status, paired.material_residuals)
+        exile, attack = paired.faces[0].nodes
+        self.assertEqual(("linked-opponent-graveyard-exile-v20", "linked-creature-attack-assimilation-v2"),
+                         (exile.template_id, attack.template_id))
+        self.assertTrue(exile.lowerable and attack.lowerable)
+        self.assertEqual(exile.effects[0]["binding_id"], attack.effects[0]["binding_id"])
+        self.assertEqual(2, len(generated_programs(self.db, assessor, **opts)))
+
+        wolf = self.db.lookup("Battle of Wolf 359", fuzzy=False)
+        sweep = compile_oracle_card(wolf, **opts)
+        self.assertEqual("exact", sweep.status, sweep.material_residuals)
+        modifier, = sweep.faces[0].nodes
+        self.assertTrue(modifier.lowerable)
+        self.assertEqual("modify_all_matching_permanents_until_end_of_turn", modifier.effects[0]["op"])
+        self.assertLessEqual({
+            "quantity_expression.declared_effect_amount", "quantity_expression.public_query_effect_amount",
+            "continuous.resolution.fixed_characteristics_until_end_of_turn",
+        }, set(modifier.capability_dependencies))
+        self.assertEqual(1, len(generated_programs(self.db, wolf, **opts)))
 
         amanda = self.db.lookup("Amanda Grayson, Logic's Link")
         ir_amanda = compile_oracle_card(
@@ -284,40 +290,6 @@ class P2WireSa01RulingsTests(unittest.TestCase):
         )
         self.assertEqual(len(res_wounded["assimilated"]), 1)
         self.assertEqual(res_wounded["skipped_illegal"], ["stale"])
-
-        # Assimilation Assessor linked exile (CR 607.2a).
-        exiled = [
-            {
-                "card_id": "other_incarnation",
-                "zone": "exile",
-                "exiled_by_incarnation_id": "assessor-old",
-                "card_types": ["Creature"],
-            },
-            {
-                "card_id": "linked_dryad",
-                "zone": "exile",
-                "exiled_by_incarnation_id": "assessor-cur",
-                "card_types": ["Land", "Creature"],
-                "non_creature_subtypes": ["Forest"],
-                "creature_subtypes": ["Dryad"],
-            },
-        ]
-        res_assessor = resolve_assimilation_assessor_attack(
-            exiled,
-            source_incarnation_id="assessor-cur",
-            chosen_card_id="linked_dryad",
-            controller="p1",
-        )
-        self.assertEqual(res_assessor["eligible_count"], 1)
-        self.assertEqual(res_assessor["assimilated"]["creature_subtypes"], ["Borg"])
-        self.assertEqual(res_assessor["assimilated"]["non_creature_subtypes"], ["Forest"])
-        with self.assertRaises(ValueError):
-            resolve_assimilation_assessor_attack(
-                exiled,
-                source_incarnation_id="assessor-cur",
-                chosen_card_id="other_incarnation",
-                controller="p1",
-            )
 
     def test_p2_wire_sa_01_belanna_torres_already_revealed_ruling(self) -> None:
         # Scryfall ruling (2026-10-07): declining to reveal while top card is already

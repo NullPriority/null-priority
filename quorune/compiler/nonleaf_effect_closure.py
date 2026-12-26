@@ -397,6 +397,7 @@ def effect_program_is_closed(program, *, recognizers, recursive_is_closed, compo
     if decision is not None:
         return decision
     from ..card_programs.runtime_requirements import is_closed_target_death_return_program
+    from ..rules.sacrifice_battlefield_return import is_closed_paid_sacrifice_return
     from ..rules.fixed_counter_movement import is_closed_fixed_counter_movement_program
     from ..rules.departure_counter_transfer import is_closed_departure_counter_transfer_program
     from ..rules.counter_recipient_control import is_closed_counter_recipient_control_program
@@ -412,6 +413,7 @@ def effect_program_is_closed(program, *, recognizers, recursive_is_closed, compo
     from ..rules.source_blocked_combat import is_closed_source_blocked_combat_program
 
     if (is_closed_fixed_counter_movement_program(program) or is_closed_target_death_return_program(program)
+            or is_closed_paid_sacrifice_return(program)
             or is_closed_departure_counter_transfer_program(program)
             or is_closed_counter_placement_blocking_program(program)
             or is_closed_counter_recipient_control_program(program)
@@ -457,12 +459,14 @@ def effect_program_is_closed(program, *, recognizers, recursive_is_closed, compo
 
     from ..rules.graveyard_exile_branches import is_closed_graveyard_exile_branch_spell
     from ..rules.graveyard_exile_tokens import (
-        is_closed_committed_combat_copy, is_closed_graveyard_exile_token_activation,
+        is_closed_announced_graveyard_copy_spell, is_closed_committed_combat_copy,
+        is_closed_graveyard_exile_token_activation,
     )
     from ..rules.graveyard_aura_entry import is_closed_graveyard_aura_entry_program
 
     if (is_closed_graveyard_aura_entry_program(program) or is_closed_graveyard_exile_branch_spell(program)
-            or is_closed_graveyard_exile_token_activation(program) or is_closed_committed_combat_copy(program)):
+            or is_closed_graveyard_exile_token_activation(program) or is_closed_committed_combat_copy(program)
+            or is_closed_announced_graveyard_copy_spell(program)):
         return True
     from ..rules.optional_sacrifice_stats import is_closed_optional_sacrifice_stat_program
     from ..rules.shared_return_shapes import closed_shared_return
@@ -695,6 +699,10 @@ def nonleaf_effect_program_is_closed(program,*,recognizers=()):
     from ..rules.spell_text_variant_shapes import fixed_variant_program_is_closed
     from ..spell_text_variants import SpellTextVariantKind
     if any(fixed_variant_program_is_closed(program,kind) for kind in SpellTextVariantKind):return True
+    from ..rules.owned_commander_occurrences import is_closed_commander_counter_land_program
+
+    if is_closed_commander_counter_land_program(program):
+        return True
     from ..rules.event_outcome_shapes import event_outcome_program_is_closed
     if event_outcome_program_is_closed(program): return True
     return _nonleaf_stack_and_late_shapes_are_closed(program)

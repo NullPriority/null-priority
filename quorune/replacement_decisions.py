@@ -327,7 +327,9 @@ def _quantity_followup_plan(plan: IntentPlan) -> bool:
         or isinstance(intent, GraveyardRecyclingIntent) and intent.recycling.gain_life_for_nonlands
         or isinstance(intent, DistributedTokenCreationIntent) and (
             intent.reward_treasure_creators or bool(intent.exiled_power))
-        or isinstance(intent, FixedSourceSacrificeIntent) and intent.cast_participant is not None
+        or isinstance(intent, FixedSourceSacrificeIntent) and (
+            intent.cast_participant is not None or intent.create_spirits
+        )
         or isinstance(intent, ImpulseAccessIntent) and intent.schema_version in REPLACEMENT_RESUMABLE_IMPULSE_VERSIONS
         or isinstance(intent, DealFixedDamageSetIntent) and intent.gain_life_from_dealt
         or isinstance(intent, RemoveCountersIntent) and (intent.gain_life_from_removed or intent.mana_from_removed_charge)
@@ -823,6 +825,13 @@ def _resume_semantic_replacement(
 def _scope_replayed_event_choice(host, restored, pending, selection):
     from .rules.repeated_apnap_payment import is_payment_round
 
+    if restored.resume_kind == "semantic":
+        from .rules.cast_spell_suspend import ATTACK_EXILE_VERSION, FIELD, LIBRARY_EXILE_VERSION
+
+        effect = restored.thaw_effect()
+        if effect.get("op") == "exile" and effect.get(FIELD) in (ATTACK_EXILE_VERSION, LIBRARY_EXILE_VERSION):
+            fields = {"effect_id": selection} if isinstance(selection, str) else dict(selection)
+            return {**fields, "event_id": fields.get("event_id", pending.event_id)}
     if restored.resume_kind == "semantic" and is_payment_round(restored.thaw_effect()):
         fields = {"effect_id": selection} if isinstance(selection, str) else dict(selection)
         return {**fields, "event_id": fields.get("event_id", pending.event_id)}

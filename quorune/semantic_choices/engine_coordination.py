@@ -106,6 +106,7 @@ class SemanticChoiceCoordinationMixin(
         from ..rules.attacking_card_entry import attacking_card_entry_choice_facts, attacking_choice_candidates
         from ..rules.winota_attack_trigger import WINOTA_VERSION, winota_attack_recipients
         from .one_revealed_card_placement import revealed_card_entry_choice_facts
+        from .hand_entry_collections import private_hand_life_facts
 
         return {
             "draw_permissions_by_seat": (
@@ -132,6 +133,7 @@ class SemanticChoiceCoordinationMixin(
             **reselection_choice_facts(self, actor, choice_effect, object_rows),
             **revealed_card_entry_choice_facts(self, actor, choice_effect),
             **exile_land_entry_life_facts(self, actor, choice_effect, object_rows),
+            **private_hand_life_facts(self, actor, choice_effect, object_rows, stack_item),
             "current_turn_sequence": self.state.turn_sequence,
             "committed_discard_ids": (
                 tuple(event.object_incarnation for event in self._current_turn_history('card_discarded')

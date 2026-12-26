@@ -24,6 +24,17 @@ def commit_resolved_zone_movement(
     discard_origin=None, putting_player=None, actor=None,
 ):
     """Apply a resolved movement through the ordinary zone transition owner."""
+    if "hand_entry_query" in effect:
+        from ..hand_entry_queries import uses_distinct_land_entry
+
+        if uses_distinct_land_entry(effect["hand_entry_query"]):
+            from ..hand_entry_move import distinct_land_hand_entry_intent
+
+            if (actor is None or card.zone != "hand" or destination != "battlefield"
+                    or putting_player != actor or transition_kind is not ZoneTransitionKind.ORDINARY):
+                raise GameRuleError("Conditional entry counters require the selected hand-to-battlefield move")
+            host.move_object_intent(distinct_land_hand_entry_intent(host, card, effect, actor=actor, reason=reason))
+            return host.state.cards[card.object_id]
     if transition_kind is ZoneTransitionKind.SACRIFICE:
         from ..sacrifice_prohibition_model import sacrifice_is_prohibited
 

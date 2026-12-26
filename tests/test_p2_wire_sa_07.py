@@ -12,7 +12,8 @@ from card_setup_support import compile_exact_card_and_programs
 AREX_CAPABILITY = 'trigger.etb.draw_three_optional_put_up_to_three_lands_tapped'
 AREX_CAPS = ('quantity_expression.distinct_public_names', 'trigger.etb.draw_three_optional_put_up_to_three_lands_tapped', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap')
 CHEKOV_CAPABILITY = 'replacement.draw.optional_choose_land_or_nonland_reveal_bottom_random'
-CHEKOV_CAPS = ('replacement.draw.opponent_multidraw_split', 'replacement.draw.optional_choose_land_or_nonland_reveal_bottom_random', 'zone.draw.replacement.controller_library_choice')
+CHEKOV_CAPS = (CHEKOV_CAPABILITY, "zone.draw.result_generated_ordering",
+               "library.select.reveal_until_controller", "zone.change.destination_replacement")
 PLANET_KILLER_CAPABILITY = 'trigger.combat_damage.player_self_plus_one_counters_per_land_controlled'
 PLANET_KILLER_CAPS = ('counter.producer.fixed_effect', 'trigger.combat_damage.player_self_plus_one_counters_per_land_controlled', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 UHURA_CAPABILITY = 'activated.exile.opponent_top_distinct_lands_free_instant_sorcery_cast_bottom_random'
@@ -107,7 +108,7 @@ class P2WireSA07CompilerTests(unittest.TestCase):
             if handler.source.startswith("p2_wire_specs.sa_01_14:sa-07-")
             for name in handler.face_names
         }
-        self.assertEqual(claimed, set(WIRED_FAMILY_CARDS) - {"Lt. Arex, Ever-Adapting"})
+        self.assertEqual(claimed, set(WIRED_FAMILY_CARDS) - {"Lt. Arex, Ever-Adapting", "Pavel Chekov, First Posting"})
         for exact_card in ALREADY_EXACT_CARDS:
             self.assertNotIn(exact_card, claimed)
 
@@ -128,7 +129,7 @@ class P2WireSA07CompilerTests(unittest.TestCase):
         self.assertEqual(ir_cmd.material_residuals, ())
 
     def test_p2_wire_sa_07_all_wired_cards_exact_with_caps(self) -> None:
-        for card_name in WIRED_FAMILY_CARDS:
+        for card_name in _WIRED_NODE_IDS:
             with self.subTest(card=card_name):
                 record = self.db.lookup(card_name)
                 ir, programs = compile_exact_card_and_programs(
@@ -153,7 +154,7 @@ class P2WireSA07CompilerTests(unittest.TestCase):
                 record = self.db.lookup(card_name)
                 ir = compile_oracle_card(
                     record,
-                    capability_registry=(self.default_reg if card_name == "Lt. Arex, Ever-Adapting"
+                    capability_registry=(self.default_reg if card_name in {"Lt. Arex, Ever-Adapting", "Pavel Chekov, First Posting"}
                                          else self.reg_with_caps),
                     capability_profile="commander_review",
                 )
@@ -173,6 +174,22 @@ class P2WireSA07CompilerTests(unittest.TestCase):
                         self.assertEqual({"op": "draw", "player": "$controller", "count": 3, "private": True}, draw)
                         spec = decode_private_hand_collection(entry)
                         self.assertEqual((3, True, ("land",)), (spec.maximum, spec.tapped, spec.query.types_all))
+                    elif card_name == "Pavel Chekov, First Posting":
+                        self.assertEqual("exact", ir.status, ir.material_residuals)
+                        self.assertTrue(node.lowerable)
+                        self.assertEqual(("replacement_effect", "battlefield", "draw"),
+                                         (node.kind, node.active_zone, node.event))
+                        self.assertEqual(record.oracle_text, node.text)
+                        self.assertTrue(set(CHEKOV_CAPS) <= set(node.capability_dependencies))
+                        program, = generated_programs(self.db, record, capability_registry=self.default_reg,
+                                                      capability_profile="commander_review")
+                        descriptor, = program.handlers
+                        self.assertEqual("replacement.draw.controller_library_random_bottom.v2", descriptor["handler_id"])
+                        self.assertEqual("random", descriptor["modification"]["remainder_order"])
+                    elif card_name == "Lieutenant Nyota Uhura":
+                        self.assertTrue(node.lowerable)
+                        self.assertEqual(node.template_id, "opponent-distinct-land-prefix-one-spell-v1")
+                        self.assertIn(UHURA_CAPABILITY, node.capability_dependencies)
                     elif card_name == "Planet Killer":
                         self.assertTrue(node.lowerable)
                         self.assertEqual(node.template_id, "fixed-counter-source-combat-damage-player-trigger-v1")

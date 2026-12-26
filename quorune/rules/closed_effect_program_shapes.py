@@ -191,6 +191,9 @@ def closed_effect_program_node_capabilities(
     """Own a bounded ordered program when every flattened effect is closed."""
 
     mechanics = {str(value).casefold() for value in mechanic_ids}
+    from . import source_counter_token_threshold
+    if source_counter_token_threshold.MECHANIC in mechanics:
+        return source_counter_token_threshold.node_dependencies(effects, target_schema, mechanics)
     from .sequential_condition_shapes import sequential_condition_node_capabilities,SEQUENTIAL_CONDITION_MECHANIC
     if SEQUENTIAL_CONDITION_MECHANIC in mechanics:
         return sequential_condition_node_capabilities(effects=effects,target_schema=target_schema,mechanic_ids=mechanics)
@@ -342,6 +345,9 @@ def closed_effect_program_runtime_dependencies(program):
 
     from .linked_exile_activations import linked_exile_activation_runtime_dependencies
 
+    from . import source_counter_token_threshold
+    if threshold := source_counter_token_threshold.runtime_dependencies(program):
+        return threshold
     if exchange := graveyard_exchange_program_dependencies(program):
         return exchange
     if departure := death_counter_shuffle_dependencies(program):

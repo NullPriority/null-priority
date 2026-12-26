@@ -19,8 +19,8 @@ from session_fixture_support import all_face_blockers as _all_blockers
 BEST_CH1_TEMPLATE_ID = 'best-of-both-worlds-chapter-1-assimilate-v1'
 BEST_CH3_TEMPLATE_ID = 'best-of-both-worlds-chapter-3-flicker-v1'
 BORG_QUEEN_TRIGGER_TEMPLATE_ID = 'borg-queen-etb-attack-assimilate-v1'
-COMMUNICATOR_GRANT_TEMPLATE_ID = 'starfleet-communicator-attack-draw-lands-v1'
-GUARDIAN_RETURN_TEMPLATE_ID = 'guardian-of-forever-sacrifice-return-v1'
+COMMUNICATOR_GRANT_TEMPLATE_ID = 'granted-attack-draw-and-tapped-lands-per-communicator-host-v1'
+GUARDIAN_RETURN_TEMPLATE_ID = 'paid-nontoken-sacrifice-next-end-step-owner-return-v1'
 SINS_CH2_TEMPLATE_ID = 'sins-of-the-father-chapter-2-v1'
 SINS_CH3_TEMPLATE_ID = 'sins-of-the-father-chapter-3-v1'
 TPRING_FIGHT_TEMPLATE_ID = 'entry-optional-fight-watched-death-draw-v1'
@@ -126,7 +126,9 @@ class TestP2WireSa09Compiler(unittest.TestCase):
         registered_faces = {name for h in handlers for name in h.face_names}
         self.assertNotIn(SINS_OF_THE_FATHER_NAME, registered_faces)
         self.assertNotIn(TPRING_NAME, registered_faces)
-        for name in set(P2_SA_09_CAPABILITIES) - {SINS_OF_THE_FATHER_NAME, TPRING_NAME}:
+        self.assertNotIn(GUARDIAN_OF_FOREVER_NAME, registered_faces)
+        self.assertNotIn(STARFLEET_COMMUNICATOR_NAME, registered_faces)
+        for name in set(P2_SA_09_CAPABILITIES) - {SINS_OF_THE_FATHER_NAME, TPRING_NAME, GUARDIAN_OF_FOREVER_NAME, STARFLEET_COMMUNICATOR_NAME}:
             self.assertIn(name, registered_faces)
 
     def test_p2_wire_sa_09_all_cards_compile_exact(self) -> None:
@@ -134,6 +136,7 @@ class TestP2WireSa09Compiler(unittest.TestCase):
             SINS_OF_THE_FATHER_NAME: {"ordinary-saga-chapter-1-v1", SINS_CH2_TEMPLATE_ID, SINS_CH3_TEMPLATE_ID},
             STARFLEET_COMMUNICATOR_NAME: {
                 "fixed-typed-effect-spell-cast-trigger-v1",
+                "continuous-attached-fixed-characteristics-granted-ability-v1",
                 COMMUNICATOR_GRANT_TEMPLATE_ID,
                 "printed-keyword-list-v1",
             },
@@ -149,6 +152,11 @@ class TestP2WireSa09Compiler(unittest.TestCase):
             self.assertTrue(all(f.exact for f in ir.faces), f"{card_name} should compile exact")
             self.assertEqual({n.template_id for f in ir.faces for n in f.nodes}, templates)
             programs = generated_programs(self.db, rec, capability_registry=self.reg_with_caps)
+            if card_name == GUARDIAN_OF_FOREVER_NAME:
+                paid, = [p for p in programs if p.event == "activate" and p.effects]
+                self.assertIsNone(paid.target_schema)
+                self.assertIn(P2_SA_09_CAPABILITIES[card_name], paid.capability_dependencies)
+                self.assertEqual("schedule_fixed_object_action", paid.effects[0]["op"])
             if card_name == TPRING_NAME:
                 fight, = programs
                 self.assertEqual(("permanent.enter.self", "battlefield"), (fight.event, fight.active_zone))

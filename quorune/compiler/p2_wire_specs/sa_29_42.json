@@ -185,44 +185,6 @@
       ]
     },
     {
-      "handler_id": "sa-30-war-machine-avenging-arsenal",
-      "card_name": "War Machine, Avenging Arsenal",
-      "face_name": "War Machine, Avenging Arsenal",
-      "source": "p2_wire_sa_30",
-      "nodes": [
-        {
-          "match": {
-            "equals": "Whenever War Machine attacks, attacking modified creatures you control gain double strike until end of turn. (Equipment, Auras you control, and counters are modifications.)"
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "template_id": "p2-sa-30-war-machine-modified-double-strike-v1",
-          "effects": [
-            {
-              "op": "p2_sa_30_war_machine_modified_double_strike",
-              "p2_sa_30_version": 1
-            }
-          ],
-          "capability_deps": [
-            "trigger.attack.modified_creatures_gain_double_strike",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap"
-          ],
-          "reason": "War Machine, Avenging Arsenal requires an attack trigger granting double strike until end of turn to attacking modified creatures you control.",
-          "event": "creature.attacks",
-          "mechanics": [
-            "attack-trigger",
-            "modified-creatures",
-            "grant-double-strike"
-          ],
-          "node_id": "front:n2",
-          "preserve_fields": [
-            "event_condition"
-          ]
-        }
-      ]
-    },
-    {
       "handler_id": "sa-30-west-coast-expansion",
       "card_name": "West Coast Expansion",
       "face_name": "West Coast Expansion",

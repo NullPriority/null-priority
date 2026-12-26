@@ -13,7 +13,7 @@ from .keyword_abilities import normalized_characteristic_keywords
 
 import copy
 from collections.abc import Mapping, Sequence
-from .trigger_conditions import condition_mentions_field as _condition_mentions_field
+from .trigger_conditions import condition_mentions_field as _condition_mentions_field, public_action_trigger_context
 from typing import Any, Protocol, TYPE_CHECKING
 
 from .ability_fragments import (
@@ -35,7 +35,6 @@ from .creature_power_damage import (
     occurrence_power_trigger_context,
 )
 from .errors import GameRuleError
-from .rules.linked_play_damage import play_trigger_context
 from .granted_activation_model import GRANTING_ATTACHMENT_PAYMENT_FIELD
 from .increment_model import CONDITION_FIELD as INCREMENT_CONDITION_FIELD
 from .continuous_conditions import (
@@ -1679,8 +1678,8 @@ def dispatch_semantic_event(
             from .rules.state_triggers import state_trigger_available
             if not state_trigger_available(host,source,program,trigger_batch):continue
             match_context, occurrence_context = discovery_context, context
-            if event in {LAND_PLAY_EVENT, "spell.cast"}:
-                capture = play_trigger_context(host, source, program, event, context, discovery_context)
+            if event in {LAND_PLAY_EVENT, "spell.cast", "damage.dealt"}:
+                capture = public_action_trigger_context(host, source, program, event, context, discovery_context)
                 if capture is None:
                     continue
                 match_context, occurrence_context = capture

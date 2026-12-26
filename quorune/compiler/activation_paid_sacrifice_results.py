@@ -320,11 +320,20 @@ def _compile_zone_and_counter_activation(ability, text, *, source_name, public_t
     from .counter_movement_templates import fixed_counter_movement_activation_result
     from .counter_resolution_effect_templates import chosen_counter_placement_activation_result
     from .controller_library_top_delayed_hand_templates import controller_library_top_delayed_hand_activation
-    from .delayed_object_templates import paid_source_owner_hand_template, target_death_return_activation_template
+    from .delayed_object_templates import (
+        paid_sacrifice_return_template, paid_source_owner_hand_template, target_death_return_activation_template,
+    )
+
+    if delayed := paid_sacrifice_return_template(ability, text, public_timing=public_timing):
+        return delayed
 
     if source_return := paid_source_owner_hand_template(ability, text, source_name=source_name, public_timing=public_timing):
         return source_return
+    from .discover_templates import distinct_land_prefix_activation
     from .opponent_top_exile_templates import opponent_top_exile_activation_result
+
+    if prefix := distinct_land_prefix_activation(ability, text, public_timing=public_timing):
+        return prefix
 
     if death_return := target_death_return_activation_template(ability, text):
         return death_return
@@ -887,7 +896,7 @@ def _remaining_activation_dependency_gate(scope, explicit_capabilities_gate):
             return DependencyGate(blockers=(f"mechanic:{PAID_TOUGHNESS_FOOD_MECHANIC}",))
         return explicit_capabilities_gate(required, capability_registry=scope["capability_registry"],
                                           capability_profile=scope["capability_profile"])
-    from .delayed_object_templates import target_death_return_activation_gate
+    from .delayed_object_templates import paid_sacrifice_return_gate, target_death_return_activation_gate
     from .impulse_access_templates import shuffled_top_free_play_activation_gate
     from .meld_pair_templates import meld_pair_activation_gate
     from .finite_damage_redirection_nodes import finite_damage_redirection_gate
@@ -942,6 +951,7 @@ def _remaining_activation_dependency_gate(scope, explicit_capabilities_gate):
             or source_sacrifice_power_life_gate(**scope)
             or sacrificed_source_counter_token_gate(**scope)
             or paid_damage_mana_value_gate(**scope)
+            or paid_sacrifice_return_gate(**scope)
             or target_death_return_activation_gate(**scope) or controlled_arrival_proliferate_activation_gate(**scope)
             or silver_loyalty_activation_gate(**scope) or void_counter_play_activation_gate(**scope)
             or next_turn_artifact_animation_gate(**scope)

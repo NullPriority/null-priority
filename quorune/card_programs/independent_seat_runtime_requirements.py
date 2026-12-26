@@ -1,5 +1,6 @@
 """Join independently validated player, cast, and trigger rule requirements."""
 
+from ..rules.attachment_action_capability_shapes import equipped_trigger_dependencies
 from ..rules.targeted_greatest_mana_sacrifice import runtime_dependencies as targeted_greatest_mana_sacrifice_dependencies
 from ..rules.first_main_named_copy import runtime_dependencies as first_main_named_copy_dependencies
 from ..rules.opponent_total_free_cast import runtime_dependencies as opponent_total_free_cast_dependencies
@@ -42,6 +43,7 @@ from ..rules.aurora_awakener_vivid import runtime_dependencies as aurora_awakene
 from ..rules.tribal_sacrifice import dependencies as tribal_sacrifice_dependencies
 
 _DECODERS = (
+    (equipped_trigger_dependencies, "equipped_trigger"),
     (tribal_sacrifice_dependencies, "tribal_sacrifice"),
     (combat_ending_dependencies, "optional_combat_ending"),
     (targeted_greatest_mana_sacrifice_dependencies, "targeted_greatest_mana"),

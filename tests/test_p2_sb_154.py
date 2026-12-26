@@ -165,7 +165,7 @@ class TestP2Sb154(unittest.TestCase):
         data = json.loads(spec_path.read_text(encoding="utf-8"))
         self.assertEqual(data["schema_version"], 1)
         names = {h["card_name"] for h in data["handlers"]}
-        self.assertEqual(names, {ROAD_OF_RETURN_NAME, RUNIC_REPETITION_NAME})
+        self.assertEqual(names, {ROAD_OF_RETURN_NAME})
         for handler in data["handlers"]:
             self.assertNotIn("oracle_id", handler)
             self.assertNotIn("oracle_text_hash", handler)
@@ -175,7 +175,7 @@ class TestP2Sb154(unittest.TestCase):
         for handler in loaded:
             loaded_names.update(handler.face_names)
         self.assertIn(ROAD_OF_RETURN_NAME, loaded_names)
-        self.assertIn(RUNIC_REPETITION_NAME, loaded_names)
+        self.assertNotIn(RUNIC_REPETITION_NAME, loaded_names)
 
         registry = default_semantic_choice_registry()
         for op in P2_B4_34_OPS:

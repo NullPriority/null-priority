@@ -404,6 +404,10 @@ def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_templat
                     return ("fixed-payment-mandatory-prefix-v2", (*gain.effects, instruction(mode)), None,
                             ("fixed-effect-clause-sequence", *gain.mechanics, FIXED_EFFECT_PAYMENT_MECHANIC), None)
 
+        from .hand_entry_templates import fixed_draw_then_hand_entry_template
+
+        if entry := fixed_draw_then_hand_entry_template(body, entry_collection=True):
+            return (*entry, None)
         if native_surveil_return_body(" ".join(body.split())):
             from ..rules.surveil_reflexive import compiled
             return (*compiled(), None)

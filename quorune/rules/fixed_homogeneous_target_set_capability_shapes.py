@@ -525,6 +525,12 @@ def announced_target_runtime_dependencies(program: Any) -> tuple[str, ...]:
         return _any_number_target_runtime_dependencies(program, schema)
     parameterized = isinstance(schema, Mapping) and "count_parameter" in schema
     if parameterized:
+        from ..graveyard_exile_token_model import GRAVEYARD_EXILE_TOKEN_OPERATION
+
+        if any(effect.get("op") == GRAVEYARD_EXILE_TOKEN_OPERATION for effect in program.effects):
+            from .graveyard_exile_tokens import graveyard_exile_token_runtime_dependencies
+
+            return graveyard_exile_token_runtime_dependencies(program)
         from .announced_x_decayed_counters import announced_x_decayed_dependencies
 
         if decayed := announced_x_decayed_dependencies(program.effects, schema, set(program.coverage)):

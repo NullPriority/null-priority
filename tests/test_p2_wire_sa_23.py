@@ -99,7 +99,7 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] 
 
 _CARD_MISSING_CAP_CHECK: tuple[tuple[str, str], ...] = (
     ("Invisible Woman", INVISIBLE_WOMAN_CAPABILITY),
-    ("Iron Man, Armored Avenger", IRON_MAN_CAPABILITY),
+    ("Iron Man, Armored Avenger", "continuous.resolution.fixed_characteristics_until_end_of_turn"),
     ("Iron Monger, Sadistic Tycoon", IRON_MONGER_CAPABILITY),
     ("Jocasta, Automaton Avenger", JOCASTA_DAMAGE_CAPABILITY),
     ("Jocasta, Automaton Avenger", JOCASTA_ATTACK_CAPABILITY),
@@ -150,7 +150,9 @@ class P2WireSa23CompilerTests(unittest.TestCase):
     def test_p2_wire_sa_23_handlers_discovered(self) -> None:
         handlers = [h for h in discover_p2_face_handlers(refresh=True) if h.source == "p2_wire_sa_23"]
         covered_faces = {face for h in handlers for face in h.face_names}
-        self.assertEqual(covered_faces, set(RESIDUAL_CARDS))
+        self.assertNotIn("Iron Man, Armored Avenger", covered_faces)
+        self.assertNotIn("Kang Prime", covered_faces)
+        self.assertEqual(covered_faces, set(RESIDUAL_CARDS) - {"Iron Man, Armored Avenger", "Kang Prime"})
         self.assertEqual(set(FAMILY_CARDS), set(RESIDUAL_CARDS))
 
     def test_p2_wire_sa_23_all_cards_exact_with_caps(self) -> None:
@@ -201,6 +203,10 @@ class P2WireSa23CompilerTests(unittest.TestCase):
             self.assertTrue(node.exact)
             self.assertTrue(node.lowerable)
             self.assertEqual(node.template_id, tmpl)
+            if card_name == "Iron Man, Armored Avenger":
+                attack = next(n for n in ir.faces[0].nodes if n.event == "creature.attacks")
+                self.assertTrue(attack.lowerable)
+                self.assertIn("continuous.resolution.fixed_characteristics_until_end_of_turn", attack.capability_dependencies)
 
     def test_p2_wire_sa_23_fail_closed_missing_cap_and_none_registry(self) -> None:
         db = CardDatabase(_PINNED_DB)
@@ -227,7 +233,20 @@ class P2WireSa23CompilerTests(unittest.TestCase):
             blockers_none = {
                 b for f in ir_none.faces for r in f.residuals for b in r.blockers
             }
-            self.assertIn(f"capability:{cap_id}", blockers_none)
+            if card_name == "Kang Prime":
+                self.assertTrue(blockers_none)
+                node, = [n for n in ir_none.faces[0].nodes if n.event == "permanent.enter"]
+                self.assertFalse(node.exact)
+                self.assertIn("mechanic:fixed-typed-event-effect-trigger", blockers_none)
+            elif card_name == "Iron Man, Armored Avenger":
+                attack, = [n for n in ir_none.faces[0].nodes if n.event == "creature.attacks"]
+                self.assertFalse(attack.exact)
+                missing = {b for r in ir_none.material_residuals if r.residual_id in attack.residual_ids
+                           for b in r.blockers}
+                self.assertIn("mechanic:cr-611-continuous-effects", missing)
+                self.assertIn("mechanic:flying", missing)
+            else:
+                self.assertIn(f"capability:{cap_id}", blockers_none)
 
     def test_p2_wire_sa_23_default_registry_fails_closed(self) -> None:
         db = CardDatabase(_PINNED_DB)

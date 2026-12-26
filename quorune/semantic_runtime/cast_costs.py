@@ -50,7 +50,7 @@ from ..multikicker_model import FixedManaMultikickerSpec
 from ..emerge_model import FixedManaEmergeSpec
 from ..offering_model import OfferingSpec
 from ..disturb_model import FixedManaDisturbSpec
-from ..replicate_model import FixedManaReplicateSpec
+from ..replicate_model import ArtifactReplicateGrant, FixedManaReplicateSpec
 from ..conspire_model import FixedConspireSpec
 from ..casualty_model import FixedCasualtySpec
 from .component_registry import RuntimeComponentRegistry, exact_fields
@@ -60,7 +60,7 @@ from .paid_entry_copy import PaidEntryCopyCostHandler
 from .multikicker import FixedManaMultikickerHandler
 from .emerge import FixedManaEmergeHandler
 from .disturb import FixedManaDisturbHandler, MoreThanMeetsTheEyeHandler
-from .replicate import FixedManaReplicateHandler
+from .replicate import ArtifactReplicateGrantHandler, FixedManaReplicateHandler
 from .conspire import FixedConspireHandler
 from .casualty import FixedCasualtyHandler
 from .bargain import BargainCostHandler
@@ -645,6 +645,7 @@ class CastCostComponentRegistry(
         | OfferingSpec
         | FixedManaDisturbSpec
         | FixedManaReplicateSpec
+        | ArtifactReplicateGrant
         | FixedConspireSpec
         | FixedCasualtySpec
         | FixedBargainSpec
@@ -706,6 +707,7 @@ def default_cast_cost_component_registry() -> CastCostComponentRegistry:
             FixedManaDisturbHandler(),
             MoreThanMeetsTheEyeHandler(),
             FixedManaReplicateHandler(),
+            ArtifactReplicateGrantHandler(),
             SpliceCostHandler(),
             FixedConspireHandler(),
             FixedCasualtyHandler(),

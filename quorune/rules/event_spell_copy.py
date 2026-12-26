@@ -142,14 +142,54 @@ def pin_event_spell_copy_departure(host,target):
     for index,batch in replacements:replace_pending_trigger_batch(host,index,batch)
 
 
+INSTANT_COPY_COUNTER_TEMPLATE = "fixed-counter-controller-instant-copy-trigger-v1"
+
+
+def controller_instant_copy_condition():
+    from .condition_schema_common import controller_contains_any_condition
+
+    condition = controller_contains_any_condition("types", ["instant"])
+    condition["all"].append({"field": "copied_from_stack", "op": "truthy", "value": True})
+    return condition
+
+
+def instant_copy_counter_result_is_closed(effects):
+    from ..replacement.immutable import immutable_fingerprint
+
+    expected = {"op": "place_counters", "card": "$source.zone_object", "source": "$source",
+                "counter": "+1/+1", "amount": 1}
+    return len(effects) == 1 and immutable_fingerprint(effects[0]) == immutable_fingerprint(expected)
+
+
+def instant_copy_counter_dependencies(program):
+    """An issued copy occurrence, independent of the spell-cast copy producer."""
+    marked = getattr(program, "provenance", {}).get("template_id") == INSTANT_COPY_COUNTER_TEMPLATE
+    if not marked and program.event != "spell.cast_or_copy":
+        return ()
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..replacement.immutable import immutable_fingerprint
+
+    exact = immutable_fingerprint(program.event_condition) == immutable_fingerprint(controller_instant_copy_condition())
+    if not marked and not (exact and any(effect.get("op") == "place_counters" for effect in program.effects)):
+        return ()
+    if (not marked or not exact or (program.event, program.active_zone) != ("spell.cast_or_copy", "battlefield")
+            or program.handlers or program.cost_schema is not None or program.target_schema is not None
+            or program.trigger_limit is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+            or not instant_copy_counter_result_is_closed(program.effects)):
+        raise ValueError("An instant copy requires its controller's spell-copy receipt and one original-source counter")
+    return ("counter.producer.fixed_effect", "counter.producer.fixed_event_trigger",
+            "counter.producer.fixed_public_source_event", "trigger.placement.apnap",
+            "trigger.event.normalized_public_action", "trigger.event.normalized_spell_cast")
+
+
 def cast_copy_runtime_dependencies(program):
     from .cast_target_copy import cast_target_copy_runtime_dependencies
 
     from .targeted_discard_spell_copy import targeted_discard_copy_runtime_dependencies
     from .targeted_return_spell_copy import targeted_return_copy_runtime_dependencies
 
-    return (*event_spell_copy_runtime_dependencies(program), *cast_target_copy_runtime_dependencies(program),
-            *next_cast_commander_copy_runtime_dependencies(program),
+    return (*event_spell_copy_runtime_dependencies(program), *instant_copy_counter_dependencies(program),
+            *cast_target_copy_runtime_dependencies(program), *next_cast_commander_copy_runtime_dependencies(program),
             *targeted_discard_copy_runtime_dependencies(program), *targeted_return_copy_runtime_dependencies(program))
 
 

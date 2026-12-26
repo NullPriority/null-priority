@@ -1209,6 +1209,10 @@ def _scan_typed_result_mapping(value: Mapping, *, mechanics: tuple[str, ...]) ->
         deps = own_set if own_set is not None else set()
         deps.update(_m_query_effect_amount_model.public_query_amount_runtime_dependencies(value))
         return tuple(sorted(deps))
+    if kind == "source_counter_token_threshold":
+        from ..rules import source_counter_token_threshold
+
+        return source_counter_token_threshold.payload_dependencies(value, mechanics)
     if kind == 'scalar_effect_amount':
         return _scalar_amount_payload_dependencies(value)
     deps = _children_dependencies(value.values(), mechanics)

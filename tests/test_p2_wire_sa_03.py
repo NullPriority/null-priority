@@ -111,7 +111,7 @@ class TestP2WireSa03Compiler(unittest.TestCase):
     def test_p2_wire_sa_03_handlers_discovered_without_already_exact(self) -> None:
         handlers = discover_p2_face_handlers(refresh=True)
         claimed = {name for h in handlers if h.source.startswith("p2_wire_specs.sa_01_14:sa-03-") for name in h.face_names}
-        self.assertEqual(claimed, set(RESIDUAL_CARDS) - {"Concerted Effort", "Commander Spock"})
+        self.assertEqual(claimed, set(RESIDUAL_CARDS) - {"Concerted Effort", "Commander Spock", "Conquest Mission"})
         for card_name in ALREADY_EXACT_CARDS:
             self.assertNotIn(card_name, claimed)
 
@@ -191,6 +191,9 @@ class TestP2WireSa03Compiler(unittest.TestCase):
                 self.assertIn("mechanic:fixed-typed-event-effect-trigger", blockers_none)
                 if cap_id == CONCERTED_EFFORT_CAPABILITY:
                     self.assertIn("mechanic:cr-611-continuous-effects", blockers_none)
+            elif cap_id == CONQUEST_MISSION_CAPABILITY:
+                self.assertIn("mechanic:fixed-typed-event-effect-trigger", blockers_none)
+                self.assertIn("mechanic:source-counter-token-threshold", blockers_none)
             else:
                 self.assertIn(f"capability:{cap_id}", blockers_none)
 
@@ -199,7 +202,7 @@ class TestP2WireSa03Compiler(unittest.TestCase):
             "Command Chair": 3,
             "Commander Spock": 1,
             "Concerted Effort": 1,
-            "Conquest Mission": 0,
+            "Conquest Mission": 1,
             "Curzon Dax, Bound by Blood": 2,
             "Ensign Harry Kim, Operations": 2,
         }
@@ -222,6 +225,7 @@ class TestP2WireSa03Compiler(unittest.TestCase):
                     "zone.entry.tapped_state", "zone.draw.library_to_hand",
                 } <= required)
                 self.assertNotIn("casting.permission.one_shot_exile_without_mana", program.capability_dependencies)
+                self._assert_registered_revealed_top_guards(card)
                 with self.assertRaises(ValueError):
                     land_count_reveal_program_dependencies(replace(program, event_condition=None))
                 for original, changed in (
@@ -235,6 +239,68 @@ class TestP2WireSa03Compiler(unittest.TestCase):
                         denied = compile_oracle_card(altered, capability_registry=load_default_capability_registry(),
                                                      capability_profile="commander_review")
                         self.assertNotEqual("exact", denied.status)
+
+
+    def _assert_registered_revealed_top_guards(self, card):
+        from unittest.mock import patch
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules import shared_type_library as owner, shared_type_library_model as model
+
+        profile = "commander_review"
+        registry = load_default_capability_registry()
+        kwargs = {"capability_registry": registry, "capability_profile": profile}
+        program, = generated_programs(self.db, card, trust_level="trusted", **kwargs)
+
+        def bind(value):
+            return bind_semantic_program_runtime(value, capability_registry=registry, profile=profile)
+
+        baseline = bind(program)
+        self.assertTrue(baseline["strict"], baseline["blockers"])
+        required = {
+            COMMANDER_SPOCK_CAPABILITY, LAND_COUNT_RESULT_CAPABILITY, "trigger.subscription.fixed_multi_event",
+            "trigger.effect.fixed_event", "trigger.placement.apnap", "trigger.event.normalized_zone_change",
+            "trigger.event.normalized_public_action", "library.select.fixed_controller",
+            "quantity_expression.distinct_public_names", "target.revalidate_resolution",
+            "zone.entry.tapped_state", "zone.change.destination_replacement", "zone.draw.library_to_hand",
+        }
+        self.assertTrue(required <= set(baseline["required_registered_capabilities"]))
+        checked = set()
+        for cap in sorted(required):
+            remaining = sorted(set(program.capability_dependencies) - {cap})
+            closure = registry.closure(remaining, profile=profile)
+            self.assertTrue(closure.trusted, closure.blockers)
+            denied = bind(replace(program, capability_dependencies=remaining, capability_closure=closure.to_dict()))
+            self.assertFalse(denied["strict"], cap)
+            self.assertEqual([f"capability:undeclared_runtime_dependency:{cap}"], denied["blockers"])
+            checked.add(cap)
+        self.assertEqual(required, checked)
+
+        self.assertTrue(owner.is_closed_shared_type_library_program(program))
+        with patch.object(owner, "land_count_reveal_program_dependencies", return_value=()) as omitted:
+            self.assertFalse(owner.is_closed_shared_type_library_program(program))
+            omitted.assert_called_once_with(program)
+        self.assertTrue(owner.is_closed_shared_type_library_program(program))
+
+        # Feed the unchanged original to the actual compiler with the distinct-land
+        # producer replaced by the older creature-type result. No registry is edited.
+        normal = compile_oracle_card(card, **kwargs)
+        self.assertEqual("exact", normal.status)
+        observed, = normal.faces[0].nodes
+        self.assertEqual(3, observed.effects[0]["result"]["schema_version"])
+        older = model.SharedTypeLibraryResult(
+            ({"op": model.SHARED_TYPE_PLAY_OPERATION},), (model.SHARED_TYPE_PLAY_MECHANIC,), 2,
+        )
+        with patch.object(model, "revealed_land_count_result", return_value=older) as substituted:
+            rejected = compile_oracle_card(card, **kwargs)
+            self.assertGreater(substituted.call_count, 0)
+            self.assertNotEqual("exact", rejected.status)
+            self.assertTrue(rejected.material_residuals)
+            changed, = rejected.faces[0].nodes
+            self.assertEqual(2, changed.effects[0]["result"]["schema_version"])
+        restored = compile_oracle_card(card, **kwargs)
+        self.assertEqual("exact", restored.status)
+        self.assertEqual(observed.effects, restored.faces[0].nodes[0].effects)
+        self.assertEqual(baseline["fingerprint"], bind(program)["fingerprint"])
 
 
 class TestP2WireSa03Rulings(unittest.TestCase):

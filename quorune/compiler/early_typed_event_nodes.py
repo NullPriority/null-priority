@@ -347,8 +347,14 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
     source_commander_attack_node = _qualified_attack_batches.source_commander_attack_node
     retained_dice_counter_node = _retained_die_roll.retained_dice_counter_node
 
+    from .creature_power_damage_templates import entry_fight_draw_node
+    from .scheduled_player_triggers import end_step_greater_land_tokens_node
+    from .source_sacrifice_templates import death_source_sacrifice_token_node
+
     # The first exact producer owns the original clause.
     ordered = (
+        (death_source_sacrifice_token_node, False),
+        (end_step_greater_land_tokens_node, False),
         (death_toughness_return_node, True),
         (ordered_upkeep_power_node, False),
         (linked_damage_node, True),
@@ -370,8 +376,10 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
         (off_turn_cast_draw_node, False),
         (counter_threshold_reset_node, False),
         (landfall_quest_counter_node, False),
+        (_hand_entry_templates.landfall_hand_entry_node, False),
         (_creature_growth_cast_node, True),
         (entry_death_shrink_node, True),
+        (entry_fight_draw_node, True),
         (entry_nonbasic_damage_node, False),
         (other_subtype_entry_counter_node, False),
         (_entry_number_cast_node, False),
@@ -400,6 +408,7 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
         (owned_commander_page_node, True),
         (owned_commander_monarch_node, True),
         (controlled_commander_proliferate_node, True),
+        (_fixed_public_multi_event_bindings.controlled_commander_counter_land_node, True),
         (spreading_plague_node, False),
         (great_unclean_one_node, False),
         (indulgent_tormentor_node, False),

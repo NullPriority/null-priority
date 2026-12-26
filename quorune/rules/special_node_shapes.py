@@ -1157,6 +1157,7 @@ _SPECIAL_NODE_COVERED_MECHANICS_LITERALS = {
     "zone.reanimate.returned_creature_counters": "returned-creature-counters",
     "counter.removal.chosen_kind": "chosen-counter-removal",
     "resolution.event_player.optional_draw": "fixed-event-player-optional-draw",
+    'library.top.revealed_distinct_land_cast_put_or_draw': 'public-revealed-top-distinct-land-cast',
     'library.top.shared_type_optional_reveal': 'private-top-shared-type-reveal',
     'library.top.revealed_shared_type.resolving_play': 'private-top-shared-type-play',
     'stack.copy.targeted_fixed_discard_resolution': 'targeted-discard-resolving-copy',

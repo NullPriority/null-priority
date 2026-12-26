@@ -1372,18 +1372,9 @@ def _triggered_token_quantity_capabilities(
     if COUNT_FIELD in effect:
         return controlled_creature_counter_token_capabilities(effect, target_schema, mechanic_ids)
 
-    from .source_death_token_quantity import FIELD, payload_dependencies
+    from .source_death_token_quantity import source_death_token_capabilities
 
-    if FIELD not in effect:
-        return None
-    if target_schema is not None or not {
-        "cr-111-tokens", "fixed-token-declaration-fragment", "cr-509-declare-blockers-step",
-    }.issubset(mechanic_ids):
-        return ()
-    try:
-        return payload_dependencies(effect)
-    except (TypeError, ValueError):
-        return ()
+    return source_death_token_capabilities(effect, target_schema, mechanic_ids)
 
 
 def fixed_token_creation_node_capabilities(
@@ -1584,8 +1575,10 @@ def fixed_token_creation_covered_mechanics(
 
     from .fixed_basic_land_token import FIXED_BASIC_LAND_TOKEN_CAPABILITY, FIXED_BASIC_LAND_TOKEN_MECHANIC
     from .token_mill_repeat import TOKEN_MILL_REPEAT_CAPABILITY, TOKEN_MILL_REPEAT_MECHANIC
+    from . import source_counter_token_threshold
 
     covered_by_capability = (
+        (source_counter_token_threshold.CAPABILITY, (source_counter_token_threshold.MECHANIC,)),
         (TOKEN_MILL_REPEAT_CAPABILITY, (TOKEN_MILL_REPEAT_MECHANIC,)),
         (FIXED_BASIC_LAND_TOKEN_CAPABILITY, (FIXED_BASIC_LAND_TOKEN_MECHANIC,)),
         ("token.creation.fixed_definition_choice", ("fixed-token-definition-choice",)),

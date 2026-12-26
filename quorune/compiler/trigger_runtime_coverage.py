@@ -38,6 +38,13 @@ def fixed_typed_result_requires_current_ability(binding, template, required):
     from ..rules.owned_subtype_turn_death import CAPABILITY as OWNED_SUBTYPE_DEATH_DRAW
     from .bounded_hand_cast_templates import OWN_COMBAT_HAND_CAST_TEMPLATE
 
+    from ..named_search_model import BASIC_OR_NAMED_TEMPLATE
+    from ..next_spell_cost_model import UNDAUNTED_GRANT_TEMPLATE
+
+    if template == BASIC_OR_NAMED_TEMPLATE:
+        return binding.variant == "source_enters_or_attacks"
+    if template == UNDAUNTED_GRANT_TEMPLATE:
+        return True
     if OWNED_SUBTYPE_DEATH_DRAW in binding.public_capabilities:
         return True
     if template in {DAMAGED_PLAYER_ARTIFACT_TREASURE_TEMPLATE, MILL_ATTACK_LAND_TEMPLATE,

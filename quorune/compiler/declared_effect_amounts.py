@@ -174,6 +174,12 @@ def declared_effect_amount_template(
         controlled = controlled_creature_damage_template(normalized, source_name=source_name)
         if controlled is not None:
             return controlled
+        if normalized.casefold().startswith("exile x target creature cards from your graveyard."):
+            from .graveyard_exile_token_templates import graveyard_exile_token_template
+
+            copy_set = graveyard_exile_token_template(normalized, cast_x_available=True)
+            if copy_set is not None:
+                return copy_set
         from .announced_target_sets import announced_target_set_effect_template
         from .announced_damage_templates import scaled_announced_target_damage_template
         target_set = (scaled_announced_target_damage_template(normalized, source_name=source_name)

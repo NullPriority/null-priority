@@ -174,15 +174,23 @@ class P2WireSa20Tests(unittest.TestCase):
             )
 
     def test_p2_wire_sa_20_dooms_time_platform_exact_and_fail_closed(self) -> None:
-        self._assert_card_exact_and_fail_closed(
-            name="Doom's Time Platform",
-            cap_id=CAPABILITY_DOOMS_TIME_PLATFORM,
-            deps=DOOMS_TIME_PLATFORM_DEPS,
-            expected_node_count=1,
-            kept_exact_indices=(),
-            wired_indices=(0,),
-            expected_program_count=0,
+        rec = self.db.lookup("Doom's Time Platform", fuzzy=False)
+        ir = compile_oracle_card(rec, capability_registry=self.base_registry, capability_profile=PROFILE)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertTrue(node.lowerable and node.exact and node.capability_closure)
+        self.assertIn(CAPABILITY_DOOMS_TIME_PLATFORM, node.capability_dependencies)
+        program, = generated_programs(self.db, rec, capability_registry=self.base_registry, capability_profile=PROFILE)
+        self.assertEqual(("creature.attacks", "battlefield"), (program.event, program.active_zone))
+        self.assertIn("one_or_more_event_batch", program.coverage)
+        self.assertEqual(2, program.effects[0]["with_time_counters"])
+        from wire_assertion_support import assert_fail_closed_without_capability
+        absent = assert_fail_closed_without_capability(
+            self, rec, self.base_registry, CAPABILITY_DOOMS_TIME_PLATFORM,
+            registry_without_fn=registry_without_caps, all_blockers_fn=_all_blockers,
+            compile_fn=compile_oracle_card, profile=PROFILE,
         )
+        self.assertTrue(_all_blockers(absent))
 
     def test_p2_wire_sa_20_dooms_time_platform_rulings(self) -> None:
         rec = self.db.lookup("Doom's Time Platform", fuzzy=False)

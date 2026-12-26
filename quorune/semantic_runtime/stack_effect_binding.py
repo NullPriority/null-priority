@@ -904,6 +904,11 @@ def _bind_event_resolution_results(host, item, raw_effect):
 
 
 def _bind_scheduled_and_attack_results(host, scoped_item, raw_effect):
+    from ..rules.scheduled_player_shapes import LAND_LEAD_FIELD, bind_land_lead_tokens
+
+    quantity = raw_effect.get("quantity")
+    if isinstance(quantity, Mapping) and LAND_LEAD_FIELD in quantity:
+        return bind_land_lead_tokens(host, scoped_item, raw_effect)
     raw_effect = bind_experience_graveyard_return(host, scoped_item, raw_effect)
     raw_effect = bind_experience_scheduled_result(host, scoped_item, raw_effect)
     if raw_effect is None:
@@ -919,6 +924,12 @@ def _bind_pre_scope_referenced_results(
     item,
     raw_effect,
 ):
+    from ..fixed_top_exile import DISTINCT_LANDS_PREFIX, FIXED_TOP_EXILE_OPERATION
+
+    if raw_effect.get("op") == FIXED_TOP_EXILE_OPERATION and raw_effect.get("scope") == DISTINCT_LANDS_PREFIX:
+        from ..discover_casting import bind_distinct_land_prefix
+
+        return True, (item, bind_distinct_land_prefix(host, item, raw_effect))
     from ..rules.announced_token_sweep import TOKEN_SWEEP_RESULT_FIELD, validate_token_sweep_result
     from ..rules.creature_control_draw_wipe import bind_creature_control_draw
     from ..rules.entrant_x_reflexive import bind_paid_entrant_counters

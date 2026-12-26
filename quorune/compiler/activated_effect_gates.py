@@ -54,6 +54,14 @@ def _selected_graveyard_mill_activation_capabilities(effects, cost_schema):
 def _targeted_activation_result_gate(
     *, effects, target_schema, mechanics, active_zone, cost_schema, capability_registry, capability_profile,
 ):
+    from ..fixed_top_exile import DISTINCT_LANDS_CAPABILITY, DISTINCT_LANDS_MECHANIC, DISTINCT_LANDS_PREFIX
+    from ..rules.discover_capability_shapes import distinct_land_activation_dependencies
+
+    if DISTINCT_LANDS_MECHANIC in mechanics or any(e.get("scope") == DISTINCT_LANDS_PREFIX for e in effects):
+        return _required_gate(
+            distinct_land_activation_dependencies(effects, target_schema, mechanics, active_zone, cost_schema),
+            f"capability:{DISTINCT_LANDS_CAPABILITY}", capability_registry, capability_profile,
+        )
     from ..rules.matching_discard_counter import (
         CAPABILITY as MATCHING_DISCARD_CAPABILITY, MECHANIC as MATCHING_DISCARD_MECHANIC, activation_dependencies,
     )

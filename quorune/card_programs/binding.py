@@ -161,6 +161,11 @@ def _add_program_specific_dependencies(program, required, blockers):
         required.update(announced_artifact_tap_dependencies(program))
     except (ValueError, TypeError, KeyError) as exc:
         blockers.add(f"runtime_announced_artifact_tap:invalid:{exc}")
+    from ..semantic_runtime.combat_triggers_06_runtime import attached_goad_trigger_dependencies
+    try:
+        required.update(attached_goad_trigger_dependencies(program))
+    except (TypeError, ValueError, KeyError) as exc:
+        blockers.add(f"runtime_attached_goad_trigger:invalid:{exc}")
     from ..rules.reanimation_counter_allocation import program_dependencies as counter_allocation_dependencies
     from ..rules.target_library_inspection import target_library_order_program_dependencies
     from ..rules.linked_vehicle_token import program_dependencies as linked_vehicle_token_dependencies
@@ -203,6 +208,12 @@ def _add_program_specific_dependencies(program, required, blockers):
     from ..rules.replacing_linked_exile import program_dependencies as replacing_linked_exile_dependencies
     from ..rules.linked_power_toughness_exile import program_dependencies as linked_characteristic_exile_dependencies
     from ..rules.linked_entry_vehicle_copy import program_dependencies as linked_entry_vehicle_copy_dependencies
+
+    from ..rules.communicator_attack import program_dependencies as communicator_attack_dependencies
+    try:
+        required.update(communicator_attack_dependencies(program))
+    except (KeyError, TypeError, ValueError) as exc:
+        blockers.add(f"runtime_communicator_attack:invalid:{exc}")
 
     for resolver in (vehicle_damage_access_dependencies, voyage_exile_dependencies, creature_draw_wipe_dependencies,
                      table_damage_redraw_program_dependencies,
@@ -266,20 +277,61 @@ def _add_program_specific_dependencies(program, required, blockers):
             blockers.add(f"runtime_trigger_limit:invalid:{exc}")
 
 
+def _spacecraft_anthem_requirements(program):
+    """Infer the whole live Spacecraft query independently of declared coverage."""
+    from ..object_predicate import ObjectQuerySpec
+    from ..replacement.immutable import FrozenMap
+
+    capability = "static.anthem.spacecraft_creatures_plus_three"
+    matches = [
+        handler for handler in program.handlers
+        if handler.get("handler_id") == "continuous.anthem.fixed-query.v2"
+        and "spacecraft" in handler["condition"]["predicate"].get("subtypes_all", ())
+    ]
+    if not matches and capability not in program.capability_dependencies:
+        return ()
+    expected = {
+        "target_controller": "source_controller",
+        "predicate": ObjectQuerySpec(zones=("battlefield",), types_all=("creature",),
+                                     subtypes_all=("spacecraft",)).to_dict(),
+        "exclude_source": False,
+    }
+    if (len(matches) != 1 or len(program.handlers) != 1 or program.active_zone != "battlefield"
+            or program.effects or program.cost_schema is not None or program.target_schema is not None
+            or FrozenMap(matches[0]["condition"]) != FrozenMap(expected)
+            or matches[0]["modifier"] != {"power": 3, "toughness": 3}):
+        raise ValueError("Spacecraft anthem requires its original active controller, query and modifier")
+    return capability, "continuous.power_toughness.fixed_anthem"
+
+
 def _bind_program_effects(
     program: Any,
     semantic_handlers: Any,
     required: set[str],
     blockers: set[str],
 ) -> tuple[list[dict[str, Any]], set[str]]:
+    from ..named_search_model import BASIC_OR_NAMED_CAPABILITY, BASIC_OR_NAMED_SELECTION_VERSION
+    from ..rules.named_searches import basic_or_named_program_dependencies
+
     semantic_identities: list[dict[str, Any]] = []
     unregistered_operations: set[str] = set()
+    try:
+        required.update(_spacecraft_anthem_requirements(program))
+    except (ValueError, TypeError, KeyError) as exc:
+        blockers.add(f"runtime_spacecraft_anthem:invalid:{exc}")
+    if BASIC_OR_NAMED_CAPABILITY in program.capability_dependencies:
+        try:
+            required.update(basic_or_named_program_dependencies(program))
+        except (ValueError, TypeError, KeyError) as exc:
+            blockers.add(f"runtime_named_zone_search:invalid:{exc}")
     for effect in program.effects:
         operation = str(effect.get("op") or "")
         if operation == 'inspect_target_library':
             from ..rules.target_library_inspection import target_library_inspection_instruction_capabilities
             try:required.update(target_library_inspection_instruction_capabilities(effect))
             except (ValueError, TypeError, KeyError) as exc:blockers.add(f'runtime_target_library_inspection:invalid:{exc}')
+        if operation == "search" and effect.get("schema_version") == BASIC_OR_NAMED_SELECTION_VERSION:
+            blockers.add("runtime_named_zone_search:selection_requires_resolving_trigger")
         if operation == 'search_named_library_or_graveyard' or operation == 'search' and effect.get('schema_version') == 6:
             from ..rules.named_searches import named_zone_search_instruction_capabilities
             try:
@@ -499,6 +551,8 @@ def bind_card_program_runtime(
         for binding in ability_bindings
         for blocker in binding["blockers"]
     }
+    from ..rules.communicator_attack import pair_blockers as communicator_pair_blockers
+    blockers.update(communicator_pair_blockers(card_program.abilities))
     from ..rules.nonhuman_undying_anthem import nonhuman_undying_anthem_linkage_blockers
     blockers.update(nonhuman_undying_anthem_linkage_blockers(card_program.abilities))
     from ..rules.linked_death_upkeep import linked_graveyard_combat_pair_blockers

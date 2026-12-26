@@ -121,7 +121,7 @@ class TestP2SB129(unittest.TestCase):
     def test_wire_spec_and_handlers_registered_p2_sb_129(self) -> None:
         raw = json.loads(_WIRE_SPEC_PATH.read_text(encoding="utf-8"))
         self.assertEqual(raw["schema_version"], 1)
-        self.assertEqual(len(raw["handlers"]), 2)
+        self.assertEqual([handler["card_name"] for handler in raw["handlers"]], [GHOULS_NIGHT_OUT_NAME])
         for handler in raw["handlers"]:
             self.assertNotIn("oracle_id", handler)
             self.assertNotIn("oracle_text_hash", handler)
@@ -129,7 +129,7 @@ class TestP2SB129(unittest.TestCase):
         loaded = load_p2_wire_spec_handlers()
         by_name = {name: h for h in loaded for name in h.face_names}
         self.assertIn(GHOULS_NIGHT_OUT_NAME, by_name)
-        self.assertIn(HOUR_OF_ETERNITY_NAME, by_name)
+        self.assertNotIn(HOUR_OF_ETERNITY_NAME, by_name)
 
         choice_reg = default_semantic_choice_registry()
         for op in P2_B4_09_OPS:
@@ -155,6 +155,10 @@ class TestP2SB129(unittest.TestCase):
             capability_profile="commander_review",
         )
         self.assertGreaterEqual(len(generated), 2)
+        hour, = sem_reg.programs_for_oracle(HOUR_OF_ETERNITY_ORACLE_ID)
+        effect, = hour.effects
+        self.assertEqual("exile_public_graveyard_card_for_token", effect["op"])
+        self.assertEqual("committed_exiles", effect["result"]["copy_membership"])
 
     def test_ghouls_night_out_empty_graveyards_auto_continues_p2_sb_129(self) -> None:
         _, engine = _make_engine(seed=101)
