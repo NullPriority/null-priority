@@ -19,6 +19,8 @@ from runtime_assertion_support import assert_rejected_action_preserves_state_has
 from scripts.build_test_database import build_fixture_database, export_fixture
 from scripts.compact_ci_dependencies import read_card_fixture
 import test_spell_history_transformations as history_fixtures
+from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.day_night import apply_untap_day_night_transition, _designation_after_casts
 from quorune.day_night_model import DAY_TOGGLE_EVENT, DayNightError, day_night_toggle_runtime_dependencies
 from quorune.haste import normalized_effective_keywords
@@ -333,6 +335,40 @@ class DayNightToggleTests(InheritedNativeFixture, unittest.TestCase):
     def test_toggle_requires_normalized_public_action_authority(self):
         record = self.db.lookup("Firmament Sage", fuzzy=False)
         self.assert_shared_capability_required(record.oracle_id, "trigger.event.normalized_public_action")
+
+    def test_toggle_binding_rejects_wrong_event_missing_coverage_and_forged_condition(self):
+        game = self.session(732361)
+        sources = [self.add(game.engine, name) for name, _, _ in self.OBSERVERS]
+        self.prepare(game)
+
+        def bind(program):
+            return bind_semantic_program_runtime(
+                program, capability_registry=self.registry, profile="commander_review",
+            )
+
+        for (name, _, _), source in zip(self.OBSERVERS, sources, strict=True):
+            with self.subTest(observer=name):
+                programs = game.engine.semantics.programs_for_oracle(source.oracle_id)
+                toggle, = (program for program in programs if program.event == DAY_TOGGLE_EVENT)
+                original = bind(toggle)
+                self.assertTrue(original["strict"], original["blockers"])
+                self.assertIn(CURRENT_ABILITY_FRAGMENT_COVERAGE, toggle.coverage)
+                stripped = [item for item in toggle.coverage if item != CURRENT_ABILITY_FRAGMENT_COVERAGE]
+                # A same-designation occurrence must never pass as a transition.
+                forged = deepcopy(toggle.event_condition)
+                forged["any"][0]["all"][1]["value"] = "day"
+                for field, value in (
+                    ("event", "creature.dies.self"),
+                    ("coverage", stripped),
+                    ("event_condition", forged),
+                ):
+                    with self.subTest(field=field):
+                        report = bind(replace(toggle, **{field: value}))
+                        self.assertFalse(report["strict"])
+                        self.assertTrue(any(
+                            reason.endswith("A day/night toggle requires the original battlefield occurrence.")
+                            for reason in report["blockers"]
+                        ), report["blockers"])
 
     def _begin(self, game, source):
         game.state.day_night = "day"

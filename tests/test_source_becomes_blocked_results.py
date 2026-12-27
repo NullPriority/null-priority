@@ -224,12 +224,13 @@ class SourceBecomesBlockedResultTests(InheritedNativeFixture, unittest.TestCase)
                     source = self.add(game.engine, "Laccolith Rig", zone="hand")
                     land = self.add(game.engine, "Forest")
                     scenario.prepare_checkpoint(self, game, source, mana={"R": 1})
+                    offer = self.action(game, "A", source)
+                    cast = {"action_id": offer["id"], "pay": "auto"}
                     before = authoritative_state_hash(game.state)
-                    self.assertFalse(game.act("pilot:A", {
-                        "action_id": "cast:" + source.ref, "targets": [land.ref], "pay": "auto",
-                    }).ok)
+                    refused = scenario.rejected_action(self, game.act, "pilot:A", {**cast, "targets": [land.ref]})
+                    self.assertIn("target", refused.summary.casefold())
                     self.assertEqual(before, authoritative_state_hash(game.state))
-                    self.cast(game, "A", source, [body.ref])
+                    scenario.accepted_action(self, game.act, "pilot:A", {**cast, "targets": [body.ref]})
                     self.assertIsNone(self.resolve(game))
                     attached = game.state.cards[source.object_id]
                     self.assertEqual(("battlefield", body.object_id), (attached.zone, attached.attached_to))
@@ -251,6 +252,109 @@ class SourceBecomesBlockedResultTests(InheritedNativeFixture, unittest.TestCase)
                 self.assertEqual(0, game.state.cards[blocker.object_id].marked_damage)
                 self.assertEqual(1, game.state.cards[body.object_id].marked_damage)
                 self.replay(game, load=True)
+
+    def test_titan_and_whelp_each_deal_exact_power_and_skip_assignment(self):
+        from quorune.rules.source_blocked_combat import assignment_suppressed
+
+        for name, power in (("Laccolith Titan", 6), ("Laccolith Whelp", 1)):
+            with self.subTest(attacker=name):
+                game = self.session(76155510 + power)
+                source = self.add(game.engine, name)
+                source.acquired_control_turn_count = -1
+                blocker = self.add(game.engine, "Ornithopter", seat="B")
+                victim = self.add(game.engine, "Laccolith Titan", seat="C", ref="idle-titan")
+                growth = self.add(game.engine, "Giant Growth", zone="hand")
+                self.add(game.engine, "Forest")
+                scenario.prepare_checkpoint(self, game, source, growth)
+                self.declare_power_block(game, source, [blocker])
+                self.target(game, "A", [victim.ref])
+                trigger, = game.state.stack
+                self.assertEqual(source.object_id, trigger.source_object_id)
+                # Keep the recipient alive so even Titan's exact damage remains measurable.
+                self.cast(game, "A", growth, [victim.ref])
+                self.resolve_top(game)
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                self.assertEqual(0, game.state.cards[victim.object_id].marked_damage)
+                scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "apply"})
+                self.assertEqual("declare_blockers", game.state.step)
+                self.assertEqual(power, game.state.cards[victim.object_id].marked_damage)
+                self.assertTrue(assignment_suppressed(game.state.cards[source.object_id]))
+                self.until(game, lambda s: s.state.phase == "postcombat_main")
+                defender = game.state.cards[blocker.object_id]
+                self.assertEqual(("battlefield", 0), (defender.zone, defender.marked_damage))
+                self.replay(game, load=True)
+
+    def test_returned_attacker_uses_last_public_power_without_disclosing_hand(self):
+        game = self.session(76155512)
+        source = self.add(game.engine, "Laccolith Whelp")
+        source.acquired_control_turn_count = -1
+        original = source.logical_object_id
+        blocker = self.add(game.engine, "Grizzly Bears", seat="B")
+        victim = self.add(game.engine, "Laccolith Titan", seat="C")
+        growth = self.add(game.engine, "Giant Growth", zone="hand")
+        bounce = self.add(game.engine, "Unsummon", zone="hand")
+        self.add(game.engine, "Forest")
+        self.add(game.engine, "Island")
+        scenario.prepare_checkpoint(self, game, source, growth, bounce)
+        self.declare_power_block(game, source, [blocker])
+        self.target(game, "A", [victim.ref])
+        self.cast(game, "A", growth, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual(4, game.engine._numeric_stat(source.object_id, "power"))
+        self.cast(game, "A", bounce, [source.ref])
+        self.resolve_top(game)
+
+        def check_private_hand():
+            returned = game.state.cards[source.object_id]
+            self.assertEqual("hand", returned.zone)
+            self.assertNotEqual(original, returned.logical_object_id)
+            hand = game.packet("pilot:A", full=True)["state"]["players"]["A"]["hand"]
+            self.assertIn(returned.ref, {card["id"] for card in hand})
+            for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                packet = game.packet(viewer, full=True)
+                player = packet["state"]["players"]["A"]
+                self.assertEqual(len(hand), player["hand_n"])
+                self.assertNotIn("hand", player)
+                self.assertNotIn("known_hand", player)
+                # Public history may name the attacker. Its successor is private.
+                self.assertNotIn(returned.logical_object_id, json.dumps(packet))
+                self.assertNotIn("occurrence_power_damage_lki", json.dumps(packet))
+
+        check_private_hand()
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        check_private_hand()
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "apply"})
+        self.assertEqual(4, game.state.cards[victim.object_id].marked_damage)
+        check_private_hand()
+        self.replay(game, load=True)
+
+    def test_moved_rig_rebinding_damage_to_new_creature_is_detected(self):
+        from quorune import creature_power_damage
+        from quorune.rules.source_blocked_combat import assignment_suppressed
+
+        source_value = creature_power_damage._source_value
+
+        def accept(rebind):
+            game, source, rig, new_body, _, victims = self.move_rig_after_block()
+            self.assertEqual("semantic.choice", self.resolve(game).kind)
+
+            def resolve_source(host, *, ref, lki, public_only=False):
+                self.assertEqual(source.ref, ref)
+                if rebind:
+                    ref = host.state.cards[host.state.cards[rig.object_id].attached_to].ref
+                    lki = None
+                return source_value(host, ref=ref, lki=lki, public_only=public_only)
+
+            with patch.object(creature_power_damage, "_source_value", autospec=True, side_effect=resolve_source) as lookup:
+                scenario.accepted_action(self, game.act, "pilot:C", {"action_id": "choose", "choice": "apply"})
+                lookup.assert_called()
+            # Inspect Rig alone, before the Whelp's own ability can hide a wrong assignment.
+            return (game.state.cards[victims[1].object_id].marked_damage,
+                    assignment_suppressed(game.state.cards[source.object_id]),
+                    assignment_suppressed(game.state.cards[new_body.object_id]))
+
+        self.assertEqual((4, True, False), accept(False))
+        self.assertEqual((2, False, True), accept(True))
 
     def test_blocked_power_damage_replaces_both_assignments_only_if_accepted(self):
         for accept in (True, False):
@@ -309,7 +413,7 @@ class SourceBecomesBlockedResultTests(InheritedNativeFixture, unittest.TestCase)
         self.assertEqual("graveyard", game.state.cards[victim.object_id].zone)
         self.replay(game, load=True)
 
-    def test_rig_moves_but_both_controllers_keep_the_original_attacker_and_live_power(self):
+    def move_rig_after_block(self):
         game = self.session(76155502)
         source = self.add(game.engine, "Laccolith Whelp")
         source.acquired_control_turn_count = -1
@@ -334,6 +438,10 @@ class SourceBecomesBlockedResultTests(InheritedNativeFixture, unittest.TestCase)
         self.assertEqual(("semantic.choice", ["C"]), (pending.kind, pending.actors))
         scenario.accepted_action(self, game.act, "pilot:C", {"action_id": "choose", "card": new_body.ref})
         self.assertEqual(new_body.object_id, game.state.cards[rig.object_id].attached_to)
+        return game, source, rig, new_body, blocker, victims
+
+    def test_rig_moves_but_both_controllers_keep_the_original_attacker_and_live_power(self):
+        game, source, _, new_body, blocker, victims = self.move_rig_after_block()
         for seat, victim in zip(("C", "A"), reversed(victims)):
             pending = self.resolve(game)
             self.assertEqual(("semantic.choice", [seat]), (pending.kind, pending.actors))
@@ -414,7 +522,10 @@ class SourceBecomesBlockedResultTests(InheritedNativeFixture, unittest.TestCase)
         from scripts.update_capability_evidence import discover_tests
 
         keys = ("trigger.event.normalized_public_action", "effect.choice.optional_fixed",
-                "resolution.event_object.fixed_result", "combat.damage.participation.strike_steps")
+                "resolution.event_object.fixed_result", "combat.damage.participation.strike_steps",
+                "damage.source.event_object_current_or_lki", "damage.creature_power.fixed_interaction",
+                "target.revalidate_resolution")
+        aura = "attachment.reference.current_or_lki"
         originals = []
         for name, oid, *_ in BLOCKED_DAMAGE_CARDS:
             card = self.db.by_oracle_id(oid)
@@ -424,12 +535,13 @@ class SourceBecomesBlockedResultTests(InheritedNativeFixture, unittest.TestCase)
             self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
             trigger, = (p for p in semantics.programs_for_oracle(oid) if p.event == "creature.becomes_blocked")
             self.assertTrue(set(keys) <= set(trigger.capability_dependencies))
+            self.assertEqual(name == "Laccolith Rig", aura in trigger.capability_dependencies)
             originals.append((card, trigger))
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
-        for key in keys:
+        for key in (*keys, aura):
             changed = deepcopy(raw)
             next(row for row in changed["capabilities"] if row["id"] == key).update(
                 status="blocked", blockers=["Blocked power damage authority withdrawn"])
@@ -442,6 +554,9 @@ class SourceBecomesBlockedResultTests(InheritedNativeFixture, unittest.TestCase)
             for card, trigger in originals:
                 with self.subTest(owner=key, card=card.name):
                     denied = compile_oracle_card(card, capability_registry=withdrawn, capability_profile=PROFILE)
+                    if key == aura and card.name != "Laccolith Rig":
+                        self.assertEqual("exact", denied.status, denied.material_residuals)
+                        continue
                     self.assertNotEqual("exact", denied.status)
                     failures = {b for r in denied.material_residuals for b in r.blockers}
                     self.assertTrue({reason, "capability:" + reason} & failures, failures)
@@ -529,6 +644,126 @@ class SourceBecomesBlockedResultTests(InheritedNativeFixture, unittest.TestCase)
         self.assertEqual("creature.becomes_blocked", items[0].context["event"])
         self.assertEqual(seat, items[0].context["defending_player"])
         return game, source, response, private
+
+    def test_blocked_assignment_survives_extra_combat_and_expires_at_cleanup(self):
+        from quorune.rules.main_phase_combat_model import MainPhaseCombatInstruction
+        from quorune.rules.source_blocked_combat import ASSIGNMENT_MARKER
+
+        game = self.session(76155520)
+        source = self.add(game.engine, "Laccolith Warrior")
+        source.temporary_keywords.append("Vigilance")
+        ally = self.add(game.engine, "Laccolith Whelp")
+        blocker = self.add(game.engine, "Grizzly Bears", seat="B")
+        target = self.add(game.engine, "Laccolith Titan", seat="C")
+        source.acquired_control_turn_count = ally.acquired_control_turn_count = -1
+        self.assert_closed(game, source)
+        self.prepare(game)
+        # Insert one combat before the normal one. Vigilance keeps the same
+        # attacker available for both declarations and the following turn's block.
+        self.assertTrue(game.engine.turn_steps.schedule_fixed_combats_after_main(
+            "A", source="extra", instruction=MainPhaseCombatInstruction.ENTRY_UNTAP_AND_OWN_MAIN_COMBAT,
+        ))
+        self.checkpoint(game)
+        turn = game.state.current_turn.turn_id
+        incarnation = source.logical_object_id
+        self.declare_power_block(game, source, [blocker])
+        first = game.state.combat.damage_sequence_id
+        self.target(game, "A", [target.ref])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "apply"})
+        self.until(game, lambda s: s.state.step == "end_combat")
+        self.assertEqual(3, game.state.cards[target.object_id].marked_damage)
+        self.assertEqual(0, game.state.cards[blocker.object_id].marked_damage)
+        self.assertEqual(2, game.state.cards[source.object_id].marked_damage)
+        game = self.replay(game, load=True)
+        life = game.state.players["B"].life
+        self.attack(game, [(source, "B"), (ally, "B")])
+        self.assertEqual(turn, game.state.current_turn.turn_id)
+        self.assertNotEqual(first, game.state.combat.damage_sequence_id)
+        self.assertIn(source.object_id, game.state.combat.attackers)
+        current = game.state.cards[source.object_id]
+        self.assertEqual(incarnation, current.logical_object_id)
+        self.assertEqual(incarnation, current.annotations["until_end_of_turn"][ASSIGNMENT_MARKER])
+        self.until(game, lambda s: s.state.phase == "postcombat_main")
+        self.assertEqual(life - 1, game.state.players["B"].life)
+        game = self.replay(game, load=True)
+
+        self.until(game, lambda s: s.state.pending_decision and s.state.pending_decision.kind == "combat.attackers")
+        self.assertNotEqual(turn, game.state.current_turn.turn_id)
+        self.assertEqual("B", game.state.active_player)
+        current = game.state.cards[source.object_id]
+        self.assertEqual(incarnation, current.logical_object_id)
+        self.assertNotIn(ASSIGNMENT_MARKER, current.annotations.get("until_end_of_turn") or {})
+        self.assertEqual(0, current.marked_damage)
+        scenario.accepted_action(self, game.act, "pilot:B", {
+            "action_id": "attack", "attackers": {blocker.ref: "A"},
+        })
+        self.until(game, lambda s: s.state.pending_decision and s.state.pending_decision.kind == "combat.blockers")
+        scenario.accepted_action(self, game.act, "pilot:A", {
+            "action_id": "block", "blocks": {source.ref: blocker.ref},
+        })
+        self.until(game, lambda s: s.state.phase == "postcombat_main")
+        self.assertEqual("graveyard", game.state.cards[blocker.object_id].zone)
+        self.assertEqual(2, game.state.cards[source.object_id].marked_damage)
+        self.replay(game, load=True)
+
+    def test_prevented_blocked_damage_resumes_once_before_suppressing_assignment(self):
+        from quorune.damage_prevention import (
+            DamageModifierDuration, DamagePreventionShield, DamageSubject, PreventionMode,
+        )
+        from quorune.rules.source_blocked_combat import ASSIGNMENT_MARKER
+
+        game = self.session(76155521)
+        source = self.add(game.engine, "Laccolith Grunt")
+        source.acquired_control_turn_count = -1
+        blocker = self.add(game.engine, "Laccolith Whelp", seat="B")
+        target = self.add(game.engine, "Laccolith Titan", seat="C")
+        target.counters["shield"] = 1
+        finite = DamagePreventionShield(
+            shield_id="finite", source_id="effect:finite", controller="C",
+            subject=DamageSubject(ref="*", kind="any", controller="C"),
+            mode=PreventionMode.AMOUNT, remaining=2,
+            duration=DamageModifierDuration.UNTIL_END_OF_TURN,
+            created_turn_sequence=game.state.turn_sequence,
+        )
+        game.state.damage_prevention_shields.append(finite)
+        scenario.prepare_checkpoint(self, game, source)
+        incarnation = source.logical_object_id
+        self.declare_power_block(game, source, [blocker])
+        self.target(game, "A", [target.ref])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        apply = {"action_id": "choose", "choice": "apply"}
+        scenario.accepted_action(self, game.act, "pilot:A", apply)
+        game = self.replay(game, load=True)
+        pending = game.state.pending_decision
+        self.assertEqual(("replacement.order", ["C"]), (pending.kind, pending.actors))
+        current = game.state.cards[source.object_id]
+        self.assertNotIn(ASSIGNMENT_MARKER, current.annotations.get("until_end_of_turn") or {})
+        self.assertEqual([finite], game.state.damage_prevention_shields)
+        self.assertEqual(1, game.state.cards[target.object_id].counters["shield"])
+        self.assertEqual(0, game.state.cards[target.object_id].marked_damage)
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", apply).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        options = game.packet("pilot:C", full=True)["decision"]["ctx"]["options"]
+        self.assertEqual(2, len(options))
+        self.assertIn(finite.effect_id, [option["id"] for option in options])
+        scenario.accepted_action(self, game.act, "pilot:C", {
+            "action_id": "choose", "choices": {"replacement": finite.effect_id},
+        })
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([], game.state.damage_prevention_shields)
+        self.assertEqual(1, game.state.cards[target.object_id].counters["shield"])
+        self.assertEqual(0, game.state.cards[target.object_id].marked_damage)
+        current = game.state.cards[source.object_id]
+        self.assertEqual(incarnation, current.logical_object_id)
+        self.assertEqual(incarnation, current.annotations["until_end_of_turn"][ASSIGNMENT_MARKER])
+        game = self.replay(game, load=True)
+        self.until(game, lambda s: s.state.phase == "postcombat_main")
+        self.assertEqual("battlefield", game.state.cards[blocker.object_id].zone)
+        self.assertEqual(0, game.state.cards[blocker.object_id].marked_damage)
+        self.assertEqual(1, game.state.cards[source.object_id].marked_damage)
+        self.replay(game, load=True)
 
     def test_actual_duskworker_group_block_creates_one_shield_and_lethal_damage_consumes_it(self):
         game, source, _, _ = self.blocked("Duskworker", 76155410)

@@ -97,7 +97,11 @@ def day_night_toggle_condition():
 
 
 def day_night_toggle_runtime_dependencies(program):
-    if program.event != DAY_TOGGLE_EVENT and DAY_TOGGLE_COUNTER_CAPABILITY not in program.capability_dependencies:
+    if (program.event != DAY_TOGGLE_EVENT
+            and DAY_TOGGLE_COUNTER_CAPABILITY not in program.capability_dependencies
+            and program.provenance.get("template_id") not in (
+                "day-night-toggle-effect-v1", "day-night-toggle-counter-v1",
+            )):
         return ()
     from .ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from .replacement.immutable import thaw_value
