@@ -183,12 +183,20 @@ class CombatKeywordShareTests(InheritedNativeFixture, unittest.TestCase):
                     extra = self.add(game.engine, "Relentless Assault", zone="hand")
                     for n in range(4):
                         self.add(game.engine, "Mountain", ref=f"assault-mountain-{n}")
+                else:
+                    # Without a legal attacker the engine declares an empty attack automatically.
+                    attacker = self.add(game.engine, "Grizzly Bears", seat=active, ref="active-attacker")
+                    attacker.acquired_control_turn_count = -1
                 self._queue(game, source, active=active)
                 sequence = game.state.combat.damage_sequence_id
                 self._choose_keyword(game, "Vigilance")
+                self.assertEqual({"vigilance"}, self.keywords(game, bear))
+                if active != "A":
+                    self.assertEqual(set(), self.keywords(game, attacker))
                 self.assertFalse(game.state.stack)
                 self.until(game, lambda s: s.state.pending_decision.kind == "combat.attackers")
                 self.assertEqual([active], game.state.pending_decision.actors)
+                self.assertEqual(sequence, game.state.combat.damage_sequence_id)
                 self.until(game, lambda s: s.state.phase == "postcombat_main")
                 self.assertFalse(game.state.stack)
                 if active == "A":
@@ -201,7 +209,11 @@ class CombatKeywordShareTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertEqual(1, self.trigger_count(game, source))
                     self._choose_keyword(game, "Lifelink")
                     self.assertEqual({"vigilance", "lifelink"}, self.keywords(game, bear))
-                    self.replay(game, load=True)
+                    self.until(game, lambda s: s.state.pending_decision.kind == "combat.attackers")
+                    self.assertEqual(["A"], game.state.pending_decision.actors)
+                    self.assertEqual(turn, game.state.turn_sequence)
+                    self.assertFalse(game.state.stack)
+                self.replay(game, load=True)
 
         game, source, bear = self._combat_scene(8440424)
         self.prepare(game)
@@ -236,10 +248,13 @@ class CombatKeywordShareTests(InheritedNativeFixture, unittest.TestCase):
         phased.phasing_record = PhasingRecord("A")
         self.add(game.engine, SKIRMISHER, zone="hand", ref="unplayed")
         self.add(game.engine, SKIRMISHER, zone="graveyard", ref="departed")
+        attacker = self.add(game.engine, "Grizzly Bears", seat="B")
+        attacker.acquired_control_turn_count = -1
         scenario.prepare_checkpoint(self, game, actor="B", active="B")
         self.until(game, lambda s: s.state.step == "beginning_combat")
         self.assertFalse(game.state.stack)
         self.until(game, lambda s: s.state.pending_decision.kind == "combat.attackers")
+        self.assertEqual(["B"], game.state.pending_decision.actors)
         self.assertFalse(game.state.stack)
         self.replay(game, load=True)
 
@@ -288,6 +303,7 @@ class CombatKeywordShareTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual({"flying"}, self.keywords(game, source))
         self._choose_keyword(game, "Lifelink")
         self.attack(game, [(source, "B")])
+        self.assertTrue(game.state.cards[source.object_id].tapped)
         self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
         legal = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal_blocks"]
         self.assertNotIn(source.ref, legal.get(ground.ref, ()))
@@ -364,20 +380,30 @@ class CombatKeywordShareTests(InheritedNativeFixture, unittest.TestCase):
         self._queue(game, source)
         game = self.replay(game, load=True)
         self._pending_keyword(game)
-        game = self.replay(game, load=True)
         command = {"action_id": "choose", "choice": "Vigilance"}
+        # Corrupt a separate, loaded continuation so the ordinary replay remains exact.
+        tampered = self.replay(game, load=True)
+        saved = deepcopy(tampered.state.pending_decision.continuation)
+        branches = saved["effect"]["then_by_choice"]
+        branches["Vigilance"] = branches["Lifelink"]
+        tampered.state.pending_decision.continuation = saved
+        self._deny(tampered, "pilot:A", command)
+        self.assertEqual(set(), self.keywords(tampered, bear))
+        game = self.replay(game, load=True)
         self._deny(game, "pilot:B", command)
         self._deny(game, "spectator", command)
         for malformed in ({"choice": "Flying"}, {"choice": ["Vigilance", "Vigilance"]},
                           {"choice": ""}, {"choice": "Vigilance", "option": "Lifelink"}):
             with self.subTest(malformed=malformed):
                 self._deny(game, "pilot:A", {"action_id": "choose", **malformed})
-        for principal in ("pilot:A", "pilot:B", "pilot:D", "spectator"):
+        for principal in ("pilot:A", "pilot:B", "pilot:C", "pilot:D", "spectator"):
             packet = game.packet(principal, full=True)
-            self.assertNotIn(private.ref, json.dumps(packet))
+            if principal != "pilot:C":
+                self.assertNotIn(private.ref, json.dumps(packet))
             if principal != "pilot:A":
                 decision = packet.get("decision") or {}
-                self.assertNotIn("choose", [row["id"] for row in decision.get("legal_actions", ())])
+                for data in (decision, decision.get("ctx") or {}):
+                    self.assertNotIn("choose", [row["id"] for row in data.get("legal_actions", ())])
                 self.assertNotIn("then_by_choice", json.dumps(packet))
         self.assertEqual(set(), self.keywords(game, bear))
         token = game.engine.permissions.capability_for("pilot:A").token
