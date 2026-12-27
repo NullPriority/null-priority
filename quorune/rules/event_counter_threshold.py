@@ -23,6 +23,25 @@ _SEQUENCE_CAPABILITIES = (
 )
 
 
+def controller_draw_counter_condition():
+    """Match the actual draw recipient against the observer at event time."""
+    return {"field": "player", "op": "eq", "value": "$source.controller"}
+
+
+def controller_draw_counter_effects():
+    """The pending trigger retains the original battlefield incarnation."""
+    return ({"op": "place_counters", "card": "$source.zone_object", "counter": "+1/+1",
+             "amount": 1, "source": "$source"},)
+
+
+def threshold_draw_gain_effects():
+    """CR 608.2c. Gain life even if some or all of the draws are replaced."""
+    return (
+        {"op": "draw", "player": "$controller", "count": 5, "private": True},
+        {"op": "life", "player": "$controller", "delta": 5},
+    )
+
+
 def event_counter_threshold_instruction(minimum: int) -> dict:
     return {
         "op": EVENT_COUNTER_THRESHOLD_OPERATION, "schema_version": 1,
