@@ -719,6 +719,73 @@ class FixedCounterPlacementSetRuntimeTests(unittest.TestCase):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 entrant_source_runtime_dependencies(replace(program, **changes))
 
+    def test_visible_creatures_publish_one_complete_counter_instruction(self):
+        from quorune import counter_placement_events
+        from quorune.affected_permanents import bind_creature_set
+
+        session = self.session(12280871)
+        engine = session.engine
+        cards = tuple(self.add_permanent(engine, name="Scute Swarm", seat=seat, ref=f"visible-{idx}")
+                      for idx, seat in enumerate(("A", "A", "A", "B")))
+        spec = self.creature_set(PermanentControllerRelation.ACTOR)
+        selected = frozenset((c.object_id, c.logical_object_id, c.ref) for c in cards[:2])
+        narrowed = bind_creature_set(spec, selected=selected)
+        plan = FixedCounterPlacementSetHandler().lower(self.effect(spec), self.context())
+        intent = replace(plan.intents[0], spec=narrowed, amount=3)
+        observed = []
+        dispatch = counter_placement_events.dispatch_committed_counter_events
+
+        def observe(host, prepared, results, **kwargs):
+            observed.append((tuple(c.counters.get("+1/+1", 0) for c in cards),
+                             frozenset(r.object_id for r in results)))
+            return dispatch(host, prepared, results, **kwargs)
+
+        with patch.object(counter_placement_events, "dispatch_committed_counter_events", observe):
+            execute_intent_plan(engine, replace(plan, intents=(intent,)))
+        self.assertEqual([((3, 3, 0, 0), frozenset(c.object_id for c in cards[:2]))], observed)
+        self.assertEqual(2, sum(event.code == "counter.add" and event.details["placed"] == 3
+                                for event in engine.state.events))
+
+    def test_visible_creatures_reject_an_obsolete_incarnation_before_any_placement(self):
+        from quorune.affected_permanents import bind_creature_set
+
+        engine = self.session(12280872).engine
+        cards = tuple(self.add_permanent(engine, name="Scute Swarm", seat="A", ref=f"stale-{i}")
+                      for i in range(2))
+        first, second = cards
+        spec = self.creature_set(PermanentControllerRelation.ACTOR)
+        selected = frozenset(((first.object_id, first.logical_object_id, first.ref),
+                              (second.object_id, second.logical_object_id + "-gone", second.ref)))
+        bound = bind_creature_set(spec, selected=selected)
+        plan = FixedCounterPlacementSetHandler().lower(self.effect(spec), self.context())
+        before = authoritative_state_hash(engine.state)
+        with self.assertRaises(GameRuleError):
+            execute_intent_plan(engine, replace(plan, intents=(replace(plan.intents[0], spec=bound),)))
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+
+    def test_named_counter_intent_preserves_literal_and_denies_unbound_placement(self):
+        from quorune.semantic_choices.intent_replacement import validate_semantic_intent_identity
+        from quorune.semantic_choices.intent_replacement_identity import semantic_intent_identity
+
+        spec = self.creature_set(PermanentControllerRelation.ACTOR)
+        plan = FixedCounterPlacementSetHandler().lower(self.effect(spec), self.context())
+        base = plan.intents[0]
+        intent = replace(base, rules_name="Scute Swarm", amount=3)
+        kind, identity = semantic_intent_identity(intent)
+        self.assertEqual("Scute Swarm", identity["rules_name"])
+        self.assertEqual(identity, validate_semantic_intent_identity(kind, identity))
+        self.assertNotIn("rules_name", semantic_intent_identity(base)[1])
+        for fields in (dict(rules_name=" "), dict(rules_name=True), dict(amount=True),
+                       dict(counter_name="charge"), dict(spec=self.creature_set(PermanentControllerRelation.ANY))):
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                replace(intent, **fields)
+        engine = self.session(12280873).engine
+        self.add_permanent(engine, name="Scute Swarm", seat="A", ref="named-unauthorized")
+        before = authoritative_state_hash(engine.state)
+        with self.assertRaises(GameRuleError):
+            execute_intent_plan(engine, replace(plan, intents=(intent,)))
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+
     def test_fixed_counter_set_resolves_canonical_apnap_batch(self):
         session = self.session(12280801)
         engine = session.engine
