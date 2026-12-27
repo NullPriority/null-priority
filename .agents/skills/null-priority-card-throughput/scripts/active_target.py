@@ -35,6 +35,7 @@ REPOSITORY_ID = 1315651577
 AUTHORS = {132730687: "NullPriority", 199175422: "chatgpt-codex-connector[bot]"}
 PENDING = "target_pending"
 COMMITTED = "target_committed"
+ADVANCED = "target_head_advanced"
 
 
 class TargetError(ValueError):
@@ -288,16 +289,34 @@ def _history(ledger):
             row = _json(line)
             _require(type(row) is dict, "Malformed ledger row")
             phase = row.get("phase")
-            if phase not in (PENDING, COMMITTED):
+            if phase not in (PENDING, COMMITTED, ADVANCED):
                 run = row.get("run_id") or run
                 continue
             _require(row.get("role") == "hub" and row.get("wave_id") == "delivery"
                      and type(row.get("attempt_id")) is str and type(row.get("target")) is dict
                      and row["target"].get("revision") == row["attempt_id"]
                      and re.fullmatch("[a-f0-9]{32}", row["attempt_id"]), "Invalid target writer or revision")
-            if phase == PENDING:
-                _require(pending is None and type(row.get("previous")) is dict
-                         and set(row["previous"]) == set(KEYS.values()), "Invalid pending predecessor")
+            if phase == ADVANCED:
+                _require(current and not pending and row.get("previous_head") == current["head_sha"]
+                         and _sha(row["target"].get("head_sha")) != current["head_sha"]
+                         and row["target"] == {**current, "head_sha": row["target"]["head_sha"]},
+                         "Unpaired head checkpoint")
+                current = row["target"]
+            elif phase == PENDING:
+                _require(type(row.get("previous")) is dict and set(row["previous"]) == set(KEYS.values()),
+                         "Invalid pending predecessor")
+                if pending is None:
+                    _require("supersedes" not in row, "Orphan bootstrap replacement")
+                else:
+                    # A replacement is one durable record. Never leave a gap between
+                    # abandoning an unwritten intent and reserving its successor.
+                    old, new = pending["target"], row["target"]
+                    _require(current is None and row.get("supersedes") == pending["attempt_id"]
+                             and row["attempt_id"] != pending["attempt_id"]
+                             and row["previous"] == pending["previous"] == dict.fromkeys(KEYS.values())
+                             and _sha(old.get("head_sha")) != _sha(new.get("head_sha"))
+                             and new == {**old, "revision": row["attempt_id"], "head_sha": new["head_sha"]},
+                             "Invalid bootstrap replacement")
                 pending = row
             else:
                 _require(pending and pending["attempt_id"] == row["attempt_id"]
@@ -344,6 +363,38 @@ class HeldSnapshot(Snapshot):
     lease_sha256: str
 
 
+def _check_bootstrap_head(journal, pending, current):
+    """Validate an untouched bootstrap against a live controller and its submission."""
+    empty = dict.fromkeys(KEYS.values())
+    prior = _sha(pending["target"].get("head_sha"))
+    expected = replace(current, revision=pending["attempt_id"], head_sha=prior)
+    _require(pending["previous"] == empty and pending["target"] == asdict(expected),
+             "Conflicting pending transition")
+    _check_advance(journal, prior, current, pending.get("recorded_ns"))
+
+
+def _check_advance(journal, prior, current, after_ns):
+    if prior != current.head_sha:
+        # A normal controller push advances the remote lease in place.
+        # Require its independent hub receipt and the local commit graph.
+        def git(*args):
+            return _run(current.workspace, "git", "--no-optional-locks", *args)
+
+        git("merge-base", "--is-ancestor", prior, current.head_sha)
+        git("merge-base", "--is-ancestor", current.head_sha, "HEAD")
+        tree = _sha(git("rev-parse", current.head_sha + "^{tree}"))
+        with journal.open("rb") as stream:
+            witnessed = any(
+                row.get("phase") == "submitted" and row.get("role") == "hub"
+                and row.get("batch_id") == "hub" and row.get("commit") == current.head_sha
+                and row.get("tree") == tree and type(row.get("recorded_ns")) is int
+                and type(after_ns) is int
+                and row["recorded_ns"] > after_ns
+                for row in (_json(line) for line in stream)
+            )
+        _require(witnessed, "Advanced head lacks a matching hub submission")
+
+
 def resolve_held(overrides, *, store=None, probe=None):
     """Select an existing hold explicitly while Machine initialization is deferred.
 
@@ -363,30 +414,7 @@ def resolve_held(overrides, *, store=None, probe=None):
     _, committed, pending = _history(journal)
     _require(committed is None, "Committed target requires normal reconciliation")
     if pending is not None:
-        prior = _sha(pending["target"].get("head_sha"))
-        expected = replace(current, revision=pending["attempt_id"], head_sha=prior)
-        _require(pending["previous"] == empty and pending["target"] == asdict(expected),
-                 "Conflicting pending transition")
-        if prior != current.head_sha:
-            # A normal controller push advances the remote lease in place.
-            # Require its independent hub receipt and the local commit graph.
-            # Never change the journal, Machine tuple or an existing snapshot.
-            def git(*args):
-                return _run(current.workspace, "git", "--no-optional-locks", *args)
-
-            git("merge-base", "--is-ancestor", prior, current.head_sha)
-            git("merge-base", "--is-ancestor", current.head_sha, "HEAD")
-            tree = _sha(git("rev-parse", current.head_sha + "^{tree}"))
-            with journal.open("rb") as stream:
-                witnessed = any(
-                    row.get("phase") == "submitted" and row.get("role") == "hub"
-                    and row.get("batch_id") == "hub" and row.get("commit") == current.head_sha
-                    and row.get("tree") == tree and type(row.get("recorded_ns")) is int
-                    and type(pending.get("recorded_ns")) is int
-                    and row["recorded_ns"] > pending["recorded_ns"]
-                    for row in (_json(line) for line in stream)
-                )
-            _require(witnessed, "Advanced head lacks a matching hub submission")
+        _check_bootstrap_head(journal, pending, current)
     _require(_machine(store) == empty and hashlib.sha256(hold.read_bytes()).hexdigest() == lease_digest,
              "Legacy scope changed during validation")
     return HeldSnapshot(**asdict(current), lease_sha256=lease_digest)
@@ -477,9 +505,17 @@ def update(*, reconciled_head, ledger=None, lease=None, overrides=None, store=No
         if pending:
             _require(recover, "Pending update exists. Use recover")
             target = replace(current, revision=pending["attempt_id"])
-            _require(asdict(target) == pending["target"], "Pending PR identity changed. Reconcile manually")
-            run = pending["run_id"]
-            before = pending["previous"]
+            if asdict(target) != pending["target"]:
+                _require(committed is None and before == dict.fromkeys(KEYS.values()),
+                         "Pending PR identity changed after initialization")
+                _check_bootstrap_head(journal, pending, current)
+                _require(_machine(store) == before and _live(fields, hold, probe) == current,
+                         "Bootstrap changed during reconciliation")
+                target = replace(current, revision=uuid.uuid4().hex)
+                _record(journal, run, PENDING, target, previous=before, supersedes=pending["attempt_id"])
+            else:
+                run = pending["run_id"]
+                before = pending["previous"]
         else:
             target = replace(current, revision=before[KEYS["revision"]])
             if committed == asdict(target) and before == target.machine():
@@ -490,10 +526,40 @@ def update(*, reconciled_head, ledger=None, lease=None, overrides=None, store=No
         return _finish(store, journal, hold, run, target, before, fields, probe)
 
 
+def advance(*, reconciled_head, ledger=None, lease=None, store=None, probe=None):
+    """Checkpoint a normal push without changing the selected Machine route."""
+    _require(not in_ci(), "CI may not advance delivery settings")
+    store = store or WindowsStore()
+    machine = _machine(store)
+    fields = _settings(machine, None)
+    journal, hold = _paths(fields, ledger, lease)
+    _require(Path.cwd().resolve() == Path(fields["workspace"]), "Run from the held controller checkout")
+    with writer_lease(hold):
+        run, committed, pending = _history(journal)
+        _require(committed and not pending, "Need a committed target without pending changes")
+        current = _live(fields, hold, probe)
+        _require(current.head_sha == _sha(reconciled_head), "Reconcile the current live head first")
+        target = replace(current, revision=machine[KEYS["revision"]])
+        prior = _sha(committed.get("head_sha"))
+        _require(target.revision and committed == asdict(replace(target, head_sha=prior)),
+                 "Changed selection or PR base requires a target update")
+        _require(_machine(store) == machine, "Machine target changed")
+        if prior != target.head_sha:
+            # Only a submission following this selection can advance its head.
+            with journal.open("rb") as stream:
+                checkpoint = max(row["recorded_ns"] for row in map(_json, stream)
+                                 if row.get("phase") in (COMMITTED, ADVANCED))
+            _check_advance(journal, prior, target, checkpoint)
+            _require(_live(fields, hold, probe) == current and _machine(store) == machine,
+                     "Target changed before checkpoint")
+            _record(journal, run, ADVANCED, target, previous_head=prior)
+        return target
+
+
 def controller(argv):
     """Single hub subcommand. Do not forward private probe output."""
     parser = argparse.ArgumentParser(prog="hub_evidence.py target", allow_abbrev=False)
-    parser.add_argument("action", choices=("inspect", "validate", "set", "recover"))
+    parser.add_argument("action", choices=("inspect", "validate", "set", "recover", "advance"))
     for field in (*FIELDS, "ledger", "lease", "reconciled_head"):
         parser.add_argument("--" + field.replace("_", "-"))
     args = parser.parse_args(argv)
@@ -507,7 +573,11 @@ def controller(argv):
             report = {"target": asdict(resolve(**kwargs)), **inspect()}
         else:
             _require(args.reconciled_head, "Supply --reconciled-head after reconciling private work")
-            result = update(**kwargs, recover=args.action == "recover", reconciled_head=args.reconciled_head)
+            if args.action == "advance":
+                _require(not options, "Advance uses the committed Machine tuple only")
+                result = advance(ledger=args.ledger, lease=args.lease, reconciled_head=args.reconciled_head)
+            else:
+                result = update(**kwargs, recover=args.action == "recover", reconciled_head=args.reconciled_head)
             report = {"target": asdict(result), **inspect()}
         print(json.dumps(report, sort_keys=True))
         return 0

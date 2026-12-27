@@ -26,6 +26,25 @@ Use `set` only after authorized reconciliation, and `recover` only for an interr
 
 Windows defaults are Machine-scope `NULLPRIORITY_REPO`, `NULLPRIORITY_WORKSPACE`, `NULLPRIORITY_ACTIVE_BRANCH` and `NULLPRIORITY_CAMPAIGN_ROOT`. The controller writes `NULLPRIORITY_TARGET_REVISION` last after tuple readback. The same phase ledger records prior values, pending selection, revision, PR and commit identities. Readers reject mismatched, uncommitted or partial state. The program reports conflicting User and process names without adopting or deleting them. A running app cannot inherit a subsequent environment change. Pass `active_target.launch_env(snapshot)` after live validation to new children. CI must use the event checkout and ignore local routing. Lack of Machine permission requires a permitted operator to recover, never a silent User fallback.
 
+If the first Machine write was denied and the same PR advanced, run the normal
+`recover` command with the newly reconciled remote head. The writer requires
+all five Machine values still absent, no committed selection, unchanged routing
+and base, verified Git ancestry and a matching later hub commit and tree in
+the journal. A fresh pending revision names the superseded intent. Both records
+remain in the ledger. Retry an interrupted write against this new revision.
+Partial writes on the old head, changed identities and missing evidence require
+separate reconciliation. Only a successful Machine readback and matching commit
+permit new dispatch.
+
+After a normal reviewed push, verify the remote and local commit and tree.
+Run `target advance --reconciled-head SHA` from the held checkout as the
+ordinary controller. This appends a source checkpoint for the same committed
+Machine selection. It requires a later hub submission, matching tree, forward
+ancestry and unchanged routing, PR, base and revision. It cannot initialize
+Machine settings, finish a pending update or change the selected branch.
+Revalidate without overrides and replan against the new head. Previous
+snapshots remain stale even though the selection revision is unchanged.
+
 ## Resolve policy, then plan
 
 Supply two strict JSON documents. The request contains preferences. The separate controller context comes from actual user authority, observed controls and available resources after support and independent review are reserved. Do not take it from a worker. An example author request is

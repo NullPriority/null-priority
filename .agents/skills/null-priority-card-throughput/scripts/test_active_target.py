@@ -159,6 +159,120 @@ class ActiveTargetTests(unittest.TestCase):
     def events(self):
         return [json.loads(row) for row in self.ledger.read_bytes().splitlines()]
 
+    def advance_bootstrap(self, denied=0):
+        self.store.denied = denied
+        with self.assertRaises(PermissionError):
+            self.set_target()
+        pending = self.events()[-1]
+        self.hold["base"] = "c" * 40
+        self.save_hold()
+        event = dict(phase="submitted", role="hub", batch_id="hub", commit=self.hold["base"],
+                     tree="d" * 40, recorded_ns=pending["recorded_ns"] + 1, run_id="successor")
+        with self.ledger.open("a", encoding="utf8") as rows:
+            rows.write(json.dumps(event) + "\n")
+        return pending
+
+    def test_recover_advanced_bootstrap_preserves_history_and_resumes_every_write(self):
+        for denied in range(len(target.KEYS)):
+            with self.subTest(denied=denied):
+                self.store.values = dict.fromkeys(target.KEYS.values())
+                self.store.writes.clear()
+                self.ledger.write_bytes(self.original)
+                self.hold["base"] = HEAD
+                self.save_hold()
+                prior = self.advance_bootstrap()
+                prefix = self.ledger.read_bytes()
+                self.store.denied = denied
+                with patch.object(target, "_run", return_value="d" * 40), self.assertRaises(PermissionError):
+                    self.recover()
+                self.assertTrue(self.ledger.read_bytes().startswith(prefix))
+                replacement = self.events()[-1]
+                self.assertEqual(replacement["supersedes"], prior["attempt_id"])
+                self.assertNotEqual(replacement["attempt_id"], prior["attempt_id"])
+                self.assertEqual(replacement["target"]["head_sha"], self.hold["base"])
+                with self.assertRaises(target.TargetError):
+                    target.resolve(**self.opts)
+                self.store.denied = None
+                snap = self.recover()
+                self.assertEqual(snap.revision, replacement["attempt_id"])
+                self.assertEqual(target.resolve(**self.opts), snap)
+                self.assertEqual(self.recover(), snap)
+                self.assertEqual(self.store.writes, list(target.KEYS.values()))
+                self.assertEqual([x["phase"] for x in self.events()],
+                                 ["sealed", target.PENDING, "submitted", target.PENDING, target.COMMITTED])
+
+    def test_recovery_refuses_drift_missing_witness_and_rewrite(self):
+        self.advance_bootstrap()
+        original = self.ledger.read_bytes()
+        self.store.denied = None
+        with self.assertRaises(target.TargetError):
+            self.set_target()
+        with patch.object(target, "_run", return_value="f" * 40), self.assertRaisesRegex(
+                target.TargetError, "matching hub"):
+            self.recover()
+        with patch.object(target, "_run", side_effect=target.TargetError("not descendant")), self.assertRaisesRegex(
+                target.TargetError, "descendant"):
+            self.recover()
+        with patch.dict(self.opts, probe=lambda f, h: dict(observe(f, h), base_sha="e" * 40)), self.assertRaisesRegex(
+                target.TargetError, "Conflicting"):
+            self.recover()
+        with self.assertRaisesRegex(target.TargetError, "Reconcile"):
+            target.update(recover=True, reconciled_head=HEAD, ledger=self.ledger, **self.opts)
+        self.assertEqual(original, self.ledger.read_bytes())
+        self.assertFalse(self.store.writes)
+
+    def test_recovery_never_replaces_partial_selection(self):
+        self.advance_bootstrap(1)
+        original = self.ledger.read_bytes()
+        with patch.object(target, "_run", return_value="d" * 40), self.assertRaisesRegex(
+                target.TargetError, "after initialization"):
+            self.recover()
+        self.assertEqual(original, self.ledger.read_bytes())
+        self.assertEqual(len(self.store.writes), 1)
+
+    def test_advanced_recovery_never_replaces_a_committed_selection(self):
+        self.set_target()
+        self.store.values = dict.fromkeys(target.KEYS.values())
+        self.store.writes.clear()
+        self.advance_bootstrap()
+        original = self.ledger.read_bytes()
+        with self.assertRaisesRegex(target.TargetError, "after initialization"):
+            self.recover()
+        self.assertEqual(original, self.ledger.read_bytes())
+        self.assertFalse(self.store.writes)
+
+    def test_recheck_lease_before_appending_replacement(self):
+        self.advance_bootstrap()
+        original = self.ledger.read_bytes()
+
+        def move(fields, hold):
+            observed = observe(fields, hold)
+            self.hold["base"] = "f" * 40
+            self.save_hold()
+            return observed
+
+        with patch.dict(self.opts, probe=move), patch.object(target, "_run", return_value="d" * 40):
+            with self.assertRaisesRegex(target.TargetError, "changed during reconciliation"):
+                self.recover()
+        self.assertEqual(original, self.ledger.read_bytes())
+        self.assertFalse(self.store.writes)
+
+    def test_reject_broken_replacement_chain(self):
+        self.advance_bootstrap()
+        with patch.object(target, "_run", return_value="d" * 40), self.assertRaises(PermissionError):
+            self.recover()
+        rows = self.events()
+        replacement = rows[-1]
+        for earlier, changes in [(rows[:-2], {"supersedes": "0" * 32}), (rows[:1], {}),
+                                 (rows[:-1], {"target": dict(replacement["target"], pr=44)}),
+                                 (rows[:-1], {"supersedes": None})]:
+            with self.subTest(changes=changes):
+                self.ledger.write_text("".join(json.dumps(x) + "\n" for x in [
+                    *earlier, {**replacement, **changes}]), encoding="utf8")
+                with self.assertRaises(target.TargetError):
+                    self.recover()
+        self.assertFalse(self.store.writes)
+
     def test_missing_conflicts_override_and_immutable_launch(self):
         self.assertEqual(set(target.KEYS.values()), set(target.inspect()["missing"]))
         with self.assertRaises(target.TargetError):
@@ -252,6 +366,68 @@ class ActiveTargetTests(unittest.TestCase):
         (self.root / "source.json").write_text("{}", encoding="utf8")
         with self.assertRaises(target.TargetError):
             target.resolve(store=self.store)
+
+    def test_normal_push_advances_only_head_without_machine_access(self):
+        original = self.set_target()
+        self.store.denied = len(self.store.writes)
+        prior = original
+        for head in ("c" * 40, "d" * 40):
+            self.hold["base"] = head
+            self.save_hold()
+            with self.assertRaises(target.TargetError):
+                target.resolve(**self.opts)
+            with patch.object(target, "_run", return_value="e" * 40):
+                with self.assertRaisesRegex(target.TargetError, "matching hub"):
+                    target.advance(reconciled_head=head, **self.opts)
+                with self.ledger.open("a", encoding="utf8") as rows:
+                    rows.write(json.dumps(dict(phase="submitted", role="hub", batch_id="hub",
+                                               commit=head, tree="e" * 40,
+                                               recorded_ns=self.events()[-1]["recorded_ns"] + 1)) + "\n")
+                prefix = self.ledger.read_bytes()
+                current = target.advance(reconciled_head=head, **self.opts)
+            self.assertTrue(self.ledger.read_bytes().startswith(prefix))
+            self.assertEqual(self.events()[-1]["previous_head"], prior.head_sha)
+            self.assertEqual(current, target.resolve(**self.opts))
+            self.assertEqual(current.head_sha, head)
+            self.assertEqual(current.machine(), original.machine())
+            with self.assertRaises(target.TargetError):
+                target.require_current(prior, **self.opts)
+            size = self.ledger.stat().st_size
+            self.assertEqual(current, target.advance(reconciled_head=head, **self.opts))
+            self.assertEqual(size, self.ledger.stat().st_size)
+            prior = current
+        self.assertEqual(list(target.KEYS.values()), self.store.writes)
+
+    def test_checkpoint_rejects_changed_base_revision_or_ancestry(self):
+        original = self.set_target()
+        head = "c" * 40
+        self.hold["base"] = head
+        self.save_hold()
+        prefix = self.ledger.read_bytes()
+        with patch.dict(self.opts, probe=lambda f, h: dict(observe(f, h), base_sha="f" * 40)):
+            with self.assertRaisesRegex(target.TargetError, "Changed selection"):
+                target.advance(reconciled_head=head, **self.opts)
+        with patch.dict(self.store.values, {target.KEYS["revision"]: "1" * 32}):
+            with self.assertRaisesRegex(target.TargetError, "Changed selection"):
+                target.advance(reconciled_head=head, **self.opts)
+        with patch.object(target, "_run", side_effect=target.TargetError("rewritten history")):
+            with self.assertRaisesRegex(target.TargetError, "rewritten"):
+                target.advance(reconciled_head=head, **self.opts)
+        self.assertEqual(self.ledger.read_bytes(), prefix)
+        self.assertEqual(original.machine(), self.store.values)
+
+    def test_checkpoint_cannot_skip_pending_or_change_identity(self):
+        first = self.set_target()
+        self.hold["base"] = "c" * 40
+        self.save_hold()
+        self.store.denied = len(self.store.writes)
+        with self.assertRaises(PermissionError):
+            self.set_target()
+        with self.assertRaisesRegex(target.TargetError, "pending"):
+            target.advance(reconciled_head=self.hold["base"], **self.opts)
+        target._record(self.ledger, "fixture", target.ADVANCED, first, previous_head=HEAD)
+        with self.assertRaisesRegex(target.TargetError, "Unpaired"):
+            target.resolve(**self.opts)
 
     def test_rollover_preserves_jobs_and_rejects_stale_mutation(self):
         old = self.set_target()
