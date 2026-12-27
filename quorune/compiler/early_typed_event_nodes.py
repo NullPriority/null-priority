@@ -421,7 +421,7 @@ def _ordered_typed_event_builders():
         (casting_player_discard_node, False),
         (off_turn_cast_damage_node, False),
         (off_turn_cast_draw_node, False),
-        (counter_threshold_reset_node, False),
+        (counter_threshold_reset_node, True),
         (landfall_quest_counter_node, False),
         (_hand_entry_templates.landfall_hand_entry_node, False),
         (_creature_growth_cast_node, True),
