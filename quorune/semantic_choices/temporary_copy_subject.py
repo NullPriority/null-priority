@@ -5,12 +5,13 @@ from collections.abc import Mapping
 
 from ..replacement.immutable import FrozenMap
 from ..rules.temporary_copy_subject import (
+    REVEALED_TOP_COPY_OPERATION, REVEALED_TOP_COPY_DEPENDENCIES, revealed_top_copy_commit,
     TEMPORARY_COPY_SUBJECT_OPERATION, TEMPORARY_COPY_SUBJECT_RULES,
     TemporaryCopySubjectScope, copy_subject_commit_effect, copy_subject_object_reference,
     decode_temporary_copy_subject_effect,
 )
 from .model import (
-    ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
+    ObjectChoice, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
 
@@ -98,3 +99,73 @@ class TemporaryCopySubjectChoiceHandler:
         return SemanticChoiceCompletion(prepend_effects=(
             FrozenMap(copy_subject_commit_effect(scope, effect["offered"][ref], effect["receivers"])),
         ))
+
+
+def _reveal_checkpoint(query, stack, actor, program, version):
+    from .context import round_binding, round_checkpoint
+
+    row, signature = round_binding(query, stack, actor, program)
+    origin = query.resolution_source
+    if (row is None or row.kind not in {"triggered_ability", "triggered_ability_copy"}
+            or row.targets or row.modes or actor not in query.active_seats
+            or origin is None or not origin.object_id or not origin.logical_object_id):
+        raise SemanticChoiceError("The resolving combat occurrence is unavailable")
+    parent = {"player": actor, "stack": stack, "program": program,
+              "receiver": {"object_id": origin.object_id, "logical_object_id": origin.logical_object_id}}
+    refs = query.library_refs(actor, top_first=True)
+    top = query.object(refs[0], zones=("library",)) if refs else None
+    if refs and (top is None or not top.logical_object_id or top.owner != actor):
+        raise SemanticChoiceError("The original library top is unavailable")
+    return top, round_checkpoint({
+        "op": REVEALED_TOP_COPY_OPERATION, "parent": parent, "occurrence": signature,
+        "top": copy_subject_object_reference(top) if top else None,
+    }, (program, version))
+
+
+@dataclass(frozen=True, slots=True)
+class RevealedTopCopyChoiceHandler:
+    operation: str = REVEALED_TOP_COPY_OPERATION
+    handler_id: str = "choice.copy.revealed-library-top.v1"
+    schema_version: int = 1
+    rule_references: tuple[str, ...] = ("113.7a", "400.7", "514.2", "603.2", "608.2d", "707.2", "707.9")
+    capability_dependencies: tuple[str, ...] = REVEALED_TOP_COPY_DEPENDENCIES
+    continuation_fields: tuple[str, ...] = ("parent", "top", "occurrence", "_checkpoint_version", "_digest")
+    private_data: tuple[str, ...] = ("top", "occurrence", "_digest")
+    projected_fields: tuple[str, ...] = ("prompt", "operation", "stack")
+    mutation_path: tuple[str, ...] = ("RevealLibraryCardsIntent", "copy_until_end_of_turn")
+    replay_fixture: str = "revealed-library-top-copy"
+    test_modules: tuple[str, ...] = ("tests.test_temporary_copy_subject", "tests.test_temporary_self_copy")
+
+    def prepare(self, effect, context):
+        top, saved = _reveal_checkpoint(
+            context.query, context.stack_ref, context.actor, context.semantic_program_id, context.semantic_program_version,
+        )
+        if (context.actor != context.stack_controller
+                or FrozenMap(effect) != FrozenMap({"op": self.operation, **saved["parent"]})):
+            raise SemanticChoiceError("The reveal requires its original trigger and library")
+        if top is None:
+            return automatic_preparation(continuation_effect=saved, reason="The library is empty")
+        return requested_preparation(
+            prompt="Reveal the top card of your library?",
+            choice=ScalarChoice("choice", ("reveal", "decline")),
+            public_context=FrozenMap({"operation": self.operation, "stack": context.stack_ref}),
+            continuation_effect=saved,
+        )
+
+    def complete(self, continuation, response, query):
+        from .context import round_answer
+
+        frame = continuation.semantic_frame
+        top, saved = _reveal_checkpoint(
+            query, frame.stack_object, frame.controller, frame.semantic_program_id, frame.semantic_program_version,
+        )
+        if (top is None or continuation.stack_ref != frame.stack_object or continuation.remaining
+                or continuation.handler_id != self.handler_id or continuation.handler_version != self.schema_version
+                or continuation.effect != saved):
+            raise SemanticChoiceError("The reveal or its library top changed during the decision")
+        choice = round_answer(response, ScalarChoice("choice", ("reveal", "decline")))
+        if choice == "decline":
+            return SemanticChoiceCompletion()
+        if choice != "reveal":
+            raise SemanticChoiceError("Choose whether to reveal the top card")
+        return SemanticChoiceCompletion(prepend_effects=(revealed_top_copy_commit(saved["parent"], top),))

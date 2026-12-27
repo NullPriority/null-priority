@@ -419,3 +419,26 @@ def prepare_temporary_creature_copy_set(host, effect, actor, scope):
     if scope.removes_legendary:
         values = apply_copy_exception(values, _NONLEGENDARY_COPY)
     return recipients, values
+
+
+def revealed_creature_copy_values(host, card):
+    """CR 707.2, 707.9. Capture the off-stack front, with a copiable flying exception."""
+    from dataclasses import replace
+
+    from ..carddb_characteristics import library_reveal_printed_identity
+    from ..defined_token_faces import single_face_copy_values
+
+    if card.zone != "library" or card.object_kind != "card":
+        raise ValueError("Expected a printed library card")
+    record = host.card_db.by_oracle_id(card.oracle_id)
+    name, type_line = library_reveal_printed_identity(record)
+    if "creature" not in host._type_parts(type_line)[0]:
+        return None
+    # Read compiled abilities and provenance from the printed object only. Do
+    # not inherit a previous zone's selected face, status or copy annotations.
+    front = replace(card, active_face=None, face_down=False, annotations={}, permanent_composition=None,
+                    shared_type_doors=None, temporary_keywords=[], counters={})
+    values = single_face_copy_values(host._copyable_characteristics(front))
+    if values["name"] != name or values["type_line"] != type_line:
+        raise ValueError("Library model disagrees with its printed reveal")
+    return apply_copy_exception(values, TokenCopyExceptionSpec(add_keywords=("Flying",)))
