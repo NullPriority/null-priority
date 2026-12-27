@@ -213,6 +213,87 @@ class AffectedPermanentSetSpec:
         ).hexdigest()
 
 
+_CREATURE_QUERY = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BoundCreatureSet(AffectedPermanentSetSpec):
+    """Resolution-local identities derived by a trusted choice or rules owner."""
+
+    selected: frozenset[tuple[str, str, str]]
+
+    def __post_init__(self) -> None:
+        AffectedPermanentSetSpec.__post_init__(self)
+        if (
+            self.query != _CREATURE_QUERY
+            or self.controller_relation not in (
+                PermanentControllerRelation.ANY, PermanentControllerRelation.ACTOR
+            )
+            or self.exclude_source or self.mana_value_filter is not None
+            or self.missing_color_version is not None or self.random_survivor is not None
+        ):
+            raise AffectedPermanentSetError("Expected an unqualified creature set")
+        if type(self.selected) is not frozenset or any(
+            type(key) is not tuple or len(key) != 3
+            or any(type(part) is not str or not part for part in key)
+            for key in self.selected
+        ):
+            raise AffectedPermanentSetError("Invalid bound creature identities")
+        if any(len({key[i] for key in self.selected}) != len(self.selected) for i in range(3)):
+            raise AffectedPermanentSetError("Ambiguous bound creature identities")
+
+    def to_dict(self) -> dict[str, Any]:
+        # For snapshot fingerprints only. No input descriptor may supply recipients.
+        result = AffectedPermanentSetSpec.to_dict(self)
+        result["bound_creatures"] = [list(key) for key in sorted(self.selected)]
+        return result
+
+
+def bind_creature_set(
+    spec: AffectedPermanentSetSpec, *, selected: frozenset[tuple[str, str, str]]
+) -> BoundCreatureSet:
+    """Narrow a canonical current-creature query after server-side selection."""
+    if type(spec) is not AffectedPermanentSetSpec:
+        raise AffectedPermanentSetError("Expected a base creature set")
+    return BoundCreatureSet(
+        query=spec.query, controller_relation=spec.controller_relation,
+        target_controller=spec.target_controller, exclude_source=spec.exclude_source,
+        mana_value_filter=spec.mana_value_filter, missing_color_version=spec.missing_color_version,
+        random_survivor=spec.random_survivor, selected=selected,
+    )
+
+
+def replacement_set_identity(spec):
+    """Bind the comparison to exact membership without exposing a recipient list."""
+    if not isinstance(spec, BoundCreatureSet):
+        return spec.to_dict()
+    ordinary = AffectedPermanentSetSpec.to_dict(spec)
+    return {**ordinary, "bound_creature_digest": spec.fingerprint}
+
+
+def split_replacement_set_identity(value):
+    """Validate the shape for comparison only. Never decode a bound set."""
+    if not isinstance(value, Mapping) or "bound_creature_digest" not in value:
+        return value, {}
+    digest = value["bound_creature_digest"]
+    if (type(digest) is not str or len(digest) != 64
+            or any(c not in "0123456789abcdef" for c in digest)):
+        raise AffectedPermanentSetError("Invalid creature membership digest")
+    ordinary = {key: field for key, field in value.items() if key != "bound_creature_digest"}
+    if ordinary != AffectedPermanentSetSpec(_CREATURE_QUERY).to_dict():
+        raise AffectedPermanentSetError("Only the unqualified creature set can carry a sector digest")
+    return ordinary, {"bound_creature_digest": digest}
+
+
+def _bound_rows(rows, selected):
+    matches = tuple(row for row in rows
+                    if (row.object_id, row.logical_object_id, row.ref) in selected)
+    identities = frozenset((row.object_id, row.logical_object_id, row.ref) for row in matches)
+    if identities != selected or len(matches) != len(identities):
+        raise AffectedPermanentSetError("Bound creature membership changed")
+    return matches
+
+
 KICKED_ENTRY_DESTRUCTION_FIELD = "kicked_entry_destruction"
 KICKED_ENTRY_DESTRUCTION_CAPABILITIES = ("trigger.entry.fixed_kicked_result", "permanent.destroy.fixed_set")
 
@@ -460,6 +541,17 @@ def select_affected_permanents(
         raise AffectedPermanentSetError(
             "Affected permanent selection requires a typed set"
         )
+    if isinstance(spec, BoundCreatureSet):
+        # Run the existing public selector, including native acceleration and
+        # APNAP ordering, before narrowing to exact server-derived identities.
+        ordinary = AffectedPermanentSetSpec(
+            query=spec.query, controller_relation=spec.controller_relation
+        )
+        eligible = select_affected_permanents(
+            rows, ordinary, actor=actor, active_seats=active_seats,
+            apnap_order=apnap_order, source_ref=source_ref, reached_seats=reached_seats,
+        )
+        return _bound_rows(eligible, spec.selected)
     _nonempty(actor, field="Affected permanent actor")
     active = active_seats if type(active_seats) is tuple else tuple(active_seats)
     order = apnap_order if type(apnap_order) is tuple else tuple(apnap_order)

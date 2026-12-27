@@ -168,9 +168,15 @@ def collect_value_requirements(program: Any, mods: Mapping[str, Any]):
 
 def collect_declaration_rule_requirements(program: Any, required: set[str], blockers: set[str], mods: Mapping[str, Any]):
     """Aggregate independent declaration owners without changing their diagnostics."""
+    from ..rules import nontoken_entry_copy, source_death_named_counters
+    from ..semantic_choices.sector_selection import sector_program_dependencies
+
     mods["_m1_event_subscription_requirements"].collect_bound_result_runtime_requirements(program, required, blockers)
 
     for resolver, label in (
+        (sector_program_dependencies, "sector_loyalty"),
+        (nontoken_entry_copy.runtime_dependencies, "nontoken_entry_copy"),
+        (source_death_named_counters.runtime_dependencies, "source_death_named_counters"),
         *mods["_m1_turn_result_requirements"].turn_result_runtime_resolvers(),
         (mods["_m2_declaration_condition_runtime"].defending_player_rad_block_dependencies, "defending_player_rad_block"),
         (mods["source_block_pair_runtime_dependencies"], 'source_block_pair'),

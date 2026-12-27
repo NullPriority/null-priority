@@ -473,7 +473,10 @@ def _load_builtin_face_handlers() -> tuple[P2FaceHandler, ...]:
     if _BUILTIN_FACE_HANDLERS_CACHE is not None:
         return _BUILTIN_FACE_HANDLERS_CACHE
 
+    from .sector_abilities import sector_face_handler
+
     _BUILTIN_FACE_HANDLERS_CACHE = (
+        sector_face_handler("Space Beleren"),
         *_load_builtin_core_handlers(),
         *_load_builtin_combat_and_trigger_handlers(),
         *_load_builtin_transform_and_copy_handlers(),

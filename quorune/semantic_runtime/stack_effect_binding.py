@@ -722,6 +722,12 @@ def _bind_field_and_combat_occurrence(host, item, raw_effect):
     from ..rules.combat_opponent_count_draw_discard import (
         FIELD as GROUPED_COMBAT_DRAW_DISCARD, bind as bind_grouped_combat_draw_discard,
     )
+    from ..rules import nontoken_entry_copy, source_death_named_counters
+
+    if source_death_named_counters.FIELD in raw_effect:
+        return item, source_death_named_counters.bind(host, item, raw_effect)
+    if nontoken_entry_copy.FIELD in raw_effect:
+        return item, nontoken_entry_copy.bind(host, item, raw_effect)
     if MINUS_DEATH_RESULT in raw_effect:
         return item, bind_minus_death(host, item, raw_effect)
     if DEATH_POWER_RAD in raw_effect:
