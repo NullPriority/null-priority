@@ -340,7 +340,7 @@ def _target_group_object_facts_match(
     return bool(
         history_matches
         and (not group.graveyard_from_battlefield_this_turn or target_graveyard_battlefield_arrival_matches(
-            history=history, turn_sequence=turn_sequence, actor=actor, card=card,
+            history=history, turn_sequence=turn_sequence, actor=actor, card=card, owner_seat=group.owner_seat,
         ))
         and (
             group.commander is None
@@ -664,7 +664,12 @@ class TargetSelectionOwnerMixin:
             return False
         if group.owner_seat is not None and row.get("owner") != group.owner_seat:
             return False
-        if group.owner_relation == "spell_owner":
+        if group.graveyard_from_battlefield_this_turn and group.owner_relation == "opponent":
+            if group.owner_seat not in self.active_seats or not self._player_relation_matches(
+                group.owner_seat, controller, "opponent",
+            ):
+                return False
+        elif group.owner_relation == "spell_owner":
             from ..rules.spell_owner_targets import target_has_spell_owner
             if not target_has_spell_owner(acting_source, row.get("owner"), row.get("category")):
                 return False
@@ -1428,8 +1433,14 @@ class TargetSelectionOwnerMixin:
         schema = bind_attached_graveyard_target_schema(self, schema, item, program)
         schema = bound_creature_role_schema(schema, item.context, self.seats)
         schema = bind_entry_exchange_target_schema(self, item, program, schema)
-        from ..rules.opponent_graveyard_trigger_return import bind_opponent_graveyard_target_schema
+        from ..rules.opponent_graveyard_trigger_return import (
+            bind_opponent_graveyard_target_schema, validate_opponent_arrival_stack_schema,
+        )
 
+        try:
+            validate_opponent_arrival_stack_schema(program, item, schema, self.seats)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise GameRuleError(str(exc)) from exc
         schema = bind_opponent_graveyard_target_schema(schema, item.context, self.seats)
         if schema is None:return None
         from ..rules.modal_selection import bind_distinct_turn_trigger_modes

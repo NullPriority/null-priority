@@ -93,9 +93,10 @@ class P2WireSa01CompilerTests(unittest.TestCase):
             if handler.source.startswith("p2_wire_specs.sa_01_14:sa-01-")
             for name in handler.face_names
         }
-        self.assertEqual(claimed, {spec[0] for spec in _WIRED_CAP_SPECS})
-        self.assertEqual(set(FAMILY_CARDS) - claimed, {*ALREADY_EXACT_CARDS, "Battle of Wolf 359"})
-        for exact_card in (*ALREADY_EXACT_CARDS, "Battle of Wolf 359"):
+        ordinary = {*ALREADY_EXACT_CARDS, "Battle of Wolf 359", "Assimilate the Wounded"}
+        self.assertEqual(claimed, {spec[0] for spec in _WIRED_CAP_SPECS} - ordinary)
+        self.assertEqual(set(FAMILY_CARDS) - claimed, ordinary)
+        for exact_card in ordinary:
             self.assertNotIn(exact_card, claimed)
 
     def test_p2_wire_sa_01_all_cards_exact_with_caps(self) -> None:
@@ -106,6 +107,13 @@ class P2WireSa01CompilerTests(unittest.TestCase):
             self.reg_with_caps,
             compile_fn=compile_oracle_card, generated_programs_fn=generated_programs,
         )
+
+        card = self.db.lookup("Assimilate the Wounded")
+        spell, = generated_programs(self.db, card, capability_registry=self.reg_with_caps)
+        self.assertEqual(("resolve", "stack"), (spell.event, spell.active_zone))
+        self.assertIn(ASSIMILATE_THE_WOUNDED_CAPABILITY, spell.capability_dependencies)
+        self.assertEqual("move_public_zone_set", spell.effects[0]["op"])
+        self.assertEqual(19, spell.effects[0]["set"]["schema_version"])
 
     def test_p2_wire_sa_01_fail_closed_missing_cap_and_none_registry(self) -> None:
         assert_p2_wire_fail_closed_without_caps(

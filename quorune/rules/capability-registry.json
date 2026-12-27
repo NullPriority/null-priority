@@ -302,7 +302,7 @@
     "commander_duel",
     "commander_review"
   ],
-  "registry_version": 1487,
+  "registry_version": 1488,
   "schema_version": 1,
   "shard_count": 5,
   "shards": [
@@ -325,7 +325,7 @@
       "first_id": "permanent.destroy.chosen_creature_type_set",
       "last_id": "spell.turn_face_up_then_power_damage_each_other_creature",
       "path": "capability-registry-shards/shard-02.json",
-      "sha256": "50af51ed29fa61e7d772589f19e489c9d31351b1be81c3290e478a0cad85cd4e"
+      "sha256": "56b47fa76b16a6aaf4c93085163ebfcfdfcb4d7ab4f8ea6540fd24dabbc4450c"
     },
     {
       "count": 884,

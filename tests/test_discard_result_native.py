@@ -232,7 +232,7 @@ class DiscardResultNativeTests(fixtures.CipherFixture, unittest.TestCase):
                 self.assertEqual(2, len(self._spirits(game)))
                 self.replay(game, load=True)
 
-        # Omit the reached move, leaving a selection without a discard event.
+        # Mutation control only. Suppress the move to verify that selection alone cannot create Spirits.
         game, spell = self._discard_scene(701091032, hand=("Memnite",))
         self._discard_cast(game, spell, 1)
         self._discard_offer(game)
@@ -245,6 +245,93 @@ class DiscardResultNativeTests(fixtures.CipherFixture, unittest.TestCase):
         self.choose_as(restored, "A", cards=["private-keep-0"])
         self.assertEqual(2, len(self._spirits(restored)))
         self.replay(restored, load=True)
+
+    def test_discard_types_skipped_draw_response_and_replay(self):
+        # Plagiarize still skips the draws when its controller leaves. It never
+        # cancels the following instruction to discard as many as possible.
+        for hand, spirits in (((), 0), (("Memnite",), 2)):
+            with self.subTest(hand=hand):
+                game, spell = self._discard_scene(701091033 + len(hand), hand=hand, response="Plagiarize")
+                game.state.players["B"].mana_pool.update({"U": 1, "C": 3})
+                original = self._discard_cast(game, spell, 2)
+                before = tuple(game.state.players["A"].zones["library"])
+                self.cast_for(game, "B", game.state.cards["fixture:discard-response"], ["A"])
+                self.assertEqual(2, len(game.state.stack))
+                self.resolve_top(game)
+                self.assertEqual([original], [item.ref for item in game.state.stack])
+                self.assertTrue(any(e.code == "draw.replacement.created" for e in game.state.events))
+                self.priority(game, "B")
+                scenario.accepted_action(self, game.act, "pilot:B", {
+                    "action_id": "concede", "confirm_concede": True,
+                })
+                self.assertNotIn("B", game.engine.active_seats)
+                self.assertEqual([original], [item.ref for item in game.state.stack])
+                game = self.replay(game, load=True)
+                start = len(game.state.events)
+                if hand:
+                    choice = self._discard_offer(game)
+                    # ObjectChoice omits both bounds when exactly one card is required.
+                    self.assertEqual((1, 1), (choice.get("minimum", 1), choice.get("maximum", 1)))
+                    self.assertEqual(["private-keep-0"], list(choice["legal_refs"]))
+                    self._discard_reject(game, "pilot:A", {"action_id": "choose", "cards": []})
+                    self.choose_as(game, "A", cards=["private-keep-0"])
+                    self.assertEqual("graveyard", game.state.cards["fixture:private-keep-0"].zone)
+                self.assertIsNone(self.resolve(game))
+                self.assertFalse(any(e.code == "card.draw" for e in game.state.events[start:]))
+                self.assertEqual(before, tuple(game.state.players["A"].zones["library"]))
+                self.assertFalse(game.state.players["A"].zones["hand"])
+                self.assertEqual(len(hand), len(tuple(game.engine._current_turn_history("card_discarded"))))
+                self.assertEqual(spirits, len(self._spirits(game)))
+                self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+                self.replay(game, load=True)
+
+    def test_discard_types_hidden_replacement_and_public_control(self):
+        # Both destinations commit a discard. An unrevealed card sent to a
+        # hidden zone contributes no defined types, even for its controller.
+        for destination, label, spirits in (
+            ("library", "on top of your library", 0),
+            ("graveyard", "into your graveyard", 2),
+        ):
+            with self.subTest(destination=destination):
+                game, spell = self._discard_scene(
+                    701091035, hand=("Memnite",), permanents=(("Library of Leng", "A"),),
+                )
+                self.assert_closed(game, game.state.cards["fixture:board-0"])
+                original = self._discard_cast(game, spell, 1)
+                card = game.state.cards["fixture:private-keep-0"]
+                identity = card.logical_object_id
+                self.assertIn(card.ref, self._discard_offer(game)["legal_refs"])
+                self.choose_as(game, "A", cards=[card.ref])
+                pending = self.resolve(game)
+                self.assertEqual(("replacement.order", ["A"]), (pending.kind, pending.actors))
+                self.assertEqual([original], [item.ref for item in game.state.stack])
+                self.assertEqual("hand", game.state.cards[card.object_id].zone)
+                self.assertFalse(tuple(game.engine._current_turn_history("card_discarded")))
+                self.assertFalse(self._spirits(game))
+                game = self.replay(game, load=True)
+                options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+                option, = (row["id"] for row in options if label in row["label"])
+                self.choose_as(game, "A", replacement=option)
+                self.assertIsNone(self.resolve(game))
+                event, = game.engine._current_turn_history("card_discarded")
+                self.assertEqual(("A", identity), (event.actor, event.object_incarnation))
+                moved = game.state.cards[card.object_id]
+                self.assertEqual(destination, moved.zone)
+                self.assertNotEqual(identity, moved.logical_object_id)
+                applied, = (row for row in game.state.events if row.code == "replacement.apply"
+                            and row.details.get("object") == moved.ref)
+                if destination == "library":
+                    self.assertEqual({"A", "analyst"}, set(applied.visibility))
+                    self.assertEqual(moved.object_id, game.state.players["A"].zones["library"][-1])
+                    self.assertEqual(["A"], moved.known_to)
+                    for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                        packet = json.dumps(game.packet(viewer, full=True))
+                        self.assertNotIn("Memnite", packet)
+                        self.assertNotIn(moved.ref, packet)
+                else:
+                    self.assertTrue({"A", "B", "C", "D", "spectator"} <= set(applied.visibility))
+                self.assertEqual(spirits, len(self._spirits(game)))
+                self.replay(game, load=True)
 
     def test_discard_types_distinct_types_and_supertypes(self):
         from quorune.semantic_runtime.intents import MoveObjectsSimultaneouslyIntent

@@ -603,7 +603,16 @@ def public_zone_move_set_payload_dependencies(value: Mapping[str, Any]) -> tuple
         return ("zone.move.fixed_public_set", "zone.change.destination_replacement", NONHISTORIC_NONLAND_RETURN_CAPABILITY)
     from .cast_name_graveyard_returns import CAST_NAME_RETURN_CAPABILITY, CAST_NAME_RETURN_VERSION
 
-    from ..public_zone_moves import ARRIVAL_BATCH_VERSION
+    from ..public_zone_moves import ARRIVAL_BATCH_VERSION, OPPONENT_GRAVEYARD_ASSIMILATION_VERSION
+
+    arrival = ()
+    if spec.schema_version == OPPONENT_GRAVEYARD_ASSIMILATION_VERSION:
+        from .opponent_graveyard_trigger_return import ARRIVAL_DEPENDENCIES
+
+        if (set(value) != {"op", "source", "set"} or value.get("source") != "$source"
+                or value.get("op") != "move_public_zone_set"):
+            raise ValueError("Opponent graveyard assimilation requires the original spell effect")
+        arrival = ARRIVAL_DEPENDENCIES
     history = (
         same_turn_graveyard_return_history_query(spec.seat_relation).capability_dependencies
         if spec.schema_version in SAME_TURN_GRAVEYARD_RETURN_VERSIONS else ()
@@ -613,6 +622,7 @@ def public_zone_move_set_payload_dependencies(value: Mapping[str, Any]) -> tuple
     return (
         "zone.move.fixed_public_set",
         *history,
+        *arrival,
         *(("zone.move.current_turn_graveyard_arrivals",) if spec.schema_version == ARRIVAL_BATCH_VERSION else ()),
         *object_query_capabilities(spec.query),
         *((TARGET_OWNER_INFORMATION_CAPABILITY,) if isinstance(spec.target_seat, Mapping) else ()),
@@ -779,11 +789,12 @@ def chosen_type_tap_state_capabilities(effect, target_schema, mechanics):
 def targeted_same_turn_graveyard_return_runtime_dependencies(program):
     if "zone.move.fixed_public_set" not in program.capability_dependencies:
         return ()
+    from ..public_zone_moves import TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSIONS
     from .effect_shape_walkers import nested_effects
 
     if not any(
         effect.get("op") == "move_public_zone_set" and isinstance(effect.get("set"), Mapping)
-        and effect["set"].get("schema_version") == TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSION
+        and effect["set"].get("schema_version") in TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSIONS
         for effect in nested_effects((program.effects, program.handlers))
     ):
         return ()
@@ -960,7 +971,17 @@ def fixed_public_zone_move_set_node_capabilities(
         return ()
     if spec.schema_version == PUBLIC_ARTIFACT_HASTE_RETURN_VERSION and (target_schema is not None or has_followup):
         return ()
+    from ..public_zone_moves import OPPONENT_GRAVEYARD_ASSIMILATION_VERSION
+
+    if spec.schema_version == OPPONENT_GRAVEYARD_ASSIMILATION_VERSION:
+        from .opponent_graveyard_trigger_return import is_opponent_arrival_schema
+
+        if (has_followup or spec.target_refs != "$targets" or "cr-115-targets" not in mechanics
+                or "fixed-per-player-target-set" not in mechanics or not is_opponent_arrival_schema(target_schema)):
+            return ()
     dependencies = (*public_zone_move_set_payload_dependencies(effect), *result_caps)
+    if spec.schema_version == OPPONENT_GRAVEYARD_ASSIMILATION_VERSION:
+        return dependencies
     if spec.schema_version == TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSION:
         return _targeted_same_turn_return_capabilities(spec, target_schema, mechanics, dependencies)
     targeted = spec.seat_relation is PublicZoneSeatRelation.TARGET_PLAYER

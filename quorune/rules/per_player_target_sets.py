@@ -38,9 +38,16 @@ def per_player_target_node_capabilities(*,effects,target_schema,mechanic_ids):
                 "target.revalidate_resolution", PER_PLAYER_TARGET_CAPABILITY, "target.cardinality.any_number",
                 "permanent.destroy.effect")
     from .opponent_graveyard_trigger_return import (
-        is_opponent_graveyard_return, opponent_graveyard_return_node_capabilities,
+        ARRIVAL_CAPABILITY, ARRIVAL_SCHEMA, is_opponent_graveyard_return, opponent_graveyard_return_node_capabilities,
     )
 
+    if isinstance(target_schema, Mapping) and ARRIVAL_SCHEMA in target_schema:
+        from .public_zone_move_capability_shapes import fixed_public_zone_move_set_node_capabilities
+
+        required = fixed_public_zone_move_set_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+        )
+        return required if ARRIVAL_CAPABILITY in required else ()
     if any(is_opponent_graveyard_return(effect) for effect in effects):
         return opponent_graveyard_return_node_capabilities(effects, target_schema, mechanic_ids)
     from .controlled_destruction_source_counters import (

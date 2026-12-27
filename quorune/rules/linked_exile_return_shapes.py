@@ -429,7 +429,10 @@ def _owner_next_end_step_runtime_dependencies(program):
 
 def linked_ability_exile_runtime_dependencies(program):
     from .laezels_acrobatics import mass_roll_dependencies
+    from . import linked_assimilation_chapters
 
+    if linked_assimilation_chapters.uses_instruction(program):
+        return linked_assimilation_chapters.program_dependencies(program)
     if required := mass_roll_dependencies(program):
         return required
     if owner_return := _owner_next_end_step_runtime_dependencies(program):
@@ -849,6 +852,10 @@ def announced_artifact_creature_return_target_schema():
 
 
 def linked_exile_return_node_capabilities(*, effects: Sequence[Mapping[str, Any]], target_schema: Mapping[str, Any] | None, mechanic_ids: Iterable[str]) -> tuple[str, ...]:
+    from . import linked_assimilation_chapters
+
+    if any(linked_assimilation_chapters.FIELD in effect for effect in effects):
+        return linked_assimilation_chapters.node_capabilities(effects, target_schema)
     from .graveyard_exchange_model import (
         GRAVEYARD_EXCHANGE_CAPABILITY, GRAVEYARD_EXCHANGE_FIELD, is_exact_graveyard_exchange_sequence,
     )

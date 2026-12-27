@@ -38,6 +38,7 @@ class CombatKeywordShareTests(InheritedNativeFixture, unittest.TestCase):
         root = Path(cls.temporary.name)
         fixtures = ROOT / "tests/fixtures"
         supports = {
+            "distinct-turn-trigger-mode-cards.json": {"Strionic Resonator"},
             "activation-public-state-cards.json": {"Isamaru, Hound of Konda", "Grizzly Bears"},
             "ability-label-composition-cards.json": {"Plains", "Island", "Unsummon"},
             "activated-self-transform-cards.json": {"Swamp", "Mountain", "Word of Seizing"},
@@ -54,7 +55,11 @@ class CombatKeywordShareTests(InheritedNativeFixture, unittest.TestCase):
             data = json.loads((fixtures / filename).read_bytes())
             data["cards"] = [card for card in data["cards"] if card["name"] in names]
             assert {card["name"] for card in data["cards"]} == names
-            data["rulings"] = []
+            # Keep the reviewed source pin for the copy activation.
+            data["rulings"] = (
+                [row for row in data["rulings"] if row["oracle_id"] == data["cards"][0]["oracle_id"]]
+                if names == {"Strionic Resonator"} else []
+            )
             prepared = root / filename
             prepared.write_text(json.dumps(data), encoding="utf-8")
             fixture_paths.append(prepared)
@@ -355,6 +360,58 @@ class CombatKeywordShareTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(before["B"] - 2, game.state.players["B"].life)
         self.replay(game, load=True)
 
+    def test_copied_trigger_chooses_independently_and_both_grants_expire(self):
+        game, source, bear = self._combat_scene(8440455)
+        resonator = self.add(game.engine, "Strionic Resonator")
+        self.assert_closed(game, resonator)
+        foreign = self.add(game.engine, "Grizzly Bears", seat="B", ref="opposing-bear")
+        for index in range(2):
+            self.add(game.engine, "Plains", ref=f"resonator-mana-{index}")
+
+        def assert_visible(grants):
+            self.assertEqual(grants, self.keywords(game, bear))
+            self.assertEqual(grants | {"flying"}, self.keywords(game, source))
+            self.assertEqual(set(), self.keywords(game, foreign))
+            for principal in ("pilot:B", "spectator"):
+                battlefield = game.packet(principal, full=True)["state"]["players"]["A"]["bf"]
+                visible = next(row for row in battlefield if row["id"] == bear.ref)
+                self.assertEqual(grants, {word.casefold() for word in visible.get("k", ())})
+
+        original = self._queue(game, source)
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        action, = [row for row in actions if row["id"].startswith(f"activate:{resonator.ref}:")]
+        scenario.accepted_action(self, game.act, "pilot:A", {
+            "action_id": action["id"], "targets": [original.ref], "pay": "auto",
+        })
+        self.assertTrue(game.state.cards[resonator.object_id].tapped)
+        self.resolve_top(game)
+        pending, clone = game.state.stack
+        self.assertEqual(original.ref, pending.ref)
+        # The copy preserves the original kind and carries explicit stack provenance.
+        self.assertEqual(("triggered_ability", "triggered_ability"), (pending.kind, clone.kind))
+        self.assertNotIn("copied_from_stack", pending.context)
+        self.assertEqual((source.object_id, "A"), (clone.source_object_id, clone.controller))
+        self.assertEqual(original.ref, clone.context["copied_from_stack"])
+        self.assertNotEqual(original.ref, clone.ref)
+        self.assertFalse(clone.targets or clone.modes)
+        assert_visible(set())
+
+        self._choose_keyword(game, "Vigilance")
+        self.assertEqual([original.ref], [item.ref for item in game.state.stack])
+        assert_visible({"vigilance"})
+        game = self.replay(game, load=True)
+        self._pending_keyword(game)
+        self._deny(game, "pilot:B", {"action_id": "choose", "choice": "First Strike"})
+        assert_visible({"vigilance"})
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "Lifelink"})
+        self.assertFalse(game.state.stack)
+        assert_visible({"vigilance", "lifelink"})
+
+        self.finish_turn(game)
+        assert_visible(set())
+        self.replay(game, load=True)
+
     def test_stacked_grants_and_cleanup(self):
         game, source, bear = self._combat_scene(8440454)
         second = self.add(game.engine, SKIRMISHER, ref="other-angel")
@@ -459,12 +516,14 @@ class CombatKeywordShareTests(InheritedNativeFixture, unittest.TestCase):
         swapped["then_by_choice"]["Vigilance"] = swapped["then_by_choice"]["Lifelink"]
         wrong_duration = deepcopy(choice)
         wrong_duration["then_by_choice"]["First Strike"][0]["op"] = "modify_all_matching_permanents"
-        for change in (
-            {"event_condition": {"all": [{"field": "step", "op": "eq", "value": "upkeep"}]}},
-            {"provenance": {**program.provenance, "source_span": {"start": 7, "end": 7, "line": 2}}},
-            *({"effects": (FrozenMap(value),)} for value in (missing, swapped, wrong_duration)),
+        for label, change in (
+            (None, {"event_condition": {"all": [{"field": "step", "op": "eq", "value": "upkeep"}]}}),
+            (None, {"provenance": {**program.provenance, "source_span": {"start": 7, "end": 7, "line": 2}}}),
+            ("missing_option", {"effects": (FrozenMap(missing),)}),
+            ("vigilance_grants_lifelink", {"effects": (FrozenMap(swapped),)}),
+            ("wrong_duration", {"effects": (FrozenMap(wrong_duration),)}),
         ):
-            with self.subTest(mutation=change):
+            with self.subTest(mutation=change if label is None else label):
                 binding = bind_semantic_program_runtime(replace(program, **change), capability_registry=self.registry, profile=PROFILE)
                 self.assertFalse(binding["strict"], binding)
 

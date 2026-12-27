@@ -9,6 +9,7 @@ from ...convoke import ConvokeError
 from ...target_source import spell_targeting_source
 from ...targets import available_modes
 from ..action_proposals import CastCostOption
+from ..opponent_graveyard_trigger_return import ARRIVAL_SCHEMA, bind_opponent_arrival_targets
 from ..modal_selection import (
     COMMANDER_CAST_MODE_LIMIT_FIELD,
     canonical_modes,
@@ -29,6 +30,8 @@ if TYPE_CHECKING:
 
 def _cast_mode_selection_schema(host, seat, card, schema):
     """Use the same live 601.2b bounds for offers and accepted commands."""
+    if isinstance(schema, Mapping) and ARRIVAL_SCHEMA in schema:
+        return bind_opponent_arrival_targets(host, seat, schema)
     if not isinstance(schema, Mapping) or COMMANDER_CAST_MODE_LIMIT_FIELD not in schema:
         return schema
     if wizard_cast_mode_limit_matches(schema):
@@ -91,10 +94,18 @@ def _cast_targets_and_tap_costs(
     announced_schema = _cast_mode_selection_schema(
         host, request.actor, card, target_schema if target_schema is not None else getattr(program, "target_schema", None),
     )
+    submitted = request.response().get("targets")
+    if isinstance(getattr(program, "target_schema", None), Mapping) and ARRIVAL_SCHEMA in program.target_schema:
+        if target_schema is not None:
+            raise CastProposalError("Opponent graveyard roles cannot be overridden", reason="invalid_target_roles")
+        # The generic normalizer drops empty arrays. Reject invented roles even when unoccupied.
+        if isinstance(submitted, Mapping) and set(submitted) - {group["id"] for group in announced_schema["groups"]}:
+            raise CastProposalError("Unknown opponent graveyard target group", reason="invalid_target_roles")
+        target_schema = announced_schema
     targets, target_groups = host._validate_semantic_targets(
         request.actor,
         program,
-        host._normalize_target_submission(request.response().get("targets")),
+        host._normalize_target_submission(submitted),
         modes=list(requested_modes),
         acting_source=spell_targeting_source(host, card, reserve_graveyard_departure=True), source_ref=card.ref,
         target_schema=announced_schema,

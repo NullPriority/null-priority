@@ -73,6 +73,11 @@ def _validate_linked_exile_return_instruction(effect: Mapping[str, Any], *, acto
     if FIELD in effect:
         resolved_instruction(effect)
         return
+    from ..rules.linked_assimilation_chapters import FIELD as ASSIMILATION_FIELD, validate_bound_instruction
+
+    if ASSIMILATION_FIELD in effect:
+        validate_bound_instruction(effect)
+        return
     from ..rules.linked_death_upkeep import FIELD as DEATH_UPKEEP_FIELD, resolved_instruction as death_upkeep_instruction
 
     if DEATH_UPKEEP_FIELD in effect:

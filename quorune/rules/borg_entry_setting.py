@@ -37,6 +37,19 @@ def plan_entry(plan,setting):
     payload=FrozenMap({**event.payload,FIELD:setting.to_dict()})
     return replace(plan,prepared_replacement=replace(plan.prepared_replacement,event=replace(event,payload=payload)))
 
+def graveyard_entry_inputs(source, actor, cards):
+    """Attach both CR 701.72b riders to the same simultaneous graveyard entry proposal."""
+    from ..entry_results import EntryCharacteristicAddition
+    from ..semantic_runtime.borg_return_intent import assimilation_counter
+
+    addition = EntryCharacteristicAddition(source, (), (), prospective=True, assimilate=True)
+    counters = (assimilation_counter(actor, source.stack_ref),)
+    return {
+        "entry_characteristic_additions": {card.object_id: addition for card in cards},
+        "effect_entry_counters": {card.object_id: counters for card in cards},
+    }
+
+
 def borg_type_operations():
     return (
         ContinuousOperation('add_types', ('Artifact', 'Creature'), field='card_types'),
@@ -44,18 +57,47 @@ def borg_type_operations():
     )
 
 
-def _commit_borg_type_effect(host, card, *, effect_id, source_ref):
-    effect = ContinuousEffect(
+def _borg_type_effect(card, *, effect_id, source_ref, timestamp):
+    return ContinuousEffect(
         effect_id=effect_id,
         source_id=source_ref,
         layer=Layer.TYPE,
         sublayer='4',
-        timestamp=entry_clock(host, card) + 1,
+        timestamp=timestamp,
         operations=borg_type_operations(),
         origin=ContinuousEffectOrigin.RESOLUTION,
         duration=ContinuousEffectDuration.ZONE_OBJECT,
         applies=ObjectQuerySpec(zones=('battlefield',)),
         locked_objects=(ContinuousObjectIdentity(card.object_id, card.logical_object_id),),
+    )
+
+
+def commit_graveyard_entries(host, source, cards):
+    """Use the reserved batch timestamp with one zone-object lock per surviving entrant."""
+    from ..continuous_effect_state import _component_timestamp, commit_continuous_effect
+
+    effects = tuple(
+        _borg_type_effect(
+            card,
+            effect_id=f"assimilation:{source.stack_ref}:{card.logical_object_id}",
+            source_ref=source.stack_ref,
+            timestamp=entry_clock(host, card),
+        )
+        for card in cards
+    )
+    journal = host.state.continuous_effects
+    ids = {effect.effect_id for effect in effects}
+    if (not effects or len(ids) != len(effects) or journal is None
+            or any(effect.effect_id in ids for effect in journal)):
+        raise ValueError("Assimilation requires distinct battlefield entry identities")
+    stamp = _component_timestamp(host, source, cards, ContinuousEffectDuration.ZONE_OBJECT)
+    for effect in effects:
+        commit_continuous_effect(host.state, replace(effect, timestamp=stamp))
+
+
+def _commit_borg_type_effect(host, card, *, effect_id, source_ref):
+    effect = _borg_type_effect(
+        card, effect_id=effect_id, source_ref=source_ref, timestamp=entry_clock(host, card) + 1,
     )
     commit_entry_effects(host, (effect,))
     return effect

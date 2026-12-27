@@ -406,6 +406,12 @@ _UNRESOLVED_LINKED_EXILE_DISPATCH = object()
 
 
 def _resolve_special_linked_exile(host, effect, *, actor, reason):
+    from .rules import linked_assimilation_chapters
+
+    if linked_assimilation_chapters.FIELD in effect:
+        return linked_assimilation_chapters.resolve_chapter(
+            host, _source_item(host, effect), effect, actor=actor, reason=reason,
+        )
     from .rules.relative_exile_protection import FIELD as RELATIVE_EXILE_FIELD, apply_relative_exile
 
     if RELATIVE_EXILE_FIELD in effect:
@@ -443,6 +449,31 @@ def _resolve_special_linked_exile(host, effect, *, actor, reason):
 
         return apply_linked_loyalty_exile(host, _source_item(host, effect), effect, actor=actor, reason=reason)
     return _UNRESOLVED_LINKED_EXILE_DISPATCH
+
+
+def exile_and_return_linked_permanents(host, item, effect, cards, *, actor, reason):
+    """Resume the return from the stack item's committed exile identities."""
+    binding_id = effect["binding_id"]
+    journal = item.context.get("linked_exile_returns", {})
+    if not isinstance(journal, dict):
+        raise GameRuleError("Linked exile/return continuation is malformed")
+    spec = LinkedExileReturnSpec()
+    if binding_id not in journal:
+        if not cards:
+            return []
+        require_linked_subjects(host, cards)
+        _commit_linked_exile_or_return(
+            {**effect, "cards": [card.object_id for card in cards]}, host, actor, binding_id,
+            combined_entry=False, phase="exile", reason=reason, spec=spec, subtype_counter=False,
+        )
+        # Choices already used for the outbound move must not select entry replacements.
+        effect = {key: value for key, value in effect.items() if key != "_replacement_selections"}
+    elif not effect.get("_replacement_selections"):
+        raise GameRuleError("Linked return requires its pending replacement choice")
+    return _commit_linked_exile_or_return(
+        effect, host, actor, binding_id, combined_entry=False, phase="return",
+        reason=reason, spec=spec, subtype_counter=False,
+    )
 
 
 def _return_immediate_exiles(host, effect, objects, spec, *, actor, reason):

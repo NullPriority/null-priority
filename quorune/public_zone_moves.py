@@ -210,7 +210,13 @@ PUBLIC_CHOSEN_GRAVEYARD_RETURN_VERSIONS = (
     PUBLIC_CHOSEN_DIFFERENT_NAME_RETURN_VERSION,
 )
 ARRIVAL_BATCH_VERSION = 17
-SAME_TURN_GRAVEYARD_RETURN_VERSIONS = (SAME_TURN_GRAVEYARD_RETURN_VERSION, TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSION, ARRIVAL_BATCH_VERSION)
+OPPONENT_GRAVEYARD_ASSIMILATION_VERSION = 19
+TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSIONS = (
+    TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSION, OPPONENT_GRAVEYARD_ASSIMILATION_VERSION,
+)
+SAME_TURN_GRAVEYARD_RETURN_VERSIONS = (
+    SAME_TURN_GRAVEYARD_RETURN_VERSION, *TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSIONS, ARRIVAL_BATCH_VERSION,
+)
 PUBLIC_AURA_ENTRY_VERSIONS = (
     PUBLIC_AURA_ENTRY_VERSION, ANNOUNCED_GRAVEYARD_RETURN_VERSION, *SAME_TURN_GRAVEYARD_RETURN_VERSIONS,
     *PUBLIC_CHOSEN_GRAVEYARD_RETURN_VERSIONS, CAST_NAME_RETURN_VERSION, PUBLIC_ARTIFACT_HASTE_RETURN_VERSION,
@@ -310,11 +316,24 @@ def same_turn_graveyard_return_spec(seat_relation, *, targeted=False, target_pro
     )
 
 
+def opponent_graveyard_assimilation_spec():
+    return PublicZoneMoveSetSpec(
+        query=_SAME_TURN_CREATURE_QUERY, origin=PublicZoneOrigin.GRAVEYARD,
+        destination=PublicZoneDestination.BATTLEFIELD, relation_axis=PublicZoneRelationAxis.OWNER,
+        seat_relation=PublicZoneSeatRelation.OPPONENTS, battlefield_controller=PublicBattlefieldController.ACTOR,
+        schema_version=OPPONENT_GRAVEYARD_ASSIMILATION_VERSION, target_refs="$targets",
+    )
+
+
 def targeted_same_turn_graveyard_return_schema(spec=None):
     from .target_history import GRAVEYARD_BATTLEFIELD_ARRIVAL_FIELD
 
     if spec is None:
         spec = same_turn_graveyard_return_spec(PublicZoneSeatRelation.ACTOR, targeted=True)
+    if spec.schema_version == OPPONENT_GRAVEYARD_ASSIMILATION_VERSION:
+        from .rules.opponent_graveyard_trigger_return import opponent_arrival_target_schema
+
+        return opponent_arrival_target_schema()
     maximum = _same_turn_graveyard_target_policy(spec.query, spec.battlefield_tapped)
     if maximum is None or spec.schema_version != TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSION:
         raise PublicZoneMoveError("Targeted same-turn graveyard return requires its exact query and arrival mode")
@@ -648,6 +667,15 @@ class PublicZoneMoveSetSpec:
             if not valid_arrival_batch(self):
                 raise PublicZoneMoveError("Invalid untargeted graveyard arrival batch")
             return
+        if self.schema_version == OPPONENT_GRAVEYARD_ASSIMILATION_VERSION:
+            if (self.origin is not PublicZoneOrigin.GRAVEYARD or self.destination is not PublicZoneDestination.BATTLEFIELD
+                    or self.seat_relation is not PublicZoneSeatRelation.OPPONENTS
+                    or self.battlefield_controller is not PublicBattlefieldController.ACTOR
+                    or self.battlefield_tapped or self.query != _SAME_TURN_CREATURE_QUERY):
+                raise PublicZoneMoveError("Assimilation requires opposing graveyard creatures entering under your control")
+            # The closed maximum here is one per opponent, bound to live roles at announcement.
+            self._validate_arrival_references(maximum=None)
+            return
         targeted = self.schema_version == TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSION
         maximum = _same_turn_graveyard_target_policy(self.query, self.battlefield_tapped) if targeted else None
         if (
@@ -665,11 +693,14 @@ class PublicZoneMoveSetSpec:
             if self.target_refs is not None:
                 raise PublicZoneMoveError("The untargeted arrival return uses its full current set")
             return
+        self._validate_arrival_references(maximum)
+
+    def _validate_arrival_references(self, maximum):
         refs = self.target_refs
         if refs == "$targets":
             return
         if (
-            not isinstance(refs, (tuple, list)) or len(refs) > maximum
+            not isinstance(refs, (tuple, list)) or (maximum is not None and len(refs) > maximum)
             or any(type(ref) is not str or not ref or ref.startswith("$") for ref in refs)
             or len(set(refs)) != len(refs)
         ):
@@ -785,7 +816,7 @@ class PublicZoneMoveSetSpec:
             (frozenset(value) == _SET_FIELDS_SAME_NAME) != (value["schema_version"] == PUBLIC_SAME_NAME_MOVE_VERSION)
         ) or (
             (frozenset(value) == _SET_FIELDS_TARGETED_SAME_TURN)
-            != (value["schema_version"] == TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSION)
+            != (value["schema_version"] in TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSIONS)
         ) or (
             (frozenset(value) == _SET_FIELDS_CHOSEN_RETURN)
             != (value["schema_version"] in PUBLIC_CHOSEN_GRAVEYARD_RETURN_VERSIONS)

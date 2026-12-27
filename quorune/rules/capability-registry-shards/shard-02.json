@@ -37882,62 +37882,93 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Assimilation from a graveyard or library",
+          "Returning an object that changed zones before chapter III"
         ],
         "inputs": [
-          "Compiled card program node gated by saga.result.assimilate_linked_flicker_return and its trusted dependencies."
+          "Paired first and third chapters from the same Saga and chapter II's independent temporary boost."
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_09_all_cards_compile_exact, test_p2_wire_sa_09_fail_closed_none_registry, test_p2_wire_sa_09_fail_closed_missing_capability, test_p2_wire_sa_09_best_of_both_worlds_all_four_rulings."
+          "Source-scoped control, counter and type changes with identity-checked exile and owner return."
         ],
-        "summary": "Hub-verified P2 wiring capability saga.result.assimilate_linked_flicker_return (P2_wire_sa_09_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "Assimilate a targeted nonartifact creature controlled by an opponent, boost controlled artifact creatures for the turn, then exile and return this Saga's linked creature under its owner's control."
       },
       "blockers": [],
       "dependencies": [
+        "continuous.control.fixed_resolution",
+        "counter.placement.quantity_replacement",
+        "counter.producer.fixed_effect",
         "counter.producer.saga_lore",
-        "trigger.placement.apnap"
+        "permanent.exile.effect",
+        "state_based.saga_final_chapter",
+        "target.revalidate_resolution",
+        "trigger.placement.apnap",
+        "zone.change.destination_replacement",
+        "zone.linked_exile_return.fixed"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (counter.producer.saga_lore, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_09_capabilities.json.",
+      "dependency_fail_closed_rationale": "Omission of this owner or a required target, entry or linked-resolution dependency must prevent binding.",
       "dependency_fail_closed_status": "passed",
       "id": "saga.result.assimilate_linked_flicker_return",
       "implementation_components": [
-        "quorune.rules.p2_sa_09.apply_assimilate_type_change",
-        "quorune.rules.p2_sa_09.assimilate_permanent",
-        "quorune.rules.p2_sa_09.resolve_best_of_both_worlds_chapter_1",
-        "quorune.rules.p2_sa_09.resolve_best_of_both_worlds_chapter_3",
-        "quorune.compiler.p2_wire_specs.sa_01_14"
+        "quorune.compiler.saga_chapter_nodes._assimilation_chapter",
+        "quorune.rules.linked_assimilation_chapters.program_dependencies",
+        "quorune.rules.borg_assimilation.assimilate_permanent",
+        "quorune.linked_exile_return.exile_and_return_linked_permanents",
+        "quorune.rules.linked_assimilation_chapters.validate_chapter_group",
+        "quorune.rules.linked_assimilation_chapters.validate_bound_instruction",
+        "quorune.rules.linked_assimilation_chapters.resolve_chapter",
+        "quorune.semantic_runtime.effect_handlers._validate_linked_exile_return_instruction"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_09_fail_closed_none_registry, test_p2_wire_sa_09_fail_closed_missing_capability) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "The source and dependency controls must reject an altered typed program and missing runtime dependencies.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_09_best_of_both_worlds_all_four_rulings"
+        "test_p2_wire_sa_09_best_of_both_worlds_all_four_rulings",
+        "test_sagaborg_anthem_snapshot_and_cleanup",
+        "test_sagaborg_attachments_tokens_and_redirects",
+        "test_sagaborg_chapter_copies",
+        "test_sagaborg_link_lifetime_and_identity"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_09_best_of_both_worlds_all_four_rulings"
+        "test_p2_wire_sa_09_best_of_both_worlds_all_four_rulings",
+        "test_sagaborg_batch_exile_and_owner_return",
+        "test_sagaborg_target_and_resolution"
       ],
       "negative_tests": [
         "test_p2_wire_sa_09_fail_closed_none_registry",
-        "test_p2_wire_sa_09_fail_closed_missing_capability"
+        "test_p2_wire_sa_09_fail_closed_missing_capability",
+        "test_sagaborg_paired_program_denial",
+        "test_sagaborg_source_and_dependency_controls",
+        "test_sagaborg_link_lifetime_and_identity"
       ],
       "official_rules": [
+        "115.1d",
         "400.7",
         "607.2a",
+        "608.2b",
+        "613.1b",
         "613.1d",
+        "701.72a",
+        "701.72c",
         "714.1",
         "714.2",
         "714.3"
       ],
       "positive_tests": [
         "test_p2_wire_sa_09_all_cards_compile_exact",
-        "test_p2_wire_sa_09_best_of_both_worlds_all_four_rulings"
+        "test_p2_wire_sa_09_best_of_both_worlds_all_four_rulings",
+        "test_sagaborg_progression_and_sacrifice",
+        "test_sagaborg_control_counters_types",
+        "test_sagaborg_target_and_resolution"
       ],
       "privacy_tests": [
         "test_p2_wire_sa_09_fail_closed_none_registry",
-        "test_p2_wire_sa_09_fail_closed_missing_capability"
+        "test_p2_wire_sa_09_fail_closed_missing_capability",
+        "test_sagaborg_authority_and_privacy"
       ],
       "replay_tests": [
         "test_p2_wire_sa_09_all_cards_compile_exact",
-        "test_p2_wire_sa_09_best_of_both_worlds_all_four_rulings"
+        "test_p2_wire_sa_09_best_of_both_worlds_all_four_rulings",
+        "test_sagaborg_rollback_and_replay"
       ],
       "required_evidence": [
         "positive",
@@ -37953,7 +37984,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -40055,64 +40086,97 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Cards arriving from another zone or on an earlier turn",
+          "Assimilation from a library or exile"
         ],
         "inputs": [
-          "Compiled card program node gated by spell.assimilate.each_opponent_graveyard_died_this_turn and its trusted dependencies."
+          "Distinct target groups per opponent with current object identity and matching arrival history."
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_01_handlers_discovered, test_p2_wire_sa_01_all_cards_exact_with_caps, test_p2_wire_sa_01_fail_closed_missing_cap_and_none_registry, test_p2_wire_sa_01_assimilate_dryad_arbor_ruling_and_linked_exile."
+          "Simultaneous replacement-aware battlefield entry under the spell controller with Borg types and one +1/+1 counter."
         ],
-        "summary": "Hub-verified P2 wiring capability spell.assimilate.each_opponent_graveyard_died_this_turn (P2_wire_sa_01_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "Assimilate up to one targeted creature card per opponent that arrived in that graveyard from the battlefield this turn."
       },
       "blockers": [],
       "dependencies": [
+        "attachment.aura.typed_restriction",
+        "condition.history.fixed_public_query",
+        "condition.history.public_movement",
+        "counter.placement.quantity_replacement",
+        "counter.producer.effect_entry",
+        "target.revalidate_resolution",
+        "target.set.one_per_player",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "zone.change.destination_replacement",
+        "zone.move.fixed_public_set",
         "zone.reanimate.entry_counters",
         "zone.reanimate.fixed_target_set"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (zone.reanimate.entry_counters, zone.reanimate.fixed_target_set) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_01_capabilities.json.",
+      "dependency_fail_closed_rationale": "Omission of this owner or a required target, entry or linked-resolution dependency must prevent binding.",
       "dependency_fail_closed_status": "passed",
       "id": "spell.assimilate.each_opponent_graveyard_died_this_turn",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_01_14",
-        "quorune.rules.p2_sa_01.apply_assimilate_type_change",
-        "quorune.rules.p2_sa_01.is_assimilate_the_wounded_legal_target",
-        "quorune.rules.p2_sa_01.resolve_assimilate_the_wounded"
+        "quorune.public_zone_moves.opponent_graveyard_assimilation_spec",
+        "quorune.rules.opponent_graveyard_trigger_return.is_opponent_arrival_schema",
+        "quorune.rules.public_zone_move_capability_shapes.fixed_public_zone_move_set_node_capabilities",
+        "quorune.rules.borg_entry_setting.plan_entry",
+        "quorune.rules.borg_entry_setting.commit_entry"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_01_fail_closed_missing_cap_and_none_registry) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "The source and dependency controls must reject an altered typed program and missing runtime dependencies.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_01_assimilate_dryad_arbor_ruling_and_linked_exile"
+        "test_p2_wire_sa_01_assimilate_dryad_arbor_ruling_and_linked_exile",
+        "test_graveyardborg_copies_and_retargeting",
+        "test_graveyardborg_entry_replacements",
+        "test_graveyardborg_type_and_subtype_preservation"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_01_assimilate_dryad_arbor_ruling_and_linked_exile"
+        "test_p2_wire_sa_01_assimilate_dryad_arbor_ruling_and_linked_exile",
+        "test_graveyardborg_zero_and_grouped_targets",
+        "test_graveyardborg_mixed_and_all_illegal",
+        "test_graveyardborg_simultaneous_entry"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_01_fail_closed_missing_cap_and_none_registry"
+        "test_p2_wire_sa_01_fail_closed_missing_cap_and_none_registry",
+        "test_graveyardborg_history_controls",
+        "test_graveyardborg_mixed_and_all_illegal",
+        "test_graveyardborg_rejects_duplicate_and_foreign_targets",
+        "test_graveyardborg_source_and_dependency_controls"
       ],
       "official_rules": [
+        "115.1a",
         "205.1a",
         "205.1b",
         "205.3m",
+        "400.7",
         "404.1",
+        "601.2c",
         "608.2",
         "608.2b",
         "613.1d",
         "614.1c",
-        "701.72"
+        "701.72",
+        "701.72b",
+        "701.72c"
       ],
       "positive_tests": [
         "test_p2_wire_sa_01_handlers_discovered",
         "test_p2_wire_sa_01_all_cards_exact_with_caps",
-        "test_p2_wire_sa_01_assimilate_dryad_arbor_ruling_and_linked_exile"
+        "test_p2_wire_sa_01_assimilate_dryad_arbor_ruling_and_linked_exile",
+        "test_graveyardborg_arrival_history_and_incarnation",
+        "test_graveyardborg_simultaneous_entry",
+        "test_graveyardborg_zero_and_grouped_targets"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_01_fail_closed_missing_cap_and_none_registry"
+        "test_p2_wire_sa_01_fail_closed_missing_cap_and_none_registry",
+        "test_graveyardborg_authority_and_privacy"
       ],
       "replay_tests": [
         "test_p2_wire_sa_01_handlers_discovered",
         "test_p2_wire_sa_01_all_cards_exact_with_caps",
-        "test_p2_wire_sa_01_assimilate_dryad_arbor_ruling_and_linked_exile"
+        "test_p2_wire_sa_01_assimilate_dryad_arbor_ruling_and_linked_exile",
+        "test_graveyardborg_rollback_and_replay"
       ],
       "required_evidence": [
         "positive",
@@ -40128,7 +40192,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {

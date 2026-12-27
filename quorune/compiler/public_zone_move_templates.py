@@ -11,6 +11,7 @@ from ..creature_subtypes import canonical_creature_subtype
 from ..public_zone_moves import (
     FixedMixedZoneExileSpec, MixedZoneExileScope,
     PUBLIC_AURA_ENTRY_VERSION,
+    OPPONENT_GRAVEYARD_ASSIMILATION_VERSION, opponent_graveyard_assimilation_spec,
     TARGET_PLAYER_GRAVEYARD_EXILE_VERSION,
     public_graveyard_power_return_spec,
     own_graveyard_type_return_choice_effect,
@@ -133,6 +134,7 @@ class PublicZoneMoveSetTemplate(EffectTemplate[Mapping[str, Any] | None]):
             mechanic,
             "fixed-public-zone-move",
             "fixed-public-zone-move-set",
+            *(("fixed-per-player-target-set",) if self.spec.schema_version == OPPONENT_GRAVEYARD_ASSIMILATION_VERSION else ()),
             *(("cr-115-targets",) if self.target_schema is not None else ()),
         )
 
@@ -241,8 +243,23 @@ _SAME_TURN_RETURN_SEATS = {
 }
 
 
+_OPPONENT_ARRIVAL_ASSIMILATION = (
+    "for each opponent, assimilate up to one target creature card from that player's graveyard "
+    "that was put there from the battlefield this turn."
+)
+_ASSIMILATION_REMINDER = (
+    " (put it onto the battlefield under your control with a +1/+1 counter. "
+    "it's a borg artifact creature and loses all other creature types.)"
+)
+
+
 def _same_turn_graveyard_return_template(text: str) -> PublicZoneMoveSetTemplate | None:
     normalized = " ".join(text.casefold().split())
+    if normalized.replace("\u2019", "'") in (
+        _OPPONENT_ARRIVAL_ASSIMILATION, _OPPONENT_ARRIVAL_ASSIMILATION + _ASSIMILATION_REMINDER,
+    ):
+        spec = opponent_graveyard_assimilation_spec()
+        return PublicZoneMoveSetTemplate(spec, target_schema=targeted_same_turn_graveyard_return_schema(spec))
     if normalized.startswith("choose up to "):
         from ..native_rules import native
 

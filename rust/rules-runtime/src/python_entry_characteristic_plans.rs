@@ -9,6 +9,7 @@ use pyo3::types::{PyBool, PyDict, PyInt, PyList, PySet, PyString, PyTuple};
 const OWNER: &str = "quorune.entry_results";
 const CONTINUOUS: &str = "quorune.continuous_effect_state";
 const EFFECT: &str = "quorune.continuous_effect_model";
+const BORG: &str = "quorune.rules.borg_entry_setting";
 
 fn err(py: Python<'_>, module: &str, name: &str, message: &str) -> PyErr {
     match call(py, module, name, (message,), None) {
@@ -36,6 +37,29 @@ fn is_tuple(value: &Value<'_>) -> bool {
     value.get_type().is(&value.py().get_type::<PyTuple>())
 }
 
+fn assimilates(addition: &Value<'_>) -> PyResult<bool> {
+    let py = addition.py();
+    let enabled = addition.getattr("assimilate")?;
+    if enabled.is(&PyBool::new(py, false)) {
+        return Ok(false);
+    }
+    let colors = addition.getattr("colors")?;
+    let subtypes = addition.getattr("creature_subtypes")?;
+    if !enabled.is(&PyBool::new(py, true))
+        || !addition.getattr("prospective")?.is(&PyBool::new(py, true))
+        || !addition.getattr("creature_base_stats")?.is_none()
+        || !is_tuple(&colors)
+        || !is_tuple(&subtypes)
+        || truth(&colors)?
+        || truth(&subtypes)?
+    {
+        return Err(invalid(
+            "Assimilation requires only its prospective type change",
+        ));
+    }
+    Ok(true)
+}
+
 fn validate(addition: &Value<'_>) -> PyResult<()> {
     let py = addition.py();
     let source = addition.getattr("source")?;
@@ -43,6 +67,9 @@ fn validate(addition: &Value<'_>) -> PyResult<()> {
         return Err(invalid(
             "Entry characteristics require their typed resolving source",
         ));
+    }
+    if assimilates(addition)? {
+        return Ok(());
     }
     let colors = addition.getattr("colors")?;
     let prospective = addition.getattr("prospective")?;
@@ -156,6 +183,9 @@ fn prospective<'py>(
     let py = host.py();
     let facts = capture(host, card, face, None)?;
     let values = facts.get_item(0)?;
+    if !addition.is_none() && assimilates(addition)? {
+        return call(py, BORG, "characteristics", (values,), None);
+    }
     if addition.is_none() || !truth(&addition.getattr("prospective")?)? {
         return Ok(values);
     }
@@ -395,6 +425,16 @@ fn commit<'py>(host: &Value<'py>, prepared: &Value<'py>) -> PyResult<()> {
     }
     let duration = attr(py, EFFECT, "ContinuousEffectDuration")?.getattr("ZONE_OBJECT")?;
     for (addition, cards) in groups.iter() {
+        if assimilates(&addition)? {
+            call(
+                py,
+                BORG,
+                "commit_graveyard_entries",
+                (host, addition.getattr("source")?, cards),
+                None,
+            )?;
+            continue;
+        }
         let args = fields!(py,"source"=>addition.getattr("source")?,"targets"=>cards,
             "components"=>committed_components(&addition)?,"duration"=>&duration);
         call(

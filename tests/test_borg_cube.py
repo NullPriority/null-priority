@@ -120,9 +120,12 @@ class BorgCubeTests(InheritedNativeFixture,unittest.TestCase):
         self.assertEqual((second.ref, artifact.ref), tuple(i.ref for i in eligible))
         with self.assertRaises(SemanticChoiceError):
             assimilation_return('A', relic, link, 'stack:strict', subject=AssimilationSubject.CUBE_CREATURE)
-        for invalid in (rows[instant.ref], replace(relic, token=True), replace(relic, face_down=True),
-                        replace(relic, zone='battlefield'), replace(relic, physical_card=False)):
-            with self.subTest(invalid=invalid), self.assertRaises(SemanticChoiceError):
+        for label, invalid in (
+            ('instant', rows[instant.ref]), ('token', replace(relic, token=True)),
+            ('face_down', replace(relic, face_down=True)), ('battlefield', replace(relic, zone='battlefield')),
+            ('nonphysical', replace(relic, physical_card=False)),
+        ):
+            with self.subTest(invalid=label), self.assertRaises(SemanticChoiceError):
                 assimilation_return('A', invalid, link, 'stack:generic', subject=AssimilationSubject.PERMANENT_CARD)
         intent = assimilation_return('A', relic, link, 'stack:generic', subject=AssimilationSubject.PERMANENT_CARD)
         from quorune.semantic_choices.intent_replacement import semantic_intent_identity, validate_semantic_intent_identity
@@ -134,7 +137,9 @@ class BorgCubeTests(InheritedNativeFixture,unittest.TestCase):
                        {'reason': 'not an assimilation'}, {'optional_if_missing': False},
                        {'effect_entry_counters': (replace(intent.effect_entry_counters[0], additional=True),)},
                        {'linked_source': ContinuousObjectIdentity(source.object_id, 'another-cube@0')}):
-            with self.subTest(change=change), self.assertRaises(ValueError):
+            label = {'effect_entry_counters': 'additional_entry_counter',
+                     'linked_source': 'foreign_linked_source'}.get(next(iter(change)), change)
+            with self.subTest(change=label), self.assertRaises(ValueError):
                 replace(intent, **change)
         self.assertEqual('', engine.move_object_intent(replace(
             intent, object_ref=instant.ref, expected_zone_change_counter=instant.zone_change_counter)))
@@ -330,13 +335,13 @@ class BorgCubeTests(InheritedNativeFixture,unittest.TestCase):
         self.assertEqual('2',row['power'])
 
 
-    def _queen_game(self, seed, *top, seat="B", empty=False):
+    def _queen_game(self, seed, *top, seat="B", empty=False, commander="Isamaru, Hound of Konda"):
         from common import DB_PATH
 
         # Use the campaign database for the printed card and ruling. Preserve the Cube's model fixture.
         if self.db is type(self).db:
             attach_fixture_db_deck(self, DB_PATH, "Library assimilation",
-                                   commander="Isamaru, Hound of Konda", land="Plains", land_count=30)
+                                   commander=commander, land="Plains", land_count=30)
             self.addCleanup(self.db.close)
         game = self.session(seed)
         source = self.add(game.engine, "The Borg Queen", zone="hand", ref="queen")
@@ -460,22 +465,100 @@ class BorgCubeTests(InheritedNativeFixture,unittest.TestCase):
                     self.assertTrue(all(game.state.cards[c.object_id].zone_change_counter == 2 for c in cards))
                 self.replay(game, load=True)
 
-        game, source, (diverted, hit) = self._queen_game(70172310, "Grizzly Bears", "Dryad Arbor")
+        # CR 614.6. Supply a replacement for precisely one library incarnation.
+        # The engine must choose, apply and journal the replacement itself. A
+        # creature that went to the graveyard was never exiled by this ability.
+        from quorune.replacement.model import ReplacementClass, ReplacementEffect
+        from quorune.replacement.operations import SetField
+        from quorune.semantic_runtime import zone_replacements
+
+        game, source, cards = self._queen_game(
+            70172310, "Island", "Grizzly Bears", "Sol Ring", "Dryad Arbor", "Memnite",
+        )
+        first, diverted, second, hit, hidden = cards
+        tail = list(game.state.players["B"].zones["library"][:-4])
+        unrelated = self.add(game.engine, "Plains", seat="B", zone="exile", ref="unrelated-exile")
         self._enter_queen(game, source)
-        original = ZoneTransitionOwner.move_card
+        collect = zone_replacements.collect_zone_change_replacement_effects
+        replacement = ReplacementEffect(
+            effect_id="fixture:library-exile-to-graveyard", source_id="fixture:zone-replacement",
+            event_kind="zone.change", replacement_class=ReplacementClass.OTHER,
+            conditions={"origin": {"eq": "library"}, "destination": {"eq": "exile"},
+                        "logical_object_id": {"eq": diverted.logical_object_id}},
+            operations=(SetField("destination", "graveyard"),),
+        )
 
-        def redirect(owner, object_id, destination, **kwargs):
-            if object_id == diverted.object_id and destination == "exile":
-                destination = "graveyard"
-                kwargs.pop("exiling_controller", None)
-            return original(owner, object_id, destination, **kwargs)
+        def with_diversion(host, **kwargs):
+            return (*collect(host, **kwargs), replacement)
 
-        # Exercise the scan boundary with a diverted top movement, independent of the entry replacement.
-        with patch.object(ZoneTransitionOwner, "move_card", redirect):
+        with patch.object(zone_replacements, "collect_zone_change_replacement_effects", with_diversion):
             self.assertIsNone(self.resolve(game))
-        self.assertEqual("graveyard", game.state.cards[diverted.object_id].zone)
-        self.assertEqual("battlefield", game.state.cards[hit.object_id].zone)
+            game = self.replay(game, load=True)
+        moves = [(event.details["object"], event.details["to"]) for event in game.state.events
+                 if event.code == "zone.move" and event.details.get("from") == "library"
+                 and event.details.get("object") in {card.ref for card in cards}]
+        self.assertEqual([(first.ref, "exile"), (diverted.ref, "graveyard"),
+                          (second.ref, "exile"), (hit.ref, "exile")], moves)
+        missed = game.state.cards[diverted.object_id]
+        self.assertEqual(("graveyard", 1), (missed.zone, missed.zone_change_counter))
+        self.assertNotIn("+1/+1", missed.counters)
+        arrived = game.state.cards[hit.object_id]
+        self.assertEqual(("battlefield", "A", "B", 1),
+                         (arrived.zone, arrived.controller, arrived.owner, arrived.counters["+1/+1"]))
+        self.assertEqual("exile", game.state.cards[unrelated.object_id].zone)
+        library = game.state.players["B"].zones["library"]
+        self.assertCountEqual([first.object_id, second.object_id], library[:2])
+        self.assertEqual(tail, library[2:])
+        self.assertEqual([2], [event.details["count"] for event in game.state.events
+                              if event.code == "library.bottom.random"])
+        for principal in ("pilot:A", "pilot:B", "pilot:C", "pilot:D", "spectator"):
+            self.assertNotIn(hidden.ref, json.dumps(game.packet(principal, full=True)))
+
+    def test_assimilation_commander_bottom_replacement_and_resume(self):
+        from quorune.replacement.ordering import ReplacementChoiceRequired
+
+        # CR 903.9a-b. Exile is a completed move. No state-based action intervenes
+        # before the library-bottom instruction, whose destination B can replace.
+        game, source, (rest, hit, hidden) = self._queen_game(
+            70172318, "Island", "Memnite", "Grizzly Bears", commander="Aminatou, the Fateshifter",
+        )
+        commander, = (c for c in game.state.cards.values() if c.owner == "B" and c.is_commander)
+        with self.assertRaises(ReplacementChoiceRequired) as pending:
+            game.engine.move_card(commander.object_id, "library")
+        choice, = pending.exception.pending.choice.options
+        game.engine.move_card(commander.object_id, "library", replacement_selections=[f"decline:{choice}"])
+        before = list(game.state.players["B"].zones["library"])
+        self.assertEqual([hit.object_id, rest.object_id, commander.object_id], before[-3:])
+        self._enter_queen(game, source)
+        decision = self.resolve(game)
+        self.assertEqual(("replacement.order", ["B"]), (decision.kind, decision.actors))
+        self.assertEqual(["exile", "exile", "battlefield", "library"],
+                         [game.state.cards[c.object_id].zone for c in (commander, rest, hit, hidden)])
         self.assertFalse(any(event.code == "library.bottom.random" for event in game.state.events))
+        options = game.packet("pilot:B", full=True)["decision"]["ctx"]["options"]
+        self.assertEqual({False, True}, {bool(option.get("decline")) for option in options})
+        for decline in (False, True):
+            with self.subTest(decline=decline):
+                resumed = self.replay(game, load=True)
+                selected, = [row["id"] for row in options if bool(row.get("decline")) == decline]
+                command = {"action_id": "choose", "replacement": selected}
+                assert_rejected_action_preserves_state_hash(self, resumed, "pilot:A", command)
+                scenario.accepted_action(self, resumed.act, "pilot:B", command)
+                self.assertIsNone(self.resolve(resumed))
+                assert_rejected_action_preserves_state_hash(self, resumed, "pilot:B", command)
+                expected = [rest.object_id] + ([commander.object_id] if decline else [])
+                library = resumed.state.players["B"].zones["library"]
+                self.assertCountEqual(expected, library[:len(expected)])
+                self.assertEqual(before[:-3], library[len(expected):])
+                self.assertEqual("library" if decline else "command", resumed.state.cards[commander.object_id].zone)
+                self.assertEqual([len(expected)], [e.details["count"] for e in resumed.state.events
+                                                   if e.code == "library.bottom.random"])
+                assimilated = resumed.state.cards[hit.object_id]
+                self.assertEqual(("A", 1, 2), (assimilated.controller, assimilated.counters["+1/+1"],
+                                               assimilated.zone_change_counter))
+                for principal in ("pilot:A", "pilot:B", "pilot:C", "pilot:D", "spectator"):
+                    self.assertNotIn(hidden.ref, json.dumps(resumed.packet(principal, full=True)))
+                self.replay(resumed, load=True)
 
     def test_assimilation_forest_borg_entry_and_counter(self):
         for scales in (False, True):
@@ -809,6 +892,53 @@ class LinkedGraveyardAssimilationTests(InheritedNativeFixture, unittest.TestCase
             self.assertTrue(omitted.called)
             self.assertNotEqual("exact", unlinked.status)
             self.assertNotIn(borg.EXILE_TEMPLATE, [n.template_id for n in unlinked.faces[0].nodes])
+
+    def test_native_assimilation_rejects_mixed_or_untyped_characteristics(self):
+        from quorune.continuous_effect_state import ResolutionEffectSource
+        from quorune.entry_results import EntryCharacteristicAddition
+
+        addition = EntryCharacteristicAddition(
+            ResolutionEffectSource("graveyard-source"), (), (), prospective=True, assimilate=True,
+        )
+        for changes in (
+            {"assimilate": 1}, {"assimilate": None}, {"prospective": 1}, {"prospective": False},
+            {"colors": ("B",)}, {"creature_subtypes": ("zombie",)}, {"creature_base_stats": (4, 5)},
+            {"colors": []}, {"creature_subtypes": []}, {"source": "untyped"},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                replace(addition, **changes)
+
+    def test_native_assimilation_projects_and_locks_only_the_entering_incarnation(self):
+        from quorune.continuous_effect_model import ContinuousEffectDuration, Layer
+        from quorune.continuous_effect_state import ResolutionEffectSource
+        from quorune.entry_results import EntryCharacteristicAddition, prospective_entry_characteristics
+
+        game = self.session(70172401)
+        engine = game.engine
+        arbor = self.add(engine, "Dryad Arbor", zone="graveyard")
+        addition = EntryCharacteristicAddition(
+            ResolutionEffectSource("graveyard-source"), (), (), prospective=True, assimilate=True,
+        )
+        preview = prospective_entry_characteristics(engine, card=arbor, enter_face=None, addition=addition)
+        expected = ({"land", "creature", "artifact"}, {"forest", "borg"})
+        self.assertEqual(expected, engine._type_parts(preview["type_line"])[:2])
+        self.assertEqual("graveyard", arbor.zone)
+        ZoneTransitionOwner(engine).move_cards_simultaneously(
+            [(arbor.object_id, "battlefield")], reason="prospective type change",
+            entry_characteristic_additions={arbor.object_id: addition},
+        )
+        arrived = game.state.cards[arbor.object_id]
+        self.assertEqual(expected, engine._effective_type_parts(arrived)[:2])
+        effect, = (row for row in game.state.continuous_effects if row.source_id == "graveyard-source")
+        self.assertEqual((Layer.TYPE, "4", ContinuousEffectDuration.ZONE_OBJECT),
+                         (effect.layer, effect.sublayer, effect.duration))
+        self.assertEqual((ContinuousObjectIdentity(arrived.object_id, arrived.logical_object_id),),
+                         effect.locked_objects)
+        self.assertEqual(arrived.zone_timestamp + 1, effect.timestamp)
+        engine.move_card(arrived.object_id, "graveyard")
+        engine.move_card(arrived.object_id, "battlefield")
+        self.assertEqual(({"land", "creature"}, {"forest", "dryad"}),
+                         engine._effective_type_parts(game.state.cards[arbor.object_id])[:2])
 
     def test_assessor_target_and_batch(self):
         game, source = self.scene(70172001)

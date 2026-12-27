@@ -80,6 +80,7 @@ class EntryCharacteristicAddition:
     creature_subtypes: tuple[str, ...]
     prospective: bool = False
     creature_base_stats: tuple[int, int] | None = None
+    assimilate: bool = False
 
     def __post_init__(self) -> None:
         EntryCharacteristicPlans.validate(self)

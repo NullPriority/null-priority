@@ -682,6 +682,12 @@ def bind_card_program_runtime(
         validate_linked_hand_mana_group(card_program.abilities)
     except (TypeError, ValueError, KeyError) as exc:
         blockers.add(f"runtime_linked_hand_mana_group:invalid:{exc}")
+    from ..rules.linked_assimilation_chapters import validate_chapter_group
+
+    try:
+        validate_chapter_group(card_program.abilities)
+    except (TypeError, ValueError, KeyError) as exc:
+        blockers.add(f"runtime_linked_assimilation_group:invalid:{exc}")
     from ..rules.linked_graveyard_mana import validate_linked_graveyard_mana_group
 
     try:

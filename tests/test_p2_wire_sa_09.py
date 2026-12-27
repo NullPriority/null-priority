@@ -16,8 +16,8 @@ from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from capability_registry_support import build_registry_with_caps, build_cap_entry
 from session_fixture_support import all_face_blockers as _all_blockers
 # Inlined from declarative spec p2_wire_specs/sa_01_14.json
-BEST_CH1_TEMPLATE_ID = 'best-of-both-worlds-chapter-1-assimilate-v1'
-BEST_CH3_TEMPLATE_ID = 'best-of-both-worlds-chapter-3-flicker-v1'
+BEST_CH1_TEMPLATE_ID = 'ordinary-saga-chapter-1-v1'
+BEST_CH3_TEMPLATE_ID = 'ordinary-saga-chapter-3-v1'
 BORG_QUEEN_TRIGGER_TEMPLATE_ID = 'borg-queen-etb-attack-assimilate-v1'
 COMMUNICATOR_GRANT_TEMPLATE_ID = 'granted-attack-draw-and-tapped-lands-per-communicator-host-v1'
 GUARDIAN_RETURN_TEMPLATE_ID = 'paid-nontoken-sacrifice-next-end-step-owner-return-v1'
@@ -129,7 +129,8 @@ class TestP2WireSa09Compiler(unittest.TestCase):
         self.assertNotIn(GUARDIAN_OF_FOREVER_NAME, registered_faces)
         self.assertNotIn(STARFLEET_COMMUNICATOR_NAME, registered_faces)
         self.assertNotIn(BORG_QUEEN_NAME, registered_faces)
-        for name in set(P2_SA_09_CAPABILITIES) - {BORG_QUEEN_NAME, SINS_OF_THE_FATHER_NAME, TPRING_NAME, GUARDIAN_OF_FOREVER_NAME, STARFLEET_COMMUNICATOR_NAME}:
+        self.assertNotIn(BEST_OF_BOTH_WORLDS_NAME, registered_faces)
+        for name in set(P2_SA_09_CAPABILITIES) - {BEST_OF_BOTH_WORLDS_NAME, BORG_QUEEN_NAME, SINS_OF_THE_FATHER_NAME, TPRING_NAME, GUARDIAN_OF_FOREVER_NAME, STARFLEET_COMMUNICATOR_NAME}:
             self.assertIn(name, registered_faces)
 
     def test_p2_wire_sa_09_all_cards_compile_exact(self) -> None:
@@ -153,6 +154,14 @@ class TestP2WireSa09Compiler(unittest.TestCase):
             self.assertTrue(all(f.exact for f in ir.faces), f"{card_name} should compile exact")
             self.assertEqual({n.template_id for f in ir.faces for n in f.nodes}, templates)
             programs = generated_programs(self.db, rec, capability_registry=self.reg_with_caps)
+            if card_name == BEST_OF_BOTH_WORLDS_NAME:
+                linked = [p for p in programs if p.provenance.get("template_id") in {
+                    BEST_CH1_TEMPLATE_ID, BEST_CH3_TEMPLATE_ID,
+                }]
+                self.assertEqual(2, len(linked))
+                for chapter in linked:
+                    self.assertIn(P2_SA_09_CAPABILITIES[card_name], chapter.capability_dependencies)
+                    self.assertEqual("linked_exile_return", chapter.effects[0]["op"])
             if card_name == BORG_QUEEN_NAME:
                 trigger, = [p for p in programs if p.provenance.get("template_id") == BORG_QUEEN_TRIGGER_TEMPLATE_ID]
                 self.assertEqual("permanent.enter", trigger.event)

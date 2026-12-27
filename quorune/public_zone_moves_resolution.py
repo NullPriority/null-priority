@@ -207,7 +207,7 @@ def _same_turn_graveyard_return_rows(host, actor, spec):
     from .public_history_query_model import matching_public_history_events
 
     refs = spec.target_refs
-    if spec.schema_version == _pzm.TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSION:
+    if spec.schema_version in _pzm.TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSIONS:
         if not isinstance(refs, tuple):
             raise _pzm.PublicZoneMoveError("Targeted arrival return must use the revalidated target set")
         if not refs:
@@ -282,10 +282,12 @@ def resolve_fixed_mixed_zone_exile(
     return len(changes)
 
 
-def _artifact_haste_return_source(host, actor):
+def _resolving_spell_source(host, actor, *, assimilation=None, source_ref=None):
     from . import public_zone_moves as _pzm
     from .continuous_effect_state import ResolutionEffectSource
-    from .rules.public_zone_move_capability_shapes import artifact_haste_return_program_dependencies
+    from .rules.public_zone_move_capability_shapes import (
+        artifact_haste_return_program_dependencies, targeted_same_turn_graveyard_return_runtime_dependencies,
+    )
 
     item = host.state.stack[-1] if host.state.stack else None
     if (
@@ -294,13 +296,27 @@ def _artifact_haste_return_source(host, actor):
         or item.controller != actor
         or item.context.get("currently_resolving") is not True
     ):
-        raise _pzm.PublicZoneMoveError("Artifact haste return requires its original resolving spell")
+        raise _pzm.PublicZoneMoveError("The graveyard return requires its original resolving spell")
     program = host.semantics.get(item.semantic_key) if item.semantic_key else None
-    if (
-        program is None
-        or not host.semantic_program_is_current_trusted(program)
-        or not artifact_haste_return_program_dependencies(program)
-    ):
+    if program is None or not host.semantic_program_is_current_trusted(program):
+        raise _pzm.PublicZoneMoveError("The graveyard return lost its original trusted spell program")
+    if assimilation is not None:
+        from .rules.opponent_graveyard_trigger_return import ARRIVAL_CAPABILITY, validate_opponent_arrival_stack_schema
+        from .selection.target_query import target_identity_matches_snapshot
+
+        try:
+            required = targeted_same_turn_graveyard_return_runtime_dependencies(program)
+            validate_opponent_arrival_stack_schema(program, item, item.context.get("target_schema_override"), host.seats)
+        except (ValueError, TypeError, KeyError) as exc:
+            raise _pzm.PublicZoneMoveError("The original graveyard assimilation is malformed") from exc
+        if (ARRIVAL_CAPABILITY not in required or not set(required).issubset(program.capability_dependencies)
+                or item.context.get("targets_revalidated") is not True or source_ref != host._stack_source_ref(item)
+                or assimilation.target_refs != tuple(ref for ref in item.targets if ref is not None)
+                or item.targets and not assimilation.target_refs
+                or any(not target_identity_matches_snapshot(host, ref, item.context["target_snapshots"][ref])
+                       for ref in assimilation.target_refs)):
+            raise _pzm.PublicZoneMoveError("Assimilation lost its original source or revalidated targets")
+    elif not artifact_haste_return_program_dependencies(program):
         raise _pzm.PublicZoneMoveError("Artifact haste return lost its original trusted spell program")
     card = host.state.cards.get(item.card_object_id) if item.kind == "spell" else None
     if card is None:
@@ -367,11 +383,16 @@ def resolve_public_zone_move_set(
         or spec.destination is not _pzm.PublicZoneDestination.BATTLEFIELD
     ):
         raise _pzm.PublicZoneMoveError("Aura entry selections require version-three battlefield entry")
+    assimilation_source = None
+    if spec.schema_version == _pzm.OPPONENT_GRAVEYARD_ASSIMILATION_VERSION:
+        if followup is not None or triggered_movement_cause is not None:
+            raise _pzm.PublicZoneMoveError("Assimilation requires one direct resolving spell instruction")
+        assimilation_source = _resolving_spell_source(host, actor, assimilation=spec, source_ref=source_ref)
     haste_source = None
     if spec.schema_version == _pzm.PUBLIC_ARTIFACT_HASTE_RETURN_VERSION:
         if followup is not None:
             raise _pzm.PublicZoneMoveError("Artifact haste return has one fixed battlefield result")
-        haste_source = _artifact_haste_return_source(host, actor)
+        haste_source = _resolving_spell_source(host, actor)
     rows = _exile_followup_rows(host, actor, spec, followup) if followup is not None else None
     if spec.schema_version in _pzm.SAME_TURN_GRAVEYARD_RETURN_VERSIONS:
         rows = _same_turn_graveyard_return_rows(host, actor, spec)
@@ -396,6 +417,18 @@ def resolve_public_zone_move_set(
             )
         ):
             raise _pzm.PublicZoneMoveError("Public zone-move snapshot became stale before commit")
+    entry_inputs = {}
+    if assimilation_source is not None:
+        from .rules.borg_entry_setting import graveyard_entry_inputs
+        from .team import TeamLedger
+
+        teams = TeamLedger.read(host.state)
+        owners = {value.owner for value in snapshot.objects}
+        if (len(owners) != len(snapshot.objects) or any(not teams.are_opponents(actor, owner) for owner in owners)
+                or {value.ref for value in snapshot.objects} != set(spec.target_refs)):
+            raise _pzm.PublicZoneMoveError("Assimilation requires exactly the revalidated opposing graveyard cards")
+        if snapshot.objects:
+            entry_inputs = graveyard_entry_inputs(assimilation_source, actor, snapshot.objects)
     moved = ()
     if snapshot.objects:
         from .zone_transitions import ZoneTransitionOwner
@@ -436,6 +469,7 @@ def resolve_public_zone_move_set(
             **({"triggered_movement_cause": triggered_movement_cause} if triggered_movement_cause is not None else {}),
             **({"aura_target_refs": aura_target_refs} if aura_target_refs is not None else {}),
             **({"entry_faces": front_faces} if front_faces else {}),
+            **entry_inputs,
             replacement_selections=replacement_selections,
         )
     host._log(

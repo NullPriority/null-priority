@@ -516,6 +516,24 @@ class TargetGroup:
         ):
             raise ValueError("Unique rules-name targeting requires one controlled enchantment")
 
+    def _validate_graveyard_arrival(self) -> None:
+        if type(self.graveyard_from_battlefield_this_turn) is not bool:
+            raise ValueError("A battlefield arrival predicate must be boolean")
+        if not self.graveyard_from_battlefield_this_turn:
+            return
+        if self.zones != ("graveyard",) or self.categories != ("card",) or self.token is not False:
+            raise ValueError("A battlefield arrival predicate requires a graveyard card")
+        if self.owner_relation == "you":
+            return
+        # Retargeting fixes each announced opponent slot to zero or one.
+        if not (
+            self.owner_relation == "opponent" and self.owner_seat is not None
+            and not self.owner_seat.startswith("$") and self.group_id == f"seat_{self.owner_seat.casefold()}"
+            and self.types_any == ("creature",) and self.distinct and not self.allow_reuse
+            and 0 <= self.min_targets <= self.max_targets <= 1
+        ):
+            raise ValueError("Opponent arrivals require one bound creature card slot per graveyard")
+
     def __post_init__(self) -> None:
         self._validate_public_name_filters()
         if self.graveyard_attachment_entry is not None and (
@@ -649,13 +667,7 @@ class TargetGroup:
                 "Damage-history predicates require one battlefield permanent"
             )
 
-        if type(self.graveyard_from_battlefield_this_turn) is not bool or (
-            self.graveyard_from_battlefield_this_turn and (
-                self.zones != ("graveyard",) or self.categories != ("card",) or self.owner_relation != "you"
-                or self.token is not False
-            )
-        ):
-            raise ValueError("A battlefield arrival predicate requires an original own graveyard card")
+        self._validate_graveyard_arrival()
         if self.player_history is not None and (
             not isinstance(self.player_history, TargetPlayerHistorySpec)
             or self.zones != ("player",) or self.categories != ("player",)
@@ -961,6 +973,12 @@ def target_plan(
         TargetGroup.from_mapping(group, default_id=f"target_{index}")
         for index, group in enumerate(target_group_mappings(schema, selected_modes, require_modes=require_modes))
     )
+    if any(g.graveyard_from_battlefield_this_turn and g.owner_relation == "opponent" for g in parsed):
+        if schema.get("globally_distinct") is not True or not all(
+            g.graveyard_from_battlefield_this_turn and g.owner_relation == "opponent"
+            and (g.min_targets, g.max_targets) == (0, 1) for g in parsed
+        ):
+            raise ValueError("Opponent graveyard arrivals require distinct optional target groups")
     group_ids = [group.group_id for group in parsed]
     if len(set(group_ids)) != len(group_ids):
         raise ValueError("Target group ids must be unique")

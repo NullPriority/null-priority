@@ -8,7 +8,7 @@ from typing import Any
 from ..read_ahead import SagaChapterLine, saga_chapter_line
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.capabilities import CapabilityRegistry
-from .dependency_gate import dependency_gate
+from .dependency_gate import DependencyGate, dependency_gate, explicit_capabilities_gate
 from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
 from .saga_printed_cost_search import printed_mana_cost_artifact_search_template
 from .source_tap_duration import controlled_saga_untap_restraint_template
@@ -39,6 +39,7 @@ def _goad_and_hand_count_chapter(parsed):
 
 
 SAGA_CHAPTER_TRIGGER_MECHANIC = "trigger-event-saga-chapter"
+_LINKED_ASSIMILATION_TEMPLATE = "linked-assimilation-chapter-v1"
 
 def _source_controlled_block_chapter(body):
     if body.casefold() != (
@@ -490,6 +491,8 @@ def ordinary_saga_chapter_nodes(
     )
     if repeated is not None:
         return repeated
+    if printed_saga and declared == (1, 2, 3) and grant is None:
+        grant = _assimilation_chapter(parsed, node_id, span)
     template, effects, target_schema, mechanics, children, grant_dependencies = _resolve_chapter_template(
         parsed, line=line, card_name=card_name, printed_saga=printed_saga, declared=declared,
         chapter_set_closed=chapter_set_closed, grant=grant, effect_template=effect_template,
@@ -509,6 +512,15 @@ def ordinary_saga_chapter_nodes(
         capability_profile=capability_profile,
         explicit_capabilities=grant_dependencies,
     )
+    if capability_registry is None and template == _LINKED_ASSIMILATION_TEMPLATE:
+        # The ordinary no-registry fallback checks mechanics only. These chapters
+        # additionally require the explicit linked owner, even with trusted mechanics.
+        required = explicit_capabilities_gate(
+            grant_dependencies, capability_registry=None, capability_profile=capability_profile,
+        )
+        gate = DependencyGate(
+            blockers=(*gate.blockers, *required.blockers), capabilities=required.capabilities,
+        )
     if not recognized:
         blocker = (
             "ordinary Saga chapter requires a printed Saga with contiguous "
@@ -575,6 +587,30 @@ def ordinary_saga_chapter_nodes(
         for index, chapter in enumerate(parsed.chapters)
     )
     return (*triggers, *children)
+
+
+def _assimilation_chapter(parsed: SagaChapterLine, node_id: str, span: SourceSpan):
+    """Only the I/III pair needs a link. II uses the ordinary snapshot anthem."""
+    if parsed.chapters == (1,) and parsed.body == "Assimilate target nonartifact creature an opponent controls.":
+        chapter = 1
+    elif parsed.chapters == (3,) and parsed.body == (
+        "Exile the Borg assimilated with this Saga, then return it to the battlefield under its owner's control."
+    ):
+        chapter = 3
+    else:
+        return None
+    from ..rules import linked_assimilation_chapters as linked
+
+    face, separator, _ = node_id.rpartition(":n")
+    first_line = span.line - chapter + 1
+    if not face or not separator or first_line < 1:
+        return None
+    binding = linked.chapter_pair(face, first_line)
+    template = (
+        _LINKED_ASSIMILATION_TEMPLATE, (linked.instruction(chapter, binding),),
+        linked.target_schema() if chapter == 1 else None, (),
+    )
+    return template, (), linked.dependencies(chapter)
 
 
 __all__ = [

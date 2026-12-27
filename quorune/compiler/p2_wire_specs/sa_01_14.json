@@ -51,47 +51,6 @@
       ]
     },
     {
-      "handler_id": "sa-01-assimilate-the-wounded",
-      "card_name": "Assimilate the Wounded",
-      "face_name": "Assimilate the Wounded",
-      "expected_node_count": 1,
-      "nodes": [
-        {
-          "match": {
-            "equals": "For each opponent, assimilate up to one target creature card from that player's graveyard that was put there from the battlefield this turn. (Put it onto the battlefield under your control with a +1/+1 counter. It's a Borg artifact creature and loses all other creature types.)"
-          },
-          "kind": "spell_ability",
-          "active_zone": "stack",
-          "event": "resolve",
-          "template_id": "p2-sa-01-assimilate-the-wounded-v1",
-          "effects": [
-            {
-              "op": "p2_sa_01_assimilate_the_wounded_resolve",
-              "p2_sa_01_version": 1
-            }
-          ],
-          "mechanics": [
-            "p2-sa-01-assimilate-keyword-action",
-            "cr-608-2b-partial-resolution",
-            "cr-701-72-assimilate"
-          ],
-          "capability_deps": [
-            "spell.assimilate.each_opponent_graveyard_died_this_turn",
-            "zone.reanimate.entry_counters",
-            "zone.reanimate.fixed_target_set"
-          ],
-          "lowerable": false,
-          "reason": "Assimilate the Wounded requires assimilating up to one target creature card from each opponent's graveyard that was put there from the battlefield this turn.",
-          "node_index": 0,
-          "preserve_fields": [
-            "cost",
-            "event_condition",
-            "target_schema"
-          ]
-        }
-      ]
-    },
-    {
       "handler_id": "sa-01-b-elanna-torres-scrapper",
       "card_name": "B'Elanna Torres, Scrapper",
       "face_name": "B'Elanna Torres, Scrapper",
@@ -990,67 +949,6 @@
             "op": "eq",
             "value": "$source.controller"
           }
-        }
-      ]
-    },
-    {
-      "handler_id": "sa-09-the-best-of-both-worlds",
-      "card_name": "The Best of Both Worlds",
-      "face_name": "The Best of Both Worlds",
-      "expected_node_count": 3,
-      "nodes": [
-        {
-          "match": {
-            "exact_material": "I — Assimilate target nonartifact creature an opponent controls."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "saga.chapter.1",
-          "template_id": "best-of-both-worlds-chapter-1-assimilate-v1",
-          "effects": [
-            {
-              "op": "best_of_both_worlds_chapter_1_assimilate",
-              "version": 1
-            }
-          ],
-          "mechanics": [
-            "assimilate",
-            "cr-613-layers",
-            "cr-714-sagas"
-          ],
-          "capability_deps": [
-            "saga.result.assimilate_linked_flicker_return"
-          ],
-          "lowerable": false,
-          "reason": "The Best of Both Worlds chapter I requires assimilating a target nonartifact opponent creature with linked tracking.",
-          "node_index": 0
-        },
-        {
-          "match": {
-            "exact_material": "III — Exile the Borg assimilated with this Saga, then return it to the battlefield under its owner's control."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "saga.chapter.3",
-          "template_id": "best-of-both-worlds-chapter-3-flicker-v1",
-          "effects": [
-            {
-              "op": "best_of_both_worlds_chapter_3_flicker",
-              "version": 1
-            }
-          ],
-          "mechanics": [
-            "assimilate",
-            "cr-400-7-new-object",
-            "cr-607-linked-abilities",
-            "cr-714-sagas"
-          ],
-          "capability_deps": [
-            "saga.result.assimilate_linked_flicker_return"
-          ],
-          "lowerable": false,
-          "reason": "The Best of Both Worlds chapter III requires exiling and returning all linked assimilated permanents under owners' control.",
-          "node_index": 2
         }
       ]
     },

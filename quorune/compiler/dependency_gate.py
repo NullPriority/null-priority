@@ -118,12 +118,19 @@ def dependency_gate(
             capabilities=capabilities,
             closure=closure,
         )
-    return DependencyGate(
-        blockers=tuple(
-            f"mechanic:{mechanic}"
-            for mechanic in sorted(set(mechanic_ids) - trusted_mechanics)
-        )
+    blockers = tuple(
+        f"mechanic:{mechanic}"
+        for mechanic in sorted(set(mechanic_ids) - trusted_mechanics)
     )
+    if capability_registry is None and capabilities and target_schema:
+        from ..rules.opponent_graveyard_trigger_return import ARRIVAL_CAPABILITY, ARRIVAL_SCHEMA
+
+        if ARRIVAL_SCHEMA in target_schema and ARRIVAL_CAPABILITY in capabilities:
+            missing = explicit_capabilities_gate(
+                capabilities, capability_registry=None, capability_profile=capability_profile,
+            )
+            return DependencyGate(blockers=(*blockers, *missing.blockers), capabilities=missing.capabilities)
+    return DependencyGate(blockers=blockers)
 
 
 def explicit_capability_gate(
