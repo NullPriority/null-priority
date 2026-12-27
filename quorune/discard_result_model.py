@@ -12,6 +12,12 @@ DISCARD_RESULT_MECHANIC = 'whole-hand-discard-result'
 EVENT_PLAYER_DISCARD_RESULT_CAPABILITY = 'zone.discard.event_player_whole_hand_result'
 EVENT_PLAYER_DISCARD_RESULT_VERSION = 3
 SELECTED_LAND_DISCARD_RESULT_VERSION = 4
+DISCARD_TYPES_VERSION = 10
+DISCARD_TYPES_CAPABILITY = "spell.draw_discard_x.spirit_flyers_per_card_type"
+DISCARD_TYPES_TEMPLATE = "announced-draw-discard-distinct-types-v1"
+DISCARD_TYPES_OFFER = "_discard_hand_members"
+DISCARD_TYPES_SELECTED = "_selected_discards"
+DISCARD_TYPES_PROMPT = "Choose cards to discard."
 ORDERED_OPPONENTS_DISCARD_VERSION = 7
 ORDERED_SELECTED_HAND_DISCARD_VERSION = 8
 ORDERED_OPPONENTS_DISCARD_CAPABILITY = "zone.discard.ordered_opponents_whole_hand"
@@ -85,7 +91,57 @@ def ordered_group_discard_players(effect, apnap_order):
     return selected
 
 
+def discard_types_effects():
+    """Both instructions read the same announced X, even when some draws fail."""
+    from .query_effect_amount_model import CastXAmountSpec
+
+    return (
+        {"op": "draw", "player": "$controller", "count": CastXAmountSpec().to_dict(), "private": True},
+        {"op": DISCARD_RESULT_OPERATION, "schema_version": DISCARD_TYPES_VERSION,
+         "actor": "$controller", "players": ["$controller"], "count": CastXAmountSpec().to_dict(),
+         "prompt": DISCARD_TYPES_PROMPT},
+    )
+
+
+def _validate_discard_types(effect):
+    from .query_effect_amount_model import CastXAmountSpec
+
+    fields = {"op", "actor", "players", "schema_version", "count", "prompt"}
+    actor = effect.get("actor")
+    players = effect.get("players")
+    if (effect.get("op") != DISCARD_RESULT_OPERATION or type(effect["schema_version"]) is not int
+            or effect.get("prompt") != DISCARD_TYPES_PROMPT
+            or not isinstance(players, (list, tuple)) or tuple(players) != (actor,)
+            or type(actor) is not str or not actor):
+        raise ValueError("Discarded types require one resolving controller")
+    if actor == "$controller":
+        if set(effect) != fields or CastXAmountSpec.from_dict(effect["count"]) != CastXAmountSpec():
+            raise ValueError("Discarded types require the original announced quantity")
+        return
+    if (actor.startswith("$") or type(effect.get("count")) is not int or effect["count"] < 0
+            or set(effect) - fields not in (set(), {DISCARD_TYPES_OFFER}, {DISCARD_TYPES_SELECTED})):
+        raise ValueError("Discarded types require a nonnegative bound count and one selection stage")
+    for key in (DISCARD_TYPES_OFFER, DISCARD_TYPES_SELECTED):
+        if key in effect:
+            members = effect[key]
+            if (not isinstance(members, (list, tuple)) or not members or not effect["count"]
+                    or key == DISCARD_TYPES_SELECTED and len(members) > effect["count"]):
+                raise ValueError("The retained hand is missing or exceeds the discard quantity")
+            _validate_discard_members(members)
+
+
+def _validate_discard_members(members):
+    fields = {"object_id", "logical_object_id", "ref"}
+    if any(not isinstance(row, Mapping) or set(row) != fields
+           or any(type(value) is not str or not value for value in row.values()) for row in members):
+        raise ValueError("Selected discard members are incomplete")
+    if any(len({row[field] for row in members}) != len(members) for field in fields):
+        raise ValueError("A selected discard repeats a member")
+
+
 def validate_discard_draw(effect):
+    if isinstance(effect, Mapping) and effect.get("schema_version") == DISCARD_TYPES_VERSION:
+        return _validate_discard_types(effect)
     if is_ordered_selected_hand_discard(effect):
         actor = effect.get("actor")
         players = effect.get("players")
@@ -130,13 +186,9 @@ def validate_discard_draw(effect):
             raise ValueError('Selected land discards require their controller and one committed count')
         if SELECTED_LAND_DISCARD_FIELD in effect:
             members = effect[SELECTED_LAND_DISCARD_FIELD]
-            if (not isinstance(members, (list, tuple)) or not members
-                    or any(not isinstance(row, Mapping) or set(row) != {'object_id', 'logical_object_id', 'ref'}
-                           or any(type(value) is not str or not value for value in row.values()) for row in members)):
+            if not isinstance(members, (list, tuple)) or not members:
                 raise ValueError('Selected land discard members are incomplete')
-            for field in ('object_id', 'logical_object_id', 'ref'):
-                if len({row[field] for row in members}) != len(members):
-                    raise ValueError('A selected land discard repeats a member')
+            _validate_discard_members(members)
     elif effect['schema_version'] == 2:
         if effect['reduction'] != 'own' or type(effect['offset']) is not int or effect['offset'] != -1:
             raise ValueError('Schema-two discard results require own count minus one')
@@ -186,18 +238,20 @@ class DiscardWholeHandsResultIntent:
     require_graveyard_order: bool = False
     discard_effect_origin: DiscardEffectOrigin | None = None
     selected_lands: bool = False
+    selected_types: bool = False
 
     def __post_init__(self):
-        if type(self.require_graveyard_order) is not bool or type(self.selected_lands) is not bool:
+        if (type(self.require_graveyard_order) is not bool or type(self.selected_lands) is not bool
+                or type(self.selected_types) is not bool or self.selected_lands and self.selected_types):
             raise ValueError("Discard result order requirements must be typed")
         from .whole_hand_discard_model import DiscardWholeHandsIntent
         base = DiscardWholeHandsIntent(self.actor, self.players, self.reason, self.replacement_selections,
                                        effect_origin=self.discard_effect_origin)
         hands = FrozenMap(self.hands)
-        if self.selected_lands and (
+        if (self.selected_lands or self.selected_types) and (
             base.players != (self.actor,) or not self.require_graveyard_order or not hands.get(self.actor)
         ):
-            raise ValueError('Selected land discards require one ordered, nonempty actor selection')
+            raise ValueError('Selected discards require one ordered, nonempty actor selection')
         if set(hands) != set(base.players):
             raise ValueError('Retained discard hands differ from affected players')
         identities = []
@@ -233,6 +287,8 @@ class DiscardWholeHandsResultIntent:
             value["require_graveyard_order"] = True
         if self.selected_lands:
             value["selected_lands"] = True
+        if self.selected_types:
+            value["selected_types"] = True
         if self.discard_effect_origin is not None:
             value["discard_effect_origin"] = self.discard_effect_origin.to_dict()
         return value
@@ -240,7 +296,8 @@ class DiscardWholeHandsResultIntent:
 
 def decode_discard_result_identity(value):
     required = {'actor', 'players', 'hands', 'reason'}
-    if not isinstance(value, Mapping) or not required <= set(value) <= required | {'graveyard_orders', 'require_graveyard_order', 'discard_effect_origin', 'selected_lands'}:
+    optional = {'graveyard_orders', 'require_graveyard_order', 'discard_effect_origin', 'selected_lands', 'selected_types'}
+    if not isinstance(value, Mapping) or not required <= set(value) <= required | optional:
         raise ValueError('Discard-result continuation has a closed schema')
     fields = dict(value)
     if "graveyard_orders" in fields:
@@ -249,6 +306,8 @@ def decode_discard_result_identity(value):
         raise ValueError("Discard continuation order authority must be explicit")
     if "selected_lands" in fields and fields["selected_lands"] is not True:
         raise ValueError("Selected land authority must be explicit")
+    if "selected_types" in fields and fields["selected_types"] is not True:
+        raise ValueError("Selected discard type authority must be explicit")
     if "discard_effect_origin" in fields:
         fields["discard_effect_origin"] = DiscardEffectOrigin.from_dict(fields["discard_effect_origin"])
     return DiscardWholeHandsResultIntent(**fields).identity()
@@ -270,6 +329,43 @@ class IntentResultPlayerDraws:
         greatest = max((count for _, count in result.counts), default=0)
         return tuple(FrozenMap({'op': 'draw', 'player': player, 'count': (greatest if self.reduction == 'greatest' else count) + self.offset, 'private': True})
             for player, count in result.counts)
+
+
+@dataclass(frozen=True, slots=True)
+class CommittedDiscardTypes(PlayerDiscardCounts):
+    """Only defined characteristics of actually discarded hand incarnations."""
+
+    card_types: tuple[str, ...]
+
+    def __post_init__(self):
+        from .type_subtype_vocabulary import CARD_TYPES
+
+        PlayerDiscardCounts.__post_init__(self)
+        if (len(self.counts) != 1 or self.card_types != tuple(sorted(set(self.card_types)))
+                or not set(self.card_types).issubset(CARD_TYPES) or not self.counts[0][1] and self.card_types):
+            raise ValueError("Discarded card types require a single committed selection")
+
+
+@dataclass(frozen=True, slots=True)
+class DiscardTypeSpirits(IntentResultPlayerDraws):
+    """Use the ordered discard result channel without drawing again."""
+
+    def resolved_effects(self, result):
+        if (not isinstance(result, CommittedDiscardTypes) or self.intent_index != 0
+                or self.reduction != "own" or self.offset != 0):
+            raise ValueError("Spirit creation requires the committed distinct card types")
+        if not result.card_types:
+            return ()
+        from .fixed_token_production import TOKEN_LITERAL_NAME_VERSION_FIELD, fixed_ordinary_token_name
+
+        return (FrozenMap({
+            "op": "create_token", "controller": result.counts[0][0],
+            "name": fixed_ordinary_token_name("Spirit"), "quantity": len(result.card_types),
+            "characteristics": {
+                "type_line": "Token Creature — Spirit", TOKEN_LITERAL_NAME_VERSION_FIELD: 1,
+                "power": "1", "toughness": "1", "colors": ["W"], "keywords": ["Flying"],
+            },
+        }),)
 
 
 @dataclass(frozen=True, slots=True)
