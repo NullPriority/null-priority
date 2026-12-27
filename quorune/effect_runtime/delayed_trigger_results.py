@@ -32,6 +32,7 @@ _CONDITION_VALIDATORS: tuple[tuple[str, str, str], ...] = (
 
 _LATE_DELAYED_HANDLERS: tuple[tuple[str, str, str, str, str | None], ...] = (
     ("..event_spell_copy_model", "NEXT_CAST_COPY_FIELD", "..rules.event_spell_copy", "schedule_next_cast_copy", None),
+    ("..rules.delayed_counter_shapes", "WATCH_FIELD", "..rules.delayed_counter_shapes", "schedule_combat_counters", None),
     ("..received_damage_model", "RECEIVED_DAMAGE_WATCH_FIELD", "..rules.received_damage_watch", "schedule_watched_damage", None),
     ("..rules.combat_damage_controller_reflection", "FIELD", "..rules.combat_damage_controller_reflection", "schedule_reflection", None),
     ("..turn_creature_cast_draw_model", "TURN_CREATURE_CAST_DRAW_FIELD", "..delayed_triggers", "schedule_turn_creature_cast_draw", None),

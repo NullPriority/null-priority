@@ -1615,6 +1615,9 @@ def _collect_dealt_damage_triggers(host, context, *, sources, source_zones, trig
     host._dispatch_semantic_event("damage.dealt", context, sources=sources,
         source_zones=source_zones, trigger_batch=trigger_batch)
     if host._semantic_pause_annotation() is None:
+        from .rules.delayed_counter_shapes import collect_combat_counters
+
+        collect_combat_counters(host, context, trigger_batch)
         collect_watched_combat_draw_triggers(host, context, trigger_batch)
         collect_combat_damage_controller_reflection_triggers(host, context, trigger_batch)
         from .semantic_runtime.tokens_counters_girl_master_runtime import collect_girl_in_fireplace_combat_damage_triggers

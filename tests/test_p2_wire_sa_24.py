@@ -21,8 +21,6 @@ LIVING_LASER_CAPABILITY = 'trigger.attack.token_copy_self_nonlegendary_per_disca
 LIVING_LASER_CAPS: tuple[str, ...] = ('token.copy.optional_controlled_set', 'trigger.attack.token_copy_self_nonlegendary_per_discard_exile_end_step', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 LOKI_DECEIVER_CAPABILITY = 'trigger.attack.token_copy_other_villain_nonlegendary_illusion_sacrifice_end_step'
 LOKI_DECEIVER_CAPS: tuple[str, ...] = ('token.copy.optional_controlled_set', 'trigger.attack.token_copy_other_villain_nonlegendary_illusion_sacrifice_end_step', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
-LOVE_ON_BATTLEFIELD_CAPABILITY = 'trigger.attack.exactly_two_first_strike_draw_delayed_combat_counter'
-LOVE_ON_BATTLEFIELD_CAPS: tuple[str, ...] = ('counter.producer.fixed_effect', 'trigger.attack.exactly_two_first_strike_draw_delayed_combat_counter', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'zone.draw.library_to_hand')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_24 import (
@@ -84,12 +82,7 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] 
         tuple(c for c in LOKI_DECEIVER_CAPS if c != LOKI_DECEIVER_CAPABILITY),
         ("205.4a", "508.4", "603.2", "603.7", "701.17", "707.2", "707.9b", "707.9d"),
     ),
-    (
-        "Love on the Battlefield",
-        LOVE_ON_BATTLEFIELD_CAPABILITY,
-        tuple(c for c in LOVE_ON_BATTLEFIELD_CAPS if c != LOVE_ON_BATTLEFIELD_CAPABILITY),
-        ("121.1", "122.1a", "508.1", "510.1", "603.2", "603.7", "702.7"),
-    ),
+
 )
 
 

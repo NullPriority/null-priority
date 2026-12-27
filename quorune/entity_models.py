@@ -496,6 +496,10 @@ class DelayedTrigger:
             from .event_spell_copy_model import next_cast_copy_trigger_spec
 
             next_cast_copy_trigger_spec(self)
+        if isinstance(self.condition, dict) and "declared_combat_counter" in self.condition:
+            from .rules.delayed_counter_shapes import validate_combat_counter_trigger
+
+            validate_combat_counter_trigger(self)
         if isinstance(self.condition, dict) and "watched_combat_damage_draw" in self.condition:
             from .delayed_combat_draw_model import validate_watched_combat_draw_trigger
 

@@ -1664,50 +1664,6 @@
       "source": "p2_wire_sa_24"
     },
     {
-      "handler_id": "sa-24-love-on-the-battlefield",
-      "card_name": "Love on the Battlefield",
-      "face_name": "Love on the Battlefield",
-      "expected_node_count": 1,
-      "nodes": [
-        {
-          "match": {
-            "equals": "Whenever you attack with exactly two creatures, those creatures gain first strike until end of turn, then draw a card. Whenever either of those creatures deals combat damage to a player this combat, put a +1/+1 counter on it."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "creature.attacks",
-          "template_id": "p2-sa-24-love-on-the-battlefield-v1",
-          "effects": [
-            {
-              "op": "p2_sa_24_love_on_the_battlefield_trigger",
-              "p2_sa_24_version": 1
-            }
-          ],
-          "mechanics": [
-            "p2-sa-24-exact-two-attackers-delayed-counter",
-            "cr-603-7-delayed-triggered-ability",
-            "cr-702-7-first-strike"
-          ],
-          "capability_deps": [
-            "counter.producer.fixed_effect",
-            "trigger.attack.exactly_two_first_strike_draw_delayed_combat_counter",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap",
-            "zone.draw.library_to_hand"
-          ],
-          "lowerable": false,
-          "reason": "Love on the Battlefield requires triggering only when attacking with exactly two creatures, granting them first strike, drawing a card, and setting delayed combat-damage +1/+1 counter triggers for this combat.",
-          "node_index": 0,
-          "preserve_fields": [
-            "cost",
-            "event_condition",
-            "target_schema"
-          ]
-        }
-      ],
-      "source": "p2_wire_sa_24"
-    },
-    {
       "handler_id": "sa-25-mbaku-jabari-chieftain",
       "card_name": "M'Baku, Jabari Chieftain",
       "face_name": "M'Baku, Jabari Chieftain",
