@@ -1,4 +1,4 @@
-"""Original Scarab God commands with explicit public graveyard copy facts."""
+"""Single-card graveyard exile and Zombie token copies through activated abilities."""
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
@@ -23,12 +23,123 @@ FIXTURE = ROOT / "tests/fixtures/graveyard-exile-copy-zombie-cards.json"
 
 
 class GraveyardExileCopyZombieTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
-        filename='graveyard-exile-copy.sqlite3',
-        sources=('bound-effect-program-cards.json', 'graveyard-exile-copy-zombie-cards.json'),
-        deck_name='Graveyard exile copy',
-        land='Generic Bound Plains',
-    )
+    @classmethod
+    def setUpClass(cls):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from fixture_db_support import write_fixture_card_subset
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        database = directory / "graveyard-exile-copy.sqlite3"
+        build_fixture_database([
+            FIXTURE.parent / "bound-effect-program-cards.json", FIXTURE,
+            write_fixture_card_subset(FIXTURE.parent, directory, "pinned-ci-backfill-part-01-cards.json",
+                                      {"Lazotep Quarry"}),
+            write_fixture_card_subset(FIXTURE.parent, directory, "conditional-copy-value-cards.json",
+                                      {"Cackling Counterpart"}),
+        ], database)
+        native_fixture.finish_native_database(cls, database, deck_name="Graveyard exile copy",
+                                              land="Generic Bound Plains")
+
+    def _quarry_activation(self, seed, name, amount, *, recursive=False):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Lazotep Quarry")
+        target = self.add(game.engine, name, zone="graveyard")
+        spell = self.add(game.engine, "Cackling Counterpart", zone="hand") if recursive else None
+        mana = {"U": amount + 5} if recursive else {"C": amount + 2}
+        scenario.prepare_checkpoint(self, game, source, target, mana=mana)
+        rows = game.packet("pilot:A", full=True)["decision"]["legal_actions"]
+        offer, = [row for row in rows if row["id"].startswith(f"activate:{source.ref}:")
+                  and row.get("choice_schema", {}).get("x")]
+        command = {"action_id": offer["id"], "cost_cards": [source.ref], "targets": [target.ref],
+                   "pay": "auto", "x": amount}
+        self.reject(game, "D", command)
+        self.act(game, "A", command)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[target.object_id].zone)
+        return game, target, spell
+
+    def test_desertcopy_revalidate_and_exile(self):
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        game, target, _ = self._quarry_activation(707570, "Grizzly Bears", 2)
+        previous = target.logical_object_id
+        owner = ZoneTransitionOwner(game.engine)
+        owner.move_card(target.object_id, "exile", reason="Remove the target in response")
+        current = owner.move_card(target.object_id, "graveyard", reason="Return the same physical card")
+        self.assertEqual(target.ref, current.ref)
+        self.assertNotEqual(previous, current.logical_object_id)
+        self.checkpoint(game)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[target.object_id].zone)
+        self.assertFalse(any(c.is_token for c in game.state.cards.values()))
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self.replay(game, load=True)
+
+    def test_desertcopy_replaced_destination(self):
+        from quorune.replacement.model import ReplacementClass, ReplacementEffect
+        from quorune.replacement.operations import SetField
+        from quorune.semantic_runtime import zone_replacements
+
+        game, target, _ = self._quarry_activation(707571, "Grizzly Bears", 2)
+        redirect = ReplacementEffect(
+            effect_id="fixture:redirect-exile", source_id="fixture:destination",
+            event_kind="zone.change", replacement_class=ReplacementClass.OTHER,
+            conditions={"origin": {"eq": "graveyard"}, "destination": {"eq": "exile"},
+                        "object_ref": {"eq": target.ref}}, operations=(SetField("destination", "hand"),),
+        )
+        collect = zone_replacements.collect_zone_change_replacement_effects
+
+        def redirected(host, **kwargs):
+            return (*collect(host, **kwargs), redirect)
+
+        with patch.object(zone_replacements, "collect_zone_change_replacement_effects", side_effect=redirected):
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual("hand", game.state.cards[target.object_id].zone)
+            self.assert_zombie_copy(game, self.only_token(game), "Grizzly Bears")
+            self.replay(game, load=True)
+
+    def test_desertcopy_copied_entry(self):
+        game, target, _ = self._quarry_activation(707572, "Mulldrifter", 5)
+        self.resolve_top(game)
+        self.assertEqual("exile", game.state.cards[target.object_id].zone)
+        token = self.only_token(game)
+        self.assert_zombie_copy(game, token, "Mulldrifter")
+        self.assertIn("flying", game.engine._combat_keywords(token))
+        trigger, = game.state.stack
+        self.assertEqual(token.object_id, trigger.source_object_id)
+        hand = len(game.state.players["A"].zones["hand"])
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(hand + 2, len(game.state.players["A"].zones["hand"]))
+        self.replay(game, load=True)
+
+        game, _, _ = self._quarry_activation(707573, "Diregraf Ghoul", 1)
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(self.only_token(game).tapped)
+        self.replay(game, load=True)
+
+    def test_desertcopy_copy_exceptions_and_recursion(self):
+        game, target, spell = self._quarry_activation(707574, "Grizzly Bears", 2, recursive=True)
+        self.assertIsNone(self.resolve(game))
+        first = self.only_token(game)
+        self.assert_zombie_copy(game, first, "Grizzly Bears")
+        first.counters["+1/+1"] = 3
+        self.checkpoint(game)
+        self.cast_for(game, "A", spell, [first.ref])
+        self.assertIsNone(self.resolve(game))
+        tokens = [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"]
+        self.assertEqual(2, len(tokens))
+        for token in tokens:
+            data = self.assert_zombie_copy(game, token, "Grizzly Bears")
+            self.assertEqual(("{1}{G}", target.oracle_id), (data["mana_cost"], token.oracle_id))
+            if token.object_id != first.object_id:
+                self.assertEqual({}, token.counters)
+        self.replay(game, load=True)
 
     def world(self, seed):
         game = self.session(seed)

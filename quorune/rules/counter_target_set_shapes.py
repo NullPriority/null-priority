@@ -51,6 +51,11 @@ def _split_two_target_schema_is_closed(schema, *, allows_zero_targets):
 
 
 def validate_quantified_counter_target_effect(effect,*,resolved=False):
+    from .source_counter_distribution import uses_life_gained_counter_amount, validate_life_gained_counter_effect
+
+    if not resolved and uses_life_gained_counter_amount(effect):
+        validate_life_gained_counter_effect(effect)
+        return False, False
     required={'op','schema_version','cards','maximum_targets','counter','amount','source'}
     optional={'announced_target_count'}|({'reason','_replacement_selections',BOUND_COUNTER_SHARES} if resolved else set())
     if (resolved and isinstance(effect, Mapping) and BOUND_COUNTER_SHARES in effect
@@ -98,6 +103,11 @@ def validate_quantified_counter_target_effect(effect,*,resolved=False):
 
 
 def quantified_counter_target_capabilities(*,effects,target_schema,mechanic_ids):
+    from .source_counter_distribution import life_gained_counter_node_capabilities, uses_life_gained_counter_amount
+
+    if len(effects) == 1 and uses_life_gained_counter_amount(effects[0]):
+        required = life_gained_counter_node_capabilities(effects, target_schema, mechanic_ids)
+        return (*required, "counter.producer.fixed_event_trigger") if required else ()
     if QUANTIFIED_COUNTER_MECHANIC not in mechanic_ids or len(effects)!=1 or not isinstance(target_schema,Mapping):return ()
     effect=effects[0]
     try:
@@ -252,6 +262,10 @@ def split_two_counter_program_dependencies(program):
 
 
 def counter_distribution_program_dependencies(program):
+    from .source_counter_distribution import life_gained_counter_program_dependencies
+
+    if required := life_gained_counter_program_dependencies(program):
+        return (*required, "counter.producer.fixed_event_trigger")
     split = split_two_counter_program_dependencies(program)
     if split:
         return split

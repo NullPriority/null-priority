@@ -21,3 +21,28 @@ def cast_spell_color_counter_node(*, node_id, line, material_line, span, card_na
         template_id="current-cast-spell-color-count-counters-v1", effects=(effect(),),
         event_condition=condition(), mechanics=("cr-122-counters", MECHANIC),
     )
+
+
+def cast_spell_color_life_node(line, material_line, arguments):
+    """Only the complete optional result can use the cast's live color count."""
+    normalized = " ".join(material_line.casefold().replace("\u2019", "'").split())
+    if normalized != ("whenever you cast a spell that's one or more colors, you may gain 1 life "
+                      "for each of that spell's colors. do this only once each turn."):
+        return None
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..rules.cast_spell_color_counters import life_condition, life_effect, life_limit
+    from ..rules.trigger_limits import trigger_limit_capabilities
+
+    limit = life_limit()
+    return build_gated_triggered_node(
+        node_id=arguments["node_id"], line=line, span=arguments["span"],
+        dependencies=trigger_limit_capabilities(limit),
+        capability_registry=arguments["capability_registry"],
+        capability_profile=arguments["capability_profile"], residuals=arguments["residuals"],
+        event="spell.cast", event_condition=life_condition(), trigger_limit=limit,
+        reason="Optional life gain requires a colored spell and once-per-turn acceptance",
+        template_id="fixed-optional-cast-spell-color-life-v1", effects=(life_effect(),),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        mechanics=("cr-603-handling-triggered-abilities", "fixed-optional-effect-choice"),
+        exact_uses_blockers=True,
+    )

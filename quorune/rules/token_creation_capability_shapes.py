@@ -267,6 +267,13 @@ def token_definition_payload_dependencies(value: Any, mechanics: Sequence[str] =
     Copy recipes keep their separate owner. Legacy token references without an
     explicit definition retain their existing compatibility path.
     """
+    if isinstance(value, Mapping) and "linked_entry_life" in value:
+        from .entry_pay_life_counters import LINKED_DEPENDENCIES, linked_token_effect
+
+        if (value != linked_token_effect() or type(value["linked_entry_life"]) is not int
+                or type(value["quantity"]) is not int):
+            raise ValueError("Invalid linked life token definition")
+        return LINKED_DEPENDENCIES
     from .source_death_token_quantity import FIELD, payload_dependencies
     if isinstance(value, Mapping) and FIELD in value:
         return payload_dependencies(value)
@@ -1420,6 +1427,14 @@ def fixed_token_creation_node_capabilities(
     mechanics = set(mechanic_ids)
     from .owner_departure_tokens import OWNER_DEPARTURE_TOKEN_FIELD, owner_departure_token_node_capabilities
 
+    if "linked_entry_life" in effect:
+        if target_schema is not None or not {"cr-602-activating-activated-abilities",
+                "cr-607-linked-abilities", "cr-111-tokens"} <= mechanics:
+            return ()
+        try:
+            return token_definition_payload_dependencies(effect)
+        except ValueError:
+            return ()
     if OWNER_DEPARTURE_TOKEN_FIELD in effect:
         return owner_departure_token_node_capabilities(effects, target_schema)
     from .attacker_declared_defender_token import (

@@ -495,7 +495,11 @@ class SemanticChoiceCandidateQueryMixin:
             # Recover masked slots in announcement order for both offer and reply.
             raw_schema, _, announced = stack_target_slots(target_item, raw_schema)
             acting_copy_source = (
-                TargetingSource.from_characteristics('spell', bound_source.characteristics, controller=validation_actor)
+                # CR 112.2. Each spell copy belongs to the player who puts
+                # it on the stack, even if the original has since departed.
+                TargetingSource.from_characteristics(
+                    "spell", bound_source.characteristics, controller=validation_actor, spell_owner=validation_actor,
+                )
                 if bound_spell else stack_copy_targeting_source(self, target_item, controller=validation_actor)
             )
             public_schema = copy_target_public_schema(

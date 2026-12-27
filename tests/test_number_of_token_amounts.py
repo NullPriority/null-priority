@@ -1,13 +1,71 @@
 """CR608.2h: exact token quantity syntax using existing public amount producers."""
 import scenario_protocol_fixture as scenario_fixture
 from dataclasses import replace
+from unittest.mock import patch
+from fixture_db_support import write_fixture_card_subset
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 import unittest
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from test_qualified_zone_event_queries import query_record
 
 
+PROCESSOR = "Phyrexian Processor"
+PROCESSOR_ID = "36c800cb-b1ca-4432-ad3c-4d8b90337f4c"
+PROCESSOR_TEXT = (
+    "As this artifact enters, pay any amount of life.\n"
+    "{4}, {T}: Create an X/X black Phyrexian Minion creature token, "
+    "where X is the life paid as this artifact entered."
+)
+LINKED_PAYMENT = "artifact.etb_pay_any_life_linked_token_factory"
+MINION = "Phyrexian Minion Token"
+
+
 class NumberOfTokenCompilerTests(unittest.TestCase):
+    def _compile_payment(self, text, *, registry=True):
+        card = replace(
+            query_record(text), name=PROCESSOR, oracle_id=PROCESSOR_ID, type_line="Artifact",
+            power=None, toughness=None, colors=(), color_identity=(), mana_cost="{4}", mana_value=4,
+        )
+        return compile_oracle_card(
+            card, capability_registry=load_default_capability_registry() if registry else None,
+            capability_profile="commander_review",
+        )
+
+    def test_processor_original_and_spans(self):
+        ir = self._compile_payment(PROCESSOR_TEXT)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        entry, activation = ir.faces[0].nodes
+        self.assertEqual(("static_ability", "zone.change", "all"),
+                         (entry.kind, entry.event, entry.active_zone))
+        self.assertEqual("replacement.zone.entry-linked-life.v1", entry.handlers[0]["handler_id"])
+        self.assertFalse(entry.effects)
+        self.assertEqual(("activated_ability", "activate", "battlefield"),
+                         (activation.kind, activation.event, activation.active_zone))
+        self.assertIs(activation.cost["tap_source"], True)
+        self.assertEqual(4, activation.cost["mana"]["GENERIC"])
+        self.assertEqual(({"op": "create_token", "controller": "$controller",
+                           "quantity": 1, "linked_entry_life": 1},), activation.effects)
+        for line, node in enumerate((entry, activation), start=1):
+            self.assertEqual(line, node.span.line)
+            self.assertEqual(PROCESSOR_TEXT.splitlines()[line - 1], PROCESSOR_TEXT[node.span.start:node.span.end])
+            self.assertIn(LINKED_PAYMENT, node.capability_dependencies)
+            self.assertNotIn("sa-18", node.template_id)
+
+    def test_processor_changed_text_and_withdrawal(self):
+        for text in (
+            *PROCESSOR_TEXT.splitlines(), PROCESSOR_TEXT.replace("As this", "When this"),
+            PROCESSOR_TEXT.replace("any amount of", "three"), PROCESSOR_TEXT.replace("{4}", "{3}"),
+            PROCESSOR_TEXT.replace("Minion", "Construct"), PROCESSOR_TEXT.replace("X/X", "X/1"),
+            PROCESSOR_TEXT.replace("black", "green"), PROCESSOR_TEXT + "\nDraw a card.",
+        ):
+            with self.subTest(text=text):
+                self.assertNotEqual("exact", self._compile_payment(text).status)
+        self.assertNotEqual("exact", self._compile_payment(PROCESSOR_TEXT, registry=False).status)
+        with patch("quorune.compiler.entry_pay_life_counters.linked_life_nodes", return_value=None):
+            self.assertNotEqual("exact", self._compile_payment(PROCESSOR_TEXT).status)
+
+
     def test_omitting_number_of_normalization_is_killed(self):
         from unittest.mock import patch
         from quorune.compiler import scalar_effect_amounts as owner
@@ -53,7 +111,33 @@ class NumberOfTokenNativeTests(InheritedNativeFixture,unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'number-of-tokens.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/number-of-token-cards.json'],path)
+        fixtures = ROOT / "tests/fixtures"
+        support = {
+            "pinned-ci-backfill-part-01-cards.json": {PROCESSOR},
+            "hand-entry-expansion-cards.json": {"Thran Temporal Gateway"},
+            "fixed-qualified-stack-copy-cards.json": {
+                "Rings of Brighthearth", "Counterspell", "Stifle", "Vedalken Orrery",
+            },
+            "all-kind-counter-cards.json": {"Glorious Anthem"},
+            "qualified-return-cost-cards.json": {"Ghostly Flicker"},
+            "activation-view-equivalence-cards.json": {"Steal Artifact"},
+            "static-land-animation-cards.json": {"Sculpting Steel"},
+            "life-total-prohibition-cards.json": {"Platinum Emperion"},
+            "announced-x-activation-cards.json": {"Burst of Energy"},
+        }
+        inputs = [fixtures / "bound-effect-program-cards.json", fixtures / "number-of-token-cards.json"]
+        inputs.extend(write_fixture_card_subset(fixtures, path.parent, name, names)
+                      for name, names in support.items())
+        stock = json.loads(inputs[0].read_bytes())
+        base = next(row for row in stock["cards"] if row["name"] == "Generic Bound Body")
+        modifier = {
+            **base, "oracle_id": "00000000-0000-4000-8000-000000012245", "name": "Midnight Ledger",
+            "type_line": "Enchantment", "power": None, "toughness": None,
+            "oracle_text": "If an opponent would lose life during your turn, that player loses twice that much life instead.",
+        }
+        ledger = path.parent / "payment-modifier.json"
+        ledger.write_text(json.dumps({**stock, "cards": [modifier], "rulings": []}), encoding="utf-8")
+        build_fixture_database([*inputs, ledger], path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Scalar token quantities',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',20)],['Isamaru, Hound of Konda'])
 
@@ -223,3 +307,500 @@ class NumberOfTokenNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.assertFalse(any(item.source_object_id == source.object_id for item in s.state.stack))
         self.assertEqual(0, s.state.cards[source.object_id].counters.get("+1/+1", 0))
         self.replay(s, load=True)
+
+    def _payment_game(self, seed, *, seat="A"):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, PROCESSOR, seat=seat, zone="hand", ref="life-artifact")
+        self.assert_closed(game, source)
+        return game, source
+
+    def _begin_payment(self, game, *, mana=None):
+        game.state.players["B"].mana_pool.update({"C": 16, "U": 8, "W": 3})
+        self.prepare(game, mana=mana if mana is not None else {"C": 24, "U": 4, "W": 4})
+        self.checkpoint(game)
+
+    def _accept(self, game, seat, command):
+        return scenario_fixture.accepted_action(self, game.act, "pilot:" + seat, command)
+
+    def _deny(self, game, seat, command):
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
+
+    def _entry_payment(self, game, amount, seat="A", *, copied_from=None):
+        pending = self.resolve(game)
+        self.assertEqual(("replacement.order", [seat]), (pending.kind, pending.actors))
+        options = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["options"]
+        prefix = "replacement.zone.entry-linked-life.v1:"
+        if copied_from is not None:
+            prefix = f"copied-entry:{copied_from.ref}:{prefix}"
+        paid = {}
+        forms = set()
+        for row in options:
+            selection = row["id"]
+            self.assertTrue(selection.startswith(prefix), selection)
+            intrinsic = selection
+            if copied_from is not None:
+                # The final component binds this intrinsic choice to the selected copy form.
+                intrinsic, form = selection.rsplit(":", 1)
+                self.assertRegex(form, r"^[0-9a-f]{64}$")
+                forms.add(form)
+            value = int(intrinsic.rsplit(":", 1)[1])
+            self.assertTrue(row["label"].endswith(f": pay life {value}"))
+            paid[value] = selection
+        if copied_from is not None:
+            self.assertEqual(1, len(forms))
+        self.assertEqual(set(range(game.state.players[seat].life + 1)), set(paid))
+        self.assertEqual(len(options), len(paid))
+        return {"action_id": "choose", "replacement": paid[amount]}
+
+    def _enter(self, game, source, amount, seat="A", *, multiplier=1):
+        before = game.state.players[seat].life
+        self.cast_for(game, seat, source)
+        command = self._entry_payment(game, amount, seat)
+        self.assertEqual("stack", game.state.cards[source.object_id].zone)
+        self.assertEqual(before, game.state.players[seat].life)
+        self._accept(game, seat, command)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(before - amount * multiplier, game.state.players[seat].life)
+        self._linked_value(game, source, amount)
+
+    def _linked_value(self, game, source, amount):
+        current = game.state.cards[source.object_id]
+        self.assertEqual("battlefield", current.zone)
+        self.assertEqual({"incarnation": current.logical_object_id, "amount": amount},
+                         current.annotations["linked_entry_life"])
+
+    def _offers(self, game, source, seat="A"):
+        self.priority(game, seat)
+        actions = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
+        return [row for row in actions if row["id"].startswith(f"activate:{source.ref}:")]
+
+    def _activate(self, game, source, seat="A"):
+        offer, = self._offers(game, source, seat)
+        self.assertFalse(offer.get("mana_ability"))
+        before = sum(game.state.players[seat].mana_pool.values())
+        self._accept(game, seat, {"action_id": offer["id"], "pay": "auto"})
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertEqual(before - 4, sum(game.state.players[seat].mana_pool.values()))
+        item, = [row for row in game.state.stack if row.kind == "activated_ability"
+                 and row.source_object_id == source.object_id]
+        self.assertEqual(seat, item.controller)
+        return item
+
+    def _minions(self, game, *sizes, seat="A", boost=0):
+        tokens = self.tokens(game, MINION)
+        self.assertEqual(len(sizes), len(tokens))
+        for card, amount in zip(sorted(tokens, key=lambda row: row.zone_timestamp), sizes, strict=True):
+            self.assertEqual((seat, seat), (card.owner, card.controller))
+            self.assertTrue(card.is_token)
+            copiable = game.engine._copyable_characteristics(card)
+            self.assertEqual("Token Creature — Phyrexian Minion", copiable["type_line"])
+            self.assertEqual(["B"], copiable["colors"])
+            base = amount - boost
+            self.assertEqual((base, base), (int(copiable["power"]), int(copiable["toughness"])))
+            facts = game.engine._effective_card_data(card)
+            self.assertEqual("Creature — Minion Phyrexian", facts["type_line"])
+            self.assertEqual(["B"], facts["colors"])
+            self.assertEqual((amount, amount), tuple(game.engine._numeric_stat(card.object_id, stat)
+                                                     for stat in ("power", "toughness")))
+
+    def test_processor_cast_and_direct_entry(self):
+        for direct in (False, True):
+            with self.subTest(direct=direct):
+                game, source = self._payment_game(119401 + direct)
+                if direct:
+                    gateway = self.add(game.engine, "Thran Temporal Gateway")
+                self._begin_payment(game)
+                if direct:
+                    self._activate(game, gateway)
+                    self.assertEqual("semantic.choice", self.resolve(game).kind)
+                    self.assertNotIn(source.ref, json.dumps(game.packet("pilot:B", full=True)))
+                    self._accept(game, "A", {"action_id": "choose", "card": source.ref})
+                else:
+                    self.cast_for(game, "A", source)
+                command = self._entry_payment(game, 6)
+                self.assertEqual("hand" if direct else "stack", game.state.cards[source.object_id].zone)
+                self.assertEqual(40, game.state.players["A"].life)
+                self.assertFalse(any(row.kind == "triggered_ability" for row in game.state.stack))
+                self._accept(game, "A", command)
+                self.assertIsNone(self.resolve(game))
+                self._linked_value(game, source, 6)
+                self.assertEqual(34, game.state.players["A"].life)
+                self.assertEqual([6], [row.details["amount"] for row in game.state.events if row.code == "life.pay"])
+                self.replay(game, load=True)
+
+    def test_processor_controller_and_replacement(self):
+        game, source = self._payment_game(119403, seat="B")
+        self.add(game.engine, "Vedalken Orrery", seat="B")
+        self.add(game.engine, "Midnight Ledger")
+        self._begin_payment(game)
+        self._enter(game, source, 5, "B", multiplier=2)
+        self.assertEqual(40, game.state.players["A"].life)
+        paid, = [event for event in game.state.events if event.code == "life.pay"]
+        self.assertEqual(("B", 5, 10), (paid.actor, paid.details["amount"], paid.details["life_lost"]))
+        self._activate(game, source, "B")
+        self.assertIsNone(self.resolve(game))
+        self._minions(game, 5, seat="B")
+        self.replay(game, load=True)
+
+    def test_processor_countered_or_redirected(self):
+        from quorune.replacement_effects import ReplacementClass, ReplacementEffect, SetField
+        from quorune.semantic_runtime import zone_replacements
+
+        game, source = self._payment_game(119404)
+        counter = self.add(game.engine, "Counterspell", seat="B", zone="hand")
+        self._begin_payment(game)
+        self.cast_for(game, "A", source)
+        self.cast_for(game, "B", counter, [game.state.stack[-1].ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertEqual(40, game.state.players["A"].life)
+        self.replay(game, load=True)
+
+        game, source = self._payment_game(119405)
+        self._begin_payment(game)
+        self.cast_for(game, "A", source)
+        redirect = ReplacementEffect(
+            effect_id="test:exile-instead", source_id="test:redirect", event_kind="zone.change",
+            replacement_class=ReplacementClass.OTHER,
+            conditions={"object_ref": {"eq": source.ref}, "destination": {"eq": "battlefield"}},
+            operations=(SetField("destination", "exile"),),
+        )
+        collect = zone_replacements.collect_zone_change_replacement_effects
+
+        def with_redirect(host, **kwargs):
+            return (*collect(host, **kwargs), redirect)
+
+        with patch.object(zone_replacements, "collect_zone_change_replacement_effects", with_redirect):
+            pending = self.resolve(game)
+            if pending is not None:
+                self.assertEqual("replacement.order", pending.kind)
+                self._accept(game, "A", {"action_id": "choose", "replacement": redirect.effect_id})
+                self.assertIsNone(self.resolve(game))
+            card = game.state.cards[source.object_id]
+            self.assertEqual("exile", card.zone)
+            self.assertNotIn("linked_entry_life", card.annotations)
+            self.assertFalse(any(event.code == "life.pay" for event in game.state.events))
+            self.assertEqual(40, game.state.players["A"].life)
+            self.replay(game, load=True)
+
+    def test_processor_zero_and_full(self):
+        for amount in (0, 40):
+            with self.subTest(amount=amount):
+                game, source = self._payment_game(119406 + amount)
+                self._begin_payment(game)
+                self.cast_for(game, "A", source)
+                self._accept(game, "A", self._entry_payment(game, amount))
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(40 - amount, game.state.players["A"].life)
+                self.assertEqual(amount == 0, "A" in game.state.active_seats())
+                if amount == 0:
+                    self._linked_value(game, source, 0)
+                self.replay(game, load=True)
+
+    def test_processor_life_denial(self):
+        from quorune.effect_runtime.life_effects import prepare_linked_entry_payment
+        from quorune.errors import GameRuleError
+
+        game, source = self._payment_game(119407)
+        self.add(game.engine, "Platinum Emperion")
+        self._begin_payment(game)
+        with self.assertRaises(GameRuleError):
+            prepare_linked_entry_payment(game.engine, "A", 1)
+        self.assertEqual(0, prepare_linked_entry_payment(game.engine, "A", 0).amount)
+        self.cast_for(game, "A", source)
+        self.assertIsNone(self.resolve(game))
+        self._linked_value(game, source, 0)
+        self.assertEqual(40, game.state.players["A"].life)
+        self.assertFalse(any(event.code == "life.pay" for event in game.state.events))
+        self.replay(game, load=True)
+
+    def test_processor_malformed_amounts(self):
+        from quorune.effect_runtime.life_effects import prepare_linked_entry_payment
+        from quorune.errors import GameRuleError
+
+        game, source = self._payment_game(119408)
+        self._begin_payment(game)
+        self.cast_for(game, "A", source)
+        command = self._entry_payment(game, 7)
+        prefix = command["replacement"].rsplit(":", 1)[0]
+        for amount in (True, False, -1, 41, 0.5, None, "07"):
+            with self.subTest(amount=amount):
+                with self.assertRaises(GameRuleError):
+                    prepare_linked_entry_payment(game.engine, "A", amount)
+                self._deny(game, "A", {**command, "replacement": f"{prefix}:{amount}"})
+        self._accept(game, "A", command)
+        self._linked_value(game, source, 7)
+        self.assertEqual(33, game.state.players["A"].life)
+
+    def test_processor_two_sources_and_other_payments(self):
+        game, first = self._payment_game(119409)
+        second = self.add(game.engine, PROCESSOR, zone="hand", ref="second-payment-source")
+        third = self.add(game.engine, PROCESSOR, zone="hand", ref="unrelated-payment-source")
+        self._begin_payment(game)
+        for card, amount in ((first, 3), (second, 6), (third, 2)):
+            self._enter(game, card, amount)
+        self.assertEqual(29, game.state.players["A"].life)
+        for source in (first, second):
+            self._activate(game, source)
+            self.assertIsNone(self.resolve(game))
+        self._minions(game, 3, 6)
+        self.replay(game, load=True)
+
+    def test_processor_control_and_blink(self):
+        game, source = self._payment_game(119410)
+        orrery = self.add(game.engine, "Vedalken Orrery", seat="B")
+        theft = self.add(game.engine, "Steal Artifact", seat="B", zone="hand")
+        flicker = self.add(game.engine, "Ghostly Flicker", seat="B", zone="hand")
+        self._begin_payment(game)
+        self._enter(game, source, 4)
+        previous = game.state.cards[source.object_id].logical_object_id
+        self.cast_for(game, "B", theft, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self._linked_value(game, source, 4)
+        self.assertFalse(self._offers(game, source, "A"))
+        self._activate(game, source, "B")
+        self.assertIsNone(self.resolve(game))
+        self._minions(game, 4, seat="B")
+        self.cast_for(game, "B", flicker, [source.ref, orrery.ref])
+        self._accept(game, "B", self._entry_payment(game, 7, "B"))
+        self.assertIsNone(self.resolve(game))
+        self.assertNotEqual(previous, game.state.cards[source.object_id].logical_object_id)
+        self._linked_value(game, source, 7)
+        self.assertEqual((36, 33), tuple(game.state.players[seat].life for seat in "AB"))
+        self._activate(game, source, "B")
+        self.assertIsNone(self.resolve(game))
+        self._minions(game, 4, 7, seat="B")
+        self.replay(game, load=True)
+
+    def test_processor_permanent_copy(self):
+        game, source = self._payment_game(119411)
+        copy = self.add(game.engine, "Sculpting Steel", zone="hand")
+        self._begin_payment(game)
+        self._enter(game, source, 8)
+        self.cast_for(game, "A", copy)
+        self.assertEqual("replacement.order", self.resolve(game).kind)
+        options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        selected, = (row["id"] for row in options if source.ref in row["id"] and not row["decline"])
+        self._accept(game, "A", {"action_id": "choose", "replacement": selected})
+        choice = self._entry_payment(game, 2, copied_from=source)
+        self.assertIn(f"entry-linked-life.v1:{copy.ref}:", choice["replacement"])
+        self._deny(game, "A", {**choice, "replacement": choice["replacement"].rsplit(":", 1)[0]})
+        self._accept(game, "A", choice)
+        self.assertIsNone(self.resolve(game))
+        self._linked_value(game, source, 8)
+        self._linked_value(game, copy, 2)
+        self.assertEqual(30, game.state.players["A"].life)
+        self._activate(game, copy)
+        self.assertIsNone(self.resolve(game))
+        self._minions(game, 2)
+        self.replay(game, load=True)
+
+    def test_processor_cost_and_tap(self):
+        game, source = self._payment_game(119412)
+        self._begin_payment(game, mana={"C": 7})
+        self._enter(game, source, 4)
+        self.assertFalse(self._offers(game, source))
+        self._deny(game, "A", {"action_id": f"activate:{source.ref}:ab2", "pay": "auto"})
+
+        game, source = self._payment_game(119413)
+        untap = self.add(game.engine, "Burst of Energy", zone="hand")
+        self._begin_payment(game)
+        self._enter(game, source, 4)
+        offer, = self._offers(game, source)
+        command = {"action_id": offer["id"], "pay": "auto"}
+        self._deny(game, "B", command)
+        self._activate(game, source)
+        self.assertFalse(self._offers(game, source))
+        self._deny(game, "A", command)
+        self.assertIsNone(self.resolve(game))
+        self.cast_for(game, "A", untap, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self._activate(game, source)
+        self.assertIsNone(self.resolve(game))
+        self._minions(game, 4, 4)
+        self.assertEqual(36, game.state.players["A"].life)
+        self.replay(game, load=True)
+
+    def test_processor_removal_and_reentry(self):
+        for blink in (False, True):
+            with self.subTest(blink=blink):
+                game, source = self._payment_game(119414 + blink)
+                if blink:
+                    other = self.add(game.engine, "Vedalken Orrery")
+                    response = self.add(game.engine, "Ghostly Flicker", zone="hand")
+                else:
+                    response = self.add(game.engine, "Disenchant", seat="B", zone="hand")
+                self._begin_payment(game)
+                self._enter(game, source, 3)
+                item = self._activate(game, source)
+                self.assertEqual(3, item.context["linked_entry_life"])
+                if blink:
+                    self.cast_for(game, "A", response, [source.ref, other.ref])
+                    self._accept(game, "A", self._entry_payment(game, 9))
+                    self._linked_value(game, source, 9)
+                else:
+                    self.cast_for(game, "B", response, [source.ref])
+                    self.resolve_top(game)
+                    removed = game.state.cards[source.object_id]
+                    self.assertEqual("graveyard", removed.zone)
+                    self.assertNotIn("linked_entry_life", removed.annotations)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self._minions(game, 3)
+                if blink:
+                    self._activate(game, source)
+                    self.assertIsNone(self.resolve(game))
+                    self._minions(game, 3, 9)
+                self.replay(game, load=True)
+
+    def test_processor_ability_copy_and_counter(self):
+        for copy in (False, True):
+            with self.subTest(copy=copy):
+                game, source = self._payment_game(119416 + copy)
+                if copy:
+                    self.add(game.engine, "Rings of Brighthearth")
+                counter = self.add(game.engine, "Stifle", seat="B", zone="hand")
+                self._begin_payment(game)
+                self._enter(game, source, 5)
+                ability = self._activate(game, source)
+                self.cast_for(game, "B", counter, [ability.ref])
+                self.resolve_top(game)
+                self._minions(game)
+                if copy:
+                    self.assertEqual("semantic.choice", self.resolve(game).kind)
+                    self._accept(game, "A", {"action_id": "choose", "pay": True})
+                    if game.state.pending_decision.kind == "semantic.choice":
+                        self._accept(game, "A", {"action_id": "choose"})
+                    copied, = game.state.stack
+                    self.assertEqual(5, copied.context["linked_entry_life"])
+                self.assertIsNone(self.resolve(game))
+                self._minions(game, *((5,) if copy else ()))
+                self.assertEqual(35, game.state.players["A"].life)
+                self.replay(game, load=True)
+
+    def test_processor_size_color_and_types(self):
+        game, source = self._payment_game(119418)
+        self._begin_payment(game)
+        self._enter(game, source, 11)
+        self._activate(game, source)
+        self._minions(game)
+        self.assertIsNone(self.resolve(game))
+        self._minions(game, 11)
+        token, = self.tokens(game, MINION)
+        self.assertFalse(token.counters)
+        self.assertFalse(token.tapped)
+        self.replay(game, load=True)
+
+    def test_processor_zero_toughness_and_boost(self):
+        for boost in (False, True):
+            with self.subTest(boost=boost):
+                game, source = self._payment_game(119419 + boost)
+                if boost:
+                    self.add(game.engine, "Glorious Anthem")
+                self._begin_payment(game)
+                self._enter(game, source, 0)
+                self._activate(game, source)
+                start = len(game.state.events)
+                self.assertIsNone(self.resolve(game))
+                if boost:
+                    self._minions(game, 1, boost=1)
+                    token, = self.tokens(game, MINION)
+                    self.assertFalse(token.counters)
+                else:
+                    self._minions(game)
+                    ceased, = [row for event in game.state.events[start:] if event.code == "state.objects_ceased"
+                               for row in event.details["objects"] if row["kind"] == "token"]
+                    self.assertEqual("graveyard", ceased["zone"])
+                    self.assertTrue(any(card.ref == ceased["object"] and card.printed_name == MINION
+                                        for card in game.state.cards.values()))
+                self.replay(game, load=True)
+
+    def test_processor_quantity_replacement(self):
+        game, source = self._payment_game(119421)
+        self.add(game.engine, "Parallel Lives")
+        self._begin_payment(game)
+        self._enter(game, source, 6)
+        self._activate(game, source)
+        self.assertIsNone(self.resolve(game))
+        self._minions(game, 6, 6)
+        self.assertEqual(34, game.state.players["A"].life)
+        self.replay(game, load=True)
+
+    def test_processor_authority_and_privacy(self):
+        game, source = self._payment_game(119422)
+        private = self.add(game.engine, "Counterspell", seat="C", zone="hand", ref="hidden-payment-control")
+        second = self.add(game.engine, PROCESSOR, zone="hand", ref="second-life-artifact")
+        self._begin_payment(game)
+        self.cast_for(game, "A", source)
+        command = self._entry_payment(game, 7)
+        for principal in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+            packet = game.packet(principal, full=True)
+            self.assertIsNone(packet["decision"])
+            self.assertNotIn(command["replacement"], json.dumps(packet))
+            self.assertNotIn(second.ref, json.dumps(packet))
+        self.assertNotIn(private.ref, json.dumps(game.packet("pilot:A", full=True)))
+        self._deny(game, "B", command)
+        self._accept(game, "A", command)
+        self._deny(game, "A", command)
+        self.assertIsNone(self.resolve(game))
+        self.cast_for(game, "A", second)
+        next_command = self._entry_payment(game, 3)
+        self._deny(game, "A", command)
+        self._accept(game, "A", next_command)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(30, game.state.players["A"].life)
+        self.replay(game, load=True)
+
+    def test_processor_rollback_and_replay(self):
+        from quorune.effect_runtime import life_effects
+        from quorune.errors import GameRuleError
+
+        game, source = self._payment_game(119423)
+        self._begin_payment(game)
+        self.cast_for(game, "A", source)
+        command = self._entry_payment(game, 10)
+        game = self.replay(game, load=True)
+        commit = life_effects.commit_life_payment
+
+        def fail_after_payment(host, plan, **kwargs):
+            commit(host, plan, **kwargs)
+            self.assertEqual(30, host.state.players["A"].life)
+            raise GameRuleError("Injected failure after linked life payment")
+
+        with patch.object(life_effects, "commit_life_payment", side_effect=fail_after_payment) as injected:
+            self._deny(game, "A", command)
+            self.assertTrue(injected.called)
+        self.assertEqual("stack", game.state.cards[source.object_id].zone)
+        self.assertEqual(40, game.state.players["A"].life)
+        self._accept(game, "A", command)
+        self.assertIsNone(self.resolve(game))
+        self._linked_value(game, source, 10)
+        game = self.replay(game, load=True)
+        self._activate(game, source)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self._minions(game, 10)
+        self.replay(game, load=True)
+
+    def test_processor_source_and_dependency_controls(self):
+        from quorune.rules.entry_pay_life_counters import linked_program_dependencies
+
+        record = self.db.by_oracle_id(PROCESSOR_ID)
+        self.assertEqual((PROCESSOR, PROCESSOR_TEXT), (record.name, record.oracle_text))
+        for capability in (LINKED_PAYMENT, "life.change.effect", "token.creation.fixed_definition"):
+            self.assert_shared_capability_required(PROCESSOR_ID, capability)
+        game, source = self._payment_game(119424)
+        programs = game.engine.semantics.programs_for_oracle(source.oracle_id)
+        entry, = [row for row in programs if row.event == "zone.change"]
+        activation, = [row for row in programs if row.event == "activate"]
+        self.assertEqual("ability:ab2", activation.ability_id)
+        for program in (entry, activation):
+            self.assertTrue(game.engine.semantic_program_is_current_trusted(program))
+            self.assertIn(LINKED_PAYMENT, linked_program_dependencies(program))
+        for change in ({"quantity": True}, {"linked_entry_life": False}, {"controller": "B"},
+                       {"quantity": 2}, {"extra": 1}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                linked_program_dependencies(replace(activation, effects=[{**activation.effects[0], **change}]))
+        with self.assertRaises(ValueError):
+            linked_program_dependencies(replace(activation, cost_schema={**activation.cost_schema, "tap_source": False}))

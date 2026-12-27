@@ -824,7 +824,16 @@ def _cast_linked_permanent_nodes(
     trusted_mechanics, capability_registry, capability_profile, residuals,
 ):
     """Lower a permanent's cast-linked printed abilities before generic grants."""
+    from .demonstrate_nodes import battlefield_demonstrate_grant_nodes
     from .ripple_nodes import battlefield_ripple_grant_nodes
+
+    demonstrate = battlefield_demonstrate_grant_nodes(
+        record=record, face_id=face_id, node_id=node_id, line=line, span=span,
+        printed_card_types=printed_card_types, capability_registry=capability_registry,
+        capability_profile=capability_profile, residuals=residuals,
+    )
+    if demonstrate is not None:
+        return demonstrate
 
     ripple = battlefield_ripple_grant_nodes(record=record, face_id=face_id, node_id=node_id, line=line,
         span=span, printed_card_types=printed_card_types, capability_registry=capability_registry,

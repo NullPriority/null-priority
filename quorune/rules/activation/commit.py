@@ -1466,6 +1466,17 @@ def _pay_and_publish_activation(
     )
     from ...transmute import capture_transmute_discard
     transmute_context = capture_transmute_discard(host, program, source)
+    linked_life = {}
+    if program is not None and any("linked_entry_life" in effect for effect in program.effects):
+        from ..entry_pay_life_counters import linked_program_dependencies
+
+        record = source.annotations.get("linked_entry_life")
+        if (not linked_program_dependencies(program) or not host.semantic_program_is_current_trusted(program)
+                or not isinstance(record, Mapping) or set(record) != {"incarnation", "amount"}
+                or record["incarnation"] != source.logical_object_id
+                or type(record["amount"]) is not int or record["amount"] < 0):
+            raise GameRuleError("The activation lost its linked entry payment")
+        linked_life = {"linked_entry_life": record["amount"]}
     attachment_effects = _activation_attachment_effects(program, proposal)
     attachment_snapshot = _source_attachment_snapshot(host, source, attachment_effects)
     from ..attachment_controller_information import capture_attachment_controller_context
@@ -1547,7 +1558,7 @@ def _pay_and_publish_activation(
     record_planeswalker_loyalty_payment(host, proposal.seat, loyalty_payment)
     from ...transmute import finalize_transmute_discard
     finalize_transmute_discard(host, source, transmute_context)
-    source_activation_context = {**transmute_context, **sacrificed_source_facts} or None
+    source_activation_context = {**transmute_context, **sacrificed_source_facts, **linked_life} or None
     if program is not None and any(
         effect.get("op") == ENCORE_EFFECT_OPERATION
         for effect in program.effects

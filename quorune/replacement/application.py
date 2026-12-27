@@ -89,7 +89,7 @@ _LIFE_LOSS_DIRECTION = "loss"
 
 _SET_FIELDS = {
     "damage": {"amount", "prevented", "prevented_by", "target"},
-    "zone.change": {"destination", "read_ahead_chapter", "tapped", "entry_linked_loyalty_emblem", "entry_chosen_card_name", "entry_chosen_color", "entry_chosen_number", "entry_chosen_creature_type", "entry_chosen_basic_land_type", "entry_basic_land_type_life_available", "entry_basic_land_type_life_decided", "entry_chosen_faction", "entry_chosen_jeskai_temur_faction", "entry_chosen_temur_sultai_faction", "entry_chosen_opponent", "entry_linked_card_type", "entry_copy", "entry_copy_source", "entry_copy_form", "object_types", 'entry_revealed_hand_card','entry_land_discard','entry_prepared','_counter_permissions',ENTRY_COPY_HISTORY_FIELD,DAY_ENTRY_FIELD,EXILE_LINK_FIELD,ZONE_LIFE_FIELD,"zone_replacement_token_trigger", DIRECT_TOKEN_FIELD,ENTRY_RAD_CHOICE_FIELD,SELF_DEATH_LIBRARY_POSITION_FIELD,EFFECT_DISCARD_LIBRARY_TOP_FIELD,ENTRY_LAND_SACRIFICE_FIELD,COSMIC_INTERVENTION_RETURN_FIELD},
+    "zone.change": {"destination", "read_ahead_chapter", "tapped", "entry_linked_loyalty_emblem", "entry_chosen_card_name", "entry_chosen_color", "entry_chosen_number", "entry_linked_life", "entry_chosen_creature_type", "entry_chosen_basic_land_type", "entry_basic_land_type_life_available", "entry_basic_land_type_life_decided", "entry_chosen_faction", "entry_chosen_jeskai_temur_faction", "entry_chosen_temur_sultai_faction", "entry_chosen_opponent", "entry_linked_card_type", "entry_copy", "entry_copy_source", "entry_copy_form", "object_types", 'entry_revealed_hand_card','entry_land_discard','entry_prepared','_counter_permissions',ENTRY_COPY_HISTORY_FIELD,DAY_ENTRY_FIELD,EXILE_LINK_FIELD,ZONE_LIFE_FIELD,"zone_replacement_token_trigger", DIRECT_TOKEN_FIELD,ENTRY_RAD_CHOICE_FIELD,SELF_DEATH_LIBRARY_POSITION_FIELD,EFFECT_DISCARD_LIBRARY_TOP_FIELD,ENTRY_LAND_SACRIFICE_FIELD,COSMIC_INTERVENTION_RETURN_FIELD},
     "token.create": {"quantity", "created_types", "created_subtypes"},
     "counter.place": {"amount"},
     "counter.add": {"amount", "quantity"},
@@ -199,7 +199,7 @@ def _nested_event_from_mapping(
         "entry_linked_loyalty_emblem",
         "entry_chosen_faction", "entry_chosen_jeskai_temur_faction", "entry_chosen_temur_sultai_faction",
         "entry_linked_card_type", "zone_replacement_token_trigger", DIRECT_TOKEN_FIELD,
-        "entry_chosen_card_name", "entry_chosen_color", "entry_chosen_number",
+        "entry_chosen_card_name", "entry_chosen_color", "entry_chosen_number", "entry_linked_life",
         "entry_chosen_creature_type", "entry_chosen_basic_land_type",
         "entry_chosen_opponent", ENTRY_RAD_CHOICE_FIELD, DAY_ENTRY_FIELD,
     }.intersection(payload):
@@ -906,6 +906,19 @@ def _validate_set_field(event, payload, operation, effect_id):
         or f"{DAY_ENTRY_HANDLER}:{payload.get('object_ref')}:" not in effect_id
     ):
         raise ReplacementEffectError("Initial day requires the original battlefield-entry replacement")
+    if operation.field == "entry_linked_life":
+        prefix = f"replacement.zone.entry-linked-life.v1:{payload.get('object_ref')}:"
+        suffix = f":{operation.value}"
+        if effect_id.startswith("copied-entry:"):
+            donor, sep, copied = effect_id.removeprefix("copied-entry:").partition(f":{prefix}")
+            if not donor or not sep or not payload.get("entry_copy_form"):
+                raise ReplacementEffectError("A copied life payment requires a chosen entry form")
+            effect_id = prefix + copied
+            suffix += f":{payload['entry_copy_form']}"
+        if (payload.get("destination") != "battlefield" or payload.get("origin") == "battlefield"
+                or payload.get("entry_linked_life") is not None or type(operation.value) is not int
+                or operation.value < 0 or not effect_id.startswith(prefix) or not effect_id.endswith(suffix)):
+            raise ReplacementEffectError("Invalid linked life entry selection")
     if operation.field == "entry_chosen_number":
         _validate_entry_number(payload, operation.value, effect_id)
 

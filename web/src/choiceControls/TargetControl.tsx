@@ -175,9 +175,9 @@ export function TargetControl({
       })}
       {allocation && allocation.refs.length > 0 && (
         <fieldset className="choice-field target-allocation">
-          <legend>Divide {allocation.total} {allocation.counters ? "+1/+1 counters" : "damage"}</legend>
+          <legend>Divide {allocation.upTo ? "up to " : ""}{allocation.total} {allocation.counters ? "+1/+1 counters" : "damage"}</legend>
           {meridian && <p className="choice-help" role="status">
-            {allocation.total - allocation.refs.reduce((sum, ref) => sum + Number(allocation.shares[ref] ?? 0), 0)} remaining
+            {allocation.total - allocation.refs.reduce((sum, ref) => sum + Number(allocation.shares[ref] ?? 0), 0)} {allocation.upTo ? "available" : "remaining"}
           </p>}
           <ChoiceRows rows={allocation.refs}>{ref => {
             const reserved = reservedTotal - Math.max(1, Number(allocation.shares[ref] ?? 0));

@@ -112,6 +112,23 @@ def source_counter_trigger_binding(text, *, card_name, binding_type, event_type)
     return None
 
 
+def life_gained_counter_trigger_result(binding, body):
+    from ..rules.life_gained_target_reanimation import end_step_life_gained_condition
+    from ..rules.source_counter_distribution import (
+        LIFE_GAINED_COUNTER_MECHANICS, life_gained_counter_effect, life_gained_counter_schema,
+    )
+
+    if (binding.event.value != "step.begin" or binding.active_zone != "battlefield"
+            or binding.variant != "each end step" or body != binding.body
+            or " ".join(body.casefold().split()) != (
+                "distribute up to that many +1/+1 counters among any number of other target creatures."
+            )
+            or FrozenMap(binding.event_condition or {}) != FrozenMap(end_step_life_gained_condition(each=True))):
+        return None
+    return ("life-gained-end-step-counter-distribution-v1", (life_gained_counter_effect(),),
+            life_gained_counter_schema(), LIFE_GAINED_COUNTER_MECHANICS)
+
+
 def source_counter_trigger_result(binding, body):
     if binding.body != body:
         return None

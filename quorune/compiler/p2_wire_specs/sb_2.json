@@ -663,52 +663,6 @@
       ]
     },
     {
-      "handler_id": "b36-lazotep-quarry",
-      "card_name": "Lazotep Quarry",
-      "face_name": "Lazotep Quarry",
-      "source": "p2_wire_b36",
-      "nodes": [
-        {
-          "match": {
-            "equals": "{X}{2}, {T}, Sacrifice a Desert: Exile target creature card with mana value X from your graveyard. Create a token that's a copy of it, except it's a 4/4 black Zombie. Activate only as a sorcery."
-          },
-          "kind": "activated_ability",
-          "active_zone": "battlefield",
-          "template_id": "p2-b36-lazotep-quarry-eternalize-v1",
-          "effects": [
-            {
-              "op": "p2_b36_lazotep_quarry_eternalize",
-              "p2_b36_version": 1
-            }
-          ],
-          "capability_deps": [
-            "activated.sorcery.exile_mv_x_creature_create_zombie_copy",
-            "card.exile.public_graveyard",
-            "token.creation.fixed_copy",
-            "zone.change.destination_replacement"
-          ],
-          "reason": "Lazotep Quarry requires sorcery-speed activation sacrificing a Desert to exile a creature card of mana value X and create a 4/4 black Zombie token copy.",
-          "event": "activate",
-          "mechanics": [
-            "p2-b36-sorcery-eternalize-mv-x",
-            "cr-107-3b-copied-x-zero",
-            "cr-307-5-sorcery-speed",
-            "cr-707-9b-707-9d-copiable-overrides"
-          ],
-          "cost": {
-            "mana": "{X}{2}",
-            "tap": true,
-            "sacrifice_subtype": "Desert"
-          },
-          "preserve_fields": [
-            "cost",
-            "event_condition",
-            "target_schema"
-          ]
-        }
-      ]
-    },
-    {
       "handler_id": "b36-legions-to-ashes",
       "card_name": "Legions to Ashes",
       "face_name": "Legions to Ashes",
@@ -2628,49 +2582,6 @@
           ],
           "node_id": "front:n2",
           "node_index": 1,
-          "preserve_fields": [
-            "cost",
-            "event_condition",
-            "target_schema"
-          ]
-        }
-      ]
-    },
-    {
-      "handler_id": "b42-silverquill-lecturer",
-      "card_name": "Silverquill Lecturer",
-      "face_name": "Silverquill Lecturer",
-      "source": "p2_wire_b42",
-      "expected_node_count": 1,
-      "nodes": [
-        {
-          "match": {
-            "exact_material": "Creature spells you cast have demonstrate."
-          },
-          "kind": "static_ability",
-          "active_zone": "battlefield",
-          "template_id": "p2-b42-silverquill-lecturer-v1",
-          "effects": [
-            {
-              "op": "silverquill_lecturer_grant_demonstrate",
-              "p2_b42_version": 1
-            }
-          ],
-          "capability_deps": [
-            "keyword.demonstrate.intrinsic",
-            "static.spell_grant.controlled_creatures_demonstrate",
-            "token.creation.fixed_copy",
-            "trigger.placement.apnap"
-          ],
-          "reason": "Silverquill Lecturer requires granting demonstrate to creature spells you cast with token-copy resolution order.",
-          "event": "static.continuous",
-          "mechanics": [
-            "p2-b42-silverquill-lecturer",
-            "cr-613-1f-ability-grants",
-            "cr-702-144a-demonstrate"
-          ],
-          "node_id": "front:n1",
-          "node_index": 0,
           "preserve_fields": [
             "cost",
             "event_condition",

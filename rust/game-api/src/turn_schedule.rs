@@ -51,6 +51,11 @@ pub struct TurnAdvanceState {
     upkeep_completed: Option<bool>,
     #[serde(default)]
     combat: CombatBoundary,
+    // Private checkpoint annotations must not appear in a public plan.
+    #[serde(default, skip_serializing)]
+    annotations: Vec<serde_json::Value>,
+    #[serde(skip)]
+    changed_insertion: bool,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -174,10 +179,35 @@ pub struct TurnAdvancePlan {
     pub cancel_combat_grant: Option<String>,
 }
 
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct BeginningInsertion {
+    kind: String,
+    turn: u64,
+    anchor: String,
+    entered: bool,
+    pending: Vec<String>,
+}
+
+impl BeginningInsertion {
+    fn anchor_index(&self) -> io::Result<usize> {
+        TURN_STEPS
+            .iter()
+            .position(|&(phase, step)| {
+                ((phase == "beginning" || step == "end_combat") && self.anchor == step)
+                    || (step == "main" && self.anchor == phase)
+            })
+            .ok_or_else(|| invalid("Invalid beginning step insertion anchor"))
+    }
+}
+
 impl TurnAdvancePlan {
     pub(crate) fn apply_schedule(&self, draft: &mut CheckpointDraft<'_>) -> io::Result<()> {
         let schedule = &self.schedule;
         draft.set("phase_index", &schedule.phase_index)?;
+        if schedule.changed_insertion {
+            draft.set("annotations", &schedule.annotations)?;
+        }
         set_or_remove(
             draft,
             "upkeep_completed",
@@ -277,6 +307,10 @@ impl TurnAdvanceState {
         self.main_phase_combat_schedule
             .as_ref()
             .is_some_and(|plan| plan.active_phase == Some(InsertedPhase::PostcombatMain))
+            || self
+                .main_phase_extra_combats
+                .as_ref()
+                .is_some_and(|queue| queue.engaged && queue.reached_added_main)
     }
 
     fn read_members<'a>(get: impl Fn(&str) -> Option<&'a RawValue>) -> io::Result<Self> {
@@ -293,6 +327,7 @@ impl TurnAdvanceState {
             "main_phase_combat_schedule",
             "upkeep_completed",
             "combat",
+            "annotations",
         ]
         .into_iter()
         .filter_map(|name| get(name).map(|value| (name, value)))
@@ -313,7 +348,7 @@ impl TurnAdvanceState {
             cancel_combat_grant = self.take_finished_combat_grant();
             self.after_combat()?
         } else {
-            self.next_scheduled_index()?
+            self.advance_insertions(&mut cancel_combat_grant)?
         };
         self.phase = previous_phase;
         self.step = previous_step;
@@ -346,18 +381,16 @@ impl TurnAdvanceState {
             && self.combat.damage_step_index == 0;
         let mut carry_held_triggers = true;
         let mut cancel_combat_grant = None;
-        self.phase_index = if finish_combat {
+        if finish_combat {
             self.combat = CombatBoundary::default();
-            cancel_combat_grant = self.take_finished_combat_grant();
-            self.after_combat()?
-        } else if no_attack {
-            carry_held_triggers = false;
+        }
+        self.phase_index = if no_attack {
             END_COMBAT
         } else if first_strike {
             self.combat.damage_step_index = 1;
             self.phase_index
         } else {
-            self.next_scheduled_index()?
+            self.advance_insertions(&mut cancel_combat_grant)?
         };
         if self.phase_index >= TURN_STEPS.len() && self.at("ending", "cleanup") {
             self.phase_index = CLEANUP;
@@ -381,6 +414,82 @@ impl TurnAdvanceState {
 
     fn at(&self, phase: &str, step: &str) -> bool {
         self.phase == phase && self.step == step
+    }
+
+    fn beginning_insertion(&self) -> io::Result<Option<(usize, BeginningInsertion)>> {
+        let mut plans = self
+            .annotations
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| row["kind"] == "turn.insert_steps");
+        let Some((index, row)) = plans.next() else {
+            return Ok(None);
+        };
+        let plan: BeginningInsertion =
+            serde_json::from_value(row.clone()).map_err(io::Error::other)?;
+        let anchor = plan.anchor_index()?;
+        let active = if plan.entered {
+            matches!(
+                TURN_STEPS.get(self.phase_index),
+                Some(&("beginning", "draw" | "upkeep"))
+            )
+        } else {
+            self.phase_index == anchor && !plan.pending.is_empty()
+        };
+        if !active
+            || plans.next().is_some()
+            || plan.turn != self.turn_sequence
+            || plan
+                .pending
+                .iter()
+                .any(|step| !matches!(step.as_str(), "draw" | "upkeep"))
+        {
+            return Err(invalid("Stale or malformed beginning step insertion"));
+        }
+        Ok(Some((index, plan)))
+    }
+
+    pub(crate) fn inserted_beginning_anchor(&self) -> io::Result<Option<String>> {
+        if let Some((_, plan)) = self.beginning_insertion()?
+            && plan.entered
+            && TURN_STEPS[plan.anchor_index()?].0 != "beginning"
+        {
+            return Ok(Some(plan.anchor));
+        }
+        Ok(None)
+    }
+
+    fn advance_insertions(&mut self, cancelled: &mut Option<String>) -> io::Result<usize> {
+        let mut previous = None;
+        if let Some((index, mut plan)) = self.beginning_insertion()? {
+            self.changed_insertion = true;
+            if !plan.pending.is_empty() {
+                let step = plan.pending.remove(0);
+                plan.entered = true;
+                self.annotations[index] = serde_json::to_value(plan).map_err(io::Error::other)?;
+                return TURN_STEPS
+                    .iter()
+                    .position(|entry| *entry == ("beginning", step.as_str()))
+                    .ok_or_else(|| invalid("Unsupported inserted step"));
+            }
+            self.annotations.remove(index);
+            self.phase_index = plan.anchor_index()?;
+            let (phase, step) = TURN_STEPS[self.phase_index];
+            previous = Some((
+                std::mem::replace(&mut self.phase, phase.into()),
+                std::mem::replace(&mut self.step, step.into()),
+            ));
+        }
+        let next = if self.at("combat", "end_combat") {
+            *cancelled = self.take_finished_combat_grant();
+            self.after_combat()?
+        } else {
+            self.next_scheduled_index()?
+        };
+        if let Some(previous) = previous {
+            (self.phase, self.step) = previous;
+        }
+        Ok(next)
     }
 
     fn next_scheduled_index(&mut self) -> io::Result<usize> {
@@ -512,13 +621,8 @@ impl TurnAdvanceState {
         queue.reached_added_main |= first.kind == LegacyInsertionKind::Main;
         match first.kind {
             LegacyInsertionKind::Combat => Ok(BEGIN_COMBAT),
-            LegacyInsertionKind::Main => {
-                self.inserted_main_phase_count = self
-                    .inserted_main_phase_count
-                    .checked_add(1)
-                    .ok_or_else(|| invalid("Additional main phase count overflow"))?;
-                Ok(POSTCOMBAT_MAIN)
-            }
+            // Count this phase in StepIdentity::apply, only after replacement.
+            LegacyInsertionKind::Main => Ok(POSTCOMBAT_MAIN),
             LegacyInsertionKind::Beginning => {
                 self.begin_extra_beginning()?;
                 Ok(UNTAP)

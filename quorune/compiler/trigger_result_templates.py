@@ -84,6 +84,10 @@ def _binding_early_event_result(binding, body: str, *, card_name: str, effect_te
     from ..rules import opponent_death_exile_counters
     from .event_counter_results import source_counter_keyword_result
 
+    from .scheduled_turn_skip_templates import opponent_upkeep_skip_result
+
+    if skip := opponent_upkeep_skip_result(binding, body):
+        return skip
     if granted := source_counter_keyword_result(binding, body, card_name=card_name, effect_template=effect_template):
         return granted
 

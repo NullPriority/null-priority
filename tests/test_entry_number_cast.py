@@ -105,6 +105,43 @@ class EntryNumberCastTests(InheritedNativeFixture, unittest.TestCase):
             command["x"] = x
         self.act(game, "B", command)
 
+    def test_linked_life_choices_include_zero_and_do_not_reuse_number_designation(self):
+        from types import SimpleNamespace
+        from quorune.rules.entry_pay_life_counters import linked_entry_handler
+        from quorune.semantic_runtime.entry_designations import LinkedLifeEntryHandler
+        from quorune.semantic_runtime.context import SemanticNodeError
+
+        game = self.session(701710581)
+        subject = SimpleNamespace(destination="battlefield", destination_controller="B",
+                                  origin="stack", object_ref="entrant")
+        handler = LinkedLifeEntryHandler()
+        descriptor = linked_entry_handler()
+        options = handler.subject_replacement_effects(
+            descriptor, subject=subject, component_id="test:entry", host=game.engine, simultaneous_departures=(),
+        )
+        self.assertEqual(list(range(game.state.players["B"].life + 1)),
+                         [effect.operations[0].value for effect in options])
+        for effect in options:
+            operation, = effect.operations
+            self.assertEqual("entry_linked_life", operation.field)
+            self.assertEqual({"eq": "B"}, dict(effect.conditions["destination_controller"]))
+            self.assertEqual({"eq": None}, dict(effect.conditions["entry_linked_life"]))
+        with self.assertRaises(SemanticNodeError):
+            handler.validate({**descriptor, "schema_version": True})
+        with self.assertRaises(SemanticNodeError):
+            handler.validate({**descriptor, "amount": 40})
+
+    def test_linked_life_token_shape_rejects_forged_payment_and_creator(self):
+        from quorune.rules.entry_pay_life_counters import LINKED_DEPENDENCIES, linked_token_effect
+        from quorune.rules.token_creation_capability_shapes import token_definition_payload_dependencies
+
+        effect = linked_token_effect()
+        self.assertEqual(LINKED_DEPENDENCIES, token_definition_payload_dependencies(effect))
+        for delta in ({"quantity": True}, {"quantity": 2}, {"linked_entry_life": True},
+                      {"controller": "B"}, {"amount": 8}, {"characteristics": {"power": "9"}}):
+            with self.subTest(delta=delta), self.assertRaises(ValueError):
+                token_definition_payload_dependencies({**effect, **delta})
+
     def test_three_matches_trigger_once_and_survive_source_and_spell_departure(self):
         game, source = self.world(2080301)
         own = self.add(game.engine, "Grizzly Bears", zone="hand", ref="own-equal-bear")

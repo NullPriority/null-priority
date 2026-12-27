@@ -633,6 +633,13 @@ def face_down_exile_viewers(state: GameState, card: CardInstance) -> frozenset[s
                 return frozenset()
         elif stay["method"] == "unviewed" and viewer is None and stay["source"] is None:
             from .rules.private_opponent_top_exile import has_private_top_exile_designation, private_top_exile_viewer
+            if "opposing_draw_exiler" in card.annotations:
+                from .linked_ability_exile_state import opposing_draw_viewer
+
+                granted = opposing_draw_viewer(card)
+                if granted in state.players and state.players[granted].in_game:
+                    return frozenset((granted,))
+                return frozenset()
             if has_private_top_exile_designation(card):
                 granted = private_top_exile_viewer(state, card)
                 return frozenset((granted,)) if granted is not None else frozenset()

@@ -39,7 +39,11 @@ def compiled_land_play_permission(
         return True
     if _has_linked_graveyard_exile_permission(host, seat, card):
         return True
-    if include_source_grants and _has_linked_exile_play_permission(host, seat, card):
+    # A private linked land uses the ordinary quota, even when the caller
+    # excludes consumable turn grants. The linked reader checks both viewer
+    # authority and the current source and exile incarnations.
+    if ((include_source_grants or (card.zone == "exile" and card.face_down))
+            and _has_linked_exile_play_permission(host, seat, card)):
         return True
     from .invasion_of_gobakhan import gobakhan_exile_play_permission
     from .owner_cast_exile import soul_partition_play_permission

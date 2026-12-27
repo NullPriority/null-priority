@@ -3555,6 +3555,7 @@
       "test_batch1_commit5_unlocks",
       "test_batch_b_copy_cohorts",
       "test_bolster_rules",
+      "test_boundary_owner_mutations",
       "test_bounded_block_as_though",
       "test_brave_the_elements",
       "test_cast_color_alternative_price",

@@ -10376,6 +10376,7 @@
     "tests/fixtures/entry-sacrifice-creature-power-life-draw-cards.json",
     "tests/fixtures/entry-shared-type-return-cards.json",
     "tests/fixtures/entry-toughness-private-land-cards.json",
+    "tests/fixtures/entry-trigger-copy-cards.json",
     "tests/fixtures/entry-value-consumer-cards.json",
     "tests/fixtures/entry-x-graveyard-target-cards.json",
     "tests/fixtures/entry-x-result-cards.json",

@@ -41,7 +41,9 @@ def exploration_links(host, source_object_id, source_logical_object_id):
 
 def exploration_program_dependencies(program):
     from .linked_exile_play import LINKED_EXILE_PLAY_FIELD, LINKED_EXILE_PLAY_HANDLER
-    from ..semantic_runtime.draw_exile_play import LINKED_DRAW_EXILE_PLAY_HANDLER_ID
+    from ..semantic_runtime.draw_exile_play import (
+        LINKED_DRAW_EXILE_PLAY_HANDLER_ID, OPPOSING_DRAW_HANDLER_ID, OpposingDrawReplacementHandler,
+    )
     from ..semantic_runtime.tokens_counters_08_runtime import SYNTH_ATTACK_CAPABILITY, SYNTH_ATTACK_OP
 
     if (SYNTH_ATTACK_CAPABILITY in program.capability_dependencies
@@ -61,6 +63,18 @@ def exploration_program_dependencies(program):
     if (not any(marker in effect for effect in program.effects for marker in (EXPLORE_EXILE_FIELD,EXPLORE_SETTLE_FIELD))
             and not {EXPLORE_EXILE_CAPABILITY,EXPLORE_SETTLE_CAPABILITY}.intersection(program.capability_dependencies)):
         return ()
+    # The private draw producer shares the linked-play capability, but its
+    # replacement component owns the dependency closure. Never let a second
+    # handler or a settlement instruction hide behind the producer.
+    if any(row.get("handler_id") == OPPOSING_DRAW_HANDLER_ID for row in program.handlers):
+        if (len(program.handlers) != 1 or program.effects or program.event != "draw"
+                or program.active_zone != "battlefield" or program.target_schema is not None
+                or program.cost_schema is not None or program.event_condition is not None
+                or program.trigger_limit is not None or EXPLORE_SETTLE_CAPABILITY in program.capability_dependencies):
+            raise ValueError("Private linked exile requires one standalone battlefield draw replacement")
+        OpposingDrawReplacementHandler().validate(program.handlers[0])
+        return ()
+
     if (
         EXPLORE_SETTLE_CAPABILITY not in program.capability_dependencies
         and not any(marker in effect for effect in program.effects for marker in (EXPLORE_EXILE_FIELD, EXPLORE_SETTLE_FIELD))

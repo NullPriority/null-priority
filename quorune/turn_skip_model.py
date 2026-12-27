@@ -29,6 +29,7 @@ def turn_skip_rider_id(grant_id: str) -> str:
 class TurnBoundary(StrEnum):
     TURN = "turn"
     COMBAT = "combat"
+    MAIN = "main"
     UNTAP = "untap"
     UPKEEP = "upkeep"
     DRAW = "draw"
@@ -38,6 +39,31 @@ class TurnSkipScope(StrEnum):
     NEXT = "next"
     THIS_TURN = "this_turn"
     ALL_OF_NEXT_TURN = "all_of_next_turn"
+    ALL_OF_THIS_TURN = "all_of_this_turn"
+
+    @property
+    def binds_current_turn(self) -> bool:
+        return self in (TurnSkipScope.THIS_TURN, TurnSkipScope.ALL_OF_THIS_TURN)
+
+    @property
+    def repeats(self) -> bool:
+        return self in (TurnSkipScope.ALL_OF_THIS_TURN, TurnSkipScope.ALL_OF_NEXT_TURN)
+
+
+UPKEEP_SKIP_BOUNDARIES = (TurnBoundary.DRAW, TurnBoundary.MAIN, TurnBoundary.COMBAT)
+UPKEEP_SKIP_CAPABILITY = "trigger.upkeep.opponent_choose_skip_phase_or_step"
+UPKEEP_SKIP_FIELD = "upkeep_skip_choice"
+
+
+def upkeep_skip_choice() -> dict[str, Any]:
+    """Closed event-player choice. Only stack preparation can supply the continuations."""
+    return {
+        "op": "choose_option", "player": "$context.player", UPKEEP_SKIP_FIELD: 1,
+        "options": [
+            {"id": boundary.value, "label": label}
+            for boundary, label in zip(UPKEEP_SKIP_BOUNDARIES, ("Draw step", "Main phase", "Combat phase"), strict=True)
+        ],
+    }
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,7 +79,12 @@ class TurnSkipSpec:
             raise ValueError("Scheduled skip count must be a positive integer")
         if self.boundary is not TurnBoundary.TURN and self.count != 1:
             raise ValueError("Only whole-turn skips represent multiple occurrences")
-        if self.scope is not TurnSkipScope.NEXT and self.boundary is not TurnBoundary.COMBAT:
+        if self.scope is TurnSkipScope.ALL_OF_THIS_TURN:
+            if self.boundary not in UPKEEP_SKIP_BOUNDARIES:
+                raise ValueError("An upkeep choice can only skip draw, main or combat")
+        elif self.boundary is TurnBoundary.MAIN:
+            raise ValueError("Main phases require a turn-wide choice")
+        elif self.scope is not TurnSkipScope.NEXT and self.boundary is not TurnBoundary.COMBAT:
             raise ValueError("Turn-scoped skips require combat phases")
 
     def to_dict(self) -> dict[str, Any]:
@@ -98,7 +129,7 @@ class ScheduledTurnSkip:
             raise ValueError("Scheduled skip grant has an invalid turn binding")
         if (
             self.spec.scope is TurnSkipScope.NEXT and sequence is not None
-            or self.spec.scope is TurnSkipScope.THIS_TURN and sequence is None
+            or self.spec.scope.binds_current_turn and sequence is None
         ):
             raise ValueError("Scheduled skip grant has an incompatible turn binding")
 
@@ -230,6 +261,8 @@ def decode_turn_skip_instruction(value: Mapping[str, Any]) -> TurnSkipSpec:
     ):
         raise ValueError("Scheduled skip requires one closed recipient")
     spec = TurnSkipSpec.from_dict(value["spec"])
+    if spec.scope is TurnSkipScope.ALL_OF_THIS_TURN:
+        raise ValueError("An all-occurrences skip requires the original upkeep choice")
     if spec.count > MAX_PRINTED_SKIP_COUNT:
         raise ValueError("Scheduled skip exceeds the fixed instruction count limit")
     return spec

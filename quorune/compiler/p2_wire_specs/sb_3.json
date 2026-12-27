@@ -2424,44 +2424,6 @@
       ]
     },
     {
-      "handler_id": "sb3-flash-tricks-aboleth-spawn",
-      "card_name": "Aboleth Spawn",
-      "face_name": "Aboleth Spawn",
-      "source": "p2_wire_flash_tricks",
-      "expected_node_count": 3,
-      "require_siblings_exact": true,
-      "nodes": [
-        {
-          "match": {
-            "exact_material": "Probing Telepathy — Whenever a creature entering under an opponent's control causes a triggered ability of that creature to trigger, you may copy that ability. You may choose new targets for the copy."
-          },
-          "node_index": 2,
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "permanent.enter.opponent_creature_triggered",
-          "template_id": "aboleth-spawn-copy-opponent-etb-v1",
-          "effects": [
-            {
-              "op": "copy_opponent_entering_creature_etb",
-              "aboleth_spawn_copy_etb_version": 1
-            }
-          ],
-          "mechanics": [
-            "aboleth-spawn-copy-etb",
-            "cr-603-handling-triggered-abilities",
-            "cr-707-10-copying-spells-and-abilities"
-          ],
-          "capability_deps": [
-            "trigger.copy.opponent_entering_creature_etb",
-            "trigger.effect.fixed_event",
-            "trigger.event.normalized_zone_change",
-            "trigger.placement.apnap"
-          ],
-          "reason": "trigger condition/event binding is not exact"
-        }
-      ]
-    },
-    {
       "handler_id": "sb3-flash-tricks-alms-collector",
       "card_name": "Alms Collector",
       "face_name": "Alms Collector",

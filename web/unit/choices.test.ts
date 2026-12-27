@@ -272,6 +272,40 @@ test("Announced counter shares use a distinct target form and preserve a selecte
   assert.deepEqual(executableChoices(form([]), edited), {});
 });
 
+test("Optional counter shares preserve zero, partial and full allocations", () => {
+  const make = (spec: Record<string, number | boolean>) => form([{
+    name: "targets", control: "targets", schema: {
+      groups: [{ id: "target", min: 0, max: 8, legal_refs: ["first", "second"] }],
+      target_counter_allocation: spec,
+    },
+  }]);
+  const choices = make({ schema_version: 3, total: 8, up_to: true });
+  const targets = { target: ["first", "second"] };
+  const empty = { targets: { target: [] } };
+  assert.deepEqual(validateChoices(choices, empty), []);
+  assert.deepEqual(executableChoices(choices, empty).target_counter_allocation, {});
+  for (const second of [1, 3, 6]) {
+    const values = { targets, target_counter_allocation: { first: 2, second } };
+    assert.deepEqual(validateChoices(choices, values), []);
+    assert.deepEqual(executableChoices(choices, values), values);
+  }
+  for (const second of [0, -1, 1.5, 7, true]) {
+    const values = { targets, target_counter_allocation: { first: 2, second } };
+    assert.match(validateChoices(choices, values).join(), /at most 8/);
+  }
+  for (const spec of [
+    { schema_version: 3, total: 8, up_to: false },
+    { schema_version: 3, total: 0, up_to: true },
+    { schema_version: 3, total: 1.5, up_to: true },
+  ]) {
+    assert.match(validateChoices(make(spec), { targets }).join(), /counter limit/);
+  }
+  for (const version of [1, 2]) {
+    const exact = make({ schema_version: version, total: 3 });
+    assert.ok(validateChoices(exact, { targets, target_counter_allocation: { first: 1, second: 1 } }).length);
+  }
+});
+
 test("Variable divided damage uses the announced X and the printed target ceiling", () => {
   const xField = { name: "x", control: "integer", minimum: 0, maximum: 6 };
   const group = { id: "target", min: 0, max: 2, legal_refs: ["B", "D"] };

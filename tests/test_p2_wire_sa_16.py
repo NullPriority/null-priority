@@ -118,8 +118,10 @@ class P2WireSA16CompilerTests(unittest.TestCase):
 
     def test_p2_wire_sa_16_handlers_discovered(self) -> None:
         assert_p2_handlers_discovered(
-            self, discover_p2_face_handlers, "p2_wire_sa_16", FAMILY_CARDS
+            self, discover_p2_face_handlers, "p2_wire_sa_16", set(FAMILY_CARDS) - {"Shared Fate", "Fatespinner"}
         )
+        registered = {name for handler in discover_p2_face_handlers() for name in handler.face_names}
+        self.assertFalse(registered.intersection({"Shared Fate", "Fatespinner"}))
 
     def test_p2_wire_sa_16_all_cards_exact_with_caps(self) -> None:
         for card_name in FAMILY_CARDS:
@@ -128,6 +130,23 @@ class P2WireSA16CompilerTests(unittest.TestCase):
                 assert_wire_card_exact(
                     self, record, lambda: compile_oracle_card, lambda: generated_programs,
                 )
+
+    def test_neutral_draw_and_skip_programs_bind_printed_nodes(self) -> None:
+        for name, capability, count, event in (
+            ("Fatespinner", FATESPINNER_CAPABILITY, 1, "step.begin"),
+            ("Shared Fate", SHARED_FATE_CAPABILITY, 2, "draw"),
+        ):
+            with self.subTest(card=name):
+                record = self.db.lookup(name)
+                opts = dict(capability_registry=self.reg_with_caps, capability_profile="commander_review")
+                face, = compile_oracle_card(record, **opts).faces
+                self.assertEqual(count, len(face.nodes))
+                self.assertTrue(all(node.exact and node.lowerable for node in face.nodes))
+                programs = generated_programs(self.db, record, **opts)
+                self.assertEqual(count, len(programs))
+                self.assertIn(event, {p.event for p in programs})
+                self.assertTrue(all(capability in p.capability_dependencies for p in programs))
+                self.assertFalse(any(p.provenance["template_id"].startswith("p2-sa-16-") for p in programs))
 
     def test_p2_wire_sa_16_preserves_exact_nodes_untouched(self) -> None:
         for card_name in ("Inniaz, the Gale Force", "Master of Predicaments"):

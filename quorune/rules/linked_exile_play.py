@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from hashlib import sha256
 
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..errors import GameRuleError
 from ..linked_ability_exile_model import LINKED_ABILITY_EXILE_CAPABILITY
-from ..linked_exile_return_model import validate_linked_ability_binding
+from ..linked_exile_return_model import LINKED_ABILITY_BINDING_PREFIX, validate_linked_ability_binding
 from ..replacement.immutable import FrozenMap, thaw_value
 from .activation.turn_event_conditions import ACTIVATION_TURN_EVENT_CAPABILITY
 from .effect_shape_walkers import nested_effects
@@ -19,6 +20,16 @@ LINKED_EXILE_PLAY_HANDLER = "action.permission.linked-exile-play.v1"
 LINKED_EXILE_PLAY_EVENT = "action.permission"
 LINKED_EXILE_PLAY_CAPABILITY = "zone.exile.linked_landfall_play"
 LINKED_DRAW_EXILE_PLAY_CAPABILITY = "zone.draw.replacement.linked_exile_turn_play"
+
+# One reserved pair for a closed two-slot grammar. The link separately pins
+# the physical source incarnation and the exile stay (CR 400.7, 607.2a).
+OPPOSING_DRAW_PAIR = LINKED_ABILITY_BINDING_PREFIX + sha256(b"opposing-library-draw-private-play-v1").hexdigest()[:24]
+OPPOSING_DRAW_CAPABILITY = "replacement.draw.exile_opponent_top_face_down_linked_play"
+
+
+def is_opposing_draw_pair(ability_pair: object) -> bool:
+    return type(ability_pair) is str and ability_pair == OPPOSING_DRAW_PAIR
+
 
 MODE_UPKEEP_OWN_TOP = "upkeep_own_top"
 MODE_COMBAT_DAMAGE_PLAYER_TOP = "combat_damage_player_top"
@@ -81,6 +92,7 @@ PERMISSION_OPPONENT_LIFE_DEPENDENCIES = (
     *PERMISSION_BASE_DEPENDENCIES,
     ACTIVATION_TURN_EVENT_CAPABILITY,
 )
+PERMISSION_OPPOSING_DRAW_DEPENDENCIES = (*PERMISSION_BASE_DEPENDENCIES, OPPOSING_DRAW_CAPABILITY)
 PERMISSION_PER_PLAYER_DRAW_DEPENDENCIES = (
     *PERMISSION_BASE_DEPENDENCIES,
     LINKED_DRAW_EXILE_PLAY_CAPABILITY,
@@ -103,6 +115,11 @@ class LinkedExilePlaySpec:
         ):
             raise ValueError("Linked exile play conditions must be booleans")
 
+        if is_opposing_draw_pair(self.ability_pair) and (
+            self.own_turn_only or self.require_opponent_lost_life or self.per_player_same_turn
+        ):
+            raise ValueError("Private linked draw play requires the unqualified exiler permission")
+
     def descriptor(self):
         data = {
             "handler_id": LINKED_EXILE_PLAY_HANDLER,
@@ -114,6 +131,8 @@ class LinkedExilePlaySpec:
         }
         if self.per_player_same_turn:
             data["per_player_same_turn"] = True
+        if is_opposing_draw_pair(self.ability_pair):
+            data["private_exiler"] = True
         return data
 
     @classmethod
@@ -126,13 +145,16 @@ class LinkedExilePlaySpec:
             "own_turn_only",
             "require_opponent_lost_life",
         }
-        if not isinstance(value, Mapping) or set(value) not in (base_keys, base_keys | {"per_player_same_turn"}):
+        if not isinstance(value, Mapping) or set(value) not in (
+            base_keys, base_keys | {"per_player_same_turn"}, base_keys | {"private_exiler"},
+        ):
             raise ValueError("Linked exile play requires its closed versioned descriptor")
         per_player = value.get("per_player_same_turn", False)
         if (
             type(value["schema_version"]) is not int
             or type(value["own_turn_only"]) is not bool
             or type(value["require_opponent_lost_life"]) is not bool
+            or type(value.get("private_exiler", False)) is not bool
             or type(per_player) is not bool
         ):
             raise ValueError("Linked exile play descriptor fields have invalid types")
@@ -332,6 +354,8 @@ def linked_exile_play_dependencies(program):
     ):
         raise ValueError("Linked exile play permission requires one standalone static handler")
     spec = LinkedExilePlaySpec.from_descriptor(readers[0])
+    if is_opposing_draw_pair(spec.ability_pair):
+        return PERMISSION_OPPOSING_DRAW_DEPENDENCIES
     if spec.per_player_same_turn:
         return PERMISSION_PER_PLAYER_DRAW_DEPENDENCIES
     return PERMISSION_OPPONENT_LIFE_DEPENDENCIES if spec.require_opponent_lost_life else PERMISSION_BASE_DEPENDENCIES

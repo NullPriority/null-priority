@@ -1,7 +1,7 @@
 from __future__ import annotations
 from ..entry_copy import copiable_oracle_id
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from typing import Any, Mapping, Protocol, Sequence
 
@@ -29,6 +29,7 @@ from .draw_exile_play import (
     LINKED_DRAW_EXILE_PLAY_HANDLER_ID,
     DrawExilePlayReplacementHandler,
     LinkedDrawExilePlayReplacementHandler,
+    OPPOSING_DRAW_HANDLER_ID, OPPOSING_DRAW_CAPABILITY, OpposingDrawReplacementHandler,
 )
 from .draw_empty_library_win import HANDLER_ID as EMPTY_LIBRARY_WIN_HANDLER_ID, EmptyLibraryWinDrawReplacementHandler
 from .draw_step_redirect import DrawStepExemptRedirectHandler
@@ -631,6 +632,8 @@ def default_draw_replacement_registry() -> DrawReplacementRegistry:
     ]
     if capabilities.capability(LINKED_DRAW_EXILE_PLAY_CAPABILITY) is not None:
         handlers.append(LinkedDrawExilePlayReplacementHandler())
+    if capabilities.capability(OPPOSING_DRAW_CAPABILITY) is not None:
+        handlers.append(OpposingDrawReplacementHandler())
     return DrawReplacementRegistry(tuple(handlers)).freeze_with_capabilities(capabilities)
 
 
@@ -699,7 +702,7 @@ def collect_draw_replacement_effects(
                 handler_id = descriptor.get("handler_id")
                 applies_to_opponent = handler_id == DRAW_STEP_EXEMPT_REDIRECT_HANDLER_ID
                 if (
-                    handler_id not in {DRAW_STEP_EXEMPT_DISCARD_HANDLER_ID, LINKED_DRAW_EXILE_PLAY_HANDLER_ID}
+                    handler_id not in {DRAW_STEP_EXEMPT_DISCARD_HANDLER_ID, LINKED_DRAW_EXILE_PLAY_HANDLER_ID, OPPOSING_DRAW_HANDLER_ID}
                     and (source.controller != player) != applies_to_opponent
                 ):
                     continue
@@ -707,37 +710,42 @@ def collect_draw_replacement_effects(
                     continue
                 if handler_id == EMPTY_HAND_DRAW_MULTIPLIER_HANDLER_ID and host.state.players[player].zones["hand"]:
                     continue
-                if handler_id in LIBRARY_CHOICE_DRAW_HANDLERS or handler_id == EMPTY_LIBRARY_WIN_HANDLER_ID:
+                if handler_id in LIBRARY_CHOICE_DRAW_HANDLERS or handler_id in {EMPTY_LIBRARY_WIN_HANDLER_ID, OPPOSING_DRAW_HANDLER_ID}:
                     from ..card_programs.admission import program_has_complete_card_program_admission
 
                     if not program_has_complete_card_program_admission(program):
                         continue
                 if handler_id in _DRAW_STEP_EXEMPT_HANDLERS or handler_id in {
                     EMPTY_HAND_DRAW_MULTIPLIER_HANDLER_ID, DRAW_EXILE_PLAY_HANDLER_ID,
-                    LINKED_DRAW_EXILE_PLAY_HANDLER_ID,
+                    LINKED_DRAW_EXILE_PLAY_HANDLER_ID, OPPOSING_DRAW_HANDLER_ID,
                     *LIBRARY_CHOICE_DRAW_HANDLERS, EMPTY_LIBRARY_WIN_HANDLER_ID,
                 }:
                     if component_map is None:
                         component_map = host._effective_static_component_key_map()
                     if program.key not in component_map.get(source.object_id, ()):
                         continue
-                effects.append(
-                    registry.replacement_effect(
-                        descriptor,
-                        DrawReplacementSourceContext(
-                            source_ref=source.ref,
-                            source_object_id=source.object_id,
-                            source_zone_change_counter=(
-                                source.zone_change_counter
-                            ),
-                            source_owner=source.owner,
-                            source_controller=source.controller,
-                            component_id=(
-                                f"{program.key}:{descriptor_index}"
-                            ),
-                        ),
-                    )
+                effect = registry.replacement_effect(
+                    descriptor,
+                    DrawReplacementSourceContext(
+                        source_ref=source.ref, source_object_id=source.object_id,
+                        source_zone_change_counter=source.zone_change_counter,
+                        source_owner=source.owner, source_controller=source.controller,
+                        component_id=f"{program.key}:{descriptor_index}",
+                    ),
                 )
+                if handler_id == OPPOSING_DRAW_HANDLER_ID:
+                    from ..rules.private_opponent_top_exile import exile_opponents
+
+                    # Each option replaces the same draw. Once selected, is_draw
+                    # becomes false, excluding all alternatives for this event.
+                    opponents = exile_opponents(host, player)
+                    for seat in opponents:
+                        effects.append(replace(
+                            effect, effect_id=f"{effect.effect_id}:opponent:{seat}",
+                            label=f"{source.ref}: exile the top card of opponent {seat}'s library face down",
+                        ))
+                else:
+                    effects.append(effect)
     return tuple(sorted(effects, key=lambda value: value.effect_id))
 
 

@@ -138,8 +138,11 @@ def dependency_gate(
             return DependencyGate(blockers=(*blockers, *missing.blockers), capabilities=missing.capabilities)
     if capability_registry is None and capabilities:
         from ..rules.clash import CLASH_CAPABILITY
+        from ..rules.source_counter_distribution import LIFE_GAINED_COUNTER_CAPABILITY
+        from ..turn_skip_model import UPKEEP_SKIP_CAPABILITY
 
-        if CLASH_CAPABILITY in capabilities:
+        if (CLASH_CAPABILITY in capabilities or LIFE_GAINED_COUNTER_CAPABILITY in capabilities
+                or UPKEEP_SKIP_CAPABILITY in capabilities):
             missing = explicit_capabilities_gate(
                 capabilities, capability_registry=None, capability_profile=capability_profile,
             )

@@ -507,7 +507,9 @@ def intrinsic_subject_replacement_effects(
             raise SemanticNodeError("Printed and granted Read Ahead chapters disagree")
         return ()
 
-    if isinstance(handler, (CountedCreatureTypeEntryDesignationHandler, EntryOpponentDesignationHandler,
+    from .entry_designations import LinkedLifeEntryHandler
+
+    if isinstance(handler, (LinkedLifeEntryHandler, CountedCreatureTypeEntryDesignationHandler, EntryOpponentDesignationHandler,
                             LinkedGraveyardEntryHandler, EntryCounterTransferHandler, DayNightEntryHandler,
                             ChosenBasicLandEntryHandler, EntryRadChoiceHandler)):
         return handler.subject_replacement_effects(

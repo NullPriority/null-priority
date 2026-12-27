@@ -218,7 +218,7 @@ def _printed_designations(effects, *, copy_possible):
     from ..entry_designations import EntryDesignationKind
     from ..replacement.operations import SetField
 
-    fields = {kind.event_field for kind in EntryDesignationKind}
+    fields = {kind.event_field for kind in EntryDesignationKind} | {"entry_linked_life"}
     return tuple(
         replace(effect, conditions={**effect.conditions, "entry_copy_form": {"eq": None}})
         if "entry_copy_form" not in effect.conditions and any(

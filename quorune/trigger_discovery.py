@@ -653,6 +653,11 @@ def semantic_event_matches(
     )
     if not event_matches or program.active_zone != event_source_zone(event, source_zone or source.zone):
         return False
+    if event == "step.begin" and any("upkeep_skip_choice" in effect for effect in program.effects):
+        from .rules.trigger_source_information import trigger_public_predicate_value
+
+        if not trigger_public_predicate_value(host, "player_is_source_opponent", source=source, context=context):
+            return False
     source_match = match_trigger_source(
         host, program, source, event, context, self_event=self_event, departure_events=_DEPARTURE_EVENTS,
     )
@@ -1053,12 +1058,14 @@ def _semantic_trigger_context(
     from .rules.departure_counter_transfer import DEPARTURE_COUNTER_SNAPSHOT_FIELD, DEPARTURE_COUNTER_TRANSFER_COVERAGE
     from .rules.treasure_paid_cast import CAPABILITY as TREASURE_PAID_CAST_CAPABILITY
     from .rules.amass_capability_shapes import CAST_AMASS_CAPABILITY
-    from .rules.cast_spell_color_counters import CAPABILITY as CAST_COLOR_COUNTER_CAPABILITY
+    from .rules.cast_spell_color_counters import (
+        CAPABILITY as CAST_COLOR_COUNTER_CAPABILITY, LIFE_CAPABILITY as CAST_COLOR_LIFE_CAPABILITY,
+    )
 
     from .rules.legendary_hand_reveal import CAPABILITY as LEGENDARY_HAND_REVEAL
 
     if {TREASURE_PAID_CAST_CAPABILITY, CAST_AMASS_CAPABILITY, CAST_COLOR_COUNTER_CAPABILITY,
-        LEGENDARY_HAND_REVEAL}.intersection(program.capability_dependencies):
+        CAST_COLOR_LIFE_CAPABILITY, LEGENDARY_HAND_REVEAL}.intersection(program.capability_dependencies):
         stack_context["event_context"] = copy.deepcopy(dict(context))
 
     if DEPARTURE_COUNTER_TRANSFER_COVERAGE not in program.coverage:
@@ -1717,6 +1724,11 @@ def dispatch_semantic_event(
             )
             if "consume_evoked_marker" in program.coverage:
                 source.annotations.pop("evoked", None)
+    if triggered:
+        from .rules.attack_trigger_copy import ENTRY_EVENT, append_entry_trigger_observers
+
+        if event != ENTRY_EVENT:
+            append_entry_trigger_observers(host, event, context, triggered, participation_sources)
     if trigger_batch is not None:
         trigger_batch.extend(triggered)
     elif triggered:

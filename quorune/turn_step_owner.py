@@ -587,7 +587,6 @@ class TurnStepOwner:
         if first.kind == "combat":
             return _COMBAT_START_INDEX
         if first.kind == "main":
-            self.state.inserted_main_phase_count += 1
             return _COMBAT_END_INDEX
         if extra is None or not extra.pending:
             raise StateInvariantError("The additional beginning phase lost its canonical queue")
@@ -630,7 +629,7 @@ class TurnStepOwner:
             from .turn_skip_replacements import schedule_skip_then_lose_life
             return schedule_skip_then_lose_life(self._host, seat, spec.boundary, spec.amount)
         seat = self.turn_anchor(seat)
-        if spec.scope is TurnSkipScope.THIS_TURN and (
+        if spec.scope.binds_current_turn and (
             self.state.active_player is None
             or seat not in TeamCombat.turn_members(self.state, self.state.active_player)
         ):
@@ -642,7 +641,7 @@ class TurnStepOwner:
         if previous is None:
             grant = ScheduledTurnSkip(
                 self._host._next_ref("TS"), seat, spec,
-                self.state.turn_sequence if spec.scope is TurnSkipScope.THIS_TURN else None,
+                self.state.turn_sequence if spec.scope.binds_current_turn else None,
             )
             self.state.scheduled_turn_skips.append(grant)
         else:
@@ -656,7 +655,7 @@ class TurnStepOwner:
         return grant
 
     def consume_skip(self, grant: ScheduledTurnSkip) -> None:
-        if grant.spec.scope is TurnSkipScope.ALL_OF_NEXT_TURN:
+        if grant.spec.scope.repeats:
             return
         index = self.state.scheduled_turn_skips.index(grant)
         if grant.spec.count == 1:
@@ -918,7 +917,12 @@ class TurnStepOwner:
 
     def _enter_scheduled_main(self, phase: str, step: str) -> None:
         schedule = self.state.main_phase_combat_schedule
-        if (phase, step) == (POSTCOMBAT_MAIN, "main") and schedule is not None and schedule.active_phase == POSTCOMBAT_MAIN:
+        queue = self.state.main_phase_extra_combats
+        if (phase, step) == (POSTCOMBAT_MAIN, "main") and (
+            schedule is not None and schedule.active_phase == POSTCOMBAT_MAIN
+            or queue is not None and queue.engaged and queue.reached_added_main
+        ):
+            # Count only real entries. A proposed inserted main can itself be skipped.
             self.state.inserted_main_phase_count += 1
         if (phase, step) == (POSTCOMBAT_MAIN, "main") and self.state.delayed_triggers:
             from .rules.main_phase_combat_runtime import pending_second_main_grants

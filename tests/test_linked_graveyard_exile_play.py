@@ -1,6 +1,11 @@
 """Native linked-opponent redirection, own-turn play and the typed Ward price."""
 
+import json
 import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+from test_draw_exile_play import choose_opposing_draw
+from quorune.semantic_runtime.linked_exile_play import controller_linked_exile_play_permissions
 from dataclasses import replace
 import unittest
 
@@ -24,6 +29,9 @@ class LinkedGraveyardExilePlayTests(InheritedNativeFixture, unittest.TestCase):
         sources=(
             'bound-effect-program-cards.json',
             'linked-graveyard-exile-play-cards.json',
+            'draw-exile-play-cards.json',
+            'pinned-ci-backfill-part-01-cards.json',
+            'reflexive-payment-cards.json',
             'state-qualified-zone-cards.json',
             'cast-target-copy-cards.json',
             'graveyard-exile-replacement-cards.json',
@@ -217,3 +225,112 @@ class LinkedGraveyardExilePlayTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.replay(game, load=True)
+
+    def private_draw(self, seed, name, *, reserve=None, flicker=False):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Shared Fate", seat="D", ref="provider")
+        draw = self.add(game.engine, "Reach Through Mists", zone="hand")
+        top = self.add(game.engine, name, seat="B", zone="library", ref="private-top")
+        top.known_to = []
+        top.revealed_to = []
+        blink = None
+        if flicker:
+            blink = self.add(game.engine, "Flicker of Fate", zone="hand")
+            self.add(game.engine, "Shared Fate", seat="C", ref="other-provider")
+        mana = dict(reserve or {})
+        mana["U"] = mana.get("U", 0) + 1
+        self.start(game, source, draw, top, mana=mana)
+        self.cast_for(game, "A", draw, reserve=reserve)
+        self.assertEqual("draw.replacement", self.resolve(game).kind)
+        choose_opposing_draw(self, game, source, "B")
+        self.settle(game)
+        self.assert_link(game, top, source)
+        self.priority(game, "A")
+        return game, source, top, blink
+
+    def assert_private_draw(self, game, top):
+        current = self.card(game, top)
+        self.assertTrue(current.face_down)
+        for principal in ("pilot:A", "pilot:B", "pilot:C", "pilot:D", "spectator"):
+            packet = game.packet(principal, full=True)
+            row, = [item for item in packet["state"]["players"]["B"]["ex"] if item["id"] == current.ref]
+            if principal == "pilot:A":
+                self.assertEqual(current.printed_name, row["n"])
+            else:
+                self.assertEqual({"id": current.ref, "n": "?", "fd": 1}, row)
+                self.assertNotIn(current.printed_name, json.dumps(packet))
+                self.assertNotIn(current.ref, json.dumps(packet.get("events", ())))
+
+    def test_opposingdraw_normal_land_play(self):
+        from quorune.rules.source_land_plays import source_land_play_choices
+
+        game, _, top, _ = self.private_draw(4063101, "Lonely Sandbar", reserve={"U": 1})
+        self.assert_private_draw(game, top)
+        current = self.card(game, top)
+        quota, = source_land_play_choices(game.engine, "A", current)
+        self.assertIsInstance(quota, str)
+        for seat in "BCD":
+            self.assertEqual((), source_land_play_choices(game.engine, seat, current))
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        self.assertFalse(any(row["id"].startswith("activate:" + top.ref + ":") for row in actions))
+        self.assertNotIn(top.object_id, game.state.players["A"].zones["hand"])
+        hand_land = next(game.state.cards[oid] for oid in game.state.players["A"].zones["hand"]
+                         if game.state.cards[oid].printed_name == "Generic Bound Plains")
+        self.assertIn("play-land:" + hand_land.ref, {row["id"] for row in actions})
+        command = {"action_id": "play-land:" + top.ref}
+        self.assertIn(command["action_id"], {row["id"] for row in actions})
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        played = self.card(game, top)
+        self.assertEqual(("battlefield", "A", "B", False), (played.zone, played.controller, played.owner, played.face_down))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {"action_id": "play-land:" + hand_land.ref})
+        self.replay(game, load=True)
+
+    def test_opposingdraw_paid_spell_and_hand_boundaries(self):
+        game, _, top, _ = self.private_draw(4063102, "Grizzly Bears", reserve={"C": 2})
+        self.assertNotIn(top.object_id, game.state.players["A"].zones["hand"])
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:A", {"action_id": "cast:" + top.ref, "pay": "auto"},
+        )
+        self.assertEqual("exile", self.card(game, top).zone)
+        game, _, top, _ = self.private_draw(4063103, "Grizzly Bears", reserve={"C": 1, "G": 1})
+        before = game.state.players["A"].life
+        self.cast_for(game, "A", top)
+        self.assertEqual(0, game.state.players["A"].mana_pool["G"])
+        self.assertEqual(0, game.state.players["A"].mana_pool["C"])
+        self.assertEqual(before, game.state.players["A"].life)
+        self.assertIsNone(self.resolve(game))
+        played = self.card(game, top)
+        self.assertEqual(("battlefield", "A", "B", False), (played.zone, played.controller, played.owner, played.face_down))
+        self.replay(game, load=True)
+
+    def test_opposingdraw_persistent_visibility(self):
+        game, _, top, _ = self.private_draw(4063104, "Grizzly Bears")
+        self.assert_private_draw(game, top)
+        self.until(game, lambda g: g.state.active_player == "B" and g.state.step == "upkeep")
+        game = self.replay(game, load=True)
+        self.assert_private_draw(game, top)
+        for seat in "ABCD":
+            grants = controller_linked_exile_play_permissions(game.engine, seat, self.card(game, top))
+            self.assertEqual(seat == "A", bool(grants))
+        card = self.card(game, top)
+        game.engine.move_card(card.object_id, "hand", log=False)
+        game.engine.move_card(card.object_id, "exile", log=False)
+        self.assertFalse(controller_linked_exile_play_permissions(game.engine, "A", self.card(game, top)))
+
+    def test_opposingdraw_source_identity(self):
+        game, source, top, blink = self.private_draw(
+            4063105, "Grizzly Bears", reserve={"C": 2, "G": 1, "W": 1}, flicker=True,
+        )
+        self.assertEqual("cast:" + top.ref, self.action(game, "A", top)["id"])
+        original = source.logical_object_id
+        self.cast_for(game, "A", blink, [source.ref], reserve={"C": 1, "G": 1})
+        self.assertIsNone(self.resolve(game))
+        self.priority(game, "A")
+        game = self.replay(game, load=True)
+        self.assertNotEqual(original, self.card(game, source).logical_object_id)
+        self.assert_private_draw(game, top)
+        self.assertFalse(controller_linked_exile_play_permissions(game.engine, "A", self.card(game, top)))
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:A", {"action_id": "cast:" + top.ref, "pay": "auto"},
+        )

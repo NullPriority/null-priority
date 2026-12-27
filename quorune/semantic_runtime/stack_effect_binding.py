@@ -863,10 +863,15 @@ def _bind_event_resolution_results(host, item, raw_effect):
             raise SemanticNodeError(str(exc)) from exc
     if occurrence := _bind_original_occurrence_result(host, item, raw_effect):
         return occurrence
-    from ..rules.cast_spell_color_counters import FIELD as CAST_COLOR_COUNTER_FIELD, bind_cast_spell_color_counters
+    from ..rules.cast_spell_color_counters import (
+        FIELD as CAST_COLOR_COUNTER_FIELD, LIFE_FIELD as CAST_COLOR_LIFE_FIELD,
+        bind_cast_spell_color_counters, bind_cast_spell_color_life,
+    )
 
-    if CAST_COLOR_COUNTER_FIELD in raw_effect:
+    if CAST_COLOR_COUNTER_FIELD in raw_effect or CAST_COLOR_LIFE_FIELD in raw_effect:
         try:
+            if CAST_COLOR_LIFE_FIELD in raw_effect:
+                return item, bind_cast_spell_color_life(host, item, raw_effect)
             return item, bind_cast_spell_color_counters(host, item, raw_effect)
         except (TypeError, ValueError, KeyError) as exc:
             raise SemanticNodeError(str(exc)) from exc

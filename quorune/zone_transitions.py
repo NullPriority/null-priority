@@ -1340,6 +1340,8 @@ class ZoneTransitionOwner:
 
             commit_spell_control(self.host, card)
         from .entry_results import commit_entry_designations
+        from .semantic_runtime.entry_designations import commit_linked_entry_life
+        commit_linked_entry_life(self.host, plan.prepared_replacement, card)
         commit_entry_designations(self.host, card, color=plan.prepared_replacement.entry_chosen_color,
                                   creature_type=plan.prepared_replacement.entry_chosen_creature_type,
                                   card_name=plan.prepared_replacement.entry_chosen_card_name,

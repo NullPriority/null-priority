@@ -67,6 +67,8 @@ def scope_entry_designation_faces(
         face = _scope_entry_player_pair(_scope_entry_opponent_pair(_compose_self_chosen_subtype_entry(original)))
         face = _scope_restricted_name_writer(face)
         face = scope_basic_land_entry_pair(_scope_resolving_land_name(_scope_entry_card_name(face)))
+        from .entry_pay_life_counters import linked_life_face_nodes
+        face = linked_life_face_nodes(face)
         face = _scope_chosen_entry_token_copy(_scope_entry_number_cast_pair(face))
         face = _scope_anchor_choices(face)
         duplicates = _colliding_designations(

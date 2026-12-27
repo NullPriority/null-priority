@@ -6,6 +6,7 @@ import {
   activeVariants,
   copyTargetGroups,
   copyTargetSlots,
+  COUNTER_ALLOCATION_FIELD,
   list,
   MANA_POOL_PAYMENT_FIELD,
   orderedPartitionNames,
@@ -428,13 +429,18 @@ export function fieldErrors(field: ChoiceField, values: ChoiceValues, compatibil
     });
     if (missingFlagbearer) errors.push("Choose at least one Flagbearer as a target.");
     const allocation = selectedTargetAllocation(field, values);
+    if (!allocation && record(schema[COUNTER_ALLOCATION_FIELD]).schema_version === 3) {
+      errors.push("The counter limit is unavailable. Refresh the current choice.");
+    }
     if (allocation) {
-      const { counters, refs, shares, total } = allocation;
+      const { counters, refs, shares, total, upTo } = allocation;
       const amounts = refs.map((ref) => shares[ref]);
+      const assigned = amounts.reduce<number>((sum, amount) => sum + Number(amount), 0);
       if (Object.keys(shares).length !== refs.length
           || amounts.some((amount) => typeof amount !== "number" || !Number.isSafeInteger(amount) || amount < 1)
-          || amounts.reduce<number>((sum, amount) => sum + Number(amount), 0) !== (refs.length ? total : 0)) {
-        errors.push(counters ? "Assign at least one counter to each chosen target and use all three counters."
+          || (upTo ? assigned > total : assigned !== (refs.length ? total : 0))) {
+        errors.push(upTo ? `Assign at least one counter per chosen target and at most ${total} in total.`
+          : counters ? "Assign at least one counter to each chosen target and use all three counters."
           : `Assign at least 1 damage to each chosen target and use exactly ${total} damage.`);
       }
     }

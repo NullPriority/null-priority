@@ -16,8 +16,6 @@ KIRRI_CAPS = ('card.return.own_graveyard_to_owner_hand', 'static.tribal_lord_non
 KIRRI_DEPS = ('card.return.own_graveyard_to_owner_hand', 'trigger.placement.apnap')
 KYNAIOS_CAPS = ('trigger.end_step.simultaneous_secret_land_drop_opponent_draw', 'trigger.placement.apnap', 'zone.change.destination_replacement')
 KYNAIOS_DEPS = ('trigger.placement.apnap', 'zone.change.destination_replacement')
-LAZOTEP_QUARRY_CAPS = ('activated.sorcery.exile_mv_x_creature_create_zombie_copy', 'card.exile.public_graveyard', 'token.creation.fixed_copy', 'zone.change.destination_replacement')
-LAZOTEP_QUARRY_DEPS = ('card.exile.public_graveyard', 'token.creation.fixed_copy', 'zone.change.destination_replacement')
 LEGIONS_TO_ASHES_CAPS = ('permanent.exile.effect', 'spell.exile_target_nonland_and_same_name_tokens', 'zone.change.destination_replacement')
 LEGIONS_TO_ASHES_DEPS = ('permanent.exile.effect', 'zone.change.destination_replacement')
 LOAMCRAFTER_FAUN_CAPS = ('card.return.own_graveyard_to_owner_hand', 'trigger.etb.optional_land_discard_reflexive_regrow', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
@@ -31,7 +29,6 @@ from quorune.rules.p2_b36 import (
     CAPABILITY_KEFKA_END_STEP_GRAVEYARD_CAST,
     CAPABILITY_KIRRI_PLANT_TREEFOLK_LORD_AND_REGROW,
     CAPABILITY_KYNAIOS_GROUP_LAND_DROP_DRAW,
-    CAPABILITY_LAZOTEP_QUARRY_ETERNALIZE,
     CAPABILITY_LEGIONS_TO_ASHES_EXILE,
     CAPABILITY_LOAMCRAFTER_REFLEXIVE_REGROW,
     CAPABILITY_LOAMING_SHAMAN_SHUFFLE,
@@ -64,7 +61,6 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] 
     ("Kefka, Dancing Mad", CAPABILITY_KEFKA_END_STEP_GRAVEYARD_CAST, KEFKA_DEPS, KEFKA_CAPS),
     ("Kirri, Talented Sprout", CAPABILITY_KIRRI_PLANT_TREEFOLK_LORD_AND_REGROW, KIRRI_DEPS, KIRRI_CAPS),
     ("Kynaios and Tiro of Meletis", CAPABILITY_KYNAIOS_GROUP_LAND_DROP_DRAW, KYNAIOS_DEPS, KYNAIOS_CAPS),
-    ("Lazotep Quarry", CAPABILITY_LAZOTEP_QUARRY_ETERNALIZE, LAZOTEP_QUARRY_DEPS, LAZOTEP_QUARRY_CAPS),
     ("Legions to Ashes", CAPABILITY_LEGIONS_TO_ASHES_EXILE, LEGIONS_TO_ASHES_DEPS, LEGIONS_TO_ASHES_CAPS),
     ("Loamcrafter Faun", CAPABILITY_LOAMCRAFTER_REFLEXIVE_REGROW, LOAMCRAFTER_FAUN_DEPS, LOAMCRAFTER_FAUN_CAPS),
     ("Loaming Shaman", CAPABILITY_LOAMING_SHAMAN_SHUFFLE, LOAMING_SHAMAN_DEPS, LOAMING_SHAMAN_CAPS),
@@ -99,7 +95,7 @@ class P2WireB36CompilerTests(unittest.TestCase):
 
     def test_p2_wire_b36_handlers_discovered(self) -> None:
         assert_p2_handlers_discovered(
-            self, discover_p2_face_handlers, "p2_wire_b36", FAMILY_CARDS
+            self, discover_p2_face_handlers, "p2_wire_b36", set(FAMILY_CARDS) - {"Lazotep Quarry"}
         )
 
     def test_p2_wire_b36_all_cards_exact_with_caps(self) -> None:
@@ -153,10 +149,15 @@ class P2WireB36CompilerTests(unittest.TestCase):
         self.assertEqual(lazotep_ir.faces[0].nodes[1].template_id, "activated-mana-fixed-output-v1")
         self.assertTrue(lazotep_ir.faces[0].nodes[0].lowerable)
         self.assertTrue(lazotep_ir.faces[0].nodes[1].lowerable)
-        self.assertFalse(lazotep_ir.faces[0].nodes[2].lowerable)
+        self.assertTrue(lazotep_ir.faces[0].nodes[2].lowerable)
 
     def test_p2_wire_b36_fail_closed_without_caps_or_none(self) -> None:
-        for card_name, cap_id, _, _ in _WIRED_CAP_SPECS:
+        from quorune.rules.graveyard_exile_tokens import DESERT_COPY_CAPABILITY
+
+        # The migrated ability still requires its own explicit capability.
+        checks = [(name, capability) for name, capability, _, _ in _WIRED_CAP_SPECS]
+        checks.append(("Lazotep Quarry", DESERT_COPY_CAPABILITY))
+        for card_name, cap_id in checks:
             with self.subTest(card=card_name):
                 record = self.db.lookup(card_name)
                 reg_missing = registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id)

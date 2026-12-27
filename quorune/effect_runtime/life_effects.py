@@ -27,7 +27,7 @@ from ..life_change import (
     summarize_life_change_batch,
 )
 from ..life_state import (
-    _current_life,
+    _current_life, LifeStateError, PreparedLifePayment, prepare_life_payment, commit_life_payment,
     LifeChange,
 )
 from ..object_query import exact_numeric_characteristic
@@ -643,6 +643,23 @@ def apply_fractional_life_loss(host, effect, *, actor, operation, reason):
         {'players': list(players), 'deltas': {seat: result.for_player(seat).delta for seat in players},
          'fraction': fraction.to_dict(), **result.to_dict()}, importance=2, changed_players=list(result.changed_players))
     return sum(result.for_player(seat).resolved_loss for seat in players)
+
+
+def prepare_linked_entry_payment(host, player: str, amount: int) -> PreparedLifePayment:
+    """Validate the prospective controller's price without changing the entrant or player."""
+    try:
+        return prepare_life_payment(host, player, amount)
+    except LifeStateError as exc:
+        raise GameRuleError(str(exc)) from exc
+
+
+def commit_linked_entry_payment(host, payment: PreparedLifePayment, *, source_ref: str) -> int:
+    """Return the price paid, even when the resulting life loss was replaced."""
+    try:
+        commit_life_payment(host, payment, source_ref=source_ref)
+    except LifeStateError as exc:
+        raise GameRuleError(str(exc)) from exc
+    return payment.amount
 
 
 def apply_life_loss(host, effect, *, actor, operation, reason):

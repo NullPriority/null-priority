@@ -63,7 +63,7 @@ from .entry_choices import ReadAheadEntryChoiceHandler, RiotEntryChoiceHandler, 
 from .tribute import TributeEntryHandler
 from .entry_designations import (
     CountedCreatureTypeEntryDesignationHandler, EntryCardNameHandler, EntryDesignationHandler,
-    EntryNumberDesignationHandler, LimitedCreatureTypeEntryDesignationHandler, LinkedCardTypeEntryHandler,
+    EntryNumberDesignationHandler, LinkedLifeEntryHandler, LimitedCreatureTypeEntryDesignationHandler, LinkedCardTypeEntryHandler,
     LinkedProtectionCardTypeEntryHandler,
     CountedEntryOpponentHandler, EntryOpponentDesignationHandler, EntryPairDesignationHandler, EntryPlayerDesignationHandler,
     EntryControlOpponentHandler, SelfChosenSubtypeEntryHandler,
@@ -208,6 +208,7 @@ def default_zone_change_replacement_registry(
             FixedEntryConditionReplacementHandler(),
             EntryDesignationHandler(),
             EntryNumberDesignationHandler(),
+            LinkedLifeEntryHandler(),
             LinkedCardTypeEntryHandler(),
             LinkedProtectionCardTypeEntryHandler(),
             EntryCardNameHandler(),

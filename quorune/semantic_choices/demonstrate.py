@@ -46,9 +46,16 @@ def _copy_instruction(state, actor):
 
 
 def _opponents(state, query):
+    from ..rules.influence import ChoiceKind, InfluenceChoice
+
     try:
-        return state.opponents(getattr(query, 'active_seats', query.seats),
-                               getattr(query, 'team_groups', ()))
+        candidates = state.opponents(getattr(query, 'active_seats', query.seats),
+                                     getattr(query, 'team_groups', ()))
+        # The controller chooses a player. An opponent is neither a target
+        # nor a substitute chooser eligible for an out-of-range fallback.
+        selection = InfluenceChoice(state.actor, state.actor, ChoiceKind.PLAYER)
+        snapshot = getattr(query, 'influence_snapshot', None)
+        return tuple(seat for seat in candidates if selection.authorize(snapshot, seat))
     except ValueError as exc:
         raise SemanticChoiceError(str(exc)) from exc
 

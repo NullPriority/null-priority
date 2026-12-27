@@ -78,7 +78,7 @@ class EventSpellCopyCompilerTests(unittest.TestCase):
                     resolve_event_spell_copy_source(host, changed)
                 self.assertEqual([], host.state.stack)
         for field, value in (("targets", ["B", ""]), ("targets", ["B", "B"]), ("modes", [""])):
-            with self.subTest(field=field):
+            with self.subTest(field=field, value=value):
                 changed = deepcopy(effect)
                 changed["copy_source"]["stack_item"][field] = value
                 with self.assertRaises(ValueError):

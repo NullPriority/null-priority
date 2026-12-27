@@ -161,6 +161,7 @@ impl VerifiedCheckpoint {
             previous: self,
             edits: BTreeMap::new(),
             additions: Vec::new(),
+            last_step_skip: None,
         }
     }
 }
@@ -169,6 +170,9 @@ pub struct CheckpointDraft<'a> {
     previous: &'a VerifiedCheckpoint,
     edits: BTreeMap<String, Option<Box<RawValue>>>,
     additions: Vec<Box<RawValue>>,
+    // The event journal is external to checkpoint state. Keep the cursor for
+    // consecutive proposals in this draft only, never as a new v3 wire field.
+    pub(crate) last_step_skip: Option<(u64, u64)>,
 }
 
 pub struct EncodedCheckpoint {

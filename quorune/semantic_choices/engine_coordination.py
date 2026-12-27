@@ -69,7 +69,7 @@ class SemanticChoiceCoordinationMixin(
         from .optional_effect import require_optional_choice_source
 
         scoped_defender_library(self, stack_item, actor, choice_effect)
-        require_optional_choice_source(self, stack_item, actor, choice_effect)
+        require_optional_choice_source(self, stack_item, actor, choice_effect, response=response)
         named_copy_choices = (
             remaining_names(self, stack_item, actor)
             if uses_named_copy(choice_effect) and choice_effect.get("stage") is None else ()
@@ -498,6 +498,13 @@ class SemanticChoiceCoordinationMixin(
             item = choice_parent(self, continuation)
         except SemanticChoiceError as exc:
             raise GameRuleError(str(exc)) from exc
+        if item.kind == "triggered_ability":
+            from ..semantic_runtime.scheduled_turn_skip import require_upkeep_skip_resume
+
+            try:
+                require_upkeep_skip_resume(self, item, decision, continuation, handler)
+            except (TypeError, ValueError, KeyError) as exc:
+                raise GameRuleError(str(exc)) from exc
         _require_round_responder(handler, continuation, decision)
         seat, response = completion_actor_and_response(decision, item.controller)
         if complete_contribution_mana_choice(self, decision, item, continuation, response):

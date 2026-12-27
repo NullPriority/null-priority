@@ -398,7 +398,7 @@ def activated_ability_cost_capabilities(
     if announced_hand_discard_choice(ability) is not None:
         additional.append(ANNOUNCED_HAND_DISCARD_CAPABILITY)
     if ability.announced_x_symbols is not None:
-        from ..activation_x import activation_x_capabilities, has_controlled_land_return_x_price
+        from ..activation_x import DESERT_COPY_COST, activation_x_capabilities, has_controlled_land_return_x_price
         from ..activation_x import ARTIFACT_TAP_X_CAPABILITY, announced_artifact_tap_choice
         from ..rules.announced_artifact_copy import paid_graveyard_copy_ability
         selected_tap = announced_artifact_tap_choice(ability)
@@ -406,7 +406,8 @@ def activated_ability_cost_capabilities(
             additional.append(ARTIFACT_TAP_X_CAPABILITY)
         additional.extend(activation_x_capabilities(symbols=ability.announced_x_symbols,
             sacrifice_source=ability.sacrifice_source,
-            discard_cards=bool(ability.choices) and not selected_tap and not ability.mana_cost_options
+            discard_cards=bool(ability.choices) and ability.cost_text != DESERT_COPY_COST
+            and not selected_tap and not ability.mana_cost_options
             and not has_controlled_land_return_x_price(ability) and not paid_graveyard_copy_ability(ability),
             discard_source=ability.discard_source,
             exile_source=ability.exile_source))

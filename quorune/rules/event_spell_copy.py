@@ -300,6 +300,10 @@ def event_spell_copy_runtime_dependencies(program):
             elif value.get("op") == "copy_stack_item" and "copy_source" in value:
                 from .nonmana_activation_copy import uses_attached_activation_copy
 
+                from .attack_trigger_copy import uses_entry_copy
+
+                if uses_entry_copy(value):
+                    return  # The entry observer validates the entire program, including its original trigger.
                 if uses_attached_activation_copy(value):
                     return  # Independently checked by the activation observer.
                 if PERMANENT_SPELL_COPY_FIELD in value:

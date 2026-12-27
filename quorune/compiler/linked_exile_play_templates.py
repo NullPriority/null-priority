@@ -6,6 +6,7 @@ from hashlib import sha256
 from . import regex_working_set as re
 from .capability_gate_helpers import replace_with_trusted_gate
 from .dependency_gate import explicit_capabilities_gate
+from .draw_exile_play_templates import opposing_draw_pair
 from ..linked_exile_return_model import LINKED_ABILITY_BINDING_PREFIX
 from ..rules.linked_death_upkeep import SOURCE_COMBAT_DAMAGE, UPKEEP_CONDITION
 from ..rules.linked_exile_play import (
@@ -16,9 +17,11 @@ from ..rules.linked_exile_play import (
     LINKED_EXILE_PLAY_EVENT,
     MODE_COMBAT_DAMAGE_PLAYER_TOP,
     MODE_UPKEEP_OWN_TOP,
+    OPPOSING_DRAW_PAIR,
     OWN_BATTLEFIELD_PERMANENT_TARGET,
     PERMISSION_BASE_DEPENDENCIES,
     PERMISSION_OPPONENT_LIFE_DEPENDENCIES,
+    PERMISSION_OPPOSING_DRAW_DEPENDENCIES,
     PERMISSION_PER_PLAYER_DRAW_DEPENDENCIES,
     UPKEEP_EXILE_DEPENDENCIES,
     LinkedExilePlaySpec,
@@ -32,7 +35,9 @@ from ..replacement.immutable import FrozenMap
 from ..rules.source_references import SourceReferenceSpec
 from ..semantic_runtime.draw_exile_play import (
     LINKED_DRAW_EXILE_PLAY_DEPENDENCIES,
+    OPPOSING_DRAW_DEPENDENCIES,
     linked_draw_exile_play_descriptor,
+    opposing_draw_descriptor,
 )
 
 _UPKEEP_TOP_EXILE = "at the beginning of your upkeep, exile the top card of your library."
@@ -224,19 +229,25 @@ def _match_per_player_static_reader(node, source_name: str) -> bool:
 
 def _lower_draw_exile_pair(nodes, residuals, *, source_name, oracle_id, face_id,
                            capability_registry, capability_profile):
-    producers = [node for node in nodes if _match_draw_exile_producer(node)]
-    readers = [node for node in nodes if _match_per_player_static_reader(node, source_name)]
-    if len(producers) != 1 or len(readers) != 1:
-        return nodes
-    (producer,) = producers
-    (reader,) = readers
+    opposing = opposing_draw_pair(nodes)
+    if opposing:
+        producer, reader = nodes
+        binding = OPPOSING_DRAW_PAIR
+    else:
+        producers = [node for node in nodes if _match_draw_exile_producer(node)]
+        readers = [node for node in nodes if _match_per_player_static_reader(node, source_name)]
+        if len(producers) != 1 or len(readers) != 1:
+            return nodes
+        (producer,) = producers
+        (reader,) = readers
+        binding = _binding_id(oracle_id, face_id, producer.span.line, reader.span.line)
     producer_gate = explicit_capabilities_gate(
-        LINKED_DRAW_EXILE_PLAY_DEPENDENCIES,
+        OPPOSING_DRAW_DEPENDENCIES if opposing else LINKED_DRAW_EXILE_PLAY_DEPENDENCIES,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
     reader_gate = explicit_capabilities_gate(
-        PERMISSION_PER_PLAYER_DRAW_DEPENDENCIES,
+        PERMISSION_OPPOSING_DRAW_DEPENDENCIES if opposing else PERMISSION_PER_PLAYER_DRAW_DEPENDENCIES,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
@@ -244,9 +255,22 @@ def _lower_draw_exile_pair(nodes, residuals, *, source_name, oracle_id, face_id,
         producer_gate.blockers or producer_gate.closure is None
         or reader_gate.blockers or reader_gate.closure is None
     ):
+        if opposing:
+            # Retain existing blockers and name the unmet capability at its own printed span.
+            blocked = {}
+            for node, gate in ((producer, producer_gate), (reader, reader_gate)):
+                if gate.blockers:
+                    ids = gate.blocked_residuals(
+                        residuals, text=node.text, span=node.span,
+                        reason="The private draw replacement and its paired play permission require trusted capabilities",
+                    )
+                    blocked[node.node_id] = replace(
+                        node, exact=False, lowerable=False, residual_ids=(*node.residual_ids, *ids),
+                    )
+            return [blocked.get(node.node_id, node) for node in nodes]
         return nodes
-    binding = _binding_id(oracle_id, face_id, producer.span.line, reader.span.line)
-    spec = LinkedExilePlaySpec(binding, per_player_same_turn=True)
+    spec = LinkedExilePlaySpec(binding, per_player_same_turn=not opposing)
+    descriptor = opposing_draw_descriptor() if opposing else linked_draw_exile_play_descriptor(binding)
     retired = set(producer.residual_ids).union(reader.residual_ids)
     residuals[:] = [value for value in residuals if value.residual_id not in retired]
     lowered = {
@@ -258,8 +282,8 @@ def _lower_draw_exile_pair(nodes, residuals, *, source_name, oracle_id, face_id,
             event_condition=None,
             target_schema=None,
             effects=(),
-            handlers=(linked_draw_exile_play_descriptor(binding),),
-            template_id="linked-draw-exile-play-replacement-v1",
+            handlers=(descriptor,),
+            template_id="opponent-draw-private-exile-v1" if opposing else "linked-draw-exile-play-replacement-v1",
             mechanics=("cr-607-linked-abilities", "cr-614-replacement-effects"),
         ),
         reader.node_id: replace_with_trusted_gate(
@@ -271,7 +295,8 @@ def _lower_draw_exile_pair(nodes, residuals, *, source_name, oracle_id, face_id,
             target_schema=None,
             effects=(),
             handlers=(spec.descriptor(),),
-            template_id="linked-exile-play-per-player-turn-permission-v1",
+            template_id=("linked-private-exiler-play-v1" if opposing
+                         else "linked-exile-play-per-player-turn-permission-v1"),
             mechanics=("cr-607-linked-abilities",),
         ),
     }

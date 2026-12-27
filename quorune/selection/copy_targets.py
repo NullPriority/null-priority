@@ -394,6 +394,34 @@ def materialize_optional_stack_target_change(host, effect, response):
     }}
 
 
+def validate_entry_copy_announcement(host: CopyTargetHost, item, schema):
+    """CR 707.10. Check the completed trigger before offering a copy, including zero-target modes."""
+    from ..announced_counter_allocation import (
+        ANNOUNCED_COUNTER_CONTEXT, COUNTER_ALLOCATION_FIELD,
+        read_announced_counter_shares, validate_announced_counter_schema,
+    )
+    from ..announced_damage import validate_copy_allocation
+
+    context = item.context
+    groups = context.get("target_groups", {})
+    snapshots = context.get("target_snapshots", {})
+    if context.get("trigger_target_selection_pending"):
+        raise ValueError("Copied entry trigger still has an outstanding announcement")
+    validate_copy_allocation(schema, item.targets, context)
+    if COUNTER_ALLOCATION_FIELD in (schema or {}) or ANNOUNCED_COUNTER_CONTEXT in context:
+        validate_announced_counter_schema(schema)
+        read_announced_counter_shares(context.get(ANNOUNCED_COUNTER_CONTEXT), count=len(item.targets))
+    if schema is None:
+        if item.targets or item.modes or groups or snapshots:
+            raise ValueError("Copied entry choices have no target schema")
+        return
+    if not isinstance(snapshots, Mapping) or set(snapshots) != set(item.targets):
+        raise ValueError("Copied entry trigger requires each original target identity")
+    original_copy_groups(host, schema, item.modes, item.targets, groups)
+    for ref in item.targets:
+        _announced_snapshot(host, snapshots, ref)
+
+
 def announced_copy_context(context: Mapping[str, Any]) -> dict[str, Any]:
     """CR 707.10. Preserve announcement facts, never a running resolution."""
     transient = {

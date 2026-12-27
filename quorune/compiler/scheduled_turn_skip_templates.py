@@ -143,6 +143,25 @@ def target_player_untap_skip_tap_template(text: str):
              FIXED_HOMOGENEOUS_TARGET_SET_MECHANIC, "tap-and-untap", "cr-115-targets"))
 
 
+def opponent_upkeep_skip_result(binding, body: str):
+    """The upkeep participant chooses on resolution, with no announced target."""
+    if (binding.variant != "each_opponent_upkeep" or binding.event.value != "step.begin"
+            or binding.active_zone != "battlefield" or body != binding.body
+            or binding.public_state_condition is not None
+            or " ".join(body.casefold().split()) != (
+                "that player chooses draw step, main phase, or combat phase. "
+                "the player skips each instance of the chosen step or phase this turn."
+            )):
+        return None
+    from ..replacement.immutable import FrozenMap
+    from ..rules.condition_schema_common import opponent_step_condition
+    from ..turn_skip_model import upkeep_skip_choice
+
+    if FrozenMap(binding.event_condition or {}) != FrozenMap(opponent_step_condition("upkeep")):
+        return None
+    return ("opponent-upkeep-boundary-choice-v1", (upkeep_skip_choice(),), None, (TURN_SKIP_MECHANIC,)), True
+
+
 def damage_player_turn_skip_result(binding, body: str):
     match = re.fullmatch(r"(?:That player skips|They skip) (?P<body>their .+)", body, re.I)
     if match is None:

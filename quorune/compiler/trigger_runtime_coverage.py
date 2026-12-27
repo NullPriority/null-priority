@@ -43,6 +43,8 @@ def fixed_typed_result_requires_current_ability(binding, template, required):
 
     if template == BASIC_OR_NAMED_TEMPLATE:
         return binding.variant == "source_enters_or_attacks"
+    if template == "opponent-upkeep-boundary-choice-v1":
+        return True
     if template == UNDAUNTED_GRANT_TEMPLATE:
         return True
     if OWNED_SUBTYPE_DEATH_DRAW in binding.public_capabilities:

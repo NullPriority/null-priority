@@ -45,3 +45,19 @@ fn scheduler_rejects_a_phase_grant_from_another_turn() {
     input["main_phase_extra_combats"] = Value::Null;
     assert!(serde_json::from_value::<TurnAdvanceState>(input).is_err());
 }
+
+#[test]
+fn no_attack_carries_held_triggers_but_cleanup_does_not() {
+    for (phase, step, index, target, carry) in [
+        ("combat", "declare_attackers", 5, "end_combat", true),
+        ("ending", "cleanup", 11, "cleanup", false),
+    ] {
+        let state: TurnAdvanceState = serde_json::from_value(json!({
+            "phase": phase, "step": step, "phase_index": index, "turn_sequence": 14
+        }))
+        .unwrap();
+        let plan = serde_json::to_value(state.advance().unwrap()).unwrap();
+        assert_eq!(plan["entry"]["step"], target);
+        assert_eq!(plan["entry"]["carry_held_triggers"], carry);
+    }
+}

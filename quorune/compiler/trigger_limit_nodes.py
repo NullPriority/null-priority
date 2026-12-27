@@ -98,6 +98,10 @@ def limited_trigger_node(*, line: str, material_line: str, compile_inner: Callab
     if match is None:
         return None
     if resolution_match is not None:
+        from .cast_spell_color_counter_nodes import cast_spell_color_life_node
+
+        if cast_life := cast_spell_color_life_node(line, material_line, arguments):
+            return cast_life
         if mill_tokens := _limited_mill_token_node(line, material_line, arguments):
             return mill_tokens
         if life_counters := _limited_life_gain_counter_node(line, material_line, arguments):

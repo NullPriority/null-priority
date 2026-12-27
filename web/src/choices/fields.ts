@@ -234,7 +234,11 @@ export function selectedTargetAllocation(field: ChoiceField, values: ChoiceValue
   const schema = record(field.schema);
   const counters = schema[COUNTER_ALLOCATION_FIELD] !== undefined;
   const name = counters ? COUNTER_ALLOCATION_FIELD : DAMAGE_ALLOCATION_FIELD;
-  const total = damageAllocationTotal(record(schema[name]), values);
+  const spec = record(schema[name]);
+  const upTo = counters && spec.schema_version === 3 && spec.up_to === true
+    && typeof spec.total === "number" && Number.isSafeInteger(spec.total)
+    && spec.total > 0 && spec.total <= 0x7fffffff && Object.keys(spec).length === 3;
+  const total = upTo ? Number(spec.total) : damageAllocationTotal(spec, values);
   if (total === undefined) return null;
   const targets = record(values[stringValue(field.name || "targets")]);
   const refs = selectedTargetGroups(field, values).flatMap((group) =>
@@ -243,7 +247,7 @@ export function selectedTargetAllocation(field: ChoiceField, values: ChoiceValue
   const shares = values[name] === undefined
     ? Object.fromEntries(refs.map((ref, index) => [ref, index === 0 ? total - refs.length + 1 : 1]))
     : record(values[name]);
-  return { name, counters, total, refs, shares };
+  return { name, counters, total, refs, shares, upTo };
 }
 
 export function updateModalTargetSelection(

@@ -1475,9 +1475,11 @@ class CharacteristicEvaluationHostMixin:
                 from .compiled_cast_timing import compiled_conditional_flash_stack_effects
                 from .semantic_runtime.battlefield_cascade_grants import stack_cascade_grant_effects
                 from .semantic_runtime.battlefield_ripple_grants import stack_ripple_grant_effects
+                from .rules.demonstrate import stack_demonstrate_grant_effects
 
                 runtime_effects = (*runtime_effects, *compiled_conditional_flash_stack_effects(self, card),
-                    *stack_cascade_grant_effects(self, card), *stack_ripple_grant_effects(self, card))
+                    *stack_cascade_grant_effects(self, card), *stack_ripple_grant_effects(self, card),
+                    *stack_demonstrate_grant_effects(self, card))
         if card.zone != "battlefield":
             if precomputed_off_bf is not None:
                 runtime_effects = (*runtime_effects, *precomputed_off_bf)

@@ -679,10 +679,17 @@ def require_cast_reveal_choice_source(host, item, actor, effect):
         raise SemanticChoiceError(str(exc)) from exc
 
 
-def require_optional_choice_source(host, item, actor, effect):
+def require_optional_choice_source(host, item, actor, effect, *, response=None):
     from ..rules.suspended_time_triggers import check_choice
 
     if effect.get("op") == OPTIONAL_EFFECT_OPERATION:
+        if response is not None and item is not None and item.semantic_key:
+            from ..rules.cast_spell_color_counters import LIFE_CAPABILITY
+
+            program = host.semantics.get(item.semantic_key)
+            if program is not None and LIFE_CAPABILITY in program.capability_dependencies:
+                if actor != item.controller or set(response) - {"action", "action_id", "choice_schema", "choice"}:
+                    raise SemanticChoiceError("Only the controller may accept or decline cast-color life")
         try:
             check_choice(host, item, actor, effect)
         except (ValueError, TypeError, KeyError) as exc:

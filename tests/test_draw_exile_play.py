@@ -10,6 +10,12 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from quorune.card_programs.binding import bind_semantic_program_runtime
+from quorune.linked_ability_exile_model import LINKED_ABILITY_EXILE_ANNOTATION
+from quorune.rules.linked_exile_play import LinkedExilePlaySpec, OPPOSING_DRAW_PAIR
+from quorune.semantic_runtime.draw_exile_play import (
+    OPPOSING_DRAW_CAPABILITY, OpposingDrawReplacementHandler, linked_draw_exile_play_descriptor,
+)
 from quorune.impulse_access import current_temporary_play_permission
 from quorune.oracle_ir import compile_oracle_card
 from quorune.replacement.operations import ExileTopForTurnPlayInsteadOfDraw, operation_from_dict
@@ -22,10 +28,32 @@ from scripts.update_capability_evidence import build_index
 from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
+def opposing_draw_options(case, game, source, *, seat="A"):
+    decision = game.packet("pilot:" + seat, full=True)["decision"]
+    case.assertEqual("draw.replacement", decision["kind"])
+    options = decision["ctx"]["options"]
+    case.assertNotIn("draw", [row["id"] for row in options])
+    rows = [row for row in options if row["label"].startswith(source.ref + ":")]
+    opponents = set(game.engine.active_seats) - {seat}
+    case.assertEqual(len(opponents), len(rows))
+    result = {}
+    for opponent in opponents:
+        choice, = [row["id"] for row in rows if f"opponent {opponent}" in row["label"]]
+        result[opponent] = choice
+    case.assertEqual(len(opponents), len(set(result.values())))
+    return result
+
+
+def choose_opposing_draw(case, game, source, opponent, *, seat="A"):
+    choice = opposing_draw_options(case, game, source, seat=seat)[opponent]
+    scenario.accepted_action(case, game.act, "pilot:" + seat, {"action_id": "choose", "choice": choice})
+
+
 class DrawExilePlayTests(InheritedNativeFixture, unittest.TestCase):
     setUpClass = native_fixture.bound_native_database_setup(
         filename='draw-exile-play.sqlite3',
-        sources=('bound-effect-program-cards.json', 'draw-exile-play-cards.json'),
+        sources=('bound-effect-program-cards.json', 'draw-exile-play-cards.json',
+                 'pinned-ci-backfill-part-01-cards.json'),
         deck_name='Draw exile play',
     )
 
@@ -177,3 +205,184 @@ class DrawExilePlayTests(InheritedNativeFixture, unittest.TestCase):
         with patch("quorune.impulse_access.resolve_fixed_impulse_access"):
             with self.assertRaises(AssertionError):
                 self.opened_divination(1217005)
+
+    def opposing_scene(self, seed, *, batch=False):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Shared Fate", seat="D", ref="first-provider")
+        draw = self.add(game.engine, "Divination" if batch else "Reach Through Mists", zone="hand")
+        self.assert_closed(game, source)
+        return game, source, draw
+
+    def open_draw(self, game, spell):
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "U": 1})
+        self.cast(game, "A", spell)
+        self.assertEqual("draw.replacement", self.resolve(game).kind)
+
+    def test_opposingdraw_binding_denial(self):
+        game, source, _ = self.opposing_scene(6141101)
+        record = self.db.lookup("Shared Fate", fuzzy=False)
+        options = dict(capability_registry=self.registry, capability_profile="commander_review")
+        result = compile_oracle_card(record, **options)
+        self.assertEqual("exact", result.status, result.material_residuals)
+        producer, reader = result.faces[0].nodes
+        self.assertEqual(record.oracle_text.splitlines(), [
+            record.oracle_text[node.span.start:node.span.end] for node in (producer, reader)
+        ])
+        desc, = producer.handlers
+        self.assertEqual(OPPOSING_DRAW_PAIR, OpposingDrawReplacementHandler().validate(desc))
+        self.assertIs(desc["requires_complete_card_program"], True)
+        with self.assertRaises(SemanticNodeError):
+            OpposingDrawReplacementHandler().validate({**desc, "requires_complete_card_program": 1})
+        self.assertEqual(OPPOSING_DRAW_PAIR, reader.handlers[0]["ability_pair"])
+        for old, new in (("face down", "face up"), ("that player exiles", "that player may exile"),
+                         ("this enchantment", "another enchantment"), ("look at", "reveal"),
+                         ("cast spells", "cast creature spells")):
+            with self.subTest(new=new):
+                altered = replace(record, oracle_text=record.oracle_text.replace(old, new))
+                self.assertNotEqual("exact", compile_oracle_card(altered, **options).status)
+        with self.assertRaises(SemanticNodeError):
+            OpposingDrawReplacementHandler().validate({**desc, "schema_version": True})
+        with self.assertRaises(ValueError):
+            linked_draw_exile_play_descriptor(OPPOSING_DRAW_PAIR)
+        with self.assertRaises(ValueError):
+            LinkedExilePlaySpec.from_descriptor({**reader.handlers[0], "private_exiler": 1})
+        programs = game.engine.semantics.programs_for_oracle(source.oracle_id)
+        self.assertEqual({"draw", "action.permission"}, {p.event for p in programs})
+        from quorune.rules.linked_landfall_play import exploration_exile_effect, exploration_program_dependencies
+
+        writer, = (program for program in programs if program.event == "draw")
+        self.assertEqual((), exploration_program_dependencies(writer))
+        mixed = replace(writer, effects=[exploration_exile_effect()])
+        with self.assertRaisesRegex(ValueError, "standalone battlefield draw replacement"):
+            exploration_program_dependencies(mixed)
+        self.assertFalse(bind_semantic_program_runtime(
+            mixed, capability_registry=self.registry, profile="commander_review",
+        )["strict"])
+        for program in programs:
+            self.assertIn(OPPOSING_DRAW_CAPABILITY, program.capability_dependencies)
+            deps = [key for key in program.capability_dependencies if key != OPPOSING_DRAW_CAPABILITY]
+            changed = replace(program, capability_dependencies=deps,
+                              capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+            self.assertFalse(bind_semantic_program_runtime(
+                changed, capability_registry=self.registry, profile="commander_review",
+            )["strict"])
+
+    def test_opposingdraw_opponent_choice(self):
+        game, source, spell = self.opposing_scene(6141102)
+        top = self.add(game.engine, "Forest", seat="C", zone="library", ref="unseen-opponent-top")
+        other = self.add(game.engine, "Reach Through Mists", seat="B", zone="hand", ref="other-draw")
+        game.state.players["B"].mana_pool["U"] = 1
+        before = {seat: tuple(game.state.players[seat].zones["library"]) for seat in "ABCD"}
+        self.open_draw(game, spell)
+        options = opposing_draw_options(self, game, source)
+        self.assertEqual({"B", "C", "D"}, set(options))
+        self.assertNotIn(top.ref, json.dumps(game.packet("pilot:A", full=True)))
+        for seat in "BCD":
+            self.assertIsNone(game.packet("pilot:" + seat, full=True)["decision"])
+        choose_opposing_draw(self, game, source, "C")
+        self.settle(game)
+        for seat, library in before.items():
+            self.assertEqual(library[:-1] if seat == "C" else library, tuple(game.state.players[seat].zones["library"]))
+        self.assertEqual("exile", game.state.cards[top.object_id].zone)
+        self.cast(game, "B", other)
+        self.assertEqual("draw.replacement", self.resolve(game).kind)
+        self.assertIsNone(game.packet("pilot:A", full=True)["decision"])
+        choose_opposing_draw(self, game, source, "A", seat="B")
+        self.settle(game)
+        card = game.state.cards[before["A"][-1]]
+        self.assertEqual(("exile", "B"), (card.zone, card.annotations["opposing_draw_exiler"]))
+        self.replay(game, load=True)
+
+    def test_opposingdraw_committed_link(self):
+        game, source, spell = self.opposing_scene(6141103)
+        top = self.add(game.engine, "Grizzly Bears", seat="B", zone="library")
+        draws = self.draw_count(game, "A")
+        self.open_draw(game, spell)
+        choose_opposing_draw(self, game, source, "B")
+        self.settle(game)
+        game = self.replay(game, load=True)
+        card = game.state.cards[top.object_id]
+        self.assertEqual(("exile", True, "B"), (card.zone, card.face_down, card.owner))
+        self.assertEqual("A", card.annotations["opposing_draw_exiler"])
+        link, = card.annotations[LINKED_ABILITY_EXILE_ANNOTATION]
+        self.assertEqual(OPPOSING_DRAW_PAIR, link["ability_pair"])
+        self.assertEqual(source.logical_object_id, link["source"]["logical_object_id"])
+        self.assertEqual(card.logical_object_id, link["exiled"]["logical_object_id"])
+        self.assertNotIn("linked_exile_draw_turn", card.annotations)
+        self.assertEqual(draws, self.draw_count(game, "A"))
+
+    def test_opposingdraw_empty_libraries(self):
+        for empty in ("B", "BCD", "ABCD"):
+            with self.subTest(empty=empty):
+                game, source, spell = self.opposing_scene(6141110 + len(empty))
+                for seat in empty:
+                    for oid in tuple(game.state.players[seat].zones["library"]):
+                        game.engine.move_card(oid, "graveyard", log=False)
+                libraries = {seat: tuple(game.state.players[seat].zones["library"]) for seat in "ABCD"}
+                draws = self.draw_count(game, "A")
+                self.open_draw(game, spell)
+                choose_opposing_draw(self, game, source, "B")
+                self.settle(game)
+                self.assertEqual(libraries, {seat: tuple(game.state.players[seat].zones["library"]) for seat in "ABCD"})
+                self.assertIn("A", game.engine.active_seats)
+                self.assertEqual(draws, self.draw_count(game, "A"))
+                self.replay(game, load=True)
+
+    def test_opposingdraw_draw_step_and_batch(self):
+        game, source, spell = self.opposing_scene(6141104, batch=True)
+        top_b, next_b = reversed(game.state.players["B"].zones["library"][-2:])
+        top_c = game.state.players["C"].zones["library"][-1]
+        draws = self.draw_count(game, "A")
+        self.open_draw(game, spell)
+        choose_opposing_draw(self, game, source, "B")
+        self.assertEqual("exile", game.state.cards[top_b].zone)
+        self.assertEqual("library", game.state.cards[top_c].zone)
+        game = self.replay(game, load=True)
+        choose_opposing_draw(self, game, source, "C")
+        self.settle(game)
+        self.assertEqual("exile", game.state.cards[top_c].zone)
+        self.assertEqual("library", game.state.cards[next_b].zone)
+        self.assertEqual(draws, self.draw_count(game, "A"))
+        self.replay(game, load=True)
+
+        game, source, _ = self.opposing_scene(6141105)
+        self.enter_owner_upkeep(game)
+        draws = self.draw_count(game, "A")
+        top = game.state.players["D"].zones["library"][-1]
+        self.until(game, lambda g: g.state.pending_decision.kind == "draw.replacement")
+        self.assertEqual("draw", game.state.step)
+        choose_opposing_draw(self, game, source, "D")
+        self.assertTrue(game.state.cards[top].face_down)
+        self.assertEqual(draws, self.draw_count(game, "A"))
+        self.replay(game, load=True)
+
+    def test_opposingdraw_multiple_sources_and_multiplier(self):
+        game, first, spell = self.opposing_scene(6141106, batch=True)
+        second = self.add(game.engine, "Shared Fate", seat="B", ref="second-provider")
+        reflection = self.add(game.engine, "Thought Reflection")
+        top = list(reversed(game.state.players["C"].zones["library"][-4:]))
+        self.open_draw(game, spell)
+        self.choose(game, reflection)
+        for oid, chosen in zip(top, (second, first, second)):
+            choose_opposing_draw(self, game, chosen, "C")
+            link, = game.state.cards[oid].annotations[LINKED_ABILITY_EXILE_ANNOTATION]
+            self.assertEqual(chosen.logical_object_id, link["source"]["logical_object_id"])
+        self.settle(game)
+        self.assertEqual("library", game.state.cards[top[-1]].zone)
+        self.replay(game, load=True)
+
+    def test_opposingdraw_rollback_and_record(self):
+        game, source, spell = self.opposing_scene(6141107)
+        self.open_draw(game, spell)
+        options = opposing_draw_options(self, game, source)
+        command = {"action_id": "choose", "choice": options["B"]}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:D", command)
+        for value in ("draw", "A", "unknown"):
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**command, "choice": value})
+        game = self.replay(game, load=True)
+        self.assertEqual(options, opposing_draw_options(self, game, source))
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.settle(game)
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
+        self.replay(game, load=True)

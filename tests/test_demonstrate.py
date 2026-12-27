@@ -18,6 +18,24 @@ class DemonstrateStateTests(unittest.TestCase):
             label='Original spell',card_object_id='original-card',semantic_key='test:spell',targets=['C'])
         return EventSpellCopySource(item.to_dict(),{'name':'Original','type_line':'Sorcery'},None,'original-card@1')
 
+    def test_static_demonstrate_handler_has_independent_authority_and_rejects_intrinsic_payload(self):
+        from quorune.semantic_runtime.static_cast_rules import default_static_cast_rule_registry
+        from quorune.rules.demonstrate import (
+            BattlefieldDemonstrateGrantHandler, DEMONSTRATE_DEPENDENCIES, demonstrate_instruction,
+        )
+        from quorune.semantic_runtime.context import SemanticNodeError
+
+        handler = BattlefieldDemonstrateGrantHandler()
+        registry = default_static_cast_rule_registry()
+        descriptor = registry.describe(handler.handler_id)
+        self.assertEqual("spell.cast.demonstrate.grant", descriptor["event"])
+        self.assertEqual({"static.spell_grant.controlled_creatures_demonstrate", *DEMONSTRATE_DEPENDENCIES},
+                         set(descriptor["capability_dependencies"]))
+        with self.assertRaises(SemanticNodeError):
+            registry.validate({"handler_id": handler.handler_id, "event": handler.event,
+                               "schema_version": 1, "requires_complete_card_program": True,
+                               "grant": demonstrate_instruction()})
+
     def test_required_opponent_stage_follows_committed_copy_and_does_not_rewrite_original_cast_controller(self):
         source=self.source();state=DemonstrateState('B','TRIGGER',source)
         self.assertEqual(DemonstrateStage.SELF_COPY,state.stage)
@@ -46,8 +64,80 @@ class DemonstrateStateTests(unittest.TestCase):
         with self.assertRaises(ValueError):DemonstrateState('A','TRIGGER',self.source('spell_copy'))
 
 
+# CR 603.2, 613.1f, 702.144a, 707.10 and the seven 2024-06-07 rulings:
+# each active provider grants one independent cast trigger to the caster's
+# creature spell. Declining ends that trigger. Accepting puts the caster's
+# copy below the chosen opponent's copy. Both inherit cast decisions and
+# enter as tokens without creation. A copy put on the stack was never cast.
+LECTURER_TEXT = (
+    "Creature spells you cast have demonstrate. (Whenever you cast a creature spell, "
+    "you may copy it. If you do, choose an opponent to also copy it. Each copy becomes a token.)"
+)
+
+
+def lecturer_record(text=LECTURER_TEXT):
+    from common import minimal_card_record
+
+    return minimal_card_record(
+        oracle_id="ac230b68-f945-4a1a-bd89-33e6d62e3c36", name="Silverquill Lecturer",
+        type_line="Creature \u2014 Kor Wizard", mana_cost="{4}{W}", mana_value=5.0,
+        power="3", toughness="3", colors=("W",), color_identity=("W",), oracle_text=text,
+    )
+
+
 class DemonstrateCompilerContractTests(unittest.TestCase):
     reminder='When you cast this spell, you may copy it. If you do, choose an opponent to also copy it.'
+
+    def test_lecturer_original_and_spans(self):
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.capabilities import load_default_capability_registry
+        from quorune.rules.demonstrate import (
+            BattlefieldDemonstrateGrantHandler, demonstrate_instruction, demonstrate_condition,
+        )
+
+        card = lecturer_record()
+        ir = compile_oracle_card(card, capability_registry=load_default_capability_registry(),
+                                 capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        outer, child = ir.faces[0].nodes
+        self.assertEqual(("static_ability", "battlefield", "spell.cast.demonstrate.grant"),
+                         (outer.kind, outer.active_zone, outer.event))
+        self.assertEqual(("granted_triggered_ability", "stack", "spell.cast"),
+                         (child.kind, child.active_zone, child.event))
+        for node, text in ((outer, LECTURER_TEXT), (child, "demonstrate")):
+            self.assertEqual(text, node.text)
+            self.assertEqual(text, card.oracle_text[node.span.start:node.span.end])
+        self.assertEqual(demonstrate_condition(), child.event_condition)
+        self.assertEqual((demonstrate_instruction(),), tuple(child.effects))
+        handler = BattlefieldDemonstrateGrantHandler()
+        spec = handler.validate(outer.handlers[0])
+        self.assertEqual(card.oracle_id + ":" + spec.fragment.ability_id, spec.fragment.semantic_key)
+        for changes in ({"extra": True}, {"schema_version": True}, {"requires_complete_card_program": False},
+                        {"grant": {**spec.to_dict(), "origin": "hand"}}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                handler.validate({**outer.handlers[0], **changes})
+
+    def test_lecturer_changed_text_and_withdrawal(self):
+        from unittest.mock import patch
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.capabilities import load_default_capability_registry
+
+        registry = load_default_capability_registry()
+
+        def compile_text(text):
+            return compile_oracle_card(lecturer_record(text), capability_registry=registry,
+                                       capability_profile="commander_review")
+
+        self.assertEqual("exact", compile_text(LECTURER_TEXT).status)
+        for text in (LECTURER_TEXT.replace("Creature spells", "Noncreature spells"),
+                     LECTURER_TEXT.replace("you cast", "opponents cast"),
+                     LECTURER_TEXT.replace("may copy", "must copy"),
+                     LECTURER_TEXT + " Draw a card."):
+            with self.subTest(text=text):
+                self.assertNotIn("battlefield-demonstrate-grant-v1",
+                                 [n.template_id for n in compile_text(text).faces[0].nodes])
+        with patch("quorune.compiler.demonstrate_nodes.battlefield_demonstrate_grant_nodes", return_value=None):
+            self.assertNotEqual("exact", compile_text(LECTURER_TEXT).status)
 
     def test_complete_keyword_reminders_are_closed_and_grants_or_unconsumed_riders_reject(self):
         from quorune.compiler.demonstrate_nodes import is_demonstrate_line
@@ -179,6 +269,18 @@ class DemonstrateChoiceTests(unittest.TestCase):
         query.seats=('B',)
         self.assertIsNotNone(prepare_demonstrate(opponent,context).auto_continue)
 
+    def test_opponent_is_a_player_choice_with_no_out_of_range_fallback(self):
+        from quorune.rules.influence import influence_at_turn_start
+        from quorune.semantic_choices.demonstrate import _opponents
+
+        _, _, query = self.fixture()
+        query.influence_snapshot = influence_at_turn_start(query.seats, 1)
+        query.team_groups = (("A", "B"), ("C", "D"))
+        state = DemonstrateState("A", "TRIGGER", DemonstrateStateTests().source())
+        self.assertEqual(("D",), _opponents(state, query))
+        query.active_seats = ("A", "B", "C")
+        self.assertEqual((), _opponents(state, query))
+
     def test_source_actor_trigger_versions_and_unknown_resume_fields_reject(self):
         from quorune.semantic_choices.demonstrate import prepare_demonstrate
         from quorune.semantic_choices.model import SemanticChoiceError
@@ -222,6 +324,433 @@ class DemonstrateNativeTests(DemonstrateNativeFixture,unittest.TestCase):
         self.assertFalse(wrong.ok);self.assertEqual(before,authoritative_state_hash(s.state))
         result=s.act('pilot:'+seat,{'action_id':'choose',**response})
         self.assertTrue(result.ok,result.summary)
+
+    def lecturer_game(self, seed, *, spell="Grizzly Bears", provider="A", zone="battlefield"):
+        from common import resolve_pinned_card_db
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+
+        if self.db is type(self).db:
+            self.db = CardDatabase(resolve_pinned_card_db())
+            self.addCleanup(self.db.close)
+            commander = "Isamaru, Hound of Konda"
+            self.deck = DeckDefinition("Demonstrate", [DeckEntry(commander, 1, "commander"),
+                                                      DeckEntry("Plains", 30)], [commander])
+        game = self.session(seed)
+        lecturer = self.add(game.engine, "Silverquill Lecturer", seat=provider, zone=zone, ref="lecturer")
+        card = self.add(game.engine, spell, zone="hand", ref="lesson")
+        self.assert_closed(game, lecturer)
+        return game, lecturer, card
+
+    def paid_lecturer_spell(self, game, card, *, mana=None, **options):
+        self.prepare(game, mana=mana or {"C": 1, "G": 1})
+        self.checkpoint(game)
+        action = self.action(game, "A", card)
+        result = game.act("pilot:A", {"action_id": action["id"], "pay": "auto", "targets": [], **options})
+        self.assertTrue(result.ok, result.summary)
+
+    def accept_demonstrate(self, game, controller="A", opponent="B"):
+        decision = self.resolve(game)
+        self.assertEqual(("semantic.choice", [controller]), (decision.kind, decision.actors))
+        self.choose(game, controller, choice="copy")
+        self.assertEqual(("spell_copy", controller), (game.state.stack[-1].kind, game.state.stack[-1].controller))
+        self.assertEqual([controller], game.state.pending_decision.actors)
+        self.choose(game, controller, choice=opponent)
+        self.assertEqual(("spell_copy", opponent), (game.state.stack[-1].kind, game.state.stack[-1].controller))
+
+    def test_lecturer_decline_and_accept(self):
+        game, lecturer, card = self.lecturer_game(702144200)
+        self.paid_lecturer_spell(game, card)
+        self.assertEqual(0, self.trigger_count(game, lecturer))
+        self.assertEqual(1, self.trigger_count(game, card))
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        accepted = self.replay(game, load=True)
+        self.choose(game, "A", choice="decline")
+        self.assertEqual(["spell"], [item.kind for item in game.state.stack])
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(any(c.is_token for c in game.state.cards.values()))
+        self.accept_demonstrate(accepted)
+        self.assertIsNone(self.resolve(accepted))
+        self.assertEqual(2, sum(c.is_token for c in accepted.state.cards.values()))
+        self.replay(game)
+        self.replay(accepted)
+
+    def test_lecturer_stack_order_and_controllers(self):
+        game, _, card = self.lecturer_game(702144201)
+        self.paid_lecturer_spell(game, card)
+        self.accept_demonstrate(game, opponent="C")
+        self.assertEqual([("spell", "A"), ("spell_copy", "A"), ("spell_copy", "C")],
+                         [(item.kind, item.controller) for item in game.state.stack])
+        original, own, other = game.state.stack
+        for item in (other, own, original):
+            self.assertEqual(item.ref, game.state.stack[-1].ref)
+            self.resolve_top(game)
+            permanent = game.state.cards[item.card_object_id]
+            self.assertEqual(("battlefield", item.controller, item.controller, item is not original),
+                             (permanent.zone, permanent.controller, permanent.owner, permanent.is_token))
+        self.replay(game, load=True)
+
+    def test_lecturer_entry_without_creation(self):
+        from quorune.ability_fragments import canonical_ability_fragments, granted_triggered_specs
+
+        game, _, card = self.lecturer_game(702144202)
+        self.paid_lecturer_spell(game, card)
+
+        def grants(obj):
+            data = game.engine._effective_card_data(obj)
+            return [f.label for f in granted_triggered_specs(canonical_ability_fragments(
+                data.get("ability_fragments", ())))]
+
+        self.assertEqual(["Demonstrate"], grants(game.state.cards[card.object_id]))
+        before = sum(e.code == "token.create" for e in game.state.events)
+        self.accept_demonstrate(game)
+        incarnations = {i.card_object_id: game.state.cards[i.card_object_id].logical_object_id
+                        for i in game.state.stack}
+        self.assertIsNone(self.resolve(game))
+        for oid, incarnation in incarnations.items():
+            obj = game.state.cards[oid]
+            self.assertEqual("battlefield", obj.zone)
+            self.assertEqual(oid != card.object_id, obj.is_token)
+            self.assertNotEqual(incarnation, obj.logical_object_id)
+            self.assertEqual([], grants(obj))
+        self.assertEqual(before, sum(e.code == "token.create" for e in game.state.events))
+        self.replay(game)
+
+    def test_lecturer_authority_and_privacy(self):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        game, _, card = self.lecturer_game(702144203)
+        hidden = self.add(game.engine, "Counterspell", seat="D", zone="hand", ref="private-lesson")
+        self.paid_lecturer_spell(game, card)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        for choice in ("copy", "B"):
+            for seat in "ABC":
+                packet = json.dumps(game.packet("pilot:" + seat, full=True))
+                self.assertNotIn(hidden.ref, packet)
+                self.assertNotIn("event_spell_copy_source", packet)
+            for illegal in ("A", "unknown", "decline" if choice == "B" else "B"):
+                assert_rejected_action_preserves_state_hash(
+                    self, game, "pilot:A", {"action_id": "choose", "choice": illegal})
+            self.choose(game, "A", choice=choice)
+        self.replay(game, load=True)
+
+    def test_lecturer_trigger_copy(self):
+        game, _, card = self.lecturer_game(702144204)
+        self.paid_lecturer_spell(game, card)
+        trigger = game.state.stack[-1]
+        copied = game.engine._copy_stack_item(controller="B", target=trigger, targets=[], target_groups={},
+                                              reason="Copy a granted spell trigger")
+        self.assertEqual(trigger.context["event_spell_copy_source"], copied.context["event_spell_copy_source"])
+        self.checkpoint(game)
+        self.accept_demonstrate(game, "B", "C")
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.choose(game, "A", choice="decline")
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(["B", "C"], sorted(c.controller for c in game.state.cards.values() if c.is_token))
+        self.replay(game, load=True)
+
+
+    def test_lecturer_responses_and_counter(self):
+        for counter_trigger in (True, False):
+            with self.subTest(counter_trigger=counter_trigger):
+                game, _, card = self.lecturer_game(702144210 + counter_trigger)
+                counter = self.add(game.engine, "Stifle" if counter_trigger else "Counterspell",
+                                   zone="hand", seat="B")
+                game.state.players["B"].mana_pool.update(U=1 if counter_trigger else 2)
+                self.paid_lecturer_spell(game, card)
+                if not counter_trigger:
+                    self.accept_demonstrate(game)
+                target = game.state.stack[-1]
+                self.assertEqual("triggered_ability" if counter_trigger else "spell_copy", target.kind)
+                self.cast_for(game, "B", counter, [target.ref])
+                self.resolve_top(game)
+                self.assertNotIn(target.ref, [i.ref for i in game.state.stack])
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("battlefield", game.state.cards[card.object_id].zone)
+                self.assertEqual([] if counter_trigger else ["A"],
+                                 [c.controller for c in game.state.cards.values()
+                                  if c.zone == "battlefield" and c.is_token])
+                self.replay(game, load=True)
+
+    def test_lecturer_departure_and_counter(self):
+        for counter in (False, True):
+            with self.subTest(counter=counter):
+                game, lecturer, card = self.lecturer_game(702144220 + counter)
+                response = self.add(game.engine, "Counterspell" if counter else "Unsummon",
+                                    zone="hand", seat="B")
+                game.state.players["B"].mana_pool.update(U=2 if counter else 1)
+                self.paid_lecturer_spell(game, card)
+                self.cast_for(game, "B", response, [game.state.stack[0].ref if counter else lecturer.ref])
+                self.resolve_top(game)
+                moved = game.state.cards[card.object_id if counter else lecturer.object_id]
+                self.assertEqual("graveyard" if counter else "hand", moved.zone)
+                game = self.replay(game, load=True)
+                self.accept_demonstrate(game)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(["A", "B"], sorted(c.controller for c in game.state.cards.values() if c.is_token))
+                self.assertEqual("graveyard" if counter else "battlefield", game.state.cards[card.object_id].zone)
+                self.replay(game)
+
+    def test_lecturer_control_and_ability_loss(self):
+        from quorune.continuous_effect_state import create_resolution_continuous_effect, ResolutionEffectSource
+        from quorune.continuous_effects import ContinuousOperation, Layer
+
+        for index, mode in enumerate(("foreign", "borrowed", "lost")):
+            with self.subTest(mode=mode):
+                game, lecturer, card = self.lecturer_game(702144230 + index, provider="B")
+                if mode != "foreign":
+                    game.engine.change_control(lecturer.object_id, "A", reason="Borrow the grant provider")
+                    self.assertEqual(("B", "A"), (lecturer.owner, lecturer.controller))
+                    self.assertIn(lecturer.object_id, game.state.players["A"].zones["battlefield"])
+                    self.assertNotIn(lecturer.object_id, game.state.players["B"].zones["battlefield"])
+                if mode == "lost":
+                    create_resolution_continuous_effect(
+                        game.engine, source=ResolutionEffectSource("loss", lecturer.object_id,
+                                                                   lecturer.logical_object_id, lecturer.ref),
+                        targets=(lecturer,), layer=Layer.ABILITY, sublayer="6",
+                        operations=(ContinuousOperation("remove_all_abilities"),))
+                self.paid_lecturer_spell(game, card)
+                self.assertEqual(int(mode == "borrowed"), self.trigger_count(game, card))
+                if mode == "borrowed":
+                    self.accept_demonstrate(game)
+                self.assertIsNone(self.resolve(game))
+                self.replay(game)
+
+    def test_lecturer_zone_and_face_filters(self):
+        from quorune.manifest import MANIFEST_MARKER
+        from quorune.morph import MORPH_FACE_DOWN_ANNOTATION, face_down_characteristics
+
+        for index, mode in enumerate(("hand", "graveyard", "face_down", "phased_out", "manifested")):
+            with self.subTest(mode=mode):
+                zone = mode if mode in ("hand", "graveyard") else "battlefield"
+                game, lecturer, card = self.lecturer_game(702144240 + index, zone=zone)
+                if mode in ("face_down", "manifested"):
+                    lecturer.face_down = True
+                if mode == "manifested":
+                    lecturer.annotations[MANIFEST_MARKER] = {"schema_version": 1}
+                    lecturer.annotations[MORPH_FACE_DOWN_ANNOTATION] = face_down_characteristics("morph")
+                if mode == "phased_out":
+                    lecturer.phased_out = True
+                self.paid_lecturer_spell(game, card)
+                self.assertEqual(["spell"], [i.kind for i in game.state.stack])
+                self.assertIsNone(self.resolve(game))
+                self.replay(game)
+
+    def test_lecturer_noncreature_and_uncast(self):
+        game, lecturer, card = self.lecturer_game(702144250, spell="Sol Ring")
+        self.add(game.engine, "Grizzly Bears", ref="uncast-bear")
+        self.paid_lecturer_spell(game, card, mana={"C": 1})
+        self.assertEqual(["spell"], [i.kind for i in game.state.stack])
+        copy = game.engine._copy_stack_item(controller="A", target=game.state.stack[0], targets=[],
+                                            target_groups={}, reason="Uncast noncreature copy")
+        self.assertEqual("spell_copy", copy.kind)
+        self.assertEqual(0, self.trigger_count(game, lecturer))
+        self.checkpoint(game)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(1, sum(c.is_token for c in game.state.cards.values()))
+        self.replay(game)
+
+    def test_lecturer_multiple_and_intrinsic(self):
+        from common import minimal_card_record
+        from runtime_card_fixture import RuntimeCardFixture
+
+        self.db = RuntimeCardFixture.fork(self, self.db)
+        self.db.add_record(lecturer_record())
+        self.db.add_record(minimal_card_record(
+            oracle_id="intrinsic-demonstrate-creature", name="Intrinsic Demonstrator",
+            mana_cost="{1}{G}", mana_value=2.0, type_line="Creature", oracle_text="Demonstrate",
+            keywords=("Demonstrate",), power="2", toughness="2", colors=("G",), color_identity=("G",)))
+        game, _, card = self.lecturer_game(702144251, spell="Intrinsic Demonstrator")
+        self.add(game.engine, "Silverquill Lecturer", ref="another-lecturer")
+        self.paid_lecturer_spell(game, card)
+        if game.state.pending_decision.kind == "trigger.order":
+            triggers = game.packet("pilot:A", full=True)["decision"]["ctx"]["triggers"]
+            self.assertEqual(3, len(triggers))
+            result = game.act("pilot:A", {"action_id": "order", "triggers": [t["id"] for t in triggers]})
+            self.assertTrue(result.ok, result.summary)
+        triggers = [i for i in game.state.stack if i.kind == "triggered_ability"]
+        self.assertEqual(3, len(triggers))
+        self.assertEqual(2, sum(game.engine.semantics.get(i.semantic_key).provenance.get("granted_only") is True
+                                for i in triggers))
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.choose(game, "A", choice="decline")
+        self.accept_demonstrate(game)
+        self.accept_demonstrate(game, opponent="D")
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(["A", "A", "B", "D"], sorted(c.controller for c in game.state.cards.values() if c.is_token))
+        self.replay(game, load=True)
+
+
+    def test_lecturer_announced_x(self):
+        game, _, card = self.lecturer_game(702144260, spell="Walking Ballista")
+        self.paid_lecturer_spell(game, card, mana={"C": 4}, x=2)
+        self.accept_demonstrate(game)
+        self.assertEqual([2, 2, 2], [item.x_value for item in game.state.stack])
+        self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+        ids = [item.card_object_id for item in game.state.stack]
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        for oid in ids:
+            self.assertEqual(2, game.state.cards[oid].counters.get("+1/+1"))
+        self.replay(game)
+
+    def test_lecturer_kicked_and_alternative_costs(self):
+        from quorune.kicker import KICKER_CAST_OPTION_ID
+
+        for index, (name, option, mana) in enumerate((
+            ("Kavu Titan", KICKER_CAST_OPTION_ID, {"C": 3, "G": 2}),
+            ("Mulldrifter", "evoke", {"C": 2, "U": 1}),
+        )):
+            with self.subTest(name=name):
+                game, _, card = self.lecturer_game(702144261 + index, spell=name)
+                self.paid_lecturer_spell(game, card, mana=mana, cost_option=option)
+                self.accept_demonstrate(game)
+                original, own, opponent = game.state.stack
+                for copy in (own, opponent):
+                    self.assertEqual(option, copy.context["cost_option"])
+                    self.assertEqual(original.ref, copy.context["copied_from_stack"])
+                    self.assertFalse(copy.mana_colors_spent)
+                self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+                if option == KICKER_CAST_OPTION_ID:
+                    self.assertIsNone(self.resolve(game))
+                    for item in (original, own, opponent):
+                        self.assertIs(item.context["kicked"], True)
+                        self.assertEqual(3, game.state.cards[item.card_object_id].counters.get("+1/+1"))
+                self.replay(game, load=True)
+
+    def test_lecturer_copy_effects_and_legend(self):
+        game, _, card = self.lecturer_game(702144263, spell="Isamaru, Hound of Konda")
+        self.paid_lecturer_spell(game, card, mana={"W": 1})
+        self.accept_demonstrate(game)
+        original, own, other = game.state.stack
+        self.assertEqual("state.legend", self.resolve(game).kind)
+        self.assertEqual(["A"], game.state.pending_decision.actors)
+        self.choose(game, "A", card=game.state.cards[original.card_object_id].ref)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({original.card_object_id, other.card_object_id},
+                         {obj.object_id for obj in game.state.cards.values()
+                          if obj.zone == "battlefield" and obj.printed_name == card.printed_name})
+        self.assertNotEqual(own.card_object_id, other.card_object_id)
+        self.replay(game, load=True)
+
+    def test_lecturer_departing_players(self):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        game, _, card = self.lecturer_game(702144264)
+        self.paid_lecturer_spell(game, card)
+        self.priority(game, "B")
+        result = game.act("pilot:B", {"action_id": "concede", "choices": {"confirm_concede": True}})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.choose(game, "A", choice="copy")
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {"action_id": "choose", "choice": "B"})
+        self.choose(game, "A", choice="D")
+        self.assertEqual("D", game.state.stack[-1].controller)
+        self.assertIsNone(self.resolve(game))
+        self.replay(game)
+
+    def test_lecturer_opponent_and_team(self):
+        from unittest.mock import patch
+        from quorune.team import TeamLedger
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        game, _, card = self.lecturer_game(702144265)
+        self.paid_lecturer_spell(game, card)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        with patch.object(TeamLedger, "opposition_groups", return_value=(("A", "C"), ("B", "D"))):
+            self.choose(game, "A", choice="copy")
+            for seat in ("A", "C"):
+                assert_rejected_action_preserves_state_hash(
+                    self, game, "pilot:A", {"action_id": "choose", "choice": seat})
+            self.choose(game, "A", choice="D")
+        self.assertEqual(["A", "A", "D"], [i.controller for i in game.state.stack])
+        self.assertIsNone(self.resolve(game))
+
+    def test_lecturer_rollback_and_replay(self):
+        from unittest.mock import patch
+        from quorune.errors import GameRuleError
+        from quorune.record import authoritative_state_hash
+
+        game, _, card = self.lecturer_game(702144266)
+        self.paid_lecturer_spell(game, card)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.choose(game, "A", choice="copy")
+        before = authoritative_state_hash(game.state)
+        copy = game.engine._copy_stack_item
+        seen = []
+
+        def fault(*args, **kwargs):
+            seen.append(copy(*args, **kwargs).controller)
+            raise GameRuleError("Opponent copy fault")
+
+        with patch.object(game.engine, "_copy_stack_item", side_effect=fault):
+            result = game.act("pilot:A", {"action_id": "choose", "choice": "C"})
+        self.assertFalse(result.ok)
+        self.assertEqual(["C"], seen)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        self.choose(game, "A", choice="C")
+        self.assertEqual(["A", "A", "C"], [item.controller for item in game.state.stack])
+        self.assertIsNone(self.resolve(game))
+        self.replay(game)
+
+    def test_lecturer_source_and_dependency_controls(self):
+        from quorune.rules.demonstrate import DEMONSTRATE_GRANT_CAPABILITY, capture_demonstrate_cast_source
+
+        game, lecturer, card = self.lecturer_game(702144267)
+        record = self.db.by_oracle_id(lecturer.oracle_id)
+        self.assertEqual(LECTURER_TEXT, record.oracle_text)
+        self.assertEqual(7, len(self.db.rulings(record)))
+        for cap in (DEMONSTRATE_GRANT_CAPABILITY, "keyword.demonstrate.intrinsic", "stack.copy.cast_event_spell"):
+            with self.subTest(capability=cap):
+                self.assert_shared_capability_required(lecturer.oracle_id, cap)
+        self.paid_lecturer_spell(game, card)
+        original, trigger = game.state.stack
+        current = game.state.cards[card.object_id]
+        event = {"card": current.ref, "controller": "A", "stack": original.ref,
+                 "logical_object_id": current.logical_object_id}
+        snapshot = capture_demonstrate_cast_source(game.engine, current, event)
+        self.assertEqual(snapshot, EventSpellCopySource.from_dict(trigger.context["event_spell_copy_source"]))
+        for changes in ({"logical_object_id": lecturer.logical_object_id}, {"controller": "C"},
+                        {"stack": trigger.ref}, {"card": lecturer.ref}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                capture_demonstrate_cast_source(game.engine, current, {**event, **changes})
+
+    def test_lecturer_no_recast_and_targets(self):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        def check_copy_targets(seat, allowed, foreign):
+            principal = "pilot:" + seat
+            decision = game.packet(principal, full=True)["decision"]
+            group, = decision["ctx"]["target_schema"]["groups"]
+            self.assertIn(allowed.ref, group["legal_refs"])
+            self.assertNotIn(foreign.ref, group["legal_refs"])
+            assert_rejected_action_preserves_state_hash(
+                self, game, principal, {"action_id": "choose", "targets": [foreign.ref]})
+
+        game, lecturer, card = self.lecturer_game(702144268, spell="Dreamtail Heron")
+        first = self.add(game.engine, "Grizzly Bears", ref="first-bear")
+        second = self.add(game.engine, "Grizzly Bears", ref="second-bear")
+        third = self.add(game.engine, "Grizzly Bears", seat="B", ref="third-bear")
+        self.prepare(game, mana={"C": 3, "U": 1})
+        self.checkpoint(game)
+        action = self.action(game, "A", card)
+        cost, = [o for o in action["cost_options"] if o["id"].startswith("mutate")]
+        result = game.act("pilot:A", {"action_id": action["id"], "cost_option": cost["id"],
+                                       "targets": [first.ref], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.choose(game, "A", choice="copy")
+        check_copy_targets("A", second, third)
+        self.choose(game, "A", targets=[second.ref])
+        self.choose(game, "A", choice="B")
+        check_copy_targets("B", third, second)
+        self.choose(game, "B", targets=[third.ref])
+        self.assertEqual([("spell", [first.ref]), ("spell_copy", [second.ref]), ("spell_copy", [third.ref])],
+                         [(item.kind, item.targets) for item in game.state.stack])
+        self.assertEqual(0, self.trigger_count(game, lecturer))
+        self.assertEqual(1, len(game.engine._current_turn_history("spell_cast")))
+        self.replay(game, load=True)
 
     def test_two_complete_originals_bind_normally_with_independent_fine_and_copy_minima(self):
         from dataclasses import replace

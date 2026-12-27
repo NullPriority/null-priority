@@ -215,7 +215,10 @@ def bound_trigger_effect_template(binding, body, *, card_name, effect_template, 
             and body.casefold() == "draw cards equal to the difference."):
         return (cast_hand_refill.TEMPLATE, (cast_hand_refill.EFFECT,), None, ("cr-121-drawing-a-card",)), True
     from .life_gained_target_reanimation import life_gained_reanimation_trigger_result
+    from .counter_movement_templates import life_gained_counter_trigger_result
 
+    if distribution := life_gained_counter_trigger_result(binding, body):
+        return distribution, True
     if reanimation := life_gained_reanimation_trigger_result(binding, body):
         return reanimation, True
     if refill := _controller_end_step_hand_refill_result(binding, body):

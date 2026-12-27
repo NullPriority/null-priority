@@ -300,6 +300,16 @@ def _harness_dependency_gate(mechanics, effects, target_schema, active_zone, cos
 
 
 def _graveyard_activation_gate(effects, target_schema, cost_schema, active_zone, capability_registry, capability_profile):
+    from ..activation_x import DESERT_COPY_COST
+
+    if cost_schema.get("text") == DESERT_COPY_COST:
+        from ..rules.graveyard_exile_tokens import DESERT_COPY_CAPABILITY, graveyard_exile_token_node_capabilities
+
+        required = graveyard_exile_token_node_capabilities(effects=effects, target_schema=target_schema)
+        if active_zone != "battlefield" or DESERT_COPY_CAPABILITY not in required:
+            return DependencyGate(blockers=("The paid Desert activation requires its exact graveyard copy",))
+        return explicit_capabilities_gate(required, capability_registry=capability_registry,
+                                          capability_profile=capability_profile)
     from ..rules.linked_graveyard_mana import is_count_producer, linked_graveyard_count_capabilities
 
     if any(is_count_producer(effect) for effect in effects):

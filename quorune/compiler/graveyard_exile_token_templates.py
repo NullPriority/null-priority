@@ -15,6 +15,24 @@ _CLAUSE = (
 )
 
 
+DESERT_COPY_BODY = (
+    "Exile target creature card with mana value X from your graveyard. "
+    "Create a token that's a copy of it, except it's a 4/4 black Zombie."
+)
+
+
+def announced_desert_copy_template(ability, text):
+    from ..activation_x import DESERT_COPY_COST, validate_desert_copy_cost
+    from ..rules.announced_graveyard_copy import owned_graveyard_creature_target_schema
+
+    if ability.cost_text != DESERT_COPY_COST or text != DESERT_COPY_BODY:
+        return None
+    validate_desert_copy_cost(ability)
+    return ("announced-graveyard-zombie-copy-v1", (GraveyardExileCopyTokenSpec().effect(),),
+            owned_graveyard_creature_target_schema(),
+            ("exile", "fixed-public-zone-move", "cr-115-targets", "cr-111-tokens", "cr-707-copying-objects"))
+
+
 def graveyard_exile_token_template(text: str, *, cast_x_available: bool = False):
     material = " ".join(text.casefold().replace("’", "'").split()).removesuffix(".")
     if cast_x_available is True and material == (

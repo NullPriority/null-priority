@@ -863,6 +863,37 @@ def _commit_library_choice_event(host, prepared, resolution):
     return DrawCommitResult(kind="library_choice", player=resolution.player, library_choice=occurrence)
 
 
+def _commit_opposing_draw(host, prepared, resolution):
+    from ..continuous_effect_model import ContinuousObjectIdentity
+    from ..linked_ability_exile_state import exile_opposing_draw_top
+    from ..replacement.operations import LinkedExileDrawInsteadOfDraw
+    from ..semantic_runtime.draw_replacements import collect_draw_replacement_effects
+
+    operation = LinkedExileDrawInsteadOfDraw(
+        source_object_id=resolution.linked_exile_source_object_id,
+        source_logical_object_id=resolution.linked_exile_source_logical_object_id,
+        ability_pair=resolution.linked_exile_ability_pair,
+    )
+    selected = [effect for effect in prepared.effects if effect.operations == (operation,)
+                and effect.effect_id in prepared.event.applied_effects]
+    if (len(selected) != 1 or selected[0] not in collect_draw_replacement_effects(host, resolution.player)):
+        raise DrawError("The selected opposing draw replacement is no longer current")
+    _, separator, opponent = selected[0].effect_id.rpartition(":opponent:")
+    if not separator or not opponent:
+        raise DrawError("The selected draw replacement lost its opponent")
+    moved = exile_opposing_draw_top(
+        host, owner=opponent, player=resolution.player,
+        source=ContinuousObjectIdentity(operation.source_object_id, operation.source_logical_object_id),
+        ability_pair=operation.ability_pair, reason=f"Draw replacement for {resolution.reason}",
+    )
+    host._log(
+        resolution.player, "card.draw.replaced.opposing_exile",
+        f"{resolution.player} replaced a draw using {opponent}'s library.",
+        {"opponent": opponent, "count": len(moved)}, importance=1, changed_players=[resolution.player, opponent],
+    )
+    return DrawCommitResult(kind=LINKED_EXILE_TURN_PLAY_DRAW_RESULT, player=resolution.player, moved_object_ids=moved)
+
+
 def commit_prepared_draw_result(
     host: DrawCommitHost,
     prepared: PreparedDrawEvent,
@@ -907,7 +938,10 @@ def commit_prepared_draw_result(
     if resolution.kind == LINKED_EXILE_TURN_PLAY_DRAW_RESULT:
         from ..continuous_effect_model import ContinuousObjectIdentity
         from ..linked_ability_exile_state import exile_for_linked_ability
+        from ..rules.linked_exile_play import is_opposing_draw_pair
 
+        if is_opposing_draw_pair(resolution.linked_exile_ability_pair):
+            return _commit_opposing_draw(host, prepared, resolution)
         library = host.state.players[resolution.player].zones[_LIBRARY_ZONE]
         if not library:
             host._log(

@@ -6,7 +6,7 @@ from ..replacement.immutable import FrozenMap
 from ..turn_skip_model import (
     SKIP_TAP_PLAYER, TARGET_PLAYER_UNTAP_SKIP_TAP_CAPABILITY, TARGET_PLAYER_UNTAP_SKIP_TAP_MECHANIC,
     TURN_SKIP_CAPABILITY, TURN_SKIP_MECHANIC, TURN_SKIP_OPERATION, TargetPlayerUntapSkipTapSpec,
-    decode_turn_skip_instruction,
+    UPKEEP_SKIP_CAPABILITY, UPKEEP_SKIP_FIELD, decode_turn_skip_instruction, upkeep_skip_choice,
 )
 
 
@@ -80,6 +80,15 @@ def scheduled_turn_skip_node_capabilities(*, effects, target_schema, mechanic_id
     effect = effects[0]
     if not isinstance(effect, Mapping):
         return ()
+    if UPKEEP_SKIP_FIELD in effect:
+        if (target_schema is not None or type(effect[UPKEEP_SKIP_FIELD]) is not int
+                or FrozenMap(effect) != FrozenMap(upkeep_skip_choice())):
+            return ()
+        return (
+            UPKEEP_SKIP_CAPABILITY, TURN_SKIP_CAPABILITY, "trigger.effect.fixed_event",
+            "trigger.placement.apnap", "trigger.event.normalized_public_action", "turn.step.static_skip",
+            "trigger.event.scheduled_player_result",
+        )
     try:
         decode_turn_skip_instruction(effect)
     except (TypeError, ValueError):
@@ -115,6 +124,23 @@ def is_closed_scheduled_turn_skip_program(program):
 
 def scheduled_turn_skip_event_dependencies(program):
     """Validate occurrence recipients and the dependent target groups."""
+    from .effect_shape_walkers import contains_nested_key
+
+    if (UPKEEP_SKIP_CAPABILITY in getattr(program, "capability_dependencies", ())
+            or contains_nested_key((program.effects, getattr(program, "handlers", ())), UPKEEP_SKIP_FIELD)):
+        from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from .condition_schema_common import opponent_step_condition
+
+        dependencies = scheduled_turn_skip_node_capabilities(
+            effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+        )
+        if (UPKEEP_SKIP_CAPABILITY not in dependencies
+                or program.handlers or program.cost_schema is not None or program.trigger_limit is not None
+                or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+                or (program.event, program.active_zone) != ("step.begin", "battlefield")
+                or FrozenMap(program.event_condition or {}) != FrozenMap(opponent_step_condition("upkeep"))):
+            raise ValueError("Choosing a boundary requires one sealed opponent upkeep trigger")
+        return dependencies
     if _uses_target_player_skip_and_tap(program.effects, program.coverage):
         dependencies = _target_player_skip_and_tap_capabilities(
             program.effects, program.target_schema, program.coverage,

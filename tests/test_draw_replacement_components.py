@@ -169,6 +169,11 @@ class DrawReplacementComponentTests(unittest.TestCase):
                 "zone.exile.linked_ability_pair", "zone.exile.linked_landfall_play",
                 "zone.change.destination_replacement",
             ],
+            "replacement.draw.result.opponent_top_face_down_linked_play.v1": [
+                "replacement.draw.exile_opponent_top_face_down_linked_play",
+                "zone.draw.result_generated_ordering", "zone.exile.linked_ability_pair",
+                "zone.exile.linked_landfall_play", "zone.change.destination_replacement",
+            ],
             "replacement.draw.result.multiply.empty_hand.v1": [
                 "zone.draw.replacement.controller_empty_hand",
             ],

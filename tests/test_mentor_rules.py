@@ -1036,3 +1036,569 @@ class FirebenderAscensionNativeTests(InheritedNativeFixture, unittest.TestCase):
         saved = PendingTriggerBatch.from_dict(batch.to_dict())
         self.assertEqual(["S3", "S1", "S2", "S0"], [item.ref for item in saved.items])
         self.assertEqual(["A", "B", "A", "B"], [group.controller for group in saved.groups])
+
+    def _entry_session(self, seed):
+        # The copied programs must have their own complete, selected catalogue bindings and rulings.
+        if self.db is type(self).db:
+            from common import resolve_pinned_card_db
+            from quorune.deck import DeckDefinition, DeckEntry
+
+            self.db = CardDatabase(resolve_pinned_card_db())
+            self.addCleanup(self.db.close)
+            self.deck = DeckDefinition(
+                "Entrant triggers", [DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
+                                     DeckEntry("Plains", 30)], ["Isamaru, Hound of Konda"],
+            )
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        return game
+
+    def _entry_pair(self, seed, *, entrant="Elvish Visionary", owner="B"):
+        game = self._entry_session(seed)
+        observer = self.add(game.engine, "Aboleth Spawn", seat=owner)
+        creature = self.add(game.engine, entrant, zone="hand")
+        for card in observer, creature:
+            self.assert_closed(game, card)
+        return game, observer, creature
+
+    def _enter(self, game, creature, mana):
+        self.prepare(game, mana=mana)
+        self.checkpoint(game)
+        self.cast_for(game, "A", creature)
+        self.resolve_top(game)
+
+    def _entry_offer(self, game, *, actor="B", accept=True):
+        decision = self.resolve(game)
+        self.assertEqual(("semantic.choice", [actor]), (decision.kind, decision.actors))
+        self._act(game, actor, {"action_id": "choose", "choice": "apply" if accept else "decline"})
+
+    def _entry_copy(self, game, original, *, controller="B"):
+        copy = game.state.stack[-1]
+        self.assertEqual(("triggered_ability", original.source_object_id, original.semantic_key, controller),
+                         (copy.kind, copy.source_object_id, copy.semantic_key, copy.controller))
+        self.assertNotEqual(original.stack_id, copy.stack_id)
+        self.assertEqual(original.ref, copy.context["copied_from_stack"])
+        self.assertEqual((original.modes, original.x_value), (copy.modes, copy.x_value))
+        return copy
+
+    def test_aboleth_flash_on_opponent_turn(self):
+        game = self._entry_session(5081701)
+        spawn = self.add(game.engine, "Aboleth Spawn", zone="hand", seat="B")
+        vision = self.add(game.engine, "Elvish Visionary", zone="hand")
+        game.state.players["B"].mana_pool.update({"C": 2, "U": 1})
+        scenario.prepare_checkpoint(self, game, spawn, vision, mana={"C": 1, "G": 1})
+        self.cast_for(game, "A", vision)
+        self.cast_for(game, "B", spawn)
+        self.assertEqual("A", game.state.active_player)
+        self.assertEqual([vision.object_id, spawn.object_id], [row.card_object_id for row in game.state.stack])
+        self.resolve_top(game)
+        self.assertEqual("battlefield", game.state.cards[spawn.object_id].zone)
+        self.assertEqual(0, sum(game.state.players["B"].mana_pool.values()))
+        self.resolve_top(game)
+        self.assertEqual([vision.object_id, spawn.object_id], [row.source_object_id for row in game.state.stack])
+        self._entry_offer(game, accept=False)
+        self.settle(game)
+        self.replay(game, load=True)
+
+    def test_aboleth_flash_cast_denials(self):
+        for mana in ({"C": 3}, {"U": 1, "C": 1}):
+            with self.subTest(mana=mana):
+                game = self._entry_session(5081702)
+                spawn = self.add(game.engine, "Aboleth Spawn", zone="hand", seat="B")
+                game.state.players["B"].mana_pool.update(mana)
+                scenario.prepare_checkpoint(self, game, spawn)
+                command = {"action_id": "cast:" + spawn.ref, "pay": "auto"}
+                self._act(game, "B", command, accepted=False)
+                self.priority(game, "B")
+                self._act(game, "C", command, accepted=False)
+                self._act(game, "B", command, accepted=False)
+                self.assertEqual("hand", game.state.cards[spawn.object_id].zone)
+                self.assertFalse(game.state.stack)
+
+    def _ward_scene(self, seed, spell_name, mana, *, owner="B"):
+        game = self._entry_session(seed)
+        spawn = self.add(game.engine, "Aboleth Spawn", seat=owner)
+        spell = self.add(game.engine, spell_name, zone="hand")
+        scenario.prepare_checkpoint(self, game, spawn, spell, mana=mana)
+        self.cast_for(game, "A", spell, [spawn.ref], reserve={"C": 2})
+        return game, spawn, spell
+
+    def test_aboleth_ward_pay_decline(self):
+        for pay in (False, True):
+            with self.subTest(pay=pay):
+                game, spawn, spell = self._ward_scene(5081703 + pay, "Unsummon", {"C": 2, "U": 1})
+                original, ward = game.state.stack
+                self.assertEqual(("builtin:ward", "B", spawn.object_id),
+                                 (ward.semantic_key, ward.controller, ward.source_object_id))
+                self.assertEqual(spell.object_id, original.card_object_id)
+                decision = self.resolve(game)
+                self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
+                self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
+                command = {"action_id": "choose", "pay": pay}
+                self._act(game, "B", command, accepted=False)
+                game = self.replay(game, load=True)
+                self._act(game, "A", command)
+                self.settle(game)
+                self.assertEqual("hand" if pay else "battlefield", game.state.cards[spawn.object_id].zone)
+                self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+                self.assertEqual(0 if pay else 2, sum(game.state.players["A"].mana_pool.values()))
+                self.replay(game, load=True)
+
+    def test_aboleth_ward_exclusions_and_uncounterable(self):
+        game, spawn, _ = self._ward_scene(5081705, "Unsummon", {"C": 2, "U": 1}, owner="A")
+        self.assertEqual(["spell"], [item.kind for item in game.state.stack])
+        self.settle(game)
+        self.assertEqual("hand", game.state.cards[spawn.object_id].zone)
+        self.assertEqual(2, game.state.players["A"].mana_pool["C"])
+        game, spawn, _ = self._ward_scene(5081706, "Void Rend", {"C": 2, "W": 1, "U": 1, "B": 1})
+        self.assertEqual("builtin:ward", game.state.stack[-1].semantic_key)
+        self.assertEqual(["A"], self.resolve(game).actors)
+        self._act(game, "A", {"action_id": "choose", "pay": False})
+        self.settle(game)
+        self.assertEqual("graveyard", game.state.cards[spawn.object_id].zone)
+        self.assertEqual(2, game.state.players["A"].mana_pool["C"])
+        self.replay(game, load=True)
+
+    def test_aboleth_entrant_own_trigger(self):
+        game, observer, vision = self._entry_pair(5081707)
+        warden = self.add(game.engine, "Soul Warden", seat="C")
+        self._enter(game, vision, {"C": 1, "G": 1})
+        original, other, copy_offer = game.state.stack
+        self.assertEqual([vision.object_id, warden.object_id, observer.object_id],
+                         [item.source_object_id for item in (original, other, copy_offer)])
+        self.assertEqual(original.stack_id, copy_offer.context["event_id"])
+        self._entry_offer(game)
+        self._entry_copy(game, original)
+        self.settle(game)
+        self.assertEqual(41, game.state.players["C"].life)
+        self.assertEqual(40, game.state.players["B"].life)
+        self.assertFalse(game.state.cards[observer.object_id].counters)
+        self.replay(game, load=True)
+
+        # Evoke is a second, built-in occurrence of the entrant, independent of the printed draw.
+        game, observer, drifter = self._entry_pair(5081731, entrant="Mulldrifter")
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "U": 1})
+        self._act(game, "A", {"action_id": "cast:" + drifter.ref, "cost_option": "evoke",
+                              "targets": [], "pay": "auto"})
+        self.resolve_top(game)
+        self.until(game, lambda current: current.state.pending_decision.kind == "priority")
+        first, second, offer_one, offer_two = game.state.stack
+        causes = {row.stack_id: row for row in (first, second)}
+        self.assertEqual({first.stack_id, second.stack_id},
+                         {offer_one.context["event_id"], offer_two.context["event_id"]})
+        self.assertEqual([observer.object_id] * 2, [offer_one.source_object_id, offer_two.source_object_id])
+        from quorune.rules.attack_trigger_copy import builtin_trigger_source_identity
+
+        sacrifice, = [row for row in (first, second) if row.context.get("evoke") is True]
+        self.assertEqual(game.state.cards[drifter.object_id].logical_object_id,
+                         builtin_trigger_source_identity(sacrifice))
+        for key, value in (("evoke", False), ("source_logical_object_id", "stale@1"),
+                           ("event", "combat.attack_transition"), ("copied_from_stack", sacrifice.ref)):
+            damaged = deepcopy(sacrifice)
+            damaged.context[key] = value
+            self.assertIsNone(builtin_trigger_source_identity(damaged))
+        for pending in offer_two, offer_one:
+            cause = causes[pending.context["event_id"]]
+            self._entry_offer(game)
+            self._entry_copy(game, cause)
+            self.resolve_top(game)
+        self.settle(game)
+        self.assertEqual("graveyard", game.state.cards[drifter.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_aboleth_original_below_observer(self):
+        from quorune.rules.attack_trigger_copy import COPY_CONTEXT, QUEST_CONTEXT
+        from quorune.trigger_batches import SECONDARY_TRIGGER_CONTEXT
+
+        game, observer, vision = self._entry_pair(5081708)
+        self._enter(game, vision, {"C": 1, "G": 1})
+        original, pending = game.state.stack
+        self.assertEqual(vision.object_id, original.source_object_id)
+        self.assertEqual(observer.object_id, pending.source_object_id)
+        self.assertNotIn(QUEST_CONTEXT, pending.context)
+        self.assertIs(True, pending.context[SECONDARY_TRIGGER_CONTEXT])
+        self.assertEqual(original.stack_id, pending.context[COPY_CONTEXT]["stack_item"]["stack_id"])
+        self.assertEqual(original.ref, pending.context["stack"])
+        self.assertFalse(pending.targets)
+        before = [len(game.state.players[seat].zones["hand"]) for seat in "AB"]
+        self._entry_offer(game)
+        self._entry_copy(game, original)
+        self.resolve_top(game)
+        self.assertEqual([original.ref], [item.ref for item in game.state.stack])
+        self.assertEqual([before[0], before[1] + 1], [len(game.state.players[s].zones["hand"]) for s in "AB"])
+        self.settle(game)
+        self.assertEqual(before[0] + 1, len(game.state.players["A"].zones["hand"]))
+        self.replay(game, load=True)
+
+    def test_aboleth_decline_and_copy(self):
+        for accept in (False, True):
+            with self.subTest(accept=accept):
+                game, _, vision = self._entry_pair(5081709 + accept)
+                self._enter(game, vision, {"C": 1, "G": 1})
+                before = [len(game.state.players[s].zones["hand"]) for s in "ABCD"]
+                self._entry_offer(game, accept=accept)
+                self.assertEqual(1 + accept, len(game.state.stack))
+                self.settle(game)
+                self.assertEqual([1, int(accept), 0, 0], [
+                    len(game.state.players[s].zones["hand"]) - count for s, count in zip("ABCD", before)
+                ])
+                self.replay(game, load=True)
+
+    def test_aboleth_replacement_is_not_trigger(self):
+        game, _, creature = self._entry_pair(5081711, entrant="Triskelion")
+        self._enter(game, creature, {"C": 6})
+        self.assertEqual(3, game.state.cards[creature.object_id].counters["+1/+1"])
+        self.assertFalse(game.state.stack)
+        self.replay(game, load=True)
+
+    def test_aboleth_copied_entrant_actual_trigger(self):
+        game, observer, clone = self._entry_pair(5081712, entrant="Clone")
+        vision = self.add(game.engine, "Elvish Visionary", seat="D")
+        scenario.prepare_checkpoint(self, game, vision, mana={"C": 3, "U": 1})
+        self.cast_for(game, "A", clone)
+        self.assertEqual("replacement.order", self.resolve(game).kind)
+        self.assertFalse(any(item.source_object_id == observer.object_id for item in game.state.stack))
+        options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        option = next(row for row in options if vision.ref in row["id"] and not row["id"].startswith("decline:"))
+        self._act(game, "A", {"action_id": "choose", "replacement": option["id"]})
+        original, offer = game.state.stack
+        self.assertEqual((clone.object_id, observer.object_id), (original.source_object_id, offer.source_object_id))
+        self.assertEqual("Elvish Visionary", game.engine.display_name(clone.object_id))
+        self._entry_offer(game)
+        self._entry_copy(game, original)
+        self.settle(game)
+        self.replay(game, load=True)
+
+    def test_aboleth_apnap_and_multiple_sources(self):
+        game, observer, vision = self._entry_pair(5081713, owner="D")
+        second = self.add(game.engine, "Aboleth Spawn", seat="B", ref="second-spawn")
+        self._enter(game, vision, {"C": 1, "G": 1})
+        original, first, last = game.state.stack
+        self.assertEqual(["A", "B", "D"], [item.controller for item in game.state.stack])
+        self.assertEqual([vision.object_id, second.object_id, observer.object_id],
+                         [item.source_object_id for item in game.state.stack])
+        self.assertEqual([original.stack_id] * 2, [item.context["event_id"] for item in (first, last)])
+        self._entry_offer(game, actor="D")
+        self._entry_copy(game, original, controller="D")
+        self.resolve_top(game)
+        self._entry_offer(game, actor="B", accept=False)
+        self.assertEqual([original.ref], [item.ref for item in game.state.stack])
+        self.settle(game)
+        self.replay(game, load=True)
+
+    def test_aboleth_simultaneous_occurrences(self):
+        game = self._entry_session(5081714)
+        observer = self.add(game.engine, "Aboleth Spawn", seat="C")
+        first = self.add(game.engine, "Elvish Visionary")
+        second = self.add(game.engine, "Elvish Visionary", ref="second-vision")
+        flicker = self.add(game.engine, "Ghostly Flicker", zone="hand")
+        scenario.prepare_checkpoint(self, game, observer, first, flicker, mana={"C": 2, "U": 1})
+        self.cast_for(game, "A", flicker, [first.ref, second.ref])
+        self.resolve_top(game)
+        self.assertEqual("trigger.order", game.state.pending_decision.kind)
+        self.until(game, lambda current: current.state.pending_decision.kind == "priority")
+        one, two, a, b = game.state.stack
+        self.assertEqual({first.object_id, second.object_id}, {one.source_object_id, two.source_object_id})
+        self.assertEqual([observer.object_id] * 2, [a.source_object_id, b.source_object_id])
+        self.assertEqual({one.stack_id, two.stack_id}, {a.context["event_id"], b.context["event_id"]})
+        expected = {row.stack_id: row for row in (one, two)}
+        for offer in b, a:
+            self._entry_offer(game, actor="C")
+            self._entry_copy(game, expected[offer.context["event_id"]], controller="C")
+            self.resolve_top(game)
+        self.settle(game)
+        self.replay(game, load=True)
+
+    def test_aboleth_unrelated_observers_and_teams(self):
+        game, observer, vision = self._entry_pair(5081715, owner="A")
+        self._enter(game, vision, {"C": 1, "G": 1})
+        self.assertEqual([vision.object_id], [item.source_object_id for item in game.state.stack])
+        self.settle(game)
+        game, observer, vision = self._entry_pair(5081716)
+        # Make the source and entrant allies while C remains an actual opponent.
+        game.state.config.format_name = "two_headed_giant"
+        game.state.config.giant_teams = {"A": "one", "B": "one", "C": "two", "D": "two"}
+        other = self.add(game.engine, "Aboleth Spawn", seat="C", ref="enemy-spawn")
+        # The active team shares priority. A can cast with B still eligible to act.
+        scenario.prepare_checkpoint(self, game, other, mana={"C": 1, "G": 1})
+        self.assertEqual(["A", "B"], game.state.pending_decision.actors)
+        self.cast(game, "A", vision)
+        self.resolve_top(game)
+        self.assertEqual([vision.object_id, other.object_id], [item.source_object_id for item in game.state.stack])
+        self.assertNotIn(observer.object_id, [item.source_object_id for item in game.state.stack])
+
+    def test_aboleth_countered_observer(self):
+        game, _, vision = self._entry_pair(5081717)
+        stifle = self.add(game.engine, "Stifle", seat="C", zone="hand")
+        game.state.players["C"].mana_pool["U"] = 1
+        self._enter(game, vision, {"C": 1, "G": 1})
+        original, observer = game.state.stack
+        self.cast_for(game, "C", stifle, [observer.ref])
+        self.resolve_top(game)
+        self.assertEqual([original.ref], [item.ref for item in game.state.stack])
+        before = len(game.state.players["B"].zones["hand"])
+        self.settle(game)
+        self.assertEqual(before, len(game.state.players["B"].zones["hand"]))
+        self.replay(game, load=True)
+
+    def test_aboleth_removed_original_and_source(self):
+        game, spawn, vision = self._entry_pair(5081718)
+        stifle = self.add(game.engine, "Stifle", seat="C", zone="hand")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        for seat in "BC":
+            game.state.players[seat].mana_pool["U"] = 1
+        self._enter(game, vision, {"C": 1, "G": 1})
+        original, observer = game.state.stack
+        self.cast_for(game, "C", stifle, [original.ref])
+        self.resolve_top(game)
+        self.cast_for(game, "B", bounce, [spawn.ref])
+        self.resolve_top(game)
+        self.assertEqual([observer.ref], [item.ref for item in game.state.stack])
+        self.assertEqual("hand", game.state.cards[spawn.object_id].zone)
+        game = self.replay(game, load=True)
+        hand = len(game.state.players["B"].zones["hand"])
+        self._entry_offer(game)
+        self._entry_copy(game, original)
+        self.settle(game)
+        self.assertEqual(hand + 1, len(game.state.players["B"].zones["hand"]))
+        self.replay(game, load=True)
+
+    def test_aboleth_distinct_controllers_and_lki(self):
+        game, _, creature = self._entry_pair(5081719, entrant="Frost Lynx", owner="D")
+        victim = self.add(game.engine, "Grizzly Bears", seat="B")
+        bounce = self.add(game.engine, "Unsummon", seat="C", zone="hand")
+        counter = self.add(game.engine, "Stifle", seat="B", zone="hand")
+        for seat in "BC":
+            game.state.players[seat].mana_pool["U"] = 1
+        self._enter(game, creature, {"C": 2, "U": 1})
+        self.target(game, "A", [victim.ref])
+        original, _ = game.state.stack
+        self.cast_for(game, "C", bounce, [creature.ref])
+        self.resolve_top(game)
+        self.cast_for(game, "B", counter, [original.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[creature.object_id].zone)
+        game = self.replay(game, load=True)
+        self._entry_offer(game, actor="D")
+        decision = game.packet("pilot:D", full=True)["decision"]["ctx"]
+        self.assertEqual([victim.ref], decision["default_targets"])
+        self._act(game, "D", {"action_id": "choose", "targets": [{"retain": 0}]})
+        copy = self._entry_copy(game, original, controller="D")
+        self.assertEqual(original.context["target_snapshots"], copy.context["target_snapshots"])
+        self.settle(game)
+        self.assertTrue(game.state.cards[victim.object_id].tapped)
+        self.replay(game, load=True)
+
+    def _damage_copy(self, seed):
+        game, _, titan = self._entry_pair(seed, entrant="Inferno Titan")
+        self._enter(game, titan, {"C": 4, "R": 2})
+        self.assertEqual("semantic.target", game.state.pending_decision.kind)
+        self._act(game, "A", {"action_id": "choose", "targets": ["C", "D"],
+                              "damage_allocation": {"C": 1, "D": 2}})
+        original, _ = game.state.stack
+        self._entry_offer(game)
+        self.assertEqual("semantic.choice", game.state.pending_decision.kind)
+        self.assertEqual(["C", "D"], game.packet("pilot:B", full=True)["decision"]["ctx"]["default_targets"])
+        return game, original
+
+    def test_aboleth_keep_partial_and_full_retarget(self):
+        for index, (submission, refs, life) in enumerate((
+            ([{"retain": 0}, {"retain": 1}], ["C", "D"], [40, 40, 38, 36]),
+            ([{"retain": 0}, "A"], ["C", "A"], [38, 40, 38, 38]),
+            (["B", "A"], ["B", "A"], [38, 39, 39, 38]),
+        )):
+            with self.subTest(submission=submission):
+                game, original = self._damage_copy(5081720 + index)
+                self._act(game, "B", {"action_id": "choose", "targets": submission})
+                copy = self._entry_copy(game, original)
+                self.assertEqual(refs, copy.targets)
+                self.assertEqual(["C", "D"], original.targets)
+                self.settle(game)
+                self.assertEqual(life, [game.state.players[s].life for s in "ABCD"])
+                self.replay(game, load=True)
+
+    def test_aboleth_allocation_and_group_identity(self):
+        from quorune.announced_damage import ANNOUNCED_DAMAGE_CONTEXT
+
+        from quorune.selection.copy_targets import validate_entry_copy_announcement
+
+        game, original = self._damage_copy(5081723)
+        schema = game.engine._stack_target_schema(original, game.engine.semantics.get(original.semantic_key))
+        damaged = deepcopy(original)
+        damaged.context[ANNOUNCED_DAMAGE_CONTEXT]["shares"] = [3, 3]
+        with self.assertRaises(ValueError):
+            validate_entry_copy_announcement(game.engine, damaged, schema)
+        choice = {"action_id": "choose", "targets": ["B", "A"]}
+        for change in ({"targets": ["A"]}, {"targets": ["A", "A"]},
+                       {"targets": [{"retain": 1}, "A"]}, {"targets": [{"group": "wrong", "ref": "A"}, "B"]},
+                       {"damage_allocation": {"B": 2, "A": 1}}, {"modes": ["mode_1"]}, {"x": 9}):
+            with self.subTest(change=change):
+                self._act(game, "B", {**choice, **change}, accepted=False)
+        self._act(game, "B", choice)
+        copy = self._entry_copy(game, original)
+        self.assertEqual([1, 2], copy.context[ANNOUNCED_DAMAGE_CONTEXT]["shares"])
+        self.assertEqual(original.context[ANNOUNCED_DAMAGE_CONTEXT], copy.context[ANNOUNCED_DAMAGE_CONTEXT])
+        group, = original.context["target_groups"]
+        self.assertEqual({group: ["B", "A"]}, copy.context["target_groups"])
+        self.settle(game)
+        self.assertEqual([38, 39, 39, 38], [game.state.players[s].life for s in "ABCD"])
+        self.replay(game, load=True)
+
+    def test_aboleth_locked_modes_and_x(self):
+        from quorune.ravenous_model import ENTRY_X_FIELD
+
+        game, _, prince = self._entry_pair(5081724, entrant="Charming Prince")
+        self._enter(game, prince, {"C": 1, "W": 1})
+        self.assertEqual("semantic.target", game.state.pending_decision.kind)
+        self._act(game, "A", {"action_id": "choose", "modes": ["mode_2"], "targets": []})
+        original, _ = game.state.stack
+        self._entry_offer(game)
+        copy = self._entry_copy(game, original)
+        self.assertEqual(["mode_2"], copy.modes)
+        self.settle(game)
+        self.assertEqual([43, 43, 40, 40], [game.state.players[s].life for s in "ABCD"])
+        self.replay(game, load=True)
+
+        game, _, wizard = self._entry_pair(5081725, entrant="Gadwick, the Wizened")
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "U": 3})
+        self._act(game, "A", {"action_id": "cast:" + wizard.ref, "x": 2, "pay": "auto"})
+        self.resolve_top(game)
+        original, _ = game.state.stack
+        hands = [len(game.state.players[s].zones["hand"]) for s in "AB"]
+        self._entry_offer(game)
+        copy = self._entry_copy(game, original)
+        self.assertEqual(2, copy.context[ENTRY_X_FIELD]["amount"])
+        self.assertEqual(original.context[ENTRY_X_FIELD], copy.context[ENTRY_X_FIELD])
+        self.settle(game)
+        self.assertEqual([count + 2 for count in hands], [len(game.state.players[s].zones["hand"]) for s in "AB"])
+        self.replay(game, load=True)
+
+    def _lynx_entry(self, seed):
+        game, _, lynx = self._entry_pair(seed, entrant="Frost Lynx")
+        record = self.db.lookup("Frost Lynx", fuzzy=False)
+        self.assertEqual(record.oracle_id, lynx.oracle_id)
+        self.assertEqual("9400e348-b0c6-4aa3-b92c-1fbc8bc3baf9", record.oracle_id)
+        first = self.add(game.engine, "Grizzly Bears", seat="C")
+        second = self.add(game.engine, "Grizzly Bears", seat="D", ref="other-bears")
+        friendly = self.add(game.engine, "Grizzly Bears", seat="B", ref="friendly-bears")
+        bounce = self.add(game.engine, "Unsummon", seat="D", zone="hand")
+        game.state.players["D"].mana_pool["U"] = 1
+        self._enter(game, lynx, {"C": 2, "U": 1})
+        self.target(game, "A", [first.ref])
+        return game, first, second, friendly, bounce
+
+    def test_aboleth_stale_unchanged_and_new_illegal(self):
+        game, first, _, friendly, bounce = self._lynx_entry(5081726)
+        original, _ = game.state.stack
+        snapshot = deepcopy(original.context["target_snapshots"][first.ref])
+        self.cast_for(game, "D", bounce, [first.ref])
+        self.resolve_top(game)
+        self._entry_offer(game)
+        context = game.packet("pilot:B", full=True)["decision"]["ctx"]
+        self.assertEqual([first.ref], context["default_targets"])
+        group, = context["target_schema"]["groups"]
+        self.assertNotIn(first.ref, group["legal_refs"])
+        self.assertNotIn(friendly.ref, group["legal_refs"])
+        for selected in (friendly.ref, {"ref": first.ref}, {"retain": True}):
+            self._act(game, "B", {"action_id": "choose", "targets": [selected]}, accepted=False)
+        self._act(game, "B", {"action_id": "choose", "targets": [{"retain": 0}]})
+        copy = self._entry_copy(game, original)
+        self.assertEqual([first.ref], copy.targets)
+        self.assertEqual(snapshot, copy.context["target_snapshots"][first.ref])
+        self.settle(game)
+        self.assertEqual("hand", game.state.cards[first.object_id].zone)
+        self.assertFalse(game.state.cards[friendly.object_id].tapped)
+        self.replay(game, load=True)
+
+    def test_aboleth_target_recheck_at_resolution(self):
+        game, first, second, _, bounce = self._lynx_entry(5081727)
+        original, _ = game.state.stack
+        self._entry_offer(game)
+        self._act(game, "B", {"action_id": "choose", "targets": [second.ref]})
+        copy = self._entry_copy(game, original)
+        self.assertEqual([second.ref], copy.targets)
+        self.cast_for(game, "D", bounce, [second.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[second.object_id].zone)
+        self.resolve_top(game)
+        self.assertFalse(game.state.cards[first.object_id].tapped)
+        self.assertEqual([original.ref], [item.ref for item in game.state.stack])
+        self.settle(game)
+        self.assertTrue(game.state.cards[first.object_id].tapped)
+        self.assertFalse(game.state.cards[second.object_id].tapped)
+        self.replay(game, load=True)
+
+    def test_aboleth_authority_and_privacy(self):
+        game, first, second, _, secret = self._lynx_entry(5081728)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        for command in ({"action_id": "choose", "choice": "apply"},
+                        {"action_id": "choose", "targets": [second.ref]}):
+            for seat in "ACD":
+                self.assertIsNone(game.packet("pilot:" + seat, full=True)["decision"])
+                self._act(game, seat, command, accepted=False)
+            for seat in "ABC":
+                public = json.dumps(game.packet("pilot:" + seat, full=True))
+                self.assertNotIn(secret.ref, public)
+                self.assertNotIn(secret.oracle_id, public)
+                self.assertNotIn("declared_attack_copy_source", public)
+            self._act(game, "B", command)
+        self.settle(game)
+        self.assertTrue(all(game.state.cards[card.object_id].tapped for card in (first, second)))
+        self.replay(game, load=True)
+
+    def test_aboleth_rollback_and_replay(self):
+        game, original = self._damage_copy(5081729)
+        game = self.replay(game, load=True)
+        command = {"action_id": "choose", "targets": ["A", "B"]}
+        self._act(game, "B", {**command, "targets": ["A", "A"]}, accepted=False)
+        self._act(game, "D", command, accepted=False)
+        resumed = self.replay(game, load=True)
+        for current in game, resumed:
+            self._act(current, "B", command)
+            self._entry_copy(current, original)
+            self._act(current, "B", command, accepted=False)
+            self.settle(current)
+        self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(resumed.state))
+        self.assertEqual([39, 38, 39, 38], [game.state.players[s].life for s in "ABCD"])
+        self.replay(resumed, load=True)
+
+    def test_aboleth_source_and_dependency_controls(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.attack_trigger_copy import (
+            COPY_CONTEXT, ENTRY_CAPABILITY, ENTRY_EVENT, entry_effects, resolved_entry_copy,
+        )
+        from test_controller_creature_keyword_absence import register_card
+
+        game, observer, creature = self._entry_pair(5081730)
+        report, semantics = register_card(self.db, self.registry, "Aboleth Spawn")
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        program, = [item for item in semantics.programs_for_oracle(observer.oracle_id) if item.event == ENTRY_EVENT]
+        self.assertIn(ENTRY_CAPABILITY, program.capability_dependencies)
+        deps = tuple(k for k in program.capability_dependencies if k != ENTRY_CAPABILITY)
+        closure = self.registry.closure(deps, profile="commander_review")
+        altered = deepcopy(program.effects)
+        altered[0]["effects"][0]["stack"] = "$target.0"
+        for mutant in (
+            replace(program, capability_dependencies=deps, capability_closure=closure.to_dict()),
+            replace(program, event="permanent.enter"),
+            replace(program, event_condition={"field": "player", "op": "eq", "value": "$source.controller"}),
+            replace(program, effects=altered),
+        ):
+            result = bind_semantic_program_runtime(mutant, capability_registry=self.registry, profile="commander_review")
+            self.assertFalse(result["strict"])
+        self._enter(game, creature, {"C": 1, "G": 1})
+        _, offer = game.state.stack
+        before = authoritative_state_hash(game.state)
+        for key, value in (("event_id", offer.stack_id), ("stack", offer.ref), ("player", "B")):
+            damaged = deepcopy(offer)
+            damaged.context[key] = value
+            with self.assertRaises(ValueError):
+                resolved_entry_copy(game.engine, damaged, entry_effects()[0])
+        for key, value in (("source_object_id", observer.object_id), ("semantic_key", offer.semantic_key)):
+            damaged = deepcopy(offer)
+            damaged.context[COPY_CONTEXT]["stack_item"][key] = value
+            with self.assertRaises(ValueError):
+                resolved_entry_copy(game.engine, damaged, entry_effects()[0])
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self._entry_offer(game, accept=False)
+        self.settle(game)

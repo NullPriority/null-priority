@@ -1,4 +1,4 @@
-"""Optional pay-life-equal-to-entrant's-power for that many +1/+1 counters (Madame Null)."""
+"""Typed entry life payments and power-based entry counter triggers."""
 
 from __future__ import annotations
 
@@ -9,6 +9,55 @@ from ..errors import GameRuleError
 from ..object_query import exact_numeric_characteristic
 from ..replacement.immutable import FrozenMap, thaw_value
 from .dependency_validators import validate_effect_field_trigger_program
+
+
+LINKED_CAPABILITY = "artifact.etb_pay_any_life_linked_token_factory"
+LINKED_DEPENDENCIES = (LINKED_CAPABILITY, "life.change.effect", "token.creation.fixed_definition")
+LINKED_ENTRY_HANDLER_ID = "replacement.zone.entry-linked-life.v1"
+LINKED_LIFE_FIELD = "linked_entry_life"
+
+
+def linked_entry_handler() -> dict:
+    return {"handler_id": LINKED_ENTRY_HANDLER_ID, "schema_version": 1, "event": "zone.change"}
+
+
+def linked_token_effect() -> dict:
+    return {"op": "create_token", "controller": "$controller", "quantity": 1, LINKED_LIFE_FIELD: 1}
+
+
+def linked_program_dependencies(program) -> tuple[str, ...]:
+    """Admit only the as-entry writer or the untargeted, paid tap reader."""
+    from .dependency_validators import activation_matches_program, require_original_battlefield_activation
+    from .effect_shape_walkers import nested_effects
+    from ..util import stable_json
+
+    writer = any(row.get("handler_id") == LINKED_ENTRY_HANDLER_ID for row in program.handlers)
+    reader = any(LINKED_LIFE_FIELD in row for row in nested_effects(program.effects))
+    if not (writer or reader or LINKED_CAPABILITY in program.capability_dependencies):
+        return ()
+    error = "Linked life requires a single as-entry payment or its original paid tap activation"
+    if (writer == reader or program.target_schema is not None
+            or program.event_condition is not None or program.trigger_limit is not None):
+        raise ValueError(error)
+    if writer:
+        if ((program.active_zone, program.event) != ("all", "zone.change")
+                or program.cost_schema is not None or program.effects
+                or stable_json(thaw_value(program.handlers)) != stable_json([linked_entry_handler()])):
+            raise ValueError(error)
+    else:
+        ability = require_original_battlefield_activation(program, error)
+        from ..abilities import ActivatedAbility
+
+        expected = ActivatedAbility(
+            ability_id="ab2", line_index=1, oracle_line=ability.oracle_line, effect_text=ability.effect_text,
+            cost_text="{4}, {T}", tap_source=True, zones=("battlefield",),
+            mana={"B": 0, "C": 0, "G": 0, "GENERIC": 4, "R": 0, "U": 0, "W": 0},
+            builtin_semantic_key=program.key,
+        )
+        if (ability != expected or not activation_matches_program(program, ability)
+                or stable_json(thaw_value(program.effects)) != stable_json([linked_token_effect()])):
+            raise ValueError(error)
+    return LINKED_DEPENDENCIES
 
 
 OPERATION = "lose_life"
@@ -58,7 +107,7 @@ def validate_child(effect: Mapping) -> None:
 
 
 def matches_clause(text: str) -> bool:
-    normalized = " ".join(text.replace("’", "'").split())
+    normalized = " ".join(text.replace("Ã¢â‚¬â„¢", "'").split())
     return (
         re.fullmatch(
             r"whenever another creature you control enters, you may pay life equal to its power\. "

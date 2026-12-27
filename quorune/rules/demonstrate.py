@@ -1,7 +1,11 @@
-"""Closed intrinsic Demonstrate instruction over the canonical cast-copy snapshot."""
+"""Intrinsic and granted Demonstrate over the canonical cast-copy snapshot."""
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
+from typing import Any, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..ability_fragments import GrantedTriggeredAbilitySpec
 
 from .event_spell_copy_source import EventSpellCopySource
 
@@ -120,3 +124,118 @@ def demonstrate_node_capabilities(*, effects, target_schema, mechanic_ids=(), co
         return demonstrate_payload_dependencies(effects[0])
     except (TypeError, ValueError, KeyError):
         return ()
+
+
+DEMONSTRATE_GRANT_CAPABILITY = "static.spell_grant.controlled_creatures_demonstrate"
+DEMONSTRATE_GRANT_EVENT = "spell.cast.demonstrate.grant"
+
+
+@dataclass(frozen=True, slots=True)
+class BattlefieldDemonstrateGrantSpec:
+    fragment: "GrantedTriggeredAbilitySpec"
+
+    def __post_init__(self):
+        from ..ability_fragments import GrantedTriggeredAbilitySpec
+
+        if (not isinstance(self.fragment, GrantedTriggeredAbilitySpec)
+                or self.fragment != GrantedTriggeredAbilitySpec(
+                    self.fragment.ability_id, self.fragment.semantic_key, "spell.cast", "Demonstrate")):
+            raise ValueError("Expected a single unbound Demonstrate cast trigger")
+
+    def to_dict(self):
+        return {"fragment": self.fragment.to_dict()}
+
+    @classmethod
+    def from_dict(cls, value):
+        from ..ability_fragments import GrantedTriggeredAbilitySpec
+
+        if not isinstance(value, Mapping) or set(value) != {"fragment"}:
+            raise ValueError("Demonstrate grant fields are closed")
+        return cls(GrantedTriggeredAbilitySpec.from_dict(value["fragment"]))
+
+
+@dataclass(frozen=True, slots=True)
+class BattlefieldDemonstrateGrantHandler:
+    handler_id: str = "rule.spell.demonstrate.battlefield-grant.v1"
+    schema_version: int = 1
+    family: str = DEMONSTRATE_GRANT_CAPABILITY
+    event: str = DEMONSTRATE_GRANT_EVENT
+    rule_references: tuple[str, ...] = ("601.2i", "611.3a", "611.3b", "613.1f", "702.144a", "707.10")
+    capability_dependencies: tuple[str, ...] = (DEMONSTRATE_GRANT_CAPABILITY, *DEMONSTRATE_DEPENDENCIES)
+
+    def validate(self, descriptor: Mapping[str, Any]) -> BattlefieldDemonstrateGrantSpec:
+        from ..semantic_runtime.component_registry import exact_fields
+        from ..semantic_runtime.context import SemanticNodeError
+
+        exact_fields(descriptor, {"handler_id", "schema_version", "event", "requires_complete_card_program", "grant"},
+                     field="battlefield Demonstrate grant")
+        if (descriptor["handler_id"] != self.handler_id or type(descriptor["schema_version"]) is not int
+                or descriptor["schema_version"] != self.schema_version or descriptor["event"] != self.event
+                or descriptor["requires_complete_card_program"] is not True):
+            raise SemanticNodeError("Demonstrate grants require the exact handler and complete source")
+        try:
+            return BattlefieldDemonstrateGrantSpec.from_dict(descriptor["grant"])
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+
+    def lower(self, descriptor: Mapping[str, Any], context: Any) -> tuple[BattlefieldDemonstrateGrantSpec, ...]:
+        return (self.validate(descriptor),)
+
+
+def _linked_demonstrate_body(host, owner_key, spec):
+    fragment = spec.fragment
+    oracle_id = owner_key.split(":", 1)[0]
+    if fragment.semantic_key != f"{oracle_id}:{fragment.ability_id}":
+        return False
+    program = host.semantics.get(fragment.semantic_key)
+    return bool(
+        program is not None
+        and program.provenance.get("granted_only") is True
+        and host.semantic_program_is_current_trusted(program)
+        and demonstrate_program_dependencies(program)
+    )
+
+
+def _caster(host, spell, card):
+    """Use the sealed caster after control changes; announcement precedes the journal write."""
+    return next(
+        (event.actor for event in reversed(host._current_turn_history("spell_cast"))
+         if event.object_incarnation == card.logical_object_id and event.actor is not None),
+        spell.controller,
+    )
+
+
+def stack_demonstrate_grant_effects(host, card):
+    """Materialize one layer-six granted ability per live casting-controller source."""
+    if card.zone != "stack" or not host.semantics.programs_for_event(DEMONSTRATE_GRANT_EVENT):
+        return ()
+    spell = next((item for item in host.state.stack if item.kind == "spell"
+                  and item.card_object_id == card.object_id), None)
+    if spell is None or not spell.context.get("cast_origin"):
+        return ()
+    from ..ability_fragments import ability_fragment_to_dict
+    from ..continuous_effect_model import ContinuousEffect, ContinuousEffectOrigin, ContinuousOperation, Layer
+    from ..object_predicate import ObjectQuerySpec
+    from ..semantic_runtime.battlefield_cascade_grants import current_battlefield_keyword_grants
+
+    effects = []
+    handler = BattlefieldDemonstrateGrantHandler()
+    for source, component, spec in current_battlefield_keyword_grants(
+        host, _caster(host, spell, card), handler, include_copies=True,
+    ):
+        if not _linked_demonstrate_body(host, component, spec):
+            continue
+        effects.append(ContinuousEffect(
+            effect_id=f"{source.object_id}:{component}:6",
+            source_id=source.object_id,
+            layer=Layer.ABILITY,
+            sublayer="6",
+            timestamp=source.zone_timestamp,
+            operations=(
+                ContinuousOperation("add_ability", "Demonstrate"),
+                ContinuousOperation("add_ability_fragment", ability_fragment_to_dict(spec.fragment)),
+            ),
+            origin=ContinuousEffectOrigin.STATIC_ABILITY,
+            applies=ObjectQuerySpec(zones=("stack",), types_all=("creature",)),
+        ))
+    return tuple(effects)

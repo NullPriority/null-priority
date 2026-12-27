@@ -15,9 +15,10 @@ SACRIFICE_RETURN_LIMIT_VERSION = 7
 COMBAT_ENCHANTMENT_COPY_LIMIT_VERSION = 8
 LIFE_GAIN_COUNTER_SET_LIMIT_VERSION = 9
 MILL_OPTIONAL_TOKEN_LIMIT_VERSION = 10
+CAST_COLOR_LIFE_LIMIT_VERSION = 11
 _OPTIONAL_RESULT_LIMIT_VERSIONS = {
     3, 4, 5, ENCHANTMENT_COPY_LIMIT_VERSION, SACRIFICE_RETURN_LIMIT_VERSION, COMBAT_ENCHANTMENT_COPY_LIMIT_VERSION,
-    LIFE_GAIN_COUNTER_SET_LIMIT_VERSION, MILL_OPTIONAL_TOKEN_LIMIT_VERSION,
+    LIFE_GAIN_COUNTER_SET_LIMIT_VERSION, MILL_OPTIONAL_TOKEN_LIMIT_VERSION, CAST_COLOR_LIFE_LIMIT_VERSION,
 }
 OPTIONAL_RESULT_LIMIT_KIND = 'optional_result_once_per_turn'
 EVENT_SOURCE_USAGE_CONTEXT = 'event_source_trigger_usage'
@@ -82,6 +83,10 @@ def departure_trigger_limit_event(event: str, condition: Mapping[str,Any] | None
 
 def trigger_limit_capabilities(value: Mapping[str,Any]) -> tuple[str,...]:
     spec=TriggerLimitSpec.from_dict(value)
+    if spec.schema_version == CAST_COLOR_LIFE_LIMIT_VERSION:
+        from .cast_spell_color_counters import LIFE_DEPENDENCIES
+
+        return (OPTIONAL_RESULT_LIMIT_CAPABILITY, *LIFE_DEPENDENCIES)
     if spec.schema_version == LIFE_GAIN_COUNTER_SET_LIMIT_VERSION:
         from .optional_life_counters import DEPENDENCIES
 
@@ -177,6 +182,11 @@ def validate_program_trigger_limit(program: Any) -> None:
 
         if not combat_copy_dependencies(program):
             raise ValueError("Combat copy limit requires its original exact ability")
+    if spec.schema_version == CAST_COLOR_LIFE_LIMIT_VERSION:
+        from .cast_spell_color_counters import is_cast_color_life_program
+
+        if not is_cast_color_life_program(program):
+            raise ValueError("Cast-color life usage requires its original optional cast trigger")
     if spec.schema_version == LIFE_GAIN_COUNTER_SET_LIMIT_VERSION:
         from .optional_life_counters import exact_life_counter_limit_program
 
@@ -231,7 +241,11 @@ def event_source_incarnation_context(source: Any, program: Any) -> dict[str, str
     from .hit_counter_combat_exile import TEMPLATE as HIT_COUNTER_COMBAT_EXILE_TEMPLATE
     from .sacrifice_reveal_creature_demon import TEMPLATE as SACRIFICE_REVEAL_DEMON_TEMPLATE
 
-    if (COMBAT_ENCHANTMENT_COPY_CAPABILITY in program.capability_dependencies
+    from .cast_spell_color_counters import LIFE_CAPABILITY
+    from .source_counter_distribution import LIFE_GAINED_COUNTER_CAPABILITY
+
+    if ({COMBAT_ENCHANTMENT_COPY_CAPABILITY, LIFE_CAPABILITY, LIFE_GAINED_COUNTER_CAPABILITY}.intersection(
+            program.capability_dependencies)
             or program.provenance.get("template_id") in {
                 TOKEN_ENTRY_ORDINAL_TEMPLATE, LANDFALL_ORDINAL_TEMPLATE,
                 TAP_ENCHANTED_UNATTACH_TEMPLATE, SELF_DEATH_EXILE_REFLEXIVE_TEMPLATE,
@@ -336,6 +350,25 @@ def commit_optional_result_usage(host: Any, item: Any, actor: str) -> None:
         object_incarnation=binding['logical_object_id'], target=binding['program_key'], target_kind='ability_program')
 
 
+def _accept_cast_color_life(host, item, actor, program, effect, children):
+    """Consume the accepted choice once, even if the resulting gain is replaced."""
+    from ..replacement.immutable import FrozenMap
+    from ..semantic_runtime.life_prohibitions import collect_life_gain_permissions
+    from .cast_spell_color_counters import bind_cast_spell_color_life
+
+    bound = bind_cast_spell_color_life(host, item, program.effects[0])
+    if bound is None or not collect_life_gain_permissions(host).allows_gain(actor):
+        raise ValueError("Cast-color gain is no longer available")
+    expected = host._semantic_value(bound, item)
+    if (len(children) != 1 or type(children[0].get("delta")) is not int
+            or FrozenMap(effect) != FrozenMap(expected)
+            or FrozenMap(children[0]) != FrozenMap(expected["effects"][0])):
+        raise ValueError("The accepted cast-color life result changed")
+    # The choice transaction rolls this record back on failure. A pending
+    # replacement resumes the gain itself, without offering the option again.
+    commit_optional_result_usage(host, item, actor)
+
+
 @dataclass(frozen=True, slots=True)
 class OptionalActionObservation:
     """Local to one continuation. No tentative use is published to turn history."""
@@ -385,6 +418,9 @@ class OptionalActionObservation:
                 return None
         if actor != item.controller or not optional_result_usage_available(host.state, binding):
             raise ValueError("Optional trigger result is unavailable to this controller")
+        if TriggerLimitSpec.from_dict(program.trigger_limit).schema_version == CAST_COLOR_LIFE_LIMIT_VERSION:
+            _accept_cast_color_life(host, item, actor, program, effect, children)
+            return None
         return cls(operation, host.state.turn_sequence, cls.measure(host, actor, operation))
 
     def finish(self, host, item, actor):

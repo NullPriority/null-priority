@@ -20,7 +20,10 @@ SHIELD_BROKER_CAPS = ('continuous.control.fixed_owner_restoration', 'continuous.
 SILKGUARD_CAPABILITY = 'spell.counters_x.modified_auras_equipment_hexproof_eot'
 SILKGUARD_CAPS = ('counter.producer.fixed_permanent_target_set_effect', 'spell.counters_x.modified_auras_equipment_hexproof_eot', 'target.protection.hexproof_permanent')
 SILVERQUILL_LECTURER_CAPABILITY = 'static.spell_grant.controlled_creatures_demonstrate'
-SILVERQUILL_LECTURER_CAPS = ('keyword.demonstrate.intrinsic', 'static.spell_grant.controlled_creatures_demonstrate', 'token.creation.fixed_copy', 'trigger.placement.apnap')
+SILVERQUILL_LECTURER_CAPS = (
+    'keyword.demonstrate.intrinsic', 'stack.copy.cast_event_spell', 'static.spell_grant.controlled_creatures_demonstrate',
+    'trigger.effect.fixed_event', 'trigger.event.normalized_spell_cast', 'trigger.placement.apnap',
+)
 SLIPPERY_BOGBONDER_CAPABILITY = 'trigger.etb.hexproof_counter_move_counters_from_controlled'
 SLIPPERY_BOGBONDER_CAPS = ('counter.producer.chosen_movement', 'counter.producer.fixed_effect', 'trigger.etb.hexproof_counter_move_counters_from_controlled', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 SOLDIER_MILITARY_PROGRAM_CAPABILITY = 'trigger.begin_combat.modal_commander_both_soldier_token_or_buff'
@@ -150,8 +153,10 @@ class P2WireB42CompilerTests(unittest.TestCase):
 
     def test_p2_wire_b42_handlers_discovered(self) -> None:
         assert_p2_handlers_discovered(
-            self, discover_p2_face_handlers, "p2_wire_b42", FAMILY_CARDS
+            self, discover_p2_face_handlers, "p2_wire_b42", set(FAMILY_CARDS) - {"Silverquill Lecturer"}
         )
+        registered = {name for handler in discover_p2_face_handlers() for name in handler.face_names}
+        self.assertFalse(registered.intersection({"Silverquill Lecturer"}))
 
     def test_p2_wire_b42_all_cards_exact_with_caps(self) -> None:
         for card_name in FAMILY_CARDS:
@@ -184,6 +189,22 @@ class P2WireB42CompilerTests(unittest.TestCase):
                     capability_registry=self.reg_with_caps,
                     capability_profile="commander_review",
                 )
+                if cap_id == SILVERQUILL_LECTURER_CAPABILITY:
+                    grant, child = ir.faces[0].nodes
+                    self.assertTrue(grant.exact and grant.lowerable and child.exact and child.lowerable)
+                    self.assertEqual(("static_ability", "battlefield", "spell.cast.demonstrate.grant",
+                                      "battlefield-demonstrate-grant-v1"),
+                                     (grant.kind, grant.active_zone, grant.event, grant.template_id))
+                    self.assertEqual(("granted_triggered_ability", "stack", "spell.cast",
+                                      "demonstrate-intrinsic-cast-v1"),
+                                     (child.kind, child.active_zone, child.event, child.template_id))
+                    self.assertTrue(set(SILVERQUILL_LECTURER_CAPS).issubset(grant.capability_dependencies))
+                    self.assertIn("keyword.demonstrate.intrinsic", child.capability_dependencies)
+                    descriptor, = grant.handlers
+                    self.assertEqual("rule.spell.demonstrate.battlefield-grant.v1", descriptor["handler_id"])
+                    self.assertIs(True, descriptor["requires_complete_card_program"])
+                    self.assertEqual("demonstrate", ir.faces[0].oracle_text[child.span.start:child.span.end])
+                    continue
                 target_node = ir.faces[0].nodes[-1]
                 self.assertTrue(target_node.exact)
                 self.assertFalse(target_node.lowerable)

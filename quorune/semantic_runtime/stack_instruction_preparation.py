@@ -75,6 +75,18 @@ def _bind_opponent_draw_result(host, item, raw_effect):
 
 
 def _prepare_marker_and_emblem_effect(host, item, raw_effect, instruction_pointer):
+    if "upkeep_skip_choice" in raw_effect:
+        from .scheduled_turn_skip import prepare_upkeep_skip
+
+        return True, prepare_upkeep_skip(host, item, raw_effect, instruction_pointer)
+    if raw_effect.get("op") == "offer_optional_effect":
+        from ..rules.attack_trigger_copy import ENTRY_EVENT, resolved_entry_copy
+
+        if item.context.get("event") == ENTRY_EVENT:
+            try:
+                return True, resolved_entry_copy(host, item, raw_effect)
+            except (KeyError, TypeError, ValueError) as exc:
+                raise SemanticNodeError(str(exc)) from exc
     from ..emblem_program_model import (
         EACH_OPPONENT_UPKEEP_DAMAGE_EMBLEM_FIELD,
         each_opponent_upkeep_damage_emblem_spec,
@@ -179,7 +191,29 @@ def _prepare_event_and_announced_effect(host, item, raw_effect, instruction_poin
     return None
 
 
+def _linked_life_token(host, item, raw_effect):
+    from ..fixed_token_production import fixed_creature_token_characteristics, fixed_ordinary_token_name
+    from ..rules.entry_pay_life_counters import linked_program_dependencies, linked_token_effect
+
+    amount = item.context.get("linked_entry_life")
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    if (type(amount) is not int or amount < 0 or item.kind not in {"activated_ability", "activated_ability_copy"}
+            or item.context.get("currently_resolving") is not True or item.targets or item.modes
+            or program is None or not host.semantic_program_is_current_trusted(program)
+            or not linked_program_dependencies(program) or raw_effect != linked_token_effect()
+            or type(raw_effect.get("linked_entry_life")) is not int or type(raw_effect.get("quantity")) is not int):
+        raise SemanticNodeError("Malformed linked entry token activation")
+    subtypes = "Phyrexian Minion"
+    return {"op": "create_token", "controller": item.controller, "quantity": 1,
+            "name": fixed_ordinary_token_name(subtypes),
+            "characteristics": fixed_creature_token_characteristics(
+                ("Creature",), subtypes, ["B"], str(amount), str(amount),
+            )}
+
+
 def _prepare_op_bound_effect(host, item, raw_effect):
+    if "linked_entry_life" in raw_effect:
+        return True, _linked_life_token(host, item, raw_effect)
     from ..rules.sorcerer_class_cast_damage import OPERATION as SORCERER_CLASS_DAMAGE, bind as bind_sorcerer_class_damage
     from ..rules.discarded_creature_zombie_copy import (
         OPERATION as DISCARD_ZOMBIE, COPY_OPERATION as DISCARD_ZOMBIE_COPY,

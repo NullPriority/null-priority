@@ -432,7 +432,7 @@ def _bind_program_handlers(
             required.add(POWER_UP_CAPABILITY)
         if handler_id == 'activation.catalog.pinned.v1' and not is_structural_activated_ability_catalog_program(program) and descriptor.get('ability',{}).get('announced_x_symbols') is not None:
             from ..activation_x import (
-                CONTROLLED_LAND_RETURN_X_COST, activation_x_capabilities, announced_artifact_tap_dependencies,
+                CONTROLLED_LAND_RETURN_X_COST, DESERT_COPY_COST, activation_x_capabilities, announced_artifact_tap_dependencies,
             )
             from ..rules.cycling_activation_x import variable_cycling_payment_program_dependencies
             from ..rules.announced_artifact_copy import paid_graveyard_copy_program_dependencies
@@ -452,7 +452,7 @@ def _bind_program_handlers(
                 symbols=ability["announced_x_symbols"],
                 sacrifice_source=ability.get("sacrifice_source", False),
                 discard_cards=bool(ability.get("choices")) and not ability.get("mana_cost_options")
-                and ability.get("cost_text") != CONTROLLED_LAND_RETURN_X_COST,
+                and ability.get("cost_text") not in (CONTROLLED_LAND_RETURN_X_COST, DESERT_COPY_COST),
                 discard_source=ability.get("discard_source", False),
             ))
         if descriptor.get("schema_version") != registered["schema_version"]:

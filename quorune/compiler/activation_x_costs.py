@@ -89,6 +89,18 @@ def announced_x_activation_cost(ability):
     from ..native_rules import native
     from ..rules.announced_artifact_copy import paid_graveyard_copy_choice
 
+    from ..activation_x import DESERT_COPY_COST
+    if ability.cost_text == DESERT_COPY_COST and ability.sorcery_speed and ability.complex_symbols == ("X",):
+        from .activated_zone_change_costs import fixed_activated_zone_change_cost
+        from .graveyard_exile_token_templates import DESERT_COPY_BODY
+
+        if ability.effect_text != DESERT_COPY_BODY + " Activate only as a sorcery.":
+            return ability
+        typed = fixed_activated_zone_change_cost(ability)
+        try:
+            return replace(typed, complex_symbols=(), announced_x_symbols=1)
+        except ValueError:
+            return ability
     if ability.cost_text == ARTIFACT_TAP_X_COST:
         from ..activation_cost_choice import ANNOUNCED_ARTIFACT_TAP_KIND, CostChoice
 
@@ -169,6 +181,10 @@ def announced_x_activation_effect(ability, *, source_name, compile_fixed, text):
 
     if artifact_return := announced_artifact_sacrifice_return_template(ability, text):
         return artifact_return
+    from .graveyard_exile_token_templates import announced_desert_copy_template
+
+    if desert := announced_desert_copy_template(ability, text):
+        return desert
     from ..semantic_runtime.announced_unblockable_power import announced_unblockable_power2_template
     from ..semantic_runtime.damage_and_controller_draw_x import damage_and_draw_x_template
 

@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-"""One fixed +1/+1 result using the original cast's live or last known spell colors."""
+"""Counter and life results using the original cast's live or last known spell colors."""
 
+from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..native_rules import native
 from ..replacement.immutable import FrozenMap
 from .effect_shape_walkers import contains_nested_key
@@ -15,6 +16,50 @@ DEPENDENCIES = (CAPABILITY, "trigger.event.normalized_spell_cast", "trigger.effe
                 "counter.producer.fixed_effect", "counter.producer.fixed_event_trigger", "counter.placement.quantity_replacement")
 
 
+LIFE_CAPABILITY = "trigger.spell_cast.colored_gain_life_per_color_once_each_turn"
+LIFE_FIELD = "cast_spell_color_life_version"
+LIFE_DEPENDENCIES = (
+    LIFE_CAPABILITY, "trigger.event.normalized_spell_cast", "trigger.effect.fixed_event",
+    "trigger.placement.apnap", "effect.choice.optional_fixed", "life.change.effect",
+)
+
+
+def life_condition():
+    return {"all": [condition(), {"field": "colors", "op": "contains_any", "value": list("WUBRG")}]}
+
+
+def life_limit():
+    from .trigger_limits import CAST_COLOR_LIFE_LIMIT_VERSION, OPTIONAL_RESULT_LIMIT_KIND, TriggerLimitSpec
+
+    return TriggerLimitSpec(CAST_COLOR_LIFE_LIMIT_VERSION, OPTIONAL_RESULT_LIMIT_KIND).to_dict()
+
+
+def _optional_life(amount):
+    return {"op": "offer_optional_effect", "player": "$controller", "effects": [
+        {"op": "life", "player": "$controller", "delta": amount},
+    ]}
+
+
+def life_effect():
+    return {**_optional_life(1), LIFE_FIELD: 1}
+
+
+def is_cast_color_life_program(program):
+    return (
+        (program.event, program.active_zone) == ("spell.cast", "battlefield")
+        and not program.handlers
+        # Registration constructs the provisional descriptor before trusted lowering.
+        and (not program.requires_arbiter or program.trust_level == "provisional")
+        and program.cost_schema is None and program.target_schema is None
+        and CURRENT_ABILITY_FRAGMENT_COVERAGE in program.coverage
+        and FrozenMap(program.trigger_limit or {}) == FrozenMap(life_limit())
+        and FrozenMap(program.event_condition or {}) == FrozenMap(life_condition())
+        and len(program.effects) == 1 and FrozenMap(program.effects[0]) == FrozenMap(life_effect())
+        and type(program.effects[0][LIFE_FIELD]) is int
+        and type(program.effects[0]["effects"][0]["delta"]) is int
+    )
+
+
 def condition():
     return {"field": "controller", "op": "eq", "value": "$source.controller"}
 
@@ -25,6 +70,12 @@ def effect():
 
 
 def runtime_dependencies(program, subscriptions=None):
+    if LIFE_CAPABILITY in program.capability_dependencies or contains_nested_key((program.effects, program.handlers), LIFE_FIELD):
+        if subscriptions is not None or program.requires_arbiter or not is_cast_color_life_program(program):
+            raise ValueError("Optional cast-color life requires one controlled colored cast and one limited result")
+        from .trigger_limits import trigger_limit_capabilities
+
+        return trigger_limit_capabilities(program.trigger_limit)
     if CAPABILITY not in program.capability_dependencies and not contains_nested_key((program.effects, program.handlers), FIELD):
         return ()
     if (not native.original_cast_spell_color_program(program, subscriptions is not None)
@@ -54,7 +105,7 @@ def departure_color_updates(host, frames, departing):
         if card is None or card.zone != "stack":
             continue
         program = host.semantics.get(item.get("semantic_key")) if item.get("semantic_key") else None
-        if program is None or CAPABILITY not in program.capability_dependencies:
+        if program is None or not {CAPABILITY, LIFE_CAPABILITY}.intersection(program.capability_dependencies):
             continue
         if not runtime_dependencies(program) or not host.semantic_program_is_current_trusted(program):
             raise ValueError("Spell color retention requires its original admitted triggered program")
@@ -100,26 +151,45 @@ def pin_departing_spell_colors(host, spell):
         replace_pending_trigger_batch(host, index, PendingTriggerBatch.from_dict(data))
 
 
-def bind_cast_spell_color_counters(host, item, raw):
+def _original_spell_colors(host, item, raw, capability):
     from .spell_cast_events import SpellCastEvent
 
     program = host.semantics.get(item.semantic_key) if item.semantic_key else None
     if (program is None or not host.semantic_program_is_current_trusted(program)
-            or CAPABILITY not in program.capability_dependencies or not runtime_dependencies(program)
+            or capability not in program.capability_dependencies or not runtime_dependencies(program)
             or FrozenMap(raw) != FrozenMap(program.effects[0])):
-        raise ValueError("Cast-color counters require their registered resolving trigger")
+        raise ValueError("Cast-color results require their registered resolving trigger")
     original = SpellCastEvent.from_context(item.context.get("event_context"))
     if not native.original_cast_spell_color_item(item, original):
-        raise ValueError("Cast-color counters lost their original normalized committed spell occurrence")
+        raise ValueError("Cast-color results lost their original normalized committed spell occurrence")
+    if capability == LIFE_CAPABILITY and (not original.colors or tuple(item.context.get("colors", ())) != original.colors):
+        raise ValueError("The original spell must have been colored at cast time")
     stack_item = next((row for row in host.state.stack if row.ref == original.stack_ref), None)
     if stack_item is None:
-        colors = native.canonical_cast_spell_colors(item.context.get(LAST_COLORS))
+        retained = item.context.get(LAST_COLORS)
+        colors = native.canonical_cast_spell_colors(retained)
+        if capability == LIFE_CAPABILITY:
+            card = host.state.cards.get(original.object_id)
+            if list(retained) != list(colors) or (card and card.zone == "stack" and card.logical_object_id == original.logical_object_id):
+                raise ValueError("Invalid last known spell colors or stale stack reference")
     else:
+        if capability == LIFE_CAPABILITY and LAST_COLORS in item.context:
+            raise ValueError("A live spell cannot supply last known colors")
         card = host.state.cards.get(original.object_id)
         if (stack_item.kind != "spell" or stack_item.card_object_id != original.object_id or card is None
                 or (card.zone, card.ref, card.logical_object_id) != ("stack", original.card_ref, original.logical_object_id)):
-            raise ValueError("Cast-color counters changed their original spell incarnation")
+            raise ValueError("Cast-color results changed their original spell incarnation")
         colors = _public_card_colors(host, card)
+    return colors
+
+
+def bind_cast_spell_color_life(host, item, raw):
+    colors = _original_spell_colors(host, item, raw, LIFE_CAPABILITY)
+    return _optional_life(len(colors)) if colors else None
+
+
+def bind_cast_spell_color_counters(host, item, raw):
+    colors = _original_spell_colors(host, item, raw, CAPABILITY)
     if not colors:
         return None
     return {**{key: value for key, value in raw.items() if key != FIELD}, "amount": len(colors)}

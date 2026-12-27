@@ -20,13 +20,15 @@ from ..announced_artifact_sacrifice_return import (
 )
 from ..announced_graveyard_copy import (
     announced_graveyard_copy_target_schema, is_announced_graveyard_copy_program,
+    is_announced_graveyard_token_copy_program,
 )
 from .x_costs import activation_requirements, validate_activation_x_payment
 
 
 def has_exact_announced_activation_target(program) -> bool:
     return (
-        is_announced_graveyard_copy_program(program) or is_announced_artifact_copy_program(program)
+        is_announced_graveyard_copy_program(program) or is_announced_graveyard_token_copy_program(program)
+        or is_announced_artifact_copy_program(program)
         or has_activation_mana_value_target(getattr(program, "target_schema", None))
     )
 
@@ -38,7 +40,7 @@ def bind_activation_targets(program, ability, schema, response, *, announced_x, 
         if not announced_artifact_sacrifice_program_dependencies(program):
             raise ValueError("Announced artifacts require their complete owned-graveyard return")
         return announced_power_return_schema(announced_x)
-    if is_announced_graveyard_copy_program(program):
+    if is_announced_graveyard_copy_program(program) or is_announced_graveyard_token_copy_program(program):
         return announced_graveyard_copy_target_schema(announced_x)
     if is_announced_artifact_copy_program(program):
         return announced_artifact_copy_target_schema(announced_x)

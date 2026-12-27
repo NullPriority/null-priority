@@ -103,7 +103,8 @@ class P2WireSA17CompilerTests(unittest.TestCase):
             if handler.source == "p2_wire_sa_17"
             for name in handler.face_names
         }
-        self.assertEqual(claimed, set(WIRED_CARDS))
+        self.assertEqual(claimed, set(WIRED_CARDS) - {"Ancient Cornucopia"})
+        self.assertFalse(any("Ancient Cornucopia" in h.face_names for h in handlers))
         for card in ALREADY_EXACT_CARDS:
             self.assertNotIn(card, claimed)
 
@@ -154,6 +155,14 @@ class P2WireSA17CompilerTests(unittest.TestCase):
             capability_profile="commander_review",
         )
         self.assertEqual(corn.faces[0].nodes[1].template_id, "activated-mana-fixed-output-v1")
+
+        gain, mana = corn.faces[0].nodes
+        self.assertTrue(gain.exact and gain.lowerable and mana.exact and mana.lowerable)
+        self.assertEqual(("triggered_ability", "battlefield", "spell.cast", "fixed-optional-cast-spell-color-life-v1"),
+                         (gain.kind, gain.active_zone, gain.event, gain.template_id))
+        self.assertIn(ANCIENT_CORNUCOPIA_CAPABILITY, gain.capability_dependencies)
+        self.assertIn("trigger.usage.once_per_turn_optional_result", gain.capability_dependencies)
+        self.assertIsNotNone(gain.trigger_limit)
 
         gruff = compile_oracle_card(
             self.db.lookup("Gruff Triplets"),

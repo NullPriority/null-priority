@@ -10,6 +10,8 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from fixture_db_support import write_fixture_card_subset
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -33,6 +35,7 @@ class AnnouncedGraveyardCopyTests(InheritedNativeFixture, unittest.TestCase):
     zero = "Trial Variable Walker"
     expensive = "Trial Distant Sentinel"
     basic = "Generic Bound Plains"
+    quarry = "Lazotep Quarry"
 
     @classmethod
     def setUpClass(cls):
@@ -40,6 +43,8 @@ class AnnouncedGraveyardCopyTests(InheritedNativeFixture, unittest.TestCase):
         database = Path(cls.temporary.name) / "announced-graveyard-copy.sqlite3"
         fixtures = ROOT / "tests/fixtures"
         build_fixture_database([
+            write_fixture_card_subset(fixtures, cls.temporary.name, "pinned-ci-backfill-part-01-cards.json",
+                                      {cls.quarry}),
             fixtures / "bound-effect-program-cards.json",
             fixtures / "announced-graveyard-copy-cards.json",
             fixtures / "fixed-qualified-stack-copy-cards.json",
@@ -58,15 +63,164 @@ class AnnouncedGraveyardCopyTests(InheritedNativeFixture, unittest.TestCase):
                 if row["id"].startswith("activate:" + source.ref + ":")
                 and row.get("choice_schema", {}).get("x")]
 
-    def _activate(self, game, source, target, amount):
+    def _activate(self, game, source, target, amount, **payment):
         offer, = self._offers(game, source)
         result = game.act("pilot:A", {"action_id": offer["id"], "targets": [target.ref],
-                                      "pay": "auto", "x": amount})
+                                      "pay": "auto", "x": amount, **payment})
         self.assertTrue(result.ok, result.summary)
         item = game.state.stack[-1]
         self.assertEqual(amount, item.x_value)
         self.assertEqual(amount, item.context["target_schema_override"]["mana_value"])
         return item
+
+    def _quarry_game(self, seed):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, self.quarry, ref="quarry")
+        self.assert_closed(game, source)
+        return game, source
+
+    def _deny(self, game, command, actor="A"):
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + actor, command)
+
+    def test_desertcopy_binding_controls(self):
+        from quorune.graveyard_exile_token_model import GRAVEYARD_EXILE_COPY_TOKEN_CAPABILITY
+
+        card = self.db.lookup(self.quarry)
+        self.assertEqual("0d2fa39a-9cac-4a1f-bb1e-b6162e6d5169", card.oracle_id)
+        exact = self.assert_requires_capability(card.oracle_id, GRAVEYARD_EXILE_COPY_TOKEN_CAPABILITY)
+        self.assertEqual(3, len(exact.faces[0].nodes))
+        self.assertTrue(all(node.lowerable for node in exact.faces[0].nodes))
+        self.assertNotEqual("exact", compile_oracle_card(card, capability_registry=None,
+                                                        capability_profile="commander_review").status)
+        for old, new in (("mana value X", "mana value X or less"), ("your graveyard", "a graveyard"),
+                         ("4/4 black Zombie", "5/5 black Zombie"), ("Sacrifice a Desert", "Sacrifice two Deserts"),
+                         ("{X}{2}", "{X}{3}"), (" Activate only as a sorcery.", "")):
+            with self.subTest(change=old):
+                self.assertIn(old, card.oracle_text)
+                altered = replace(card, oracle_text=card.oracle_text.replace(old, new))
+                ir = compile_oracle_card(altered, capability_registry=self.registry,
+                                         capability_profile="commander_review")
+                self.assertNotEqual("exact", ir.status)
+
+    def test_desertcopy_tap_colorless(self):
+        game, source = self._quarry_game(707501)
+        scenario.prepare_checkpoint(self, game, active="B")
+        actions = game.packet("pilot:A", full=True)["decision"]["legal_actions"]
+        offer, = [row for row in actions if row["id"].startswith(f"activate:{source.ref}:")]
+        self.assertTrue(offer["mana_ability"])
+        command = {"action_id": offer["id"]}
+        self._deny(game, command, "C")
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertEqual(1, game.state.players["A"].mana_pool["C"])
+        self.assertFalse(game.state.stack)
+        self._deny(game, command)
+        self.replay(game, load=True)
+
+    def test_desertcopy_creature_mana(self):
+        for index, color in enumerate("WUBRG"):
+            with self.subTest(color=color):
+                game, source = self._quarry_game(707510 + index)
+                own = self.add(game.engine, self.two)
+                foreign = self.add(game.engine, self.two, seat="D", ref="their-creature")
+                scenario.prepare_checkpoint(self, game, active="C")
+                rows = game.packet("pilot:A", full=True)["decision"]["legal_actions"]
+                offer, = [row for row in rows if row["id"] == f"activate:{source.ref}:ab2"]
+                self.assertTrue(offer["mana_ability"])
+                options = offer["choice_schema"]["mana_output"]["options"]
+                self.assertCountEqual([{symbol: 1} for symbol in "WUBRG"], [row["value"] for row in options])
+                command = {"action_id": offer["id"], "cost_cards": [own.ref], "mana_output": {color: 1}}
+                for invalid in ([], [source.ref], [foreign.ref], [own.ref, own.ref]):
+                    self._deny(game, {**command, "cost_cards": invalid})
+                self._deny(game, {**command, "mana_output": {"C": 1}})
+                scenario.accepted_action(self, game.act, "pilot:A", command)
+                self.assertEqual("graveyard", game.state.cards[own.object_id].zone)
+                self.assertEqual("battlefield", game.state.cards[foreign.object_id].zone)
+                self.assertTrue(game.state.cards[source.object_id].tapped)
+                self.assertFalse(game.state.stack)
+                self.assertEqual({color: 1}, {k: v for k, v in game.state.players["A"].mana_pool.items() if v})
+                self.replay(game, load=True)
+
+    def test_desertcopy_sorcery_window(self):
+        for index, active in enumerate(("B", "A")):
+            with self.subTest(active=active):
+                game, source = self._quarry_game(707520 + index)
+                model = self.add(game.engine, self.two, zone="graveyard")
+                spell = self.add(game.engine, "Unsummon", zone="hand")
+                body = self.add(game.engine, "Grizzly Bears")
+                scenario.prepare_checkpoint(self, game, active=active, mana={"C": 4, "U": 1})
+                if active == "A":
+                    self.assertEqual(1, len(self._offers(game, source)))
+                    self.cast_for(game, "A", spell, [body.ref])
+                    self.assertTrue(game.state.stack)
+                self.assertEqual([], self._offers(game, source))
+                self._deny(game, {"action_id": f"activate:{source.ref}:ab3", "targets": [model.ref],
+                                  "cost_cards": [source.ref], "x": 2, "pay": "auto"})
+
+    def test_desertcopy_desert_cost(self):
+        game, source = self._quarry_game(707530)
+        other = self.add(game.engine, self.quarry, ref="other-desert")
+        land = self.add(game.engine, self.basic, ref="ordinary-land")
+        foreign = self.add(game.engine, self.quarry, seat="B", ref="foreign-desert")
+        model = self.add(game.engine, self.two, zone="graveyard")
+        scenario.prepare_checkpoint(self, game, mana={"C": 4})
+        offer, = self._offers(game, source)
+        command = {"action_id": offer["id"], "targets": [model.ref], "x": 2, "pay": "auto"}
+        for refs in ([], [land.ref], [foreign.ref], [source.ref, other.ref]):
+            self._deny(game, {**command, "cost_cards": refs})
+        self._activate(game, source, model, 2, cost_cards=[other.ref])
+        self.assertEqual("graveyard", game.state.cards[other.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[model.object_id].zone)
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("exile", game.state.cards[model.object_id].zone)
+        self.assertNotIn("copy_overrides", game.state.cards[source.object_id].annotations)
+        self.replay(game, load=True)
+
+    def test_desertcopy_exact_mana_value(self):
+        game, source = self._quarry_game(707540)
+        two = self.add(game.engine, self.two, zone="graveyard")
+        zero = self.add(game.engine, self.zero, zone="graveyard")
+        high = self.add(game.engine, self.expensive, zone="graveyard")
+        land = self.add(game.engine, self.basic, zone="graveyard", ref="not-creature")
+        foreign = self.add(game.engine, self.two, zone="graveyard", seat="C", ref="foreign")
+        hidden = self.add(game.engine, self.two, zone="hand", seat="D", ref="private-model")
+        scenario.prepare_checkpoint(self, game, mana={"C": 4})
+        offer, = self._offers(game, source)
+        self.assertEqual({two.ref: {"minimum": 2, "maximum": 2}, zero.ref: {"minimum": 0, "maximum": 0}},
+                         offer["target_schema"]["x_bounds_by_ref"])
+        for principal in ("pilot:A", "pilot:B", "pilot:C", "spectator"):
+            self.assertNotIn(hidden.ref, json.dumps(game.packet(principal, full=True)))
+        for target, value in ((zero, 1), (two, 1), (high, 5), (foreign, 2), (hidden, 2), (land, 0), (two, True)):
+            self._deny(game, {"action_id": offer["id"], "cost_cards": [source.ref], "x": value,
+                              "targets": [target.ref], "pay": "auto"})
+        self._activate(game, source, zero, 0, cost_cards=[source.ref])
+        self.assertEqual(2, game.state.players["A"].mana_pool["C"])
+        self.assertIsNone(self.resolve(game))
+        token, = [card for card in game.state.cards.values() if card.is_token]
+        data = game.engine._effective_card_data(token)
+        self.assertEqual(("{X}{X}", 0, 4), (data["mana_cost"], int(data["mana_value"]), int(data["power"])))
+        self.assertIn("artifact", game.engine._type_parts(data["type_line"])[0])
+        self.replay(game, load=True)
+
+    def test_desertcopy_rollback_and_replay(self):
+        game, source = self._quarry_game(707550)
+        model = self.add(game.engine, self.two, zone="graveyard")
+        scenario.prepare_checkpoint(self, game, mana={"C": 4})
+        offer, = self._offers(game, source)
+        command = {"action_id": offer["id"], "cost_cards": [source.ref], "x": 2, "targets": [model.ref]}
+        self._deny(game, {**command, "pay": "auto"}, "B")
+        self._deny(game, {**command, "pay": "manual", "payment": {"C": 3}})
+        self._activate(game, source, model, 2, cost_cards=[source.ref])
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("exile", game.state.cards[model.object_id].zone)
+        self.assertEqual(1, sum(card.is_token for card in game.state.cards.values()))
+        self.replay(game, load=True)
 
     def _prepare_source(self, game, source, mana):
         self.assert_closed(game, source)
@@ -223,6 +377,38 @@ class AnnouncedGraveyardCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, engine)
         self._prepare_source(game, source, 4)
         original = self._activate(game, source, first, 2)
+        game = self._retarget_activation_copy(game, source, engine, original, free, foreign, other)
+        self.resolve_top(game)
+        self.assertEqual(self.db.lookup(self.alternate_two).oracle_id,
+                         game.state.cards[source.object_id].annotations["copy_overrides"][COPIABLE_ORACLE_FIELD])
+        self.assertIsNone(self.resolve(game))
+        current = game.state.cards[source.object_id]
+        self.assertEqual(self.db.lookup(self.two).oracle_id, current.annotations["copy_overrides"][COPIABLE_ORACLE_FIELD])
+        self.assertEqual((source.logical_object_id, 0),
+                         (current.logical_object_id, game.state.players["A"].mana_pool.get("C", 0)))
+        self.replay(game, load=True)
+
+    def test_desertcopy_copied_activation(self):
+        game, source = self._quarry_game(707560)
+        engine = self.add(game.engine, "Lithoform Engine")
+        first = self.add(game.engine, self.two, zone="graveyard")
+        other = self.add(game.engine, self.alternate_two, zone="graveyard")
+        free = self.add(game.engine, self.zero, zone="graveyard")
+        foreign = self.add(game.engine, self.two, seat="D", zone="graveyard", ref="other-owner")
+        scenario.prepare_checkpoint(self, game, engine, mana={"C": 6})
+        original = self._activate(game, source, first, 2, cost_cards=[source.ref])
+        game = self._retarget_activation_copy(game, source, engine, original, free, foreign, other)
+        self.resolve_top(game)
+        self.assertEqual("exile", game.state.cards[other.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[first.object_id].zone)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("exile", game.state.cards[first.object_id].zone)
+        self.assertCountEqual([first.oracle_id, other.oracle_id],
+                              [c.oracle_id for c in game.state.cards.values() if c.is_token])
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self.replay(game, load=True)
+
+    def _retarget_activation_copy(self, game, source, engine, original, free, foreign, other):
         self.priority(game, "A")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         copy_offer, = [action for action in actions if action["id"].startswith("activate:" + engine.ref + ":")
@@ -236,17 +422,9 @@ class AnnouncedGraveyardCopyTests(InheritedNativeFixture, unittest.TestCase):
             denied = game.act("pilot:A", {"action_id": "choose", "targets": [target.ref]})
             self.assertFalse(denied.ok, denied.summary)
             self.assertEqual(card_before, authoritative_state_hash(game.state))
-        changed = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [other.ref]})
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [other.ref]})
         copied = game.state.stack[-1]
         self.assertEqual((2, source.object_id), (copied.x_value, copied.source_object_id))
         self.assertEqual(2, copied.context["target_schema_override"]["mana_value"])
         self.assertEqual((other.ref,), tuple(copied.targets))
-        self.resolve_top(game)
-        self.assertEqual(self.db.lookup(self.alternate_two).oracle_id,
-                         game.state.cards[source.object_id].annotations["copy_overrides"][COPIABLE_ORACLE_FIELD])
-        self.assertIsNone(self.resolve(game))
-        current = game.state.cards[source.object_id]
-        self.assertEqual(self.db.lookup(self.two).oracle_id, current.annotations["copy_overrides"][COPIABLE_ORACLE_FIELD])
-        self.assertEqual((source.logical_object_id, 0),
-                         (current.logical_object_id, game.state.players["A"].mana_pool.get("C", 0)))
-        self.replay(game, load=True)
+        return game

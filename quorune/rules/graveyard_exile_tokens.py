@@ -16,6 +16,32 @@ from .effect_shape_walkers import nested_effect_operations
 from .graveyard_exile_branches import commit_classified_graveyard_exile, graveyard_exile_branch_target_schema
 
 
+DESERT_COPY_CAPABILITY = "activated.sorcery.exile_mv_x_creature_create_zombie_copy"
+
+
+def _validate_paid_desert_copy(program):
+    from ..activation_x import validate_desert_copy_cost
+    from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
+    from .announced_graveyard_copy import is_announced_graveyard_token_copy_program
+
+    if (not is_announced_graveyard_token_copy_program(program)
+            or (program.event, program.active_zone) != ("activate", "battlefield")
+            or len(program.handlers) != 1 or program.trigger_limit is not None or program.event_condition is not None):
+        raise ValueError("The activated copy requires its owned graveyard target and exact catalog")
+    ability = ActivatedAbilityCatalogHandler().validate(program.handlers[0])
+    validate_desert_copy_cost(ability)
+    cost = program.cost_schema or {}
+    if (ability.builtin_semantic_key != program.key or ability.target_schema != FrozenMap(program.target_schema)
+            or cost.get("text") != ability.cost_text or cost.get("tap_source") is not True
+            or type(cost.get("announced_x_symbols")) is not int or cost["announced_x_symbols"] != 1
+            or thaw_value(cost.get("choices")) != [choice.compact() for choice in ability.choices]
+            or dict(cost.get("mana") or {}) != dict(ability.mana)
+            or any(cost.get(k) for k in ("untap_source", "discard_source", "sacrifice_source", "exile_source",
+                                         "life_payment", "energy_payment", "complex_symbols", "uncompiled_costs",
+                                         "public_activation", "announced_x_minimum", "mana_cost_options"))):
+        raise ValueError("The activated copy lost its paid Desert price or printed target")
+
+
 def _is_graveyard_exile_token(effect) -> bool:
     return isinstance(effect, Mapping) and effect.get('op') == GRAVEYARD_EXILE_TOKEN_OPERATION
 
@@ -59,6 +85,14 @@ def graveyard_exile_token_node_capabilities(*, effects, target_schema, **kwargs)
                 if count != AnnouncedTargetCardinality() or thaw_value(target_schema) != graveyard_exile_copy_token_target_schema(spec):
                     return ()
                 return dependencies
+            from .announced_graveyard_copy import owned_graveyard_creature_target_schema
+            if (spec == GraveyardExileCopyTokenSpec() and type(target_schema.get("count")) is int
+                    and thaw_value(target_schema) == owned_graveyard_creature_target_schema()):
+                from ..activation_x import ANNOUNCED_ACTIVATION_X_CAPABILITY
+
+                return (*dependencies, DESERT_COPY_CAPABILITY, ANNOUNCED_ACTIVATION_X_CAPABILITY,
+                        "activation.selected_zone_change.fixed", "zone.change.destination_replacement",
+                        "token.creation.quantity_replacement")
             schemas = (graveyard_exile_copy_token_target_schema(spec),)
         else:
             schemas = (
@@ -76,13 +110,20 @@ def graveyard_exile_token_node_capabilities(*, effects, target_schema, **kwargs)
 
 def graveyard_exile_token_runtime_dependencies(program) -> tuple[str, ...]:
     declared_set = ANNOUNCED_COPY_SET_CAPABILITY in getattr(program, "capability_dependencies", ())
+    declared_desert = DESERT_COPY_CAPABILITY in getattr(program, "capability_dependencies", ())
     if GRAVEYARD_EXILE_TOKEN_OPERATION not in nested_effect_operations((program.effects, program.handlers)):
+        if declared_desert:
+            raise ValueError("The Desert price requires the linked exile and token result")
         if declared_set:
             raise ValueError("Graveyard copy set capability requires its committed exile instruction")
         return ()
     dependencies = graveyard_exile_token_node_capabilities(effects=program.effects, target_schema=program.target_schema)
     if not dependencies or GRAVEYARD_EXILE_TOKEN_OPERATION in nested_effect_operations(program.handlers):
         raise ValueError('Graveyard exile token needs its one direct instruction and exact target schema')
+    if declared_desert and DESERT_COPY_CAPABILITY not in dependencies:
+        raise ValueError("A paid Desert copy may only exile the controller's own creature card")
+    if DESERT_COPY_CAPABILITY in dependencies:
+        _validate_paid_desert_copy(program)
     if declared_set and ANNOUNCED_COPY_SET_CAPABILITY not in dependencies:
         raise ValueError("Graveyard copy set capability cannot authorize a different token recipe")
     if ANNOUNCED_COPY_SET_CAPABILITY in dependencies:
@@ -121,6 +162,8 @@ def is_closed_graveyard_exile_token_activation(program) -> bool:
 
     try:
         ability = ActivatedAbilityCatalogHandler().validate(program.handlers[0])
+        if DESERT_COPY_CAPABILITY in dependencies:
+            _validate_paid_desert_copy(program)
     except (TypeError, ValueError, KeyError):
         return False
     return ability.builtin_semantic_key == program.key and ability.target_schema == FrozenMap(program.target_schema)
@@ -291,6 +334,14 @@ def _copy_token_target_snapshot(host, item, actor, ref, recipe):
             or tuple(item.targets) != (ref,) or program is None or not host.semantic_program_is_current_trusted(program)
             or not closed(program) or thaw_value(program.effects[0]) != recipe.effect()):
         raise GameRuleError("Graveyard exile copy needs its revalidated original target")
+    if DESERT_COPY_CAPABILITY in program.capability_dependencies:
+        from .announced_graveyard_copy import announced_graveyard_copy_target_schema
+
+        override = item.context.get("target_schema_override")
+        if (type(item.x_value) is not int or item.x_value < 0 or not isinstance(override, Mapping)
+                or type(override.get("mana_value")) is not int
+                or thaw_value(override) != announced_graveyard_copy_target_schema(item.x_value)):
+            raise GameRuleError("The graveyard copy lost its announced target value")
     snapshot = item.context.get("target_snapshots", {}).get(ref)
     if (not isinstance(snapshot, Mapping) or snapshot.get("zone") != "graveyard"
             or not isinstance(snapshot.get("object_id"), str) or type(snapshot.get("zone_change_counter")) is not int):

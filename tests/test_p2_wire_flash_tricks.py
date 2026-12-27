@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 from pathlib import Path
 import tempfile
@@ -11,9 +12,13 @@ from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from capability_registry_support import build_cap_entry, build_registry_from_entries
 # Constants migrated from retired quorune.compiler.p2_wire_flash_tricks to p2_wire_specs/sb_3.json.
-ABOLETH_SPAWN_DEPENDENCIES = ('trigger.copy.opponent_entering_creature_etb', 'trigger.effect.fixed_event', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap')
+ABOLETH_SPAWN_DEPENDENCIES = (
+    'effect.choice.optional_fixed', 'stack.copy.fixed_qualified_target',
+    'trigger.copy.opponent_entering_creature_etb', 'trigger.effect.fixed_event',
+    'trigger.event.normalized_zone_change', 'trigger.placement.apnap',
+)
 ABOLETH_SPAWN_NAME = 'Aboleth Spawn'
-ABOLETH_SPAWN_TEMPLATE_ID = 'aboleth-spawn-copy-opponent-etb-v1'
+ABOLETH_SPAWN_TEMPLATE_ID = 'opposing-entrant-own-trigger-copy-v1'
 ALMS_COLLECTOR_DEPENDENCIES = ('replacement.draw.opponent_multidraw_split',)
 ALMS_COLLECTOR_NAME = 'Alms Collector'
 ALMS_COLLECTOR_TEMPLATE_ID = 'alms-collector-multidraw-split-v1'
@@ -57,7 +62,6 @@ PROFILE = "commander_review"
 
 def _flash_tricks_entries(exclude: str | None = None) -> list[dict]:
     additions = [
-        (ABOLETH_SPAWN_CAPABILITY, ["trigger.event.normalized_zone_change", "trigger.placement.apnap", "trigger.effect.fixed_event"]),
         (ALMS_COLLECTOR_CAPABILITY, []),
         (SEHTS_TIGER_CAPABILITY, ["trigger.event.normalized_zone_change", "trigger.placement.apnap", "trigger.effect.fixed_event"]),
     ]
@@ -109,7 +113,7 @@ class P2WireFlashTricksTests(unittest.TestCase):
     def test_p2_wire_flash_tricks_handlers_discovered(self) -> None:
         handlers = discover_p2_face_handlers(refresh=True)
         claimed = {name for h in handlers if h.source == "p2_wire_flash_tricks" for name in h.face_names}
-        self.assertEqual(claimed, set(FAMILY_CARDS.keys()))
+        self.assertEqual(claimed, set(FAMILY_CARDS) - {ABOLETH_SPAWN_NAME})
 
     def test_p2_wire_flash_tricks_all_cards_exact_with_caps(self) -> None:
         expected = {
@@ -136,7 +140,7 @@ class P2WireFlashTricksTests(unittest.TestCase):
                 self.assertTrue(face.nodes[idx].lowerable)
             wired = face.nodes[node_idx]
             self.assertTrue(wired.exact)
-            self.assertFalse(wired.lowerable)
+            self.assertEqual(name == ABOLETH_SPAWN_NAME, wired.lowerable)
             self.assertEqual(wired.template_id, template_id)
             self.assertEqual(wired.capability_dependencies, tuple(sorted(deps)))
             self.assertEqual(wired.residual_ids, ())
@@ -176,9 +180,74 @@ class P2WireFlashTricksTests(unittest.TestCase):
                 capability_profile=PROFILE,
             )
             self.assertIsInstance(programs, list)
-            # All four cards wire their residual node with lowerable=False, so no unverified generic program is emitted.
+            if name == ABOLETH_SPAWN_NAME:
+                self.assertEqual(1, sum(p.event == "permanent.enter.opponent_creature_triggered" for p in programs))
             for prog in programs:
                 self.assertEqual(prog.oracle_id, record.oracle_id)
+
+    def test_aboleth_source_binding_and_stats(self):
+        record = self.db.lookup(ABOLETH_SPAWN_NAME, fuzzy=False)
+        self.assertEqual("d6ae77b3-59e7-475c-800c-930a5cb2e0ca", record.oracle_id)
+        self.assertEqual(("{2}{U}", "Creature \u2014 Fish Horror", "2", "3"),
+                         (record.mana_cost, record.type_line, record.power, record.toughness))
+        text = ("Probing Telepathy \u2014 Whenever a creature entering under an opponent's control causes a "
+                "triggered ability of that creature to trigger, you may copy that ability. "
+                "You may choose new targets for the copy.")
+        self.assertEqual("Flash\nWard {2}\n" + text, record.oracle_text)
+        self.assertEqual(6, len(self.db.rulings(record)))
+        ir = compile_oracle_card(record, capability_registry=self.default_reg, capability_profile=PROFILE)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        flash, ward, observer = ir.faces[0].nodes
+        self.assertEqual(("Flash", "Ward {2}", text), (flash.text, ward.text, observer.text))
+        self.assertTrue(all(node.exact and node.lowerable for node in (flash, ward, observer)))
+        self.assertEqual(text, record.oracle_text[observer.span.start:observer.span.end])
+        self.assertEqual(ABOLETH_SPAWN_DEPENDENCIES, observer.capability_dependencies)
+        self.assertEqual(("battlefield", "permanent.enter.opponent_creature_triggered"),
+                         (observer.active_zone, observer.event))
+        self.assertEqual({"field": "player", "op": "ne", "value": "$source.controller"}, observer.event_condition)
+        offer, = observer.effects
+        self.assertEqual(("offer_optional_effect", "$controller"), (offer["op"], offer["player"]))
+        copy, = offer["effects"]
+        self.assertEqual(("copy_stack_item", "$context.stack"), (copy["op"], copy["stack"]))
+        self.assertIsNone(observer.target_schema)
+
+    def test_aboleth_malformed_and_withdrawal(self):
+        record = self.db.lookup(ABOLETH_SPAWN_NAME, fuzzy=False)
+        for old, new in (("opponent's", "ally's"), ("that creature", "another creature"),
+                         ("you may copy", "you copy"), ("triggered ability", "activated ability"),
+                         ("new targets", "new modes"), ("for the copy.", "for the copy. Draw a card.")):
+            with self.subTest(change=new):
+                mutant = replace(record, oracle_text=record.oracle_text.replace(old, new))
+                self.assertNotEqual(record.oracle_text, mutant.oracle_text)
+                ir = compile_oracle_card(mutant, capability_registry=self.default_reg, capability_profile=PROFILE)
+                self.assertTrue(ir.material_residuals)
+                self.assertFalse(any(node.exact and node.template_id == ABOLETH_SPAWN_TEMPLATE_ID
+                                     for node in ir.faces[0].nodes))
+        for capability in (ABOLETH_SPAWN_CAPABILITY, "stack.copy.fixed_qualified_target",
+                           "effect.choice.optional_fixed"):
+            with self.subTest(withdrawn=capability):
+                if capability == "stack.copy.fixed_qualified_target":
+                    # Its aggregate must still resolve the owner while the test withdraws trust.
+                    from capability_registry_support import registry_downgrading
+
+                    from quorune.rules.capability_registry_storage import CapabilityRegistryError
+
+                    with self.assertRaisesRegex(
+                        CapabilityRegistryError,
+                        r"^fixed-qualified-stack-copy aggregate has unknown capabilities: stack\.copy\.fixed_qualified_target$",
+                    ):
+                        _make_registry_without(self._tmp_path, capability)
+                    registry = registry_downgrading(
+                        capability, verified_fingerprint=self.default_reg.evidence_fingerprint,
+                    )
+                else:
+                    registry = _make_registry_without(self._tmp_path, capability)
+                ir = compile_oracle_card(record, capability_registry=registry, capability_profile=PROFILE)
+                self.assertNotEqual("exact", ir.status)
+                self.assertTrue(any("copy that ability" in residual.text for residual in ir.material_residuals))
+                if capability == "stack.copy.fixed_qualified_target":
+                    blockers = {b for r in ir.material_residuals if "copy that ability" in r.text for b in r.blockers}
+                    self.assertIn(f"capability:status:{capability}:implemented", blockers)
 
     def test_p2_wire_flash_tricks_aboleth_spawn_rulings(self) -> None:
         # Ruling 1 & 4: only triggered abilities of the entering creature itself, not other permanents or entry replacements.

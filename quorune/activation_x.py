@@ -10,6 +10,7 @@ ANNOUNCED_ACTIVATION_X_SOURCE_DISCARD_CAPABILITY = 'activation.mana_cost.announc
 ANNOUNCED_ACTIVATION_X_EXILE_CAPABILITY = 'activation.mana_cost.announced_x_source_exile'
 ANNOUNCED_ACTIVATION_X_FIELD = 'announced_x_symbols'
 CONTROLLED_LAND_RETURN_X_COST = "{X}{W}, Return a land you control to its owner's hand"
+DESERT_COPY_COST = "{X}{2}, {T}, Sacrifice a Desert"
 ARTIFACT_TAP_X_COST = "{X}, {T}, Tap X untapped artifacts you control"
 ARTIFACT_TAP_X_RESULT = "Target opponent loses X life."
 ARTIFACT_TAP_X_CAPABILITY = "activated.necron_overlord.tap_x_artifacts_lose_life"
@@ -122,8 +123,29 @@ def announced_artifact_tap_dependencies(program):
     return ARTIFACT_TAP_X_CAPABILITY, ANNOUNCED_ACTIVATION_X_CAPABILITY
 
 
+def validate_desert_copy_cost(ability):
+    """The selected Desert can be the tapped source itself."""
+    from .activation_cost_choice import CostChoice
+    from .object_predicate import ObjectQuerySpec
+    from .replacement.immutable import FrozenMap
+
+    predicate = ObjectQuerySpec(zones=("battlefield",), controller="$actor", known_to_actor=True,
+                                subtypes_all=("desert",))
+    sacrifice = CostChoice(kind="sacrifice_one", predicate=FrozenMap(predicate.to_dict()))
+    if (ability.cost_text != DESERT_COPY_COST or ability.announced_x_symbols != 1
+            or ability.announced_x_minimum or ability.choices != (sacrifice,)
+            or ability.zones != ("battlefield",) or not ability.sorcery_speed
+            or not ability.tap_source or ability.sacrifice_source or ability.activation_conditions
+            or ability.activation_limit is not None or ability.mana_cost_options or ability.mana_ability):
+        raise ValueError("The announced copy requires a tap, X plus two and a controlled Desert at sorcery speed")
+
+
 def validate_activation_x_selected_cost(ability):
     from .native_rules import native
+
+    if ability.cost_text == DESERT_COPY_COST:
+        validate_desert_copy_cost(ability)
+        return
 
     if ability.cost_text == ARTIFACT_TAP_X_COST:
         if (len(ability.choices) != 1 or not announced_artifact_tap_choice(ability)
@@ -155,7 +177,7 @@ def activation_x_symbols(cost_text: str, *, allow_source_sacrifice: bool = False
 
     if native.is_graveyard_artifact_copy_price(cost_text):
         return 1
-    if cost_text == ARTIFACT_TAP_X_COST:
+    if cost_text in (ARTIFACT_TAP_X_COST, DESERT_COPY_COST):
         return 1
     if allow_controlled_land_return and cost_text == CONTROLLED_LAND_RETURN_X_COST:
         return 1

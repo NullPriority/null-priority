@@ -47,12 +47,14 @@ def _life_gained_threshold(amount):
     )
 
 
-def end_step_life_gained_condition():
+def end_step_life_gained_condition(*, each=False):
+    if type(each) is not bool:
+        raise ValueError("End-step scope must be explicit")
+    schedule = [{"field": "step", "op": "eq", "value": "end_step"}]
+    if not each:
+        schedule.insert(0, {"field": "player", "op": "eq", "value": "$source.controller"})
     return {"all": [
-        {"all": [
-            {"field": "player", "op": "eq", "value": "$source.controller"},
-            {"field": "step", "op": "eq", "value": "end_step"},
-        ]},
+        {"all": schedule},
         {"field": FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD, "op": "truthy",
          "value": True, "condition": _life_gained_threshold(1).to_dict()},
     ]}
