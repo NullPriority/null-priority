@@ -388,6 +388,7 @@ def _ordered_typed_event_builders():
     source_commander_attack_node = _qualified_attack_batches.source_commander_attack_node
     retained_dice_counter_node = _retained_die_roll.retained_dice_counter_node
 
+    from .target_announcement_bindings import greatest_reveal_target_change_node
     from .creature_power_damage_templates import entry_fight_draw_node
     from .scheduled_player_triggers import end_step_greater_land_tokens_node
     from .source_sacrifice_templates import death_source_sacrifice_token_node
@@ -408,6 +409,7 @@ def _ordered_typed_event_builders():
         (noncombat_damage_impulse_node, False),
         (combat_hit_node, False),
         (grouped_tap_node, False),
+        (greatest_reveal_target_change_node, True),
         (target_announcing_player_damage_node, False),
         (_affected_player_damage_multiplier_node, True),
         (blocked_extra_combat_node, True),

@@ -173,6 +173,13 @@ def prepare_post_binding_stack_effect(
         raise SemanticNodeError(str(exc)) from exc
     if effect is None:
         return True, None
+    from ..rules.temporary_copy_subject import REVEALED_TOP_COPY_OPERATION, bind_revealed_top_copy
+
+    if effect.get("op") == REVEALED_TOP_COPY_OPERATION:
+        try:
+            return True, bind_revealed_top_copy(host, scoped_item, raw_effect, effect)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     from ..rules.temporary_occurrence_copy import TEMPORARY_OCCURRENCE_COPY_OPERATION, bind_temporary_occurrence_copy
     if effect.get("op") == TEMPORARY_OCCURRENCE_COPY_OPERATION:
         try:

@@ -85,6 +85,47 @@ class QualifiedAttackCompilerTests(unittest.TestCase):
         self.assertNotEqual('exact',compile_oracle_card(query_record('Whenever a Dragon you control attacks, draw a card.'),capability_registry=registry).status)
         self.assertEqual('exact',compile_oracle_card(query_record('Flying'),capability_registry=registry).status)
 
+    def test_declaration_uses_one_effective_read_for_stats_and_keywords(self):
+        from quorune.object_query import ObjectQueryResult
+        from quorune.rules.qualified_attacks import attack_characteristic_context
+
+        card = SimpleNamespace(annotations={}, counters={})
+        row = ObjectQueryResult(
+            "actor", "actor-ref", "Attacker", "A", "A", "battlefield",
+            types=("creature",), colors=("U",), keywords=("flying",), effective_power=4, effective_toughness=4,
+        )
+        effective = {"power": "1", "toughness": "1", "keywords": []}
+        reads = []
+
+        def current(subject):
+            self.assertIs(card, subject)
+            reads.append(subject)
+            return effective
+
+        host = SimpleNamespace(state=SimpleNamespace(qualified_attack_facts_version=1),
+                               _public_object_query_result=lambda subject: row, _effective_card_data=current)
+
+        def capture(version, expected_keywords, stat, expected_reads):
+            host.state.qualified_attack_facts_version = version
+            reads.clear()
+            facts = attack_characteristic_context(host, card)
+            self.assertEqual(expected_reads, len(reads))
+            self.assertEqual(expected_keywords, facts[PREFIX + "keywords"])
+            self.assertEqual((1, stat, stat), tuple(facts[PREFIX + k] for k in ("version", "power", "toughness")))
+            self.assertEqual(["U"], facts[PREFIX + "colors"])
+            return facts
+
+        capture(1, ["flying"], 4, 0)
+        capture(2, ["flying"], 1, 1)
+        removed = capture(3, [], 1, 1)
+        effective["keywords"].extend(["Haste", "Flying", "Shroud"])
+        effective["power"] = effective["toughness"] = "3"
+        granted = capture(3, ["haste", "flying", "shroud"], 3, 1)
+        effective["keywords"].clear()
+        self.assertEqual([], removed[PREFIX + "keywords"])
+        self.assertEqual(["haste", "flying", "shroud"], granted[PREFIX + "keywords"])
+        self.assertEqual(1, removed[PREFIX + "power"])
+
     def test_omitted_sealed_subtype_mutant_is_killed_at_the_event_boundary(self):
         from quorune.model import CardInstance
         from quorune.object_query import ObjectQueryResult
@@ -261,15 +302,17 @@ class QualifiedAttackNativeTests(unittest.TestCase):
         from quorune.model import GameState
         from quorune.rules.qualified_attacks import attack_characteristic_context
         session=self.session(508629015);raw=session.state.to_dict()
-        self.assertEqual(2,raw['qualified_attack_facts_version'])
+        self.assertEqual(3,raw['qualified_attack_facts_version'])
         self.assertEqual(raw,GameState.from_dict(raw).to_dict())
+        version_two = {**raw, "qualified_attack_facts_version": 2}
+        self.assertEqual(version_two, GameState.from_dict(version_two).to_dict())
         version_one = {**raw, "qualified_attack_facts_version": 1}
         self.assertEqual(version_one, GameState.from_dict(version_one).to_dict())
         old=deepcopy(raw);old.pop('qualified_attack_facts_version')
         restored=GameState.from_dict(old);self.assertIsNone(restored.qualified_attack_facts_version)
         self.assertEqual(old,restored.to_dict())
         self.assertEqual({},attack_characteristic_context(SimpleNamespace(state=restored),None))
-        for version in (True, False, 0, 3, 2.0, '1', '2'):
+        for version in (True, False, 0, 4, 2.0, 3.0, '1', '2', '3'):
             with self.assertRaises(ValueError):GameState.from_dict({**raw,'qualified_attack_facts_version':version})
 
     def activate(self,session,seat,card,targets):

@@ -23,7 +23,7 @@ CRYSTAL_NONCREATURE_DAMAGE_CAPS: tuple[str, ...] = ('trigger.cast.noncreature_da
 DAMOCLES_BASE_VILLAINOUS_CHOICE_CAPABILITY = 'trigger.combat_damage.villainous_choice_sac_nontoken_or_drain_draw'
 DAMOCLES_BASE_VILLAINOUS_CHOICE_CAPS: tuple[str, ...] = ('trigger.combat_damage.villainous_choice_sac_nontoken_or_drain_draw', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry
+from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_19 import (
     FAMILY_CARDS,
     batroc_entry_plus_one_counters,
@@ -90,7 +90,7 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 def _registry_with_fragment_caps() -> CapabilityRegistry:
     return build_wired_capability_registry(
         _DEFAULT_REGISTRY_PATH,
-        _WIRED_CAP_SPECS,
+        (row for row in _WIRED_CAP_SPECS if row[1] != CAPTAIN_AMERICA_HERO_ETB_CAPABILITY),
         official_rules=['603.2', '608.2c', '613.1f'],
         implementation_components=['quorune.compiler.p2_wire_sa_19', 'quorune.rules.p2_sa_19'],
         summary_template='Dedicated sa-19 lowering for {card_name}.',
@@ -115,7 +115,8 @@ class P2WireSA19CompilerTests(unittest.TestCase):
 
     def test_p2_wire_sa_19_handlers_discovered(self) -> None:
         assert_p2_handlers_discovered(
-            self, discover_p2_face_handlers, "p2_wire_sa_19", FAMILY_CARDS
+            self, discover_p2_face_handlers, "p2_wire_sa_19",
+            set(FAMILY_CARDS) - {"Captain America, Team Leader"},
         )
 
     def test_p2_wire_sa_19_all_cards_exact_with_caps(self) -> None:
@@ -125,6 +126,45 @@ class P2WireSA19CompilerTests(unittest.TestCase):
                 assert_wire_card_exact(
                     self, record, lambda: compile_oracle_card, lambda: generated_programs,
                 )
+
+                if card_name == "Captain America, Team Leader":
+                    self._assert_entrant_reward(record)
+
+    def _assert_entrant_reward(self, record) -> None:
+        from quorune.replacement.immutable import thaw_value
+
+        self.assertEqual("916cf34a-fd2c-47fe-bebb-f7b52b3dabed", record.oracle_id)
+        registry = load_default_capability_registry()
+        ir = compile_oracle_card(record, capability_registry=registry, capability_profile="commander_review")
+        node, = ir.faces[0].nodes
+        self.assertEqual(("front:n1", 0, 162, 1), (node.node_id, node.span.start, node.span.end, node.span.line))
+        self.assertEqual(record.oracle_text, node.text)
+        self.assertTrue(node.exact and node.lowerable)
+        self.assertEqual("fixed-counter-subtype-entry-trigger-v1", node.template_id)
+        program, = generated_programs(
+            self.db, record, capability_registry=registry, capability_profile="commander_review",
+        )
+        condition = {"all": [
+            {"field": "controller", "op": "eq", "value": "$source.controller"},
+            {"field": "subtypes", "op": "contains_any", "value": ["hero"]},
+            {"field": "card", "op": "ne", "value": "$source.ref"},
+        ]}
+        expected = [
+            {"op": "grant_keyword_until_end_of_turn", "card": "$event.entry_object", "keyword": "Vigilance"},
+            {"op": "grant_keyword_until_end_of_turn", "card": "$event.entry_object", "keyword": "Haste"},
+            {"op": "place_counters", "source": "$source", "card": "$event.entry_object",
+             "counter": "+1/+1", "amount": 1},
+            {"op": "place_counters", "source": "$source", "card": "$source.zone_object",
+             "counter": "+1/+1", "amount": 1},
+        ]
+        for row in (node, program):
+            self.assertEqual(("permanent.enter", "battlefield"), (row.event, row.active_zone))
+            self.assertIn(CAPTAIN_AMERICA_HERO_ETB_CAPABILITY, row.capability_dependencies)
+            self.assertIsNone(row.target_schema)
+            self.assertEqual(condition, thaw_value(row.event_condition))
+            self.assertEqual(expected, [thaw_value(effect) for effect in row.effects])
+        self.assertIsNone(program.cost_schema)
+        self.assertFalse(program.handlers)
 
     def test_p2_wire_sa_19_preserves_exact_nodes_untouched(self) -> None:
         batroc_nodes = {

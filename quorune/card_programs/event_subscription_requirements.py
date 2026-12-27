@@ -147,6 +147,8 @@ def _collect_remaining_event_dependencies(program, subscriptions, required):
     required.update(source_control_or_conversion_runtime_dependencies(program))
     from ..rules.clash import clash_runtime_dependencies
     required.update(clash_runtime_dependencies(program))
+    from ..rules.stack_target_change_shapes import greatest_reveal_target_change_dependencies
+    required.update(greatest_reveal_target_change_dependencies(program))
     required.update(_hand_cast_event_requirements(program))
     required.update(entrant_name_absence_runtime_dependencies(program))
     required.update(other_subtype_entry_counter_runtime_dependencies(program))
@@ -282,6 +284,7 @@ def collect_bound_result_runtime_requirements(program, required, blockers):
     from ..rules.controlled_connive_trigger import runtime_dependencies as controlled_connive_dependencies
     from ..rules.borg_assimilation import runtime_dependencies as borg_assimilation_dependencies
     from ..rules.reveal_until_library_selection_shapes import grouped_assimilation_program_dependencies
+    from ..rules.text_box_exchange import runtime_dependencies as text_box_exchange_dependencies
     from ..rules.death_or_exile import runtime_dependencies as death_or_exile_dependencies
     from ..rules.tyvar_elf_loyalty import runtime_dependencies as elf_plus_dependencies
     from ..rules.tyvar_elf_emblem import runtime_dependencies as elf_emblem_dependencies
@@ -303,6 +306,7 @@ def collect_bound_result_runtime_requirements(program, required, blockers):
         (controlled_connive_dependencies, 'controlled_connive_trigger'),
         (borg_assimilation_dependencies, "borg_assimilation"),
         (grouped_assimilation_program_dependencies, "grouped_assimilation"),
+        (text_box_exchange_dependencies, "text_box_exchange"),
         (death_or_exile_dependencies, 'death_or_exile'),
         (elf_plus_dependencies, "elf_plus"),
         (elf_emblem_dependencies, "elf_emblem"),

@@ -282,6 +282,7 @@ def _direct_action_program_is_closed(program):
     from ..rules.sorcerer_class_cast_damage import is_closed as is_closed_sorcerer_class_damage
     from ..rules.discarded_creature_zombie_copy import is_closed as is_closed_discarded_creature_copy
     from ..rules.mixed_owner_library_choice import is_closed as is_closed_mixed_owner_library
+    from ..rules.text_box_exchange import is_closed as is_closed_text_box_exchange
     from ..rules.mixed_target_ordered_results import is_closed as is_closed_mixed_target_results
     from ..rules.postcombat_damage_life_draw import is_closed as is_closed_postcombat_damage_life_draw
     from ..rules.paired_damage_loss import is_closed as is_closed_paired_loss
@@ -302,6 +303,7 @@ def _direct_action_program_is_closed(program):
             or is_closed_borg_assimilation(program) or is_closed_bounded_stack_copy(program)
             or is_closed_announced_damage_draw(program) or is_closed_sorcerer_class_damage(program)
             or is_closed_discarded_creature_copy(program) or is_closed_mixed_owner_library(program)
+            or is_closed_text_box_exchange(program)
             or is_closed_postcombat_damage_life_draw(program) or is_closed_karazikar_attack(program) or closed_combat_zones(program) or is_closed_random_cast(program) or is_closed_paired_loss(program)
             or is_closed_contract_aura(program) or is_closed_damage_discard_sacrifice(program)
             or is_closed_mixed_target_results(program)
@@ -432,6 +434,7 @@ def effect_program_is_closed(program, *, recognizers, recursive_is_closed, compo
     from ..rules.controlled_arrival_proliferate import is_closed_controlled_arrival_proliferate_program
     from ..rules.linked_color_cast_exile import is_closed_linked_color_cast_exile
     from ..rules.source_power_opponent_damage import is_closed_source_power_opponent_damage_program
+    from ..rules.stack_target_change_shapes import is_closed_greatest_reveal_target_change
     from ..rules.target_announcements import is_closed_target_announcing_player_damage
     from ..rules.public_zone_move_capability_shapes import is_closed_selected_graveyards_draw
     from ..rules.player_graveyard_selected_shuffle import is_closed_selected_shuffle_program
@@ -446,6 +449,7 @@ def effect_program_is_closed(program, *, recognizers, recursive_is_closed, compo
             or is_closed_counter_recipient_control_program(program)
             or is_closed_controlled_arrival_proliferate_program(program)
             or is_closed_linked_color_cast_exile(program)
+            or is_closed_greatest_reveal_target_change(program)
             or is_closed_target_announcing_player_damage(program)
             or is_closed_selected_graveyards_draw(program)
             or is_closed_selected_shuffle_program(program)

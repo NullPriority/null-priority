@@ -885,6 +885,9 @@ def _binding_effect_template(binding, body, *, card_name, effect_template):
         return named_counter, True
     if exile_tokens := upkeep_exile_type_tokens_trigger_result(binding, body):
         return exile_tokens, True
+    from .entry_keyword_nodes import entrant_keyword_counter_result
+    if entry_result := entrant_keyword_counter_result(binding, body, card_name=card_name):
+        return entry_result
     from .entrant_x_reflexive import entrant_x_binding_result
     from ..rules.first_own_turn_life_loss import VARIANT as FIRST_OWN_TURN_VARIANT, first_own_turn_loss_results
     if binding.variant == FIRST_OWN_TURN_VARIANT:
@@ -975,6 +978,22 @@ def _lower_trigger_node(
             *public_trigger_condition_capabilities(binding.public_state_condition, binding=binding),
         ),
     )
+    # A mechanic allowlist alone cannot authorize this compound result.
+    if (capability_registry is None and binding.event is FixedCounterTriggerEvent.PERMANENT_ENTER
+            and len(effects) == 4 and effects[0].get("card") == "$event.entry_object"):
+        from ..rules.counter_placement_capability_shapes import (
+            ENTRANT_REWARD_CAPABILITY, fixed_counter_placement_node_capabilities,
+        )
+        from .dependency_gate import explicit_capabilities_gate
+
+        required = fixed_counter_placement_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+        if ENTRANT_REWARD_CAPABILITY in required:
+            missing = explicit_capabilities_gate(
+                required, capability_registry=None, capability_profile=capability_profile,
+            )
+            gate = replace(missing, blockers=tuple(dict.fromkeys((*gate.blockers, *missing.blockers))))
     residual_ids = (
         gate.blocked_residuals(residuals, text=line, span=span, reason=reason,)
     )

@@ -98,6 +98,7 @@ def _registered_static_component(semantics, oracle_id, presence):
 
 _STATIC_COMPONENT_PRESENCE_OPERATIONS = frozenset(
     {
+        "set_captured_text_box",
         "add_ability_fragment",
         "remove_ability_fragment",
         "remove_all_abilities",

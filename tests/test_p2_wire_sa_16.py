@@ -11,7 +11,14 @@ from wire_assertion_support import assert_p2_handlers_discovered
 FATESPINNER_CAPABILITY = 'trigger.upkeep.opponent_choose_skip_phase_or_step'
 FATESPINNER_CAPS: tuple[str, ...] = ('trigger.event.normalized_public_action', 'trigger.placement.apnap', 'trigger.upkeep.opponent_choose_skip_phase_or_step', 'turn.boundary.scheduled_skip', 'turn.step.static_skip')
 INNIAZ_CAPABILITY = 'trigger.attack_three_flyers.directional_nonland_control_rotation'
-INNIAZ_CAPS: tuple[str, ...] = ('activation.mana_cost.fixed_complex', 'combat.block.flying', 'continuous.control.directional_nonland_rotation', 'continuous.control.permanent_exchange', 'trigger.attack_three_flyers.directional_nonland_control_rotation', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+INNIAZ_CAPS: tuple[str, ...] = (
+    'continuous.control.fixed_resolution',
+    'trigger.attack_three_flyers.directional_nonland_control_rotation',
+    'trigger.effect.fixed_event',
+    'trigger.event.normalized_public_action',
+    'trigger.event.qualified_attack_batch',
+    'trigger.placement.apnap',
+)
 MASTER_OF_PREDICAMENTS_CAPABILITY = 'trigger.combat_damage.secret_hand_mv_guess_free_cast'
 MASTER_OF_PREDICAMENTS_CAPS: tuple[str, ...] = (
     "casting.resolution.fixed_bounded_hand", MASTER_OF_PREDICAMENTS_CAPABILITY,
@@ -20,7 +27,11 @@ MASTER_OF_PREDICAMENTS_CAPS: tuple[str, ...] = (
 PLANESWALKERS_MISCHIEF_CAPABILITY = 'activated.sorcery.random_opponent_hand_exile_free_cast_return'
 PLANESWALKERS_MISCHIEF_CAPS: tuple[str, ...] = ('activated.sorcery.random_opponent_hand_exile_free_cast_return', 'activation.permission.public_battlefield', 'hand.look.random_target_player', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 PSYCHIC_BATTLE_CAPABILITY = 'trigger.targets_chosen.clash_greatest_mv_change_targets'
-PSYCHIC_BATTLE_CAPS: tuple[str, ...] = ('stack.retarget.mana_value_life_loss', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'trigger.targets_chosen.clash_greatest_mv_change_targets')
+PSYCHIC_BATTLE_CAPS: tuple[str, ...] = (
+    PSYCHIC_BATTLE_CAPABILITY, "trigger.effect.fixed_event", "trigger.placement.apnap",
+    "trigger.event.normalized_target_announcement", "target.revalidate_resolution",
+    "library.top.reveal_each_player_result",
+)
 SHARED_FATE_CAPABILITY = 'replacement.draw.exile_opponent_top_face_down_linked_play'
 SHARED_FATE_CAPS: tuple[str, ...] = ('replacement.draw.exile_opponent_top_face_down_linked_play', 'zone.draw.replacement.linked_exile_turn_play', 'zone.exile.linked_library_face_down')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
@@ -121,10 +132,10 @@ class P2WireSA16CompilerTests(unittest.TestCase):
 
     def test_p2_wire_sa_16_handlers_discovered(self) -> None:
         assert_p2_handlers_discovered(
-            self, discover_p2_face_handlers, "p2_wire_sa_16", set(FAMILY_CARDS) - {"Shared Fate", "Fatespinner", "Master of Predicaments"}
+            self, discover_p2_face_handlers, "p2_wire_sa_16", set(FAMILY_CARDS) - {"Shared Fate", "Fatespinner", "Master of Predicaments", "Psychic Battle", "Inniaz, the Gale Force"}
         )
         registered = {name for handler in discover_p2_face_handlers() for name in handler.face_names}
-        self.assertFalse(registered.intersection({"Shared Fate", "Fatespinner", "Master of Predicaments"}))
+        self.assertFalse(registered.intersection({"Shared Fate", "Fatespinner", "Master of Predicaments", "Psychic Battle", "Inniaz, the Gale Force"}))
 
     def test_p2_wire_sa_16_all_cards_exact_with_caps(self) -> None:
         for card_name in FAMILY_CARDS:
@@ -203,6 +214,125 @@ class P2WireSA16CompilerTests(unittest.TestCase):
             self.assertEqual((), dependencies(markers=tuple(m for m in trigger.mechanics if m != marker)))
         permission = effects[0]["bounded_hand_cast"]
         self.assertEqual((), dependencies(body=({**effects[0], "bounded_hand_cast": {**permission, "threshold": 5}},)))
+
+    def test_psychic_battle_binds_one_untargeted_player_choice(self) -> None:
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+        record = self.db.lookup("Psychic Battle")
+        opts = dict(capability_registry=self.reg_with_caps, capability_profile="commander_review")
+        face, = compile_oracle_card(record, **opts).faces
+        trigger, = face.nodes
+        self.assertTrue(trigger.exact and trigger.lowerable)
+        self.assertEqual("front:n1", trigger.node_id)
+        self.assertEqual("greatest-reveal-target-change-v1", trigger.template_id)
+        self.assertEqual(("player.chose_targets.v1", "battlefield"), (trigger.event, trigger.active_zone))
+        self.assertIsNone(trigger.target_schema)
+        self.assertEqual(({
+            "op": "greatest_reveal_target_change", "excluded_name": "Psychic Battle", "stack": "$context.stack",
+            "greatest_reveal_change": 1,
+        },), trigger.effects)
+        generated, = generated_programs(self.db, record, trust_level="trusted", **opts)
+        self.assertIn(CURRENT_ABILITY_FRAGMENT_COVERAGE, generated.coverage)
+        self.assertEqual(trigger.template_id, generated.provenance["template_id"])
+        self.assertIn(PSYCHIC_BATTLE_CAPABILITY, generated.capability_dependencies)
+        self.assertIn("target.revalidate_resolution", generated.capability_dependencies)
+        self.assertIn("library.top.reveal_each_player_result", generated.capability_dependencies)
+        self.assertLessEqual(set(PSYCHIC_BATTLE_CAPS), set(generated.capability_dependencies))
+
+    def test_reveal_change_requires_whole_source_and_version(self) -> None:
+        from dataclasses import replace
+        from quorune.card_programs.admission import program_has_declared_complete_source_admission
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+
+        record = self.db.lookup("Psychic Battle")
+        registry = self.reg_with_caps
+        program, = generated_programs(self.db, record, trust_level="trusted",
+                                      capability_registry=registry, capability_profile="commander_review")
+        self.assertTrue(program_has_declared_complete_source_admission(program))
+
+        def strict(candidate):
+            return bind_semantic_program_runtime(
+                candidate, capability_registry=registry, profile="commander_review",
+            )["strict"]
+
+        self.assertTrue(strict(program))
+        for key in ("requires_complete_card_program", "card_program_admission"):
+            altered = {k: v for k, v in program.provenance.items() if k != key}
+            self.assertFalse(strict(replace(program, provenance=altered)))
+        proof = {**program.provenance["card_program_admission"], "material_residual_count": 1}
+        self.assertFalse(strict(replace(program, provenance={**program.provenance, "card_program_admission": proof})))
+        for value in (True, 0, 2):
+            self.assertFalse(strict(replace(program, effects=[{**program.effects[0], "greatest_reveal_change": value}])))
+
+    def test_flightrotation_generated_activation_and_trigger_are_distinct(self) -> None:
+        from quorune.compiler.fixed_resolution_characteristic_queries import ATTACKING_FLYERS
+        from quorune.replacement.immutable import thaw_value
+        from quorune.rules.directional_control import donation_choice, flying_declaration_condition
+
+        record = self.db.lookup("Inniaz, the Gale Force", fuzzy=False)
+        opts = dict(capability_registry=self.reg_with_caps, capability_profile="commander_review")
+        face, = compile_oracle_card(record, **opts).faces
+        flying, activation, trigger = face.nodes
+        self.assertTrue(all(node.lowerable and node.exact for node in face.nodes))
+        self.assertEqual(flying.template_id, "printed-keyword-list-v1")
+        self.assertEqual(activation.template_id, "attacking-flyers-fixed-pump-v1")
+        self.assertEqual(trigger.template_id, "fixed-typed-effect-public-attack-trigger-v1")
+        self.assertEqual(activation.cost["text"], "{2}{W/U}")
+        self.assertFalse(activation.cost["tap_source"])
+        self.assertEqual(len(activation.cost["mana_cost_options"]), 2)
+        self.assertIsNone(activation.target_schema)
+        self.assertIsNone(trigger.target_schema)
+        self.assertEqual(thaw_value(activation.effects[0]), {
+            "op": "modify_all_matching_permanents_until_end_of_turn",
+            "predicate": ATTACKING_FLYERS.to_dict(), "power": 1, "toughness": 1,
+        })
+        self.assertEqual(thaw_value(trigger.effects[0]), donation_choice())
+        self.assertEqual(thaw_value(trigger.event_condition), flying_declaration_condition())
+        self.assertNotIn(INNIAZ_CAPABILITY, activation.capability_dependencies)
+        self.assertIn("activation.mana_cost.fixed_complex", activation.capability_dependencies)
+        self.assertTrue(set(INNIAZ_CAPS) <= set(trigger.capability_dependencies))
+        self.assertFalse({"continuous.control.permanent_exchange", "continuous.control.directional_nonland_rotation"}
+                         & set(trigger.capability_dependencies))
+        programs = generated_programs(self.db, record, **opts)
+        self.assertEqual(len(programs), 3)
+        pump, = (p for p in programs if p.event == "activate")
+        attack, = (p for p in programs if p.event == "creature.attacks")
+        self.assertEqual(len(pump.handlers), 1)
+        self.assertEqual(pump.handlers[0]["handler_id"], "activation.catalog.pinned.v1")
+        self.assertEqual(thaw_value(attack.effects[0]), donation_choice())
+
+    def test_flightrotation_paid_snapshot_shape_denies_trigger_and_price_drift(self) -> None:
+        from dataclasses import replace
+        from quorune.replacement.immutable import thaw_value
+        from quorune.rules.fixed_resolution_characteristic_shapes import (
+            fixed_resolution_characteristics_runtime_dependencies as dependencies,
+        )
+
+        record = self.db.lookup("Inniaz, the Gale Force", fuzzy=False)
+        programs = generated_programs(self.db, record, capability_registry=self.reg_with_caps,
+                                      capability_profile="commander_review")
+        pump, = (p for p in programs if p.event == "activate")
+        from quorune.compiler.resolution_characteristic_program_closure import is_closed_resolution_characteristic_program
+
+        self.assertTrue(is_closed_resolution_characteristic_program(pump))
+        self.assertIn("activation.mana_cost.fixed_complex", dependencies(pump))
+        effect = thaw_value(pump.effects[0])
+        cost = thaw_value(pump.cost_schema)
+        options = cost["mana_cost_options"]
+        for changed in (
+            dict(event="creature.attacks"), dict(handlers=()), dict(cost_schema=None),
+            dict(cost_schema={**cost, "text": "{2}{W}"}),
+            dict(cost_schema={**cost, "mana_cost_options": options[:1]}),
+            dict(cost_schema={**cost, "tap_source": True}),
+            dict(cost_schema={**cost, "unreviewed": False}),
+            dict(cost_schema={**cost, "mana": {**cost["mana"], "GENERIC": 1}}),
+            dict(effects=({**effect, "power": True},)),
+            dict(effects=({**effect, "toughness": 2},)),
+            dict(effects=({**effect, "predicate": {**effect["predicate"], "controller": "$controller"}},)),
+            dict(effects=({**effect, "keywords": ["Flying"]},)),
+        ):
+            with self.assertRaises(ValueError):
+                dependencies(replace(pump, **changed))
 
     def test_p2_wire_sa_16_preserves_exact_nodes_untouched(self) -> None:
         for card_name in ("Inniaz, the Gale Force", "Master of Predicaments"):
@@ -315,7 +445,7 @@ class P2WireSA16RulingsTests(unittest.TestCase):
                 controller="p1",
             )
         )
-        # 3-player game where p2 has no nonlands: p1 gains nothing, p2 gets from p3, p3 gets from p1.
+        # Rightward helper order. In this 3-player game p2 has no nonlands: p1 gains nothing, p2 gets from p3, p3 gets from p1.
         result = resolve_inniaz_control_rotation(
             ("p1", "p2", "p3"),
             {
@@ -333,6 +463,18 @@ class P2WireSA16RulingsTests(unittest.TestCase):
         # CR 800.4a leaving cleanup
         remaining = apply_player_leave_cleanup(result.transfers, leaving_seat="p3")
         self.assertEqual(remaining, ())
+
+    def test_flightrotation_physical_order_is_independent_of_turn_direction(self) -> None:
+        # This historical helper takes a rightward ring. The game seating list is leftward.
+        seats = ("A", "B", "C", "D")
+        rightward = (seats[0], *reversed(seats[1:]))
+        objects = {p: [{"object_id": p.lower(), "type_line": "Artifact"}] for p in seats}
+        chosen = {p: p.lower() for p in seats}
+        result = resolve_inniaz_control_rotation(rightward, objects, chosen)
+        self.assertEqual(set(result.transfers), {
+            ("d", "D", "A"), ("a", "A", "B"), ("b", "B", "C"), ("c", "C", "D"),
+        })
+        self.assertEqual(len(result.transfers), 4)
 
     def test_p2_wire_sa_16_ruling_master_of_predicaments(self) -> None:
         # X=0 and split card combined mana value

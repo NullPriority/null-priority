@@ -136,7 +136,10 @@ class P2WireSa15CompilerTests(unittest.TestCase):
             if handler.source == "p2_wire_sa_15":
                 discovered_faces.update(handler.face_names)
         self.assertNotIn("Extinction Event", discovered_faces)
-        self.assertEqual(discovered_faces, set(P2_SA_15_WIRED_CARDS) - {"Extinction Event", "Venser, Fervent Forger"})
+        self.assertFalse(any("Exchange of Words" in handler.face_names for handler in handlers))
+        self.assertEqual(discovered_faces, set(P2_SA_15_WIRED_CARDS) - {
+            "Extinction Event", "Venser, Fervent Forger", "Exchange of Words",
+        })
         self.assertFalse(any("Venser, Fervent Forger" in handler.face_names for handler in handlers))
         for exact_card in P2_SA_15_ALREADY_EXACT_CARDS:
             self.assertNotIn(exact_card, discovered_faces)
@@ -170,6 +173,16 @@ class P2WireSa15CompilerTests(unittest.TestCase):
                 for node in face.nodes
                 for dep in node.capability_dependencies
             }
+            if cap_id == EXCHANGE_OF_WORDS_CAPABILITY:
+                from quorune.text_box_exchange_model import DEPENDENCIES, TEMPLATE, exchange_instruction, target_schema
+
+                trigger, = ir.faces[0].nodes
+                self.assertTrue(trigger.lowerable and trigger.exact)
+                self.assertEqual("permanent.enter.self", trigger.event)
+                self.assertEqual(TEMPLATE, trigger.template_id)
+                self.assertEqual((exchange_instruction(),), trigger.effects)
+                self.assertEqual(target_schema(), trigger.target_schema)
+                self.assertTrue(set(DEPENDENCIES).issubset(trigger.capability_dependencies))
             if cap_id == EXTINCTION_EVENT_CAPABILITY:
                 from quorune.rules.creature_parity_exile import TEMPLATE, instruction
 
@@ -297,6 +310,19 @@ class P2WireSa15CompilerTests(unittest.TestCase):
         for prog in venser_progs:
             self.assertTrue(prog.key)
             self.assertEqual(prog.oracle_id, P2_SA_15_ORACLE_IDS["Venser, Fervent Forger"])
+
+
+        from quorune.text_box_exchange_model import DEPENDENCIES, exchange_instruction, target_schema
+
+        exchange = self.db.lookup("Exchange of Words")
+        program, = generated_programs(
+            self.db, exchange, capability_registry=self.reg_default, capability_profile="commander_review",
+        )
+        self.assertEqual(P2_SA_15_ORACLE_IDS["Exchange of Words"], program.oracle_id)
+        self.assertEqual("permanent.enter.self", program.event)
+        self.assertEqual(target_schema(), program.target_schema)
+        self.assertEqual([exchange_instruction()], list(program.effects))
+        self.assertTrue(set(DEPENDENCIES).issubset(program.capability_dependencies))
 
 
 class P2WireSa15RulingsTests(unittest.TestCase):

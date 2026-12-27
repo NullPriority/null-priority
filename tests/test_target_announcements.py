@@ -150,6 +150,90 @@ class TargetAnnouncementActionTests(unittest.TestCase):
         self.assertTrue(result['ok'], {key: value for key, value in result.items() if key != 'events'})
         self.assertEqual(expected, result['final_state_hash'])
 
+    def test_detached_ability_copy_distinguishes_inheritance_and_new_incarnation(self):
+        from quorune.model import StackItem
+        from quorune.rules.target_announcements import dispatch_target_announcements
+
+        game = self.session(1150641)
+        engine = game.engine
+        original = self.add(engine, "Air Elemental", ref="DTA")
+        other = self.add(engine, "Air Elemental", ref="DTB", seat="B")
+        prior = engine._target_snapshot(original.ref)
+        source = StackItem(
+            stack_id="detached-parent", ref="S-detached", kind="activated_ability", controller="A",
+            label="A previously announced ability", source_object_id=other.object_id,
+            targets=[original.ref], context={"target_snapshots": {original.ref: prior}},
+        )
+        self.assertNotIn(source, game.state.stack)
+        engine.move_card(original.object_id, "exile", log=False)
+        engine.move_card(original.object_id, "battlefield", controller="A", log=False)
+        self.assertNotEqual(prior["zone_change_counter"], original.zone_change_counter)
+        with mock.patch("quorune.rules.target_announcements.dispatch_target_announcements",
+                        wraps=dispatch_target_announcements) as announce:
+            for ref, snapshot in [(original.ref, prior), (original.ref, engine._target_snapshot(original.ref)),
+                                  (other.ref, engine._target_snapshot(other.ref))]:
+                engine._copy_stack_item(
+                    controller="B", target=source, targets=[ref], target_groups={},
+                    target_snapshots={ref: snapshot}, reason="Detached copy choice",
+                )
+        self.assertEqual([False, True, True], [call.kwargs["chose_targets"] for call in announce.call_args_list])
+        self.assertEqual(["B"] * 3, [call.kwargs["chooser"] for call in announce.call_args_list])
+        self.assertNotIn(source, game.state.stack)
+        self.assertEqual(prior, game.state.stack[0].context["target_snapshots"][original.ref])
+
+    def test_detached_storm_reuses_original_slots_for_each_copy(self):
+        from quorune.rules.target_announcements import dispatch_target_announcements
+
+        for change in (False, True):
+            with self.subTest(change=change):
+                game = self.session(1150642 + int(change))
+                engine = game.engine
+                first = self.add(engine, "Air Elemental", ref="DET1")
+                second = self.add(engine, "Air Elemental", ref="DET2")
+                prior = self.add(engine, "Generic Copy Prior Spell Fixture", ref="PRIOR", zone="hand")
+                spell = self.add(engine, "Astral Steel", ref="STEEL", zone="hand")
+                self.priority(game, mana={"G": 4, "W": 4, "C": 8})
+                scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "cast:" + prior.ref, "pay": "auto"})
+                self.resolve(game)
+                self.priority(game, mana={"G": 4, "W": 4, "C": 8})
+                scenario.accepted_action(self, game.act, "pilot:A", {
+                    "action_id": "cast:" + spell.ref, "targets": [first.ref], "pay": "auto",
+                })
+                original, = [item for item in game.state.stack if item.kind == "spell"]
+                engine._counter_stack_item(original.ref, reason="Remove the original before Storm")
+                self.assertNotIn(original, game.state.stack)
+                self.priority(game)
+                self.checkpoint(game)
+                self.resolve(game)
+                self.assertEqual("semantic.storm", game.state.pending_decision.kind)
+                pick = {"ref": second.ref} if change else {"retain": 0}
+                with mock.patch("quorune.rules.target_announcements.dispatch_target_announcements",
+                                wraps=dispatch_target_announcements) as announce:
+                    scenario.accepted_action(self, game.act, "pilot:A", {
+                        "action_id": "choose", "copy_targets": [[pick]],
+                    })
+                copy, = [item for item in game.state.stack if item.kind == "spell_copy"]
+                self.assertEqual([second.ref if change else first.ref], copy.targets)
+                self.assertEqual([change], [call.kwargs["chose_targets"] for call in announce.call_args_list])
+                self.assertEqual(["A"], [call.kwargs["chooser"] for call in announce.call_args_list])
+                self.resolve(game)
+                self.replay(game)
+
+    def test_detached_target_announcement_cannot_be_rebound_to_other_parent(self):
+        from quorune.errors import StateInvariantError
+        from quorune.spell_copy_engine_adapter import CopyTargetAnnouncement, dispatch_normalized_spell_copy_event
+        from quorune.model import StackItem
+
+        game = self.session(1150644)
+        engine = game.engine
+        item = StackItem(stack_id="new", ref="S-new", kind="activated_ability", controller="B",
+                         label="Copied ability", targets=["C"])
+        history = CopyTargetAnnouncement.capture("S-other", ["A"], {"A": engine._target_snapshot("A")})
+        before = authoritative_state_hash(game.state)
+        with self.assertRaises(StateInvariantError):
+            dispatch_normalized_spell_copy_event(engine, item, "S-first", announcement=history)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
     def test_actual_storm_copy_retained_stale_target_never_targets_returned_incarnation(self):
         for retain in (True, False):
             with self.subTest(retain=retain):

@@ -160,6 +160,7 @@ _OPERATION_LAYERS = {
     "face_down": Layer.COPY,
     "set_controller": Layer.CONTROL,
     "transfer_text": Layer.TEXT,
+    "set_captured_text_box": Layer.TEXT,
     "add_oracle_names": Layer.TEXT,
     "replace_text": Layer.TEXT,
     "set_name": Layer.TEXT,
@@ -416,6 +417,13 @@ def _validate_operation_value(op: str, value: Any, field: str | None) -> None:
     elif op == "set_controller":
         if type(value) is not str or not value:
             raise ContinuousEffectError("set_controller requires a nonempty string")
+    elif op == "set_captured_text_box":
+        from .text_box_exchange_model import CapturedTextBox
+
+        try:
+            CapturedTextBox.from_dict(value)
+        except (AttributeError, KeyError, TypeError, ValueError) as exc:
+            raise ContinuousEffectError("Malformed captured rules box") from exc
     elif op == "transfer_text":
         text_transfer_binding(value)
     elif op == "add_oracle_names":
@@ -635,7 +643,17 @@ def _validate_continuous_effect_duration(
     if (effect.duration is ContinuousEffectDuration.UNTIL_NEXT_TURN
             and effect.origin is not ContinuousEffectOrigin.RESOLUTION):
         raise ContinuousEffectError("Next-turn duration requires a resolution-created effect")
-    if effect.duration in {
+    if any(operation.op == "set_captured_text_box" for operation in effect.operations):
+        from .text_box_exchange_model import is_captured_text_effect
+
+        if (effect.duration is not ContinuousEffectDuration.UNTIL_SOURCE_BATTLEFIELD_EXIT
+                or effect.origin is not ContinuousEffectOrigin.RESOLUTION
+                or effect.layer is not Layer.TEXT or effect.sublayer != "3"
+                or len(locked) != 1 or len(effect.operations) != 1
+                or effect.applies != ObjectQuerySpec(zones=("battlefield",))
+                or not is_captured_text_effect(effect, locked)):
+            raise ContinuousEffectError("A captured rules box requires one battlefield incarnation and its source")
+    elif effect.duration in {
         ContinuousEffectDuration.UNTIL_RECIPIENT_CONTROLLER_UNTAP,
         ContinuousEffectDuration.UNTIL_SOURCE_BATTLEFIELD_EXIT,
     }:

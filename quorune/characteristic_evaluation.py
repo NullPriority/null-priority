@@ -1177,6 +1177,12 @@ def _render_layered_evaluation(card, result, evaluated, effects, *, include_base
         values,
         render_type_line=render_type_line,
     )
+    # A blank transferred box must not fall back to printed trigger programs.
+    # This flag is an evaluated fact only, never part of the copiable values.
+    if any(effect.layer is Layer.TEXT and effect.effect_id in applied
+           and any(op.op == "set_captured_text_box" for op in effect.operations)
+           for effect in effects):
+        characteristics["has_captured_text_box"] = True
     if f"{card.object_id}:types" in applied:
         from .bestow import is_bestowed_aura
 

@@ -946,9 +946,12 @@ def _event_programs_for_source(
     )
     if concealed and active_zone != "battlefield":
         return active_zone, characteristics, []
+    # In layer three a captured box replaces even a recipient's printed
+    # triggers. A blank donor has no program source to supply in their place.
+    captured = active_zone == "battlefield" and characteristics.get("has_captured_text_box") is True
     programs = (
         []
-        if concealed
+        if concealed or captured
         else [
             program
             for program in host.semantics.programs_for_oracle(
@@ -958,7 +961,7 @@ def _event_programs_for_source(
             if not program.provenance.get("granted_only")
         ]
     )
-    if not concealed:
+    if not concealed or captured:
         from .composition_characteristics import copiable_source_trigger_programs
         copied_programs=copiable_source_trigger_programs(host,characteristics,active_zone)
         if copied_programs is not None:programs=copied_programs

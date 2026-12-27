@@ -229,6 +229,8 @@ def fixed_resolution_characteristic_set_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
         )
 
+    if PAID_ATTACKING_FLYERS in mechanic_ids:
+        return _paid_attacking_flyers_effect_dependencies(effects, target_schema, mechanic_ids)
     if SOURCE_ATTACK_SET in mechanic_ids:
         return source_attack_set_dependencies(effects, target_schema, mechanic_ids)
     return _ordinary_characteristic_set_dependencies(effects, mechanic_ids, target_schema)
@@ -453,8 +455,90 @@ def _targeted_chosen_type_result_runtime_dependencies(program):
     return scope.capability_dependencies
 
 
+PAID_ATTACKING_FLYERS = "activated-attacking-flyers-pump"
+
+
+def paid_attacking_flyers_dependencies(effects, target_schema, mechanics, cost_schema, active_zone):
+    """One battlefield activation, one hybrid price, one resolution-time cohort."""
+    from ..activation_mana_cost import fixed_complex_activation_mana_options
+    from ..replacement.immutable import immutable_fingerprint
+
+    if active_zone != "battlefield" or not isinstance(cost_schema, Mapping) or cost_schema.get("text") != "{2}{W/U}":
+        return ()
+    options = fixed_complex_activation_mana_options({"GENERIC": 2}, ("W/U",))
+    # A modified catalog and descriptor must not introduce an extra cost.
+    expected_cost = {
+        "text": "{2}{W/U}",
+        "mana": {**dict.fromkeys("WUBRGC", 0), "GENERIC": 2},
+        "complex_symbols": [],
+        "tap_source": False,
+        "untap_source": False,
+        "discard_source": False,
+        "sacrifice_source": False,
+        "exile_source": False,
+        "life_payment": 0,
+        "energy_payment": 0,
+        "loyalty_delta": None,
+        "source_counter_removal_cost": None,
+        "choices": [],
+        "uncompiled_costs": [],
+        "mana_cost_options": [option.to_dict() for option in options],
+    }
+    if len(options) != 2 or immutable_fingerprint(cost_schema) != immutable_fingerprint(expected_cost):
+        return ()
+    return _paid_attacking_flyers_effect_dependencies(effects, target_schema, mechanics)
+
+
+def _paid_attacking_flyers_effect_dependencies(effects, target_schema, mechanics):
+    """Share the exact result shape with the ordinary effect-program promotion gate."""
+    from ..replacement.immutable import immutable_fingerprint
+
+    if (target_schema is not None or len(effects) != 1 or SOURCE_ATTACK_SET in mechanics
+            or not {PAID_ATTACKING_FLYERS, "cr-611-continuous-effects"} <= set(mechanics)):
+        return ()
+    expected = {
+        "op": "modify_all_matching_permanents_until_end_of_turn",
+        "predicate": ATTACKING_FLYERS.to_dict(),
+        "power": 1,
+        "toughness": 1,
+    }
+    if immutable_fingerprint(effects[0]) != immutable_fingerprint(expected):
+        return ()
+    return (
+        FIXED_RESOLUTION_CHARACTERISTICS_CAPABILITY,
+        "state_query.permanent.public_state_predicate",
+        "activation.mana_cost.fixed_complex",
+    )
+
+
+def _paid_attacking_flyers_runtime_dependencies(program):
+    from ..compiler.activated_costs import activated_ability_cost
+    from ..replacement.immutable import immutable_fingerprint
+    from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
+
+    deps = paid_attacking_flyers_dependencies(
+        program.effects, program.target_schema, program.coverage, program.cost_schema, program.active_zone,
+    )
+    if (not deps or program.event != "activate" or program.event_condition is not None
+            or program.trigger_limit is not None or len(program.handlers) != 1):
+        raise ValueError("The attacking flyers pump requires one untargeted battlefield activation")
+    ability = ActivatedAbilityCatalogHandler().validate(program.handlers[0])
+    line = "{2}{W/U}: Attacking creatures with flying get +1/+1 until end of turn."
+    if (ability.builtin_semantic_key != program.key or ability.oracle_line != line
+            or ability.mana_ability or ability.tap_source
+            or ability.untap_source or ability.sacrifice_source or ability.discard_source or ability.exile_source
+            or ability.life_payment or ability.energy_payment or ability.loyalty_delta is not None
+            or ability.choices or ability.activation_conditions or ability.activation_limit is not None
+            or ability.sorcery_speed or ability.uncompiled_costs or ability.source_counter_removal_cost is not None
+            or immutable_fingerprint(activated_ability_cost(ability)) != immutable_fingerprint(program.cost_schema)):
+        raise ValueError("The original hybrid price and activation catalog must agree")
+    return deps
+
+
 def fixed_resolution_characteristics_runtime_dependencies(program):
     """Bind canonical public-set and attachment descriptors independently of declared owners."""
+    if PAID_ATTACKING_FLYERS in program.coverage:
+        return _paid_attacking_flyers_runtime_dependencies(program)
     if SOURCE_ATTACK_SET in program.coverage:
         required = source_attack_set_dependencies(program.effects, program.target_schema, program.coverage)
         if (not required or program.handlers or program.cost_schema is not None or program.trigger_limit is not None

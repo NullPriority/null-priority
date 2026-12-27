@@ -46,6 +46,20 @@ def special_or_modal_node_capabilities(
             return ()
         return bounded_hand_cast_node_capabilities(effects=effects, target_schema=target_schema)
 
+    from ..stack_target_change_model import GREATEST_REVEAL_FIELD, GREATEST_REVEAL_OP
+
+    if any(GREATEST_REVEAL_FIELD in effect or effect.get("op") == GREATEST_REVEAL_OP for effect in effects):
+        from .stack_target_change_shapes import (
+            GREATEST_REVEAL_MECHANICS, greatest_reveal_target_change_capabilities,
+        )
+
+        if (cost_schema is not None or mechanics != set(GREATEST_REVEAL_MECHANICS)
+                or len(mechanic_values) != len(mechanics)):
+            return ()
+        return greatest_reveal_target_change_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanic_values,
+        )
+
     if any(HAUNT_MOVE in effect for effect in effects):
         return haunt_node_capabilities(effects, target_schema) if cost_schema is None else ()
     if isinstance(target_schema, MappingABC) and ORIGINAL_CASTER_TARGET_FIELD in target_schema:
@@ -1248,6 +1262,7 @@ def _load_special_node_covered_mechanics_cache():
     from .targeted_exile_token_results import TARGET_EXILE_TOKEN_CAPABILITY, TARGET_EXILE_TOKEN_MECHANIC
     from ..creature_power_damage_model import CREATURE_POWER_DAMAGE_MECHANIC, CREATURE_SELF_DAMAGE_SET_CAPABILITY
     from ..library_bottom_result_model import LIBRARY_BOTTOM_RESULT_CAPABILITY, LIBRARY_BOTTOM_RESULT_MECHANIC
+    from .temporary_copy_subject import REVEALED_TOP_COPY_CAPABILITY, REVEALED_TOP_COPY_MECHANIC
     from .temporary_occurrence_copy import TEMPORARY_OCCURRENCE_COPY_CAPABILITY, TEMPORARY_OCCURRENCE_COPY_MECHANIC
     from ..linked_library_imprint_model import (
         LIBRARY_IMPRINT_CAPABILITY, LIBRARY_IMPRINT_MECHANIC, LINKED_SAGA_LIBRARY_CAPABILITY, LINKED_SAGA_LIBRARY_MECHANIC,
@@ -1310,6 +1325,7 @@ def _load_special_node_covered_mechanics_cache():
         DISCARDED_CARD_CAST_CAPABILITY: DISCARDED_CARD_CAST_MECHANIC,
         ATTACK_COUNTER_UNBLOCKABLE_CAPABILITY: ATTACK_COUNTER_UNBLOCKABLE_MECHANIC,
         LIBRARY_BOTTOM_RESULT_CAPABILITY: LIBRARY_BOTTOM_RESULT_MECHANIC,
+        REVEALED_TOP_COPY_CAPABILITY: REVEALED_TOP_COPY_MECHANIC,
         TEMPORARY_OCCURRENCE_COPY_CAPABILITY: TEMPORARY_OCCURRENCE_COPY_MECHANIC,
         PLAINS_RETURN_CAPABILITY: PLAINS_RETURN_MECHANIC,
         PHASE_OUT_CAPABILITY: PHASE_OUT_MECHANIC,

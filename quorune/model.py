@@ -112,7 +112,7 @@ from .ability_source_information import (
     ability_source_information_version,
 )
 from .declare_attack_cast_model import DeclaredPlayerAttackFact, declare_attack_cast_version
-from .qualified_attack_model import QUALIFIED_ATTACK_FULL_STATS_VERSION, qualified_attack_facts_version
+from .qualified_attack_model import QUALIFIED_ATTACK_EFFECTIVE_KEYWORDS_VERSION, qualified_attack_facts_version
 from .permanent_event_state_model import ZONE_EVENT_NUMERICS_VERSION, permanent_event_state_version
 from .battle_cry_resolution_model import battle_cry_resolution_version
 from .block_characteristic_model import block_characteristics_version
@@ -1173,7 +1173,7 @@ class GameState:
     stack_resolution_authority_version: int | None = COPIED_SPELL_ENTRY_AUTHORITY_VERSION
     token_copy_value_version: int | None = 1
     predefined_token_name_version: int | None = 1
-    qualified_attack_facts_version: int | None = QUALIFIED_ATTACK_FULL_STATS_VERSION
+    qualified_attack_facts_version: int | None = QUALIFIED_ATTACK_EFFECTIVE_KEYWORDS_VERSION
     permanent_event_state_version: int | None = ZONE_EVENT_NUMERICS_VERSION
     battle_cry_resolution_version: int | None = 1
     ninjutsu_band_retention_version: int | None = 1

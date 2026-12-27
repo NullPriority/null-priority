@@ -6,6 +6,7 @@ from .zone_move_intent import (
 )
 from dataclasses import dataclass, field
 from typing import Any, Literal, Mapping, TYPE_CHECKING, TypeAlias
+from ..stack_target_change_model import GreatestRevealTargetChange
 from ..rules.revealed_library_top import RevealedLibraryTopSpec
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.library_scry import ScryArrangement
@@ -245,7 +246,7 @@ class RevealLibraryCardsIntent:
 class RevealEachLibraryTopIntent:
     actor: str
     reason: str
-    followup: RevealedLibraryTopSpec
+    followup: RevealedLibraryTopSpec | GreatestRevealTargetChange
 
 @dataclass(frozen=True, slots=True)
 class MoveLibraryCardsToBottomIntent:

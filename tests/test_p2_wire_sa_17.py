@@ -103,8 +103,9 @@ class P2WireSA17CompilerTests(unittest.TestCase):
             if handler.source == "p2_wire_sa_17"
             for name in handler.face_names
         }
-        self.assertEqual(claimed, set(WIRED_CARDS) - {"Ancient Cornucopia"})
-        self.assertFalse(any("Ancient Cornucopia" in h.face_names for h in handlers))
+        migrated = {"Ancient Cornucopia", "Vesuvan Drifter"}
+        self.assertEqual(claimed, set(WIRED_CARDS) - migrated)
+        self.assertFalse(any(migrated.intersection(h.face_names) for h in handlers))
         for card in ALREADY_EXACT_CARDS:
             self.assertNotIn(card, claimed)
 
@@ -148,6 +149,18 @@ class P2WireSA17CompilerTests(unittest.TestCase):
         )
         self.assertEqual(drifter.faces[0].nodes[0].template_id, "printed-keyword-list-v1")
         self.assertEqual(drifter.faces[0].nodes[1].template_id, "look-at-own-library-top-v1")
+        flying, look, combat = drifter.faces[0].nodes
+        self.assertTrue(all(node.exact and node.lowerable for node in (flying, look, combat)))
+        self.assertEqual(
+            ("triggered_ability", "battlefield", "step.begin", "fixed-typed-effect-step-trigger-v1"),
+            (combat.kind, combat.active_zone, combat.event, combat.template_id),
+        )
+        self.assertIsNone(combat.target_schema)
+        self.assertEqual({"all": [{"field": "step", "op": "eq", "value": "beginning_combat"}]},
+                         combat.event_condition)
+        offer, = combat.effects
+        self.assertEqual("offer_revealed_top_copy", offer["op"])
+        self.assertIn(VESUVAN_DRIFTER_CAPABILITY, combat.capability_dependencies)
 
         corn = compile_oracle_card(
             self.db.lookup("Ancient Cornucopia"),

@@ -446,8 +446,17 @@ class RetargetStackItemIntent:
     source_stack_ref: str
     collect_single_target_ward: bool = False
     target_snapshots: FrozenMap | None = None
+    excluded_name: str | None = None
+    prior_assignment: FrozenMap | None = None
 
     def __post_init__(self) -> None:
+        if self.excluded_name is not None or self.prior_assignment is not None:
+            if (type(self.excluded_name) is not str or not self.excluded_name.strip()
+                    or not isinstance(self.prior_assignment, FrozenMap)
+                    or set(self.prior_assignment) != {"controller", "targets", "target_groups", "target_snapshots"}
+                    or self.collect_single_target_ward or self.target_snapshots is None
+                    or not self.targets or len(self.targets) != len(self.prior_assignment["targets"])):
+                raise ValueError("A reveal-based change needs its prior assignment and printed exception")
         if type(self.collect_single_target_ward) is not bool or self.collect_single_target_ward and len(self.targets) != 1:
             raise ValueError("A mandatory changed-target Ward occurrence requires one target")
         if self.target_snapshots is not None:

@@ -140,124 +140,6 @@
       "source": "p2_wire_sa_15"
     },
     {
-      "handler_id": "sa-15-exchange-of-words",
-      "card_name": "Exchange of Words",
-      "face_name": "Exchange of Words",
-      "expected_node_count": 1,
-      "nodes": [
-        {
-          "match": {
-            "equals": "When this enchantment enters, choose two target creatures. For as long as this enchantment remains on the battlefield, exchange the text boxes of those creatures."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "permanent.enter.self",
-          "template_id": "p2-sa-15-exchange-of-words-v1",
-          "effects": [
-            {
-              "op": "exchange_text_boxes_duration",
-              "p2_sa_15_version": 1
-            }
-          ],
-          "mechanics": [
-            "triggered_ability",
-            "text_changing_effect",
-            "layer_3"
-          ],
-          "capability_deps": [
-            "trigger.etb.exchange_text_boxes_duration",
-            "trigger.placement.apnap"
-          ],
-          "lowerable": false,
-          "reason": "Exchange of Words requires trusted sa-15 capability closure.",
-          "node_index": 0,
-          "target_schema": {
-            "count": 2,
-            "filter": "creature"
-          },
-          "preserve_fields": [
-            "cost",
-            "event_condition",
-            "target_schema"
-          ]
-        }
-      ],
-      "source": "p2_wire_sa_15"
-    },
-    {
-      "handler_id": "sa-16-inniaz-the-gale-force",
-      "card_name": "Inniaz, the Gale Force",
-      "face_name": "Inniaz, the Gale Force",
-      "nodes": [
-        {
-          "match": {
-            "equals": "{2}{W/U}: Attacking creatures with flying get +1/+1 until end of turn. ({W/U} can be paid with either {W} or {U}.)"
-          },
-          "kind": "activated_ability",
-          "active_zone": "battlefield",
-          "event": null,
-          "template_id": "p2-sa-16-inniaz-pump-v1",
-          "effects": [
-            {
-              "op": "p2_sa_16_inniaz_pump",
-              "p2_sa_16_version": 1
-            }
-          ],
-          "mechanics": [
-            "activated-ability",
-            "hybrid-mana",
-            "flying-attackers-pump"
-          ],
-          "capability_deps": [
-            "activation.mana_cost.fixed_complex",
-            "combat.block.flying",
-            "trigger.attack_three_flyers.directional_nonland_control_rotation"
-          ],
-          "lowerable": false,
-          "reason": "Inniaz, the Gale Force requires a hybrid-cost activated ability giving attacking creatures with flying +1/+1 until end of turn.",
-          "node_id": "front:n2",
-          "preserve_fields": [
-            "event_condition"
-          ]
-        },
-        {
-          "match": {
-            "equals": "Whenever three or more creatures you control with flying attack, each player gains control of a nonland permanent of your choice controlled by the player to their right."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "combat.attackers_declared",
-          "template_id": "p2-sa-16-inniaz-rotate-v1",
-          "effects": [
-            {
-              "op": "p2_sa_16_inniaz_rotate",
-              "p2_sa_16_version": 1
-            }
-          ],
-          "mechanics": [
-            "attack-threshold-trigger",
-            "directional-control-rotation",
-            "cr-613-1b-control"
-          ],
-          "capability_deps": [
-            "combat.block.flying",
-            "continuous.control.directional_nonland_rotation",
-            "continuous.control.permanent_exchange",
-            "trigger.attack_three_flyers.directional_nonland_control_rotation",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap"
-          ],
-          "lowerable": false,
-          "reason": "Inniaz, the Gale Force requires a 3+ flying attackers trigger rotating control of chosen nonland permanents from each seat's right.",
-          "node_id": "front:n3",
-          "preserve_fields": [
-            "event_condition"
-          ]
-        }
-      ],
-      "source": "p2_wire_sa_16"
-    },
-    {
       "handler_id": "sa-16-planeswalkers-mischief",
       "card_name": "Planeswalker's Mischief",
       "face_name": "Planeswalker's Mischief",
@@ -290,46 +172,6 @@
           ],
           "lowerable": false,
           "reason": "Planeswalker's Mischief requires a sorcery-speed random opponent hand reveal that exiles instants/sorceries for free casting with an end-step return.",
-          "node_id": "front:n1",
-          "preserve_fields": [
-            "event_condition"
-          ]
-        }
-      ],
-      "source": "p2_wire_sa_16"
-    },
-    {
-      "handler_id": "sa-16-psychic-battle",
-      "card_name": "Psychic Battle",
-      "face_name": "Psychic Battle",
-      "nodes": [
-        {
-          "match": {
-            "equals": "Whenever a player chooses one or more targets, each player reveals the top card of their library. The player who reveals the card with the greatest mana value may change the target or targets. If two or more cards are tied for greatest, the target or targets remain unchanged. Changing targets this way doesn't trigger abilities of permanents named Psychic Battle."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "targets.chosen",
-          "template_id": "p2-sa-16-psychic-battle-v1",
-          "effects": [
-            {
-              "op": "p2_sa_16_psychic_battle",
-              "p2_sa_16_version": 1
-            }
-          ],
-          "mechanics": [
-            "targets-chosen-trigger",
-            "reveal-top-clash",
-            "change-targets"
-          ],
-          "capability_deps": [
-            "stack.retarget.mana_value_life_loss",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap",
-            "trigger.targets_chosen.clash_greatest_mv_change_targets"
-          ],
-          "lowerable": false,
-          "reason": "Psychic Battle requires a targets-chosen trigger revealing top cards so the unique greatest mana value may change targets without self-retriggering.",
           "node_id": "front:n1",
           "preserve_fields": [
             "event_condition"
@@ -475,47 +317,6 @@
           "lowerable": false,
           "reason": "Space Beleren's -5 destroys all creatures in a sector chosen on resolution.",
           "node_id": "front:n4",
-          "preserve_fields": [
-            "event_condition"
-          ]
-        }
-      ],
-      "source": "p2_wire_sa_17"
-    },
-    {
-      "handler_id": "sa-17-vesuvan-drifter",
-      "card_name": "Vesuvan Drifter",
-      "face_name": "Vesuvan Drifter",
-      "nodes": [
-        {
-          "match": {
-            "equals": "At the beginning of each combat, you may reveal the top card of your library. If you reveal a creature card this way, this creature becomes a copy of that card until end of turn, except it has flying."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "step.beginning_of_combat",
-          "template_id": "p2-sa-17-vesuvan-drifter-copy-v1",
-          "effects": [
-            {
-              "op": "p2_sa_17_vesuvan_drifter_copy",
-              "p2_sa_17_version": 1
-            }
-          ],
-          "mechanics": [
-            "beginning-of-combat",
-            "reveal-top-copy-eot",
-            "cr-707-copy"
-          ],
-          "capability_deps": [
-            "combat.block.flying",
-            "copy.card.retained_snapshot",
-            "trigger.combat_begin.reveal_top_copy_until_eot_with_flying",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap"
-          ],
-          "lowerable": false,
-          "reason": "Vesuvan Drifter requires a beginning-of-combat trigger to optionally reveal the top card and copy a creature card until end of turn with flying.",
-          "node_id": "front:n3",
           "preserve_fields": [
             "event_condition"
           ]
@@ -944,46 +745,6 @@
           "lowerable": false,
           "reason": "Black Bolt Lethal Voice trigger requires trusted capability closure",
           "node_id": "front:n3",
-          "preserve_fields": [
-            "event_condition"
-          ]
-        }
-      ],
-      "source": "p2_wire_sa_19"
-    },
-    {
-      "handler_id": "sa-19-captain-america-team-leader",
-      "card_name": "Captain America, Team Leader",
-      "face_name": "Captain America, Team Leader",
-      "nodes": [
-        {
-          "match": {
-            "equals": "Whenever another Hero you control enters, it gains vigilance and haste until end of turn. Put a +1/+1 counter on that Hero and a +1/+1 counter on Captain America."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "zone_change",
-          "template_id": "p2-sa-19-captain-america-hero-etb-v1",
-          "effects": [
-            {
-              "op": "captain_america_hero_etb_buff",
-              "p2_sa_19_version": 1
-            }
-          ],
-          "mechanics": [
-            "hero_etb",
-            "keyword_grant_eot",
-            "plus_one_counters"
-          ],
-          "capability_deps": [
-            "continuous.resolution.fixed_characteristics_until_end_of_turn",
-            "trigger.etb.other_hero_vigilance_haste_and_plus_one_counters",
-            "trigger.event.normalized_zone_change",
-            "trigger.placement.apnap"
-          ],
-          "lowerable": false,
-          "reason": "Captain America Hero ETB trigger requires trusted capability closure",
-          "node_id": "front:n1",
           "preserve_fields": [
             "event_condition"
           ]

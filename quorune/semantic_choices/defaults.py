@@ -10,7 +10,7 @@ from .registry import SemanticChoiceRegistry
 from .model import SemanticChoiceError
 from ..rules.bargain_search import BARGAIN_SEARCH_CAPABILITIES, BARGAIN_SEARCH_CAST_OPERATION
 from .composition_order import CompositionOrderHandler
-from .control_recipient import ControlRecipientChoiceHandler
+from .control_recipient import ControlRecipientChoiceHandler, DirectionalDonationChoiceHandler
 from .target_land_type import TargetLandTypeChoiceHandler
 from .chosen_counter_removal import ChosenCounterRemovalHandler
 from .chosen_counter_placement import ChosenCounterPlacementHandler
@@ -109,7 +109,7 @@ from .eye_for_an_eye import EyeForAnEyeSourceChoiceHandler
 from .blight_punisher import BlightPunisherDispatchHandler, BlightPunisherOpponentChoiceHandler
 from .monarch_combat_creatures import MonarchDamageTapStunHandler
 from .tyvar_elf_loyalty import OptionalElfCounterUntapHandler
-from .temporary_copy_subject import TemporaryCopySubjectChoiceHandler
+from .temporary_copy_subject import RevealedTopCopyChoiceHandler, TemporaryCopySubjectChoiceHandler
 from .temporary_occurrence_copy import TemporaryOccurrenceCopyChoiceHandler
 from .object_selection import OBJECT_SELECTION_HANDLERS
 from .hand_graveyard_land import HandGraveyardLandChoiceHandler
@@ -148,6 +148,7 @@ from .payments import PAYMENT_CHOICE_HANDLERS
 from .public_selection import PUBLIC_SELECTION_CHOICE_HANDLERS
 from .creature_parity_exile import CreatureParityExileHandler
 from .scalar import SCALAR_CHOICE_HANDLERS
+from .target_change_reveal import GreatestRevealTargetChangeHandler
 from .stack_targets import STACK_TARGET_CHOICE_HANDLERS
 from .token_and_copy import TOKEN_AND_COPY_CHOICE_HANDLERS
 from .role_tokens import ROLE_TOKEN_CHOICE_HANDLERS
@@ -308,6 +309,7 @@ def _opening_semantic_choice_handlers():
         OpponentShuffleTopPartitionHandler(),
         FameFortuneChoiceHandler(),
         HiddenHandGuessHandler(),
+        GreatestRevealTargetChangeHandler(),
         PlanarVoteHandler(),
         RedDiscardHandler(),
         ArtifactReturnHandler(),
@@ -316,6 +318,7 @@ def _opening_semantic_choice_handlers():
         MutateMergeChoiceHandler(),
         ActualLifeTransferHandler(),
         TemporaryCopySubjectChoiceHandler(),
+        RevealedTopCopyChoiceHandler(),
         TemporaryOccurrenceCopyChoiceHandler(),
         DiscardResultDrawHandler(),
         OptionalWholeHandRedrawHandler(),
@@ -401,6 +404,7 @@ def _board_and_counter_choice_handlers():
         MandatoryControlledCreatureUntapHandler(),
         TapAttackResultChoiceHandler(),
         ControlRecipientChoiceHandler(),
+        DirectionalDonationChoiceHandler(),
         TargetLandTypeChoiceHandler(),
         ChosenCounterRemovalHandler(),
         ChosenCounterPlacementHandler(),
@@ -455,10 +459,13 @@ def _board_and_counter_choice_handlers():
 
 @lru_cache(maxsize=1)
 def default_semantic_choice_registry() -> SemanticChoiceRegistry:
+    from .text_box_exchange import HANDLERS as text_exchange_handlers
+
     return SemanticChoiceRegistry(
         (
             *_opening_semantic_choice_handlers(),
             *_board_and_counter_choice_handlers(),
+            *text_exchange_handlers,
             *_selection_and_replacement_handlers(),
         )
     ).freeze()

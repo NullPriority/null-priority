@@ -4106,7 +4106,12 @@ class CommanderEngine(
             inherit_copied_entry_kicker(copy_object, copied.context, self.state.stack_resolution_authority_version)
         control_effects.pin_pending_control_duration(self, copied, reset=True)
         self.state.stack.append(copied)
-        copy_events.dispatch_normalized_spell_copy_event(self, copied, target.ref)
+        copy_events.dispatch_normalized_spell_copy_event(
+            self, copied, target.ref,
+            announcement=copy_events.CopyTargetAnnouncement.capture(
+                target.ref, target.targets, target.context.get("target_snapshots"),
+            ),
+        )
         self._log(
             controller,
             "stack.copy",

@@ -440,6 +440,16 @@ class SemanticChoiceCandidateQueryMixin:
         target_schemas: dict[str, Any] = {}
         validated_targets: dict[str, Any] = {}
         operation = str(effect.get("op") or "")
+        from ..stack_target_change_model import GREATEST_REVEAL_OP
+
+        if operation == GREATEST_REVEAL_OP:
+            from .revealed_library_top import require_reveal_target_effect
+            from .target_change_reveal import materialize_greatest_reveal_targets
+
+            require_reveal_target_effect(self, stack_item, effect, actor)
+            if "reveals" not in effect:
+                return target_schemas, validated_targets
+            return materialize_greatest_reveal_targets(self, effect, response)
         if operation not in {"copy_stack_item", "retarget_stack_item"}:
             return target_schemas, validated_targets
         from ..rules.cast_creature_set_spell_copy import CAST_CREATURE_SET_COPY_FIELD, materialize_cast_creature_set_copy

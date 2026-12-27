@@ -516,7 +516,17 @@ def _apply_copy_until_end_of_turn(
     operation: str,
     reason: str,
 ) -> Any:
+    from ..rules.temporary_copy_subject import REVEALED_TOP_COPY_COMMIT_VERSION, prepare_revealed_top_copy_commit
     from .persistent_copy import persistent_copy_effect_handler
+
+    if REVEALED_TOP_COPY_COMMIT_VERSION in effect:
+        try:
+            target_ref, recipients, values = prepare_revealed_top_copy_commit(host, effect, actor)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise GameRuleError(str(exc)) from exc
+        if not recipients:
+            return []
+        return _commit_temporary_creature_copies(host, actor, target_ref, recipients, values, reason)
 
     handler = persistent_copy_effect_handler(effect)
     if handler is not None:

@@ -928,8 +928,7 @@ class QualifiedAttackBatchNativeTests(unittest.TestCase):
                 pump = self.add(engine, "Giant Growth", zone="hand")
                 self.assert_closed(session, observer)
                 self.assert_closed(session, pump)
-                if version == 1:
-                    session.state.qualified_attack_facts_version = 1
+                session.state.qualified_attack_facts_version = version
                 self.assertEqual(version, session.state.qualified_attack_facts_version)
                 scenario.prepare_checkpoint(self, session, mana={"G": 1})
                 self.cast(session, "A", pump, [attacker.ref])

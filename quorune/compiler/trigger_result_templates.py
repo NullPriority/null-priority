@@ -86,6 +86,11 @@ def _binding_early_event_result(binding, body: str, *, card_name: str, effect_te
     from ..rules import opponent_death_exile_counters
     from .event_counter_results import source_counter_keyword_result
 
+    from .directional_control import flying_attack_rotation_result
+
+    if rotation := flying_attack_rotation_result(binding, body):
+        return rotation
+
     from .scheduled_turn_skip_templates import opponent_upkeep_skip_result
 
     if skip := opponent_upkeep_skip_result(binding, body):
@@ -145,7 +150,10 @@ def _binding_early_event_result(binding, body: str, *, card_name: str, effect_te
         return ("committed-opponent-sacrifice-return-v1", (instruction(),), None, (MECHANIC,)), False
 
     from .combat_keyword_share_templates import combat_keyword_share_template
+    from .temporary_self_copy_templates import revealed_top_copy_result
 
+    if _allow_optional and (revealed := revealed_top_copy_result(binding, body)) is not None:
+        return revealed, True
     if share := combat_keyword_share_template(binding, body):
         return share, True
     from .magecraft_rummage_ordinal_templates import magecraft_rummage_ordinal_template

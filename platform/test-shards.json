@@ -2729,6 +2729,7 @@
       "test_temporary_declaration_restriction_effects",
       "test_temporary_each_color_protection",
       "test_temporary_life_total_and_permanent_protection",
+      "test_text_box_exchange",
       "test_third_current_life_loss",
       "test_third_resolved_source_trigger",
       "test_threshold_looting",

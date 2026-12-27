@@ -475,6 +475,19 @@ class SemanticChoiceCoordinationMixin(
                 },
             )
             return
+        from ..stack_target_change_model import GREATEST_REVEAL_OP
+        if handler.operation == GREATEST_REVEAL_OP and preparation.request is not None:
+            from ..permissions import current_turn_controller
+            from ..rules.action_catalog import _concede_offer
+            from .preparation_coordination import issue_semantic_choice
+
+            if preparation_intents or preparation.auto_continue is not None or not effect.get("reveals"):
+                raise GameRuleError("Uncommitted target change decision")
+            if current_turn_controller(self.state, seat) is None:
+                payload = preparation.request.payload()
+                payload["legal_actions"].append(_concede_offer(self, seat))
+                issue_semantic_choice(self, continuation, seat, payload, allowed_actions=("choose", "concede"))
+                return
         try:
             continue_semantic_preparation(
                 self,
@@ -518,6 +531,24 @@ class SemanticChoiceCoordinationMixin(
         from ..rules.opponent_event_mana_payment import uses_opponent_event_mana_payment
 
         conceding = response.get("action") == "concede"
+        from ..stack_target_change_model import GREATEST_REVEAL_OP
+        if conceding and handler.operation == GREATEST_REVEAL_OP:
+            from ..permissions import current_turn_controller
+            from ..turn_priority_owner import commit_confirmed_concession
+            from .model import SemanticChoiceCompletion
+            from .revealed_library_top import require_reveal_target_effect
+
+            if "reveals" not in continuation.effect or current_turn_controller(self.state, seat) is not None:
+                raise GameRuleError("Only the affected winner may concede")
+            require_reveal_target_effect(self, item, continuation.effect, seat)
+            commit_confirmed_concession(self, seat, response)
+            if (not self.state.game_over and item.controller in self.active_seats
+                    and any(row is item for row in self.state.stack)):
+                continue_semantic_completion(
+                    self, item=item, continuation=continuation, actor=seat, response=response,
+                    completion=SemanticChoiceCompletion(),
+                )
+            return
         if conceding and not uses_opponent_event_mana_payment(continuation.effect):
             from .public_library_pile_departure import concede_during_pile_choice
             from .fame_fortune import FameFortuneChoiceHandler, concede_during_fame_fortune

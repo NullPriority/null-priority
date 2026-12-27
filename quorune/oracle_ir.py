@@ -980,6 +980,15 @@ def _activated_or_fixed_event_trigger_node(
     bargain_spec: Any = None,
     room_door_face: str | None = None,
 ) -> OracleNode | None:
+    if type_line == "Enchantment":
+        from .compiler.text_box_exchange_nodes import entry_trigger_node
+
+        exchange = entry_trigger_node(
+            node_id=node_id, line=line, material_line=material_line, span=span, card_name=card_name,
+            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        )
+        if exchange is not None:
+            return exchange
     from .compiler.typed_observer_nodes import specific_observer_node
 
     if observer := specific_observer_node(

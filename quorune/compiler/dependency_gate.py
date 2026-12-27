@@ -139,12 +139,22 @@ def dependency_gate(
     if capability_registry is None and capabilities:
         from ..bounded_hand_cast_model import HIDDEN_HAND_GUESS_CAPABILITY
         from ..public_zone_moves import TARGET_PLAYER_COMMANDER_RETURN_CAPABILITY
+        from ..rules.directional_control import DONATION_CAPABILITY, DONATION_MECHANIC
+
+        if DONATION_MECHANIC in mechanic_ids and DONATION_CAPABILITY in capabilities:
+            missing = explicit_capabilities_gate(
+                capabilities, capability_registry=None, capability_profile=capability_profile,
+            )
+            return DependencyGate(blockers=(*blockers, *missing.blockers), capabilities=missing.capabilities)
+
         from ..rules.clash import CLASH_CAPABILITY
         from ..rules.source_counter_distribution import LIFE_GAINED_COUNTER_CAPABILITY
+        from ..rules.temporary_copy_subject import REVEALED_TOP_COPY_CAPABILITY
         from ..turn_skip_model import UPKEEP_SKIP_CAPABILITY
 
         if (CLASH_CAPABILITY in capabilities or LIFE_GAINED_COUNTER_CAPABILITY in capabilities
                 or UPKEEP_SKIP_CAPABILITY in capabilities
+                or REVEALED_TOP_COPY_CAPABILITY in capabilities
                 or HIDDEN_HAND_GUESS_CAPABILITY in capabilities
                 or TARGET_PLAYER_COMMANDER_RETURN_CAPABILITY in capabilities):
             missing = explicit_capabilities_gate(

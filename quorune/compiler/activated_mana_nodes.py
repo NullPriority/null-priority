@@ -528,6 +528,20 @@ def _activated_effect_dependency_gate(
 
 
 def _shape_based_activation_gate(effects, active_zone, capability_profile, capability_registry, cost_schema, mechanics, target_schema, trusted_mechanics):
+    from ..rules.fixed_resolution_characteristic_shapes import (
+        PAID_ATTACKING_FLYERS, paid_attacking_flyers_dependencies,
+    )
+
+    if PAID_ATTACKING_FLYERS in mechanics:
+        required = paid_attacking_flyers_dependencies(
+            effects, target_schema, mechanics, cost_schema, active_zone,
+        )
+        if not required:
+            return DependencyGate(blockers=("mechanic:" + PAID_ATTACKING_FLYERS,))
+        return explicit_capabilities_gate(
+            required, capability_registry=capability_registry, capability_profile=capability_profile,
+        )
+
     special = special_shape_activation_gate(
         effects=effects,
         active_zone=active_zone,
@@ -1008,6 +1022,33 @@ def _compiled_activation_payload(ability, *, card_name, type_line, effect_templa
     from .event_optional_draw_results import activated_table_draw_life_template
     from .scheduled_turn_skip_templates import self_destroy_then_turn_skip_template
     from .token_creation_reflexive_templates import guarded_loyalty_token_damage
+
+    # This is an activated snapshot, independent of a self-attack trigger.
+    pump = "Attacking creatures with flying get +1/+1 until end of turn."
+    reminder = " ({W/U} can be paid with either {W} or {U}.)"
+    if (
+        public_timing is None
+        and ability.zones == ("battlefield",)
+        and not ability.mana_ability
+        and not ability.sorcery_speed
+        and not ability.activation_conditions
+        and ability.activation_limit is None
+        and ability.cost_text == "{2}{W/U}"
+        and " ".join(source_line.split()) in (f"{ability.cost_text}: {pump}", f"{ability.cost_text}: {pump}{reminder}")
+        and " ".join(material.split()) in (pump, pump + reminder)
+    ):
+        from .fixed_resolution_characteristic_queries import ATTACKING_FLYERS
+
+        effect = {
+            "op": "modify_all_matching_permanents_until_end_of_turn",
+            "predicate": ATTACKING_FLYERS.to_dict(),
+            "power": 1,
+            "toughness": 1,
+        }
+        return (
+            ability, "attacking-flyers-fixed-pump-v1", (effect,), None,
+            ("cr-611-continuous-effects", "activated-attacking-flyers-pump"), (),
+        )
 
     if draw_life := activated_table_draw_life_template(ability, material, public_timing=public_timing):
         return ability, *draw_life, ()

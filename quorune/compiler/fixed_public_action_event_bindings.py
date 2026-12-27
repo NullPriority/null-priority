@@ -787,6 +787,10 @@ def _public_attack_spec(material_line: str) -> FixedPublicEventBindingSpec | Non
             "creature.attacks", "source_or_equipped_attack_power", material_line[len(prefix):],
             _ATTACK_TEMPLATE, condition=attacker_condition(),
         )
+    from .directional_control import flying_attack_rotation_binding
+
+    if rotation := flying_attack_rotation_binding(material_line):
+        return rotation
     batch = native.native_controller_attack_batch_binding(material_line)
     if batch is None:
         from .attack_event_results import other_attack_draw_binding
