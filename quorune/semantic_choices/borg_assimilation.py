@@ -1,11 +1,12 @@
-"""Choose a current linked creature. Only the original Cube has an exile fallback."""
+"""Choose a linked creature or process a mandatory supplied-library assimilation."""
 from dataclasses import dataclass
 from ..native_rules import native
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..linked_exile_return_model import LINKED_EXILE_RETURN_OPERATION,LINKED_ABILITY_TIMING,LinkedExileReturnSpec,ExiledObjectIdentity
 from ..replacement.immutable import FrozenMap,thaw_value
 from ..rules.borg_assimilation import (
-    ATTACK_VERSION, CAPABILITY, OPERATION, AssimilationLink, AssimilationSubject, incarnation_counter,
+    ATTACK_VERSION, CAPABILITY, LIBRARY_VERSION, OPERATION, AssimilationLink, AssimilationSubject,
+    incarnation_counter, scan_step,
 )
 from ..semantic_runtime.borg_return_intent import BorgReturnIntent, assimilation_counter
 from .model import ObjectChoice, SemanticChoiceError
@@ -70,20 +71,83 @@ def _parse(effect,actor):
     return link, identities, AssimilationSubject.for_operation(effect['op'])
 
 
+def _library_move(effect, context):
+    from ..discover_model import DiscoverCleanupIntent, ExileCastProgress, require_current_discover_cards
+    from ..rules.library_selection import LibrarySelectionObjectIdentity
+    from ..semantic_runtime.zone_move_intent import ZoneMoveIntent
+
+    fields = {"op", "schema_version", "binding_id", "supplier", "player", "_source", "_parent",
+              "phase", "card", "rest"}
+    if (set(effect) != fields or type(effect["schema_version"]) is not int or effect["op"] != OPERATION
+            or effect["player"] != context.actor or effect["_parent"] != context.stack_ref):
+        raise SemanticChoiceError("Library assimilation lost its original request")
+    actor, supplier = context.actor, effect["supplier"]
+    stack = context.query.stack_object(context.stack_ref)
+    link = AssimilationLink(ContinuousObjectIdentity.from_dict(thaw_value(effect["_source"])), effect["binding_id"])
+    if (stack is None or stack.controller != actor or context.stack_controller != actor
+            or stack.kind not in {"triggered_ability", "triggered_ability_copy"}
+            or stack.semantic_key != context.semantic_program_id or stack.targets != (supplier,)
+            or actor == supplier or actor not in context.query.active_seats or supplier not in context.query.active_seats
+            or link.source.logical_object_id != context.source_logical_object_id
+            or link.source.object_id != context.source_object_id):
+        raise SemanticChoiceError("Library assimilation changed its source, target or controller")
+    phase = effect["phase"]
+    rest = ExiledObjectIdentity.decode_batch(effect["rest"])
+    if phase == "bottom" and effect["card"] is None:
+        progress = ExileCastProgress(
+            None, tuple(LibrarySelectionObjectIdentity(**r.to_dict()) for r in rest), None, supplier,
+        )
+        require_current_discover_cards(progress, context.query, actor=actor)
+        return automatic_preparation(
+            reason="Return the remaining exiled cards in random order.", continuation_effect=effect,
+            intents=(DiscoverCleanupIntent(actor, context.stack_ref, progress),) if rest else (),
+        )
+    card = LibrarySelectionObjectIdentity.from_dict(effect["card"])
+    if any(old.object_id == card.object_id or old.ref == card.ref for old in rest):
+        raise SemanticChoiceError("Assimilation cannot process the same card twice")
+    if phase == "exile":
+        intent = ZoneMoveIntent(
+            supplier, card.ref, ("library",), "exile", "Exile through the first creature card", owned_only=True,
+            expected_zone_change_counter=incarnation_counter(card.object_id, card.logical_object_id),
+        )
+    elif phase == "enter":
+        subject = AssimilationSubject.for_operation(effect["op"])
+        row = _row(context.query, card, subject)
+        if row is None or row.owner != supplier:
+            raise SemanticChoiceError("Assimilation lost its first exiled creature")
+        intent = assimilation_return(actor, row, link, context.stack_ref, subject=subject)
+    else:
+        raise SemanticChoiceError("Unknown library assimilation step")
+    return automatic_preparation(
+        reason="Continue the targeted opponent's assimilation.", continuation_effect=effect,
+        intent=intent, prepend_effects=(FrozenMap(scan_step(effect)),),
+    )
+
+
 @dataclass(frozen=True,slots=True)
 class BorgAssimilationChoiceHandler:
     operation:str=OPERATION
     handler_id:str='choice.exile.linked-borg-assimilation.v1'
     schema_version:int=1
-    rule_references:tuple[str,...]=('400.7','603.2','607.2','608.2','614.12')
+    rule_references:tuple[str,...]=('400.7','603.2','607.2','608.2','614.12','701.72b')
     capability_dependencies:tuple[str,...]=(CAPABILITY,)
-    continuation_fields:tuple[str,...]=('schema_version','binding_id','cards','player','_source','_eligible','_parent')
-    private_data:tuple[str,...]=()
+    continuation_fields:tuple[str,...]=('schema_version','binding_id','cards','player','_source','_eligible','_parent',
+                                         'supplier','phase','card','rest')
+    private_data:tuple[str,...]=('unexiled library top',)
     projected_fields:tuple[str,...]=('prompt','objects','legal_actions.choice_schema.legal_refs')
-    mutation_path:tuple[str,...]=('BorgReturnIntent','linked exile move')
+    mutation_path:tuple[str,...]=('BorgReturnIntent','linked exile move','ZoneMoveIntent','DiscoverCleanupIntent')
     replay_fixture:str='linked-borg-assimilation'
     test_modules:tuple[str,...]=('tests.test_borg_cube',)
+
+    def requires_object_rows(self, effect):
+        return effect.get("schema_version") != LIBRARY_VERSION or effect.get("phase") != "exile"
+
     def prepare(self,effect,context):
+        if effect.get("schema_version") == LIBRARY_VERSION:
+            try:
+                return _library_move(effect, context)
+            except (ValueError, TypeError, KeyError) as exc:
+                raise SemanticChoiceError(str(exc)) from exc
         link, identities, subject = _parse(effect, context.actor)
         if (context.actor not in context.query.active_seats or context.actor != context.stack_controller or effect['_parent'] != context.stack_ref
                 or link.source.logical_object_id != context.source_logical_object_id

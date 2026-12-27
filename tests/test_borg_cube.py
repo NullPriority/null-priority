@@ -330,6 +330,345 @@ class BorgCubeTests(InheritedNativeFixture,unittest.TestCase):
         self.assertEqual('2',row['power'])
 
 
+    def _queen_game(self, seed, *top, seat="B", empty=False):
+        from common import DB_PATH
+
+        # Use the campaign database for the printed card and ruling. Preserve the Cube's model fixture.
+        if self.db is type(self).db:
+            attach_fixture_db_deck(self, DB_PATH, "Library assimilation",
+                                   commander="Isamaru, Hound of Konda", land="Plains", land_count=30)
+            self.addCleanup(self.db.close)
+        game = self.session(seed)
+        source = self.add(game.engine, "The Borg Queen", zone="hand", ref="queen")
+        if empty:
+            for oid in tuple(game.state.players[seat].zones["library"]):
+                game.engine.move_card(oid, "outside", log=False)
+        cards = tuple(reversed([
+            self.add(game.engine, top[i], zone="library", seat=seat, ref=f"scan-{seat}-{i}")
+            for i in reversed(range(len(top)))
+        ]))
+        for card in cards:
+            card.known_to = []
+            card.revealed_to = []
+        return game, source, cards
+
+    def _enter_queen(self, game, source, *, target="B"):
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 4, "W": 1, "U": 1, "B": 1})
+        self.cast_for(game, "A", source)
+        decision = self.resolve(game)
+        self.assertEqual(("semantic.target", ["A"]), (decision.kind, decision.actors))
+        self.assertEqual(1, self.trigger_count(game, source))
+        if target is not None:
+            self.target(game, "A", [target])
+
+    def _queen_stats(self, game, card):
+        return tuple(game.engine._numeric_stat(card.object_id, stat) for stat in ("power", "toughness"))
+
+    def test_assimilation_entry_attack_and_targets(self):
+        game, source, (hit,) = self._queen_game(70172301, "Grizzly Bears")
+        self.add(game.engine, "Fervor")
+        other = self.add(game.engine, "Memnite")
+        second = self.add(game.engine, "Dryad Arbor", zone="library", seat="C")
+        self._enter_queen(game, source, target=None)
+        schema = game.packet("pilot:A", full=True)["decision"]["ctx"]["target_schema"]
+        self.assertEqual({"B", "C", "D"}, set(schema["legal_refs"]))
+        self.target(game, "A", ["B"])
+        self.assertEqual("library", game.state.cards[hit.object_id].zone)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[hit.object_id].zone)
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.attack(game, [(source, "B"), (other, "D")])
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.target(game, "A", ["C"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("A", game.state.cards[second.object_id].controller)
+        self.replay(game, load=True)
+
+        # CR 508.4. Entering attacking produces one entry and no declaration for the entrant.
+        game, source, _ = self._queen_game(70172302, "Memnite")
+        boar = self.add(game.engine, "Ilharg, the Raze-Boar")
+        boar.acquired_control_turn_count = -1
+        scenario.prepare_checkpoint(self, game, source, boar)
+        self.attack(game, [(boar, "B")])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "card": source.ref})
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "C"})
+        self.assertEqual("semantic.target", self.resolve(game).kind)
+        self.assertEqual("C", game.state.combat.attackers[source.object_id])
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.target(game, "A", ["B"])
+        self.assertIsNone(self.resolve(game))
+        self.replay(game, load=True)
+
+    def test_assimilation_source_departure_and_countering(self):
+        for index, response in enumerate(("Unsummon", "Stifle", "Veil of Summer")):
+            with self.subTest(response=response):
+                game, source, (hit,) = self._queen_game(70172303 + index, "Grizzly Bears")
+                if response == "Veil of Summer":
+                    self.add(game.engine, "Plains", seat="B", zone="library", ref="veil-draw")
+                spell = self.add(game.engine, response, zone="hand", seat="B")
+                game.state.players["B"].mana_pool.update({"U": 1, "G": 1})
+                self._enter_queen(game, source)
+                trigger, = game.state.stack
+                targets = {"Unsummon": [source.ref], "Stifle": [trigger.ref], "Veil of Summer": []}
+                self.cast_for(game, "B", spell, targets[response])
+                self.resolve_top(game)
+                self.assertIsNone(self.resolve(game))
+                moved = game.state.cards[hit.object_id]
+                if response == "Unsummon":
+                    self.assertEqual("hand", game.state.cards[source.object_id].zone)
+                    self.assertEqual(("battlefield", "A", (3, 3)),
+                                     (moved.zone, moved.controller, self._queen_stats(game, moved)))
+                else:
+                    self.assertEqual(("library", 0), (moved.zone, moved.zone_change_counter))
+                self.replay(game, load=True)
+
+    def test_assimilation_exile_until_first_creature(self):
+        game, source, cards = self._queen_game(70172306, "Island", "Sol Ring", "Memnite", "Grizzly Bears")
+        unrelated = self.add(game.engine, "Dryad Arbor", seat="B", zone="exile")
+        before = list(game.state.players["B"].zones["library"])
+        other = list(game.state.players["C"].zones["library"])
+        self._enter_queen(game, source)
+        self.assertIsNone(self.resolve(game))
+        exile = [event.details["object"] for event in game.state.events if event.code == "zone.move"
+                 and event.details.get("from") == "library" and event.details.get("to") == "exile"]
+        self.assertEqual([card.ref for card in cards[:3]], exile)
+        self.assertEqual(before[:-3], game.state.players["B"].zones["library"][2:])
+        self.assertEqual(other, game.state.players["C"].zones["library"])
+        self.assertEqual("exile", game.state.cards[unrelated.object_id].zone)
+        self.assertEqual([2, 2, 2, 0], [game.state.cards[c.object_id].zone_change_counter for c in cards])
+        self.assertEqual("A", game.state.cards[cards[2].object_id].controller)
+        self.replay(game, load=True)
+
+    def test_assimilation_empty_no_hit_and_replacement(self):
+        for index, top in enumerate(((), ("Plains", "Island", "Sol Ring"), ("Island", "Memnite", "Dryad Arbor"))):
+            with self.subTest(top=top):
+                game, source, cards = self._queen_game(70172307 + index, *top, empty=True)
+                if index == 2:
+                    self.add(game.engine, "Containment Priest", seat="D")
+                self._enter_queen(game, source)
+                self.assertIsNone(self.resolve(game))
+                library = game.state.players["B"].zones["library"]
+                if index == 2:
+                    missed = game.state.cards[cards[1].object_id]
+                    self.assertEqual(("exile", 2), (missed.zone, missed.zone_change_counter))
+                    self.assertNotIn("+1/+1", missed.counters)
+                    self.assertNotIn("borg", game.engine._effective_type_parts(missed)[1])
+                    self.assertEqual([cards[0].object_id, cards[2].object_id], library)
+                else:
+                    self.assertCountEqual([c.object_id for c in cards], library)
+                    self.assertTrue(all(game.state.cards[c.object_id].zone_change_counter == 2 for c in cards))
+                self.replay(game, load=True)
+
+        game, source, (diverted, hit) = self._queen_game(70172310, "Grizzly Bears", "Dryad Arbor")
+        self._enter_queen(game, source)
+        original = ZoneTransitionOwner.move_card
+
+        def redirect(owner, object_id, destination, **kwargs):
+            if object_id == diverted.object_id and destination == "exile":
+                destination = "graveyard"
+                kwargs.pop("exiling_controller", None)
+            return original(owner, object_id, destination, **kwargs)
+
+        # Exercise the scan boundary with a diverted top movement, independent of the entry replacement.
+        with patch.object(ZoneTransitionOwner, "move_card", redirect):
+            self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[diverted.object_id].zone)
+        self.assertEqual("battlefield", game.state.cards[hit.object_id].zone)
+        self.assertFalse(any(event.code == "library.bottom.random" for event in game.state.events))
+
+    def test_assimilation_forest_borg_entry_and_counter(self):
+        for scales in (False, True):
+            with self.subTest(scales=scales):
+                game, source, (arbor,) = self._queen_game(70172311 + scales, "Dryad Arbor")
+                if scales:
+                    self.add(game.engine, "Hardened Scales")
+                self._enter_queen(game, source)
+                self.assertIsNone(self.resolve(game))
+                moved = game.state.cards[arbor.object_id]
+                self.assertEqual(("battlefield", "A", "B", 2 if scales else 1),
+                                 (moved.zone, moved.controller, moved.owner, moved.counters.get("+1/+1")))
+                self.assertEqual(({"artifact", "land", "creature"}, {"forest", "borg"}),
+                                 game.engine._effective_type_parts(moved)[:2])
+                self.assertEqual({"G"}, set(game.engine._effective_card_data(moved)["colors"]))
+                self.assertEqual((5, 5) if scales else (4, 4), self._queen_stats(game, moved))
+                self.replay(game, load=True)
+
+
+    def test_assimilation_artifact_anthem_and_departure(self):
+        game, source, (hit,) = self._queen_game(70172313, "Grizzly Bears")
+        artifact = self.add(game.engine, "Memnite")
+        plain = self.add(game.engine, "Grizzly Bears", ref="ordinary-bear")
+        foreign = self.add(game.engine, "Memnite", seat="C", ref="foreign-artifact")
+        ring = self.add(game.engine, "Sol Ring")
+        entrant = self.add(game.engine, "Ornithopter", zone="hand")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        game.state.players["B"].mana_pool["U"] = 1
+        self.assertEqual((1, 1), self._queen_stats(game, artifact))
+        self._enter_queen(game, source)
+        self.assertEqual((6, 6), self._queen_stats(game, source))
+        self.assertEqual((3, 3), self._queen_stats(game, artifact))
+        self.assertEqual((2, 2), self._queen_stats(game, plain))
+        self.assertEqual((1, 1), self._queen_stats(game, foreign))
+        self.assertNotIn("creature", game.engine._effective_type_parts(ring)[0])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((5, 5), self._queen_stats(game, hit))
+        self.cast_for(game, "A", entrant)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((2, 4), self._queen_stats(game, entrant))
+        self.cast_for(game, "B", bounce, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((1, 1), self._queen_stats(game, artifact))
+        self.assertEqual((0, 2), self._queen_stats(game, entrant))
+        self.assertEqual((3, 3), self._queen_stats(game, hit))
+        result = game.state.cards[hit.object_id]
+        self.assertEqual(("A", 1), (result.controller, result.counters["+1/+1"]))
+        self.assertEqual({"borg"}, game.engine._effective_type_parts(result)[1])
+        self.replay(game, load=True)
+
+    def test_assimilation_incarnation_and_control(self):
+        game, source, (hit,) = self._queen_game(70172314, "Dryad Arbor", seat="C")
+        steal = self.add(game.engine, "Act of Treason", seat="B", zone="hand")
+        self.add(game.engine, "Vedalken Orrery", seat="B")
+        mine = self.add(game.engine, "Memnite")
+        theirs = self.add(game.engine, "Memnite", seat="B", ref="other-memnite")
+        bounce = self.add(game.engine, "Unsummon", seat="C", zone="hand")
+        game.state.players["B"].mana_pool["R"] = 3
+        game.state.players["C"].mana_pool["U"] = 1
+        self._enter_queen(game, source, target="C")
+        self.assertEqual((3, 3), self._queen_stats(game, mine))
+        self.cast_for(game, "B", steal, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("B", game.state.cards[source.object_id].controller)
+        self.assertEqual("A", game.state.stack[-1].controller)
+        self.assertEqual((1, 1), self._queen_stats(game, mine))
+        self.assertEqual((3, 3), self._queen_stats(game, theirs))
+        self.assertIsNone(self.resolve(game))
+        moved = game.state.cards[hit.object_id]
+        self.assertEqual(("C", "A", (2, 2)), (moved.owner, moved.controller, self._queen_stats(game, moved)))
+        original = moved.logical_object_id
+        self.cast_for(game, "C", bounce, [moved.ref])
+        self.assertIsNone(self.resolve(game))
+        returned = game.state.cards[hit.object_id]
+        self.assertNotEqual(original, returned.logical_object_id)
+        self.assertEqual("hand", returned.zone)
+        self.assertFalse(returned.counters)
+        self.assertEqual(({"land", "creature"}, {"forest", "dryad"}),
+                         game.engine._effective_type_parts(returned)[:2])
+        self.replay(game, load=True)
+
+    def test_assimilation_random_bottom_and_replay(self):
+        from random import Random
+
+        game, source, cards = self._queen_game(
+            70172315, "Island", "Sol Ring", "Plains", "Swamp", "Forest", "Memnite", "Grizzly Bears",
+        )
+        rest = [card.object_id for card in cards[:5]]
+        tail = game.state.players["B"].zones["library"][:-6]
+        self._enter_queen(game, source)
+        original = ZoneTransitionOwner._shuffle_private_pile
+        streams = []
+
+        def observe(owner, ordered, stream):
+            streams.append((list(ordered), stream))
+            return original(owner, ordered, stream)
+
+        with patch.object(ZoneTransitionOwner, "_shuffle_private_pile", observe):
+            self.assertIsNone(self.resolve(game))
+        (members, stream), = streams
+        self.assertEqual(rest, members)
+        self.assertTrue(stream.startswith("B|library-bottom-random|"))
+        Random(f"{game.state.config.seed}|{stream}").shuffle(rest)
+        self.assertEqual(rest + tail, game.state.players["B"].zones["library"])
+        self.assertEqual([5], [e.details["count"] for e in game.state.events if e.code == "library.bottom.random"])
+        resumed = self.replay(game, load=True)
+        self.assertEqual(rest + tail, resumed.state.players["B"].zones["library"])
+
+    def test_assimilation_authority_privacy_and_rollback(self):
+        game, source, (first, hit, private) = self._queen_game(70172316, "Island", "Memnite", "Dryad Arbor")
+        self.add(game.engine, "Containment Priest", seat="C")
+        self._enter_queen(game, source, target=None)
+        for principal in ("pilot:A", "pilot:B", "pilot:C", "pilot:D", "spectator"):
+            packet = json.dumps(game.packet(principal, full=True))
+            for card in (first, hit, private):
+                self.assertNotIn(card.ref, packet)
+        for actor, targets in (("D", ["B"]), ("A", []), ("A", ["A"]), ("A", ["B", "C"]),
+                               ("A", [hit.ref]), ("A", [False])):
+            assert_rejected_action_preserves_state_hash(
+                self, game, "pilot:" + actor, {"action_id": "choose", "targets": targets},
+            )
+        self.target(game, "A", ["B"])
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {"action_id": "choose", "targets": ["C"]})
+        # Neither a stale step nor a changed supplier may commit the first already attempted exile.
+        for _ in range(3):
+            scenario.accepted_action(self, game.act, game.pending_principals()[0], {"action_id": "pass"})
+        corrupted = self.replay(game, load=True)
+        for forged in ({"after": "foreign@0"}, {"supplier": "C"}):
+            with patch("quorune.semantic_choices.borg_assimilation.scan_step",
+                       side_effect=lambda bound, change=forged: {**borg.scan_step(bound), **change}):
+                assert_rejected_action_preserves_state_hash(
+                    self, corrupted, corrupted.pending_principals()[0], {"action_id": "pass"},
+                )
+            self.assertEqual("library", corrupted.state.cards[first.object_id].zone)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("exile", game.state.cards[hit.object_id].zone)
+        for principal in ("pilot:A", "pilot:B", "pilot:C", "pilot:D", "spectator"):
+            packet = json.dumps(game.packet(principal, full=True))
+            self.assertIn(hit.ref, packet)
+            self.assertNotIn(private.ref, packet)
+        self.replay(game, load=True)
+
+    def test_assimilation_native_and_binding_controls(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime
+        from quorune.semantics import SemanticRegistry
+
+        game, source, _ = self._queen_game(70172317)
+        record = self.db.lookup("The Borg Queen", fuzzy=False)
+        self.assertEqual("b03d6bc2-d9f1-4d03-b1b3-77993bec6547", record.oracle_id)
+        ruling, = self.db.rulings(record)
+        self.assertIn("Artifact Land Creature – Forest Borg", ruling.comment)
+        ir = self.assert_requires_capability(record.oracle_id, borg.LIBRARY_CAPABILITY)
+        static, trigger = ir.faces[0].nodes
+        self.assertEqual(["continuous-fixed-query-anthem-v2", borg.LIBRARY_TEMPLATE],
+                         [static.template_id, trigger.template_id])
+        self.assertTrue(static.lowerable and trigger.lowerable)
+        self.assertEqual(record.oracle_text.splitlines(), [static.text, trigger.text])
+        self.assertEqual((42, 409, 2), (trigger.span.start, trigger.span.end, trigger.span.line))
+        self.assertEqual((OPERATION, 3), (trigger.effects[0]["op"], trigger.effects[0]["schema_version"]))
+        self.assertEqual({"zones": ["player"], "categories": ["player"], "count": 1,
+                          "player_relation": "opponent"}, trigger.target_schema)
+        opts = dict(capability_registry=self.registry, capability_profile="commander_review")
+        whole = compile_best_available_card_program(self.db, record, semantic_registry=SemanticRegistry(), **opts)
+        binding = dict(capability_registry=self.registry, profile="commander_review")
+        report = bind_card_program_runtime(whole, **binding)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        self.assertEqual(2, len(report["ability_bindings"]))
+        self.assert_closed(game, source)
+        before = authoritative_state_hash(game.state)
+        ability, = [row for row in whole.abilities if row.effects]
+        for withheld in borg.LIBRARY_DEPENDENCIES:
+            dependencies = [d for d in ability.capability_dependencies if d != withheld]
+            changed = replace(ability, capability_dependencies=dependencies,
+                              capability_closure=self.registry.closure(dependencies, profile="commander_review").to_dict())
+            denied = bind_semantic_program_runtime(changed, **binding)
+            self.assertFalse(denied["strict"], withheld)
+            self.assertIn("capability:undeclared_runtime_dependency:" + withheld, denied["blockers"])
+        span = ability.provenance["source_span"]
+        for change in ({"line": 1}, {"start": 43}, {"end": 408}):
+            altered = replace(ability, provenance={**ability.provenance, "source_span": {**span, **change}})
+            self.assertFalse(bind_semantic_program_runtime(altered, **binding)["strict"])
+        for altered in (replace(ability, target_schema=linked.GRAVEYARD_TARGET),
+                        replace(ability, event_condition=borg.attack_condition()),
+                        replace(ability, effects=[{**ability.effects[0], "schema_version": 1}])):
+            self.assertFalse(bind_semantic_program_runtime(altered, **binding)["strict"])
+        for old, new in (("target opponent", "target player"), ("attacks,", "blocks,"),
+                         ("a creature card", "a permanent card"), ("random order", "chosen order")):
+            changed = replace(record, oracle_text=record.oracle_text.replace(old, new, 1))
+            self.assertNotEqual("exact", compile_oracle_card(changed, **opts).status)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+
 ASSIMILATION_ASSESSOR = "Assimilation Assessor"
 
 
