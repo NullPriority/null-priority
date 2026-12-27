@@ -198,6 +198,35 @@ class ReturnToOwnerHandRuleTests(unittest.TestCase):
                         context,
                     )
 
+    def test_artifact_return_binds_the_resolving_source_without_extending_plain_bounce(self):
+        from quorune.semantic_runtime.context import SemanticSourceContext
+        from quorune.semantic_runtime.domain_intent import DomainEffectIntent
+        from quorune.replacement_decisions import _quantity_followup_plan
+
+        context = ReadOnlyHandlerContext(
+            actor="A", default_reason="artifact return",
+            source=SemanticSourceContext(stack_ref="S1", object_id="p", logical_object_id="p@2", card_ref="A01"),
+            query=ReadOnlyRulesQuery(seats=("A", "B"), active_seats=("A", "B"), apnap_order=("A", "B")),
+        )
+        handler = ReturnPermanentToOwnerHandHandler()
+        effect = {"op": "bounce", "card": "B01", "return_artifact_counter_version": 1}
+        for ref in (None, "B01"):
+            with self.subTest(target=ref):
+                plan = handler.lower({**effect, "card": ref}, context)
+                self.assertTrue(_quantity_followup_plan(plan))
+                intent, = plan.intents
+                self.assertIsInstance(intent, DomainEffectIntent)
+                self.assertEqual(intent.effect["stack_ref"], "S1")
+                self.assertEqual(intent.effect["card"], ref)
+        self.assertFalse(_quantity_followup_plan(handler.lower({"op": "bounce", "card": "B01"}, context)))
+        for extra in ({"return_artifact_counter_version": True}, {"return_artifact_counter_version": 2},
+                      {"stack_ref": "S2"}, {"return_draw_if_controlled_version": 1},
+                      {"card": None, "_replacement_selections": ["forged"]}):
+            with self.subTest(extra=extra), self.assertRaises(SemanticNodeError):
+                handler.lower({**effect, **extra}, context)
+        with self.assertRaises(SemanticNodeError):
+            handler.lower(effect, replace(context, source=None))
+
     def test_controlled_permanent_returns_to_owners_hand(self):
         session = self.session(7010902)
         engine = session.engine
