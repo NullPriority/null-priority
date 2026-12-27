@@ -15,6 +15,7 @@ from time import time
 from uuid import uuid4
 from zipfile import ZipFile
 
+from . import release_runtime
 from . import artwork_type_policy as typography
 from . import deck_artwork_revisions as _revisions
 from quorune.carddb import CardDatabase, PrintedCardFace
@@ -379,6 +380,8 @@ class ArtworkStore:
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
         self.path = path
+        if release_runtime.managed(path) is not None:
+            return  # An independently verified, matching existing schema is mandatory.
         with self.connection() as db:
             db.executescript(_SCHEMA)
             from .artwork_recipe_library import RECIPE_SCHEMA
@@ -408,7 +411,13 @@ class ArtworkStore:
 
     @contextmanager
     def connection(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:
-        db = sqlite3.connect(self.path, timeout=8)
+        owner = release_runtime.managed(self.path)
+        if owner is not None and owner.artwork is None:
+            if write:
+                raise ArtworkStorageBusy("The previous renderer is finishing. Retry shortly.")
+            db = sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True, timeout=8)
+        else:
+            db = sqlite3.connect(self.path, timeout=8)
         db.row_factory = sqlite3.Row
         try:
             db.execute("PRAGMA foreign_keys = ON")

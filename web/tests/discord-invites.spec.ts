@@ -1,13 +1,16 @@
 import { expect, test } from "@playwright/test";
 import { account } from "./support/accountJourney";
 
-test("Discord links select only projected invitations and account consent is explicit", async ({ page }) => {
+test("Discord links select only projected invitations and notifications can be muted before setup", async ({ page }) => {
   const key = "a".repeat(32);
   const guest = { guest_id: "1".repeat(32), display_name: "Player", discord_linked: true, expires_at: "2099-01-01" };
   const invite = { kind: "seat", format_profile: "commander_duel", expires_at: "2099-01-01" };
   const writes: unknown[] = [];
   const joins: string[] = [];
-  let enabled = false;
+  let enabled = true;
+  const social = {
+    available: false, private_notices: false, notifications_enabled: true, offline_invites: false, friend_requests: true,
+  };
   await page.addInitScript(() => { document.cookie = "commander_csrf=mock; Path=/"; });
   await page.route("**/api/v1/**", async route => {
     const request = route.request();
@@ -24,12 +27,18 @@ test("Discord links select only projected invitations and account consent is exp
         return route.fulfill({ json: { available: true, invites: [
           { ...invite, id: "b".repeat(32), host_name: "Other" }, { ...invite, id: key, host_name: "Chosen" },
         ] } });
+      case "/api/v1/me/discord-social":
+        if (request.method() === "PUT") {
+          writes.push(request.postDataJSON());
+          Object.assign(social, request.postDataJSON());
+        }
+        return route.fulfill({ json: social });
       case "/api/v1/me/discord-invites":
         if (request.method() === "PUT") {
           writes.push(request.postDataJSON());
           enabled = request.postDataJSON().enabled;
         }
-        return route.fulfill({ json: { available: true, enabled } });
+        return route.fulfill({ json: { available: false, enabled } });
       default:
         if (path.endsWith("/accept") || path.endsWith("/join")) joins.push(path);
         return route.fulfill({ status: 404, json: { detail: "Unavailable." } });
@@ -44,13 +53,39 @@ test("Discord links select only projected invitations and account consent is exp
   await prompt.getByRole("link", { name: "Return to lobby" }).click();
   expect(joins).toEqual([]);
   await account(page);
-  const setting = page.getByRole("checkbox", { name: "Mention me for game invitations in Discord" });
-  await expect(setting).not.toBeChecked();
-  await setting.click();
-  await expect(setting).toBeChecked();
-  await setting.click();
-  await expect(setting).not.toBeChecked();
-  await expect.poll(() => writes).toEqual([{ enabled: true }, { enabled: false }]);
+  const settings = page.getByRole("region", { name: "Private Discord notifications" });
+  const master = settings.getByRole("checkbox", { name: "Send me Discord notifications" });
+  const online = settings.getByRole("checkbox", { name: "Notify me about online game invitations" });
+  const friend = settings.getByRole("checkbox", { name: "Notify me about friend requests" });
+  const offline = settings.getByRole("checkbox", { name: /Allow offline invitations/ });
+  await expect(settings).toContainText("Private threads are currently unavailable");
+  await expect(settings).toContainText("Manage Threads");
+  await expect(settings).not.toContainText("#looking-for-game");
+  await settings.getByText("When threads close").click();
+  await expect(settings).toContainText("seven days from creation");
+  await expect(master).toBeChecked();
+  await expect(online).toBeChecked();
+  await expect(friend).toBeChecked();
+  await expect(offline).not.toBeChecked();
+  expect(writes).toEqual([]);
+  await master.click();
+  await expect(settings).toContainText("Discord notifications are muted");
+  await expect(online).toBeChecked();
+  await expect(friend).toBeChecked();
+  await expect(offline).not.toBeChecked();
+  await page.getByRole("button", { name: "Close account settings" }).click();
+  await account(page);
+  await expect(master).not.toBeChecked();
+  await online.click();
+  await expect(online).not.toBeChecked();
+  await friend.click();
+  await expect(friend).not.toBeChecked();
+  await expect(master).not.toBeChecked();
+  await expect.poll(() => writes).toEqual([
+    { offline_invites: false, friend_requests: true, notifications_enabled: false },
+    { enabled: false },
+    { offline_invites: false, friend_requests: false },
+  ]);
 });
 
 test("switching from a same-name account retains only the public link and requires explicit acceptance", async ({ page }) => {
@@ -130,7 +165,9 @@ test("private friend links match only received requests and require explicit act
   const outgoing = { ...incoming, id: sent, display_name: "Mina", status: "sent" };
   const actions: string[] = [];
   let people = [incoming, outgoing];
-  const consent = { available: true, private_notices: true, friend_requests: false, offline_invites: false };
+  const consent = {
+    available: true, private_notices: true, notifications_enabled: true, friend_requests: true, offline_invites: false,
+  };
   await page.addInitScript(() => { document.cookie = "commander_csrf=mock; Path=/"; });
   await page.route("**/api/v1/**", async route => {
     const request = route.request();
@@ -186,7 +223,13 @@ test("private friend links match only received requests and require explicit act
   await expect(offline).not.toBeChecked();
   await offline.click();
   await expect(offline).toBeChecked();
-  await expect(notices).not.toBeChecked();
-  await notices.click();
-  await expect.poll(() => consent.friend_requests && consent.offline_invites).toBe(true);
+  const master = page.getByRole("checkbox", { name: "Send me Discord notifications" });
+  await expect(notices).toBeChecked();
+  await master.click();
+  await expect(master).not.toBeChecked();
+  await expect(offline).toBeChecked();
+  await expect(notices).toBeChecked();
+  await master.click();
+  await expect(master).toBeChecked();
+  await expect.poll(() => consent.notifications_enabled && consent.friend_requests && consent.offline_invites).toBe(true);
 });

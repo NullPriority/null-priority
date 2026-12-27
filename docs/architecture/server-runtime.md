@@ -525,6 +525,12 @@ the write transaction, followed by a check of the same pair and current
 credential inside it. Removing the friendship or disabling the preference
 invalidates outstanding offline invitations. The private Discord notification
 queue uses the bot cooldown and a durable single thread creation reservation.
+Every notification route checks the linked recipient, private parent access
+and the relevant in-game record. A global mute cancels queued sends. The
+worker stores the bot-created thread identity and deadline independently
+of queue membership. It archives the original thread on resolution, invalidation
+or expiry, without modifying the application record. No route posts a notice
+to the parent or a DM. See [delivery and cleanup](../operations/discord-invites.md).
 
 Open public lobbies allow an authenticated player to claim a vacant
 seat in a transaction. A signed-in visible tab checks its private invitation

@@ -74,7 +74,7 @@ the guild. A client must discard responses when the active account changes.
 flags. Same-origin `PUT` accepts only a boolean `enabled` and uses the normal
 CSRF check. Enabling requires a linked Discord identity and configured bot.
 Disabling removes queued notifications. Neither endpoint exposes the Discord ID.
-A public `#/invitations/<id>` fragment selects an existing private inbox entry.
+The `#/invitations/<id>` fragment selects an existing private inbox entry.
 The optional `target_invite_id` field on `POST /api/v1/me/presence` places that
 entry first within the 20-item response when it belongs to the caller and
 remains eligible. A foreign or expired ID leaves the normal inbox unchanged.
@@ -1139,9 +1139,13 @@ A request expires after seven days. A replacement receives a new ID.
 state of `received`, `sent` or `accepted`. A stale state returns 404.
 
 `GET /api/v1/me/discord-social` returns the linked player's `offline_invites`
-and `friend_requests` preferences, plus `available` for offline invitations
-and `private_notices` for private thread configuration. Same-origin, CSRF-checked
-`PUT` takes both preferences as strict booleans. Both default to false.
+and `friend_requests` preferences, plus `notifications_enabled` for the global
+Discord mute, `available` for offline invitations and `private_notices` for
+the private thread configuration. Same-origin, CSRF-checked `PUT` takes
+both preferences as strict booleans and optionally `notifications_enabled`.
+Omitting the latter preserves the existing mute. Eligible friend and online
+game notices default on. Offline availability is a separate game permission.
+Muting all notices cancels pending Discord deliveries and preserves app access.
 An eligible offline friend has `offline: true` and an opaque picker ID.
 The standard room invitation endpoint checks the relationship, consent,
 membership and room rules again. No Discord ID is returned.

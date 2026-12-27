@@ -192,7 +192,7 @@ in **Account settings**. Both must link Discord and belong to the Null Priority
 server. Only the recipient needs to opt in. This allows invitations even when online availability is off.
 A friend marked **Offline** appears in the room picker. Invitations still
 expire after five minutes. Where enabled, offline invitations can start a
-private thread in the server. Friend request notices have their own opt-in.
+private thread in the server. You can mute friend request notices separately.
 Discord moderators with permission to manage threads can also see them.
 
 The account manager can open **Find players**, expand **Manage system accounts**,
@@ -216,14 +216,17 @@ opt in with the same switch. Classic uses **Available for invitations** under
 invited table and keeps any seat you already hold. An invitation to watch
 opens spectator access.
 
-If you linked Discord and the server has notifications enabled, open
-**Account settings** and select **Mention me for game invitations in Discord**.
-This is off by default. Anyone who can read **#looking-for-game** can see your
-mention and the link. Sign in as the invited player to review the invitation
-within five minutes. If the invitation is unavailable, check which account
-you are using. You can sign out and sign in as the invited player in the same
-tab. Opening the link never accepts it. Clear the checkbox
-to stop future mentions. Existing posts remain visible.
+Linked players receive eligible Discord notices by default when the server
+has enabled delivery. Under **Account settings → Private Discord notifications**,
+clear **Send me Discord notifications** to mute them. Online game invitations
+and friend requests also have separate controls. The mute cancels queued
+notices without cancelling the in-game invitations.
+
+Each new notice opens a separate private thread under **#looking-for-game**.
+Only the intended account can act on the link. Thread managers and server
+administrators can see private threads. Addressed or invalid notices are
+archived. The default limit is seven days from creation. A five-minute game
+invitation expires sooner. Archive history can be reopened.
 
 In Classic, open **Ready for a pod** under **Table invitations**. Choose a preferred
 format and session length, then select **Mark ready**. People inviting a

@@ -76,6 +76,14 @@ import type {
   WorkspaceDeckSave,
 } from "./types.ts";
 
+type DiscordSocialSettings = {
+  offline_invites: boolean;
+  friend_requests: boolean;
+  notifications_enabled: boolean;
+  available: boolean;
+  private_notices: boolean;
+};
+
 export const api = {
   reportBug: (report: { report_id: string; game_id?: string; room_id?: string; context?: { section: string; view?: string; display: string; viewport: string; observed_at: string }; title: string; description: string; client_build: string }) =>
     request<{ report_id: string; status: "queued" }>("/api/v1/bug-reports", {
@@ -290,11 +298,10 @@ export const api = {
   discordMembership: (signal: AbortSignal) =>
     request<{ status: "unlinked" | "member" | "not_member" | "unknown" }>(
       "/api/v1/me/discord-membership", { cache: "no-store", signal }),
-  discordSocial: () => request<{ offline_invites: boolean; friend_requests: boolean; available: boolean; private_notices: boolean }>(
-    "/api/v1/me/discord-social"),
-  setDiscordSocial: (offline_invites: boolean, friend_requests: boolean) =>
-    requestJson<{ offline_invites: boolean; friend_requests: boolean; available: boolean; private_notices: boolean }>(
-      "/api/v1/me/discord-social", "PUT", { offline_invites, friend_requests }),
+  discordSocial: () => request<DiscordSocialSettings>("/api/v1/me/discord-social", { cache: "no-store" }),
+  setDiscordSocial: (offline_invites: boolean, friend_requests: boolean, notifications_enabled?: boolean) =>
+    requestJson<DiscordSocialSettings>("/api/v1/me/discord-social", "PUT",
+      { offline_invites, friend_requests, notifications_enabled }),
   discordInvites: () => request<{ enabled: boolean; available: boolean }>("/api/v1/me/discord-invites"),
   setDiscordInvites: (enabled: boolean) =>
     requestJson<{ enabled: boolean; available: boolean }>("/api/v1/me/discord-invites", "PUT", { enabled }),

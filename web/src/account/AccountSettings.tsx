@@ -25,45 +25,63 @@ function DiscordSocial({ disabled }: { disabled: boolean }) {
   useEffect(() => {
     let active = true;
     api.discordSocial().then(result => { if (active) setValue(result); })
-      .catch(() => { if (active) setError("Couldn’t load Discord friend settings."); });
+      .catch(() => { if (active) setError("Couldn’t load Discord notification settings."); });
     return () => { active = false; };
   }, []);
 
-  async function change(offline: boolean, requests: boolean) {
+  async function change(offline: boolean, requests: boolean, notifications?: boolean) {
     setSaving(true);
     setError("");
     try {
-      setValue(await api.setDiscordSocial(offline, requests));
+      setValue(await api.setDiscordSocial(offline, requests, notifications));
     } catch {
-      setError("Couldn’t confirm your friend settings. Reopen account settings to check.");
+      setError("Couldn’t confirm your Discord settings. Reopen account settings to check.");
     } finally {
       setSaving(false);
     }
   }
 
-  if (!value && !error) return null;
-  return <div className="account-summary">
+  return <section className="account-summary" aria-label="Private Discord notifications">
+    <h3>Private Discord notifications</h3>
+    {value && typeof value.notifications_enabled === "boolean" && <>
+      <label>
+        <input type="checkbox" checked={value.notifications_enabled} disabled={disabled || saving}
+          onChange={e => void change(value.offline_invites, value.friend_requests, e.currentTarget.checked)} />
+        Send me Discord notifications
+      </label>
+      {!value.notifications_enabled && <p role="status">Discord notifications are muted. Your choices below are saved.
+        You can still check invitations and friend requests in the lobby.</p>}
+    </>}
+    {value && !value.private_notices && <p>Private threads are currently unavailable.
+      You can still mute notifications.</p>}
+    <p>Each delivered notice opens a new private thread for an eligible Null Priority server member.
+      The app never posts these notices publicly. Thread members can reply. Server administrators and people with
+      Manage Threads permission can also see these threads.</p>
+    <details>
+      <summary>When threads close</summary>
+      <p>The app archives a thread when the request or invitation is resolved, becomes invalid,
+        or reaches the server’s time limit. The default is seven days from creation.
+        Game invitations can expire sooner.</p>
+    </details>
+    {error && <p role="alert">{error}</p>}
+    <DiscordInvites disabled={disabled} />
     {value && <>
+      <label>
+        <input type="checkbox" checked={value.friend_requests} disabled={disabled || saving}
+          onChange={e => void change(value.offline_invites, e.currentTarget.checked)} />
+        Notify me about friend requests
+      </label>
+      <h3>Offline invitations</h3>
       <label>
         <input type="checkbox" checked={value.offline_invites}
           disabled={disabled || saving || (!value.available && !value.offline_invites)}
           onChange={e => void change(e.currentTarget.checked, value.friend_requests)} />
         Allow offline invitations between Discord friends
       </label>
-      <p>Receive invitations from your friends even when your online availability is off.
-        Both players must link Discord and belong to the Null Priority server.</p>
-      <label>
-        <input type="checkbox" checked={value.friend_requests}
-          disabled={disabled || saving || (!value.private_notices && !value.friend_requests)}
-          onChange={e => void change(value.offline_invites, e.currentTarget.checked)} />
-        Notify me about friend requests in a private Discord thread
-      </label>
-      <p>{value.private_notices
-        ? "Each enabled notice, including offline invitations, can open a private thread visible to you and Discord moderators."
-        : "Private Discord notices are unavailable. Check your inbox in the lobby."}</p>
+      <p>Allow friends to invite you while offline and receive a private thread when notifications are on. Both players must link Discord
+        and belong to the Null Priority server. Muting Discord notifications keeps this permission unchanged.</p>
     </>}
-    {error && <p role="alert">{error}</p>}
-  </div>;
+  </section>;
 }
 
 function DiscordInvites({ disabled }: { disabled: boolean }) {
@@ -89,16 +107,13 @@ function DiscordInvites({ disabled }: { disabled: boolean }) {
     }
   }
 
-  if (!setting?.available && !setting?.enabled && !error) return null;
+  if (!setting && !error) return null;
   return <div className="account-summary">
     {setting && <label>
       <input type="checkbox" disabled={disabled || saving} checked={setting.enabled}
         onChange={event => void update(event.currentTarget.checked)} />
-      Mention me for game invitations in Discord
+      Notify me about online game invitations
     </label>}
-    {setting && <p>Everyone who can see Null Priority’s #looking-for-game channel can see your mention
-      and the lobby link. Only your account can accept. Turning this off won’t remove existing posts.</p>}
-    {setting && !setting.available && <p>Discord delivery is currently unavailable.</p>}
     {error && <p role="alert">{error}</p>}
   </div>;
 }
@@ -202,10 +217,7 @@ export function AccountSettings({ methods, showDiscordShortcut, guest, returnSlo
               : "Link a method to recover your decks and settings after signing out, clearing cookies or changing devices."}</p>
           </div>
           <SignInMethods methods={methods} guest={guest} disabled={disabled || signingOut} />
-          {linked.includes("discord") && <>
-            <DiscordInvites key={guest.guest_id} disabled={busy} />
-            <DiscordSocial key={"social-" + guest.guest_id} disabled={busy} />
-          </>}
+          {linked.includes("discord") && <DiscordSocial key={guest.guest_id} disabled={busy} />}
           <footer>
             <p>To switch accounts, sign out first. Your saved decks stay with this account.
               Signing out clears local drafts on this browser.</p>

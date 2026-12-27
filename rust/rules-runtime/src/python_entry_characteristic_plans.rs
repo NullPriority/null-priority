@@ -454,17 +454,23 @@ pub struct EntryCharacteristicPlans;
 #[test]
 fn shuffled_manifest_is_a_complete_instruction_without_general_exile_permission() {
     let body = "Exile it and the top card of your library in a face-down pile, shuffle that pile, then manifest those cards.";
-    assert!(EntryCharacteristicPlans::manifest_shuffled_pile_clause(body));
+    assert!(EntryCharacteristicPlans::manifest_shuffled_pile_clause(
+        body
+    ));
     for changed in [
         body.replace("your library", "their library"),
         body.replace("face-down", "face-up"),
         body.replace("shuffle that pile, ", ""),
         body.replace("those cards", "one card"),
     ] {
-        assert!(!EntryCharacteristicPlans::manifest_shuffled_pile_clause(&changed));
+        assert!(!EntryCharacteristicPlans::manifest_shuffled_pile_clause(
+            &changed
+        ));
     }
     for cloak in [false, true] {
-        assert!(!EntryCharacteristicPlans::face_down_entry_source_zone("exile", cloak));
+        assert!(!EntryCharacteristicPlans::face_down_entry_source_zone(
+            "exile", cloak
+        ));
     }
 }
 

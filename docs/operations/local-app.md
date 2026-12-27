@@ -323,7 +323,8 @@ normalized images. Inspect both lobby and settings after changes.
 
 ### Migration and recovery
 
-Before switching binaries, stop writes and make a consistent backup of the
+For an account migration or incompatible release, stop writes and make a
+consistent backup of the
 account database and related durable data. Check that a copy opens, passes
 SQLite integrity checks and contains the expected guest, Discord and deck rows.
 Install the server dependencies from the same release, including PyJWT with
@@ -339,6 +340,8 @@ differently. For rollback, drain traffic, preserve the upgraded database and
 restore the previous application with its matching backup. Reconcile intervening
 writes before reopening. Keep previously revoked sessions invalid, including
 sessions restored from a backup. Never drop identity tables as a logout remedy.
+For a verified, storage-compatible change, follow
+[stable local releases](#stable-local-releases-on-windows).
 
 ### Provider setup
 
@@ -529,6 +532,264 @@ The endpoint accepts an empty POST. The operator's configured launcher determine
 The supervisor exits on an ordinary shutdown or a failed worker. It reserves the worker's standard input for a private shutdown pipe, so use a noninteractive launcher. Loss of the supervisor also asks the worker to drain. If a new build fails to start, use the retained release and its normal startup procedure. Keep the single-writer deployment model and keep the credential out of URLs, logs and browser storage.
 
 For a prewarmed local release, use `serve_local_release` in the trusted launcher with a private operator directory. Start the candidate with `NULL_PRIORITY_STANDBY=1` and wait for its `standby-<pid>` file before touching `drain-<old-pid>` in the incumbent directory. Wait for both `drained-<old-pid>` and process exit before creating `activate-<pid>` for the candidate. Standby expires after 180 seconds. Verify health and build before updating the current release pointer. If activation fails, stop the candidate before restarting the retained release. Never start a second writer. Connected tables show the restart notice until the next projection arrives.
+
+## Stable local releases on Windows
+
+This opt-in controller serves one local listener and switches compatible
+application builds. Install the reviewed copies of `scripts/local_release.py`,
+`release_slots.py`, `release_adoption.py`, `release_contract.py` and `release_worker.py` together
+under the stable installation's `start` directory. Keep the scheduled
+task's approved interpreter, working directory and command fixed. The
+service account needs read access to sealed apps and write access to
+`control`, the pointer and durable storage. Restrict the launcher, private
+configuration and operator commands to trusted accounts. Use local NTFS
+with no links, network shares or redirection. Retain the established public
+host, loopback port, allowed origins, authentication, private pilot project,
+logging and proxy configuration. Disable any competing supervisor before
+adoption. Preserve the operator maintenance flags while recovery is pending.
+
+The installation contains the following directories.
+
+- `releases/<slot>/app` holds one immutable export, interpreter environment,
+  pinned native module and tested browser distribution. Keep the sealed
+  `verified-release-candidate.json` beside the app. Export reviewed Git blobs
+  only. Exclude Cargo targets, source checkout caches and managed data.
+- `server-data` is the fixed home for all four SQLite stores, game trees,
+  rewinds, artwork and auxiliary player files. Keep the catalog, bulk inputs,
+  snapshots, images and enrolled precons in the existing managed data area
+  outside every app. The private `private/settings.py` supplies
+  `configure(root, package)` to load the reviewed service settings into
+  the worker environment without starting the server or writing data. Use
+  absolute managed paths and the approved pilot home, executable and pin.
+  The worker enforces the durable store and exact browser and build paths.
+- `current.json` holds the selected receipt, compatible rollback receipt,
+  private adapter digest, port, store identities and compatibility evidence.
+  `control` contains private kernel lock files, single-use worker commands
+  and the interrupted transition journal. Preserve `recovery` independently
+  of the three application slots. Never infer a process owner from an old
+  pointer PID or use a stale previous-release path to select rollback.
+
+### First handoff with an existing data directory
+
+The legacy worker has no transferable writer or artwork lock. Its existing
+supervisor and the stable controller cannot safely manage one live process.
+An existing installation can keep the exact durable path for rollback. This
+mode retires the application around that data once and treats the remaining
+directory as a permanent data anchor. Use this route instead of moving the
+directory during a release. The existing service remains available through
+preparation, then the legacy owner must drain it once.
+
+1. Complete step 1 of the offline procedure below. If the inactive oldest
+   app contains the shared data, retire its verified app files using the
+   digest-bound retirement commands. The retained directory must have
+   its controller-generated retirement marker. Keep the current and
+   previous application directories. Reserve the candidate slot. Never
+   create a second `server-data` path or a link to a release. Use
+   `& $python -I -B $ctl $root legacy-contract $owner` to obtain the
+   observed identities and schema for comparison with candidate evidence.
+   Seal the candidate against this exact original `durable_store`.
+2. Independently confirm the actual loopback owner, command, process tree,
+   standard-user token, listener PID and launch account. Ignore historical
+   pointer PIDs. Preserve the pilot environment, local credentials, public
+   host and proxy in the reviewed private settings adapter. Confirm that
+   catalog, snapshots, images, bulk data and enrolled precons are outside
+   the releases and match their reviewed hashes. No data refresh occurs
+   during adoption. Require idle legacy games, lobbies and artwork. Do not
+   cancel renders, clear leases or unpause unrelated matches.
+3. Have the existing operator produce an unapproved observation record
+   using the sealed candidate, current listener PID, loopback port and a
+   signed JavaScript path from the active distribution. This is a local
+   read of the selected packages and storage. It never grants approval.
+
+```powershell
+& $python -I -B $ctl $root adoption-plan $slot $receiptDigest $listenerPid $port $legacyAsset
+```
+
+4. Compare the full observed `legacy.browser` inventory digest with the
+   independently reviewed distribution, including any approved hotfix.
+   Compare all other app files with the original legacy receipt. Check
+   the full candidate identity, compatibility, real pilot, standard user
+   and restore rehearsal. Require separate reviewer and operator approval.
+   Prearrange one high-entropy operator lease value for both existing
+   maintenance markers. Put only its SHA-256 in `lease_sha256`. The legacy
+   operator disables its automatic relaunch and owns both markers. Persist
+   the reviewed record as `control/adoption.json` with each confirmed gate
+   true and an explicit cutover authorization. Never promote observed values
+   automatically. The stable controller runs under the reviewed service
+   account from its permanent start directory.
+
+```powershell
+& $python -I -B $ctl $root adopt-in-place $approvalDigest
+```
+
+5. The command holds the supervisor and change locks. It verifies both
+   packages, actual old responses, the data anchor and the Windows process
+   creation time. It imports the new worker without creating the application
+   or starting any provider. Wait for a fresh `control/adopting.json` with
+   the exact approval digest and PID. Only then have the independent legacy
+   operator reconfirm listener ownership and all idle gates and execute the
+   existing graceful drain. This command never signals the old PID. The
+   controller requires a fresh drained receipt, that exact process's clean
+   exit, an unoccupied loopback port, matching leases and intact storage
+   before permitting a new writer. It probes the new build, index and assets
+   before committing the pointer. The previously reviewed asset directory
+   remains available to old tabs without a copy or directory swap.
+6. Check `control/adopted.json`, current pointer, public and local identities,
+   stored records, deck pilot and user sessions. The stable supervisor
+   continues in this same process. The original operator retains both
+   maintenance markers until the checks pass. On error preserve the journal
+   and holds. Confirm the candidate stopped and all writer locks are free
+   before using the original verified legacy launcher and byte-exact
+   `recovery/legacy-current.json`. The original store path is unchanged.
+   Never invoke `undo-adoption` for an in-place transition. Resolve the
+   journal explicitly with the operator before a retry. Automatic compatible
+   rollback becomes available after a second stable release.
+
+### One-time offline migration from a legacy installation
+
+Use a separately authorized migration window with a tested restore point.
+Rehearse the entire procedure on a disposable installation first. Create
+the empty private control and recovery directories. In these examples
+`$python` is the approved CPython 3.12 interpreter, `$root` is the absolute
+installation directory and `$ctl` is the absolute installed
+`start/local_release.py` path. The commands operate on local files only.
+Use independent reviewed lowercase digests for all receipt arguments.
+
+1. Confirm the real listener, supervisor, running build, previous compatible
+   build, pilot settings, public host and durable directory against both
+   sealed receipts. Preserve the exact legacy pointer in
+   `recovery/legacy-current.json`. Record its SHA-256 as `pointer` in
+   `control/legacy.json` alongside `active`, `rollback`, `workers_checked`
+   and `rollback_tested`. Each build reference contains the exact directory
+   name as `slot`, the full Git commit as `build` and the approved receipt
+   SHA-256 as `receipt`. Both checks must be true.
+2. When three builds already exist and the oldest contains the live data
+   directory, use the retirement commands below on that inactive app only.
+   The operation removes sealed app files, leaves its directory and all
+   other contents in place, and marks the empty app slot retired. The two
+   verified legacy builds remain available. Reserve the newly freed slot
+   and prepare the first compatible application before stopping the service.
+3. Verify both launch environments and the existing backup, wait for legacy
+   renderers and pending starts, drain the legacy worker, stop its supervisor
+   and verify that no listener or data writer remains. Keep
+   `maintenance.pause` present. Clear an inherited handoff marker only by
+   completing its original recovery procedure. Bind each offline operation
+   in a separately reviewed `control/maintenance.json` with `action`,
+   `owner` (the legacy data directory's parent slot), the current pointer
+   digest as `pointer`, and true `workers_stopped` and `restore_tested` checks.
+   Verify permissions on both parent directories. Run
+   `& $python -I -B $ctl $root adopt-store $owner $approvalDigest`.
+   A same-volume directory rename preserves all files together. Unresolved
+   journals, an existing destination or a different volume stop adoption.
+4. Use `& $python -I -B $ctl $root contract` to compare the installed schema
+   and identities to the independent compatibility rehearsal. For
+   `select-initial`, include the approved `candidate` reference, `port`,
+   `settings` adapter SHA-256, `catalog` SHA-256, `precons` inventory digest,
+   `storage` contract and `compatibility` digest in the new authorization.
+   Run `& $python -I -B $ctl $root select-initial $owner $approvalDigest`.
+   Release maintenance only after verifying the converted pointer and
+   preserving the previous application. Start the single stable supervisor
+   with `& $python -I -B $ctl $root serve`. Check health, the browser,
+   saved sessions and an actual Codex deck review.
+5. Until a second compatible build is accepted the prior legacy application
+   is the offline recovery path. Stop the stable supervisor and verify
+   both writer locks are free. Under maintenance, use a fresh authorization
+   for `undo-adoption`, run `& $python -I -B $ctl $root undo-adoption $owner $approvalDigest`,
+   and restore the verified legacy pointer, launcher and settings before
+   starting the previous app. Keep intervening writes in the same store.
+   If data compatibility has changed, use supervised restore and
+   reconciliation instead. Never restore over new player data automatically.
+
+### Build and promote a compatible update
+
+Count every active, rollback, staging and retiring application against a
+maximum of three. Reserve before exporting. When all slots are occupied,
+first inspect one inactive build and obtain separate approval for the exact
+retirement plan. Protected, busy and unsealed apps are refused. Only
+app files whose complete path and byte inventory matches the approved
+receipt can be removed. Other legacy files remain under recovery. Resume
+an interrupted prune with the same reviewed arguments. Investigate unknown
+files or changed identities before continuing.
+
+```powershell
+& $python -I -B $ctl $root retirement $slot $receiptDigest
+& $python -I -B $ctl $root prune $slot $receiptDigest $planDigest
+& $python -I -B $ctl $root reserve $head
+```
+
+Use `reserve $head --suffix web` for a separately reviewed browser build of
+the same commit. Use the clean frozen checkout's interpreter for the
+following production browser command. Supply a fresh external output
+directory, a disposable test fixture and a dedicated loopback test port.
+
+```powershell
+& $buildPython -I -B scripts/release_browser.py $head $tree $output $fixture --port $testPort
+```
+
+This sets `VITE_TABLETOP_ENABLED=1`, `VITE_TABLETOP_DUAL_RENDERER=0`,
+`VITE_GUEST_RETURN=1` and the full commit in `QUORUNE_BUILD_ID`. It runs
+the isolated headless `@browser-production-root` journey against the actual
+distribution. Run dual-renderer development coverage separately. Preserve
+the report and bind `production-browser.json` as `production_browser` in
+the independent receipt. Run the normal package, data, session, native ABI,
+pilot, browser and rollback checks before authorizing the exact candidate.
+
+The release approver seals the app inventory as `file_checks` entries
+with `path` relative to the slot and `sha256` of each file. Include the
+build stamp, native module, environment, readiness snapshot and distribution.
+Use `release_slots.key` over the path-to-digest map for
+`verification.manifest`. Use the same encoding over the precon directory's
+inventory for `precons_sha256`. The receipt includes `verified`,
+`source_commit`, `build`, `source_tree`, `previous_live`, `durable_store`,
+`catalog_sha256`, `native_sha256`, `browser_probes` (served asset paths),
+`storage`, `compatibility` and the exact external
+`verification.approval_sha256`. See `scripts/release_contract.py` for
+required checks. A compatibility digest binds the independently reviewed
+read/write contracts for saved games, sessions, lobbies, artwork and
+providers in both directions. Compare the schema against a separately
+prepared fixture for the candidate. A digest copied from the incumbent
+alone cannot establish compatibility. Existing recovery evidence must be
+valid and restore-tested. Schedule backups separately from compatible
+releases. Changes to the managed catalog or precons, schema migrations
+and incompatible stores require their own approved operation.
+
+```powershell
+& $python -I -B $ctl $root promote $slot $receiptDigest $head $expectedRunningHead
+& $python -I -B $ctl $root status
+```
+
+Submission returns a request digest. Match it to `control/result.json`
+and verify the actual listener, current pointer, public host, browser
+bytes, saved state and pilot. The controller verifies compatibility and
+prewarms both the candidate and its fallback while the incumbent serves.
+Pending writes and first room checkpoints return busy. Re-submit after
+they finish. Active games use their existing durable reconnect path.
+Short-lived lobby leases are renewed only for still-open lobbies.
+After gameplay shutdown releases the writer lock the candidate runs its
+lifespan with admission closed until health, browser and store checks
+pass. A single atomic pointer replacement commits the switch.
+A same-build refresh with identical non-browser files changes the browser
+roots without draining gameplay. Retained assets cover the previous
+distribution's lazy imports. Older tabs may require a reload.
+
+Accepted background artwork tasks keep the original provider, authorization
+checks, catalog and artwork lock until they settle. The retired process has
+no gameplay listener or gameplay write access. The next process can read
+artwork while new artwork writes wait or return retryable errors. Synchronous
+provider requests still count as in-flight writes. Hard process loss requires
+the existing renderer recovery procedure. Never clear a lease to speed up
+the transition.
+
+A failed pre-commit candidate must relinquish ownership before the warmed
+fallback can activate. After supervisor loss wait for the old gameplay
+worker to drain. A normal supervisor launch checks the interrupted journal
+against the last atomic pointer and revalidates ownership. Preserve evidence
+and stop on a mismatched journal or an occupied writer lock. To request
+a verified compatible rollback use the following command.
+
+```powershell
+& $python -I -B $ctl $root rollback $expectedRunningHead
+```
 
 ## Validate browser changes
 

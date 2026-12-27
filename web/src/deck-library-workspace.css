@@ -153,9 +153,9 @@
   .deck-rail { position: static; max-block-size: none; }
   .deck-rail-scroll { overflow: visible; }
   .deck-rail-list { grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr)); }
-  .deck-library-workspace:not([data-pane="discover"]) .deck-discover-rail,
-  .deck-library-workspace:not([data-pane="library"]) .deck-library-rail,
-  .deck-library-workspace:not([data-pane="workspace"]) .deck-workspace-main:not(:has(dialog[open])) { display: none; }
+  .deck-library-workspace:not([data-pane="discover"]) > .deck-discover-rail,
+  .deck-library-workspace:not([data-pane="library"]) > .deck-library-rail,
+  .deck-library-workspace:not([data-pane="workspace"]) > .deck-workspace-main:not(:has(dialog[open])) { display: none; }
 }
 @media (max-width: 36rem) {
   .deck-library-workspace { gap: .55rem; }

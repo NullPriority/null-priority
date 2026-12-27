@@ -20,6 +20,7 @@ from starlette.concurrency import run_in_threadpool
 
 from quorune.carddb import PrintedCardFace
 
+from .release_runtime import add_artwork_task
 from . import artwork_type_policy as typography
 from .artwork_typography import typography_prompt
 from .artwork_recipe_library import register_recipe_library
@@ -368,7 +369,7 @@ async def _handle_generate_candidate(
                 return _private({"candidate": body.submission_id, **existing, **canonical}, status=202)
         raise
     if body.kind == FULL_CARD_KIND or body.submission_id:
-        background.add_task(dispatch, request, owned, generation, body.oracle, body.face, printed, body.kind, name, authorize)
+        add_artwork_task(background, dispatch, request, owned, generation, body.oracle, body.face, printed, body.kind, name, authorize)
         return _private({"candidate": generation[0], "status": "pending", "queue_state": "queued", **canonical}, status=202)
     result = await dispatch(request, owned, generation, body.oracle, body.face, printed, body.kind, name, authorize)
     return result or _private({"candidate": generation[0], **store.generation_status(owned.key, generation[0])})
@@ -445,7 +446,7 @@ def _register_generation_routes(
             pending_limit=_artwork_queue_limit(runtime, owned.key.owner), queued=True,
         )
         if kind == FULL_CARD_KIND:
-            background.add_task(dispatch, request, owned, generation, oracle, face, printed, kind, name, authorize)
+            add_artwork_task(background, dispatch, request, owned, generation, oracle, face, printed, kind, name, authorize)
             return _private({"candidate": candidate, "status": "pending", "queue_state": "queued"}, status=202)
         result = await dispatch(request, owned, generation, oracle, face, printed, kind, name, authorize)
         return result or _private({"candidate": candidate, **store.generation_status(owned.key, candidate)})
@@ -660,7 +661,7 @@ def _register_feedback_routes(
             edit_full_card=edit_full_card, edit_with_template=edit_with_template, read_portrait=read_portrait,
         )
 
-        background.add_task(render_queue.run, owned.key, candidate, attempt, partial(render_queue.run_provider, render.run))
+        add_artwork_task(background, render_queue.run, owned.key, candidate, attempt, partial(render_queue.run_provider, render.run))
         return _private({"candidate": candidate, "status": "pending", "queue_state": "queued"}, status=202)
 
 
@@ -1096,6 +1097,9 @@ def register_deck_artwork_routes(
 
 
 async def maintain_unused_artwork(store: ArtworkStore) -> None:
+    from . import release_runtime
+    while release_runtime.current is not None and release_runtime.current.artwork is None:
+        await asyncio.sleep(1)
     while True:
         try:
             await asyncio.to_thread(store.sweep_unused, int(time()))

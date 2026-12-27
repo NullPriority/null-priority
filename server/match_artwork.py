@@ -105,6 +105,9 @@ def _appearance(row):
 class MatchArtworkStore(ArtworkStore):
     def __init__(self, path: Path):
         super().__init__(path)
+        from .release_runtime import managed
+        if managed(path) is not None:
+            return
         with self.connection() as db:
             db.executescript(_SCHEMA)
 

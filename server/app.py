@@ -95,6 +95,7 @@ from .room_presence import initialize_room_presence, maintain_lobby_leases, regi
 from .room_routes import register_room_routes
 from .deck_artwork_batch import DEFAULT_BATCH_REQUEST_LIMIT
 from .deck_artwork import ArtworkStore
+from . import release_runtime
 from .deck_artwork_queue import ArtworkRenderQueue
 from .deck_artwork_routes import (
     CodexArtworkPairing, load_reviewed_portrait_proofs, maintain_unused_artwork, register_deck_artwork_routes,
@@ -452,12 +453,13 @@ class ServerRuntime:
         self.settings = settings
         self.replay_clip_lock = asyncio.Lock()
         self.store = ServerStore(settings.database, admin_guest_id=settings.admin_guest_id or settings.system_account_operator)
-        with self.store._connection(write=True) as connection:
-            initialize_profile_social(connection)
-            initialize_room_presence(connection)
-            initialize_game_recaps(connection)
-            initialize_replay_playlists(connection)
-            initialize_game_response_times(connection)
+        if release_runtime.managed(settings.database) is None:
+            with self.store._connection(write=True) as connection:
+                initialize_profile_social(connection)
+                initialize_room_presence(connection)
+                initialize_game_recaps(connection)
+                initialize_replay_playlists(connection)
+                initialize_game_response_times(connection)
         self.site_control_lock = asyncio.Lock()
         self.rewinds = GameRewinds(self.store)
         self.match_preview_requests: set[str] = set()
@@ -476,7 +478,9 @@ class ServerRuntime:
             str(database_fingerprint(self.card_db)["metadata_hash"]): self.card_db
         }
         self.records = DirectoryGamePersistence(settings.game_root)
-        self.idempotency = SqliteIdempotencyRepository(settings.database)
+        self.idempotency = SqliteIdempotencyRepository(
+            settings.database, initialized=release_runtime.current is not None,
+        )
         self.persistence = _StoreGamePersistence(self.records, self.store, self.profile_metrics.notify_completed)
         self.manager = GameManager()
         self._prepared_loop_source: LocalPreparedLoop | None = None
@@ -1118,7 +1122,10 @@ class ServerRuntime:
         await self.game_performance.close()
         await self.profile_metrics.close()
         for database in set(self.card_databases()):
-            database.close()
+            if release_runtime.current is None:
+                database.close()
+            else:
+                release_runtime.current.close_catalog(database)
 
 
 async def _game_progress_payload(
@@ -1276,18 +1283,27 @@ def _build_lifespan(
                     runtime = ServerRuntime(resolved)
                     runtime.room_artwork = RoomArtworkWarmup(runtime.store, app.state.match_artwork)
                     app.state.runtime = runtime
-                    runtime.profile_metrics.start()
-                    # A fresh, anonymous session is consumed once. Never delay health
-                    # checks or store a practice game until the player clicks.
-                    if (resolved.static_dir / "index.html").is_file():
-                        runtime.spawn(prepare_first_duel(runtime), name="prepare-first-duel")
-                    runtime.spawn(send_discord_invites(runtime.store), name="discord-invites")
-                    runtime.spawn(maintain_lobby_leases(runtime.store), name="room-lobby-leases")
-                    runtime.spawn(publish_pending_bug_reports(runtime.store), name="player-bug-reports")
-                    runtime.spawn(maintain_unused_artwork(get_artwork_store()), name="artwork-retention")
-                    runtime.spawn(runtime.recover_shortcut_reviews(), name="shortcut-review-recovery")
-                    runtime.spawn(asyncio.to_thread(warm_game_list_availability, runtime.store),
-                                  name="game-list-availability")
+
+                    async def begin_services() -> None:
+                        if release_runtime.current is not None:
+                            await release_runtime.current.admitted.wait()
+                        runtime.profile_metrics.start()
+                        # A fresh, anonymous session is consumed once. Never delay health
+                        # checks or store a practice game until the player clicks.
+                        if (resolved.static_dir / "index.html").is_file():
+                            runtime.spawn(prepare_first_duel(runtime), name="prepare-first-duel")
+                        runtime.spawn(send_discord_invites(runtime.store), name="discord-invites")
+                        runtime.spawn(maintain_lobby_leases(runtime.store), name="room-lobby-leases")
+                        runtime.spawn(publish_pending_bug_reports(runtime.store), name="player-bug-reports")
+                        runtime.spawn(maintain_unused_artwork(get_artwork_store()), name="artwork-retention")
+                        runtime.spawn(runtime.recover_shortcut_reviews(), name="shortcut-review-recovery")
+                        runtime.spawn(asyncio.to_thread(warm_game_list_availability, runtime.store),
+                                      name="game-list-availability")
+
+                    if release_runtime.current is None:
+                        await begin_services()
+                    else:
+                        runtime.spawn(begin_services(), name="release-admission")
 
         art = CardDatabase(resolved.card_image_db) if resolved.card_image_db is not None else None
 
@@ -1316,7 +1332,10 @@ def _build_lifespan(
             if runtime is not None:
                 await runtime.close()
             if art is not None:
-                art.close()
+                if release_runtime.current is None:
+                    art.close()
+                else:
+                    release_runtime.current.close_catalog(art)
 
     return lifespan
 

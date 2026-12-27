@@ -510,7 +510,7 @@ def _write_player_invite(
           offline["friendship_id"] if offline else None, current.isoformat()))
     if written.rowcount == 1:
         if offline:
-            # The upsert may have cascaded an expired online invitation's public delivery.
+            # The upsert may have cascaded an expired online invitation's pending notice.
             connection.execute("DELETE FROM discord_invite_queue WHERE invite_id = ?", (invite_id,))
             discord_social.enqueue(connection, invite_id, offline["friendship_id"], offline)
         else:

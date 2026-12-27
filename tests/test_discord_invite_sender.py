@@ -1,4 +1,4 @@
-"""Offline contract tests for Discord's create-message boundary."""
+"""Offline membership, validation and rate-limit checks. No public sender exists."""
 
 import json
 import os
@@ -7,7 +7,7 @@ from dataclasses import replace
 from http.client import BadStatusLine, HTTPResponse
 from unittest.mock import MagicMock, patch
 
-from server import discord_invite_sender as sender
+from server import discord_invite_sender as sender, discord_private_threads as threads
 
 
 _ORIGIN = "https://game.example.org"
@@ -15,7 +15,7 @@ _CHANNEL = "100000000000000001"
 _RECIPIENT = "100000000000000002"
 _ID = "0123456789abcdef" * 2
 _LINK = f"{_ORIGIN}/#/invitations/{_ID}"
-_EVENT = sender.InviteEvent(_RECIPIENT, _LINK, _ID, "2099-01-01T00:00:00Z")
+_EVENT = sender.InviteEvent(_RECIPIENT, _LINK, _ID, "2099-01-01T00:00:00Z", online=True)
 
 
 class DiscordInviteSenderTests(unittest.TestCase):
@@ -24,8 +24,10 @@ class DiscordInviteSenderTests(unittest.TestCase):
             "MTG_DISCORD_LOBBY_URL": _ORIGIN + "/",
             "MTG_DISCORD_CHANNEL_ID": _CHANNEL,
             "MTG_DISCORD_BOT_TOKEN": "placeholder",
+            "MTG_DISCORD_GUILD_ID": "100000000000000003", "MTG_DISCORD_PRIVATE_THREADS": "1",
         }))
         self.https = self.enterContext(patch.object(sender, "HTTPSConnection", autospec=True))
+        self.enterContext(patch.object(threads, "HTTPSConnection", self.https))
         self.connection = self.https.return_value
         self.response = MagicMock(spec=HTTPResponse)
         self.connection.getresponse.return_value.__enter__.return_value = self.response
@@ -90,38 +92,16 @@ class DiscordInviteSenderTests(unittest.TestCase):
             self.connection.getresponse.side_effect = TimeoutError("sensitive")
             self.assertEqual(sender.check_membership(_CHANNEL, _RECIPIENT), sender.MembershipResult("unknown"))
 
-    def test_only_recipient_and_public_link_sent_to_configured_channel(self):
-        self.assertTrue(sender.configured())
+    def test_no_public_publisher_or_silent_fallback_when_private_threads_disabled(self):
+        self.assertFalse(hasattr(sender, "send_invite"))
         self.assertEqual(sender.lobby_url(_ID), _LINK)
-        self.assertEqual(sender.send_invite(_EVENT), sender.DeliveryResult("sent"))
-        self.https.assert_called_once_with("discord.com", timeout=5)
-        self.connection.close.assert_called_once()
-        method, path, body, headers = self.connection.request.call_args.args
-        self.assertEqual((method, path), ("POST", f"/api/v10/channels/{_CHANNEL}/messages"))
-        self.assertEqual(headers, {
-            "Authorization": "Bot placeholder",
-            "Content-Type": "application/json",
-            "User-Agent": "DiscordBot (https://nullpriority.com, 1.0)",
-        })
-        self.assertEqual(json.loads(body), {
-            "content": f"<@{_RECIPIENT}> You've been invited to a game\n{_LINK}",
-            "allowed_mentions": {"parse": [], "users": [_RECIPIENT]},
-            "nonce": "ASNFZ4mrze8BI0VniavN7w",
-            "enforce_nonce": True,
-        })
+        with patch.dict(os.environ, MTG_DISCORD_PRIVATE_THREADS="0"):
+            self.assertEqual(self.send().status, "failed")
+        self.https.assert_not_called()
 
-    def test_retry_reuses_nonce_and_different_invite_does_not(self):
-        self.response.status = 502
-        self.assertEqual(sender.send_invite(_EVENT), sender.DeliveryResult("retry"))
-        self.response.status = 200
-        sender.send_invite(_EVENT)
-        other = _ID[:-1] + "a"
-        sender.send_invite(replace(_EVENT, invite_id=other, lobby_url=sender.lobby_url(other)))
-        first, retry, second = [
-            json.loads(call.args[2])["nonce"] for call in self.connection.request.call_args_list
-        ]
-        self.assertEqual(first, retry)
-        self.assertNotEqual(first, second)
+    def send(self, event=_EVENT):
+        return threads.send(event, lambda: True, lambda: True, lambda *args: True)
+
 
     def test_invalid_configuration_never_sends(self):
         for key, values in {
@@ -137,7 +117,7 @@ class DiscordInviteSenderTests(unittest.TestCase):
             for value in values:
                 with self.subTest(key=key), patch.dict(os.environ, {key: value}):
                     self.assertFalse(sender.configured())
-                    self.assertEqual(sender.send_invite(_EVENT), sender.DeliveryResult("failed"))
+                    self.assertEqual(self.send(), sender.DeliveryResult("failed"))
         self.https.assert_not_called()
 
     def test_untrusted_events_fail_closed(self):
@@ -153,7 +133,7 @@ class DiscordInviteSenderTests(unittest.TestCase):
             for value in values:
                 with self.subTest(field=field, value=value):
                     event = replace(_EVENT, **{field: value})
-                    self.assertEqual(sender.send_invite(event), sender.DeliveryResult("failed"))
+                    self.assertEqual(self.send(event), sender.DeliveryResult("failed"))
         self.https.assert_not_called()
 
     def test_rate_limit_respects_longest_usable_backoff(self):
@@ -169,7 +149,7 @@ class DiscordInviteSenderTests(unittest.TestCase):
             with self.subTest(header=header):
                 self.response.getheader.side_effect = {"Retry-After": header}.get
                 self.response.read.return_value = body
-                self.assertEqual(sender.send_invite(_EVENT), sender.DeliveryResult("retry", expected))
+                self.assertEqual(self.send(), sender.DeliveryResult("retry", expected))
         self.response.read.assert_called_with(8192)
 
     def test_success_handles_exhaustion_without_retrying_delivered_message(self):
@@ -177,14 +157,14 @@ class DiscordInviteSenderTests(unittest.TestCase):
             self.response.getheader.side_effect = {
                 "X-RateLimit-Remaining": remaining, "X-RateLimit-Reset-After": "3.125",
             }.get
-            self.assertEqual(sender.send_invite(_EVENT), sender.DeliveryResult("sent", expected))
+            self.assertEqual(sender._result(self.response), sender.DeliveryResult("sent", expected))
 
     def test_redirects_and_permanent_rejections_are_terminal(self):
         for status in (301, 302, 303, 307, 308, 400, 401, 403, 404):
             with self.subTest(status=status):
                 self.response.status = status
                 self.response.getheader.side_effect = {"Location": "https://other.example.org"}.get
-                self.assertEqual(sender.send_invite(_EVENT), sender.DeliveryResult("failed"))
+                self.assertEqual(self.send(), sender.DeliveryResult("failed"))
                 self.connection.request.assert_called_once()
                 self.connection.request.reset_mock()
         self.response.read.assert_not_called()
@@ -192,6 +172,6 @@ class DiscordInviteSenderTests(unittest.TestCase):
     def test_transport_errors_are_opaque_and_connection_closes(self):
         for error in (TimeoutError(), BadStatusLine("invalid"), ConnectionResetError()):
             self.connection.getresponse.side_effect = error
-            self.assertEqual(sender.send_invite(_EVENT), sender.DeliveryResult("retry"))
+            self.assertEqual(self.send(), sender.DeliveryResult("retry"))
             self.connection.close.assert_called_once()
             self.connection.close.reset_mock()

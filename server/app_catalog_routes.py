@@ -196,17 +196,33 @@ def register_browser_shell(
     if proxy_showcase_dir is not None:
         app.mount("/proxies", StaticFiles(directory=proxy_showcase_dir, html=True), name="proxy-showcases")
 
+    from . import release_runtime
+
+    def roots() -> tuple[Path, ...]:
+        owner = release_runtime.current
+        return owner.browser_roots if owner and owner.browser_roots else (static_dir,)
+
+    class BrowserAssets(StaticFiles):
+        def lookup_path(self, path: str):
+            # Each lookup sees one immutable tuple. Old lazy imports keep their hashed URLs.
+            for root in roots():
+                result = StaticFiles(directory=root / "assets", check_dir=False).lookup_path(path)
+                if result[1] is not None:
+                    return result
+            return "", None
+
     index_path = static_dir / "index.html"
     assets_path = static_dir / "assets"
     if index_path.is_file():
         if assets_path.is_dir():
-            app.mount("/assets", StaticFiles(directory=assets_path), name="browser-assets")
+            app.mount("/assets", BrowserAssets(directory=assets_path), name="browser-assets")
 
         @app.get("/{browser_path:path}", include_in_schema=False)
         async def browser_application(browser_path: str, request: Request) -> FileResponse:
             if browser_path.startswith("api/"):
                 raise HTTPException(status_code=404, detail="Unknown API route")
-            root = static_dir.resolve()
+            root = roots()[0].resolve()
+            index_path = root / "index.html"
             candidate = (root / browser_path).resolve()
             if candidate != root and root in candidate.parents and candidate.is_file() and candidate != index_path.resolve():
                 return FileResponse(candidate)

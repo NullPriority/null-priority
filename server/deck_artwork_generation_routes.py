@@ -16,6 +16,7 @@ from starlette.concurrency import run_in_threadpool
 from quorune.carddb import PrintedCardFace
 from quorune.card_printing import CardPrinting
 
+from .release_runtime import add_artwork_task
 from .artwork_recipe_library import (
     ArtworkAlreadyCovered, ArtworkRecipeLibrary, IngredientRequest, MissingArtwork, recipe_matches,
 )
@@ -46,7 +47,7 @@ def _queue_batch_work(
     cancelable = getattr(art, "generate_cancelable") if callable(method) else None
     reference_method = getattr(type(art), "generate_with_reference", None)
     with_reference = getattr(art, "generate_with_reference") if callable(reference_method) else None
-    background.add_task(batches.work, deck, lease, art.generate, cancelable, with_reference, authorize=authorize)
+    add_artwork_task(background, batches.work, deck, lease, art.generate, cancelable, with_reference, authorize=authorize)
 
 
 def _batch_workspace_payload(batches: DeckArtworkBatches, owned: OwnedArtworkDeck, provider_name: str) -> dict:
@@ -367,7 +368,7 @@ def _register_recipe_generation_routes(
             finally:
                 await run_in_threadpool(library.release, run, lease)
 
-        background.add_task(run_batch)
+        add_artwork_task(background, run_batch)
         return _private({"run": library.queue_status(owned.key)}, status=202)
 
 

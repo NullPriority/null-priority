@@ -13,6 +13,7 @@ import uuid
 
 from quorune import DeckDefinition, deck_list_fingerprint
 from quorune.persistence import initialize_sqlite
+from . import release_runtime
 
 from .account_identities import (
     AccountIdentityStore, cancel_tab_attempts, create_linked_guest, initialize_account_identities, issue_linked_session,
@@ -168,6 +169,8 @@ class ServerStore(DeckLibraryStore, AccountIdentityStore):
 
         self.path = Path(path).resolve()
         self.admin_guest_id = admin_guest_id
+        if release_runtime.managed(self.path) is not None:
+            return
         initialize_sqlite(self.path)
         with self._connection(write=True) as connection:
             site_controls.initialize(connection)
@@ -189,7 +192,15 @@ class ServerStore(DeckLibraryStore, AccountIdentityStore):
 
     @contextmanager
     def _connection(self, *, write: bool = False, attach_artwork: bool = False) -> Iterator[sqlite3.Connection]:
-        connection = sqlite3.connect(self.path, timeout=10)
+        owner = release_runtime.managed(self.path)
+        if owner is not None and not owner.gameplay:
+            if write or attach_artwork:
+                raise RuntimeError("Retired artwork workers can only read authorizations")
+            connection = sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True, timeout=10)
+        else:
+            if owner is not None and attach_artwork and write and owner.artwork is None:
+                raise ArtworkConflict("Artwork is finishing. Retry shortly.")
+            connection = sqlite3.connect(self.path, timeout=10)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys = ON")
         try:

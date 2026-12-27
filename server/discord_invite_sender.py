@@ -4,9 +4,7 @@ import json
 import math
 import os
 import re
-from base64 import urlsafe_b64encode
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
 from http.client import HTTPException, HTTPSConnection, HTTPResponse
 from typing import Literal
 
@@ -19,6 +17,7 @@ class InviteEvent:
     expires_at: str
     sender_id: str = ""
     friend_request: bool = False
+    online: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,46 +153,3 @@ def check_membership(guild: str, provider_id: str) -> MembershipResult:
             connection.close()
     except (HTTPException, OSError, ValueError):
         return MembershipResult("unknown")
-
-
-def send_invite(event: InviteEvent) -> DeliveryResult:
-    """Attempt one POST. The outbox owns retries and durable delivery state."""
-    channel = os.environ.get("MTG_DISCORD_CHANNEL_ID", "")
-    token = _token()
-    if event.sender_id or event.friend_request:
-        return DeliveryResult("failed")
-    link = lobby_url(event.invite_id)
-    if not (token and valid_snowflake(channel) and valid_snowflake(event.recipient_id)
-            and link and event.lobby_url == link):
-        return DeliveryResult("failed")
-    try:
-        expires = datetime.fromisoformat(event.expires_at)
-    except (TypeError, ValueError):
-        return DeliveryResult("failed")
-    if expires.utcoffset() != timedelta(0) or expires <= datetime.now(UTC):
-        return DeliveryResult("failed")
-
-    # Encode all 128 bits within Discord's 25-character nonce limit.
-    nonce = urlsafe_b64encode(bytes.fromhex(event.invite_id)).decode("ascii").rstrip("=")
-    body = json.dumps({
-        "content": f"<@{event.recipient_id}> You've been invited to a game\n{link}",
-        "allowed_mentions": {"parse": [], "users": [event.recipient_id]},
-        "nonce": nonce,
-        "enforce_nonce": True,
-    }).encode()
-    # Direct HTTPSConnection never follows redirects or consults proxy environment variables.
-    try:
-        connection = HTTPSConnection("discord.com", timeout=5)
-        try:
-            connection.request("POST", f"/api/v10/channels/{channel}/messages", body, {
-                "Authorization": f"Bot {token}",
-                "Content-Type": "application/json",
-                "User-Agent": "DiscordBot (https://nullpriority.com, 1.0)",
-            })
-            with connection.getresponse() as response:
-                return _result(response)
-        finally:
-            connection.close()
-    except (HTTPException, OSError, ValueError):
-        # Transport errors may include private headers. Never log or propagate them.
-        return DeliveryResult("retry")

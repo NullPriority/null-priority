@@ -16,6 +16,7 @@ from starlette.concurrency import run_in_threadpool
 
 from quorune.card_printing import CardPrinting
 
+from .release_runtime import add_artwork_task
 from .artwork_recipe_library import ArtworkRecipeLibrary
 from .artwork_template_catalog import artwork_recipe_brief, load_artwork_recipes
 from .artwork_template_models import (
@@ -106,7 +107,7 @@ def _register_template_queue(
                 _manager(request, guest, runtime)
                 authorize_provider()
 
-            background.add_task(generate_drafts_task, request, runtime.card_db, queue, library,
+            add_artwork_task(background, generate_drafts_task, request, runtime.card_db, queue, library,
                                 run, lease, edit_portrait, authorize, edit_styled_portrait)
         return _private({"run": _queue_status(library)}, status=202)
 

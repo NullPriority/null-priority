@@ -42803,6 +42803,26 @@
       ]
     },
     {
+      "id": "local-release-handoff",
+      "patterns": [
+        "scripts/local_release.py",
+        "scripts/release_adoption.py",
+        "scripts/release_browser.py",
+        "scripts/release_contract.py",
+        "scripts/release_slots.py",
+        "scripts/release_worker.py",
+        "server/release_runtime.py",
+        "rust/migration/build_native.py",
+        "tests/test_local_release.py",
+        "tests/test_local_release_windows.py"
+      ],
+      "test_modules": [
+        "test_local_release",
+        "test_local_release_windows",
+        "test_server_launcher"
+      ]
+    },
+    {
       "id": "verified-account-session-continuity",
       "patterns": [
         "server/__main__.py",

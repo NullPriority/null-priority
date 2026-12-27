@@ -1,4 +1,4 @@
-"""Opt-in social preferences and private Discord notification candidates."""
+"""Social preferences and private Discord notices with an independent global mute."""
 
 from datetime import UTC, datetime, timedelta
 import sqlite3
@@ -16,6 +16,7 @@ _REQUEST_TTL = timedelta(days=7)
 class Preferences(StrictModel):
     offline_invites: StrictBool
     friend_requests: StrictBool
+    notifications_enabled: StrictBool = True
 
 
 def request_cutoff() -> str:
@@ -32,10 +33,14 @@ def initialize(db: sqlite3.Connection) -> None:
             guest_id TEXT PRIMARY KEY REFERENCES guest_discord_identities(guest_id) ON DELETE CASCADE,
             provider_id TEXT UNIQUE NOT NULL REFERENCES guest_discord_identities(provider_id) ON DELETE CASCADE,
             offline_invites INTEGER NOT NULL DEFAULT 0 CHECK(offline_invites IN (0, 1)),
-            friend_requests INTEGER NOT NULL DEFAULT 0 CHECK(friend_requests IN (0, 1)),
+            friend_requests INTEGER NOT NULL DEFAULT 1 CHECK(friend_requests IN (0, 1)),
+            notifications_enabled INTEGER NOT NULL DEFAULT 1 CHECK(notifications_enabled IN (0, 1)),
             next_post REAL NOT NULL DEFAULT 0
         )
     """)
+    if not any(row[1] == "notifications_enabled" for row in db.execute("PRAGMA table_info(discord_social_preferences)")):
+        db.execute("""ALTER TABLE discord_social_preferences
+            ADD COLUMN notifications_enabled INTEGER NOT NULL DEFAULT 1 CHECK(notifications_enabled IN (0, 1))""")
     db.execute("""
         CREATE TABLE IF NOT EXISTS discord_social_queue (
             event_id TEXT PRIMARY KEY,
@@ -69,7 +74,8 @@ def initialize(db: sqlite3.Connection) -> None:
 def preferences(store: ServerStore, guest: str, body: Preferences | None = None) -> dict[str, bool]:
     with store._connection(write=body is not None) as db:
         row = db.execute("""
-            SELECT d.provider_id, p.offline_invites, p.friend_requests
+            SELECT d.provider_id, p.offline_invites, COALESCE(p.friend_requests, 1) AS friend_requests,
+                   COALESCE(p.notifications_enabled, 1) AS notifications_enabled
             FROM guest_discord_identities d JOIN guest_sessions g USING(guest_id)
             LEFT JOIN discord_social_preferences p USING(guest_id, provider_id)
             WHERE d.guest_id = ? AND g.revoked_at IS NULL AND g.is_system_account = 0
@@ -79,16 +85,23 @@ def preferences(store: ServerStore, guest: str, body: Preferences | None = None)
         provider = row["provider_id"]
         available = bool(sender.configured_guild())
         notices = threads.recipient_configured(provider)
+        enabled = bool(row["notifications_enabled"])
         if body is not None:
-            if ((body.offline_invites and not row["offline_invites"] and not available)
-                    or (body.friend_requests and not row["friend_requests"] and not notices)):
+            if body.offline_invites and not row["offline_invites"] and not available:
                 raise HTTPException(403, "Discord social settings unavailable.")
+            if "notifications_enabled" in body.model_fields_set:
+                enabled = body.notifications_enabled
             db.execute("""
-                INSERT INTO discord_social_preferences(guest_id, provider_id, offline_invites, friend_requests)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO discord_social_preferences(
+                    guest_id, provider_id, offline_invites, friend_requests, notifications_enabled
+                ) VALUES (?, ?, ?, ?, ?)
                 ON CONFLICT(guest_id) DO UPDATE SET offline_invites = excluded.offline_invites,
-                    friend_requests = excluded.friend_requests
-            """, (guest, provider, body.offline_invites, body.friend_requests))
+                    friend_requests = excluded.friend_requests, notifications_enabled = excluded.notifications_enabled
+            """, (guest, provider, body.offline_invites, body.friend_requests, enabled))
+            if not enabled:
+                # Muting notices must not invalidate any in-game invitation or relationship.
+                db.execute("DELETE FROM discord_social_queue WHERE recipient_id = ?", (provider,))
+                db.execute("DELETE FROM discord_invite_queue WHERE guest_id = ?", (guest,))
             if not body.offline_invites:
                 db.execute("""
                     DELETE FROM room_player_invites WHERE offline_friendship_id IS NOT NULL
@@ -102,7 +115,7 @@ def preferences(store: ServerStore, guest: str, body: Preferences | None = None)
         return {
             "offline_invites": body.offline_invites if body else bool(row["offline_invites"]),
             "friend_requests": body.friend_requests if body else bool(row["friend_requests"]),
-            "available": available, "private_notices": notices,
+            "available": available, "private_notices": notices, "notifications_enabled": enabled,
         }
 
 
@@ -110,10 +123,16 @@ def enqueue_request(db: sqlite3.Connection, key: str, viewer: str, target: str) 
     pair = db.execute("""
         SELECT a.provider_id AS sender_id, b.provider_id AS recipient_id
         FROM guest_discord_identities a JOIN guest_discord_identities b
-        JOIN discord_social_preferences p ON p.guest_id = b.guest_id AND p.provider_id = b.provider_id
-        WHERE a.guest_id = ? AND b.guest_id = ? AND p.friend_requests = 1
+        LEFT JOIN discord_social_preferences p ON p.guest_id = b.guest_id AND p.provider_id = b.provider_id
+        WHERE a.guest_id = ? AND b.guest_id = ? AND COALESCE(p.friend_requests, 1) = 1
+          AND COALESCE(p.notifications_enabled, 1) = 1
     """, (viewer, target)).fetchone()
-    if pair:
+    if pair and threads.recipient_configured(pair["recipient_id"]):
+        # Explicit values keep upgraded databases and fresh installations consistent.
+        db.execute("""
+            INSERT OR IGNORE INTO discord_social_preferences(guest_id, provider_id, friend_requests)
+            VALUES (?, ?, 1)
+        """, (target, pair["recipient_id"]))
         enqueue(db, key, key, pair)
 
 
@@ -121,8 +140,11 @@ def enqueue(db: sqlite3.Connection, event: str, friendship: str, pair: sqlite3.R
     if sender.valid_snowflake(pair["sender_id"]) and threads.recipient_configured(pair["recipient_id"]):
         db.execute("""
             INSERT INTO discord_social_queue(event_id, friendship_id, sender_id, recipient_id)
-            VALUES (?, ?, ?, ?) ON CONFLICT(event_id) DO NOTHING
-        """, (event, friendship, pair["sender_id"], pair["recipient_id"]))
+            SELECT ?, ?, ?, provider_id FROM discord_social_preferences
+            WHERE provider_id = ? AND notifications_enabled = 1
+              AND CASE WHEN ? = ? THEN friend_requests ELSE offline_invites END = 1
+            ON CONFLICT(event_id) DO NOTHING
+        """, (event, friendship, pair["sender_id"], pair["recipient_id"], event, friendship))
 
 
 def pending_event(db: sqlite3.Connection, key: str, inbox) -> sender.InviteEvent | None:
@@ -135,7 +157,7 @@ def pending_event(db: sqlite3.Connection, key: str, inbox) -> sender.InviteEvent
         JOIN discord_social_preferences p ON p.guest_id = b.guest_id AND p.provider_id = b.provider_id
         JOIN guest_sessions x ON x.guest_id = a.guest_id AND x.revoked_at IS NULL AND x.is_system_account = 0
         JOIN guest_sessions y ON y.guest_id = b.guest_id AND y.revoked_at IS NULL AND y.is_system_account = 0
-        WHERE q.event_id = ? AND f.first_guest_id = MIN(a.guest_id, b.guest_id)
+        WHERE q.event_id = ? AND p.notifications_enabled = 1 AND f.first_guest_id = MIN(a.guest_id, b.guest_id)
           AND f.second_guest_id = MAX(a.guest_id, b.guest_id)
     """, (key,)).fetchone()
     if not row or not threads.recipient_configured(row["recipient_id"]):

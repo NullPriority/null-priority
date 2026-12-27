@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 from time import time
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from fastapi import FastAPI
@@ -33,11 +33,17 @@ class DiscordInvitesTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.dict("os.environ", MTG_DISCORD_LOBBY_URL=ORIGIN,
                                     MTG_DISCORD_CHANNEL_ID="234567890123456789", MTG_DISCORD_BOT_TOKEN="fixture",
-                                    MTG_DISCORD_GUILD_ID=GUILD))
+                                    MTG_DISCORD_GUILD_ID=GUILD, MTG_DISCORD_PRIVATE_THREADS="1"))
         self.lookup = self.enterContext(patch.object(
             sender, "check_membership", return_value=sender.MembershipResult("member"),
         ))
-        self.send = self.enterContext(patch.object(sender, "send_invite", return_value=sender.DeliveryResult("sent")))
+        self.real_send = worker.threads.send
+        self.online = Mock(side_effect=self.deliver_private)
+        self.private = Mock(side_effect=self.deliver_private)
+        self.enterContext(patch.object(
+            worker.threads, "send",
+            side_effect=lambda event, *args: (self.online if event.online else self.private)(event, *args),
+        ))
         self.store = ServerStore(Path(self.enterContext(TemporaryDirectory())) / "test.sqlite3")
         with self.store._connection(write=True) as db:
             initialize_profile_social(db)
@@ -86,7 +92,7 @@ class DiscordInvitesTests(unittest.TestCase):
         result = self.host.post(f"/api/v1/rooms/{room or self.room}/player-invites",
                                 json={"player_id": self.player, "kind": "seat"})
         self.assertEqual({"invited": True}, result.json())
-        self.send.assert_not_called()
+        self.online.assert_not_called()
         return self.inbox(self.target)[-1]["id"]
 
     def dispatch(self, offset=0):
@@ -95,7 +101,6 @@ class DiscordInvitesTests(unittest.TestCase):
 
     def social_pair(self, *, offline=True, notices=True):
         self.enterContext(patch.dict("os.environ", MTG_DISCORD_PRIVATE_THREADS="1"))
-        self.private = self.enterContext(patch.object(worker.threads, "send", side_effect=self.deliver_private))
         self.host = self.login(DiscordIdentity("456789012345678901", "Host"))
         self.owner = self.store.authenticate(self.host.cookies[COOKIE_NAME])["guest_id"]
         self.room, self.code = self.new_room()
@@ -111,7 +116,7 @@ class DiscordInvitesTests(unittest.TestCase):
         self.body = {"player_id": key, "kind": "seat"}
         return key
 
-    def deliver_private(self, event, revalidate, reserve):
+    def deliver_private(self, event, revalidate, reserve, remember):
         self.assertTrue(revalidate())
         self.assertTrue(reserve())
         self.assertFalse(reserve())
@@ -142,12 +147,15 @@ class DiscordInvitesTests(unittest.TestCase):
                 "thread_metadata": {"invitable": False, "archived": False, "locked": False},
             }
             return [
-                response({"id": parent, "type": 0, "guild_id": GUILD}), response(created),
-                response(status=204), response(dict(created, member_count=2)), final,
+                response({"id": parent, "type": 0, "guild_id": GUILD, "permission_overwrites": []}),
+                response({"user": {"id": recipient}, "roles": []}),
+                response([{"id": GUILD, "permissions": "1024"}]), response(created),
+                response(status=204), response({"id": thread, "user_id": recipient}),
+                response(dict(created, member_count=2)), final,
             ]
 
         with patch.object(worker.threads, "HTTPSConnection", autospec=True) as https:
-            send_private = worker.threads.send
+            send_private = self.real_send
             key = self.social_pair()
             self.private.side_effect = send_private
             self.enable()
@@ -161,19 +169,19 @@ class DiscordInvitesTests(unittest.TestCase):
             pending, = self.inbox(self.target)
             self.dispatch(31)
             self.dispatch(95)
-            self.send.assert_not_called()
+            self.online.assert_not_called()
             self.assertEqual(2, self.private.call_count)
             calls = [call.args for call in connection.request.call_args_list]
-            self.assertEqual(10, len(calls))
+            self.assertEqual(16, len(calls))
             for offset, thread, fragment in (
                 (0, channels[0], "friend-requests/" + key),
-                (5, channels[1], "invitations/" + pending["id"]),
+                (8, channels[1], "invitations/" + pending["id"]),
             ):
                 self.assertEqual(
                     ("PUT", f"/api/v10/channels/{thread}/thread-members/{recipient}"),
-                    calls[offset + 2][:2],
+                    calls[offset + 4][:2],
                 )
-                method, path, raw, _ = calls[offset + 4]
+                method, path, raw, _ = calls[offset + 7]
                 self.assertEqual(("POST", f"/api/v10/channels/{thread}/messages"), (method, path))
                 body = json.loads(raw)
                 self.assertTrue(body["content"].endswith("\n" + ORIGIN + "/#/" + fragment))
@@ -200,7 +208,7 @@ class DiscordInvitesTests(unittest.TestCase):
         self.dispatch(31)
         self.private.assert_called_once()
         self.assertEqual(ORIGIN + "/#/friend-requests/" + key, self.private.call_args.args[0].lobby_url)
-        self.send.assert_not_called()
+        self.online.assert_not_called()
         self.assertEqual(200, self.target.put(self.relation + "/accept").status_code)
         self.assertEqual(404, self.target.delete(self.relation + "?expected=received").status_code)
         self.assertEqual(200, self.host.delete(self.relation + "?expected=accepted").status_code)
@@ -246,7 +254,7 @@ class DiscordInvitesTests(unittest.TestCase):
         event = self.private.call_args.args[0]
         self.assertEqual(ORIGIN + "/#/invitations/" + pending["id"], event.lobby_url)
         self.assertFalse(event.friend_request)
-        self.send.assert_not_called()
+        self.online.assert_not_called()
         self.lookup.return_value = sender.MembershipResult("not_member")
         self.assertEqual(404, self.target.post(INBOX + pending["id"] + "/accept").status_code)
         self.lookup.return_value = sender.MembershipResult("member")
@@ -269,7 +277,7 @@ class DiscordInvitesTests(unittest.TestCase):
         self.dispatch()
         self.assertEqual(404, self.target.post(INBOX + another["id"] + "/accept").status_code)
         self.private.assert_not_called()
-        self.send.assert_not_called()
+        self.online.assert_not_called()
 
     def test_private_delivery_fails_closed_on_membership_change_or_unknown_outcome(self):
         self.social_pair()
@@ -280,7 +288,7 @@ class DiscordInvitesTests(unittest.TestCase):
         self.host.put(self.request)
         self.lookup.return_value = sender.MembershipResult("member")
 
-        def interrupted(event, revalidate, reserve):
+        def interrupted(event, revalidate, reserve, remember):
             self.assertTrue(reserve())
             raise TimeoutError
 
@@ -289,9 +297,9 @@ class DiscordInvitesTests(unittest.TestCase):
             self.dispatch()
         self.dispatch(65)
         self.private.assert_called_once()
-        self.send.assert_not_called()
+        self.online.assert_not_called()
 
-    def test_offline_replacement_never_inherits_public_delivery(self):
+    def test_offline_replacement_never_inherits_online_delivery(self):
         self.social_pair(notices=False)
         self.target.put(self.relation + "/accept")
         self.enable()
@@ -306,7 +314,7 @@ class DiscordInvitesTests(unittest.TestCase):
         self.dispatch()
         self.dispatch(31)
         self.private.assert_called_once()
-        self.send.assert_not_called()
+        self.online.assert_not_called()
 
     def test_private_notice_drops_on_consent_change_during_verification(self):
         self.social_pair()
@@ -318,7 +326,7 @@ class DiscordInvitesTests(unittest.TestCase):
         self.lookup.side_effect = opt_out
         self.dispatch()
         self.private.assert_not_called()
-        self.send.assert_not_called()
+        self.online.assert_not_called()
         self.assertEqual(200, self.target.put(self.relation + "/accept").status_code)
 
     def test_unlink_cannot_restore_invitation_by_relinking(self):
@@ -343,13 +351,14 @@ class DiscordInvitesTests(unittest.TestCase):
         self.assertEqual(401, self.host.post(self.post, json=self.body).status_code)
         self.assertEqual([], self.inbox(self.target))
 
-    def test_private_settings_strict_opt_in_no_public_fallback(self):
+    def test_private_preferences_and_no_public_fallback(self):
         self.assertEqual(403, self.host.get(SOCIAL).status_code)
         options = {"offline_invites": False, "friend_requests": False}
         self.assertEqual(422, self.target.put(SOCIAL, json={**options, "offline_invites": 1}).status_code)
         self.assertEqual(403, self.target.put(SOCIAL, headers={"Origin": "https://elsewhere.example"}, json=options).status_code)
         with patch.dict("os.environ", MTG_DISCORD_PRIVATE_THREADS=""):
-            self.assertEqual(403, self.target.put(SOCIAL, json={**options, "friend_requests": True}).status_code)
+            self.assertEqual(200, self.target.put(SOCIAL, json={**options, "friend_requests": True}).status_code)
+            self.assertFalse(self.target.get(SOCIAL).json()["private_notices"])
         self.social_pair(notices=False)
         self.target.put(self.relation + "/accept")
         self.enable()
@@ -358,7 +367,7 @@ class DiscordInvitesTests(unittest.TestCase):
             self.assertEqual(1, len(self.inbox(self.target)))
             self.dispatch()
         self.dispatch()
-        self.send.assert_not_called()
+        self.online.assert_not_called()
         self.private.assert_not_called()
 
     def test_membership_uses_only_the_authenticated_link_and_is_private(self):
@@ -373,7 +382,7 @@ class DiscordInvitesTests(unittest.TestCase):
         self.assertEqual("private, no-store", response.headers["Cache-Control"])
         self.assertEqual({"status": "member"}, self.login().get(MEMBERSHIP).json())
         self.lookup.assert_called_once_with(GUILD, IDENTITY.provider_id)
-        self.send.assert_not_called()
+        self.online.assert_not_called()
 
     def test_membership_cache_never_crosses_profiles_guilds_or_link_changes(self):
         self.assertEqual({"status": "member"}, self.target.get(MEMBERSHIP).json())
@@ -415,10 +424,11 @@ class DiscordInvitesTests(unittest.TestCase):
         self.lookup.return_value = sender.MembershipResult("unknown", 12)
         self.assertEqual({"status": "unknown"}, self.target.get(MEMBERSHIP).json())
         self.dispatch(6)
-        self.send.assert_not_called()
-        self.send.return_value = sender.DeliveryResult("sent", 8)
+        self.online.assert_not_called()
+        self.online.side_effect = None
+        self.online.return_value = sender.DeliveryResult("sent", 8)
         self.dispatch(13)
-        self.send.assert_called_once()
+        self.online.assert_called_once()
         self.lookup.return_value = sender.MembershipResult("not_member")
         with patch.object(worker, "time", return_value=time() + 16):
             self.assertEqual({"status": "unknown"}, self.target.get(MEMBERSHIP).json())
@@ -429,8 +439,9 @@ class DiscordInvitesTests(unittest.TestCase):
         with patch.object(worker, "time", return_value=time() + 53):
             self.assertEqual({"status": "member"}, self.target.get(MEMBERSHIP).json())
 
-    def test_private_opt_in_requires_link_origin_csrf_and_strict_boolean(self):
-        self.assertEqual({"enabled": False, "available": True}, self.target.get(PREFERENCE).json())
+    def test_private_opt_out_requires_link_origin_csrf_and_strict_boolean(self):
+        self.assertEqual({"enabled": True, "available": True}, self.target.get(PREFERENCE).json())
+        self.assertEqual(200, self.target.put(PREFERENCE, json={"enabled": False}).status_code)
         self.assertEqual(403, self.host.put(PREFERENCE, json={"enabled": True}).status_code)
         for headers in ({"X-CSRF-Token": "bad"}, {"Origin": "https://foreign.example.test"}):
             self.assertEqual(403, self.target.put(PREFERENCE, headers=headers, json={"enabled": True}).status_code)
@@ -441,16 +452,18 @@ class DiscordInvitesTests(unittest.TestCase):
         self.invite()
         self.enable()
         self.dispatch()
-        self.send.assert_not_called()
+        self.online.assert_not_called()
 
-    def test_public_locator_is_not_a_credential_even_for_other_members(self):
+    def test_private_locator_is_not_a_credential_even_for_other_members(self):
         self.enable()
         key = self.invite()
         self.assertEqual(key, self.invite())
         self.dispatch()
         self.dispatch(31)
-        self.send.assert_called_once_with(sender.InviteEvent(
+        self.online.assert_called_once()
+        self.assertEqual(self.online.call_args.args[0], sender.InviteEvent(
             IDENTITY.provider_id, f"{ORIGIN}/#/invitations/{key}", key, self.inbox(self.target)[0]["expires_at"],
+            online=True,
         ))
         path = INBOX + key
         other, token = self.store.create_guest("Visitor")
@@ -480,10 +493,11 @@ class DiscordInvitesTests(unittest.TestCase):
         with patch.dict("os.environ", MTG_DISCORD_BOT_TOKEN=""):
             self.assertEqual({"enabled": False, "available": False},
                              self.target.put(PREFERENCE, json={"enabled": False}).json())
-            self.assertEqual(403, self.target.put(PREFERENCE, json={"enabled": True}).status_code)
+            self.assertEqual({"enabled": True, "available": False},
+                             self.target.put(PREFERENCE, json={"enabled": True}).json())
         self.enable()
         self.dispatch()
-        self.send.assert_not_called()
+        self.online.assert_not_called()
 
     def test_dismissal_and_expiry_prevent_both_delivery_and_acceptance(self):
         self.enable()
@@ -495,18 +509,18 @@ class DiscordInvitesTests(unittest.TestCase):
             db.execute("UPDATE room_player_invites SET expires_at = '2000-01-01T00:00:00+00:00'")
         self.assertEqual(404, self.target.post(INBOX + expired + "/accept").status_code)
         self.dispatch()
-        self.send.assert_not_called()
+        self.online.assert_not_called()
         replacement = self.invite()
         self.assertNotEqual(expired, replacement)
         self.dispatch()
-        self.assertEqual(replacement, self.send.call_args.args[0].invite_id)
+        self.assertEqual(replacement, self.online.call_args.args[0].invite_id)
 
     def test_revoked_sender_invalidates_delivery_and_invitation(self):
         self.enable()
         key = self.invite()
         self.store.leave_room(self.room, self.owner)
         self.dispatch()
-        self.send.assert_not_called()
+        self.online.assert_not_called()
         self.assertEqual(404, self.target.post(INBOX + key + "/accept").status_code)
 
     def test_disconnected_identity_cancels_pending_delivery(self):
@@ -515,20 +529,21 @@ class DiscordInvitesTests(unittest.TestCase):
         with self.store._connection(write=True) as db:
             db.execute("DELETE FROM guest_discord_identities WHERE guest_id = ?", (self.guest,))
         self.dispatch()
-        self.send.assert_not_called()
+        self.online.assert_not_called()
 
-    def test_rate_limit_holds_other_invites_and_reuses_nonce(self):
+    def test_rate_limit_holds_other_invites_and_reuses_event(self):
         self.enable()
         first = self.invite()
         second = self.invite(self.new_room()[0])
-        self.send.side_effect = [sender.DeliveryResult("retry", 10), sender.DeliveryResult("sent"),
+        self.online.side_effect = [sender.DeliveryResult("retry", 10), sender.DeliveryResult("sent"),
                                  sender.DeliveryResult("sent")]
         for offset in (0, 5, 11, 12, 42, 90):
             self.dispatch(offset)
-        self.assertEqual([first, second, first], [call.args[0].invite_id for call in self.send.call_args_list])
-        self.assertEqual(self.send.call_args_list[0], self.send.call_args_list[-1])
+        self.assertEqual([first, second, first], [call.args[0].invite_id for call in self.online.call_args_list])
+        self.assertEqual(self.online.call_args_list[0].args[0], self.online.call_args_list[-1].args[0])
 
     def test_delivery_and_prompt_beyond_first_page_still_require_exact_recipient(self):
+        self.assertEqual(200, self.target.put(PREFERENCE, json={"enabled": False}).status_code)
         for index in range(20):
             guest, token = self.store.create_guest(f"Host {index}")
             room, _ = self.store.create_room(guest["guest_id"], seed=index, player_count=4, visibility="invite")
@@ -543,9 +558,9 @@ class DiscordInvitesTests(unittest.TestCase):
         self.assertEqual(20, len(ordinary))
         self.assertNotIn(key, [entry["id"] for entry in ordinary])
         self.dispatch()
-        self.send.assert_called_once()
-        self.assertEqual(key, self.send.call_args.args[0].invite_id)
-        self.assertEqual(IDENTITY.provider_id, self.send.call_args.args[0].recipient_id)
+        self.online.assert_called_once()
+        self.assertEqual(key, self.online.call_args.args[0].invite_id)
+        self.assertEqual(IDENTITY.provider_id, self.online.call_args.args[0].recipient_id)
         correct = self.login()
         selected = self.inbox(correct, key)
         self.assertEqual(20, len(selected))
@@ -572,13 +587,164 @@ class DiscordInvitesTests(unittest.TestCase):
             db.execute("UPDATE room_player_invites SET expires_at = '2000-01-01T00:00:00+00:00'")
         self.assertEqual([], self.inbox(self.target, key))
         self.dispatch()
-        self.send.assert_not_called()
+        self.online.assert_not_called()
         self.assertEqual(404, self.target.post(INBOX + key + "/accept").status_code)
 
     def test_transient_failure_has_bounded_attempts(self):
         self.enable()
         self.invite()
-        self.send.return_value = sender.DeliveryResult("retry")
+        self.online.side_effect = None
+        self.online.return_value = sender.DeliveryResult("retry")
         for offset in (0, 3, 8, 17, 34, 67):
             self.dispatch(offset)
-        self.assertEqual(5, self.send.call_count)
+        self.assertEqual(5, self.online.call_count)
+
+    def test_defaults_and_global_mute_are_durable_and_do_not_revoke_the_inbox(self):
+        self.assertEqual({"available": True, "enabled": True}, self.target.get(PREFERENCE).json())
+        self.assertTrue(self.target.get(SOCIAL).json()["notifications_enabled"])
+        self.assertTrue(self.target.get(SOCIAL).json()["friend_requests"])
+        key = self.invite()
+        choices = {"offline_invites": False, "friend_requests": True}
+        with self.store._connection() as db:
+            self.assertEqual(1, db.execute("SELECT count(*) FROM discord_invite_queue").fetchone()[0])
+        with patch.dict("os.environ", MTG_DISCORD_BOT_TOKEN=""):
+            self.assertEqual(422, self.target.put(SOCIAL, json={**choices, "notifications_enabled": 0}).status_code)
+            self.assertEqual(200, self.target.put(SOCIAL, json={**choices, "notifications_enabled": False}).status_code)
+            self.assertFalse(self.target.put(SOCIAL, json=choices).json()["notifications_enabled"])
+        with self.store._connection(write=True) as db:
+            initialize_room_presence(db)
+            self.assertEqual(0, db.execute("SELECT count(*) FROM discord_invite_queue").fetchone()[0])
+        self.assertFalse(self.target.get(SOCIAL).json()["notifications_enabled"])
+        self.assertEqual(key, self.inbox(self.target)[0]["id"])
+        self.dispatch()
+        self.online.assert_not_called()
+        self.assertEqual(200, self.target.post(INBOX + key + "/accept").status_code)
+
+    def test_global_mute_cancels_social_delivery_without_removing_offline_access(self):
+        key = self.social_pair()
+        opts = {**self.options, "notifications_enabled": False}
+        self.assertEqual(200, self.target.put(SOCIAL, json=opts).status_code)
+        self.dispatch()
+        self.private.assert_not_called()
+        self.assertEqual(200, self.target.put(self.relation + "/accept").status_code)
+        self.assertEqual(200, self.host.post(self.post, json=self.body).status_code)
+        with self.store._connection() as db:
+            self.assertEqual(0, db.execute("SELECT count(*) FROM discord_social_queue").fetchone()[0])
+        self.dispatch()
+        self.private.assert_not_called()
+        invite, = self.inbox(self.target)
+        self.assertEqual(200, self.target.post(INBOX + invite["id"] + "/accept").status_code)
+
+    def test_disabled_threads_and_unlinked_profiles_never_post_online(self):
+        with patch.dict("os.environ", MTG_DISCORD_PRIVATE_THREADS="0"):
+            key = self.invite()
+            self.assertEqual({"enabled": True, "available": False}, self.target.get(PREFERENCE).json())
+            self.dispatch()
+        self.dispatch()
+        self.online.assert_not_called()
+        self.assertEqual(200, self.target.post(INBOX + key + "/accept").status_code)
+        self.assertEqual({"enabled": False, "available": False}, self.host.get(PREFERENCE).json())
+        self.assertFalse(hasattr(sender, "send_invite"))
+
+    def test_online_revocation_and_reservation_survive_interruptions(self):
+        key = self.invite()
+        def revoked(event, valid, reserve, remember):
+            self.assertTrue(valid())
+            self.assertEqual(200, self.target.put(PREFERENCE, json={"enabled": False}).status_code)
+            self.assertFalse(valid())
+            self.assertFalse(reserve())
+            return sender.DeliveryResult("failed")
+        self.online.side_effect = revoked
+        self.dispatch()
+        self.enable()
+        self.online.reset_mock()
+        self.invite(self.new_room()[0])
+        def interrupted(event, valid, reserve, remember):
+            self.assertTrue(reserve())
+            raise TimeoutError
+        self.online.side_effect = interrupted
+        with self.assertRaises(TimeoutError):
+            self.dispatch(1)
+        self.dispatch(70)
+        self.online.assert_called_once()
+        self.assertIn(key, [row["id"] for row in self.inbox(self.target)])
+
+    def test_two_online_invites_create_two_private_threads_then_archive_after_acceptance(self):
+        import json
+        from test_discord_private_threads import _response
+        from server import discord_notice_lifecycle as lifecycle
+
+        parent = "234567890123456789"
+        target = IDENTITY.provider_id
+        ids = [self.invite(), self.invite(self.new_room()[0])]
+        tids = ["678901234567890123", "789012345678901234"]
+        def channel(thread, count=2):
+            return {"id": thread, "type": 12, "guild_id": GUILD, "parent_id": parent,
+                    "owner_id": "890123456789012345", "member_count": count,
+                    "thread_metadata": {"invitable": False, "archived": False, "locked": False}}
+        def exchange(thread):
+            return [
+                _response({"id": parent, "type": 0, "guild_id": GUILD, "permission_overwrites": []}),
+                _response({"user": {"id": target}, "roles": []}), _response([{"id": GUILD, "permissions": "1024"}]),
+                _response(channel(thread, 1), 201), _response(status=204),
+                _response({"id": thread, "user_id": target}), _response(channel(thread)), _response(),
+            ]
+
+        self.online.side_effect = self.real_send
+        with patch.object(worker.threads, "HTTPSConnection", autospec=True) as factory:
+            client = factory.return_value
+            client.getresponse.side_effect = [*exchange(tids[0]), *exchange(tids[1])]
+            self.dispatch()
+            self.dispatch(1)
+            self.dispatch(31)
+            self.dispatch(65)
+            calls = [c.args for c in client.request.call_args_list]
+            self.assertEqual(16, len(calls))
+            for n, (thread, key) in enumerate(zip(tids, ids)):
+                part = calls[n * 8:n * 8 + 8]
+                self.assertEqual(("POST", f"/api/v10/channels/{parent}/threads"), part[3][:2])
+                self.assertEqual(("PUT", f"/api/v10/channels/{thread}/thread-members/{target}"), part[4][:2])
+                self.assertEqual(("POST", f"/api/v10/channels/{thread}/messages"), part[7][:2])
+                body = json.loads(part[7][2])
+                self.assertEqual({"parse": [], "users": [target]}, body["allowed_mentions"])
+                self.assertEqual(body["content"], f"<@{target}> You've been invited to a game\n{ORIGIN}/#/invitations/{key}")
+                self.assertNotIn(self.code, body["content"])
+            self.assertEqual(200, self.target.post(INBOX + ids[0] + "/accept").status_code)
+            current = channel(tids[0])
+            archived = dict(current, thread_metadata={**current["thread_metadata"], "archived": True})
+            client.getresponse.side_effect = [_response(current), _response(archived)]
+            with patch.object(lifecycle, "time", return_value=time()+70):
+                self.assertTrue(lifecycle.cleanup_one(self.store, _pending_invites, worker.threads.archive))
+            self.assertEqual(("PATCH", f"/api/v10/channels/{tids[0]}"), client.request.call_args.args[:2])
+            self.assertEqual({"archived": True}, json.loads(client.request.call_args.args[2]))
+            self.assertEqual([ids[1]], [row["id"] for row in self.inbox(self.target)])
+
+    def test_existing_links_receive_friend_notices_without_a_settings_write(self):
+        self.host = self.login(DiscordIdentity("456789012345678901", "Host"))
+        public = self.target.get("/api/v1/me/profile/community").json()["profile"]["id"]
+        path = f"/api/v1/profiles/{public}/friend"
+        key = self.host.put(path).json()["friendship"]["id"]
+        self.dispatch()
+        self.private.assert_called_once()
+        notice = self.private.call_args.args[0]
+        self.assertTrue(notice.friend_request)
+        self.assertEqual(notice.recipient_id, IDENTITY.provider_id)
+        self.assertEqual(notice.lobby_url, ORIGIN + "/#/friend-requests/" + key)
+        self.assertEqual(200, self.target.delete("/api/v1/me/profile/friends/" + key + "?expected=received").status_code)
+
+    def test_legacy_online_queue_migration_preserves_user_choice_and_stops_attempted_deliveries(self):
+        with self.store._connection(write=True) as db:
+            db.execute("DROP TABLE discord_invite_queue")
+            db.execute("DROP TABLE discord_invite_preferences")
+            db.execute("""CREATE TABLE discord_invite_preferences (
+                guest_id TEXT PRIMARY KEY, provider_id TEXT UNIQUE, next_post REAL DEFAULT 0)""")
+            db.execute("""CREATE TABLE discord_invite_queue (
+                invite_id TEXT PRIMARY KEY, guest_id TEXT, attempts INTEGER DEFAULT 0, due REAL DEFAULT 0, first_attempt REAL)""")
+            db.execute("INSERT INTO discord_invite_preferences VALUES (?, ?, 0)", (self.guest, IDENTITY.provider_id))
+            db.execute("INSERT INTO discord_invite_queue VALUES (?, ?, 1, 0, ?)", ("f" * 32, self.guest, time()))
+            worker.initialize(db)
+            self.assertEqual(1, db.execute("SELECT reserved FROM discord_invite_queue").fetchone()[0])
+            self.assertEqual(1, db.execute("SELECT enabled FROM discord_invite_preferences").fetchone()[0])
+            db.execute("UPDATE discord_invite_preferences SET enabled = 0")
+            worker.initialize(db)
+        self.assertFalse(self.target.get(PREFERENCE).json()["enabled"])
