@@ -40,6 +40,66 @@ Verify the copied binary's checksum, ABI and smoke result under the receiving
 interpreter. Route changed Rust inputs to a single builder and keep unrelated
 Python development moving. Record build, install and test durations separately.
 
+### Reuse a build on the same machine
+
+When only non-native inputs changed, compare the complete set of native source
+paths and byte hashes with the verified build receipt. Include Cargo manifests,
+locks, build scripts, toolchain, target, flags, interpreter and ABI. Recheck the
+binary digest and run the normal import and smoke checks in the receiving
+checkout. Issue a new consumer receipt bound to its commit, tree and original
+build receipt. Rebuild on any mismatch or incomplete proof. Keep prior test
+results attached to their original sources.
+
+### Freeze the gate before staging
+
+Before any writer stages a gate, preserve the reviewed template bytes in a
+private file named by SHA-256. Verify the copy and bind every reader to that
+file. Record the rendered gate and configuration hashes separately. Check
+the expected inputs before launch and at exit. Treat drift as an invalid run.
+
+Try a changed runner in a separate directory with the same frozen inputs.
+Compare selector IDs, ordered subcases, failures and provenance with the
+current runner. On disagreement, keep both records and use the last verified
+runner. If a live gate needs restoration, the authorized writer must verify the
+lease, drain consumers and match the installed bytes before restoring the
+saved original. Stop on unknown bytes or ownership.
+
+### Verify the actual producer
+
+Read each changed Python file as bytes and compile it before handoff. Require
+the existing class and method names to survive unless a reviewed one-to-one
+mapping preserves every obligation. Compare discovered IDs to both the sealed
+checklist and all prior evidence declarations. Check helpers against the
+test framework's own instance attributes. A method called `_outcome`, for
+example, collides with `unittest.TestCase` state.
+
+Before an expensive run, collect the exact parameter identities with the
+producer's serializer. Give every subcase a unique, stable JSON label. Include
+the distinguishing seat, action or option so two different cases never share
+one token. Keep the real value in the operation under test, including malformed
+payloads. A passing unlabelled suite cannot establish a complete case receipt.
+
+Verify both environments through the same CPython, native library and catalog
+reader that will run the tests.
+
+* For a pinned job, check the absolute database path and byte hash against
+  the independently sealed baseline. Compare the SQLite metadata for the
+  Oracle source, Oracle projection and rulings with that baseline. Pass the
+  database path as `MTG_CARD_DB` and `QUORUNE_PINNED_CARD_DB`, plus the verified
+  **Oracle source** digest as `QUORUNE_PINNED_ORACLE_SHA256`.
+* For a compact job, set `MTG_CARD_DB` to the sealed compact catalog and remove
+  both pinned variables. Verify the effective child environment before running
+  a test that creates a temporary database. Keep the parent's settings intact.
+* Exercise collection, process completion, typed failures and reconciliation
+  in the controller's isolated environment. Validate the exact terminal schema.
+  A successful terminal has the execution ID, work digest and zero exit code.
+  The producer adds `incomplete` only for an incomplete result.
+
+On a setup failure, distinguish an unchanged retry from a material change.
+Retain failed work and the original dispatch. A changed environment needs a
+new candidate input map, complete paired jobs and independent review. Keep
+each receipt attached to its original dispatch.
+
 ## Stay on the dispatch path
 
 1. Reconcile pending requests against native observations. Finish durable handoffs, issue exact tester receipts and resolve current holds. Verify actual writes, the exact submission, unresolved writes and the acknowledgement before allowing reuse.
@@ -68,6 +128,29 @@ With an explicit measured overhead, two good samples can admit bounded model-onl
 
 The starting 16 roles and expansion toward 20 are conditional on qualified supply, first-pass results and service capacity. Record occupied roles by actual observation. Do not use lifetime launch counts, review questions or thread availability to claim author throughput.
 
+### Trial batch sizes at the point of admission
+
+Release each qualified pair as it becomes ready. In the first comparison,
+eight author starts in groups of four took a median 66 seconds from approval.
+Five exceeded one minute. Across the following eight starts in pairs the
+median was 45 seconds and all eight started within a minute. These small groups
+differed in prompt size and mechanic. Use this as a starting interval and
+repeat the comparison against the full acceptance clock.
+
+Measure the age of the verification queue before admitting another cohort.
+Preflight first and focus repairs on failed cases and affected controls.
+While one candidate is frozen, keep the next owner patches in an isolated
+checkout. When the queue is full, assign spare capacity to unresolved
+dependencies, realistic negative controls, test timing and independent
+inspection. Preserve a clean exact candidate for final review.
+
+Before overlap, sample available physical memory and commit headroom, CPU,
+disk and actual slot holders. Reserve the combined memory and one slot per
+test process. Each catalog needs a separate interpreter, verified database,
+process log and terminal. Serialize any writer to a shared fixture. Compare
+time from first reservation through the last receipt, including all retries
+and review. A faster start or a higher process count alone earns no credit.
+
 ## Measure complete delivery
 
 Before implementation, freeze the canonical ID, baseline status, source and
@@ -92,6 +175,21 @@ input, uncached input, output and runtime by role. With zero accepted IDs the
 per-card token cost is undefined. Keep waits distinct from signed progress.
 Compare matched families over repeated cohorts and keep a change only when
 completed throughput improves without increasing unchecked work.
+
+### Capture the first failure
+
+Stream each failure with its source, catalog, method, subcase and traceback.
+Send the first reproducible case to its owner while the remaining checks run.
+Keep setup failures separate from failed assertions. After a repair, retest
+every failed method with its full parameter set and the affected regression
+controls on the new source. Check collection and terminal receipts. Retain
+both full catalog suites and the independent review.
+
+Compare matched cohorts from the original session start through acceptance.
+Record time to the first actionable failure, repair handoff, verified retest
+and final decision. Include queueing, setup, duplicate work and invalid runs.
+Keep a change only if repeated comparisons improve net accepted IDs per hour
+without lost coverage or a growing verification queue.
 
 ## Report and stop
 
