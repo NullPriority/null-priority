@@ -1169,6 +1169,11 @@ class TurnStepOwner:
         self._host._complete_draw_step_entry(active)
 
     def _expire_boundary(self, duration: ContinuousEffectDuration) -> None:
+        if duration is ContinuousEffectDuration.UNTIL_END_OF_COMBAT and self.state.delayed_triggers:
+            from .rules.delayed_counter_shapes import WATCH_FIELD, expire_combat_counters
+
+            if any(WATCH_FIELD in row.condition for row in self.state.delayed_triggers):
+                expire_combat_counters(self._host)
         from .continuous_effect_state import consume_continuous_effects
 
         expired = [
