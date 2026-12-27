@@ -1115,6 +1115,9 @@ def _create_spell_item(
         card.annotations.pop("temporary_play_permission", None)
     if existing_item is None:
         from ...opponent_library_exile import consume_free_one_batch
+        from ..random_hand_exile_cast import commit_cast as commit_random_hand_exile_cast
+        if card.zone == "exile":
+            commit_random_hand_exile_cast(host.state, proposal.seat, card)
         consume_free_one_batch(host.state, proposal.seat, card)
         from ..memory_vampire import (
             MEMORY_VAMPIRE_MARKER_FIELD,
