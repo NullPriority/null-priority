@@ -335,6 +335,8 @@ def _quantity_followup_plan(plan: IntentPlan) -> bool:
         or isinstance(intent, ImpulseAccessIntent) and intent.schema_version in REPLACEMENT_RESUMABLE_IMPULSE_VERSIONS
         or isinstance(intent, DealFixedDamageSetIntent) and intent.gain_life_from_dealt
         or isinstance(intent, RemoveCountersIntent) and (intent.gain_life_from_removed or intent.mana_from_removed_charge)
+        or (isinstance(intent, DomainEffectIntent) and intent.operation == "bounce"
+            and "return_artifact_counter_version" in intent.effect)
         or isinstance(intent, ReturnPermanentToOwnerHandIntent) and (intent.draw_if_previously_controlled or intent.offer_plains_search)
         or (isinstance(intent, MovePublicZoneSetIntent) and isinstance(intent.spec, FixedMixedZoneExileSpec)
             and intent.spec.scope is MixedZoneExileScope.CONTROLLER_HAND_DRAW_AND_PLAY)

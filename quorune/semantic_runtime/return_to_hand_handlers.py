@@ -39,6 +39,30 @@ class ReturnPermanentToOwnerHandHandler:
         effect: Mapping[str, Any],
         context: ReadOnlyHandlerContext,
     ) -> IntentPlan:
+        from ..rules.entry_return_capability_shapes import ARTIFACT_RETURN_VERSION_FIELD
+
+        if ARTIFACT_RETURN_VERSION_FIELD in effect:
+            from .domain_intent import DomainEffectIntent
+
+            if (type(effect[ARTIFACT_RETURN_VERSION_FIELD]) is not int
+                    or effect[ARTIFACT_RETURN_VERSION_FIELD] != 1 or context.source is None):
+                raise SemanticNodeError("Artifact return needs its bound source and exact version")
+            if effect.get("card") is None:
+                if set(effect) != {"op", "card", ARTIFACT_RETURN_VERSION_FIELD} or effect["op"] != self.operation:
+                    raise SemanticNodeError("Untargeted return cannot carry a replacement or rider")
+                ref, reason, selections = None, context.default_reason, ()
+            else:
+                fields = validate_direct_target_effect(
+                    effect, context, operation=self.operation, reference_field="card",
+                    family_label="Artifact return", allow_replacement_selections=True,
+                    additional_allowed_fields=(ARTIFACT_RETURN_VERSION_FIELD,),
+                )
+                ref, reason, selections = fields.object_ref, fields.reason, fields.replacement_selections
+            bound = {"op": self.operation, "card": ref, ARTIFACT_RETURN_VERSION_FIELD: 1,
+                     "stack_ref": context.source.stack_ref, "_replacement_selections": selections}
+            return IntentPlan(operation=self.operation, handler_id=self.handler_id, intents=(
+                DomainEffectIntent(actor=context.actor, operation=self.operation, effect=bound, reason=reason),
+            ))
         if CONTROLLED_RETURN_DRAW_FIELD in effect and (
             type(effect[CONTROLLED_RETURN_DRAW_FIELD]) is not int or effect[CONTROLLED_RETURN_DRAW_FIELD] != 1
         ):
