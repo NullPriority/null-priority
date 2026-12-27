@@ -93,11 +93,23 @@ def resolve_composition_departure(owner,object_id,destination,*,reason,position=
 
 
 def resolve_composition_departure_batch(owner,changes,*,reason,replacement_selections,transition_kinds,
-        prepared_replacements,damage_clears=()):
+        prepared_replacements,damage_clears=(),command_return=None):
     from .zone_trigger_events import normalized_transition_kind_map
     from .composition_state_based_order import take_prepared_composition_departures
     from .composition_departure_commit import commit_prepared_composition_departures
     kinds=normalized_transition_kind_map(changes,transition_kinds)
+    if command_return is not None:
+        from .composition_departure_batch import prepare_composition_departure_batch
+
+        if (_SELECTION.get() is not None or damage_clears or kinds or replacement_selections
+                or prepared_replacements is not None):
+            raise GameRuleError("A command return cannot consume an existing physical choice")
+        batch = prepare_composition_departure_batch(
+            owner, changes, reason=reason, command_return=command_return,
+        )
+        if batch.request.decisions:
+            raise GameRuleError("Direct command return cannot silently assign a sticker successor")
+        return list(commit_prepared_composition_departures(owner, batch.with_orders(())))
     physical=take_prepared_composition_departures(changes,reason,kinds,prepared_replacements)
     if physical is not None:
         return list(commit_prepared_composition_departures(owner,physical,damage_clears=damage_clears))

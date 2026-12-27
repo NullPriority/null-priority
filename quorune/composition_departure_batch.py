@@ -112,9 +112,59 @@ class PreparedCompositionDepartureBatch:
                 raise GameRuleError('A prepared physical batch changed its current incarnation or physical store')
 
 
+def prepare_command_return(owner, changes, snapshot):
+    """Seal every targeted commander's direct departure before detaching any member."""
+    from .commander_zones import capture_composed_commander_zone_components
+    from .composition_storage import validate_composition_membership
+    from .public_zone_moves import PublicZoneMoveSnapshot, target_player_commander_return_spec
+    from .public_zone_moves_resolution import snapshot_public_zone_move_set
+    from .semantic_runtime.zone_replacements import prepare_zone_change_replacement_batch
+
+    if type(snapshot) is not PublicZoneMoveSnapshot or not snapshot.objects:
+        raise GameRuleError("Direct command movement requires a nonempty commander snapshot")
+    actor = snapshot.spec.target_seat
+    if (actor not in owner.host.active_seats
+            or snapshot.spec != replace(target_player_commander_return_spec(), target_seat=actor)
+            or tuple(changes) != tuple((row.object_id, "command") for row in snapshot.objects)):
+        raise GameRuleError("Direct command movement requires the exact targeted commander set")
+    if snapshot != snapshot_public_zone_move_set(owner.host, actor=actor, spec=snapshot.spec):
+        raise GameRuleError("The current commander set differs from the announced identities")
+    try:
+        validate_composition_membership(owner.state)
+        designations = []
+        for row in snapshot.objects:
+            card = owner.state.cards.get(row.object_id)
+            if (not row.matches_row(card) or row.controller != actor or card.zone != "battlefield"
+                    or card.phased_out or card.is_commander is not True):
+                raise GameRuleError("A commander left the targeted player's current battlefield")
+            owner._preflight_departure(card)
+            if card.permanent_composition is not None:
+                parts = capture_composed_commander_zone_components(card)
+                if not parts:
+                    raise GameRuleError("A composed commander requires its designated physical cards")
+                designations.extend(part.designation_id for part in parts)
+            else:
+                if not card.is_card_object or card.is_token:
+                    raise GameRuleError("An ordinary commander must be a physical card")
+                designations.append(card.commander_designation_id)
+        if (any(type(value) is not str or not value for value in designations)
+                or len(set(designations)) != len(designations)):
+            raise GameRuleError("Every returning commander needs a unique designation")
+    except ValueError as exc:
+        raise GameRuleError(str(exc)) from exc
+    prepared = prepare_zone_change_replacement_batch(owner.host, changes, error_type=GameRuleError)
+    owner._validate_prepared_batch(changes, prepared)
+    if any(plan.destination != "command" or plan.entry_prohibited or plan.event is None
+           or plan.event.payload.get("destination") != "command" or plan.event.applied_effects or plan.counter_events
+           or plan.transition_kind is not ZoneTransitionKind.ORDINARY
+           or plan.state_revision != owner.state.revision for plan in prepared.values()):
+        raise GameRuleError("The direct commander set cannot split or change destinations")
+    return prepared
+
+
 def prepare_composition_departure_batch(owner,changes,*,reason,transition_kinds=None,
         prepared_replacements=None,actor=None,position='top',replacement_selections=(),discard_effect_origin=None,
-        ordered_sacrifice=False):
+        ordered_sacrifice=False, command_return=None):
     """Read all destinations, physical stores and LKI before offering any order."""
     from .composition_departure_commit import _prepare
     from .composition_replacements import composition_ordering_principal
@@ -125,6 +175,14 @@ def prepare_composition_departure_batch(owner,changes,*,reason,transition_kinds=
     if len({oid for oid,_ in changes})!=len(changes):raise GameRuleError('Physical batch subjects must be distinct')
     if prepared and set(prepared)!={oid for oid,_ in changes}:
         raise GameRuleError('Physical batch replacements do not cover every subject')
+    direct = {}
+    if command_return is not None:
+        if (prepared_replacements is not None or kinds or actor is not None or position != "top"
+                or replacement_selections or ordered_sacrifice or discard_effect_origin is not None):
+            raise GameRuleError("A direct commander departure cannot use an external physical plan")
+        prepared = prepare_command_return(owner, changes, command_return)
+        actor = command_return.spec.target_seat
+        direct = {row.object_id: row for row in command_return.objects}
     sources=capture_departure_trigger_sources(owner.host,semantic_events=True,origin='battlefield')
     groups=[]
     for object_id,destination in changes:
@@ -139,7 +197,8 @@ def prepare_composition_departure_batch(owner,changes,*,reason,transition_kinds=
         storage=root.permanent_composition
         if storage is not None:
             _root,_storage,plan=_prepare(owner,object_id,destination,storage.topology.physical_object_ids,
-                None,current_actor,reason,position,replacement_selections,kind,prepared.get(object_id))
+                None,current_actor,reason,position,replacement_selections,kind,prepared.get(object_id),
+                command_member=direct.get(object_id))
         else:
             plan=owner._prepare_move(root,destination,controller=None,tapped=None,entry_pay_life=False,
                 enter_face=None,battle_protector=None,aura_target_ref=None,resolving_as_aura_spell=False,
@@ -148,6 +207,9 @@ def prepare_composition_departure_batch(owner,changes,*,reason,transition_kinds=
                 transition_kind=kind, discard_effect_origin=discard_origin)
         if plan is None or isinstance(plan,CardInstance) or plan.destination=='battlefield' or plan.prepared_life_payment is not None:
             raise GameRuleError('Physical batch requires represented departures without entry or life-payment side effects')
+        if direct and (not direct[object_id].matches_row(root) or plan.destination != "command"
+                       or root.is_commander is not True or root.phased_out):
+            raise GameRuleError("A direct command departure changed its subject or destination")
         chooser=composition_ordering_principal(owner.host,root,plan.prepared_replacement,current_actor)
         departure=capture_simultaneous_departure(owner.host, root, source_snapshot=sources)[1]
         if storage is not None:

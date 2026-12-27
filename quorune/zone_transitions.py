@@ -1797,6 +1797,7 @@ class ZoneTransitionOwner:
         battle_protectors: Mapping[str, str] | None = None,
         timestamp_orders: tuple[tuple[str, tuple[str, ...]], ...] | None = None,
         triggered_movement_cause=None,
+        command_return=None,
     ) -> list[CardInstance]:
         for object_id, _destination in changes:
             card = self.state.cards.get(object_id)
@@ -1815,6 +1816,17 @@ class ZoneTransitionOwner:
                 raise GameRuleError("Private exile requires its typed batch")
             private_top_exile.validate(self.host, changes)
         changes, transition_kinds = filter_prohibited_zone_transitions(self.host, changes, transition_kinds, triggered_movement_cause)
+        if command_return is not None:
+            if (replacement_selections or transition_kinds or prepared_replacements is not None
+                    or damage_clears or publish_events is not True or require_graveyard_order
+                    or any(value is not None for value in (
+                        tapped, tapped_by_object, entry_pay_life, destination_controllers, effect_entry_counters,
+                        entry_characteristic_additions, aura_target_refs, equipment_entry_targets, entry_faces,
+                        entry_instructions, attacking_entries, blocking_entries, library_order, library_positions,
+                        graveyard_orders, discard_effect_origin, putting_players, exiling_controllers,
+                        private_top_exile, simultaneous_life, battle_protectors, timestamp_orders, triggered_movement_cause,
+                    ))):
+                raise GameRuleError("A direct command return cannot carry choices or unrelated movement options")
         positions = dict(library_positions or {})
         if positions and (library_order is not None or any(
                 (oid, LIBRARY_ZONE) not in changes or position not in ("top", "bottom")
@@ -1853,7 +1865,10 @@ class ZoneTransitionOwner:
             from .composition_ordering import resolve_composition_departure_batch
             return resolve_composition_departure_batch(self,changes,reason=reason,replacement_selections=replacement_selections,
                 transition_kinds=transition_kinds,prepared_replacements=prepared_replacements,
-                damage_clears=damage_clears)
+                damage_clears=damage_clears,command_return=command_return)
+        if command_return is not None:
+            from .composition_departure_batch import prepare_command_return
+            prepared_replacements = prepare_command_return(self, changes, command_return)
         kinds = normalized_transition_kind_map(changes, transition_kinds, discard_effect_origin=discard_effect_origin)
         controllers = dict(destination_controllers or {})
         aura_targets = dict(aura_target_refs or {})
