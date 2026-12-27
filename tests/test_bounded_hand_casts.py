@@ -1315,3 +1315,909 @@ class OriginalCombatHandFreeCastTests(InheritedNativeFixture, unittest.TestCase)
         with patch.object(owner, "_permits_proposed_spell", side_effect=capped):
             with self.assertRaises(AssertionError):
                 self._reach_private_resolution()
+
+
+class HiddenHandGuessTests(InheritedNativeFixture, unittest.TestCase):
+    """CR 402.3, 603.2, 608.2g, 709.4 and rulings 25515–25521."""
+
+    name = "Master of Predicaments"
+    oracle = "503447d9-2489-46d7-b5aa-a14bbb22dcc8"
+    text = ("Flying\nWhenever this creature deals combat damage to a player, choose a card in your hand. "
+            "That player guesses whether the card's mana value is greater than 4. "
+            "If the player guessed wrong, you may cast the card without paying its mana cost.")
+    viewers = ("pilot:B", "pilot:C", "pilot:D", "spectator")
+    decline = {"action_id": "choose", "choice": "decline"}
+    reject_unchanged = AnnouncedXHandCastNativeTests.reject_unchanged
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        cards, rulings = [], []
+        for filename, wanted in (
+            ("pinned-ci-backfill-part-01", {cls.name}),
+            ("combat-prevention-source-scopes", {"Stifle", "Counterspell", "Fireshrieker", "Momentary Blink"}),
+            ("attacking-player-quantity", {"Giant Spider", "Jace Beleren"}),
+            ("combat-player-creature-damage", {"Fog"}),
+            ("combat-surveil-land-return", {"Invasion of Zendikar // Awakened Skyclave"}),
+            ("own-combat-entwine", {"Savage Beating"}),
+        ):
+            source = json.loads((FIXTURE.parent / f"{filename}-cards.json").read_bytes())
+            selected = [row for row in source["cards"] if row["name"] in wanted]
+            if {row["name"] for row in selected} != wanted:
+                raise AssertionError(f"Incomplete fixture selection in {filename}")
+            cards.extend(selected)
+            ids = {card["oracle_id"] for card in selected}
+            rulings.extend(row for row in source["rulings"] if row["oracle_id"] in ids)
+        fixture = folder / "hand-guess.json"
+        fixture.write_text(json.dumps({
+            "schema_version": 1, "fixture_kind": "public_exact-list_card_data",
+            "source": "Combat hand choice and legal child spell fixtures", "cards": cards, "rulings": rulings,
+        }), encoding="utf-8")
+        path = folder / "hand-guess.sqlite3"
+        build_fixture_database([FIXTURE.parent / "bound-effect-program-cards.json", FIXTURE, fixture], path)
+        finish_bound_native_database(cls, path, deck_name="Private hand guesses")
+
+    def _table(self, *children, controller="A", seats="ABCD"):
+        from copy import deepcopy
+        from common import keep_all
+        from quorune import CommanderSession, GameConfig
+
+        game = CommanderSession.create(
+            self.db, {seat: deepcopy(self.deck) for seat in seats}, first_player=controller,
+            seed=503447, config=GameConfig(seed=503447, auto_pass_empty_priority=False),
+        )
+        keep_all(game)
+        game.engine.permissions.invalidate_current()
+        game.state.pending_decision = None
+        for oid in tuple(game.state.players[controller].zones["hand"]):
+            game.engine.move_card(oid, "library", log=False)
+        source = self.add(game.engine, self.name, seat=controller, ref="sphinx")
+        source.acquired_control_turn_count = -1
+        cards = [self.add(game.engine, name, seat=controller, zone="hand", ref=f"secret-{i}")
+                 for i, name in enumerate(children)]
+        return game, source, cards
+
+    def _ok(self, game, seat, command):
+        return scenario.accepted_action(self, game.act, "pilot:" + seat, command)
+
+    def _declare(self, game, source, defender="B", others=()):
+        seat = source.controller
+        scenario.prepare_checkpoint(self, game, source, actor=seat, active=seat)
+        self.until(game, lambda g: g.state.pending_decision.kind == "combat.attackers")
+        self._ok(game, seat, {"action_id": "attack", "attackers": {source.ref: defender, **dict(others)}})
+        self.assertEqual(0, self.trigger_count(game, source))
+
+    def _hit(self, game, source, defender="B"):
+        life = game.state.players[defender].life
+        self._declare(game, source, defender)
+        self.until(game, lambda g: self.trigger_count(g, source) == 1)
+        self.assertEqual(life - 4, game.state.players[defender].life)
+        trigger = game.state.stack[-1]
+        self.assertEqual(("triggered_ability", [], defender, 4), (
+            trigger.kind, trigger.targets, trigger.context["target"], trigger.context["amount"],
+        ))
+        return trigger
+
+    def _context(self, game, seat):
+        pending = game.state.pending_decision
+        self.assertEqual(("semantic.choice", [seat]), (pending.kind, pending.actors))
+        return game.packet("pilot:" + seat, full=True)["decision"]["ctx"]
+
+    def _select(self, game, card, seat="A"):
+        self._ok(game, seat, {"action_id": "choose", "objects": [card.ref]})
+
+    def _answer(self, game, guess="greater", seat="B", controller="A"):
+        self._ok(game, seat, {"action_id": "choose", "guess": guess})
+        return self._context(game, controller)["cast_options"]
+
+    def _offer(self, game, source, child, guess="greater"):
+        self._hit(game, source)
+        self.resolve(game)
+        self._select(game, child)
+        return self._answer(game, guess)
+
+    @staticmethod
+    def _cast(option, **fields):
+        return {"action_id": "choose", "choice": "cast",
+                "cast": {"card": option["card"], "cost_option": option["id"], **fields}}
+
+    def test_handguess_pinned_face_rulings_and_lowering(self):
+        from hashlib import sha256
+        from quorune.bounded_hand_cast_model import hidden_hand_guess_effect
+
+        record = self.db.by_oracle_id(self.oracle)
+        self.assertEqual((self.name, "{3}{U}{U}", "4", "4", "Creature — Sphinx", self.text), (
+            record.name, record.mana_cost, record.power, record.toughness, record.type_line, record.oracle_text,
+        ))
+        comments = sorted(r.comment for r in self.db.rulings(record) if r.source == "wotc")
+        self.assertEqual(7, len(comments))
+        self.assertEqual("6b54c81105ee584a7f851af9bc4d80620f09ce82d8a7609a09f48ebfaf770a0e",
+                         sha256("\n".join(comments).encode()).hexdigest())
+        for profile in self.registry.profiles:
+            with self.subTest(profile=profile):
+                ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile=profile)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                face, = ir.faces
+                flying, hit = face.nodes
+                self.assertEqual(self.text.splitlines(), [self.text[n.span.start:n.span.end] for n in face.nodes])
+                self.assertIn("combat.block.flying", flying.capability_closure)
+                self.assertTrue(flying.lowerable and hit.lowerable)
+                self.assertEqual(("battlefield", "damage.dealt.self", None, (hidden_hand_guess_effect(),)),
+                                 (hit.active_zone, hit.event, hit.target_schema, tuple(hit.effects)))
+
+    def test_handguess_neighboring_grammar_rejected(self):
+        card = self.db.by_oracle_id(self.oracle)
+        for original, change in (
+            ("deals combat damage to a player", "attacks"), ("a player,", "an opponent,"),
+            ("That player", "Target player"), ("your hand", "their hand"), ("choose", "reveal"),
+            ("card's", "cards'"), ("greater than 4", "greater than 3"), ("wrong", "right"),
+            ("you may cast", "you cast"), ("the card without", "a card without"),
+            ("choose a card in your hand. ", ""), ("That player", "Choose a card in your hand. That player"),
+            ("mana cost.", "mana cost. Draw a card."),
+        ):
+            with self.subTest(change=change):
+                mutant = replace(card, oracle_text=self.text.replace(original, change))
+                self.assertNotEqual("exact", compile_oracle_card(mutant, capability_registry=self.registry).status)
+
+    def test_handguess_hand_value_x_zero_and_split_sum(self):
+        from quorune.rules.hidden_hand_guess import hand_mana_value
+
+        game, _, cards = self._table("Stonecoil Serpent", "Far // Away", "Wear // Tear")
+        self.assertEqual([0, 5, 3], [hand_mana_value(game.engine, card) for card in cards])
+
+    def test_handguess_front_characteristics_outside_stack(self):
+        from quorune.rules.hidden_hand_guess import hand_mana_value
+
+        game, _, cards = self._table("Jwari Disruption // Jwari Ruins", "Brazen Borrower // Petty Theft")
+        self.assertEqual([2, 3], [hand_mana_value(game.engine, card) for card in cards])
+        self.assertTrue(all(card.zone == "hand" and not card.active_face for card in cards))
+
+    def test_handguess_combat_flying_and_blockers(self):
+        for name, legal in (("Grizzly Bears", False), ("Wind Drake", True), ("Giant Spider", True)):
+            with self.subTest(name=name):
+                game, source, _ = self._table()
+                blocker = self.add(game.engine, name, seat="B")
+                # Ensure there is a legal blocker even when testing a ground creature.
+                self.add(game.engine, "Wind Drake", seat="B", ref="reserve")
+                self._declare(game, source)
+                self.until(game, lambda g: g.state.pending_decision.kind == "combat.blockers")
+                command = {"action_id": "block", "blocks": {blocker.ref: source.ref}}
+                if legal:
+                    self._ok(game, "B", command)
+                    self.until(game, lambda g: g.state.phase == "postcombat_main")
+                    self.assertEqual(40, game.state.players["B"].life)
+                    self.assertEqual(0, self.trigger_count(game, source))
+                else:
+                    self.reject_unchanged(game, command, "pilot:B")
+
+    def test_handguess_unblocked_damage_and_trigger(self):
+        game, source, _ = self._table("Island")
+        hit = self._hit(game, source)
+        self.assertEqual(("damage.dealt", True, source.logical_object_id), (
+            hit.context["event"], hit.context["combat"], hit.context["source_logical_object_id"]))
+        self.assertEqual(36, game.state.players["B"].life)
+        self.assertNotIn("_receipt", hit.context)
+        self.assertEqual(["A"], self.resolve(game).actors)
+
+    def test_handguess_positive_damage_only(self):
+        from quorune.rules.hidden_hand_guess import hand_guess_options
+
+        game, source, _ = self._table("Hill Giant")
+        other = self.add(game.engine, "Grizzly Bears")
+        other.acquired_control_turn_count = -1
+        scenario.prepare_checkpoint(self, game, source)
+        self.attack(game, [(other, "B")])
+        self.until(game, lambda g: g.state.players["B"].life == 38)
+        self.assertEqual(0, self.trigger_count(game, source))
+        game, source, _ = self._table("Hill Giant")
+        hit = self._hit(game, source)
+        self.resolve(game)
+        effect = game.state.pending_decision.continuation["effect"]
+        for mutation in ({"amount": 0}, {"amount": -1}, {"amount": True}, {"combat": False},
+                         {"target_kind": "battle"}, {"source_object_id": other.object_id}):
+            hit = game.state.stack[-1]
+            with self.subTest(mutation=mutation), patch.dict(hit.context, mutation), self.assertRaises(GameRuleError):
+                hand_guess_options(game.engine, hit, "A", effect)
+
+    def test_handguess_prevention_and_nonplayer_exclusions(self):
+        for battle in (False, True):
+            game, source, _ = self._table("Hill Giant")
+            if battle:
+                target = self.add(game.engine, "Invasion of Zendikar // Awakened Skyclave", seat="C")
+                target.battle_protector = "B"
+            else:
+                target = self.add(game.engine, "Jace Beleren", seat="B")
+            counter = "defense" if battle else "loyalty"
+            target.counters[counter] = 8
+            self._declare(game, source, target.ref)
+            self.until(game, lambda g: g.state.cards[target.object_id].counters[counter] == 4)
+            self.assertEqual(0, self.trigger_count(game, source))
+        game, source, (fog,) = self._table("Fog")
+        self.add(game.engine, "Forest")
+        self._declare(game, source)
+        self.cast_for(game, "A", fog)
+        self.resolve_top(game)
+        self.until(game, lambda g: g.state.phase == "postcombat_main")
+        self.assertEqual((40, 0), (game.state.players["B"].life, self.trigger_count(game, source)))
+
+    def test_handguess_damage_recipient_and_repeat_hits(self):
+        from quorune.attachments import attach_objects
+
+        game, source, _ = self._table()
+        equipment = self.add(game.engine, "Fireshrieker")
+        attach_objects(game.state.cards, equipment, source, source_timestamp=equipment.zone_timestamp,
+                       players=game.state.players)
+        first = self._hit(game, source, "C")
+        self.assertIsNone(self.resolve(game))
+        self.until(game, lambda g: self.trigger_count(g, source) == 1)
+        second = game.state.stack[-1]
+        self.assertNotEqual(first.ref, second.ref)
+        self.assertEqual(("C", 32, 40), (second.context["target"], game.state.players["C"].life,
+                                        game.state.players["B"].life))
+
+    def test_handguess_apnap_counter_and_source_lki(self):
+        for name in ("Stifle", "Unsummon", "Momentary Blink"):
+            with self.subTest(name=name):
+                game, source, (child, response) = self._table("Hill Giant", name)
+                self.add(game.engine, "Island")
+                self.add(game.engine, "Plains")
+                hit = self._hit(game, source)
+                self.assertEqual("A", hit.controller)
+                self.assertEqual([], hit.targets)
+                old = source.logical_object_id
+                self.cast_for(game, "A", response, [hit.ref if name == "Stifle" else source.ref])
+                self.resolve_top(game)
+                if name == "Stifle":
+                    self.assertFalse(game.state.stack)
+                    self.assertEqual("hand", game.state.cards[child.object_id].zone)
+                    continue
+                self.assertNotEqual(old, game.state.cards[source.object_id].logical_object_id)
+                self.assertEqual(old, game.state.stack[-1].context["source_logical_object_id"])
+                self.assertEqual(["A"], self.resolve(game).actors)
+                self._select(game, child)
+                self.assertEqual([child.ref], [option["card"] for option in self._answer(game)])
+
+    def test_handguess_independent_copies_and_controllers(self):
+        game, source, (original,) = self._table("Hill Giant")
+        copied = self.add(game.engine, "Wind Drake", seat="C", zone="hand", ref="copy-secret")
+        hit = self._hit(game, source)
+        copy = game.engine._copy_stack_item(controller="C", target=hit, targets=[], target_groups={}, reason="copy")
+        self.assertEqual(("triggered_ability_copy", "B"), (copy.kind, copy.context["target"]))
+        self.assertEqual(["C"], self.resolve(game).actors)
+        self.reject_unchanged(game, {"action_id": "choose", "objects": [original.ref]}, "pilot:C")
+        self._select(game, copied, "C")
+        copy_option, = self._answer(game, controller="C")
+        self._ok(game, "C", self.decline)
+        self.assertEqual(["A"], self.resolve(game).actors)
+        self._select(game, original)
+        original_option, = self._answer(game)
+        self.assertNotEqual(copy_option["id"], original_option["id"])
+        self.reject_unchanged(game, self._cast(copy_option))
+        self._ok(game, "A", self._cast(original_option))
+        self.assertEqual("hand", game.state.cards[copied.object_id].zone)
+
+    def test_handguess_multiplayer_departure(self):
+        for during in (False, True):
+            game, source, (card,) = self._table("Island")
+            self._hit(game, source)
+            if during:
+                self.resolve(game)
+                self._select(game, card)
+                self.reject_unchanged(game, {"action_id": "concede"}, "pilot:B")
+            else:
+                self.priority(game, "B")
+            self._ok(game, "B", {"action_id": "concede", "choices": {"confirm_concede": True}})
+            self.assertNotIn("B", game.engine.active_seats)
+            self.assertIsNone(self.resolve(game))
+            self.assertFalse(game.state.stack)
+            self.assertEqual("hand", game.state.cards[card.object_id].zone)
+
+    def test_handguess_empty_singleton_and_mandatory_selection(self):
+        game, source, _ = self._table()
+        self._hit(game, source)
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(game.state.stack)
+        game, source, (card,) = self._table("Island")
+        self._hit(game, source)
+        self.assertEqual(["A"], self.resolve(game).actors)
+        for bad in (self.decline, {"action_id": "choose", "objects": []},
+                    {"action_id": "choose", "objects": [card.ref, card.ref]}):
+            self.reject_unchanged(game, bad)
+        self._select(game, card)
+        self.assertEqual([], self._answer(game))
+        self._ok(game, "A", self.decline)
+        self.assertEqual("hand", game.state.cards[card.object_id].zone)
+
+    def test_handguess_current_hand_at_resolution(self):
+        game, source, (gone,) = self._table("Village Rites")
+        victim = self.add(game.engine, "Grizzly Bears")
+        self.add(game.engine, "Swamp")
+        drawn = self.add(game.engine, "Hill Giant", zone="library", ref="new-draw")
+        self._hit(game, source)
+        self.priority(game, "A")
+        offer = self.action(game, "A", gone)
+        self._ok(game, "A", {"action_id": offer["id"], "pay": "auto", "sacrifice_cards": [victim.ref]})
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[drawn.object_id].zone)
+        self.resolve(game)
+        self.reject_unchanged(game, {"action_id": "choose", "objects": [gone.ref]})
+        self._select(game, drawn)
+        self.assertEqual([drawn.ref], [row["card"] for row in self._answer(game)])
+
+    def test_handguess_private_separation_no_zone_change(self):
+        game, source, (card, other) = self._table("Island", "Hill Giant")
+        self._hit(game, source)
+        self.resolve(game)
+        before = tuple(game.state.players["A"].zones["hand"])
+        identity = card.logical_object_id
+        self._select(game, card)
+        self.assertEqual(before, tuple(game.state.players["A"].zones["hand"]))
+        self.assertEqual(identity, game.state.cards[card.object_id].logical_object_id)
+        self.assertEqual(["A"], game.state.cards[card.object_id].known_to)
+        choice = game.state.pending_decision.continuation["effect"]
+        self.assertEqual(identity, choice["_receipt"]["incarnation"])
+        self.assertNotIn(other.ref, json.dumps(choice))
+        for viewer in self.viewers:
+            packet = json.dumps(game.packet(viewer, full=True))
+            for hidden in (card.ref, identity, other.ref, "_receipt", "private_hand_guess_commitment"):
+                self.assertNotIn(hidden, packet)
+
+    def test_handguess_guess_truth_table_and_threshold(self):
+        for seats, controller, responder in (("AB", "A", "B"), ("AB", "B", "A"),
+                                              ("ABCD", "A", "C"), ("ABCD", "B", "D")):
+            game, source, cards = self._table("Stonecoil Serpent", "Wind Drake", "Hill Giant", self.name,
+                                             seats=seats, controller=controller)
+            self._hit(game, source, responder)
+            self.resolve(game)
+            for card, value in zip(cards, (0, 3, 4, 5)):
+                selected = self.replay(game, load=True)
+                self._select(selected, card, controller)
+                for answer in ("greater", "not_greater"):
+                    with self.subTest(seats=seats, seat=controller, answer=answer, value=value):
+                        branch = self.replay(selected, load=True)
+                        options = self._answer(branch, answer, responder, controller)
+                        self.assertEqual((value > 4) != (answer == "greater"), bool(options))
+                        self.assertTrue(all(o["card"] == card.ref for o in options))
+                        self._ok(branch, controller, self.decline)
+                        self.assertFalse(branch.state.stack)
+
+    def test_handguess_damaged_player_is_only_responder(self):
+        game, source, (card,) = self._table("Hill Giant")
+        self._hit(game, source, "D")
+        self.resolve(game)
+        self._select(game, card)
+        ctx = self._context(game, "D")
+        self.assertNotIn(card.ref, json.dumps(ctx))
+        self.assertNotIn("cast_options", ctx)
+        schema = ctx["legal_actions"][0]["choice_schema"]
+        self.assertEqual(["greater", "not_greater"], schema["legal_values"])
+        valid = {"action_id": "choose", "guess": "greater"}
+        for seat in "ABC":
+            self.reject_unchanged(game, valid, "pilot:" + seat)
+        for field in ({"guess": 1}, {"guess": "yes"}, {"guess": ["greater"]}, {"threshold": 3},
+                      {"mana_value": 17}, {"card": card.ref}, {"answer": "not_greater"}):
+            self.reject_unchanged(game, {**valid, **field}, "pilot:D")
+        self._ok(game, "D", valid)
+        self.reject_unchanged(game, valid, "pilot:D")
+
+    def _observation(self, game):
+        def stable(data):
+            if isinstance(data, dict):
+                return {k: stable(v) for k, v in data.items() if k not in {"cap", "token", "expires_at", "capability_token"}}
+            if isinstance(data, list):
+                return [stable(v) for v in data]
+            return data
+
+        packets = []
+        for viewer in self.viewers:
+            # A reconnect has a fresh cursor. Compare the entire view and
+            # projected history, including waiting metadata and event summaries.
+            cursor = "hand-guess-observer-" + viewer
+            game.drop_projection_cursor(cursor)
+            packet = game.packet(viewer, full=True, cursor_key=cursor)
+            packets.append((stable(packet), stable(game.projector.event_page(viewer))))
+        for packet in packets:
+            encoded = json.dumps(packet)
+            for hidden in ("secret-", "_receipt", "private_hand_guess_commitment", "hand-guess:"):
+                self.assertNotIn(hidden, encoded)
+        return packets, len(game.commands), game.state.ref_counters.get("decision")
+
+    def test_handguess_indistinguishable_noncast_traces(self):
+        game, source, cards = self._table(self.name, "Hill Giant", "Island", "Naturalize")
+        self._hit(game, source)
+        self.resolve(game)
+        traces = []
+        for index, card in enumerate(cards):
+            branch = self.replay(game, load=True)
+            trace = [self._observation(branch)]
+            self._select(branch, card)
+            trace.append(self._observation(branch))
+            self.assertEqual(index == 1, bool(self._answer(branch)))
+            trace.append(self._observation(branch))
+            denied = scenario.rejected_action(self, branch.act, "pilot:B", self.decline)
+            trace.append(denied.summary)
+            self._ok(branch, "A", self.decline)
+            trace.append(self._observation(branch))
+            trace.append(self._observation(self.replay(branch, load=True)))
+            traces.append(trace)
+        for trace in traces[1:]:
+            self.assertEqual(traces[0], trace)
+
+    def test_handguess_observer_reconnect_and_public_history(self):
+        game, source, (card,) = self._table("Wind Drake")
+        self._hit(game, source)
+        self.resolve(game)
+        for actor, response in (("A", {"objects": [card.ref]}), ("B", {"guess": "greater"}),
+                                ("A", {"choice": "decline"})):
+            before = self._observation(game)
+            game = self.replay(game, load=True)
+            self.assertEqual(before, self._observation(game))
+            self._ok(game, actor, {"action_id": "choose", **response})
+        self.assertEqual(["A"], game.state.cards[card.object_id].known_to)
+        self.assertNotIn(card.ref, json.dumps([event.to_dict() for event in game.state.events if not event.visibility]))
+        self._observation(game)
+
+    def test_handguess_no_reveal_until_committed_cast(self):
+        game, source, (card,) = self._table("Hill Giant")
+        option, = self._offer(game, source, card)
+        self._observation(game)
+        self.reject_unchanged(game, self._cast(option, cost_option="forged"))
+        self._observation(game)
+        self._ok(game, "A", self._cast(option))
+        for viewer in self.viewers:
+            self.assertIn(card.printed_name, json.dumps(game.packet(viewer, full=True)))
+
+    def test_handguess_wrong_guess_cast_or_decline(self):
+        game, source, (child,) = self._table("Hill Giant")
+        option, = self._offer(game, source, child)
+        self.assertEqual(0, sum(option["requirements"].values()))
+        declined = self.replay(game, load=True)
+        self._ok(declined, "A", self.decline)
+        self.assertEqual("hand", declined.state.cards[child.object_id].zone)
+        self.reject_unchanged(declined, self._cast(option))
+        self._ok(game, "A", self._cast(option))
+        self.assertEqual("stack", game.state.cards[child.object_id].zone)
+        self.assertEqual(["spell"], [item.kind for item in game.state.stack])
+        self.reject_unchanged(game, self._cast(option))
+        self.resolve_top(game)
+        self.assertEqual("battlefield", game.state.cards[child.object_id].zone)
+
+    def test_handguess_chosen_identity_and_zone_change(self):
+        game, source, (first, twin) = self._table("Hill Giant", "Hill Giant")
+        foreign = self.add(game.engine, "Hill Giant", zone="hand", seat="C", ref="other-hand")
+        option, = self._offer(game, source, first)
+        for card in (twin, foreign):
+            self.reject_unchanged(game, self._cast(option, card=card.ref))
+        old = first.logical_object_id
+        game.engine.move_card(first.object_id, "exile")
+        game.engine.move_card(first.object_id, "hand")
+        self.assertNotEqual(old, game.state.cards[first.object_id].logical_object_id)
+        self.reject_unchanged(game, self._cast(option))
+
+    def test_handguess_split_halves_fuse_and_land_boundary(self):
+        game, source, (child,) = self._table("Wear // Tear")
+        artifact = self.add(game.engine, "Sol Ring", seat="B")
+        enchantment = self.add(game.engine, "Impact Tremors", seat="B")
+        options = self._offer(game, source, child)
+        self.assertEqual({"Wear", "Tear"}, {row["face"] for row in options if not row["cast_method"]})
+        fused, = (row for row in options if row["cast_method"] == "fuse")
+        self._ok(game, "A", self._cast(fused, targets=[artifact.ref, enchantment.ref]))
+        self.resolve_top(game)
+        for target in (artifact, enchantment):
+            self.assertEqual("graveyard", game.state.cards[target.object_id].zone)
+        game, source, (child,) = self._table("Jwari Disruption // Jwari Ruins")
+        options = self._offer(game, source, child)
+        self.assertEqual({"Jwari Disruption"}, {row["face"] for row in options})
+        self.reject_unchanged(game, self._cast(options[0], face="Jwari Ruins"))
+
+    def test_handguess_no_alternate_cost_or_nonzero_x(self):
+        for name in ("Stonecoil Serpent", "Cyclonic Rift"):
+            game, source, (card,) = self._table(name)
+            target = self.add(game.engine, "Grizzly Bears", seat="B")
+            option, = self._offer(game, source, card)
+            self.assertNotIn(option["kind"], ("overload", "bestow"))
+            targets = [] if name == "Stonecoil Serpent" else [target.ref]
+            for bad in ({"x": 1}, {"cast_method": "bestow"}, {"cost_option": "overload"}, {"x": True}):
+                self.reject_unchanged(game, self._cast(option, targets=targets, **bad))
+            self._ok(game, "A", self._cast(option, targets=targets))
+            self.assertEqual(0, game.state.stack[-1].x_value or 0)
+
+    def test_handguess_kicker_taxes_and_mandatory_costs(self):
+        game, source, (card,) = self._table("Into the Roil")
+        target = self.add(game.engine, "Grizzly Bears", seat="B")
+        for n in range(2):
+            self.add(game.engine, "Island", ref=f"kicker-{n}")
+        options = self._offer(game, source, card)
+        self.assertIn(False, [o["kind"] == "kicker" for o in options])
+        kicker = next(o for o in options if o["kind"] == "kicker")
+        self.assertEqual(2, sum(kicker["requirements"].values()))
+        self._ok(game, "A", self._cast(kicker, targets=[target.ref]))
+        self.assertTrue(all(game.state.cards[f"fixture:kicker-{n}"].tapped for n in range(2)))
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[target.object_id].zone)
+        for payable in (False, True):
+            game, source, (card,) = self._table("Lightning Bolt")
+            self.add(game.engine, "Thalia, Guardian of Thraben")
+            if payable:
+                self.add(game.engine, "Island")
+            options = self._offer(game, source, card)
+            self.assertEqual(payable, bool(options))
+            if payable:
+                self.assertEqual(1, sum(options[0]["requirements"].values()))
+                self._ok(game, "A", self._cast(options[0], targets=["B"]))
+                self.assertTrue(game.state.cards["fixture:island"].tapped)
+        for count in (1, 2):
+            game, source, (card, *extras) = self._table("Cathartic Reunion", *(["Plains"] * count))
+            options = self._offer(game, source, card)
+            self.assertEqual(count == 2, bool(options))
+            if options:
+                self.reject_unchanged(game, self._cast(options[0]))
+                self._ok(game, "A", self._cast(options[0], discard_cards=[c.ref for c in extras]))
+                self.assertEqual(["graveyard"] * 2, [game.state.cards[c.object_id].zone for c in extras])
+
+    def test_handguess_additional_payment_replacement_resume(self):
+        self.deck = DeckDefinition("Land return", [
+            DeckEntry("Ashaya, Soul of the Wild", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Ashaya, Soul of the Wild"])
+        game, source, (child,) = self._table("Deprive")
+        commander = next(c for c in game.state.cards.values() if c.owner == "A" and c.is_commander)
+        self.add(game.engine, "Forest")
+        register_generated_programs(
+            self.db, game.engine.semantics, (self.db.by_oracle_id(commander.oracle_id),), trust_level="provisional",
+            capability_registry=self.registry, capability_profile="commander_review",
+            promote_exact_runtime_handlers=True, promote_exact_trigger_programs=True,
+            promote_exact_effect_programs=True, promote_exact_capability_declarations=True,
+        )
+        game.engine.move_card(commander.object_id, "battlefield", controller="A")
+        # A counterspell needs a spell on the stack. Leave the trigger on top of one.
+        spell = self.add(game.engine, "Lightning Bolt", seat="C", zone="hand")
+        self.add(game.engine, "Mountain", seat="C")
+        trigger = self._hit(game, source)
+        self.cast_for(game, "C", spell, ["D"])
+        game.state.stack.reverse()
+        self.checkpoint(game)
+        self.resolve(game)
+        self._select(game, child)
+        option, = self._answer(game)
+        self.assertIn(commander.ref, option["choice_schema"]["return_cards"]["legal_refs"])
+        self._ok(game, "A", self._cast(option, targets=[game.state.stack[0].ref], return_cards=[commander.ref]))
+        self.assertEqual("replacement.order", game.state.pending_decision.kind)
+        self.assertEqual("hand", game.state.cards[child.object_id].zone)
+        for redirect in (False, True):
+            branch = self.replay(game, load=True)
+            choices = branch.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+            selected = next(o["id"] for o in choices if o["id"].startswith("decline:") != redirect)
+            command = {"action_id": "choose", "replacement": selected}
+            self.reject_unchanged(branch, command, "pilot:D")
+            self._ok(branch, "A", command)
+            self.assertEqual("command" if redirect else "hand", branch.state.cards[commander.object_id].zone)
+            self.assertEqual("stack", branch.state.cards[child.object_id].zone)
+            self.assertNotIn(trigger.ref, [i.ref for i in branch.state.stack])
+            self.replay(branch)
+
+    def test_handguess_timing_vs_explicit_restrictions(self):
+        game, source, (card,) = self._table("Sram's Expertise")
+        option, = self._offer(game, source, card)
+        self.assertEqual("combat", game.state.phase)
+        self._ok(game, "A", self._cast(option))
+        self.assertEqual(("spell", card.object_id), (game.state.stack[-1].kind, game.state.stack[-1].card_object_id))
+
+        game, source, (card, response) = self._table("Hill Giant", "Lightning Bolt")
+        self.add(game.engine, "Rule of Law")
+        self.add(game.engine, "Mountain")
+        self._hit(game, source)
+        self.cast_for(game, "A", response, ["D"])
+        self.resolve_top(game)
+        self.resolve(game)
+        self._select(game, card)
+        self.assertEqual([], self._answer(game))
+        self._ok(game, "A", self.decline)
+        self.assertEqual("hand", game.state.cards[card.object_id].zone)
+
+    def test_handguess_child_modes_targets_and_prices(self):
+        game, source, (card,) = self._table("Lightning Bolt")
+        option, = self._offer(game, source, card)
+        for illegal in ({"targets": []}, {"targets": ["Z"]}, {"targets": ["B", "D"]},
+                        {"targets": ["B"], "modes": ["invented"]}, {"payment_id": "forged"},
+                        {"targets": ["B"], "divisions": {"B": 8}}):
+            self.reject_unchanged(game, self._cast(option, **illegal))
+        self._ok(game, "A", self._cast(option, targets=["C"]))
+        self.assertEqual(["C"], game.state.stack[-1].targets)
+        self.resolve_top(game)
+        self.assertEqual(37, game.state.players["C"].life)
+        game, source, (modal,) = self._table("Savage Beating")
+        offers = self._offer(game, source, modal, "not_greater")
+        self.assertTrue(offers)
+        self.reject_unchanged(game, self._cast(offers[0], modes=["invented"]))
+
+    def test_handguess_cast_triggers_stack_and_responses(self):
+        game, source, (child,) = self._table("Lightning Bolt")
+        observer = self.add(game.engine, "Young Pyromancer")
+        response = self.add(game.engine, "Counterspell", seat="B", zone="hand")
+        for i in range(2):
+            self.add(game.engine, "Island", seat="B", ref=f"response-{i}")
+        option, = self._offer(game, source, child)
+        self.reject_unchanged(game, {"action_id": "pass"})
+        self._ok(game, "A", self._cast(option, targets=["D"]))
+        spell, trigger = game.state.stack
+        self.assertEqual((child.object_id, observer.object_id), (spell.card_object_id, trigger.source_object_id))
+        self.resolve_top(game)
+        self.cast_for(game, "B", response, [spell.ref])
+        self.resolve_top(game)
+        self.assertEqual(("graveyard", 40), (game.state.cards[child.object_id].zone, game.state.players["D"].life))
+        self.replay(game)
+
+    def test_handguess_authenticated_rounds_and_stale_capabilities(self):
+        game, source, (card,) = self._table("Hill Giant")
+        self._hit(game, source)
+        self.resolve(game)
+        selection = {"action_id": "choose", "objects": [card.ref]}
+        grant = game.engine.permissions.capability_for("pilot:A")
+        self.assertEqual("A", grant.actor)
+        self.reject_unchanged(game, selection, "pilot:B")
+        self._ok(game, "A", selection)
+        self.reject_unchanged(game, selection)
+        self.reject_unchanged(game, {"action_id": "choose", "guess": "greater"}, "pilot:A")
+        option, = self._answer(game)
+        self.assertNotEqual(grant.decision_id, game.engine.permissions.capability_for("pilot:A").decision_id)
+        self.reject_unchanged(game, selection)
+        for seat in ("pilot:B", "pilot:C", "spectator"):
+            self.reject_unchanged(game, self._cast(option), seat)
+        self._ok(game, "A", self._cast(option))
+        self.reject_unchanged(game, self._cast(option))
+
+    def test_handguess_forged_receipt_and_unauthorized_cast(self):
+        from quorune.bounded_hand_cast_model import HandGuessReceipt, HIDDEN_HAND_GUESS_VERSION
+
+        game, source, (card,) = self._table("Hill Giant")
+        option, = self._offer(game, source, card)
+        for field in ("proof", "guesser", "threshold", "payment", "mana_cost", "from", "free", "_receipt"):
+            self.reject_unchanged(game, self._cast(option, **{field: "forged"}))
+        effect = game.state.pending_decision.continuation["effect"]
+        receipt = HandGuessReceipt.from_dict(effect["_receipt"])
+        intent = ResolveBoundedHandCastIntent(
+            "A", receipt.stack, BoundedHandCastSpec(None, HIDDEN_HAND_GUESS_VERSION),
+            effect["_options_fingerprint"], FrozenMap(self._cast(option)["cast"]), hand_guess=receipt,
+        )
+        self.assertEqual(intent.identity(), validate_bounded_hand_cast_identity(intent.identity()))
+        for field, value in (("source", "foreign"), ("answer", "not_greater"), ("incarnation", "new")):
+            with self.assertRaises(GameRuleError):
+                cast_owner.execute_bounded_hand_cast(game.engine, replace(
+                    intent, hand_guess=replace(receipt, **{field: value})))
+        with self.assertRaises(ValueError):
+            validate_bounded_hand_cast_identity({**intent.identity(), "stack_ref": "another"})
+        with patch.object(game.engine, "semantic_program_is_current_trusted", return_value=False):
+            self.reject_unchanged(game, self._cast(option))
+        self.assertEqual("hand", game.state.cards[card.object_id].zone)
+
+    def test_handguess_pending_rounds_save_load_replay(self):
+        from quorune.record import authoritative_state_hash
+
+        game, source, (child,) = self._table("Hill Giant")
+        self._hit(game, source)
+        self.resolve(game)
+        branches = []
+        for command, seat in (({"objects": [child.ref]}, "A"), ({"guess": "greater"}, "B"), (None, "A")):
+            branches.append(self.replay(game, load=True))
+            for current in (game, *branches):
+                if command is None:
+                    option, = self._context(current, seat)["cast_options"]
+                    self._ok(current, seat, self._cast(option))
+                else:
+                    self._ok(current, seat, {"action_id": "choose", **command})
+            self.assertEqual(1, len({authoritative_state_hash(g.state) for g in (game, *branches)}))
+        for current in branches:
+            self.assertEqual([e.to_dict() for e in game.state.events], [e.to_dict() for e in current.state.events])
+            self.replay(current)
+
+    def test_handguess_rollback_before_and_after_child(self):
+        from quorune.rules import hidden_hand_guess as owner
+
+        game, source, (child, one, two) = self._table("Cathartic Reunion", "Island", "Island")
+        self._hit(game, source)
+        self.resolve(game)
+        for seat, data in (("A", {"objects": [child.ref]}), ("B", {"guess": "greater"})):
+            original = owner.commit_hand_guess
+            committed = []
+
+            def interrupt(*args):
+                original(*args)
+                committed.append(args[1].context["private_hand_guess_commitment"])
+                raise GameRuleError("Interrupted after commitment")
+
+            command = {"action_id": "choose", **data}
+            with patch.object(owner, "commit_hand_guess", side_effect=interrupt):
+                self.reject_unchanged(game, command, "pilot:" + seat)
+            self.assertEqual(1, len(committed))
+            self._observation(game)
+            self._ok(game, seat, command)
+        option, = self._context(game, "A")["cast_options"]
+        cast = self._cast(option, discard_cards=[one.ref, two.ref])
+        pay = cast_owner.commit_resolving_cast
+        seen = []
+
+        def fail_payment(host, **fields):
+            pay(host, **fields)
+            seen.append(tuple(host.state.cards[c.object_id].zone for c in (child, one, two)))
+            raise GameRuleError("Interrupted after child")
+
+        with patch.object(cast_owner, "commit_resolving_cast", side_effect=fail_payment):
+            self.reject_unchanged(game, cast)
+        self.assertEqual([("stack", "graveyard", "graveyard")], seen)
+        self._observation(game)
+        self._ok(game, "A", cast)
+        self.assertEqual(1, len(game.state.stack))
+        self.replay(game)
+
+    def test_handguess_retry_and_tamper_controls(self):
+        from copy import deepcopy
+
+        game, source, (card,) = self._table("Hill Giant")
+        option, = self._offer(game, source, card)
+        command = self._cast(option)
+        clean = deepcopy(game.state.pending_decision.continuation)
+        for key, bad in (("incarnation", "stale"), ("stack", "S999"), ("answer", "not_greater"),
+                         ("controller", "C"), ("guesser", "D"), ("card", "forged")):
+            game.state.pending_decision.continuation["effect"]["_receipt"][key] = bad
+            self.reject_unchanged(game, command)
+            game.state.pending_decision.continuation = deepcopy(clean)
+        for key, bad in (("threshold", 5), ("schema_version", 8), ("guesser", "D")):
+            game.state.pending_decision.continuation["effect"][FIELD][key] = bad
+            self.reject_unchanged(game, command)
+            game.state.pending_decision.continuation = deepcopy(clean)
+        self._ok(game, "A", command)
+        self.reject_unchanged(game, command)
+        self.replay(game)
+
+    def test_handguess_binding_withdrawals_and_version_controls(self):
+        from quorune.bounded_hand_cast_model import HIDDEN_HAND_GUESS_DEPENDENCIES, hidden_hand_guess_effect
+        from quorune.rules.hidden_hand_guess import hidden_hand_guess_runtime_dependencies
+
+        for mutation in ({"threshold": 5}, {"threshold": 4.0}, {"guesser": "$controller"},
+                         {"schema_version": 8}, {"schema_version": True}, {"card": "preselected"}):
+            effect = hidden_hand_guess_effect()
+            effect[FIELD].update(mutation)
+            self.assertFalse(bounded_hand_cast_node_capabilities(effects=[effect], target_schema=None))
+        game, source, _ = self._table()
+        self.assert_closed(game, source)
+        program, = (p for p in game.engine.semantics.programs_for_oracle(self.oracle)
+                    if p.event == "damage.dealt.self")
+        self.assertEqual(HIDDEN_HAND_GUESS_DEPENDENCIES, hidden_hand_guess_runtime_dependencies(program))
+        for cap in HIDDEN_HAND_GUESS_DEPENDENCIES:
+            with self.subTest(cap=cap):
+                deps = tuple(d for d in program.capability_dependencies if d != cap)
+                self.assertNotEqual(program.capability_dependencies, deps)
+                mutant = replace(program, capability_dependencies=deps,
+                                 capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+                self.assertFalse(bind_semantic_program_runtime(
+                    mutant, capability_registry=self.registry, profile="commander_review")["strict"])
+        for change in ({"coverage": ()}, {"event": "damage.dealt"}, {"event_condition": {}},
+                       {"active_zone": "hand"}, {"effects": program.effects * 2}, {"target_schema": {}}):
+            with self.assertRaises(ValueError):
+                hidden_hand_guess_runtime_dependencies(replace(program, **change))
+
+    def test_handguess_legacy_migration_and_sibling_boundaries(self):
+        from quorune.compiler.p2_face_registry import discover_face_handlers
+        from quorune.rules.clash import clash_win_instructions
+        from quorune.rules.p2_sa_16 import resolve_master_of_predicaments
+        from quorune.bounded_hand_cast_model import own_combat_hand_cast_effect, hidden_hand_guess_effect
+
+        names = {name for handler in discover_face_handlers() if handler.source == "p2_wire_sa_16"
+                 for name in handler.face_names}
+        self.assertNotIn(self.name, names)
+        self.assertIn("Inniaz, the Gale Force", names)
+        self.assertTrue(resolve_master_of_predicaments(
+            {"mana_value": 5, "type_line": "Creature"}, guess_greater_than_four=False, choose_to_cast=True).cast)
+        draw, permission = clash_win_instructions()
+        self.assertEqual("draw", draw["op"])
+        self.assertEqual(BoundedHandCastSpec(ManaValueLimitSpec(8)).effect(), permission)
+        self.assertEqual({"schema_version": 8}, own_combat_hand_cast_effect()[FIELD])
+        self.assertNotEqual(permission["op"], hidden_hand_guess_effect()["op"])
+        self.assertNotEqual("exact", compile_oracle_card(self.db.by_oracle_id(self.oracle)).status)
+
+    def test_private_round_owner_without_discovery(self):
+        from quorune.bounded_hand_cast_model import hidden_hand_guess_effect, SOURCE_COMBAT_DAMAGE_PLAYER_CONDITION
+        from quorune.compiler.bounded_hand_cast_templates import hidden_hand_guess_trigger_result
+        from quorune.semantic_choices.hidden_hand_guess import HiddenHandGuessHandler
+        from quorune.semantic_choices.model import SemanticChoiceError
+
+        body = self.text.split(", ", 1)[1]
+        binding = SimpleNamespace(body=body, variant="source_combat_damage_player",
+                                  active_zone="battlefield", event=SimpleNamespace(value="damage.dealt.self"),
+                                  event_condition=SOURCE_COMBAT_DAMAGE_PLAYER_CONDITION)
+        result, bound = hidden_hand_guess_trigger_result(binding, body)
+        self.assertTrue(bound)
+        self.assertEqual((hidden_hand_guess_effect(),), result[1])
+        self.assertEqual("hidden-hand-guess-v1", result[0])
+        for bad in (body + " Draw a card.", body.replace("wrong", "right"), body.replace("4", "5")):
+            binding.body = bad
+            self.assertIsNone(hidden_hand_guess_trigger_result(binding, bad))
+        handler = HiddenHandGuessHandler()
+        effect = hidden_hand_guess_effect()
+        effect[FIELD]["guesser"] = "B"
+        effect["player"] = "A"
+        card = SimpleNamespace(ref="hidden-object", logical_object_id="hidden-object@2")
+        query = SimpleNamespace(active_seats=("A", "B"), objects=lambda **kw: (card,),
+                                authorized_cast_options=lambda: ())
+        context = SimpleNamespace(actor="A", stack_controller="A", stack_ref="S2", query=query,
+                                  source_logical_object_id="sphinx@1")
+        for actor, fields in (("A", {"objects": [card.ref]}), ("B", {"guess": "greater"}),
+                              ("A", {"choice": "decline"})):
+            context.actor = actor
+            request = handler.prepare(effect, context)
+            payload = request.request.payload()
+            if actor == "B":
+                self.assertNotIn(card.ref, json.dumps(payload))
+                self.assertNotIn("cast_options", payload)
+            continuation = SimpleNamespace(
+                effect=request.continuation_effect, semantic_frame=SimpleNamespace(controller="A"),
+                stack_ref=context.stack_ref, remaining=(),
+            )
+            response = {"action": "choose", "choice_schema": payload["legal_actions"][0]["choice_schema"], **fields}
+            with self.assertRaises((SemanticChoiceError, GameRuleError)):
+                handler.complete(continuation, {**response, "_receipt": "forged"}, query)
+            completion = handler.complete(continuation, response, query)
+            intent, = completion.intents
+            self.assertEqual(intent.identity(), validate_bounded_hand_cast_identity(intent.identity()))
+            self.assertEqual(card.logical_object_id, intent.hand_guess.incarnation)
+            effect = completion.repeat_effect
+        self.assertIsNone(effect)
+        self.assertIsNone(intent.response)
+        self.assertEqual("greater", intent.hand_guess.answer)
+
+    def test_private_receipt_transitions_without_discovery(self):
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from quorune.bounded_hand_cast_model import (
+            HIDDEN_HAND_GUESS_DEPENDENCIES, HandGuessReceipt, SOURCE_COMBAT_DAMAGE_PLAYER_CONDITION,
+            hidden_hand_guess_effect,
+        )
+        from quorune.rules.hidden_hand_guess import commitment, hand_guess_options
+
+        # This contract test drives only the private stack commitment. Live
+        # generated trust and payment are tested separately with real commands.
+        program = SimpleNamespace(
+            effects=(hidden_hand_guess_effect(),), handlers=(), target_schema=None, cost_schema=None,
+            trigger_limit=None, requires_arbiter=False, capability_dependencies=HIDDEN_HAND_GUESS_DEPENDENCIES,
+            event="damage.dealt.self", active_zone="battlefield", event_condition=SOURCE_COMBAT_DAMAGE_PLAYER_CONDITION,
+            coverage=("hidden-hand-guess", "fixed-bounded-hand-free-cast", CURRENT_ABILITY_FRAGMENT_COVERAGE),
+        )
+        item = SimpleNamespace(ref="S8", controller="A", source_object_id="obj", targets=[], kind="triggered_ability",
+                               semantic_key="rule", context={
+                                   "event": "damage.dealt", "amount": 4, "combat": True, "target": "B",
+                                   "target_kind": "player", "source_controller": "A", "source_object_id": "obj",
+                                   "source_logical_object_id": "obj@1", "source_identity_key": "obj@1|battlefield",
+                                   "currently_resolving": True,
+                               })
+        card = SimpleNamespace(ref="hidden", object_id="child", owner="A", logical_object_id="child@1")
+        host = SimpleNamespace(
+            state=SimpleNamespace(stack=[item], players={"A": SimpleNamespace(zones={"hand": ["child"]}), "B": None}),
+            active_seats=("A", "B"), semantics={"rule": program},
+            semantic_program_is_current_trusted=lambda p: p is program,
+            _resolve_object=lambda *args, **kw: card,
+            card_record=lambda c: SimpleNamespace(layout="normal"), _effective_card_data=lambda c: {"mana_value": 4},
+        )
+        receipt = HandGuessReceipt("S8", "A", "obj@1", "B", "hidden", "child@1")
+        spec = BoundedHandCastSpec.from_effect(program.effects[0])
+        selection = ResolveBoundedHandCastIntent("A", "S8", spec, commitment(receipt), None, hand_guess=receipt)
+        answer = replace(receipt, answer="not_greater")
+        guess = replace(selection, hand_guess=answer, options_fingerprint=commitment(answer))
+        with self.assertRaises(GameRuleError):
+            cast_owner.execute_bounded_hand_cast(host, guess)
+        cast_owner.execute_bounded_hand_cast(host, selection)
+        with self.assertRaises(GameRuleError):
+            cast_owner.execute_bounded_hand_cast(host, selection)
+        effect = hidden_hand_guess_effect()
+        effect[FIELD]["guesser"] = "B"
+        effect.update(player="B", _receipt=receipt.to_dict())
+        self.assertEqual((), hand_guess_options(host, item, "B", effect))
+        with self.assertRaises(GameRuleError):
+            hand_guess_options(host, item, "A", effect)
+        cast_owner.execute_bounded_hand_cast(host, guess)
+        effect.update(player="A", _receipt=answer.to_dict())
+        self.assertEqual((), hand_guess_options(host, item, "A", effect))
+        effect["_receipt"]["answer"] = "greater"
+        with self.assertRaises(GameRuleError):
+            hand_guess_options(host, item, "A", effect)
+        with self.assertRaises(GameRuleError):
+            cast_owner.execute_bounded_hand_cast(host, guess)

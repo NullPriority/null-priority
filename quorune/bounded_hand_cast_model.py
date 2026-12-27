@@ -23,6 +23,15 @@ COUNTER_ARTIFACT_HAND_CAST_VERSION = 7
 OWN_COMBAT_HAND_CAST_VERSION = 8
 NONHAND_PERMANENT_VERSION = 11
 COMBAT_COMMANDER_VERSION = 10
+HIDDEN_HAND_GUESS_VERSION = 12
+HIDDEN_HAND_GUESS_OPERATION = "hidden_hand_guess"
+HIDDEN_HAND_GUESS_MECHANIC = "hidden-hand-guess"
+HIDDEN_HAND_GUESS_CAPABILITY = "trigger.combat_damage.secret_hand_mv_guess_free_cast"
+HIDDEN_HAND_GUESS_DEPENDENCIES = (
+    HIDDEN_HAND_GUESS_CAPABILITY, BOUNDED_HAND_CAST_CAPABILITY,
+    "trigger.event.normalized_damage", "trigger.effect.fixed_event", "trigger.placement.apnap",
+)
+HAND_GUESSES = ("greater", "not_greater")
 COMBAT_CAST_VERSIONS = (OWN_COMBAT_HAND_CAST_VERSION, COMBAT_COMMANDER_VERSION)
 OWN_COMBAT_HAND_CAST_CAPABILITY = "casting.resolution.own_hand_after_source_combat_damage"
 OWN_COMBAT_HAND_CAST_DEPENDENCIES = (
@@ -78,7 +87,8 @@ class BoundedHandCastSpec:
             return
         if self.hand_owner is not None:
             raise ValueError("Controller-hand casts cannot select a different hand owner")
-        if self.schema_version in (COMBAT_COMMANDER_VERSION, NONHAND_PERMANENT_VERSION) or native.own_combat_free_cast_version(self.schema_version):
+        if (self.schema_version in (COMBAT_COMMANDER_VERSION, NONHAND_PERMANENT_VERSION, HIDDEN_HAND_GUESS_VERSION)
+                or native.own_combat_free_cast_version(self.schema_version)):
             if self.mana_value_limit is not None or self.shared_card_types != ():
                 raise ValueError("The original source combat permission has no spell price or type ceiling")
             return
@@ -97,9 +107,12 @@ class BoundedHandCastSpec:
             raise ValueError('Shared-type hand free cast requires a canonical captured card type set')
 
     def to_dict(self):
+        if self.schema_version == HIDDEN_HAND_GUESS_VERSION:
+            return {"schema_version": HIDDEN_HAND_GUESS_VERSION, "threshold": 4, "guesser": "$context.target"}
         if self.schema_version == DAMAGED_PLAYER_HAND_CAST_VERSION:
             return {"schema_version": DAMAGED_PLAYER_HAND_CAST_VERSION, "hand_owner": self.hand_owner}
-        if self.schema_version in (COMBAT_COMMANDER_VERSION, NONHAND_PERMANENT_VERSION) or native.own_combat_free_cast_version(self.schema_version):
+        if (self.schema_version in (COMBAT_COMMANDER_VERSION, NONHAND_PERMANENT_VERSION)
+                or native.own_combat_free_cast_version(self.schema_version)):
             return {"schema_version": self.schema_version}
         if self.schema_version == 2:
             return {'schema_version': 2, 'shared_card_types': list(self.shared_card_types)}
@@ -109,6 +122,10 @@ class BoundedHandCastSpec:
     def from_dict(cls, value):
         if not isinstance(value, Mapping):
             raise ValueError('Hand free cast permission must be a mapping')
+        if (value.get("schema_version") == HIDDEN_HAND_GUESS_VERSION
+                and type(value.get("threshold")) is int
+                and value == cls(None, HIDDEN_HAND_GUESS_VERSION).to_dict()):
+            return cls(None, value["schema_version"])
         if set(value) == {"schema_version"} and (value["schema_version"] in (COMBAT_COMMANDER_VERSION, NONHAND_PERMANENT_VERSION)
                 or native.own_combat_free_cast_version(value["schema_version"])):
             return cls(None, value["schema_version"])
@@ -125,17 +142,25 @@ class BoundedHandCastSpec:
         raise ValueError('Hand free cast permission has unknown or missing fields')
 
     def effect(self):
-        return {'op': 'choose_objects', 'player': '$controller', BOUNDED_HAND_CAST_FIELD: self.to_dict()}
+        operation = HIDDEN_HAND_GUESS_OPERATION if self.schema_version == HIDDEN_HAND_GUESS_VERSION else "choose_objects"
+        return {"op": operation, "player": "$controller", BOUNDED_HAND_CAST_FIELD: self.to_dict()}
 
     @classmethod
     def from_effect(cls, effect, *, actor='$controller'):
         if (not isinstance(effect, Mapping) or set(effect) != {'op', 'player', BOUNDED_HAND_CAST_FIELD}
-                or effect['op'] != 'choose_objects' or effect['player'] != actor):
+                or effect['player'] != actor):
             raise ValueError('Hand free cast requires one complete controller instruction')
-        return cls.from_dict(effect[BOUNDED_HAND_CAST_FIELD])
+        spec = cls.from_dict(effect[BOUNDED_HAND_CAST_FIELD])
+        if effect["op"] != spec.effect()["op"]:
+            raise ValueError("Hand cast operation does not match its permission")
+        return spec
 
     def compiled(self):
         return ('fixed-bounded-hand-free-cast-v1', (self.effect(),), None, (BOUNDED_HAND_CAST_MECHANIC,))
+
+
+def hidden_hand_guess_effect():
+    return BoundedHandCastSpec(None, HIDDEN_HAND_GUESS_VERSION).effect()
 
 
 def legendary_wizard_hand_cast_effect():
@@ -270,6 +295,10 @@ def _announced_x_hand_cast_dependencies(effect):
 def bounded_hand_cast_payload_dependencies(effect):
     if not isinstance(effect, Mapping) or BOUNDED_HAND_CAST_FIELD not in effect:
         return ()
+    if effect.get("op") == HIDDEN_HAND_GUESS_OPERATION:
+        if BoundedHandCastSpec.from_effect(effect).schema_version != HIDDEN_HAND_GUESS_VERSION:
+            raise ValueError("The private guess requires its exact hand permission")
+        return HIDDEN_HAND_GUESS_DEPENDENCIES
     if is_counter_artifact_hand_cast_effect(effect):
         from .scalar_effect_amount_model import SCALAR_AMOUNT_CAPABILITY, ScalarEffectAmountSpec
 
@@ -344,6 +373,36 @@ def is_closed_bounded_hand_cast_program(program):
 
 
 @dataclass(frozen=True, slots=True)
+class HandGuessReceipt:
+    """Server-only resolution state. No card contents enter the public event log."""
+
+    stack: str
+    controller: str
+    source: str
+    guesser: str
+    card: str
+    incarnation: str
+    answer: str | None = None
+
+    def __post_init__(self):
+        if (any(type(text) is not str or not text for text in (
+                self.stack, self.controller, self.source, self.guesser, self.card, self.incarnation))
+                or self.answer is not None and self.answer not in HAND_GUESSES):
+            raise ValueError("Malformed hand guess receipt")
+
+    def to_dict(self):
+        return {"stack": self.stack, "controller": self.controller, "source": self.source,
+                "guesser": self.guesser, "card": self.card, "incarnation": self.incarnation,
+                "answer": self.answer}
+
+    @classmethod
+    def from_dict(cls, value):
+        if not isinstance(value, Mapping) or set(value) != set(cls.__slots__):
+            raise ValueError("Missing or unknown hand guess fields")
+        return cls(**value)
+
+
+@dataclass(frozen=True, slots=True)
 class ResolveBoundedHandCastIntent:
     actor: str
     stack_ref: str
@@ -351,6 +410,7 @@ class ResolveBoundedHandCastIntent:
     options_fingerprint: str
     response: FrozenMap | None
     replacement_selections: tuple = ()
+    hand_guess: HandGuessReceipt | None = None
 
     def __post_init__(self):
         if (type(self.actor) is not str or not self.actor or type(self.stack_ref) is not str or not self.stack_ref
@@ -360,20 +420,28 @@ class ResolveBoundedHandCastIntent:
                 or self.response is not None and not isinstance(self.response, FrozenMap)
                 or not isinstance(self.replacement_selections, tuple)):
             raise ValueError('Hand free cast requires its original stack, permission, options and response')
+        if self.spec.schema_version == HIDDEN_HAND_GUESS_VERSION:
+            if (not isinstance(self.hand_guess, HandGuessReceipt)
+                    or (self.actor, self.stack_ref) != (self.hand_guess.controller, self.hand_guess.stack)):
+                raise ValueError("A private cast needs its own resolving hand commitment")
+        elif self.hand_guess is not None:
+            raise ValueError("Unexpected private guess on an ordinary hand cast")
         if self.response is not None and any(type(k) is not str or k.startswith('_') for k in self.response):
             raise ValueError('Internal hand free cast fields cannot be submitted')
 
     def identity(self):
         return {'actor': self.actor, 'stack_ref': self.stack_ref, 'spec': self.spec.to_dict(),
-                'options_fingerprint': self.options_fingerprint, 'response': thaw_value(self.response)}
+                'options_fingerprint': self.options_fingerprint, 'response': thaw_value(self.response),
+                **({"hand_guess": self.hand_guess.to_dict()} if self.hand_guess else {})}
 
 
 def validate_bounded_hand_cast_identity(value):
     if (not isinstance(value, Mapping)
-            or set(value) != {'actor', 'stack_ref', 'spec', 'options_fingerprint', 'response'}):
+            or set(value) - {"hand_guess"} != {'actor', 'stack_ref', 'spec', 'options_fingerprint', 'response'}):
         raise ValueError('The resolving hand free cast identity is malformed')
     response = value['response']
     if response is not None and not isinstance(response, Mapping):
         raise ValueError('The resolving hand free cast response is malformed')
     return ResolveBoundedHandCastIntent(value['actor'], value['stack_ref'], BoundedHandCastSpec.from_dict(value['spec']),
-        value['options_fingerprint'], FrozenMap(response) if response is not None else None).identity()
+        value['options_fingerprint'], FrozenMap(response) if response is not None else None,
+        hand_guess=HandGuessReceipt.from_dict(value["hand_guess"]) if "hand_guess" in value else None).identity()

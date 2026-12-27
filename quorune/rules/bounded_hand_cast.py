@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..bounded_hand_cast_model import (
+    HIDDEN_HAND_GUESS_OPERATION, HIDDEN_HAND_GUESS_VERSION,
     BOUNDED_HAND_CAST_MECHANIC, NONHAND_PERMANENT_VERSION, BoundedHandCastSpec, LEGENDARY_WIZARD_HAND_CAST_CONDITION,
     LEGENDARY_WIZARD_HAND_CAST_VERSION, bounded_hand_cast_payload_dependencies, is_legendary_wizard_hand_cast_effect,
     DAMAGED_PLAYER_HAND_CAST_VERSION, SOURCE_COMBAT_DAMAGE_PLAYER_CONDITION, is_damaged_player_hand_cast_effect,
@@ -343,6 +344,9 @@ def _require_clash_permission(host, item, spec):
 
 
 def _option_pairs(host, actor, spec, *, item=None):
+    if (spec.schema_version == HIDDEN_HAND_GUESS_VERSION
+            or item is not None and "private_hand_guess_commitment" in item.context):
+        raise GameRuleError("A private choice may never enumerate the whole hand for casting")
     pairs = []
     owner = actor
     trigger_value = None
@@ -395,6 +399,10 @@ def _option_pairs(host, actor, spec, *, item=None):
 
 
 def bounded_hand_cast_options(host, *, item, actor, effect):
+    if effect.get("op") == HIDDEN_HAND_GUESS_OPERATION:
+        from .hidden_hand_guess import hand_guess_options
+
+        return hand_guess_options(host, item, actor, effect)
     if item is None:
         raise GameRuleError('A hand free cast requires its resolving stack item')
     _live_item(host, actor, item.ref)
@@ -407,7 +415,14 @@ def bounded_hand_cast_options(host, *, item, actor, effect):
 
 def execute_bounded_hand_cast(host, intent):
     item = _live_item(host, intent.actor, intent.stack_ref)
-    pairs = _option_pairs(host, intent.actor, intent.spec, item=item)
+    if intent.spec.schema_version == HIDDEN_HAND_GUESS_VERSION:
+        from .hidden_hand_guess import commit_hand_guess
+
+        pairs = commit_hand_guess(host, item, intent)
+        if pairs is None:
+            return
+    else:
+        pairs = _option_pairs(host, intent.actor, intent.spec, item=item)
     if discover_options_fingerprint(tuple(public for public, _, _ in pairs)) != intent.options_fingerprint:
         raise GameRuleError('The hand free cast choices changed before completion')
     if intent.response is None:

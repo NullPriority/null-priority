@@ -92,6 +92,25 @@ def damaged_player_hand_cast_trigger_result(binding, body):
     return None
 
 
+def hidden_hand_guess_trigger_result(binding, body):
+    from ..bounded_hand_cast_model import HIDDEN_HAND_GUESS_MECHANIC, hidden_hand_guess_effect
+
+    if ((binding.event.value, binding.variant, binding.active_zone)
+            != ("damage.dealt.self", "source_combat_damage_player", "battlefield")
+            or body != binding.body
+            or FrozenMap(binding.event_condition or {}) != SOURCE_COMBAT_DAMAGE_PLAYER_CONDITION
+            or " ".join(body.split()).casefold() != (
+                "choose a card in your hand. that player guesses whether the card's mana value "
+                "is greater than 4. if the player guessed wrong, you may cast the card "
+                "without paying its mana cost."
+            )):
+        return None
+    return (
+        "hidden-hand-guess-v1", (hidden_hand_guess_effect(),), None,
+        (BOUNDED_HAND_CAST_MECHANIC, HIDDEN_HAND_GUESS_MECHANIC),
+    ), True
+
+
 def own_combat_hand_cast_trigger_result(binding, body):
     if ((binding.event.value, binding.variant, binding.active_zone)
             != ("damage.dealt.self", "source_combat_damage_player", "battlefield")
