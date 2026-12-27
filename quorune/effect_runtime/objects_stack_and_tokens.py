@@ -793,7 +793,19 @@ def _apply_additional_loyalty(host, effect, *, actor, operation, reason):
         raise GameRuleError(str(exc)) from exc
 
 
+def _apply_text_exchange(host, effect, *, actor, operation, reason):
+    from ..rules.text_box_exchange import execute_text_box_exchange
+    from ..text_box_exchange_model import TextBoxExchangeIntent
+
+    try:
+        bound = TextBoxExchangeIntent.from_commit(effect, actor=actor, operation=operation)
+    except (ValueError, TypeError, KeyError) as exc:
+        raise GameRuleError("Invalid text exchange commitment") from exc
+    return execute_text_box_exchange(host, bound)
+
+
 HANDLERS = {
+    "exchange_text_boxes_duration": _apply_text_exchange,
     "grant_additional_planeswalker_loyalty_use": _apply_additional_loyalty,
     'phase_out_permanent': _apply_phase_out,
     'turn_face_up': _apply_turn_face_up,

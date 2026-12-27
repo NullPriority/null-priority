@@ -210,6 +210,7 @@ EFFECT_FAMILY_CONTRACTS = (
                 "add_types_until_end_of_turn",
                 "become_saddled",
                 "apply_source_characteristics_until_end_of_turn",
+                "exchange_text_boxes_duration",
                 "change_control",
                 "change_control_until_end_of_turn",
                 "copy_until_end_of_turn",

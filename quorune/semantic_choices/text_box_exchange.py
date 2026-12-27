@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..replacement.immutable import FrozenMap
+from ..semantic_runtime.domain_intent import DomainEffectIntent
 from ..text_box_exchange_model import (
     DEPENDENCIES, OPERATION, TextBoxExchangeIntent, validate_instruction,
 )
@@ -46,7 +47,7 @@ class TextBoxExchangeHandler:
     continuation_fields: tuple[str, ...] = ()
     private_data: tuple[str, ...] = ()
     projected_fields: tuple[str, ...] = ()
-    mutation_path: tuple[str, ...] = ("TextBoxExchangeIntent", "execute_text_box_exchange")
+    mutation_path: tuple[str, ...] = ("DomainEffectIntent", "TextBoxExchangeIntent", "execute_text_box_exchange")
     replay_fixture: str = "text-box-exchange"
     test_modules: tuple[str, ...] = ("tests.test_text_box_exchange",)
 
@@ -59,9 +60,12 @@ class TextBoxExchangeHandler:
             intent = _bind_pair(effect, context)
         except (TypeError, ValueError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
+        reason = "Resolve the exchange of two announced rules text boxes"
+        commits = () if intent is None else (DomainEffectIntent(
+            actor=intent.actor, operation=OPERATION, effect=FrozenMap(intent.commit_payload()), reason=reason,
+        ),)
         return automatic_preparation(
-            reason="Resolve the exchange of two announced rules text boxes",
-            continuation_effect=FrozenMap(effect), intents=() if intent is None else (intent,),
+            reason=reason, continuation_effect=FrozenMap(effect), intents=commits,
         )
 
     def complete(self, continuation, response, query):

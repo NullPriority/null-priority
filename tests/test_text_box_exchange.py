@@ -210,7 +210,16 @@ class ExchangeOfWordsTests(InheritedNativeFixture, unittest.TestCase):
                                         query, "source@2", "source")
         resolved = {**exchange_instruction(), "left": "one", "right": "two"}
         handler, = HANDLERS
-        bound, = handler.prepare(resolved, context).preparation_intents
+        from quorune.replacement.immutable import thaw_value
+        from quorune.semantic_runtime.domain_intent import DomainEffectIntent
+        from quorune.text_box_exchange_model import OPERATION, TextBoxExchangeIntent
+
+        commit, = handler.prepare(resolved, context).preparation_intents
+        self.assertIs(type(commit), DomainEffectIntent)
+        self.assertEqual(("A", OPERATION), (commit.actor, commit.operation))
+        payload = thaw_value(commit.effect)
+        bound = TextBoxExchangeIntent.from_commit(payload, actor=commit.actor, operation=commit.operation)
+        self.assertEqual(payload, bound.commit_payload())
         self.assertEqual(("one@0", "two@1"), tuple(key.logical_object_id for key in bound.recipients))
         self.assertEqual("source@2", bound.source.logical_object_id)
         for changed in ({"left": "two"}, {"right": "elsewhere"}, {"left": "two", "right": "one"}):
@@ -218,6 +227,41 @@ class ExchangeOfWordsTests(InheritedNativeFixture, unittest.TestCase):
                 handler.prepare({**resolved, **changed}, context)
         with self.assertRaises(SemanticChoiceError):
             handler.prepare(resolved, replace(context, actor="B"))
+
+    def test_textbox_domain_commit_requires_bound_resolving_pair(self):
+        from quorune.effect_runtime import dispatch_effect
+        from quorune.errors import GameRuleError
+        from quorune.semantic_runtime.effect_handlers import DOMAIN_EFFECT_HANDLERS
+        from quorune.text_box_exchange_model import OPERATION, TextBoxExchangeIntent
+
+        self.assertNotIn(OPERATION, {handler.operation for handler in DOMAIN_EFFECT_HANDLERS})
+        game, source, a, b = self.scene()
+        self.announce(game, source, a, b)
+        stack = game.state.stack[-1]
+        bound = TextBoxExchangeIntent(
+            "A", stack.ref, stack.semantic_key, identity(current(game, source)),
+            (identity(a), identity(b)), (a.ref, b.ref),
+        )
+        payload = bound.commit_payload()
+        before = authoritative_state_hash(game.state)
+        for invalid in (
+            exchange_instruction(), {**payload, "schema_version": True},
+            {**payload, "timestamp": 1}, {**payload, "duration": "until_end_of_turn"},
+            {**payload, "binding": {**payload["binding"], "actor": "B"}},
+            {**payload, "binding": {**payload["binding"], "recipients": []}},
+        ):
+            with self.assertRaises(ValueError):
+                TextBoxExchangeIntent.from_commit(invalid, actor="A", operation=OPERATION)
+            with self.assertRaises(GameRuleError):
+                dispatch_effect(game.engine, invalid, actor="A", operation=OPERATION, reason="invalid binding")
+        with self.assertRaises(GameRuleError):
+            dispatch_effect(game.engine, payload, actor="A", operation=OPERATION, reason="not resolving")
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.assertIsNone(self.resolve(game))
+        first, second = boxes(game)
+        self.assertEqual(first.timestamp, second.timestamp)
+        self.check_text(game, a, "Flying")
+        self.check_text(game, b, "")
 
     def test_textbox_ordinary_exchange_versus_full_text(self):
         a, b = [ContinuousObjectIdentity(k, k + "@1") for k in "ab"]

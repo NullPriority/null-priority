@@ -80,6 +80,34 @@ class TextBoxExchangeIntent:
                 or self.recipients[0].object_id == self.recipients[1].object_id):
             raise ValueError("Text exchange requires an original source and two distinct target incarnations")
 
+    def commit_payload(self):
+        """Freeze only the announced identities. The live owner captures both boxes."""
+        return {
+            **exchange_instruction(), "left": self.refs[0], "right": self.refs[1],
+            "binding": {
+                "actor": self.actor, "stack_ref": self.stack_ref, "program_key": self.program_key,
+                "source": self.source.to_dict(), "recipients": [key.to_dict() for key in self.recipients],
+            },
+        }
+
+    @classmethod
+    def from_commit(cls, effect, *, actor, operation):
+        if type(effect) is not dict or type(operation) is not str or operation != OPERATION:
+            raise ValueError("Text exchange requires the registered commit operation")
+        instruction = dict(effect)
+        binding = instruction.pop("binding", None)
+        refs = validate_instruction(instruction, resolved=True)
+        if (type(binding) is not dict or set(binding) != {
+                "actor", "stack_ref", "program_key", "source", "recipients",
+        } or type(actor) is not str or actor != binding["actor"]
+                or type(binding["recipients"]) is not list or len(binding["recipients"]) != 2):
+            raise ValueError("Malformed announced text exchange")
+        return cls(
+            binding["actor"], binding["stack_ref"], binding["program_key"],
+            ContinuousObjectIdentity.from_dict(binding["source"]),
+            tuple(ContinuousObjectIdentity.from_dict(key) for key in binding["recipients"]), refs,
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class CapturedTextBox:

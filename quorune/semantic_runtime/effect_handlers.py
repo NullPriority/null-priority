@@ -578,5 +578,6 @@ def _domain_capabilities(operation):
 DOMAIN_EFFECT_HANDLERS = tuple(
     DomainEffectHandler(operation=operation, contract=contract, capability_dependencies=_domain_capabilities(operation))
     for operation, contract in effect_operation_contracts()
-    if operation not in {"bounce", "destroy", "mill", "create_compiled_emblem"}
+    # The exchange has an announced-pair choice owner. Only its bound commit uses the domain sink.
+    if operation not in {"bounce", "destroy", "mill", "create_compiled_emblem", "exchange_text_boxes_duration"}
 )
