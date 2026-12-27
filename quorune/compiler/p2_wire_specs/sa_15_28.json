@@ -258,64 +258,6 @@
       "source": "p2_wire_sa_16"
     },
     {
-      "handler_id": "sa-16-master-of-predicaments",
-      "card_name": "Master of Predicaments",
-      "face_name": "Master of Predicaments",
-      "nodes": [
-        {
-          "match": {
-            "equals": "Whenever this creature deals combat damage to a player, choose a card in your hand. That player guesses whether the card's mana value is greater than 4. If the player guessed wrong, you may cast the card without paying its mana cost."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "damage.dealt.self",
-          "template_id": "p2-sa-16-master-of-predicaments-v1",
-          "effects": [
-            {
-              "op": "p2_sa_16_master_of_predicaments",
-              "p2_sa_16_version": 1
-            }
-          ],
-          "mechanics": [
-            "combat-damage-trigger",
-            "secret-hand-guess",
-            "free-cast-without-mana-cost"
-          ],
-          "capability_deps": [
-            "casting.resolution.own_hand_after_source_combat_damage",
-            "combat.block.flying",
-            "trigger.combat_damage.secret_hand_mv_guess_free_cast",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap"
-          ],
-          "lowerable": false,
-          "reason": "Master of Predicaments requires a combat-damage trigger with a hidden hand choice, mana-value > 4 guess, and optional free cast.",
-          "node_id": "front:n2",
-          "preserve_fields": [],
-          "event_condition": {
-            "all": [
-              {
-                "field": "target_kind",
-                "op": "eq",
-                "value": "player"
-              },
-              {
-                "field": "combat",
-                "op": "truthy",
-                "value": true
-              },
-              {
-                "field": "source_logical_object_id",
-                "op": "eq",
-                "value": "$source.logical_object_id"
-              }
-            ]
-          }
-        }
-      ],
-      "source": "p2_wire_sa_16"
-    },
-    {
       "handler_id": "sa-16-planeswalkers-mischief",
       "card_name": "Planeswalker's Mischief",
       "face_name": "Planeswalker's Mischief",

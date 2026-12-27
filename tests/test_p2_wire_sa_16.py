@@ -13,7 +13,10 @@ FATESPINNER_CAPS: tuple[str, ...] = ('trigger.event.normalized_public_action', '
 INNIAZ_CAPABILITY = 'trigger.attack_three_flyers.directional_nonland_control_rotation'
 INNIAZ_CAPS: tuple[str, ...] = ('activation.mana_cost.fixed_complex', 'combat.block.flying', 'continuous.control.directional_nonland_rotation', 'continuous.control.permanent_exchange', 'trigger.attack_three_flyers.directional_nonland_control_rotation', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 MASTER_OF_PREDICAMENTS_CAPABILITY = 'trigger.combat_damage.secret_hand_mv_guess_free_cast'
-MASTER_OF_PREDICAMENTS_CAPS: tuple[str, ...] = ('casting.resolution.own_hand_after_source_combat_damage', 'combat.block.flying', 'trigger.combat_damage.secret_hand_mv_guess_free_cast', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+MASTER_OF_PREDICAMENTS_CAPS: tuple[str, ...] = (
+    "casting.resolution.fixed_bounded_hand", MASTER_OF_PREDICAMENTS_CAPABILITY,
+    "trigger.effect.fixed_event", "trigger.event.normalized_damage", "trigger.placement.apnap",
+)
 PLANESWALKERS_MISCHIEF_CAPABILITY = 'activated.sorcery.random_opponent_hand_exile_free_cast_return'
 PLANESWALKERS_MISCHIEF_CAPS: tuple[str, ...] = ('activated.sorcery.random_opponent_hand_exile_free_cast_return', 'activation.permission.public_battlefield', 'hand.look.random_target_player', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 PSYCHIC_BATTLE_CAPABILITY = 'trigger.targets_chosen.clash_greatest_mv_change_targets'
@@ -118,10 +121,10 @@ class P2WireSA16CompilerTests(unittest.TestCase):
 
     def test_p2_wire_sa_16_handlers_discovered(self) -> None:
         assert_p2_handlers_discovered(
-            self, discover_p2_face_handlers, "p2_wire_sa_16", set(FAMILY_CARDS) - {"Shared Fate", "Fatespinner"}
+            self, discover_p2_face_handlers, "p2_wire_sa_16", set(FAMILY_CARDS) - {"Shared Fate", "Fatespinner", "Master of Predicaments"}
         )
         registered = {name for handler in discover_p2_face_handlers() for name in handler.face_names}
-        self.assertFalse(registered.intersection({"Shared Fate", "Fatespinner"}))
+        self.assertFalse(registered.intersection({"Shared Fate", "Fatespinner", "Master of Predicaments"}))
 
     def test_p2_wire_sa_16_all_cards_exact_with_caps(self) -> None:
         for card_name in FAMILY_CARDS:
@@ -147,6 +150,59 @@ class P2WireSA16CompilerTests(unittest.TestCase):
                 self.assertIn(event, {p.event for p in programs})
                 self.assertTrue(all(capability in p.capability_dependencies for p in programs))
                 self.assertFalse(any(p.provenance["template_id"].startswith("p2-sa-16-") for p in programs))
+
+    def test_hidden_hand_guess_binds_only_the_exact_player_damage_trigger(self) -> None:
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from quorune.bounded_hand_cast_model import SOURCE_COMBAT_DAMAGE_PLAYER_CONDITION
+        from quorune.compiler.bounded_hand_cast_templates import hidden_hand_guess_trigger_result
+        from quorune.compiler.fixed_counter_trigger_nodes import fixed_counter_trigger_binding
+        from quorune.replacement.immutable import FrozenMap
+        from quorune.rules.capabilities import capability_dependencies_for_node
+
+        record = self.db.lookup("Master of Predicaments")
+        opts = dict(capability_registry=self.reg_with_caps, capability_profile="commander_review")
+        face, = compile_oracle_card(record, **opts).faces
+        flying, trigger = face.nodes
+        self.assertEqual("printed-keyword-list-v1", flying.template_id)
+        self.assertTrue(trigger.exact and trigger.lowerable)
+        self.assertEqual(("front:n2", "damage.dealt.self", "battlefield"),
+                         (trigger.node_id, trigger.event, trigger.active_zone))
+        self.assertEqual("fixed-typed-effect-source-combat-damage-player-trigger-v1", trigger.template_id)
+        self.assertEqual(SOURCE_COMBAT_DAMAGE_PLAYER_CONDITION, FrozenMap(trigger.event_condition))
+        self.assertIsNone(trigger.target_schema)
+        binding = fixed_counter_trigger_binding(trigger.text, card_name=record.name)
+        self.assertIsNotNone(binding)
+        (template, effects, target, mechanics), current = hidden_hand_guess_trigger_result(binding, binding.body)
+        self.assertEqual("hidden-hand-guess-v1", template)
+        self.assertTrue(current)
+        self.assertIsNone(target)
+        self.assertEqual(("fixed-bounded-hand-free-cast", "hidden-hand-guess"), mechanics)
+        self.assertEqual(({"op": "hidden_hand_guess", "player": "$controller",
+                           "bounded_hand_cast": {"schema_version": 12, "threshold": 4, "guesser": "$context.target"}},),
+                         effects)
+        self.assertEqual(effects, trigger.effects)
+        self.assertEqual(set(MASTER_OF_PREDICAMENTS_CAPS), set(trigger.capability_dependencies))
+        programs = generated_programs(self.db, record, **opts)
+        damage, = [p for p in programs if p.event == "damage.dealt.self"]
+        self.assertEqual(trigger.template_id, damage.provenance["template_id"])
+        self.assertIn(CURRENT_ABILITY_FRAGMENT_COVERAGE, damage.coverage)
+        self.assertEqual("hidden_hand_guess", damage.effects[0]["op"])
+        self.assertLessEqual(set(MASTER_OF_PREDICAMENTS_CAPS), set(damage.capability_dependencies))
+
+        def dependencies(*, body=effects, target=None, cost=None, markers=trigger.mechanics):
+            return capability_dependencies_for_node(
+                effects=body, target_schema=target, cost_schema=cost, mechanic_ids=markers,
+            )
+
+        self.assertEqual(set(MASTER_OF_PREDICAMENTS_CAPS), set(dependencies()))
+        self.assertEqual((), dependencies(body=effects + effects))
+        self.assertEqual((), dependencies(cost={"tap_source": True}))
+        self.assertEqual((), dependencies(target={"kind": "player"}))
+        self.assertEqual((), dependencies(body=({**effects[0], "op": "choose_objects"},)))
+        for marker in mechanics:
+            self.assertEqual((), dependencies(markers=tuple(m for m in trigger.mechanics if m != marker)))
+        permission = effects[0]["bounded_hand_cast"]
+        self.assertEqual((), dependencies(body=({**effects[0], "bounded_hand_cast": {**permission, "threshold": 5}},)))
 
     def test_p2_wire_sa_16_preserves_exact_nodes_untouched(self) -> None:
         for card_name in ("Inniaz, the Gale Force", "Master of Predicaments"):

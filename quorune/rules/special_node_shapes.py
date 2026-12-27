@@ -29,6 +29,23 @@ def special_or_modal_node_capabilities(
     from .event_player_targets import ORIGINAL_CASTER_TARGET_FIELD, first_cast_other_player_damage_node_capabilities
     from .haunt import HAUNT_MOVE, haunt_node_capabilities
 
+    from ..bounded_hand_cast_model import (
+        BOUNDED_HAND_CAST_MECHANIC, HIDDEN_HAND_GUESS_MECHANIC, HIDDEN_HAND_GUESS_OPERATION,
+        bounded_hand_cast_node_capabilities,
+    )
+
+    if HIDDEN_HAND_GUESS_MECHANIC in mechanics or any(
+        effect.get("op") == HIDDEN_HAND_GUESS_OPERATION for effect in effects
+    ):
+        expected = {
+            "cr-603-handling-triggered-abilities", "fixed-typed-event-effect-trigger",
+            "trigger-event-normalized-damage", BOUNDED_HAND_CAST_MECHANIC, HIDDEN_HAND_GUESS_MECHANIC,
+        }
+        if (cost_schema is not None or mechanics != expected or len(mechanic_values) != len(expected)
+                or len(effects) != 1 or effects[0].get("op") != HIDDEN_HAND_GUESS_OPERATION):
+            return ()
+        return bounded_hand_cast_node_capabilities(effects=effects, target_schema=target_schema)
+
     if any(HAUNT_MOVE in effect for effect in effects):
         return haunt_node_capabilities(effects, target_schema) if cost_schema is None else ()
     if isinstance(target_schema, MappingABC) and ORIGINAL_CASTER_TARGET_FIELD in target_schema:
@@ -1258,7 +1275,9 @@ def _load_special_node_covered_mechanics_cache():
     from ..semantic_runtime.graveyard_adventure import (
         GRAVEYARD_ADVENTURE_CAPABILITY, GRAVEYARD_ADVENTURE_MECHANIC,
     )
+    from ..bounded_hand_cast_model import HIDDEN_HAND_GUESS_CAPABILITY, HIDDEN_HAND_GUESS_MECHANIC
     mapping = {
+        HIDDEN_HAND_GUESS_CAPABILITY: HIDDEN_HAND_GUESS_MECHANIC,
         GRANTED_UNTAP_RESULTS: GRANTED_UNTAP_MECHANIC,
         OTHER_ATTACKERS_CAPABILITY: OTHER_ATTACKERS_MECHANIC,
         UNTAP_TAP_DAMAGE_CAPABILITY: UNTAP_TAP_DAMAGE_MECHANIC,

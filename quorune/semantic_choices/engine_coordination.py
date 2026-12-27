@@ -516,8 +516,10 @@ class SemanticChoiceCoordinationMixin(
             from .public_library_pile_departure import concede_during_pile_choice
             from .fame_fortune import FameFortuneChoiceHandler, concede_during_fame_fortune
 
+            from .hidden_hand_guess import HiddenHandGuessHandler, concede_during_hand_guess
             from .planar_vote import PlanarVoteHandler, concede_during_vote
             concede = (concede_during_fame_fortune if continuation.handler_id == FameFortuneChoiceHandler().handler_id
+                       else concede_during_hand_guess if continuation.handler_id == HiddenHandGuessHandler().handler_id
                        else concede_during_vote if continuation.handler_id == PlanarVoteHandler().handler_id
                        else concede_during_pile_choice)
             try:

@@ -182,10 +182,12 @@ def _finish_preparation(
 
     payload = preparation.request.payload()
     actions = ["choose"]
+    from .hidden_hand_guess import hidden_hand_guess_concession_offer
     from .planar_vote import concession_offer
     from ..rules.opponent_event_mana_payment import payment_concession_offer
 
     concession = (pile_concession_offer(host, continuation, actor)
+                  or hidden_hand_guess_concession_offer(host, continuation, actor)
                   or concession_offer(host, continuation, actor)
                   or fame_fortune_concession_offer(host, continuation, actor)
                   or payment_concession_offer(host, continuation, actor))

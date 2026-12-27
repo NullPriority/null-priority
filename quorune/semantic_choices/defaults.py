@@ -93,6 +93,7 @@ from .announced_permanent_reveal import AnnouncedPermanentRevealHandler
 from .target_permanent_shuffle_reveal import TargetPermanentShuffleRevealHandler
 from .opponent_library_shuffle import OpponentShuffleTopPartitionHandler
 from .fame_fortune import FameFortuneChoiceHandler
+from .hidden_hand_guess import HiddenHandGuessHandler
 from .planar_vote import PlanarVoteHandler, RedDiscardHandler, ArtifactReturnHandler
 from .target_controller_library_reveal import TargetControllerLibraryRevealHandler
 from .actual_life_transfer import ActualLifeTransferHandler
@@ -306,6 +307,7 @@ def _opening_semantic_choice_handlers():
         TargetPermanentShuffleRevealHandler(),
         OpponentShuffleTopPartitionHandler(),
         FameFortuneChoiceHandler(),
+        HiddenHandGuessHandler(),
         PlanarVoteHandler(),
         RedDiscardHandler(),
         ArtifactReturnHandler(),

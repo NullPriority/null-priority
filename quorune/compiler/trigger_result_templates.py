@@ -36,10 +36,12 @@ def _bound_payment_result(binding, body, *, card_name, effect_template, source_c
             return settlement, False
         from .bounded_hand_cast_templates import (
             damaged_player_hand_cast_trigger_result, equipped_damage_hand_cast_trigger_result,
+            hidden_hand_guess_trigger_result,
             legendary_wizard_hand_cast_trigger_result, own_combat_hand_cast_trigger_result,
         )
 
         hand_cast = (damaged_player_hand_cast_trigger_result(binding, body)
+                     or hidden_hand_guess_trigger_result(binding, body)
                      or own_combat_hand_cast_trigger_result(binding, body)
                      or equipped_damage_hand_cast_trigger_result(binding, body)
                      or legendary_wizard_hand_cast_trigger_result(binding, body))
