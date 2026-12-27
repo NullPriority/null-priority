@@ -2,7 +2,8 @@
 import unittest
 from copy import deepcopy
 from common import keep_all, resolve_pinned_card_db, register_current_fixture_programs
-from native_database_fixture import finish_native_database, native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
+from native_database_fixture import native_database_teardown
 from engine_advance_support import clear_engine_priority
 from scenario_protocol_fixture import accepted_action
 import test_bound_effect_programs as bound
@@ -23,7 +24,8 @@ class W62ProfileControls(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        finish_native_database(cls, resolve_pinned_card_db(), deck_name='Profile control', land_count=32)
+        attach_fixture_db_deck(cls, resolve_pinned_card_db(), "Profile control",
+                               commander="Isamaru, Hound of Konda", land="Plains", land_count=32)
         cls.record = cls.db.by_oracle_id(CARD)
 
     tearDownClass = native_database_teardown(temporary_attribute=None)

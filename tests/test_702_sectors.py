@@ -315,6 +315,93 @@ class SectorLoyaltyTests(TestCase):
         )
         return original, result
 
+    @staticmethod
+    def _sector_programs():
+        from quorune.oracle_ir import generated_programs
+        from quorune.rules.capabilities import load_default_capability_registry
+        from stub_state_support import NoRulingsDatabase
+
+        record = minimal_card_record(
+            oracle_id="sector-program-witness", name="Space Beleren", mana_cost="{2}{W}{U}",
+            mana_value=4, type_line="Legendary Planeswalker — Jace", oracle_text="\n".join(_LINES),
+        )
+        # Exercise both SemanticProgram construction passes with the real compiler.
+        # Provisional syntax does not require granting the missing production row.
+        programs = generated_programs(
+            NoRulingsDatabase(), record, capability_registry=load_default_capability_registry(),
+        )
+        return {p.ability_id: p for p in programs}
+
+    def test_sector_generated_program_boundary(self):
+        from quorune.compiler.nonleaf_effect_closure import direct_effect_program_is_closed
+
+        programs = self._sector_programs()
+        self.assertEqual(programs["static:front:n1"].provenance["template_id"], "space-sculptor-v1")
+        for line, op in enumerate(SectorInstruction, start=2):
+            program = programs[f"ability:ab{line}"]
+            self.assertEqual(program.effects, [op.effect()])
+            self.assertEqual(sector_program_dependencies(program), SECTOR_CAPABILITIES)
+            self.assertTrue(direct_effect_program_is_closed(program))
+            building = replace(program, handlers=[])
+            self.assertFalse(direct_effect_program_is_closed(building))
+            with self.assertRaises(ValueError):
+                sector_program_dependencies(building)
+            for field_index, mutation in enumerate((
+                {"effects": [{**op.effect(), "members": []}]},
+                {"effects": [op.effect(), op.effect()]},
+                {"effects": [{"op": "sector_unknown"}]},
+                {"cost_schema": {**program.cost_schema, "loyalty_delta": True}},
+                {"active_zone": "graveyard"}, {"target_schema": {}},
+                {"handlers": [], "provenance": {}},
+                {"capability_dependencies": [], "capability_closure": None},
+            )):
+                with self.subTest(op=op, field_index=field_index, fields=tuple(mutation)), self.assertRaises(ValueError):
+                    replace(program, **mutation)
+
+    def test_sector_generated_stack_routes(self):
+        from quorune.rules.sectors import SCULPTOR_LKI, sculptor_departures
+        from quorune.semantic_choices.defaults import default_semantic_choice_registry
+        from quorune.semantic_runtime.context import SemanticNodeError
+        from quorune.semantic_runtime.stack_instruction_preparation import prepare_source_bound_resolution
+
+        programs = self._sector_programs()
+        registry = default_semantic_choice_registry()
+        for line, op in enumerate(SectorInstruction, start=2):
+            program = programs[f"ability:ab{line}"]
+            item = self._stack(op, actor="D", ref=f"COPY{line}")
+            item.kind = "activated_ability_copy"
+            item.semantic_key = program.key
+            self.host.semantics[program.key] = program
+            effect, = program.effects
+            if op is SectorInstruction.BLOCK:
+                self.assertNotIn(op.value, registry.operations)
+                with self.assertRaises(SemanticNodeError):
+                    prepare_source_bound_resolution(self.host, item, effect, 1)
+                self.assertEqual(self.host.state.continuous_effects, [])
+                self.assertEqual(prepare_source_bound_resolution(self.host, item, effect, 0), (True, None))
+                self.assertEqual(len(self.host.state.continuous_effects), 1)
+            else:
+                handler = registry.handler_for_operation(op.value)
+                self.assertIs(handler.instruction, op)
+                query = sector_query(self.host, actor="D", stack_item=item, effect=effect)
+                self.assertEqual(query.controller, "D")
+                self.assertIsNone(query.selected)
+                self.assertEqual(query.members, frozenset())
+            if op is SectorInstruction.DESTROY:
+                key = (self.walker.object_id, self.walker.logical_object_id)
+                updates = sculptor_departures(self.host, [item.to_dict()], {key: self.walker})
+                item.context[SCULPTOR_LKI] = updates[item.ref]
+                self.walker.zone = "graveyard"
+                self.walker.zone_change_counter += 1
+                self.assertFalse(self.host._stabilize())
+                self.assertEqual(designation(self.a), Sector.ALPHA)
+                chosen = sector_query(self.host, actor="D", stack_item=item, effect=query.binding(),
+                                      response={"choice": "alpha"})
+                self.assertEqual({member[0] for member in chosen.members}, {"a", "b"})
+            self.host.state.stack.pop()
+        self.assertFalse(self.host._stabilize())
+        self.assertIsNone(designation(self.a))
+
     def test_sectors_pinned_face(self):
         _, face = self._compile()
         self.assertEqual(tuple(n.text.replace(face.face_name, "Space Beleren") for n in face.nodes), _LINES)

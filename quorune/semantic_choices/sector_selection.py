@@ -19,31 +19,74 @@ _PRICES = {
 SECTOR_CHOICES = (SectorInstruction.COUNTER.value, SectorInstruction.DESTROY.value)
 
 
-def sector_program_dependencies(program):
-    """Reject an open neighbor even when it shares the sector capability."""
-    from ..compiler.sector_abilities import SECTOR_CAPABILITIES
-    from ..rules.linked_loyalty_exile_shapes import has_plain_loyalty_catalog
+def _sector_instruction(program):
     from ..rules.loyalty_spell_results import loyalty_result_cost_is_closed
 
-    if not any(isinstance(effect, Mapping) and effect.get("op") in _PRICES
-               for effect in program.effects):
-        return ()
     if len(program.effects) != 1:
         raise ValueError("A sector activation requires one instruction")
     effect, = program.effects
     op = SectorInstruction(effect["op"])
-    if (type(effect["op"]) is not str or effect != op.effect() or program.active_zone != "battlefield"
+    if (type(effect["op"]) is not str or effect != op.effect()
+            or program.event != "activate" or program.active_zone != "battlefield"
+            or program.event_condition is not None or program.trigger_limit is not None
             or program.target_schema is not None or program.provenance.get("granted_only")
-            or not loyalty_result_cost_is_closed(program.cost_schema, _PRICES[op])
-            or not has_plain_loyalty_catalog(program, require_semantic_key=True)):
+            or not loyalty_result_cost_is_closed(program.cost_schema, _PRICES[op])):
         raise ValueError("Sector instruction requires its exact untargeted loyalty ability")
+    return op
+
+
+def supports_sector_operation(program, operation):
+    """Validate generated syntax before the compiler attaches its activation catalog."""
+    from ..compiler.sector_abilities import SECTOR_CAPABILITIES
+
+    try:
+        op = _sector_instruction(program)
+        if (operation != op.value or program.destination is not None
+                or not set(SECTOR_CAPABILITIES) <= set(program.capability_dependencies)):
+            return False
+        if op is not SectorInstruction.BLOCK:
+            from .defaults import default_semantic_choice_registry
+
+            handler = default_semantic_choice_registry().handler_for_operation(operation)
+            if not isinstance(handler, SectorSelectionHandler) or handler.instruction is not op:
+                return False
+        if program.handlers:
+            return bool(sector_program_dependencies(program))
+        # Both trusted and provisional generated groups acquire their catalog
+        # after construction. This narrow intermediate form cannot bind or run.
+        provenance = program.provenance
+        span = provenance.get("source_span")
+        return (
+            "generated_oracle_ir" in program.coverage and "activated_ability" in program.coverage
+            and provenance.get("template_id") == op.value.replace("_", "-") + "-v1"
+            and provenance.get("face_id") == "front" and isinstance(span, Mapping)
+            and type(span.get("line")) is int and span["line"] > 0
+            and program.ability_id == f"ability:ab{span['line']}"
+            and bool(program.oracle_id) and program.key == f"{program.oracle_id}:{program.ability_id}"
+        )
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def sector_program_dependencies(program):
+    """Binding, closure and execution always require the completed activation catalog."""
+    from ..compiler.sector_abilities import SECTOR_CAPABILITIES
+    from ..rules.linked_loyalty_exile_shapes import has_plain_loyalty_catalog
+
+    if not any(isinstance(effect, Mapping) and isinstance(effect.get("op"), str)
+               and effect["op"] in _PRICES for effect in program.effects):
+        return ()
+    _sector_instruction(program)
+    if not has_plain_loyalty_catalog(program, require_semantic_key=True):
+        raise ValueError("Sector activation lost its original loyalty catalog")
     return SECTOR_CAPABILITIES
 
 
 def _resolving(host, item, actor, op):
     from ..stack_resolution import require_live_resolution_item
 
-    if (item is None or item.kind != "activated_ability" or item.controller != actor
+    if (item is None or item.kind not in {"activated_ability", "activated_ability_copy"}
+            or item.controller != actor
             or actor not in host.active_seats or item.context.get("currently_resolving") is not True
             or type(item.stack_id) is not str or not item.stack_id
             or item.targets or item.modes or item.context.get("target_groups")

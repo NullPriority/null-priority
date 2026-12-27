@@ -895,9 +895,9 @@ class TurnDirectionTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from common import resolve_pinned_card_db
-        from native_database_fixture import finish_native_database
 
-        finish_native_database(cls, resolve_pinned_card_db(), deck_name="Turn order", land_count=32)
+        attach_fixture_db_deck(cls, resolve_pinned_card_db(), "Turn order",
+                               commander="Isamaru, Hound of Konda", land="Plains", land_count=32)
 
     def _compile(self, card, profile="commander_review"):
         return compile_oracle_card(card, capability_registry=self.registry, capability_profile=profile)

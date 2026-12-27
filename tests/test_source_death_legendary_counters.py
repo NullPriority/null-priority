@@ -1139,3 +1139,54 @@ class SourceDeathLegendaryCountersTests(AttachmentDamageFixture, unittest.TestCa
                 self.plus(game, other, 0)
                 self.assertEqual([amount], [e.details["placed"] for e in game.state.events if e.code == "counter.add"])
                 self.replay(game)
+
+    def test_entrypair_scalar_counter_routing(self):
+        from quorune import counter_placement_sets as sets
+        from quorune.query_effect_amount_model import DECLARED_AMOUNT_CAPABILITY
+        from quorune.semantics import SemanticProgram
+
+        game, source = self.triplets(6036195, zone="battlefield")
+        death, = [p for p in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                  if p.event == "creature.dies.self"]
+        self.assertEqual(named.DEPENDENCIES, sets.scalar_counter_set_program_dependencies(death))
+        binding = bind_semantic_program_runtime(death, capability_registry=self.registry, profile="commander_review")
+        self.assertTrue(binding["strict"], binding["blockers"])
+
+        combat = SemanticProgram(
+            key="fixture:source-power-combat", label="Source power at beginning of combat",
+            ability_id="trigger:front:n1", event="step.begin", active_zone="battlefield",
+            event_condition=sets.SOURCE_POWER_COMBAT_COUNTER_CONDITION,
+            effects=[sets.source_power_combat_counter_effect()],
+        )
+        required = sets.scalar_counter_set_program_dependencies(combat)
+        self.assertIn(DECLARED_AMOUNT_CAPABILITY, required)
+        self.assertNotIn(named.CAPABILITY, required)
+        self.assertEqual(sets.source_power_combat_counter_program_dependencies(combat), required)
+        with self.assertRaises(sets.CounterPlacementSetError):
+            sets.scalar_counter_set_program_dependencies(replace(combat, event_condition=None))
+        with self.assertRaises(sets.CounterPlacementSetError):
+            sets.scalar_counter_set_program_dependencies(replace(combat, event=death.event))
+
+    def test_entrypair_scalar_counter_denials(self):
+        from quorune import counter_placement_sets as sets
+
+        game, source = self.triplets(6036196, zone="battlefield")
+        death, = [p for p in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                  if p.event == "creature.dies.self"]
+        raw, = death.effects
+        for change_index, change in enumerate((
+            {"effects": [{key: value for key, value in raw.items() if key != named.FIELD}]},
+            {"effects": [{**raw, "amount": sets.source_power_combat_counter_amount()}]},
+            {"effects": [{**raw, "amount": {**raw["amount"], "characteristic": "toughness"}}]},
+            {"event": "step.begin", "event_condition": sets.SOURCE_POWER_COMBAT_COUNTER_CONDITION},
+            {"effects": [raw, raw]},
+        )):
+            with self.subTest(change_index=change_index), self.assertRaises(ValueError):
+                sets.scalar_counter_set_program_dependencies(replace(death, **change))
+        for extra in (sets.SOURCE_POWER_COMBAT_TARGET_COUNTER_CAPABILITY,
+                      sets.SOURCE_POWER_COMBAT_TARGET_HASTE_CAPABILITY):
+            dependencies = [*death.capability_dependencies, extra]
+            mixed = replace(death, capability_dependencies=dependencies,
+                            capability_closure=self.registry.closure(dependencies, profile="commander_review").to_dict())
+            with self.subTest(extra=extra), self.assertRaises(sets.CounterPlacementSetError):
+                sets.scalar_counter_set_program_dependencies(mixed)

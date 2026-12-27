@@ -454,6 +454,37 @@ class SagaChapterGrantTests(unittest.TestCase):
                                 any(grants.COHORT_CAPABILITY in blocker for residual in ir.material_residuals
                                     for blocker in residual.blockers))
 
+    def test_sagacohort_quoted_mana_withdrawal_preserves_source_denial(self):
+        from capability_evidence_support import build_verified_capability_registry
+
+        capability = "mana.activated.restricted_fixed_output"
+        raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
+        row, = (entry for entry in raw["capabilities"] if entry["id"] == capability)
+        self.assertEqual("trusted", row["status"])
+        row.update(status="blocked", blockers=["Withdraw the fixed mana child dependency"])
+        denied = build_verified_capability_registry(raw)
+        for profile in ("traditional", "commander_duel", "commander_review"):
+            with self.subTest(profile=profile):
+                def compile_with(registry):
+                    return compile_oracle_card(self.record, capability_registry=registry, capability_profile=profile)
+
+                original = compile_with(self.registry)
+                child, = (n for n in original.faces[0].nodes if n.kind == "granted_mana_ability")
+                self.assertTrue(child.exact)
+                self.assertIn(capability, child.capability_dependencies)
+                blocked = compile_with(denied)
+                self.assertNotEqual("exact", blocked.status)
+                face, = blocked.faces
+                chapter, = (n for n in face.nodes if n.node_id == "front:n1")
+                self.assertFalse(chapter.exact or chapter.lowerable or chapter.effects or chapter.handlers)
+                self.assertFalse(any(n.kind == "granted_mana_ability" or n.event in ("saga.chapter.1", "saga.chapter.2")
+                                     for n in face.nodes))
+                denial, = (r for r in blocked.material_residuals if r.residual_id in chapter.residual_ids
+                           and f"capability:status:{capability}:blocked" in r.blockers)
+                self.assertEqual(("dependency_contract", child.span, child.text), (denial.kind, denial.span, denial.text))
+                self.assertEqual(len(face.residuals), len({r.residual_id for r in face.residuals}))
+                self.assertEqual(original.semantic_hash, compile_with(self.registry).semantic_hash)
+
     def test_sagacohort_altered_typed_programs(self):
         for program_index, program in enumerate((cohort_program(), cohort_program(cohort_fragment(), 1), cohort_program(cohort_fragment(), 2))):
             self.assertEqual(program.capability_dependencies, saga_chapter_grant_runtime_dependencies(program))

@@ -445,13 +445,15 @@ def _prepare_rolled_resolution(host, item, raw_effect, instruction_pointer):
     return False, None
 
 
-def _prepare_immediate_source_bound(host, item, raw_effect):
+def _prepare_immediate_source_bound(host, item, raw_effect, instruction_pointer):
     from ..rules.sectors import SectorInstruction
 
     if raw_effect.get("op") == SectorInstruction.BLOCK.value:
         from ..semantic_choices.model import SemanticChoiceError
         from ..semantic_choices.sector_selection import resolve_sector_block
 
+        if instruction_pointer != 0:
+            raise SemanticNodeError("Sector restriction must be the sole activation instruction")
         try:
             resolve_sector_block(host, item, raw_effect, actor=item.controller)
         except (SemanticChoiceError, TypeError, ValueError) as exc:
@@ -895,7 +897,7 @@ def prepare_source_bound_resolution(host, item, raw_effect, instruction_pointer)
             return True, chosen_opponent_hand_surplus.bind(host, item, raw_effect)
         except (TypeError, ValueError, KeyError) as exc:
             raise SemanticNodeError(str(exc)) from exc
-    immediate = _prepare_immediate_source_bound(host, item, raw_effect)
+    immediate = _prepare_immediate_source_bound(host, item, raw_effect, instruction_pointer)
     if immediate is not None:
         return immediate
     from ..linked_exile_activation_model import LINKED_SELF_ACTIVATION_FIELD

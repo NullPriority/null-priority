@@ -121,7 +121,7 @@ def sector_members(host, choice: str) -> frozenset[tuple[str, str, str]]:
 
 
 SCULPTOR_LKI = "space_sculptor_lki"
-_ABILITY_KINDS = {"activated_ability", "triggered_ability"}
+_ABILITY_KINDS = {"activated_ability", "activated_ability_copy", "triggered_ability", "triggered_ability_copy"}
 
 
 def _ability_source(source_id, context):

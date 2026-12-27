@@ -342,8 +342,20 @@ def scalar_counter_set_program_dependencies(program):
             and exact_life_counter_limit_program(program)):
         return trigger_limit_capabilities(limit)
 
-    return (source_death_legendary_counter_program_dependencies(program)
-            or source_power_combat_counter_program_dependencies(program))
+    if required := source_death_legendary_counter_program_dependencies(program):
+        return required
+
+    # The named death result also reads source power, without the combat
+    # binding. Validate its entire trigger before the broad scalar fallback.
+    from .rules import source_death_named_counters
+
+    if required := source_death_named_counters.runtime_dependencies(program):
+        if {SOURCE_POWER_COMBAT_TARGET_COUNTER_CAPABILITY, SOURCE_POWER_COMBAT_TARGET_HASTE_CAPABILITY}.intersection(
+            program.capability_dependencies
+        ):
+            raise CounterPlacementSetError("Named death counters cannot declare a combat target")
+        return required
+    return source_power_combat_counter_program_dependencies(program)
 
 
 def source_and_controlled_subtype_dependencies(effect, *, source_ref="$source"):

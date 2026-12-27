@@ -13,7 +13,7 @@ from ..rules.saga_chapter_grants import (
 )
 from . import regex_working_set as re
 from .attached_granted_ability_nodes import attached_granted_ability_plan, compile_early_material_nodes
-from .ir_model import SourceSpan
+from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
 from .oracle_source_text import without_ability_word_label
 from .saga_chapter_nodes import ordinary_saga_chapter_nodes
 from .typed_token_ability_nodes import typed_token_ability_nodes
@@ -64,7 +64,7 @@ def _cohort_plan(effect, children=()):
 def saga_chapter_grant(
     body, *, record, face_id, node_id, line, span, type_line, printed_card_types,
     compile_inner, trigger_node, grant_effect_templates, trusted_mechanics,
-    capability_registry, capability_profile, chapters=(),
+    capability_registry, capability_profile, chapters=(), child_denials: list[OracleResidual] | None = None,
 ):
     if chapters == (3,) and body == _COHORT_COUNTER:
         return _cohort_plan(saga_cohort_instruction())
@@ -100,6 +100,13 @@ def saga_chapter_grant(
             effect_template=effect_template, trigger_effect_template=trigger_effect_template,
         )
         if activation_node is None or residuals or (combat_grant and not saga_combat_loss_child_is_closed(activation_node)):
+            # A recognized quote can be structurally complete but untrusted.
+            # Retain its actual dependency diagnostics, never a runnable grant.
+            if (cohort and child_denials is not None and activation_node is not None
+                    and activation_node.kind == "mana_ability" and activation_node.lowerable
+                    and not activation_node.exact and residuals
+                    and all(row.kind == "dependency_contract" and row.material for row in residuals)):
+                child_denials.extend(residuals)
             return None
         token_children = ()
     else:
@@ -178,14 +185,26 @@ def compile_early_material_nodes_with_saga_grants(*, type_line: str, **values):
         or not set(chapter.chapters).issubset(values["saga_chapters"])
     ):
         return compile_early_material_nodes(**values)
+    child_denials = []
     grant = _linked_library_exile_chapter_plan(values["record"], chapter) or saga_chapter_grant(
         chapter.body, record=values["record"], face_id=values["face_id"],
         node_id=values["node_id"], line=values["line"], span=values["span"], type_line=type_line,
         printed_card_types=values["printed_card_types"], compile_inner=values["compile_inner"],
         trigger_node=values["trigger_node"], grant_effect_templates=values["grant_effect_templates"],
         trusted_mechanics=values["trusted_mechanics"], capability_registry=values["capability_registry"],
-        capability_profile=values["capability_profile"], chapters=chapter.chapters,
+        capability_profile=values["capability_profile"], chapters=chapter.chapters, child_denials=child_denials,
     )
+    if child_denials and values["capability_registry"] is not None and tuple(values["saga_chapters"]) == (1, 2, 3):
+        # The quotation was compiled in isolation. Allocate fresh face-local
+        # residual IDs and associate them with the non-executable chapter.
+        ids = tuple(append_residual(
+            values["residuals"], kind=row.kind, text=row.text, span=row.span,
+            reason=row.reason, blockers=row.blockers,
+        ) for row in child_denials)
+        return (OracleNode(
+            node_id=values["node_id"], kind="triggered_ability", text=values["line"], span=values["span"],
+            active_zone="battlefield", event="unresolved", lowerable=False, exact=False, residual_ids=ids,
+        ),)
     if grant is not None and grant[0][0] == "controlled-creature-chapter-grant-v1":
         if values["capability_registry"] is None or tuple(values["saga_chapters"]) != (1, 2, 3):
             grant = None

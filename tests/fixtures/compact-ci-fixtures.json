@@ -2167,6 +2167,17 @@
     },
     {
       "card_names": [
+        "Planeswalker's Mischief"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The registration helper takes the class's fixed source name when checking the activation and its delayed return.",
+      "source": "tests/test_delayed_public_exile_return_sets.py",
+      "symbol": "RandomHandExileCastTests.test_randomexile_production_binding_and_child_withdrawal"
+    },
+    {
+      "card_names": [
         "Bontu's Last Reckoning"
       ],
       "deck_files": [],
@@ -2717,6 +2728,20 @@
       "rationale": "Source-pinned Sorcerer and the native paid-cast replay's exact support cards.",
       "source": "tests/test_first_exile_cascade.py",
       "symbol": "FirstExileCascadeTests.test_first_exile_codec_and_current_history_dependency_fail_closed"
+    },
+    {
+      "card_names": [
+        "Captain America, Team Leader",
+        "Doc Samson, Super Psychiatrist",
+        "Doubling Season",
+        "Solemnity"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The entry helper uses the printed leader and these three observers. Hero Mentor and the recruit variants are constructed only in entry_fixtures for both focused databases.",
+      "source": "tests/test_fixed_combat_entry_keyword_lifecycles.py",
+      "symbol": "entry_game"
     },
     {
       "card_names": [
@@ -5545,6 +5570,17 @@
       "rationale": "Genuinely withhold target-copy authority while retaining a different copy-set control.",
       "source": "tests/test_returned_target_copy.py",
       "symbol": "ReturnedTargetCopyTests.test_verified_target_copy_withdrawal_keeps_the_independent_temporary_copy_set"
+    },
+    {
+      "card_names": [
+        "Gift of Perfection"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The registration helper consumes the name returned by the exact Gift lookup when verifying its original span and binding.",
+      "source": "tests/test_reveal_until_library_selection.py",
+      "symbol": "RevealUntilSelectionOwnerTests.test_libraryborg_source_and_spans"
     },
     {
       "card_names": [
