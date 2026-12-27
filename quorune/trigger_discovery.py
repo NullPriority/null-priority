@@ -1024,6 +1024,8 @@ def _semantic_trigger_context(
     from .rules.loyalty_permission_programs import LOYALTY_ABSENCE_FIELD
     from .rules.noncast_entry_illusion_copy import CONDITION_FIELD as NONCAST_ENTRY_COPY
 
+    from .rules.monarch_capability_shapes import CONTROLLER_MONARCH_UPKEEP_FIELD
+
     _matches, _self_event, selected_condition = _selected_event_subscription(
         program,
         event,
@@ -1056,6 +1058,7 @@ def _semantic_trigger_context(
             or _condition_mentions_field(selected_condition, ENTRY_HASTE_CONDITION)
             or _condition_mentions_field(selected_condition, LOYALTY_ABSENCE_FIELD)
             or _condition_mentions_field(selected_condition, NONCAST_ENTRY_COPY)
+            or _condition_mentions_field(selected_condition, CONTROLLER_MONARCH_UPKEEP_FIELD)
             else {}
         ),
         **(

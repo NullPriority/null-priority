@@ -95,7 +95,10 @@ class P2WireSA14CompilerTests(unittest.TestCase):
             if handler.source.startswith("p2_wire_specs.sa_01_14:sa-14-")
             for name in handler.face_names
         }
-        self.assertEqual(claimed, set(FAMILY_CARDS) - {"Mass Polymorph", "Nissa, Leyline Tamer", "Fatehold Charm"})
+        self.assertEqual(claimed, set(FAMILY_CARDS) - {
+            "Mass Polymorph", "Nissa, Leyline Tamer", "Fatehold Charm", "Ginger, Queen of Sweets",
+        })
+        self.assertFalse(any("Ginger, Queen of Sweets" in handler.face_names for handler in handlers))
         self.assertFalse(any("Fatehold Charm" in handler.face_names for handler in handlers))
         self.assertNotIn("Mass Polymorph", claimed)
         self.assertNotIn("Nissa, Leyline Tamer", claimed)
@@ -156,8 +159,28 @@ class P2WireSA14CompilerTests(unittest.TestCase):
         self.assertTrue(ginger_nodes["front:n1"].lowerable)
         self.assertEqual(ginger_nodes["front:n2"].template_id, "gain-life-controller-v1")
         self.assertTrue(ginger_nodes["front:n2"].lowerable)
-        self.assertEqual(ginger_nodes["front:n3"].template_id, "p2-sa-14-ginger-upkeep-token-v1")
-        self.assertFalse(ginger_nodes["front:n3"].lowerable)
+        upkeep = ginger_nodes["front:n3"]
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from quorune.rules.monarch_capability_shapes import (
+            CONTROLLER_MONARCH_UPKEEP_DEPENDENCIES, controller_monarch_upkeep_condition,
+        )
+
+        self.assertEqual("fixed-controller-monarch-upkeep-oracle-token-v1", upkeep.template_id)
+        self.assertEqual(controller_monarch_upkeep_condition(), upkeep.event_condition)
+        self.assertTrue(set(CONTROLLER_MONARCH_UPKEEP_DEPENDENCIES) <= set(upkeep.capability_dependencies))
+        self.assertTrue({"intervening_condition", CURRENT_ABILITY_FRAGMENT_COVERAGE} <= set(upkeep.runtime_coverage))
+        self.assertTrue(upkeep.lowerable and upkeep.exact)
+        self.assertEqual(upkeep.event, "step.begin")
+        self.assertTrue(set(GINGER_QUEEN_CAPS) <= set(upkeep.capability_dependencies))
+        self.assertEqual(len(upkeep.effects), 1)
+        effect, = upkeep.effects
+        self.assertEqual(effect["op"], "create_token")
+        self.assertEqual(effect["name"], "Gingerbrute")
+        self.assertEqual(effect["quantity"], 1)
+        self.assertEqual(effect["controller"], "$controller")
+        self.assertEqual(dict(effect["characteristics"]), {
+            "oracle_token_reference_v1": "10b8d4c7-7553-4d76-b643-d98b80701e13",
+        })
 
         jace_ir = compile_oracle_card(
             self.db.lookup("Jace, Multiverse Architect"),
@@ -211,6 +234,69 @@ class P2WireSA14CompilerTests(unittest.TestCase):
                     self, record, cap_id,
                     lambda: compile_oracle_card, lambda: (lambda missing_cap: registry_without_cap(_DEFAULT_REGISTRY_PATH, missing_cap)),
                 )
+
+
+    def test_controller_monarch_loads_printed_abilities_without_a_deck_copy(self):
+        from common import register_current_fixture_programs
+        from quorune.card_programs.validation import canonical_program_fingerprint, program_source_is_current
+        from quorune.semantics import SemanticRegistry
+
+        parent = self.db.lookup("Ginger, Queen of Sweets")
+        child_id = "10b8d4c7-7553-4d76-b643-d98b80701e13"
+        catalog = SemanticRegistry(include_builtin_packs=False)
+        self.assertFalse(catalog.programs_for_oracle(child_id))
+        register_current_fixture_programs(self.db, catalog, (parent,), capability_registry=self.reg_with_caps)
+        children = catalog.programs_for_oracle(child_id)
+        self.assertEqual(3, len(children))
+        self.assertEqual({("continuous", "static:front:n1"), ("activate", "ability:ab2"),
+                          ("activate", "ability:ab3")}, {(p.event, p.ability_id) for p in children})
+        for child in children:
+            self.assertEqual("trusted", child.trust_level)
+            self.assertTrue(program_source_is_current(self.db, child))
+            self.assertIsNotNone(canonical_program_fingerprint(catalog, child))
+        trigger, = [p for p in catalog.programs_for_oracle(parent.oracle_id) if p.event == "step.begin"]
+        self.assertIn("intervening_condition", trigger.coverage)
+        self.assertIn(GINGER_QUEEN_CAPABILITY, trigger.capability_dependencies)
+        self.assertEqual("trusted", trigger.trust_level)
+        self.assertEqual("battlefield", trigger.active_zone)
+
+    def test_controller_monarch_ambiguous_or_stale_child_denies_parent_registration(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+        from common import register_current_fixture_programs
+        from quorune.fixed_token_production import FixedTokenProductionError
+        from quorune.semantics import SemanticRegistry
+
+        parent = self.db.lookup("Ginger, Queen of Sweets")
+        card = self.db.lookup("Gingerbrute")
+        other = replace(card, oracle_id=parent.oracle_id)
+        for alternatives in ([card, other], [other], []):
+            catalog = SemanticRegistry(include_builtin_packs=False)
+            with patch.object(self.db, "search_card_names", return_value=alternatives):
+                with self.assertRaises(FixedTokenProductionError):
+                    register_current_fixture_programs(self.db, catalog, (parent,), capability_registry=self.reg_with_caps)
+            self.assertFalse(catalog.programs_for_oracle(parent.oracle_id))
+
+    def test_controller_monarch_material_and_oracle_reference_are_closed(self):
+        from dataclasses import replace
+        from quorune.fixed_token_production import oracle_reference_token_effect
+        from quorune.rules.token_creation_capability_shapes import token_definition_payload_dependencies
+
+        parent = self.db.lookup("Ginger, Queen of Sweets")
+        for old, new in (("Food Golem", "Food Wizard"), ("{2}, {T}, Sacrifice Ginger", "{1}, {T}, Sacrifice Ginger"),
+                         ("You gain 6 life.", "You gain 3 life.")):
+            self.assertIn(old, parent.oracle_text)
+            source = replace(parent, oracle_text=parent.oracle_text.replace(old, new))
+            ir = compile_oracle_card(source, capability_registry=self.reg_with_caps, capability_profile="commander_review")
+            self.assertNotEqual("exact", ir.status)
+            self.assertTrue(ir.material_residuals)
+        effect = oracle_reference_token_effect()
+        self.assertIn(GINGER_QUEEN_CAPABILITY, token_definition_payload_dependencies(effect))
+        for delta in ({"name": "Food"}, {"quantity": True}, {"controller": "A"}, {"tapped": True},
+                      {"characteristics": {**effect["characteristics"], "power": "6"}},
+                      {"characteristics": {"oracle_token_reference_v1": parent.oracle_id}}):
+            with self.assertRaises(ValueError):
+                token_definition_payload_dependencies({**effect, **delta})
 
 
 class P2WireSA14RulesTests(unittest.TestCase):

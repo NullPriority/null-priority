@@ -161,11 +161,34 @@ def _copied_token_identity(
         copy_snapshot=token_copy_snapshot(host, original))
 
 
+def _resolve_oracle_token_reference(host, name, characteristics):
+    from .fixed_token_production import (
+        ORACLE_TOKEN_ID, ORACLE_TOKEN_NAME, ORACLE_TOKEN_REFERENCE,
+        oracle_reference_token_record, require_oracle_token_activations,
+    )
+
+    if name != ORACLE_TOKEN_NAME or characteristics != {ORACLE_TOKEN_REFERENCE: ORACLE_TOKEN_ID}:
+        raise TokenCreationError("Expected an exact Oracle token reference without literal overrides")
+    try:
+        child = oracle_reference_token_record(host.card_db)
+        if _token_catalog_record(host, name, {}) != child:
+            raise TokenCreationError("The bare-name resolution differs from the admitted reference")
+        require_oracle_token_activations(
+            host.semantics.programs_for_oracle(child.oracle_id), host.semantic_program_is_current_trusted,
+        )
+    except FixedTokenProductionError as exc:
+        raise TokenCreationError(str(exc)) from exc
+    return child.name, {}
+
+
 def _ordinary_token_inputs(
     host: TokenIdentityHost, name: str, characteristics: Mapping[str, Any] | None,
 ) -> tuple[str, dict[str, Any]]:
     """Use the same typed definitions as the fixed-token compiler for bare subtypes."""
     from .standard_token_abilities import standard_token_characteristics
+    from .fixed_token_production import ORACLE_TOKEN_REFERENCE
+    if ORACLE_TOKEN_REFERENCE in (characteristics or {}):
+        return _resolve_oracle_token_reference(host, name, characteristics)
 
     # A color override or keyword rider modifies the predefined definition. An explicit
     # typed body (including a literal name) owns its own characteristics.
@@ -234,7 +257,11 @@ def _new_token_definition(
     characteristics: Mapping[str, Any],
 ) -> tuple[str | None, str, dict[str, Any]]:
     """Share source-owned identity and historical lookup between preview and entry."""
-    if characteristics and set(characteristics) - {"keywords", "colors"}:
+    from .fixed_token_production import ORACLE_TOKEN_REFERENCE
+
+    if ORACLE_TOKEN_REFERENCE in (characteristics or {}):
+        name, values = _resolve_oracle_token_reference(host, name, characteristics)
+    elif characteristics and set(characteristics) - {"keywords", "colors"}:
         values = dict(characteristics)
     else:
         name, values = _ordinary_token_inputs(host, name, characteristics)

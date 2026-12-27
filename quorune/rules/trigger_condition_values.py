@@ -127,6 +127,9 @@ def _extended_board_and_copy_condition_actual(host, field, condition, *, source,
         return True, other_player(host, source, context) is not None
     if field == LEGENDARY_LAND_PLAY_FIELD:
         return True, committed_legendary_land_play(host, condition, source, context)
+    from .monarch_capability_shapes import CONTROLLER_MONARCH_UPKEEP_FIELD, controller_monarch_condition_holds
+    if field == CONTROLLER_MONARCH_UPKEEP_FIELD:
+        return True, controller_monarch_condition_holds(host, condition, source.controller)
     if field == OPPONENT_MONARCH_UPKEEP_FIELD:
         return True, opponent_monarch_condition_holds(host, condition, source.controller)
     from .loyalty_permission_programs import LOYALTY_ABSENCE_FIELD, absent_planeswalker_loyalty_value

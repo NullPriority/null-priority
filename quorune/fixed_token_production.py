@@ -258,6 +258,66 @@ def created_token_keyword_grant(version):
     return ("Haste",) if version == 1 else ("Haste", "Lifelink")
 
 
+# CR 111.11. Data for a closed named-card reference, never a literal token body.
+ORACLE_TOKEN_REFERENCE = "oracle_token_reference_v1"
+ORACLE_TOKEN_NAME = 'Gingerbrute'
+ORACLE_TOKEN_ID = '10b8d4c7-7553-4d76-b643-d98b80701e13'
+ORACLE_TOKEN_TEXT_SHA256 = '51d5b586a975be5cc61174a874ec513020d12c1e782b01ecde19d69d59d638fd'
+
+
+def oracle_reference_token_effect():
+    return {
+        "op": "create_token", "controller": "$controller", "quantity": 1,
+        "name": ORACLE_TOKEN_NAME, "characteristics": {ORACLE_TOKEN_REFERENCE: ORACLE_TOKEN_ID},
+    }
+
+
+def is_oracle_reference_token(effect):
+    return (isinstance(effect, Mapping) and type(effect.get("quantity")) is int
+            and effect == oracle_reference_token_effect())
+
+
+def oracle_reference_token_record(db):
+    """Pin the referenced card and rulings before registration or any token action."""
+    import hashlib
+    import json
+
+    name = ORACLE_TOKEN_NAME
+    try:
+        child = db.by_oracle_id(ORACLE_TOKEN_ID)
+        resolved = db.lookup(name, fuzzy=False, nameable_only=True, prefer_deck_cards=False)
+        from .util import normalize_card_name
+        aliases = [
+            card for card in db.search_card_names(name, limit=-1)
+            if any(normalize_card_name(label) == normalize_card_name(name)
+                   for label in (card.name, *(face.get("name", "") for face in card.faces or ())))
+        ]
+    except KeyError as exc:
+        raise FixedTokenProductionError("The referenced Oracle card must be present") from exc
+    if (len(aliases) != 1 or aliases[0].oracle_id != ORACLE_TOKEN_ID or resolved != child
+            or child.oracle_id != ORACLE_TOKEN_ID or child.name != name or child.layout != "normal"
+            or child.faces or child.colors or child.color_identity
+            or (child.mana_cost, child.mana_value, child.power, child.toughness) != ('{1}', 1.0, '1', '1')
+            or child.type_line != 'Artifact Creature \u2014 Food Golem' or tuple(child.keywords) != ('Haste',)
+            or hashlib.sha256(child.oracle_text.encode()).hexdigest() != ORACLE_TOKEN_TEXT_SHA256):
+        raise FixedTokenProductionError("Missing, ambiguous or stale Oracle token definition")
+    rulings = sorted((u.published_at, u.source, u.comment) for u in db.rulings(child))
+    if hashlib.sha256(json.dumps(rulings, separators=(",", ":")).encode()).hexdigest() != '3ec4b93dfcfa3a1c4ac024f2e46120148e7f3c52c0b7e399ad3b8dd0890ffe01':
+        raise FixedTokenProductionError("The named token requires the pinned child rulings")
+    return child
+
+
+def require_oracle_token_activations(programs, is_current):
+    """Do not infer executable abilities from the name or the number of rows alone."""
+    rows = tuple(programs)
+    activations = [p for p in rows if p.event == "activate" and p.active_zone == "battlefield"]
+    if (len(rows) != 3 or len(activations) != 2 or len({p.ability_id for p in rows}) != len(rows)
+            or not any(p.ability_id == "static:front:n1" and p.event == "continuous" for p in rows)
+            or {p.ability_id for p in activations} != {"ability:ab2", "ability:ab3"}
+            or any(p.oracle_id != ORACLE_TOKEN_ID or not is_current(p) for p in rows)):
+        raise FixedTokenProductionError("The named token requires both current battlefield activations")
+
+
 def fixed_token_effect_shape_is_closed(
     effect: Mapping[str, Any],
 ) -> bool:

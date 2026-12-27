@@ -624,6 +624,27 @@ def _defended_attack_draw_binding(match):
     return public_binding_from_spec(spec, binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent)
 
 
+def _controller_monarch_upkeep_binding(match, *, card_name, compile_binding):
+    from .fixed_token_production_templates import oracle_reference_token_template
+    from ..rules.monarch_capability_shapes import (
+        CONTROLLER_MONARCH_UPKEEP_DEPENDENCIES, controller_monarch_upkeep_condition,
+    )
+
+    if (match["prefix"].casefold() != "at the beginning of each upkeep"
+            or match["condition"].casefold() != "you're the monarch"
+            or oracle_reference_token_template(match["body"]) is None):
+        return None
+    base = compile_binding(f"{match['prefix']}, {match['body']}", card_name=card_name)
+    if base is None or (base.event.value, base.active_zone, base.variant) != ("step.begin", "battlefield", "each upkeep"):
+        return None
+    return replace(
+        base, public_condition=controller_monarch_upkeep_condition(),
+        public_mechanic="trigger-event-normalized-public-action",
+        public_template_id="fixed-controller-monarch-upkeep-oracle-token-v1",
+        public_capabilities=(*base.public_capabilities, *CONTROLLER_MONARCH_UPKEEP_DEPENDENCIES),
+    )
+
+
 def _opponent_monarch_upkeep_binding(match, *, card_name, compile_binding):
     from .token_templates import fixed_token_creation_effect_template
     from ..rules.monarch_capability_shapes import (
@@ -962,6 +983,8 @@ def bind_public_intervening_trigger(match, *, card_name, compile_binding, compil
         return bearer
     if off_turn := _opponent_off_turn_draw_binding(match, card_name=card_name, compile_binding=compile_binding):
         return off_turn
+    if monarch := _controller_monarch_upkeep_binding(match, card_name=card_name, compile_binding=compile_binding):
+        return monarch
     if opposing_monarch := _opponent_monarch_upkeep_binding(match, card_name=card_name, compile_binding=compile_binding):
         return opposing_monarch
     if entry_combat := _main_phase_source_entry_attack_binding(

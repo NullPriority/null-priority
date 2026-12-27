@@ -158,6 +158,8 @@ def _collect_remaining_event_dependencies(program, subscriptions, required):
     required.update(defended_attack_draw)
     required.update(other_attack_draw_program_dependencies(program))
     required.update(monarch_became_runtime_dependencies(program))
+    from ..rules.monarch_capability_shapes import controller_monarch_upkeep_dependencies
+    required.update(controller_monarch_upkeep_dependencies(program))
     required.update(opponent_monarch_upkeep_dependencies(program))
     required.update(_subscription_observer_requirements(program, subscriptions))
     grouped_attack_life = grouped_opponent_attack_life_program_dependencies(program)

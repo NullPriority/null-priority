@@ -305,9 +305,12 @@ def _extend_intervening_trigger_coverage(binding, effect_mechanics, values):
         values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", MAIN_PHASE_EXTRA_COMBAT_MECHANIC))
     from ..rules.main_phase_combat_model import ENTRY_NEXT_ATTACK_UNTAP_CAPABILITY
 
-    from ..rules.monarch_capability_shapes import OPPONENT_MONARCH_UPKEEP_TOKEN_CAPABILITY
+    from ..rules.monarch_capability_shapes import (
+        CONTROLLER_MONARCH_UPKEEP_TOKEN_CAPABILITY, OPPONENT_MONARCH_UPKEEP_TOKEN_CAPABILITY,
+    )
 
-    if {ENTRY_NEXT_ATTACK_UNTAP_CAPABILITY, OPPONENT_MONARCH_UPKEEP_TOKEN_CAPABILITY}.intersection(binding.public_capabilities):
+    if {ENTRY_NEXT_ATTACK_UNTAP_CAPABILITY, OPPONENT_MONARCH_UPKEEP_TOKEN_CAPABILITY,
+            CONTROLLER_MONARCH_UPKEEP_TOKEN_CAPABILITY}.intersection(binding.public_capabilities):
         values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"))
     if binding.public_state_condition is not None:
         values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, 'intervening_condition', FIXED_PUBLIC_STATE_INTERVENING_COVERAGE))

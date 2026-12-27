@@ -1297,46 +1297,6 @@
       ]
     },
     {
-      "handler_id": "sa-14-ginger-queen-of-sweets",
-      "card_name": "Ginger, Queen of Sweets",
-      "face_name": "Ginger, Queen of Sweets",
-      "nodes": [
-        {
-          "match": {
-            "equals": "At the beginning of each upkeep, if you're the monarch, create a Gingerbrute token. (It's a {1} 1/1 Food Golem artifact creature with haste, \"{1}: This token can't be blocked this turn except by creatures with haste,\" and \"{2}, {T}, Sacrifice this token: You gain 3 life.\")"
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "step.upkeep",
-          "template_id": "p2-sa-14-ginger-upkeep-token-v1",
-          "effects": [
-            {
-              "op": "p2_sa_14_ginger_upkeep_token",
-              "p2_sa_14_version": 1
-            }
-          ],
-          "mechanics": [
-            "intervening-if-monarch",
-            "gingerbrute-token",
-            "cr-724-monarch"
-          ],
-          "capability_deps": [
-            "token.creation.fixed_definition",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap",
-            "trigger.upkeep.monarch_create_gingerbrute_token",
-            "variant.monarch.designate"
-          ],
-          "lowerable": false,
-          "reason": "Ginger, Queen of Sweets requires an intervening-if upkeep monarch trigger creating a Gingerbrute token.",
-          "node_id": "front:n3",
-          "preserve_fields": [
-            "event_condition"
-          ]
-        }
-      ]
-    },
-    {
       "handler_id": "sa-14-jace-multiverse-architect",
       "card_name": "Jace, Multiverse Architect",
       "face_name": "Jace, Multiverse Architect",

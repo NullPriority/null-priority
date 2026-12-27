@@ -1284,6 +1284,11 @@ def source_event_intervening_recheck(host, program, *, context, controller, sour
 
         from .monarch_capability_shapes import OPPONENT_MONARCH_UPKEEP_TOKEN_CAPABILITY, recheck_opponent_monarch_upkeep
 
+        from .monarch_capability_shapes import (
+            controller_monarch_upkeep_dependencies, recheck_controller_monarch_upkeep,
+        )
+        if controller_monarch_upkeep_dependencies(program):
+            return recheck_controller_monarch_upkeep(host, program, context, controller)
         if OPPONENT_MONARCH_UPKEEP_TOKEN_CAPABILITY in program.capability_dependencies:
             return recheck_opponent_monarch_upkeep(host, program, context, controller)
         from .main_phase_combat_model import ENTRY_NEXT_ATTACK_UNTAP_CAPABILITY

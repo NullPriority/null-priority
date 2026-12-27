@@ -267,6 +267,13 @@ def token_definition_payload_dependencies(value: Any, mechanics: Sequence[str] =
     Copy recipes keep their separate owner. Legacy token references without an
     explicit definition retain their existing compatibility path.
     """
+    from ..fixed_token_production import ORACLE_TOKEN_REFERENCE, is_oracle_reference_token
+    if (isinstance(value, Mapping) and isinstance(value.get("characteristics"), Mapping)
+            and ORACLE_TOKEN_REFERENCE in value["characteristics"]):
+        if not is_oracle_reference_token(value):
+            raise ValueError("Named-card token must retain one complete Oracle reference")
+        from .monarch_capability_shapes import CONTROLLER_MONARCH_UPKEEP_DEPENDENCIES
+        return tuple(dict.fromkeys(("token.creation.fixed_definition", *CONTROLLER_MONARCH_UPKEEP_DEPENDENCIES)))
     if isinstance(value, Mapping) and "linked_entry_life" in value:
         from .entry_pay_life_counters import LINKED_DEPENDENCIES, linked_token_effect
 
@@ -855,6 +862,9 @@ def _fixed_token_effect_closure(
         return (required,{_TOKEN_MECHANIC}) if required else None
     if not fixed_token_effect_shape_is_closed(effect):
         return None
+    from ..fixed_token_production import is_oracle_reference_token
+    if is_oracle_reference_token(effect):
+        return token_definition_payload_dependencies(effect), {_TOKEN_MECHANIC}
     from ..fixed_mana_results import FIXED_MANA_LIFE_GAIN_CAPABILITY
     from ..replacement.immutable import thaw_value
     from ..fixed_token_production import (
@@ -1427,6 +1437,11 @@ def fixed_token_creation_node_capabilities(
     mechanics = set(mechanic_ids)
     from .owner_departure_tokens import OWNER_DEPARTURE_TOKEN_FIELD, owner_departure_token_node_capabilities
 
+    from ..fixed_token_production import is_oracle_reference_token
+    if is_oracle_reference_token(effect):
+        if (target_schema is not None or not {_TOKEN_MECHANIC, FIXED_TOKEN_PRODUCTION_MECHANIC_ID,
+                "trigger-event-normalized-public-action", "fixed-typed-event-effect-trigger"} <= mechanics):
+            return ()
     if "linked_entry_life" in effect:
         if target_schema is not None or not {"cr-602-activating-activated-abilities",
                 "cr-607-linked-abilities", "cr-111-tokens"} <= mechanics:
