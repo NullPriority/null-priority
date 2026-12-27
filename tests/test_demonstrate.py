@@ -1238,7 +1238,7 @@ class AllocationParity(unittest.TestCase):
         for departed, version in product((False, True), (1, 2)):
             raw = json.loads(json.dumps(receipt(departed, version)))
             for stage in (None, *DemonstrateStage):
-                with self.subTest(departed=departed, version=version, stage=stage):
+                with self.subTest(departed=departed, version=version, stage=None if stage is None else stage.value):
                     def decode(value):
                         if stage is None:
                             return EventSpellCopySource.from_dict(value)

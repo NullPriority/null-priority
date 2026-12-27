@@ -128,7 +128,7 @@ class GraveyardExileRuntimeModelTests(unittest.TestCase):
         for kind,origin,types,owner,controller,expected in cases:
             event=self.event(kind,origin,types,owner,controller)
             for scope,applies in zip(Scope,expected):
-                with self.subTest(scope=scope,kind=kind,origin=origin,owner=owner,controller=controller):
+                with self.subTest(scope=scope.value,kind=kind,origin=origin,owner=owner,controller=controller,types=types):
                     effect=self.effect(scope);self.assertEqual(bool(applies),condition_matches(effect.conditions,event))
                     result=resolve_zone_change_replacements(event_id='event',object_id='object',owner=owner,controller=controller,
                         origin=origin,destination='graveyard',is_card_object=kind=='card',effects=(effect,),apnap_order=('A','B','C','D'),object_types=types)

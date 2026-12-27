@@ -49,7 +49,8 @@ class QualifiedStackCopyModelTests(unittest.TestCase):
             self.assertEqual(spec.target_kind == 'permanent_spell', bool(spec.effects[0].get('retain_targets_only')))
             for changes in ({'schema_version': True}, {'schema_version': 2}, {'target_kind': 'spell'},
                     {'source_filter': 'creature'}, {'kind': 'fixed_instant_sorcery_copy'}, {'extra': True}):
-                with self.subTest(spec=spec, changes=changes), self.assertRaises(ValueError):
+                with self.subTest(spec=(spec.target_kind, spec.source_filter, spec.schema_version, spec.copy_count, spec.spell_type),
+                                  changes=changes), self.assertRaises(ValueError):
                     FixedQualifiedStackCopySpec.from_dict({**spec.to_dict(), **changes})
 
     def test_complete_copy_clauses_lower_and_open_or_incompatible_policies_stay_closed(self):
@@ -87,7 +88,7 @@ class QualifiedStackCopyModelTests(unittest.TestCase):
             ("spell", "ability", {"instant"}, False),
         )
         for kind, category, types, expected in cases:
-            with self.subTest(kind=kind, types=types):
+            with self.subTest(kind=kind, category=category, types=sorted(types)):
                 item = StackItem(stack_id="subject", ref="S1", kind=kind, controller="B", label="Subject")
                 row = {"ref": "S1", "zone": "stack", "category": category, "stack_item": item}
                 self.assertIs(expected, target_predicate_matches(

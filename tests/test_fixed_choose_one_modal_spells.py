@@ -275,7 +275,9 @@ class FixedChooseOneModalCompilerTests(unittest.TestCase):
         malformed.append((schema, (*mechanics, mechanics[-1])))
 
         for target_schema, mechanic_ids in malformed:
-            with self.subTest(target_schema=target_schema):
+            with self.subTest(target_schema=target_schema, mutation=(
+                    "schema" if target_schema is not schema else
+                    "extra_mechanic" if mechanic_ids[-1] == "unrepresented-mechanic" else "duplicate_mechanic")):
                 self.assertEqual(
                     (),
                     capability_dependencies_for_node(

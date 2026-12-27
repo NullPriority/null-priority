@@ -279,7 +279,7 @@ class ClashTests(InheritedNativeFixture, unittest.TestCase):
         host = self.game()
         before = authoritative_state_hash(host.state)
         for value in (None, True, -1, float("nan"), float("inf")):
-            with self.subTest(value=value), patch.object(
+            with self.subTest(value=repr(value)), patch.object(
                 host, "_effective_card_data", return_value={"mana_value": value},
             ):
                 with self.assertRaisesRegex(GameRuleError, "mana value"):
