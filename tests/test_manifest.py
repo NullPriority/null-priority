@@ -334,7 +334,10 @@ class ManifestEntryOwnerTests(unittest.TestCase):
             ROOT / "tests/fixtures", path.parent, "pinned-ci-backfill-part-01-cards.json",
             {"Jeskai Infiltrator", "Containment Priest", "Invasion of Gobakhan // Lightshield Array"},
         )
-        build_fixture_database([pile_cards, ROOT / 'tests/fixtures/bound-effect-program-cards.json',
+        entry_cards = write_fixture_card_subset(
+            ROOT / "tests/fixtures", path.parent, "external-entry-tapped-cards.json", {"Orb of Dreams"},
+        )
+        build_fixture_database([pile_cards, entry_cards, ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/manifest-cards.json', variants, ROOT / 'tests/fixtures/precons-wave2-cards.json'], path)
         cls.db = CardDatabase(path)
         attach_fixture_db_deck(cls, path, 'Manifest', db=cls.db)
@@ -548,6 +551,98 @@ class ManifestEntryOwnerTests(unittest.TestCase):
         for card in (source, hidden):
             self.assertEqual("exile", card.zone)
             self.assertNotIn(card.object_id, game.state.players["A"].zones["battlefield"])
+
+    def test_manifestpile_competing_entry_orders(self):
+        for replacement, foreign in (("Containment Priest", False), ("Orb of Dreams", True)):
+            with self.subTest(foreign=foreign, replacement=replacement):
+                self._competing_manifest_entries(replacement, foreign=foreign)
+
+    def _competing_manifest_entries(self, replacement, *, foreign):
+        from unittest.mock import patch
+        from quorune.errors import GameRuleError
+        from quorune.manifest import ManifestExileBatch, PILE_ORDER
+        from quorune.record import authoritative_state_hash
+
+        def arrange(game, source):
+            for seat in "BC":
+                card = self.add(game.engine, replacement, seat=seat, ref="entry-provider-" + seat)
+                self.assert_closed(game, card)
+
+        game, source, hidden = self._pile_game(7014151 + foreign, foreign=foreign, extra=arrange)
+        members = {source.object_id, hidden.object_id}
+        library = tuple(game.state.players["A"].zones["library"][:-1])
+        item, = game.state.stack
+        self.assertEqual("replacement.order", self.resolve(game).kind)
+        original_rng = game.engine.exile_pile_rng_state(stream_key="shuffled_manifest")
+        self.assertIsNotNone(original_rng)
+        order = []
+        old_token = None
+        for index in (0, 1):
+            self.assertEqual("replacement.order", game.state.pending_decision.kind)
+            self.assertEqual(["pilot:A"], list(game.pending_principals()))
+            self.assertEqual(library, tuple(game.state.players["A"].zones["library"]))
+            self.assertEqual(original_rng, game.engine.exile_pile_rng_state(stream_key="shuffled_manifest"))
+            pending = game.state.pending_decision.continuation
+            self.assertEqual(item.ref, pending["stack_ref"])
+            checkpoint = pending["effect"][PILE_ORDER]
+            self.assertEqual([], checkpoint["selections"])
+            if not index:
+                order = [row["object"] for row in checkpoint["members"]]
+                self.assertCountEqual(members, order)
+            self.assertEqual(order[index:], [row["object"] for row in checkpoint["members"]])
+            for row in checkpoint["members"]:
+                live = game.state.cards[row["object"]]
+                self.assertEqual(("exile", True, live.logical_object_id, live.ref),
+                                 (live.zone, live.face_down, row["identity"], row["ref"]))
+            for current in (game, self.replay(game, load=True)):
+                options = current.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+                self.assertEqual(2, len({row["id"] for row in options}))
+                for principal in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                    packet = current.packet(principal, full=True)
+                    self.assertIsNone(packet["decision"])
+                    for secret in ("private-library-top", PILE_ORDER, "shuffled_manifest", "replacement_batch"):
+                        self.assertNotIn(secret, str(packet))
+                    if not index or replacement == "Orb of Dreams":
+                        self.assertNotIn(hidden.printed_name, str(packet))
+            game = current
+            chosen = options[index]["id"]
+            command = {"action_id": "choose", "replacement": chosen}
+            self._pile_reject(game, "B", command)
+            self._pile_reject(game, "A", {**command, "replacement": "unknown-effect"})
+            if old_token is not None:
+                before = authoritative_state_hash(game.state)
+                self.assertFalse(game.engine.try_submit(token=old_token, principal="pilot:A",
+                                                       action="choose", payload={"replacement": chosen}).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+            bad = self.replay(game, load=True)
+            bad.state.pending_decision.continuation["effect"][PILE_ORDER]["members"].pop()
+            self._pile_reject(bad, "A", command)
+            stale = self.replay(game, load=True)
+            stale.state.cards[order[index]].zone_change_counter += 1
+            self._pile_reject(stale, "A", command)
+            original_enter = ManifestExileBatch.enter
+
+            def fail_after_entry(*args):
+                original_enter(*args)
+                raise GameRuleError("Interrupted after the selected manifest replacement")
+
+            with patch.object(ManifestExileBatch, "enter", fail_after_entry):
+                self._pile_reject(game, "A", command)
+            old_token = game.engine.permissions.capability_for("pilot:A").token
+            scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(original_rng, game.engine.exile_pile_rng_state(stream_key="shuffled_manifest"))
+        self.assertEqual(library, tuple(game.state.players["A"].zones["library"]))
+        self.assertFalse(game.state.stack)
+        for oid in members:
+            card = game.state.cards[oid]
+            if replacement == "Orb of Dreams":
+                self.assertEqual(("battlefield", True, True, "A"), (card.zone, card.tapped, card.face_down, card.controller))
+                self.assertEqual("C" if oid == source.object_id else "A", card.owner)
+            else:
+                self.assertEqual("exile", card.zone)
+                self.assertNotIn(oid, game.state.players["A"].zones["battlefield"])
+        self.replay(game, load=True)
 
     def test_manifestpile_private_permutations(self):
         from quorune.rules.exile_piles import ExilePileRngState

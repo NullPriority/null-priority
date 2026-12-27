@@ -123,7 +123,7 @@ class ManifestExileBatch:
     actor: str
     source_identity: str
 
-    def changes(self, host):
+    def resolving_item(self, host):
         from .errors import GameRuleError
         from .rules.manifest_shapes import shuffled_pile_effect, validate_manifest_result_envelope
 
@@ -146,6 +146,12 @@ class ManifestExileBatch:
                 or tuple(program.effects) != (shuffled_pile_effect(),)):
             raise GameRuleError("Shuffled manifest requires its trusted combat damage occurrence")
         validate_manifest_result_envelope(program)
+        return item
+
+    def changes(self, host):
+        from .errors import GameRuleError
+
+        item = self.resolving_item(host)
         source = host.state.cards.get(item.source_object_id)
         changes = []
         if (source is not None and source.zone == "battlefield" and not source.phased_out
@@ -183,29 +189,70 @@ class ManifestExileBatch:
             mark_library_card_exiled_face_down(card, viewer=None)
             commit.committed[card.object_id] = card.logical_object_id
 
-    def resolve(self, host):
+    def resolve(self, host, *, pending=None, selection=None):
+        from .errors import GameRuleError
+        from .replacement.immutable import immutable_fingerprint
+        from .replacement_effects import ReplacementChoiceRequired
         from .zone_transitions import ZoneTransitionOwner
 
-        changes = self.changes(host)
-        if not changes:
-            return
-        arrivals = {oid: host.state.cards[oid].zone_change_counter + 1 for oid, _ in changes}
-        committed = {}
-        originals = {oid: host.state.cards[oid] for oid in arrivals}
-        token = _pile_commit.set(_ExileCommit(self, arrivals, committed, originals))
-        try:
-            ZoneTransitionOwner(host).move_cards_simultaneously(
-                changes, reason="Exile a face-down pile", private_top_exile=self, log=False,
-            )
-            arrivals.clear()
+        item = self.resolving_item(host)
+        receipt = item.context.get(PILE_ORDER)
+        if pending is None:
+            if receipt is not None or selection is not None:
+                raise GameRuleError("A pending manifest replacement cannot restart the pile")
+        elif (not isinstance(pending, Mapping) or selection is None
+              or receipt != immutable_fingerprint(pending)
+              or pending.get("origin") != [self.stack_ref, self.actor, self.source_identity]):
+            raise GameRuleError("Shuffled manifest lost its bound replacement receipt")
+        else:
+            del item.context[PILE_ORDER]
+        if pending is None or pending["stage"] == "exile":
+            changes = self.changes(host)
+            cards = [host.state.cards[oid] for oid, _ in changes]
+            if pending is not None and pending["members"] != _member_snapshots(cards):
+                raise GameRuleError("The cards awaiting simultaneous exile changed")
+            if not changes:
+                return
+            arrivals = {card.object_id: card.zone_change_counter + 1 for card in cards}
+            originals = {card.object_id: card for card in cards}
+            committed = {}
+            token = _pile_commit.set(_ExileCommit(self, arrivals, committed, originals))
+            try:
+                try:
+                    ZoneTransitionOwner(host).move_cards_simultaneously(
+                        changes, reason="Exile a face-down pile", private_top_exile=self, log=False,
+                        replacement_selections=_pile_selections(pending, selection),
+                    )
+                except ReplacementChoiceRequired as required:
+                    raise ManifestOrderRequired(required, "exile", cards, pending, selection) from required
+            finally:
+                _pile_commit.reset(token)
             members = [(host.state.cards[oid], identity) for oid, identity in committed.items()]
             _shuffle_exiled_members(host, members)
-            for card, identity in members:
-                self.enter(host, card, identity)
+            cards = [card for card, _ in members]
+            pending = selection = None
+        else:
+            cards = [host.state.cards.get(row["object"]) for row in pending["members"]]
+            if (pending["stage"] != "entry" or not 1 <= len(cards) <= 2 or any(
+                    card is None or card.zone != "exile" or not card.face_down for card in cards)
+                    or len({card.object_id for card in cards}) != len(cards)
+                    or pending["members"] != _member_snapshots(cards)):
+                raise GameRuleError("The shuffled exile members changed")
+            committed = {card.object_id: card.logical_object_id for card in cards}
+
+        originals = {card.object_id: card for card in cards}
+        token = _pile_commit.set(_ExileCommit(self, {}, committed, originals))
+        try:
+            for index, card in enumerate(cards):
+                try:
+                    self.enter(host, card, committed[card.object_id], *_pile_selections(pending, selection))
+                except ReplacementChoiceRequired as required:
+                    raise ManifestOrderRequired(required, "entry", cards[index:], pending, selection) from required
+                pending = selection = None
         finally:
             _pile_commit.reset(token)
 
-    def enter(self, host, card, identity):
+    def enter(self, host, card, identity, *selections):
         from .errors import GameRuleError
         from .zone_transitions import ZoneTransitionOwner
 
@@ -220,10 +267,33 @@ class ManifestExileBatch:
                 raise GameRuleError("Shuffled manifest lost its exiled incarnation")
             ZoneTransitionOwner(host).move_card(
                 card.object_id, "battlefield", controller=self.actor, manifest_entry=True,
-                semantic_events=True, log=False, reason="Manifest a shuffled card",
+                semantic_events=True, log=False, reason="Manifest a shuffled card", replacement_selections=selections,
             )
         finally:
             _pile_entry.reset(token)
+
+
+PILE_ORDER = "_manifest_pending_order"
+
+
+def _member_snapshots(cards):
+    return [{"object": card.object_id, "identity": card.logical_object_id, "ref": card.ref,
+             "owner": card.owner, "zone": card.zone, "stamp": card.zone_timestamp, "oracle": card.oracle_id}
+            for card in cards]
+
+
+def _pile_selections(pending, selection):
+    return () if pending is None else (*pending["selections"], selection)
+
+
+class ManifestOrderRequired(Exception):
+    """Only the unresolved suffix and the current member's prior answers survive suspension."""
+
+    def __init__(self, required, stage, cards, pending, selection):
+        super().__init__(str(required))
+        self.required = required
+        self.checkpoint = {"stage": stage, "members": _member_snapshots(cards),
+                           "selections": list(_pile_selections(pending, selection))}
 
 
 def face_down_entry_source_zone(zone: str, *, cloaked: bool) -> bool:

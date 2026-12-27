@@ -787,6 +787,10 @@ def _resume_semantic_replacement(
     from .effect_runtime.cast_spell_suspend import bind_suspension_counter_choice
 
     current_effect = restored.thaw_effect()
+    from .semantic_choices.manifest import resume_shuffled_pile
+
+    if resume_shuffled_pile(host, item, restored, current_effect, selection):
+        return
     try:
         replay = bind_suspension_counter_choice(host, item, current_effect, selection, restored.batch.events)
         if replay is None:

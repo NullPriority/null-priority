@@ -148,8 +148,17 @@ def _finish_preparation(
     committed_results: Mapping[int,Any],
 ) -> None:
     if preparation.auto_continue is not None:
-        from .manifest import commit_manifest_dread
-        commit_manifest_dread(host, continuation.effect)
+        from .manifest import SHUFFLED_PILE, commit_manifest_dread, commit_shuffled_pile
+        if (continuation.effect.get("op") == "manifest_card"
+                and continuation.effect.get("mode") == SHUFFLED_PILE):
+            if not commit_shuffled_pile(
+                host, continuation.effect, pointer=continuation.semantic_frame.instruction_pointer,
+                remaining=[thaw_value(value) for value in continuation.remaining],
+                destination=continuation.destination, note=continuation.note,
+            ):
+                return
+        else:
+            commit_manifest_dread(host, continuation.effect)
         host._continue_resolution(
             stack_ref=continuation.stack_ref,
             effects=[
