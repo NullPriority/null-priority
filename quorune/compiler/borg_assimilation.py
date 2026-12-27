@@ -1,9 +1,16 @@
-"""Source-spanned Assimilate triggers and linked graveyard exile pairs."""
+"""Source-spanned Assimilate triggers over linked exile and a supplied library."""
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..native_rules import native
 native_borg_assimilation_line = native.native_borg_assimilation_line
 from ..rules.borg_assimilation import DEPENDENCIES, TEMPLATE, pair, condition, effect, target_schema
 from .gated_node import build_gated_triggered_node
+
+
+_LIBRARY_MATERIAL = (
+    "Whenever The Borg Queen enters or attacks, target opponent exiles cards from the top of their "
+    "library until they exile a creature card. Assimilate that card. They put the rest on the bottom "
+    "in a random order."
+)
 
 
 def linked_graveyard_assimilation_compiler(fallback, rows):
@@ -46,6 +53,20 @@ def linked_graveyard_assimilation_compiler(fallback, rows):
 
 
 def node(*,node_id,line,material_line,span,oracle_id,face_id,capability_registry,capability_profile,residuals):
+    if material_line == _LIBRARY_MATERIAL:
+        from ..rules import borg_assimilation as borg
+        from ..rules.condition_schema_common import opponent_player_target_schema
+
+        return build_gated_triggered_node(
+            node_id=node_id, line=line, span=span, dependencies=borg.LIBRARY_DEPENDENCIES,
+            capability_registry=capability_registry, capability_profile=capability_profile,
+            residuals=residuals, event="permanent.enter", event_condition=condition(),
+            reason="Exile through the first creature, assimilate that card and randomly bottom the rest.",
+            template_id=borg.LIBRARY_TEMPLATE, target_schema=opponent_player_target_schema(),
+            effects=(borg.library_effect(oracle_id, face_id, span.line, span.start, span.end),),
+            mechanics=("assimilate", "cr-603-handling-triggered-abilities", "cr-115-targets", "cr-613-layers"),
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "fixed_multi_event_subscription"),
+        )
     if not native_borg_assimilation_line(' '.join(material_line.split())):return None
     binding=pair(oracle_id,face_id,span.line)
     return build_gated_triggered_node(
