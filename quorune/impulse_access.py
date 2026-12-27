@@ -671,6 +671,19 @@ def temporary_play_permission_for_view(host, seat, card):
         types, _, _ = host._type_parts(type_line)
         if not types.intersection(("instant", "sorcery")):
             permission = None
+    from .rules.random_hand_exile_cast import current_permission as current_hand_exile
+    hand = current_hand_exile(host.state, seat, card) if card.zone == "exile" else None
+    if hand is not None:
+        if permission is None:
+            permission = hand
+        else:
+            permission = {
+                **permission, **hand,
+                "allow_land": bool(permission.get("allow_land", True)),
+                "allows_other_spell_costs": bool(permission.get("allow_spell", True) and (
+                    not permission.get("without_mana_cost") or permission.get("allows_other_spell_costs")
+                )),
+            }
     latest = _latest_play_permission(host.state, seat, card)
     if linked_emblem_play_source_for_view(host.state, seat, card) is None and latest is None:
         return permission

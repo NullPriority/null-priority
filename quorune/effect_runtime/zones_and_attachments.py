@@ -35,6 +35,7 @@ from .linked_loyalty_emblem import apply_linked_loyalty_emblem_exile
 from ..rules.vehicle_damage_land_play import OPERATION as EXILE_VEHICLE_DAMAGE, resolve_vehicle_damage_land_play
 from ..rules.voyage_exile import APPLY as APPLY_VOYAGE_CHOICE, resolve_voyage_choice
 from ..rules.opponents_graveyards_exile_cast import apply_exile_pool_cast, apply_return_exile_pool
+from ..rules.random_hand_exile_cast import RETURN_OPERATION as UNCAST_HAND_RETURN, apply_return as apply_uncast_hand_return
 from .library_top_exile import apply_exile_top_library_card
 from ..object_predicate import ObjectQueryError, ObjectQuerySpec
 from ..targets import TargetGroup
@@ -1823,6 +1824,7 @@ HANDLERS = {
     'exile_opponent_graveyards': _apply_exile_opponent_graveyards,
     'exile_opponents_graveyards_for_turn_cast': apply_exile_pool_cast,
     'exile_for_linked_loyalty_emblem': apply_linked_loyalty_emblem_exile,
+    UNCAST_HAND_RETURN: apply_uncast_hand_return,
     'return_opponents_graveyard_exile_pool': apply_return_exile_pool,
     'exile_top_library_card': apply_exile_top_library_card,
     'mill': _apply_mill,

@@ -442,6 +442,17 @@ class TriggerProcessingOwner:
             if result is False:
                 trigger.active = False
             return result is True
+        from .rules.random_hand_exile_cast import DELAYED_MARKER as HAND_EXILE_DUE, check_end_step
+
+        if HAND_EXILE_DUE in trigger.condition:
+            try:
+                due = check_end_step(self.state, trigger, context)
+            except (KeyError, TypeError, ValueError) as exc:
+                raise GameRuleError(str(exc)) from exc
+            if due is False:
+                trigger.active = False
+            return due is True
+
         from .rules.opponents_graveyards_exile_cast import DELAYED_MARKER, check_exile_pool_end_step
 
         if DELAYED_MARKER in trigger.condition:
