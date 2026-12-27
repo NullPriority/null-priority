@@ -18,6 +18,27 @@ def _skip_branch(item, player, turn_sequence, boundary):
     }
 
 
+def _authorized_upkeep_copy(state, item, player):
+    """A new copy controller does not alter the recorded upkeep participant."""
+    parent = item.context.get("copied_from_stack")
+    if type(parent) is not str or not parent.strip() or parent == item.ref:
+        return False
+    live = state.stack[-1]
+    if (live.controller != item.controller or live.semantic_key != item.semantic_key
+            or live.source_object_id != item.source_object_id or live.context.get("copied_from_stack") != parent):
+        return False
+    # A parent may already have been countered. Require the engine's exact
+    # copy action in this upkeep, never a caller-supplied parent marker alone.
+    for event in reversed(state.events):
+        if event.turn_sequence != state.turn_sequence:
+            break
+        if event.code == "stack.copy" and event.details.get("copy_stack") == item.ref:
+            return (event.actor == item.controller and event.active_player == player
+                    and event.phase == "beginning" and event.step == "upkeep"
+                    and event.details.get("source_stack") == parent)
+    return False
+
+
 def prepare_upkeep_skip(host, item, raw_effect, instruction_pointer):
     """Offer one scalar choice, then bind its recorded answer to this same occurrence."""
     from ..replacement.immutable import FrozenMap
@@ -38,7 +59,7 @@ def prepare_upkeep_skip(host, item, raw_effect, instruction_pointer):
             or (item.context.get("phase"), item.context.get("step")) != ("beginning", "upkeep")
             or (state.phase, state.step) != ("beginning", "upkeep")
             or type(player) is not str or player not in state.players or player != state.active_player
-            or player == item.controller
+            or (player == item.controller and not _authorized_upkeep_copy(state, item, player))
             or type(instruction_pointer) is not int or type(raw_effect.get(UPKEEP_SKIP_FIELD)) is not int):
         raise SemanticNodeError("An upkeep skip requires the sealed resolving trigger and its active participant")
 

@@ -370,3 +370,97 @@ class SourceCounterDistributionTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual([own.ref, foreign.ref], original.targets)
         self.assertIsNone(self.resolve(game))
         self.assertEqual((1, 2), self.counts(game, own, foreign))
+
+
+from common import resolve_pinned_card_db
+from fixture_db_support import attach_fixture_db_deck
+from native_database_fixture import native_database_teardown
+
+
+class OpposingLifeCopyTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        attach_fixture_db_deck(cls, resolve_pinned_card_db(), "Intervening condition on a copied trigger",
+                               commander="Isamaru, Hound of Konda", land="Plains", land_count=30)
+
+    tearDownClass = native_database_teardown(temporary_attribute=None)
+
+    def _copy(self, seed, *, watcher, change, late=False):
+        game = self.session(seed)
+        add = self.add
+        source = add(game.engine, LIFE_SOURCE, ref="life-source")
+        observer = add(game.engine, "Soul Warden", seat=watcher, ref="one-life-observer")
+        original = add(game.engine, "Grizzly Bears", seat="C", ref="original-recipient")
+        other = add(game.engine, "Grizzly Bears", seat="D", ref="copy-recipient")
+        bear = add(game.engine, "Grizzly Bears", zone="hand", ref="one-entry")
+        gain = add(game.engine, "Revitalize", zone="hand", ref="three-life")
+        favor = add(game.engine, "Return the Favor", zone="hand", seat="B", ref="opposing-copy")
+        mountains = [add(game.engine, "Mountain", seat="B", ref=f"red-{j}") for j in range(3)]
+        if late:
+            late_gain = add(game.engine, "Revitalize", zone="hand", seat="B", ref="late-gain")
+            for j in range(2):
+                add(game.engine, "Plains", seat="B", ref=f"white-{j}")
+        game.state.config.semantic_policy = "trusted_only"
+        scenario.prepare_checkpoint(self, game, source, observer, favor, mana={"G": 1, "W": 1, "C": 2})
+        start = {s: game.state.players[s].life for s in "ABCD"}
+        self.cast_for(game, "A", bear, reserve={"W": 1, "C": 1})
+        self.assertIsNone(self.resolve(game))
+        self.cast(game, "A", gain)
+        self.assertIsNone(self.resolve(game))
+        self.until(game, lambda g: g.state.step == "end_step")
+        self.assertEqual([3, int(watcher == "B"), int(watcher == "C"), 0],
+                         [game.state.players[s].life - start[s] for s in "ABCD"])
+        self.assertEqual(("semantic.target", ["A"]),
+                         (game.state.pending_decision.kind, game.state.pending_decision.actors))
+        announce_gain(self, game, (original, 3))
+        parent, = game.state.stack
+        self.priority(game, "B")
+        for land in mountains:
+            actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+            tap = next(a for a in actions if a.get("mana_ability") and land.ref in a["id"])
+            scenario.accepted_action(self, game.act, "pilot:B", {"action_id": tap["id"], "pay": "auto"})
+        scenario.accepted_action(self, game.act, "pilot:B", {
+            "action_id": "cast:" + favor.ref, "modes": ["mode_1"], "targets": [parent.ref], "pay": "auto",
+        })
+        prompt = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["B"]), (prompt.kind, prompt.actors))
+        chosen = other if change else original
+        scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "targets": [chosen.ref]})
+        pending, copied = game.state.stack
+        self.assertEqual(("A", parent.ref, "B", parent.ref, source.object_id),
+                         (pending.controller, pending.ref, copied.controller,
+                          copied.context["copied_from_stack"], copied.source_object_id))
+        self.assertNotEqual(pending.ref, copied.ref)
+        stack = game.packet("pilot:B", full=True)["state"]["stack"]
+        self.assertEqual([([chosen.ref], [3]), ([original.ref], [3])],
+                         [(v["targets"], v["counter_shares"]) for v in stack])
+        if late:
+            self.cast(game, "B", late_gain)
+            self.resolve_top(game)
+            self.assertEqual(start["B"] + 3, game.state.players["B"].life)
+        game = self.replay(game, load=True)
+
+        def counts():
+            return tuple(game.state.cards[c.object_id].counters.get("+1/+1", 0)
+                         for c in (original, other))
+
+        self.assertEqual((0, 0), counts())
+        self.resolve_top(game)
+        self.assertEqual([parent.ref], [v.ref for v in game.state.stack])
+        after_copy = counts()
+        self.assertIsNone(self.resolve(game))
+        after_original = counts()
+        self.replay(game, load=True)
+        return after_copy, after_original
+
+    def test_opposing_copy_no_gain_inherited_target(self):
+        self.assertEqual(((0, 0), (3, 0)), self._copy(7153051, watcher="C", change=False))
+
+    def test_opposing_copy_no_gain_changed_target(self):
+        self.assertEqual(((0, 0), (3, 0)), self._copy(7153052, watcher="C", change=True))
+
+    def test_opposing_copy_one_life_preserves_three_counter_share(self):
+        self.assertEqual(((0, 3), (3, 3)), self._copy(7153053, watcher="B", change=True))
+
+    def test_opposing_copy_gain_only_after_copy_before_recheck(self):
+        self.assertEqual(((0, 3), (3, 3)), self._copy(7153054, watcher="C", change=True, late=True))

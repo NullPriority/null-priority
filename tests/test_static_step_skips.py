@@ -476,6 +476,127 @@ class StaticStepSkipNativeTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual(spell == "Stifle", self.began(game, "draw"))
                 self.replay(game, load=True)
 
+    def _upkeep_stack_copy(self, seed, seat, *, counter_parent=False):
+        from common import resolve_pinned_card_db
+
+        if self.db is type(self).db:
+            native_fixture.finish_native_database(
+                self, resolve_pinned_card_db(), deck_name="Upkeep copy", land_count=32,
+            )
+            self.addCleanup(self.db.close)
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Fatespinner")
+        favor = self.add(game.engine, "Return the Favor", seat=seat, zone="hand")
+        self.assertEqual("676935c8-22e0-427f-9566-16778cea0873", source.oracle_id)
+        self.assert_closed(game, source)
+        self.assert_closed(game, favor)
+        for i in range(4):
+            self.add(game.engine, "Mountain", seat=seat, ref=f"favor-red-{i}")
+        if counter_parent:
+            counter = self.add(game.engine, "Stifle", seat="D", zone="hand")
+            self.add(game.engine, "Island", seat="D")
+        self.end_step_before(game, "B")
+        self.until(game, lambda s: s.state.active_player == "B" and s.state.step == "upkeep"
+                   and s.state.pending_decision.kind == "priority")
+        original, = game.state.stack
+        self.assertEqual(("A", "B", source.object_id),
+                         (original.controller, original.context["player"], original.source_object_id))
+        self.assertNotIn("intervening_condition", game.engine.semantics.get(original.semantic_key).coverage)
+        self.priority(game, seat)
+        scenario.accepted_action(self, game.act, "pilot:" + seat, {
+            "action_id": "cast:" + favor.ref, "modes": ["mode_1"], "targets": [original.ref], "pay": "auto",
+        })
+        self.resolve_top(game)
+        pending, copied = game.state.stack
+        self.assertEqual(original.ref, pending.ref)
+        self.assertNotEqual(original.ref, copied.ref)
+        self.assertNotEqual(original.stack_id, copied.stack_id)
+        self.assertEqual(("triggered_ability", seat, original.ref, "B", source.object_id, original.semantic_key),
+                         (copied.kind, copied.controller, copied.context["copied_from_stack"],
+                          copied.context["player"], copied.source_object_id, copied.semantic_key))
+        event, = [e for e in game.state.events if e.code == "stack.copy"]
+        self.assertEqual((seat, original.ref, copied.ref),
+                         (event.actor, event.details["source_stack"], event.details["copy_stack"]))
+        if counter_parent:
+            self.cast(game, "D", counter, [original.ref])
+            self.resolve_top(game)
+            self.assertEqual([copied.ref], [item.ref for item in game.state.stack])
+        self.assertFalse(game.state.scheduled_turn_skips)
+        return game, original.ref, copied.ref
+
+    def test_fatespinner_copy_preserves_upkeep_participant(self):
+        for i, seat in enumerate(("B", "C")):
+            with self.subTest(copier=seat):
+                game, original, copied = self._upkeep_stack_copy(614_471_010 + i, seat)
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                self.assertEqual(["pilot:B"], list(game.pending_principals()))
+                game = self.replay(game, load=True)
+                command = {"action_id": "choose", "choice": "draw"}
+                for wrong in ("pilot:A", "pilot:C", "pilot:D"):
+                    assert_rejected_action_preserves_state_hash(self, game, wrong, command)
+                scenario.accepted_action(self, game.act, "pilot:B", command)
+                self.assertEqual([original], [item.ref for item in game.state.stack])
+                first, = game.state.scheduled_turn_skips
+                self._skip_choice(game, "combat")
+                self.assertFalse(game.state.stack)
+                kept, other = game.state.scheduled_turn_skips
+                self.assertEqual(first, kept)
+                self.assertNotEqual(kept.grant_id, other.grant_id)
+                self.assertEqual([("B", "draw"), ("B", "combat")],
+                                 [(g.player, g.spec.boundary.value) for g in (kept, other)])
+                self.assertEqual([("B", copied, "draw"), ("B", original, "combat")], [
+                    (e.actor, e.details["stack"], e.details["choice"])
+                    for e in game.state.events if e.code == "semantic.option.chosen"
+                ])
+                self.until(game, lambda s: s.state.step == "end_step")
+                events = [e for e in game.state.events if e.turn_sequence == game.state.turn_sequence]
+                self.assertEqual([kept.grant_id, other.grant_id],
+                                 [e.details["effect"] for e in events if e.code == "turn.skip.applied"])
+                steps = [e for e in events if e.code == "step.begin"]
+                self.assertFalse(any(e.step == "draw" or e.phase == "combat" for e in steps))
+                self.assertEqual(["precombat_main", "postcombat_main"], [e.phase for e in steps if e.step == "main"])
+                self.replay(game, load=True)
+
+    def test_fatespinner_copy_outlives_countered_parent(self):
+        game, original, copied = self._upkeep_stack_copy(614_471_012, "B", counter_parent=True)
+        game = self.replay(game, load=True)
+        self._skip_choice(game, "main")
+        grant, = game.state.scheduled_turn_skips
+        self.assertEqual(("B", "main"), (grant.player, grant.spec.boundary.value))
+        self.assertEqual([copied], [e.details["stack"] for e in game.state.events
+                                    if e.code == "semantic.option.chosen"])
+        self.until(game, lambda s: s.state.step == "end_step")
+        self.assertTrue(self.began(game, "draw"))
+        self.assertEqual([grant.grant_id, grant.grant_id], [
+            e.details["effect"] for e in game.state.events if e.code == "turn.skip.applied"
+        ])
+        self.replay(game, load=True)
+
+    def test_fatespinner_forged_copy_denied(self):
+        from quorune.semantic_runtime.scheduled_turn_skip import prepare_upkeep_skip
+
+        game, original, copied = self._upkeep_stack_copy(614_471_013, "B")
+        parent, item = game.state.stack
+        effect, = game.engine.semantics.get(item.semantic_key).effects
+        context = {**item.context, "currently_resolving": True}
+        before = authoritative_state_hash(game.state)
+        for change in ({"copied_from_stack": None}, {"copied_from_stack": True},
+                       {"copied_from_stack": copied}, {"copied_from_stack": "S-foreign"},
+                       {"player": "A"}, {"step": "draw"}, {"source_zone": "hand"}):
+            altered = replace(item, context={**context, **change})
+            with patch.object(game.state, "stack", [parent, altered]), self.assertRaises(SemanticNodeError):
+                prepare_upkeep_skip(game.engine, altered, effect, 0)
+        # A plausible parent marker on the original has no matching copy occurrence.
+        for marker in ({}, {"copied_from_stack": copied}):
+            forged = replace(parent, controller="B",
+                             context={**parent.context, "currently_resolving": True, **marker})
+            with patch.object(game.state, "stack", [forged]), self.assertRaises(SemanticNodeError):
+                prepare_upkeep_skip(game.engine, forged, effect, 0)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.assertFalse(game.state.scheduled_turn_skips)
+        self.assertEqual([original, copied], [entry.ref for entry in game.state.stack])
+
     def test_actual_draw_and_global_upkeep_skips_retain_held_triggers_and_other_seats_draw(self):
         for seat in "AB":
             with self.subTest(seat=seat):

@@ -576,6 +576,25 @@ def semantic_intervening_condition_matches(
     )
     if draw_count_result is not None:
         return draw_count_result
+    if "copied_from_stack" in context:
+        from .rules.source_counter_distribution import (
+            LIFE_GAINED_COUNTER_CAPABILITY, life_gained_counter_program_dependencies,
+        )
+
+        if LIFE_GAINED_COUNTER_CAPABILITY in program.capability_dependencies:
+            # CR 109.5, 603.4 and 707.10. Recheck the copy controller's gain
+            # without altering the original occurrence or its announced slots.
+            try:
+                required = life_gained_counter_program_dependencies(program)
+            except (TypeError, ValueError, KeyError) as exc:
+                raise GameRuleError(str(exc)) from exc
+            parent = context["copied_from_stack"]
+            locked = context.get("intervening_condition_controller")
+            if (not required or type(parent) is not str or not parent
+                    or type(locked) is not str or locked not in host.state.players
+                    or type(controller) is not str or controller not in host.state.players):
+                raise GameRuleError("Copied life-gain trigger lost its occurrence or controller")
+            context = {**context, "intervening_condition_controller": controller}
     return bool(
         source is not None
         and program.event_condition is not None
