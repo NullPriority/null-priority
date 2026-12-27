@@ -46,22 +46,31 @@ def _previous(ledger, root, identity, *, fresh=False):
     return stored
 
 
-def plan_for_hub(request, context, snapshot, now, *, previous=None):
+def plan_for_hub(request, context, snapshot, now, *, previous=None, factory_author=False):
     """Caller supplies trusted host limits separately from preferences."""
     context = dict(context)
     context.pop("control", None)
     context.pop("prospective", None)
+    if factory_author:
+        guard.require(request["identity"]["role"] in {"author", "bounded_author", "difficult_author"}
+                      and "governor" in context and snapshot.get("verification_dispatch") is None,
+                      "factory model admission requires a measured author-only request")
     if "governor" in context:
         from governor import bounded_capacity
-        context["capacity"] = bounded_capacity(context["capacity"], context.pop("governor"))
+        context["capacity"] = bounded_capacity(context["capacity"], context.pop("governor"),
+                                               factory_author=factory_author)
     config = resolve_config(request, **context)
     state = dict(snapshot)
     if previous is not None:
         guard.require(_identity(config) == _identity(previous["configuration"]), "wrong run")
         if previous["configuration"]["snapshot_id"] == config["snapshot_id"]:
             state["prior_state"] = previous["decision"]["state"]
-    outcome = plan_next(state, config["effective"], now)
-    return {"configuration": config, "decision": outcome}
+    outcome = plan_next(state, config["effective"], now, factory_author=factory_author)
+    result = {"configuration": config, "decision": outcome}
+    if factory_author:
+        result["factory_author"] = True
+        outcome["actions"] = [a for a in outcome["actions"] if a["kind"] == "PROPOSE_HANDOFF"]
+    return result
 
 
 def _check_control(control, artifacts, ledger):
@@ -105,7 +114,8 @@ def _check_lanes(target, artifacts, control, settings, capabilities, prospective
                           "wrong native successor or authority")
 
 
-def _admitted_input(snapshot, context, configuration, *, target, artifacts, control, prospective):
+def _admitted_input(snapshot, context, configuration, *, target, artifacts, control, prospective,
+                    factory_author=False):
     """A preview is not authority. Fail closed on missing hub measurements."""
     from governor import bounded_capacity
 
@@ -124,7 +134,7 @@ def _admitted_input(snapshot, context, configuration, *, target, artifacts, cont
     _check_lanes(target, artifacts, control, configuration, context.get("capabilities"), prospective)
     capacity = context["capacity"]
     guard.require("active_authors" in capacity and "max_heavy_producers" in capacity, "missing occupied capacity")
-    bounded_capacity(capacity, context.get("governor"))
+    bounded_capacity(capacity, context.get("governor"), factory_author=factory_author)
     guard.require(context["governor"]["state"] == "green", "host pressure forbids new operations")
     for card in snapshot.get("cards", []):
         guard.require(card.get("classification") is not None and
@@ -135,7 +145,7 @@ def _admitted_input(snapshot, context, configuration, *, target, artifacts, cont
         guard.require(generation["source"] == snapshot.get("source"), "stale generation source")
         active = metrics.get("active_heavy_producers")
         guard.require(type(active) is int and active >= 0, "missing producer occupancy")
-        if any(row["status"] == "missing" for row in generation["owners"]) and not any(
+        if not factory_author and any(row["status"] == "missing" for row in generation["owners"]) and not any(
                 row["status"] == "running" for row in generation["owners"]):
             guard.require(active < policy["max_heavy_producers"], "producer capacity exhausted")
 
@@ -144,7 +154,41 @@ def _execution_id(target, key):
     return guard.digest(json.dumps([target.revision, key]).encode())
 
 
-def record_plan(target, request, context, snapshot, now):
+def _dispatch_epoch(target, controller_id, factory_author):
+    """Bind handoff proposals to one uninterrupted admission period."""
+    from factory_fence import permit
+
+    row = permit(target, controller_id, factory_author=factory_author)
+    if row and "factory_mode" in row:
+        return guard.digest(json.dumps(row, sort_keys=True).encode())
+    return None
+
+
+def _retry_handoff(target, artifacts, ledger, control, actions, retry):
+    """One new approval per terminal rejection. Never reopen the original action."""
+    prior, rejected = retry
+    episode = _execution_id(target, prior["approved_action"])
+    history = [r for r in _rows(ledger) if r.get("attempt_id") == episode]
+    guard.require(history and history[-1]["phase"] == "action_done"
+                  and history[-1].get("factory_request") == prior["key"]
+                  and guard.artifact(artifacts, history[-1]["receipt"], True) == prior,
+                  "unconfirmed factory approval")
+    refusal = guard.artifact(artifacts, {"path": rejected, "sha256": rejected}, True)
+    decision = guard.artifact(artifacts, prior["decision"], True)
+    guard.require(decision["control"] == control and decision.get("factory_author") is True
+                  and refusal["kind"] == "rejected" and refusal["key"] == prior["key"]
+                  and refusal["controller"] == control["controller_id"], "wrong factory rejection")
+    for item in actions:
+        handoff = item["handoff"]
+        if (sorted(handoff["oracle_ids"]) == sorted(prior["ids"])
+                and sorted(handoff["write_paths"]) == sorted(prior["writes"])):
+            item["retry_of"] = prior["approved_action"]
+            item["rejection"] = rejected
+            item["key"] = guard.digest(("factory-retry:" + episode).encode())
+
+
+def record_plan(target, request, context, snapshot, now, *, factory_author=False, factory_retry=None,
+                factory_request=None):
     """Only a verified hub can make a plan actionable. Re-propose until acknowledged."""
     from hub_evidence import record, save
 
@@ -158,7 +202,16 @@ def record_plan(target, request, context, snapshot, now):
         active_target.require_current(target)
         guard.require(_check_control(control, artifacts, ledger) == request["identity"]["run_id"],
                       "wrong controller run")
+        if factory_request is not None:
+            guard.require(factory_author is True and factory_request, "invalid factory request")
+            # Do not supersede a completed but not yet pinned approval on replay.
+            earlier = [r for r in _rows(ledger) if r.get("factory_request") == factory_request]
+            guard.require(not earlier or earlier[-1]["phase"] == "action_retry",
+                          "recover or reconcile existing factory approval")
         identity = request["identity"]
+        epoch = None
+        if identity["role"] != "hub":
+            epoch = _dispatch_epoch(target, control["controller_id"], factory_author)
         previous = _previous(ledger, artifacts, identity)
         if previous and (previous["target"] != asdict(target) or previous.get("control") != control):
             previous = None
@@ -166,13 +219,15 @@ def record_plan(target, request, context, snapshot, now):
         state = dict(snapshot)
         if previous:
             state["prior_state"] = {**previous["decision"]["state"], "action_keys": []}
-        result = plan_for_hub(request, context, state, now)
-        settings, plan = result["configuration"], result["decision"]
+        settings = None
         try:
+            result = plan_for_hub(request, context, state, now, factory_author=factory_author)
+            settings, plan = result["configuration"], result["decision"]
             _admitted_input(snapshot, context, settings, target=target, artifacts=artifacts,
-                            control=control, prospective=prospective)
+                            control=control, prospective=prospective, factory_author=factory_author)
         except ValueError:
-            if previous is not None:
+            if previous is not None and (factory_author or settings is not None):
+                settings = settings or previous["configuration"]
                 record(ledger, dict(run_id=identity["run_id"], wave_id="planning", role="hub",
                                     cohort_id="blocked", batch_id="hub", attempt_id=settings["snapshot_id"]),
                        "planning_blocked", identity_key=identity)
@@ -185,9 +240,17 @@ def record_plan(target, request, context, snapshot, now):
         if snapshot.get("verification_dispatch") is not None:
             guard.require(identity["role"] == "hub", "verification requires the hub role")
             plan["actions"].extend(_test_actions(target, artifacts, snapshot, control, settings))
+        if factory_retry is not None:
+            guard.require(factory_author is True and factory_retry[0]["source"] == snapshot["source"],
+                          "invalid author retry")
+            _retry_handoff(target, artifacts, ledger, control, plan["actions"], factory_retry)
         done = {row["attempt_id"] for row in _rows(ledger) if row.get("phase") == "action_done"}
         plan["actions"] = [a for a in plan["actions"] if _execution_id(target, a["key"]) not in done]
         result.update(target=asdict(target), input=save(artifacts, snapshot), control=control)
+        if factory_request is not None:
+            result["factory_request"] = factory_request
+        if epoch is not None:
+            result["dispatch_epoch"] = epoch
         if any(x["provider"] == "gemini" for x in (settings["effective"]["runtime"],
                                                     settings["effective"]["reviewer_route"])):
             result["native_lanes"] = dict(capabilities=context["capabilities"], prospective=prospective)
@@ -211,7 +274,7 @@ def record_plan(target, request, context, snapshot, now):
                 "reasons": plan["reasons"], "unknowns": plan["unknowns"]}
 
 
-def authorize_action(target, reference, key, expected_kind, *, source):
+def authorize_action(target, reference, key, expected_kind, *, source, factory_author=False):
     """Reject stale proposals. Applying a proposal still requires the action's own gate."""
     root = Path(target.campaign_root)
     active_target.require_current(target)
@@ -219,6 +282,10 @@ def authorize_action(target, reference, key, expected_kind, *, source):
     current = _previous(root / "phase.jsonl", root / "artifacts", _identity(decision["configuration"]), fresh=True)
     guard.require(current == decision and decision["target"] == asdict(target), "superseded proposal")
     _check_control(decision.get("control"), root / "artifacts", root / "phase.jsonl")
+    guard.require(decision.get("factory_author", False) is factory_author, "wrong dispatcher")
+    if expected_kind == "PROPOSE_HANDOFF":
+        epoch = _dispatch_epoch(target, decision["control"]["controller_id"], factory_author)
+        guard.require(decision.get("dispatch_epoch") == epoch, "dispatcher changed since proposal")
     config = decision["configuration"]
     policy = config["effective"]
     if any(item["provider"] == "gemini" for item in (policy["runtime"], policy["reviewer_route"])):
@@ -232,11 +299,13 @@ def authorize_action(target, reference, key, expected_kind, *, source):
     return matches[0]
 
 
-def apply_action(target, reference, key, expected_kind, *, source, operation, controller_id):
+def apply_action(target, reference, key, expected_kind, *, source, operation, controller_id,
+                 factory_author=False, factory_request=None):
     """Apply a single latest proposal through the trusted operator's own admission gate."""
     artifacts, ledger, hold = _lineage(target)
     with active_target.writer_lease(hold):
-        action = authorize_action(target, reference, key, expected_kind, source=source)
+        action = authorize_action(target, reference, key, expected_kind, source=source,
+                                  factory_author=factory_author)
         decision = guard.artifact(artifacts, reference, True)
         control = decision["control"]
         guard.require(control["controller_id"] == controller_id, "wrong action controller")
@@ -246,6 +315,11 @@ def apply_action(target, reference, key, expected_kind, *, source, operation, co
                         cohort_id="planned", batch_id=action.get("batch_id", "hub"),
                         attempt_id=_execution_id(target, key), controller_id=controller_id, proposal=reference,
                         action_key=key, source=source, target_revision=target.revision)
+        guard.require(decision.get("factory_request") == factory_request, "different factory request")
+        if factory_request is not None:
+            guard.require(factory_author and expected_kind == "PROPOSE_HANDOFF" and factory_request,
+                          "invalid factory request")
+            identity["factory_request"] = factory_request
         environment = active_target.launch_env(target)
         return _apply(artifacts, ledger, identity, action, operation, environment)
 
@@ -285,9 +359,10 @@ def _test_actions(target, artifacts, snapshot, control, settings):
     return result
 
 
-def handoff_packet(target, reference, key, contract, cards, *, evidence, findings=()):
+def handoff_packet(target, reference, key, contract, cards, *, evidence, findings=(), factory_author=False):
     """Materialize the authorized complete handoff, never the entire speculative portfolio."""
-    action = authorize_action(target, reference, key, "PROPOSE_HANDOFF", source=contract["source"])
+    action = authorize_action(target, reference, key, "PROPOSE_HANDOFF", source=contract["source"],
+                              factory_author=factory_author)
     handoff = action["handoff"]
     guard.require(set(contract["assigned_ids"]) == set(handoff["oracle_ids"])
                   and set(contract["claims"]) == set(handoff["write_paths"])

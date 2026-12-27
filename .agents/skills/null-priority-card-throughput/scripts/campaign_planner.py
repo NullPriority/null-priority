@@ -520,7 +520,7 @@ def _epoch(snapshot, config, now, sealed, barrier, incomplete, estimates, previo
                 card_count=included, obligations=obligations)
 
 
-def plan_next(snapshot, effective_policy, now):
+def plan_next(snapshot, effective_policy, now, *, factory_author=False):
     """Use a UTC timestamp and feed the previous returned state into prior_state.
 
     The leased writer still checks actual authority, evidence and reservations.
@@ -559,10 +559,16 @@ def plan_next(snapshot, effective_policy, now):
     estimates = _estimates(metrics, config, now, unknowns)
     state, capacity, cycles, holds = _admission(metrics, config, queued, aged, prior,
                                                estimates, unknowns, barrier)
+    if factory_author:
+        # The factory already resolved staffing and checked forecast load.
+        # A previous target must not silently cap a subsequent author ramp.
+        state["target"] = min(config["initial_authors"], config["author_cap"])
     active = max(len(running), config["author_cap"] - config["available_authors"])
     slots = 0 if holds else max(0, min(config["available_authors"], state["target"] - active))
     outstanding = queued + sum(len(r["oracle_ids"]) for r in running)
-    budget = len(cards) if barrier else max(0, capacity - outstanding)
+    # Ready queue pressure still applies through _admission. In factory mode
+    # running assignments consume author slots, not the next verification cycle.
+    budget = len(cards) if barrier or factory_author else max(0, capacity - outstanding)
     blocked = {}
     portfolios = _portfolios(cards, accepted, proven, config, blocked)
     roadmap, proposals = _handoffs(cards, portfolios, sealed, config, slots, barrier, budget, blocked)

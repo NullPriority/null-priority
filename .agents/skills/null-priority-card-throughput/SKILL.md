@@ -1,11 +1,11 @@
 ---
 name: null-priority-card-throughput
-description: Prepare, resume and implement prioritized Null Priority cards in file ownership batches with Codex/OpenAI, Gemini Helium or Claude, one active PR, SpannerCG mapping and independently verified combined candidates.
+description: Use the existing Null Priority card campaign controller, acceptance gates and compatibility procedures for Codex, Gemini and Claude. Route continuous scheduling through the card factory.
 ---
 
 # Null Priority card throughput
 
-Maximize unique newly accepted Oracle IDs per elapsed hour after regressions. Measure whole-card gains, registration repairs and newly ready decks separately. The main chat coordinates. Preparation covers infrastructure only. Card implementation, behavioral tests and publication require authority in the current task.
+Start or resume through the [card factory](../null-priority-card-factory/SKILL.md). This skill supplies the existing hub, ledger, compatibility procedures and acceptance gates. Keep only one dispatcher active. Maximize unique newly accepted Oracle IDs per elapsed hour after regressions. Measure whole-card gains, registration repairs and newly ready decks separately. The main chat coordinates. Preparation covers infrastructure only. Card implementation, behavioral tests and publication require authority in the current task.
 
 ## Resolve the campaign
 
@@ -17,13 +17,13 @@ Load only your host reference, [OpenAI](references/providers/openai.md), [Gemini
 
 Coordinators and mappers use [wave planning](references/wave-planning.md) and [throughput tuning](references/throughput-tuning.md). Reconcile claimed and blocked IDs first. Prioritize imported and saved decks, newest Commander products, then other eligible legal gaps. Prerequisites inherit priority. Preserve unknowns. Separate new eligibility from repairs of already trusted cards.
 
-Use bounded SpannerCG queries for owners and callers. Record the index source and local delta, share findings and recheck changed consumers. Keep one unsealed portfolio per owner. Prove one complete representative before expanding an unproved route. Aim for ten compatible IDs per proven handoff, soft maximum twenty. Use the measured host capacity and approval limit.
+Use bounded SpannerCG queries for owners and callers. Record the index source and local delta, share findings and recheck changed consumers. Keep one unsealed portfolio per owner. Prove one complete representative before expanding an unproved route. Use the measured host capacity and approval limit.
 
 ## Staff and size the work
 
-For an authorized throughput run, target **15–20 concurrently productive subagents**, mostly card authors. Reserve one independent certifier per cohort. Count only active assignments, report authors and support separately, and refill disjoint lanes as they finish. A seat reservation, a finished task and an idle warm session contribute zero to active headcount. Respect the user's limits and the measured resources available.
+Follow the [factory profiles](../null-priority-card-factory/references/roles.md). Start with 16 children when supported, comprising 10 authors, two scouts, two testers, one consolidator/publisher and one independent certifier. Automatically expand toward 20 within authorization and measured capacity. Report authors and support separately. Count only active assignments. Reserved seats, finished tasks and idle sessions contribute zero to active headcount.
 
-Aim for **20 minutes of useful work per author assignment** (15–25 minutes). Size proven batches from comparable completed work. If eight minutes covered the last batch, try 2–2.5 times as much compatible work within the handoff limits. Preserve one complete canary per unproved route. Include its behavioral tests, negative controls, and repairs. Hand off early when ready. Start hourly throughput measurement at the first author launch and record setup time separately. Follow [throughput tuning](references/throughput-tuning.md) for admission and measurement.
+Prepare about 30 compatible cards per portfolio. Predeclare complete checkpoints of 5–10 cards on proven routes. Include behavioral tests, negative controls and repairs, including for a one-card canary. Hand off as soon as ready and continue without a wave barrier. Reassess after 20–45 useful minutes. Follow [throughput tuning](references/throughput-tuning.md) for admission, the first observed author turn and the full-session clock.
 
 ## Integrate and verify
 

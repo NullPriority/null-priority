@@ -207,7 +207,14 @@ class P2WireB38CompilerTests(unittest.TestCase):
                 none_blockers = {
                     b for r in ir_none.material_residuals for b in r.blockers
                 }
-                self.assertIn(f"capability:{cap_id}", none_blockers)
+                if cap_id == OCCULT_EPIPHANY_CAPABILITY:
+                    # The ordinary spell template reports its mechanics without a registry.
+                    self.assertEqual(
+                        {"mechanic:cr-121-drawing-a-card", "mechanic:whole-hand-discard-result"},
+                        none_blockers,
+                    )
+                else:
+                    self.assertIn(f"capability:{cap_id}", none_blockers)
 
 
 from inherited_composition_fixture import InheritedNativeFixture

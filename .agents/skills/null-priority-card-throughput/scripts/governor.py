@@ -45,13 +45,31 @@ def evaluate(cpu, ram, disk, queue, active, limit, streak, reserve=0, quota=Fals
     else:
         state = "green"
     streak = streak + 1 if state == "green" else 0
-    return dict(state=state, green_streak=streak, cpu_pct=round(cpu, 1),
+    return dict(state=state, hold=hold, green_streak=streak, cpu_pct=round(cpu, 1),
                 available_gib=round(ram, 2), after_reserve_gib=round(available, 2),
                 disk_gib=round(disk, 1), queue=queue, active=active, limit=limit,
                 max_add=min(2, max(0, limit - active)) if streak >= 2 else 0)
 
 
-def bounded_capacity(capacity, observation):
+def _model_slots(observation):
+    """Use the model sample only. Heavy operations retain the legacy governor."""
+    active, limit = observation.get("active"), observation.get("limit")
+    queue = observation.get("queue")
+    slots = observation.get("model_max_add", observation["max_add"])
+    cpu, ram, disk = (observation.get(k) for k in ("cpu_pct", "after_reserve_gib", "disk_gib"))
+    if (observation.get("hold") is not False
+            or any(type(n) is not int or n < 0 for n in (active, limit, queue, slots))
+            or any(type(n) not in (int, float) for n in (cpu, ram, disk))):
+        raise ValueError("Missing or held model governor sample")
+    # Recheck measured headroom after model reservations. A slot estimate
+    # cannot override host pressure, quota or actual native limits.
+    checked = evaluate(cpu, ram, disk, queue, active, limit, 0)
+    if observation["state"] != "green" or checked["state"] != "green":
+        raise ValueError("Host pressure forbids model admission")
+    return min(slots, max(0, limit - active))
+
+
+def bounded_capacity(capacity, observation, *, factory_author=False):
     """Apply measured host pressure after support and review reservations."""
     if (not isinstance(capacity, dict) or not isinstance(observation, dict)
             or observation.get("state") not in ("red", "amber", "green")
@@ -61,6 +79,8 @@ def bounded_capacity(capacity, observation):
     if type(active) is not int or type(ceiling) is not int or min(active, ceiling) < 0:
         raise ValueError("Invalid slot count")
     extra = observation["max_add"] if observation["state"] == "green" else 0
+    if factory_author:
+        extra = _model_slots(observation)
     return {**capacity, "author_cap": min(ceiling, active + extra)}
 
 

@@ -1,0 +1,270 @@
+"""Transfer admission under the existing controller lock, never a second lease.
+
+Inventory and review are trusted operator observations. Preserve their supporting
+evidence privately. Retry an interrupted prepare with identical arguments. If
+the inventory changed, reconcile it again and roll back before reopening intake.
+Only the campaign ledger grants authority. A SQLite write alone cannot do so.
+"""
+from dataclasses import asdict
+from datetime import UTC, datetime
+import json
+import os
+from pathlib import Path
+import subprocess
+
+import active_target
+import campaign_guard as guard
+from campaign_guard import require
+import factory_fence
+import hub_control
+import hub_evidence
+from bridge import _claims_path
+from journal import Journal
+from leases import paths
+from metrics import _utc, report
+from policy import resolve
+from provider_adapter import default_reviewer_route
+
+
+def database(target):
+    guard.sha(target.revision, 32, "Machine revision")
+    return Journal(Path(target.campaign_root) / "factory" / target.revision)
+
+
+def _digest(payload):
+    return guard.digest(json.dumps(payload, sort_keys=True, allow_nan=False).encode())
+
+
+def _clock(value):
+    at = datetime.fromisoformat(value)
+    require(at.utcoffset() is not None, "missing time zone")
+    return at.astimezone(UTC).isoformat()
+
+
+def _controller():
+    value = os.environ.get("CODEX_THREAD_ID")
+    guard.strings([value], "controller")
+    return value
+
+
+def _delivery(target, data):
+    """The integration controller rewrites only the hold base after a normal push."""
+    hold = guard.decode(data)
+    require(hold.pop("base") == target.head_sha, "different hold base")
+    route = asdict(target)
+    del route["head_sha"]
+    return _digest([route, hold])
+
+
+def current(target, state):
+    """Call under writer_lease after checking the live target, before admission."""
+    binding = state["binding"]
+    controller = _controller()
+    row = factory_fence.permit(target, controller, factory_author=True)
+    _, _, hold = hub_control._lineage(target)
+    require(not state.get("rolled_back") and binding["controller"] == controller
+            and binding["revision"] == target.revision and binding["head_sha"] == target.head_sha
+            and row["phase"] == "controller_handover" and row["binding_sha256"] == _digest(binding)
+            and binding["lease_sha256"] == row["lease_sha256"] == guard.digest(hold.read_bytes()),
+            "stale factory binding")
+    return binding
+
+
+def _review(target, artifacts, review):
+    route = default_reviewer_route()
+    authors = guard.strings(review["authors"], "implementation authors")
+    guard.strings([review["reviewer"], _controller()], "independent reviewer")
+    guard.strings([review["invocation_id"]], "review invocation")
+    require(review["model"] == route["model_id"] and review["effort"] == route["effort"]
+            and review["reviewer"] not in authors and review["decision"] == "approve"
+            and review["tests_passed"] is True and review["native_sha256"] != review["tests_sha256"],
+            "missing independent implementation approval")
+    for key in ("tests_sha256", "native_sha256"):
+        digest = review[key]
+        guard.artifact(artifacts, {"path": digest, "sha256": digest})
+
+    def git(*args):
+        return subprocess.check_output(["git", "--no-optional-locks", *args], cwd=target.workspace,
+                                       env={k: v for k, v in os.environ.items()
+                                            if not k.upper().startswith("GIT_")})
+
+    require(not git("status", "--porcelain", "--untracked-files=all")
+            and active_target.checkout_commit(target) == review["commit"]
+            and git("rev-parse", "HEAD^{tree}").decode().strip() == review["tree"]
+            and guard.digest(git("diff", "--binary", "--full-index", target.head_sha, "HEAD"))
+            == review["diff_sha256"], "implementation source changed")
+
+
+def _verified(target, inventory, ledger, hold, *, retry=None):
+    active_target.require_current(target)
+    row = factory_fence.authority(ledger)
+    require(row and inventory.get("target_revision", target.revision) == target.revision
+            and row["controller_id"] == inventory["previous_controller"]
+            and row["target_revision"] == target.revision and row["role"] == "hub",
+            "wrong prior controller")
+    require(all(inventory["checks"].get(k) is True for k in
+                ("workers", "jobs", "seals", "handoffs", "claims", "frozen", "previous_stopped")),
+            "incomplete reconciliation")
+    data = ledger.read_bytes()
+    size = inventory["ledger_bytes"]
+    require(type(size) is int and 0 < size <= len(data) and data[size-1:size] == b"\n"
+            and guard.digest(data[:size]) == inventory["ledger_sha256"], "ledger changed")
+    if len(data) != size:
+        require(retry and row.get("factory_mode") == "preparing" and row["attempt_id"] == retry
+                and data[size:].count(b"\n") == 1 and guard.decode(data[size:]) == row,
+                "reconcile newer ledger entries")
+    claims = _claims_path(target).read_bytes()
+    require(guard.digest(claims) == inventory["claims_sha256"]
+            and guard.digest(hold.read_bytes()) == inventory["lease_sha256"], "claims or lease changed")
+    guard.strings(inventory["protected_ids"], "protected IDs", allow_empty=True)
+    require({p.casefold() for p in guard.decode(claims)} <= paths(inventory["protected_writes"]),
+            "unprotected shared claims")
+    return row
+
+
+def _record(ledger, binding, previous, mode, **proof):
+    identity = dict(run_id="factory", wave_id="delivery", cohort_id="controller", batch_id="migration",
+                    role="hub", attempt_id=binding["attempt"], controller_id=previous if mode == "preparing"
+                    else binding["controller"], previous=previous, target_revision=binding["revision"],
+                    lease_sha256=binding["lease_sha256"], source=binding["source"], head_sha=binding.get("head_sha"),
+                    next_controller=binding["controller"], binding_sha256=_digest(binding), factory_mode=mode)
+    phase = "factory_transition" if mode in {"preparing", "rolling_back", "advancing"} else "controller_handover"
+    hub_evidence.record(ledger, identity, phase, **proof)
+
+
+def advance(target):
+    """Rebind one confirmed active_target.advance, never a new hold, PR or revision."""
+    _, ledger, hold = hub_control._lineage(target)
+    with active_target.writer_lease(hold):
+        active_target.require_current(target)
+        db = database(target)
+        state = db.read()
+        binding = state["binding"]
+        row = factory_fence.authority(ledger)
+        controller = _controller()
+        require(not state.get("rolled_back") and row and row["controller_id"] == controller
+                == binding["controller"] and row["target_revision"] == binding["revision"] == target.revision,
+                "wrong controller or target")
+        raw = hold.read_bytes()
+        require(binding["delivery"] == _delivery(target, raw), "replacement hold or target")
+        mode = row.get("factory_mode")
+        if mode == "active" and binding["head_sha"] == target.head_sha:
+            return current(target, state)
+        require(mode in {"active", "advancing"}, "unavailable during migration")
+        # Until the final handover, the journal may contain either side of the update.
+        prior = row if mode == "active" else row["prior"]
+        old = dict(binding, head_sha=prior["head_sha"], lease_sha256=prior["lease_sha256"])
+        new = dict(binding, head_sha=target.head_sha, lease_sha256=guard.digest(raw))
+        require(old != new and binding in (old, new) and _digest(old) == prior["binding_sha256"]
+                and (binding == old if mode == "active" else row["binding_sha256"] == _digest(new)),
+                "inconsistent advance")
+        checkpoint = None
+        for entry in hub_control._rows(ledger):
+            if entry.get("phase") == active_target.ADVANCED:
+                checkpoint = entry
+        require(checkpoint and checkpoint["previous_head"] == old["head_sha"] != target.head_sha
+                and checkpoint["recorded_ns"] > prior["recorded_ns"] and checkpoint["target"] == asdict(target),
+                "missing same-PR target advance")
+        active_target._check_advance(ledger, old["head_sha"], target, prior["recorded_ns"])
+        proof = dict(prior={k: prior[k] for k in ("head_sha", "lease_sha256", "binding_sha256", "recorded_ns")},
+                     checkpoint_sha256=_digest(checkpoint))
+        if mode == "active":
+            _record(ledger, new, controller, "advancing", **proof)
+        else:
+            require(row["checkpoint_sha256"] == proof["checkpoint_sha256"], "changed advance evidence")
+
+        def rebind(saved):
+            require(saved["binding"] == binding and not saved.get("rolled_back"), "changed factory binding")
+            saved["binding"] = new
+
+        db.update(rebind)
+        require(hold.read_bytes() == raw and db.read()["binding"] == new, "changed hold or journal")
+        _record(ledger, new, controller, "active", **proof)
+        return current(target, db.read())
+
+
+def _idle(state):
+    require(not state.get("leases", {}).get("claims") and
+            all(r["runtime"]["kind"] in {"released", "completed", "rejected"}
+                for r in state.get("requests", {}).values()), "pending factory assignments")
+
+
+def activate(target, inventory, policy, review, session_start, author_start, history):
+    """Install the original clocks, protected inventory and policy. Return the active binding."""
+    artifacts, ledger, hold = hub_control._lineage(target)
+    clocks = dict(session_start=_clock(session_start), author_start=_clock(author_start))
+    now = datetime.now(UTC)
+    require(_utc(clocks["session_start"]) <= _utc(clocks["author_start"]) <= now
+            and all(_clock(inventory.get("clocks", clocks)[k]) == v for k, v in clocks.items()),
+            "invalid campaign clocks")
+    require(isinstance(history, list), "invalid history")
+    history = [dict(e, at=_clock(e["at"])) for e in history]
+    require(all(e["kind"] != "migration" for e in history), "invalid history")
+    # Validate the exact status path before fencing intake, including stage IDs and event times.
+    report(history, **clocks, now=now.isoformat())
+    terms = policy["provenance"]
+    require(policy == resolve({k: terms["requested"][k] for k in terms["explicit"]}, terms["controls"]),
+            "changed effective policy")
+    binding = dict(controller=_controller(), revision=target.revision, policy=policy, **clocks,
+                   lease_sha256=inventory["lease_sha256"], source=review["commit"])
+    with active_target.writer_lease(hold):
+        binding.update(head_sha=target.head_sha, delivery=_delivery(target, hold.read_bytes()))
+        binding["attempt"] = _digest([binding, inventory, review, history])
+        _review(target, artifacts, review)
+        row = factory_fence.authority(ledger)
+        if row and row.get("factory_mode") == "active":
+            active_target.require_current(target)
+            require(current(target, database(target).read()) == binding, "different active migration")
+            return binding
+        row = _verified(target, inventory, ledger, hold, retry=binding["attempt"])
+        db = database(target)
+        mode = row.get("factory_mode", "legacy")
+        if mode == "legacy":
+            _record(ledger, binding, row["controller_id"], "preparing")
+        else:
+            require(mode == "preparing" and row["binding_sha256"] == _digest(binding),
+                    "different migration in progress")
+
+        def install(state):
+            if state.get("binding") == binding:
+                return
+            _idle(state)
+            require(not state or state.get("rolled_back") is True, "existing state needs reconciliation")
+            state.update(binding=binding, inventory=inventory, review=review, rolled_back=False)
+            state.setdefault("leases", {})["inherited"] = dict(
+                ids=inventory["protected_ids"], writes=inventory["protected_writes"])
+            state.setdefault("events", list(history)).append(dict(kind="migration", at=now.isoformat()))
+
+        db.update(install)
+        installed = db.read()
+        require(installed["binding"] == binding and installed["inventory"] == inventory
+                and installed["review"] == review and not installed["rolled_back"],
+                "migration failed to persist")
+        _record(ledger, binding, row["controller_id"], "active")
+        return current(target, db.read())
+
+
+def rollback(target, inventory):
+    """Restore legacy intake to the reconciled sole controller. Keep the journal and all evidence."""
+    _, ledger, hold = hub_control._lineage(target)
+    with active_target.writer_lease(hold):
+        row = _verified(target, inventory, ledger, hold)
+        require(row.get("factory_mode") in {"active", "preparing", "rolling_back"}
+                and row["next_controller"] == _controller(), "no owned migration to reverse")
+        db = database(target)
+        if row["factory_mode"] == "active":
+            current(target, db.read())
+        controller = _controller()
+        binding = dict(controller=controller, revision=target.revision, source=active_target.checkout_commit(target),
+                       lease_sha256=inventory["lease_sha256"], attempt=_digest(inventory))
+
+        def retain(state):
+            _idle(state)
+            state.update(rolled_back=True, rollback_inventory=inventory)
+
+        _idle(db.read())
+        if row["factory_mode"] != "rolling_back":
+            _record(ledger, binding, row["controller_id"], "rolling_back")
+        db.update(retain)
+        _record(ledger, binding, controller, "legacy")
+        return factory_fence.permit(target, controller)
