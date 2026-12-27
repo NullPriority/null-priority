@@ -25,7 +25,7 @@ class ManaContributionDrawNativeTests(InheritedNativeFixture, unittest.TestCase)
         deck_name="Mana contribution draw",
     )
 
-    def start(self, seed, *, active="A", controller="A", pools, mana_sources=(), restricted_mana=None):
+    def start(self, seed, *, active="A", controller="A", pools, mana_sources=(), restricted_mana=None, reversals=0):
         session = self.session(seed)
         spell = self.add(session.engine, "Minds Aglow", seat=controller, zone="hand")
         self.assert_closed(session, spell)
@@ -42,6 +42,8 @@ class ManaContributionDrawNativeTests(InheritedNativeFixture, unittest.TestCase)
             session.engine._add_mana_to_pool(
                 controller, {restricted_mana.color: 1}, restriction=restricted_mana.restriction,
             )
+        if reversals:
+            session.state.turn_reversal_count = reversals
         scenario.prepare_checkpoint(self, session, active=active)
         self.cast_for(session, controller, spell)
         self.assertEqual("priority", session.state.pending_decision.kind)
@@ -92,6 +94,29 @@ class ManaContributionDrawNativeTests(InheritedNativeFixture, unittest.TestCase)
 
     def draws_since(self, session, start):
         return [event.actor for event in session.state.events[start:] if event.code == "card.draw"]
+
+    def test_minds_aglow_reverses_contributions_with_separate_active_and_controller(self):
+        session, _, lands = self.start(
+            121_608_299, active="B", controller="C", pools={"C": {"U": 1}},
+            mana_sources=("B",), reversals=1,
+        )
+        start = len(session.state.events)
+        self.assertEqual(list("ABCD"), session.state.turn_order)
+        self.assertEqual(list("BADC"), session.engine.apnap_order())
+        self.begin_resolution(session, "C")
+        self.contribute(session, "C", 0)
+        first = self.choice(session, "B")
+        self.assert_rejected(session, "D", {"action_id": "choose", "x": 0}, pending_actor="B")
+        self.activate_mana(session, "B", self.mana_action(first))
+        self.assertTrue(session.state.cards[lands["B"].object_id].tapped)
+        session = self.replay(session, load=True)
+        for payer, amount in (("B", 1), ("A", 0), ("D", 0)):
+            self.choice(session, payer)
+            self.assertEqual([], self.draws_since(session, start))
+            self.contribute(session, payer, amount)
+        self.assertEqual(list("BADC"), self.draws_since(session, start))
+        self.assertEqual(list("ABCD"), session.state.turn_order)
+        self.replay(session, load=True)
 
     def test_minds_aglow_uses_controller_first_payments_and_apnap_draws(self):
         session, spell, _ = self.start(121_608_201, active="B", controller="C", pools={
