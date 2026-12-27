@@ -29,6 +29,7 @@ from ..counter_removal import (
 from ..counter_state import CounterTransition, player_counter_snapshot
 from ..errors import GameRuleError
 from ..replacement.immutable import thaw_value
+from ..replacement.ordering import ReplacementChoiceRequired
 from ..semantic_runtime import (
     PlaceCounterBatchIntent,
     PlaceCountersIntent,
@@ -318,6 +319,9 @@ class CounterIntentMixin:
                     for value in intent.replacement_selections
                 ),
             )
+        except ReplacementChoiceRequired:
+            # CR 616 suspends before commitment. Let the resolution owner ask the affected player.
+            raise
         except (ValueError, KeyError, TypeError) as exc:
             raise GameRuleError(str(exc)) from exc
         return tuple(unique_preserving_order(self.state.cards[result.object_id].ref for result in results))

@@ -416,9 +416,41 @@ class SectorLoyaltyTests(TestCase):
         binding = sector_face_handler("Sector Witness")
         self.assertIsInstance(binding, FaceHandler)
         self.assertEqual(binding.face_names, {"Sector Witness"})
-        self.assertEqual(set(binding.required_capabilities), set(SECTOR_CAPABILITIES))
+        self.assertEqual(set(binding.required_capabilities),
+                         {*SECTOR_CAPABILITIES, "counter.producer.intrinsic_entry"})
         _, face = self._compile()
         self.assertTrue(all(n.lowerable and n.target_schema is None for n in face.nodes))
+
+    def test_sector_entry_counter_withdrawal_across_profiles(self):
+        from capability_registry_support import registry_downgrading
+        from quorune.compiler.card_form_rules import compile_card_form_rules
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.capabilities import load_default_capability_registry
+
+        entry = "counter.producer.intrinsic_entry"
+        record = minimal_card_record(
+            oracle_id="sector-entry-witness", name="Space Beleren", mana_cost="{2}{W}{U}",
+            mana_value=4, type_line="Legendary Planeswalker — Jace", loyalty="3",
+            oracle_text="\n".join(_LINES),
+        )
+        form, = compile_card_form_rules(record, compiled_face_ids=("front",)).nodes
+        self.assertEqual(form.capability_dependencies, (entry,))
+        self.assertEqual(form.descriptor()["counter_name"], "loyalty")
+        original = load_default_capability_registry()
+        withdrawn = registry_downgrading(entry)
+        denial = f"capability:status:{entry}:implemented"
+        for profile in ("traditional", "commander_duel", "commander_review"):
+            with self.subTest(profile=profile):
+                before = compile_oracle_card(record, capability_registry=original, capability_profile=profile)
+                after = compile_oracle_card(record, capability_registry=withdrawn, capability_profile=profile)
+                self.assertFalse(any(denial in row.blockers for row in before.material_residuals))
+                self.assertNotEqual(after.status, "exact")
+                affected = [row for row in after.material_residuals if denial in row.blockers]
+                self.assertEqual([row.text for row in affected], [record.oracle_text])
+                self.assertEqual(len(after.faces[0].nodes), 4)
+                for node in after.faces[0].nodes:
+                    self.assertEqual(set(node.capability_dependencies), set(SECTOR_CAPABILITIES))
+                    self.assertNotIn(entry, node.capability_dependencies)
 
     def test_sectors_withdrawal(self):
         _, face = self._compile()

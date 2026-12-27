@@ -566,7 +566,9 @@ class FixedLoyaltySpellResultTests(InheritedNativeFixture, unittest.TestCase):
         return record, registered, cast
 
     def test_ordinalempower_source_and_dependency_controls(self):
-        from capability_registry_support import registry_downgrading
+        from quorune.rules.capabilities import (
+            CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY, read_capability_registry_document,
+        )
         from quorune.card_programs.binding import bind_semantic_program_runtime
         from quorune.rules.token_creation_reflexive import ordinal_empower_dependencies
 
@@ -578,7 +580,14 @@ class FixedLoyaltySpellResultTests(InheritedNativeFixture, unittest.TestCase):
         for identifier in sorted(closure.reachable):
             with self.subTest(missing=identifier):
                 # Withdraw one authority without breaking unrelated aggregates that name it.
-                denied = registry_downgrading(identifier, verified_fingerprint=self.registry.evidence_fingerprint)
+                raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
+                # Use independent copies of the same rows that supplied the positive binding.
+                raw["capabilities"] = self.registry.capabilities()
+                row, = (r for r in raw["capabilities"] if r["id"] == identifier)
+                self.assertEqual("trusted", row["status"])
+                row["status"] = "implemented"
+                denied = CapabilityRegistry(raw)
+                denied.mark_evidence_verified(self.registry.evidence_fingerprint)
                 blocked = denied.closure(parent.capability_dependencies, profile=profile)
                 self.assertFalse(blocked.trusted)
                 self.assertIn(f"status:{identifier}:implemented", blocked.blockers)

@@ -852,8 +852,13 @@ class SourceDeathLegendaryCountersTests(AttachmentDamageFixture, unittest.TestCa
             self.resolve_top(game)
             for target in allies:
                 self.plus(game, target, expected)
-            receipts = [event.details["placed"] for event in game.state.events[start:] if event.code == "counter.add"]
-            self.assertEqual([expected, expected] if expected else [], receipts)
+            # A prohibited placement still records the request, with zero counters placed.
+            receipts = [event.details for event in game.state.events[start:] if event.code == "counter.add"]
+            self.assertCountEqual(
+                [(target.ref, "+1/+1", 3, expected, 0, expected) for target in allies],
+                [(row["object"], row["counter"], row["requested"], row["placed"], row["before"], row["after"])
+                 for row in receipts],
+            )
 
     def test_entrypair_empty(self):
         for index, response in enumerate(("Unsummon", "Stifle")):
@@ -1131,7 +1136,12 @@ class SourceDeathLegendaryCountersTests(AttachmentDamageFixture, unittest.TestCa
                 self.plus(game, second, 0)
                 game = self.replay(game, load=True)
                 options = game.packet("pilot:B", full=True)["decision"]["ctx"]["options"]
+                self.assertCountEqual(["double", "increment"], [option["source"] for option in options])
                 chosen, = [option["id"] for option in options if option["source"] == replacement]
+                # The original controller cannot order the copy controller's replacements.
+                before = authoritative_state_hash(game.state)
+                self.assertFalse(game.act("pilot:A", {"action_id": "choose", "replacement": chosen}).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
                 self.choose_as(game, "B", replacement=chosen)
                 self.settle(game)
                 self.plus(game, first, 0)

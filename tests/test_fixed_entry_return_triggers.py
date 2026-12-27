@@ -152,11 +152,14 @@ class FixedEntryReturnTriggerRuntimeTests(FixedTriggerRuntimeFixture, unittest.T
         for missing in sorted(needed):
             with self.subTest(missing=missing):
                 native.assert_shared_capability_required(source.oracle_id, missing)
-        for registry, profile in ((None, "commander_review"), (native.registry, "unrecognized")):
-            with self.subTest(profile=profile):
-                refused = compile_oracle_card(record, capability_registry=registry, capability_profile=profile)
-                self.assertNotEqual("exact", refused.status)
-                self.assertTrue(refused.material_residuals)
+        with self.subTest(profile="commander_review"):
+            refused = compile_oracle_card(record, capability_registry=None, capability_profile="commander_review")
+            self.assertNotEqual("exact", refused.status)
+            self.assertTrue(refused.material_residuals)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        with self.subTest(profile="unrecognized"):
+            with self.assertRaisesRegex(ValueError, "^Unknown capability profile: unrecognized$"):
+                compile_oracle_card(record, capability_registry=native.registry, capability_profile="unrecognized")
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _entry_pending(self, seed, **kwargs):
@@ -653,6 +656,7 @@ class FixedEntryReturnTriggerRuntimeTests(FixedTriggerRuntimeFixture, unittest.T
 
     def _entry_fault(self, *, after_counter, seed, compare=False):
         from quorune import counter_placement, return_to_hand
+        from quorune.record import capability_id
 
         class EntryWriteFault(RuntimeError):
             pass
@@ -672,9 +676,16 @@ class FixedEntryReturnTriggerRuntimeTests(FixedTriggerRuntimeFixture, unittest.T
         self.assertEqual("battlefield", game.state.cards[target.object_id].zone)
         self.assertNotIn("+1/+1", game.state.cards[source.object_id].counters)
         command = {"action_id": "pass"}
+        command_count = len(game.commands)
+        original_id = capability_id(game.engine.permissions.capability_for(principal).token)
         if compare:
             control = native.replay(game, load=True)
+            # Loading reissues the pending grant. Verify both IDs against their own grants.
+            control_id = capability_id(control.engine.permissions.capability_for(principal).token)
+            self.assertNotEqual(original_id, control_id)
             scenario.accepted_action(self, control.act, principal, command)
+            self.assertEqual(command_count + 1, len(control.commands))
+            self.assertEqual(control_id, control.commands[-1]["capability_id"])
             self._entry_finish(native, control, source, target, 1)
             native.replay(control)
         owner, symbol = ((counter_placement, "commit_counter_placement_plan") if after_counter
@@ -699,11 +710,15 @@ class FixedEntryReturnTriggerRuntimeTests(FixedTriggerRuntimeFixture, unittest.T
         self.assertIs(sentinel, caught.exception)
         self.assertEqual([symbol], hits)
         self.assertEqual(before, self._entry_observation(game, "restored"))
+        self.assertEqual(original_id, capability_id(game.engine.permissions.capability_for(principal).token))
         scenario.accepted_action(self, game.act, principal, command)
+        self.assertEqual(command_count + 1, len(game.commands))
+        self.assertEqual(original_id, game.commands[-1]["capability_id"])
         self._entry_finish(native, game, source, target, 1)
         if compare:
             self.assertEqual(authoritative_state_hash(control.state), authoritative_state_hash(game.state))
-            self.assertEqual(control.commands, game.commands)
+            self.assertEqual(control.commands[:-1], game.commands[:-1])
+            self.assertEqual({**control.commands[-1], "capability_id": original_id}, game.commands[-1])
         resumed = native.replay(game, load=True)
         for current, label in ((game, "committed"), (resumed, "resumed")):
             views = self._entry_views(current, label)

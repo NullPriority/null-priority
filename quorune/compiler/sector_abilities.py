@@ -5,6 +5,7 @@ from dataclasses import replace
 from ..loyalty_usage import LOYALTY_USAGE_CAPABILITY
 from ..rules.loyalty_spell_results import loyalty_result_cost_is_closed
 from ..rules.sectors import SCULPTOR_KEYWORD, SectorInstruction
+from .card_form_rules import INTRINSIC_ENTRY_COUNTER_CAPABILITY
 from .gated_node import build_gated_activated_node, build_gated_keyword_node
 from .ir_model import OracleFaceIR, SourceSpan
 
@@ -89,5 +90,9 @@ def sector_face_handler(face_name: str):
     """Construct the neutral registration after the obsolete spec is withdrawn."""
     from .p2_face_registry import FaceHandler
 
-    return FaceHandler(frozenset({face_name}), compile_sector_abilities, source=__name__,
-                       required_capabilities=SECTOR_CAPABILITIES)
+    # CR 306.5b supplies a separate type-line declaration. Require it for the
+    # complete printed face without attaching entry counters to copied abilities.
+    return FaceHandler(
+        frozenset({face_name}), compile_sector_abilities, source=__name__,
+        required_capabilities=(*SECTOR_CAPABILITIES, INTRINSIC_ENTRY_COUNTER_CAPABILITY),
+    )
