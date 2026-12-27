@@ -1,10 +1,11 @@
-"""An untargeted opponent chosen by the resolving object's controller."""
+"""Untargeted control choices made by the resolving controller."""
 from collections.abc import Mapping
 from dataclasses import dataclass
 from ..recipient_control_model import RECIPIENT_CONTROL_CAPABILITY,CHOOSE_CONTROL_RECIPIENT_OPERATION,recipient_control_effect
 from ..replacement.immutable import FrozenMap
+from ..rules.directional_control import DONATION_CAPABILITY, DONATION_FIELD, DONATION_OPERATION, donation_choice
 from .model import (
-    ScalarChoice,
+    DecisionMapChoice, ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
 )
@@ -74,3 +75,70 @@ class ControlRecipientChoiceHandler:
         if subject is None or subject.logical_object_id!=effect['_subject_incarnation']:
             raise SemanticChoiceError('Control recipient subject incarnation changed')
         return SemanticChoiceCompletion(prepend_effects=(FrozenMap(recipient_control_effect(card=effect['card'],controller=chosen)),))
+
+
+def _donation_snapshot(query, actor, stack):
+    item = query.stack_object(stack)
+    origin = query.resolution_source
+    if (item is None or item.controller != actor or actor not in query.active_seats
+            or item.kind not in {"triggered_ability", "triggered_ability_copy"} or item.targets
+            or origin is None or origin.stack_ref != stack):
+        raise SemanticChoiceError("Donations require the current resolving trigger controller")
+    groups = {}
+    for row in query.objects(zones=("battlefield",)):
+        if row.controller in query.active_seats and "land" not in row.types and not row.phased_out:
+            groups.setdefault(row.controller, {})[row.ref] = row.logical_object_id
+    return FrozenMap({**donation_choice(actor), "_stack": stack, "_eligible": groups})
+
+
+@dataclass(frozen=True, slots=True)
+class DirectionalDonationChoiceHandler:
+    operation: str = DONATION_OPERATION
+    handler_id: str = "choice.control.directional-donations.v1"
+    schema_version: int = 1
+    rule_references: tuple[str, ...] = ("CR 110.2", "CR 115.10", "CR 608.2d", "CR 613.1b")
+    capability_dependencies: tuple[str, ...] = (DONATION_CAPABILITY, "continuous.control.fixed_resolution")
+    continuation_fields: tuple[str, ...] = (*donation_choice(), "_stack", "_eligible")
+    private_data: tuple[str, ...] = ()
+    projected_fields: tuple[str, ...] = ("prompt", "legal_actions.choice_schema.legal_values")
+    mutation_path: tuple[str, ...] = ("DirectionalControlIntent", "control_effects.gain_control_of_assignments")
+    replay_fixture: str = "directional-nonland-donations"
+    test_modules: tuple[str, ...] = ("tests.test_permanent_control_exchange",)
+
+    def prepare(self, effect, context):
+        if (context.actor != context.stack_controller or type(effect.get(DONATION_FIELD)) is not int
+                or FrozenMap(effect) != FrozenMap(donation_choice(context.actor))):
+            raise SemanticChoiceError("Expected the printed resolving controller's right-hand choice")
+        local = _donation_snapshot(context.query, context.actor, context.stack_ref)
+        eligible = local["_eligible"]
+        if not eligible or len(context.query.active_seats) < 2:
+            return automatic_preparation(continuation_effect=local, reason="No transferable permanents")
+        options = {seat: sorted(eligible[seat]) for seat in sorted(eligible)}
+        return requested_preparation(
+            prompt="Choose one nonland permanent from each listed player to pass to their left.",
+            choice=DecisionMapChoice(
+                "decisions", tuple(options), len(options),
+                tuple(ref for refs in options.values() for ref in refs),
+                companion_schema=FrozenMap({"legal_by_donor": options}),
+            ),
+            public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation}),
+            continuation_effect=local,
+        )
+
+    def complete(self, continuation, response, query):
+        frame = continuation.semantic_frame
+        snapshot = _donation_snapshot(query, frame.controller, frame.stack_object)
+        if (continuation.stack_ref != frame.stack_object or continuation.effect != snapshot
+                or type(continuation.effect.get(DONATION_FIELD)) is not int):
+            raise SemanticChoiceError("Donation participants or resolving stack object changed")
+        eligible = snapshot["_eligible"]
+        if not eligible or len(query.active_seats) < 2:
+            return SemanticChoiceCompletion()
+        decisions = response.get("decisions")
+        if (set(response) - ((_RESPONSE - {"recipient"}) | {"decisions"})
+                or not isinstance(decisions, Mapping) or set(decisions) != set(eligible)
+                or any(type(ref) is not str or ref not in eligible[seat] for seat, ref in decisions.items())):
+            raise SemanticChoiceError("Choose exactly one current nonland permanent per eligible donor")
+        rows = tuple((seat, decisions[seat], eligible[seat][decisions[seat]]) for seat in sorted(eligible))
+        result = {"op": "gain_control_set", DONATION_FIELD: 1, "stack": frame.stack_object, "donations": rows}
+        return SemanticChoiceCompletion(prepend_effects=(FrozenMap(result),))

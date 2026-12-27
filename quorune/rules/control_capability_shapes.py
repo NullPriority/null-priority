@@ -27,9 +27,13 @@ from .permanent_predicate_capability_shapes import (
 
 
 def control_covered_mechanics(supplied: set[str]) -> set[str]:
+    from .directional_control import DONATION_CAPABILITY, DONATION_MECHANIC
+
     covered = {FIXED_CONTROL_MECHANIC, "cr-611-continuous-effects"} if FIXED_CONTROL_CAPABILITY in supplied else set()
     if PERMANENT_CONTROL_EXCHANGE_CAPABILITY in supplied:
         covered.add(PERMANENT_CONTROL_EXCHANGE_MECHANIC)
+    if DONATION_CAPABILITY in supplied:
+        covered.add(DONATION_MECHANIC)
     return covered
 
 
@@ -128,9 +132,10 @@ def resolution_control_node_capabilities(*,effects,target_schema,mechanic_ids):
     if owned:return owned
     from .recipient_control_shapes import recipient_control_node_capabilities
     from .owner_control_shapes import owner_control_node_capabilities
-    from .directional_control import directional_control_node_capabilities
+    from .directional_control import directional_control_node_capabilities, donation_node_capabilities
     return (recipient_control_node_capabilities(effects=effects,target_schema=target_schema,mechanic_ids=mechanic_ids)
         or owner_control_node_capabilities(effects=effects,target_schema=target_schema,mechanic_ids=mechanic_ids)
+        or donation_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
         or directional_control_node_capabilities(effects=effects,target_schema=target_schema,mechanic_ids=mechanic_ids))
 
 

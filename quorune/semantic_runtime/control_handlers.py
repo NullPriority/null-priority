@@ -14,7 +14,7 @@ from ..control_exchange_model import (
 )
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .control_intents import (
-    DirectionalControlIntent,
+    DirectionalControlIntent, PermanentDonation,
     GainControlIntent, GainControlSetIntent, GainSpellControlIntent,
     ExchangePermanentControlIntent, GiveControlIntent, GiveControlSetIntent, RestoreOwnerControlIntent,
 )
@@ -120,6 +120,25 @@ class FixedControlSetHandler:
             validate_damaged_player_artifact_control, validate_two_controller_creature_transfer,
         )
         from ..rules.directional_control import FIELD as DIRECTIONAL_CONTROL_FIELD, validate_directional_control_result
+
+        from ..rules.directional_control import DONATION_FIELD
+
+        if DONATION_FIELD in effect:
+            rows = effect.get("donations")
+            if (set(effect) != {"op", DONATION_FIELD, "donations", "stack"}
+                    or type(effect[DONATION_FIELD]) is not int or effect[DONATION_FIELD] != 1
+                    or not isinstance(rows, (list, tuple))
+                    or any(not isinstance(row, (tuple, list)) or len(row) != 3 for row in rows)
+                    or effect["stack"] != _source(context).stack_ref):
+                raise SemanticNodeError("Directional donations lost their closed resolving choice")
+            try:
+                donations = tuple(PermanentDonation(*row) for row in rows)
+                intent = DirectionalControlIntent(
+                    context.actor, "right", _source(context), context.default_reason, donations,
+                )
+            except (TypeError, ValueError) as exc:
+                raise SemanticNodeError(str(exc)) from exc
+            return IntentPlan(self.operation, self.handler_id, (intent,))
 
         if DIRECTIONAL_CONTROL_FIELD in effect:
             try:
