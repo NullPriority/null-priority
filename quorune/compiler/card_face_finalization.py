@@ -51,4 +51,6 @@ def finalize_card_faces(record,faces,*,material_line_for,capability_registry,cap
     )
     from .linked_exile_return_templates import scope_repeated_blink_slots
     faces = scope_declared_card_faces(scope_entry_designation_faces(faces))
-    return tuple(scope_repeated_blink_slots(face) for face in faces)
+    from .program_composition import require_commander_return_sequence
+
+    return require_commander_return_sequence(record, tuple(scope_repeated_blink_slots(face) for face in faces))

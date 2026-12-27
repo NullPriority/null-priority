@@ -359,6 +359,7 @@ def _zone_move_counter_and_return_resolvers():
         exiled_flashback_hand_runtime_dependencies,
         selected_graveyards_draw_runtime_dependencies,
         targeted_same_turn_graveyard_return_runtime_dependencies,
+        target_player_commander_return_program_dependencies,
         triggered_source_exile_runtime_dependencies,
     )
     from ..rules.reanimation_capability_shapes import source_power_reanimation_runtime_dependencies
@@ -393,6 +394,7 @@ def _zone_move_counter_and_return_resolvers():
         (exiled_flashback_hand_runtime_dependencies, 'exiled_flashback_hand'),
         (selected_graveyards_draw_runtime_dependencies, 'selected_graveyards_draw'),
         (targeted_same_turn_graveyard_return_runtime_dependencies, 'targeted_same_turn_graveyard_return'),
+        (target_player_commander_return_program_dependencies, 'target_player_commander_return'),
         (public_graveyard_return_runtime_dependencies, 'public_graveyard_return'),
         (graveyard_return_subtype_draw_runtime_dependencies, 'graveyard_return_subtype_draw'),
         (opposing_graveyard_return_runtime_dependencies, 'opposing_graveyard_return'),

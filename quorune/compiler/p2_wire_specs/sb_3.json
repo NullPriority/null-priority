@@ -3083,41 +3083,6 @@
       ]
     },
     {
-      "handler_id": "sb3-gy-command-leadership-vacuum",
-      "card_name": "Leadership Vacuum",
-      "face_name": "Leadership Vacuum",
-      "source": "p2_wire_gy_command",
-      "expected_node_count": 2,
-      "require_siblings_exact": true,
-      "nodes": [
-        {
-          "match": {
-            "exact_material": "Target player returns each commander they control from the battlefield to the command zone."
-          },
-          "node_index": 0,
-          "kind": "spell_ability",
-          "active_zone": "stack",
-          "event": "resolve",
-          "template_id": "p2-player-commander-return-v1",
-          "effects": [
-            {
-              "op": "player_commander_return_command_zone",
-              "p2_gy_command_version": 1
-            }
-          ],
-          "mechanics": [
-            "player-commander-return",
-            "cr-400-3-owner-command-zone",
-            "cr-903-commander-tax-unchanged"
-          ],
-          "capability_deps": [
-            "zone.command.player_return_controlled_commanders"
-          ],
-          "reason": "spell effect has no exact generic template"
-        }
-      ]
-    },
-    {
       "handler_id": "sb3-gy-command-unfinished-business",
       "card_name": "Unfinished Business",
       "face_name": "Unfinished Business",

@@ -37,6 +37,8 @@ from ..public_zone_moves import (
     PUBLIC_GRAVEYARD_POWER_RETURN_VERSION,
     FIXED_OWNER_ZONE_MOVE_CAPABILITY,
     FIXED_OWNER_ZONE_MOVE_MECHANIC,
+    TARGET_PLAYER_COMMANDER_RETURN_CAPABILITY, TARGET_PLAYER_COMMANDER_RETURN_VERSION,
+    target_player_commander_return_spec,
     owned_permanent_library_bottom_target_schema,
     OWNER_LIBRARY_POSITION_CAPABILITY, OWNER_LIBRARY_POSITION_MECHANIC, OWNER_LIBRARY_POSITION_OPERATION,
     GRAVEYARD_LIBRARY_TARGET_CAPABILITY,
@@ -183,6 +185,7 @@ def fixed_owner_zone_move_covered_mechanics(
 
     covered: set[str] = set()
     for capability, mechanics in (
+        (TARGET_PLAYER_COMMANDER_RETURN_CAPABILITY, ("return-to-command-zone",)),
         (CREATURE_EXILE_INCUBATE_CAPABILITY, (CREATURE_EXILE_INCUBATE_MECHANIC,)),
         (EVENT_HAND_RETURN_CAPABILITY, (EVENT_HAND_RETURN_MECHANIC,)),
         (ATTACKING_EXILE_SEARCH_CAPABILITY, (ATTACKING_EXILE_SEARCH_MECHANIC,)),
@@ -578,6 +581,40 @@ def artifact_haste_return_program_dependencies(program):
     return public_zone_move_set_payload_dependencies(values[0])
 
 
+def _commander_return_dependencies(value, spec):
+    from ..replacement.immutable import immutable_fingerprint
+    from .commander_keyword_grants import commander_permanent_query_dependencies
+
+    expected = {"op": "move_public_zone_set", "source": "$source",
+                "set": target_player_commander_return_spec().to_dict()}
+    if immutable_fingerprint(value) != immutable_fingerprint(expected):
+        raise ValueError("Commander return requires the exact targeted, controlled battlefield set")
+    return (
+        "zone.move.fixed_public_set", "zone.change.destination_replacement",
+        TARGET_PLAYER_COMMANDER_RETURN_CAPABILITY, *object_query_capabilities(spec.query),
+        *commander_permanent_query_dependencies(spec.query.to_dict()),
+    )
+
+
+def target_player_commander_return_program_dependencies(program):
+    """Bind the direct command movement only as the first half of its complete physical spell."""
+    from .effect_shape_walkers import nested_effects
+
+    from ..compiler.program_composition import commander_return_sequence_is_closed, uses_commander_return_sequence
+
+    if (not uses_commander_return_sequence(program)
+            and not any(row.get("op") == "move_public_zone_set" and isinstance(row.get("set"), Mapping)
+                        and (row["set"].get("schema_version") == TARGET_PLAYER_COMMANDER_RETURN_VERSION
+                             or row["set"].get("destination") == "command")
+                        for row in nested_effects((program.effects, program.handlers, program.target_schema)))):
+        return ()
+
+    if not commander_return_sequence_is_closed(program):
+        raise ValueError("Returning controlled commanders requires one targeted set followed by one controller draw")
+    return (*public_zone_move_set_payload_dependencies(program.effects[0]), "target.revalidate_resolution",
+            "zone.draw.library_to_hand")
+
+
 def public_zone_move_set_payload_dependencies(value: Mapping[str, Any]) -> tuple[str, ...]:
     """Require the explicit owners of the versioned public zone sets."""
     from ..public_zone_moves import is_mixed_zone_exile_spec
@@ -585,6 +622,8 @@ def public_zone_move_set_payload_dependencies(value: Mapping[str, Any]) -> tuple
     if is_mixed_zone_exile_spec(value["set"]):
         return _mixed_zone_exile_payload_dependencies(value)
     spec = PublicZoneMoveSetSpec.from_dict(value["set"])
+    if spec.schema_version == TARGET_PLAYER_COMMANDER_RETURN_VERSION:
+        return _commander_return_dependencies(value, spec)
     from ..public_zone_moves import (
         ARTIFACT_HASTE_RETURN_CAPABILITY, NONHISTORIC_NONLAND_RETURN_CAPABILITY,
         PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION,
@@ -675,6 +714,7 @@ def public_zone_move_set_runtime_dependencies(value: Mapping[str, Any]) -> tuple
     from ..public_zone_moves import PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION, PUBLIC_NEGATIVE_POWER_EXILE_VERSION
 
     return public_zone_move_set_payload_dependencies(value) if spec.schema_version in {
+        TARGET_PLAYER_COMMANDER_RETURN_VERSION,
         *PUBLIC_AURA_ENTRY_VERSIONS, PUBLIC_GRAVEYARD_POWER_RETURN_VERSION,
         PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION, PUBLIC_NEGATIVE_POWER_EXILE_VERSION,
     } else ()
@@ -964,6 +1004,16 @@ def fixed_public_zone_move_set_node_capabilities(
         has_followup or spec.cast_spell_names != CAST_NAMES_VALUE
     ):
         return ()
+    if spec.schema_version == TARGET_PLAYER_COMMANDER_RETURN_VERSION:
+        if (has_followup or not isinstance(target_schema, Mapping)
+                or type(target_schema.get("count")) is not int
+                or thaw_value(target_schema) != _PLAYER_TARGETS[0]
+                or not {"cr-115-targets", "return-to-command-zone"} <= mechanics):
+            return ()
+        try:
+            return (*_commander_return_dependencies(effect, spec), "target.revalidate_resolution")
+        except (KeyError, TypeError, ValueError):
+            return ()
     if spec.schema_version == TARGET_PLAYER_GRAVEYARD_EXILE_VERSION and (
         has_followup or dict(target_schema or {}) != _PLAYER_TARGETS[0]
         or type(target_schema.get("count")) is not int or "exile" not in mechanics
