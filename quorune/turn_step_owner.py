@@ -721,7 +721,9 @@ class TurnStepOwner:
         previous = self.state.last_normal_turn_player
         expiry_players = self._departure_expiry_players() if self.state.eliminated_players else frozenset()
         if previous is not None and expiry_players.intersection(self.state.eliminated_players):
-            seats = self.state.turn_order
+            from .turn_direction import directed_roster
+
+            seats = directed_roster(self.state)
             for seat in apnap_participants(seats, seats, previous)[1:]:
                 if seat == entry.player or self.state.players[seat].in_game:
                     break
