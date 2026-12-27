@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import Field, StringConstraints
 
-from . import discord_invite_sender, discord_invites, discord_social, profile_social
+from . import discord_invite_sender, discord_invites, discord_presence, discord_social, profile_social
 from .lobby_lifecycle import (
     APPROVAL_REQUIRED, BANNED_MESSAGE, ProxyPolicy, can_request_seat, decide_join_request, is_room_banned,
     lobby_is_active, lobby_time, record_admitted, save_room_rule_zero,
@@ -171,8 +171,19 @@ async def maintain_lobby_leases(store: ServerStore) -> None:
         await asyncio.sleep(30)
 
 
+def _presence_targets(store: ServerStore) -> set[str]:
+    """Only watch linked friends who allow the additional availability route."""
+    with store._connection() as connection:
+        return {row[0] for row in connection.execute(
+            "SELECT DISTINCT recipient_id FROM discord_offline_friends"
+        ) if discord_invite_sender.valid_snowflake(row[0])}
+
+
 async def send_discord_invites(store: ServerStore) -> None:
-    await discord_invites.run(store, _pending_invites)
+    async with asyncio.TaskGroup() as jobs:
+        if discord_presence.configured():
+            jobs.create_task(store.discord_presence.run(lambda: _presence_targets(store)))
+        jobs.create_task(discord_invites.run(store, _pending_invites))
 
 
 def _same_origin(request: Request) -> None:
@@ -408,10 +419,12 @@ _AVAILABLE_PLAYER = """
 """
 
 
-def _offline_candidates(connection: sqlite3.Connection, viewer: str, room: str, key: str | None = None) -> list[sqlite3.Row]:
-    if not discord_invite_sender.configured_guild():
+def _discord_candidates(
+    store: ServerStore, connection: sqlite3.Connection, viewer: str, room: str, key: str | None = None,
+) -> list[sqlite3.Row]:
+    if not discord_presence.configured():
         return []
-    return connection.execute("""
+    rows = connection.execute("""
         SELECT f.* FROM discord_offline_friends f
         WHERE f.inviter = :viewer AND (:key IS NULL OR f.friendship_id = :key)
           AND EXISTS (SELECT 1 FROM rooms r WHERE r.room_id = :room AND r.status = 'open')
@@ -419,8 +432,15 @@ def _offline_candidates(connection: sqlite3.Connection, viewer: str, room: str, 
           AND NOT EXISTS (SELECT 1 FROM room_seats s WHERE s.room_id = :room AND s.guest_id = f.recipient)
           AND NOT EXISTS (SELECT 1 FROM room_guest_admission a WHERE a.room_id = :room
                           AND a.guest_id = f.recipient AND a.decision = 'ban')
-        ORDER BY f.display_name COLLATE NOCASE, f.friendship_id LIMIT :limit
-    """, {"now": _now().isoformat(), "viewer": viewer, "room": room, "key": key, "limit": _PLAYER_LIMIT}).fetchall()
+        ORDER BY f.display_name COLLATE NOCASE, f.friendship_id
+    """, {"now": _now().isoformat(), "viewer": viewer, "room": room, "key": key})
+    eligible = []
+    for row in rows:
+        if store.discord_presence.online(row["recipient_id"]) is True:
+            eligible.append(row)
+            if len(eligible) == _PLAYER_LIMIT:
+                break
+    return eligible
 
 
 def _verify_invite_session(connection: sqlite3.Connection, guest: str, token: str) -> None:
@@ -463,15 +483,15 @@ def _online_players(store: ServerStore, room_id: str, guest_id: str, kind: _Kind
         ).fetchall()
         offline = []
         if (kind != "seat" or show_readiness) and (kind != "watch" or room["visibility"] == "public"):
-            offline = _offline_candidates(connection, guest_id, room_id)
+            offline = _discord_candidates(store, connection, guest_id, room_id)
     players = [
         {"id": row["id"], "display_name": row["display_name"],
          **({"friend": True} if row["friend"] else {}),
          **({"pod_ready": ready} if (ready := _pod_readiness(row)) else {})}
         for row in rows
     ]
-    players.extend({"id": row["friendship_id"], "display_name": row["display_name"], "offline": True, "friend": True}
-                   for row in offline)
+    players.extend({"id": row["friendship_id"], "display_name": row["display_name"],
+                    "offline": True, "discord_online": True, "friend": True} for row in offline)
     players.sort(key=lambda player: not player.get("friend"))
     return players[:_PLAYER_LIMIT]
 
@@ -522,7 +542,7 @@ def _write_player_invite(
 def _invite_player(store: ServerStore, room_id: str, guest_id: str, player_id: str, kind: _Kind,
                    token: str) -> None:
     with store._connection() as connection:
-        candidates = _offline_candidates(connection, guest_id, room_id, player_id)
+        candidates = _discord_candidates(store, connection, guest_id, room_id, player_id)
         if candidates and not _seated_room(connection, room_id, guest_id):
             raise HTTPException(403, "Only seated players can invite players.")
     verified = discord_invites.require_members(store, candidates[0]) if candidates else None
@@ -543,7 +563,7 @@ def _invite_player(store: ServerStore, room_id: str, guest_id: str, player_id: s
         if target and not verified:
             _write_player_invite(connection, room_id, guest_id, target["guest_id"], kind, current)
             return
-        current_pair = _offline_candidates(connection, guest_id, room_id, player_id)
+        current_pair = _discord_candidates(store, connection, guest_id, room_id, player_id)
         if not current_pair or verified != (current_pair[0]["sender_id"], current_pair[0]["recipient_id"]):
             raise HTTPException(404, "An available player was not found.")
         pair = current_pair[0]

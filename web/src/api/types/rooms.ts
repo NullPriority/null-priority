@@ -109,7 +109,14 @@ export type PodReadiness = {
   expected_minutes: number;
 };
 
-export type OnlinePlayer = { id: string; display_name: string; friend?: boolean; offline?: boolean; pod_ready?: PodReadiness };
+export type OnlinePlayer = {
+  id: string;
+  display_name: string;
+  friend?: boolean;
+  discord_online?: boolean;
+  offline?: boolean; // Legacy away-from-app marker, insufficient to confirm Discord presence.
+  pod_ready?: PodReadiness;
+};
 
 export type StartingPlayer = "random" | "A" | "B" | "C" | "D";
 

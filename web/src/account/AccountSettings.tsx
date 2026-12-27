@@ -29,11 +29,11 @@ function DiscordSocial({ disabled }: { disabled: boolean }) {
     return () => { active = false; };
   }, []);
 
-  async function change(offline: boolean, requests: boolean, notifications?: boolean) {
+  async function change(discordAvailability: boolean, requests: boolean, notifications?: boolean) {
     setSaving(true);
     setError("");
     try {
-      setValue(await api.setDiscordSocial(offline, requests, notifications));
+      setValue(await api.setDiscordSocial(discordAvailability, requests, notifications));
     } catch {
       setError("Couldn’t confirm your Discord settings. Reopen account settings to check.");
     } finally {
@@ -71,15 +71,18 @@ function DiscordSocial({ disabled }: { disabled: boolean }) {
           onChange={e => void change(value.offline_invites, e.currentTarget.checked)} />
         Notify me about friend requests
       </label>
-      <h3>Offline invitations</h3>
+      <h3>Discord availability</h3>
       <label>
         <input type="checkbox" checked={value.offline_invites}
-          disabled={disabled || saving || (!value.available && !value.offline_invites)}
+          disabled={disabled || saving}
           onChange={e => void change(e.currentTarget.checked, value.friend_requests)} />
-        Allow offline invitations between Discord friends
+        Let friends invite me when I’m online on Discord
       </label>
-      <p>Allow friends to invite you while offline and receive a private thread when notifications are on. Both players must link Discord
-        and belong to the Null Priority server. Muting Discord notifications keeps this permission unchanged.</p>
+      <p>Friends in Null Priority can invite you while you’re away from the app if Discord shows you as Online.
+        Both of you must link Discord and belong to the Null Priority server.</p>
+      <p>Idle, Do Not Disturb and Invisible don’t count. Your in-app availability and notification settings
+        are separate.</p>
+      {!value.available && <p>Discord status checks are unavailable. You can still change this preference.</p>}
     </>}
   </section>;
 }

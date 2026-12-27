@@ -427,11 +427,12 @@ test("@browser-lifecycle @T21 Meridian checks vacant seats and the host deck ind
       codex: true, codex_replaceable: true, deck: { ...deck, name: chosen!.name } };
     return route.fulfill({ json: { room } });
   });
-  const offline = { id: "7".repeat(32), display_name: "Away pilot", friend: true, offline: true };
+  const discord = { id: "7".repeat(32), display_name: "Discord pilot", friend: true, offline: true, discord_online: true };
+  const unverified = { id: "6".repeat(32), display_name: "Unverified pilot", friend: true, offline: true };
   await page.route((url) => url.pathname === roomPath + "/online-players", (route) => {
     const seats = new URL(route.request().url()).searchParams.get("kind") === "seat";
     return route.fulfill({ json: { players: [
-      { id: "8".repeat(32), display_name: "Available pilot" }, ...(seats ? [offline] : []),
+      { id: "8".repeat(32), display_name: "Available pilot" }, ...(seats ? [discord, unverified] : []),
     ] } });
   });
   await page.route((url) => url.pathname === roomPath + "/player-invites", (route) => {
@@ -468,16 +469,18 @@ test("@browser-lifecycle @T21 Meridian checks vacant seats and the host deck ind
     await expect(page.getByTestId("start-game")).toBeDisabled();
 
     await header.getByText("Invite", { exact: true }).click();
-    const away = header.getByRole("listitem").filter({ hasText: "Away pilot" });
-    await expect(away).toContainText("Friend · Offline");
-    await expect(away.getByRole("button", { name: "Invite Away pilot to watch" })).toHaveCount(0);
-    await away.getByRole("button", { name: "Invite Away pilot to play" }).click();
-    await expect(header.getByRole("status")).toHaveText("Invitation sent to Away pilot.");
+    const friend = header.getByRole("listitem").filter({ hasText: "Discord pilot" });
+    await expect(friend).toContainText("Friend · Online on Discord");
+    await expect(header.getByText("Unverified pilot")).toHaveCount(0);
+    await expect(header.getByRole("listitem").filter({ hasText: "Available pilot" })).toContainText("Available in app");
+    await expect(friend.getByRole("button", { name: "Invite Discord pilot to watch" })).toHaveCount(0);
+    await friend.getByRole("button", { name: "Invite Discord pilot to play" }).click();
+    await expect(header.getByRole("status")).toHaveText("Invitation sent to Discord pilot.");
     await header.getByRole("button", { name: "Invite Available pilot to play" }).click();
     await expect(header.getByRole("status")).toHaveText("Invitation sent to Available pilot.");
     await header.getByRole("button", { name: "Invite Available pilot to watch" }).click();
     await expect.poll(() => invites).toEqual([
-      { player_id: offline.id, kind: "seat" },
+      { player_id: discord.id, kind: "seat" },
       { player_id: "8".repeat(32), kind: "seat" }, { player_id: "8".repeat(32), kind: "watch" },
     ]);
     unblock();

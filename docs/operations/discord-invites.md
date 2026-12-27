@@ -9,8 +9,8 @@ maintenance: "hand-maintained"
 
 # Configure Discord membership and game invitations
 
-Use the installed bot in the Null Priority server. Keep privileged intents
-off and keep the existing [Discord sign-in](../architecture/server-runtime.md#optional-discord-sign-in)
+Use the installed bot in the Null Priority server. REST notifications need
+no privileged intents. Keep the existing [Discord sign-in](../architecture/server-runtime.md#optional-discord-sign-in)
 scope, `identify`. A verified sign-in supplies the recipient ID. Browser
 requests cannot supply a Discord ID, destination or message.
 
@@ -36,6 +36,7 @@ arguments. The application does not provision credentials or permissions.
 | `MTG_DISCORD_CHANNEL_ID` | Verified ID of the regular text channel **#looking-for-game**. |
 | `MTG_DISCORD_LOBBY_URL` | Trusted HTTPS origin, normally `https://nullpriority.com`, without a port, path, query or fragment. |
 | `MTG_DISCORD_PRIVATE_THREADS` | Set to `1` only after validating the private-only release. Omit to disable the worker. |
+| `MTG_DISCORD_PRESENCE` | Leave unset until approved for the Gateway presence feature below. |
 | `MTG_DISCORD_NOTICE_TTL_SECONDS` | Positive decimal seconds from creation, default 604800 (seven days). Earlier application expiry wins. |
 
 **Keep the channel ID unset on older builds that can post publicly.** For a
@@ -48,7 +49,7 @@ choose **Link Discord**.
 
 ## Delivery and access
 
-Each online invitation, eligible offline invitation and friend request opens
+Each eligible in-app or Discord-only invitation and each friend request opens
 a fresh private, non-invitable thread under the configured parent. The worker
 verifies the exact guild, member, roles, channel and permission overwrites for
 View Channel, adds only the intended member, then verifies their membership
@@ -61,11 +62,27 @@ generic. Never put a room code or credential in a message.
 Players can mute all notices or change the online invitation and friend
 request choices separately. Recorded choices survive a restart. A mute
 cancels queued notices even if delivery is unavailable. Changing notification
-preferences does not change lobby access. The separate **Allow offline
-invitations between Discord friends** control determines whether a player
-appears as an offline target. Offline seats require an accepted friendship
-and both linked players' current guild membership. Friend notices also check
-the linked requester. Online hosts only need their normal invitation rights.
+preferences does not change lobby access. The separate **Let friends invite
+me when I’m online on Discord** control applies only when away from the app.
+It defaults on. Only accepted friends with both accounts linked and current
+guild membership qualify for that route. A confirmed recipient's Online
+status must still be fresh when the server issues the invitation. Friend
+requests also verify the linked requester. In-app hosts need only the
+normal rights to invite an available player.
+
+### Optional availability on Discord
+
+To enable Discord status, obtain approval for the bot's [Presence Intent](https://docs.discord.com/developers/events/gateway#privileged-intents)
+in the Developer Portal first. This is a separate privileged bot feature.
+Keep it off until approved. It requires no change to sign-in scopes. Keep
+Server Members and Message Content off. After separate authorization, use
+`MTG_DISCORD_PRESENCE=1` with the bot credential and guild ID on one
+active instance. It uses GUILDS and GUILD_PRESENCES and requests
+[presence for specific linked friends](https://docs.discord.com/developers/events/gateway-events#request-guild-members).
+The server discards unknown, stale, invisible, idle and Do Not Disturb states.
+A person unavailable on both services is absent from the picker. A stale
+picker submission is refused. Test turning off Discord availability and
+notifications independently, including while an invitation is pending.
 
 Links with `#/invitations/<id>` or `#/friend-requests/<id>` open the same
 recipient-bound prompt as the Inbox. A link cannot admit someone or accept

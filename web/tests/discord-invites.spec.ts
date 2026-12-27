@@ -9,7 +9,7 @@ test("Discord links select only projected invitations and notifications can be m
   const joins: string[] = [];
   let enabled = true;
   const social = {
-    available: false, private_notices: false, notifications_enabled: true, offline_invites: false, friend_requests: true,
+    available: false, private_notices: false, notifications_enabled: true, offline_invites: true, friend_requests: true,
   };
   await page.addInitScript(() => { document.cookie = "commander_csrf=mock; Path=/"; });
   await page.route("**/api/v1/**", async route => {
@@ -57,7 +57,7 @@ test("Discord links select only projected invitations and notifications can be m
   const master = settings.getByRole("checkbox", { name: "Send me Discord notifications" });
   const online = settings.getByRole("checkbox", { name: "Notify me about online game invitations" });
   const friend = settings.getByRole("checkbox", { name: "Notify me about friend requests" });
-  const offline = settings.getByRole("checkbox", { name: /Allow offline invitations/ });
+  const discord = settings.getByRole("checkbox", { name: "Let friends invite me when I’m online on Discord" });
   await expect(settings).toContainText("Private threads are currently unavailable");
   await expect(settings).toContainText("Manage Threads");
   await expect(settings).not.toContainText("#looking-for-game");
@@ -66,23 +66,31 @@ test("Discord links select only projected invitations and notifications can be m
   await expect(master).toBeChecked();
   await expect(online).toBeChecked();
   await expect(friend).toBeChecked();
-  await expect(offline).not.toBeChecked();
+  await expect(discord).toBeChecked();
+  await expect(settings).toContainText("Discord status checks are unavailable");
+  await expect(settings).toContainText("Idle, Do Not Disturb and Invisible don’t count");
   expect(writes).toEqual([]);
   await master.click();
   await expect(settings).toContainText("Discord notifications are muted");
   await expect(online).toBeChecked();
   await expect(friend).toBeChecked();
-  await expect(offline).not.toBeChecked();
+  await expect(discord).toBeChecked();
+  await discord.click();
+  await expect(discord).not.toBeChecked();
+  await expect(discord).toBeEnabled();
   await page.getByRole("button", { name: "Close account settings" }).click();
   await account(page);
   await expect(master).not.toBeChecked();
+  await expect(discord).not.toBeChecked();
+  await expect(discord).toBeEnabled();
   await online.click();
   await expect(online).not.toBeChecked();
   await friend.click();
   await expect(friend).not.toBeChecked();
   await expect(master).not.toBeChecked();
   await expect.poll(() => writes).toEqual([
-    { offline_invites: false, friend_requests: true, notifications_enabled: false },
+    { offline_invites: true, friend_requests: true, notifications_enabled: false },
+    { offline_invites: false, friend_requests: true },
     { enabled: false },
     { offline_invites: false, friend_requests: false },
   ]);
@@ -218,16 +226,16 @@ test("private friend links match only received requests and require explicit act
   await expect(inbox).toContainText("No friends or requests yet.");
   expect(actions).toEqual(["/api/v1/me/profile/friends/" + key + "/accept", "?expected=sent", "?expected=accepted"]);
   await account(page);
-  const offline = page.getByRole("checkbox", { name: "Allow offline invitations between Discord friends" });
+  const discord = page.getByRole("checkbox", { name: "Let friends invite me when I’m online on Discord" });
   const notices = page.getByRole("checkbox", { name: /Notify me about friend requests/ });
-  await expect(offline).not.toBeChecked();
-  await offline.click();
-  await expect(offline).toBeChecked();
+  await expect(discord).not.toBeChecked();
+  await discord.click();
+  await expect(discord).toBeChecked();
   const master = page.getByRole("checkbox", { name: "Send me Discord notifications" });
   await expect(notices).toBeChecked();
   await master.click();
   await expect(master).not.toBeChecked();
-  await expect(offline).toBeChecked();
+  await expect(discord).toBeChecked();
   await expect(notices).toBeChecked();
   await master.click();
   await expect(master).toBeChecked();

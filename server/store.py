@@ -164,11 +164,14 @@ class ServerStore(DeckLibraryStore, AccountIdentityStore):
 
     def __init__(self, path: str | Path, *, admin_guest_id: str | None = None) -> None:
         from .bug_reports import initialize_bug_reports
+        from .discord_presence import Presence
         from .permissions import initialize_permissions
         from .practice import initialize_practice
 
         self.path = Path(path).resolve()
         self.admin_guest_id = admin_guest_id
+        # One process-local cache owned by this application. It starts empty.
+        self.discord_presence = Presence()
         if release_runtime.managed(self.path) is not None:
             return
         initialize_sqlite(self.path)

@@ -187,13 +187,15 @@ cancel one you sent or remove a friend. Requests expire after seven days.
 A friend request link opens a prompt for the intended account. Sign out and
 sign in as that player in the same tab if the request is unavailable.
 
-To receive offline invitations, enable **Allow offline invitations between Discord friends**
-in **Account settings**. Both must link Discord and belong to the Null Priority
-server. Only the recipient needs to opt in. This allows invitations even when online availability is off.
-A friend marked **Offline** appears in the room picker. Invitations still
-expire after five minutes. Where enabled, offline invitations can start a
-private thread in the server. You can mute friend request notices separately.
-Discord moderators with permission to manage threads can also see them.
+A player must be available here or confirmed online on Discord when you
+invite them. **Account settings → Let friends invite me when I’m online on
+Discord** is on by default for linked accounts. Turn it off to hide from
+friends' pickers while away from the app. Both users must be linked members
+and confirmed friends. Only **Online** counts for the Discord route. Idle,
+Do Not Disturb, offline, invisible and unconfirmed status do not. A fresh
+in-app availability listing remains sufficient on its own. Muting Discord
+notifications does not change either availability setting. A sent invitation
+expires after five minutes even if presence changes.
 
 The account manager can open **Find players**, expand **Manage system accounts**,
 search by display name, and toggle **System account**. These accounts can

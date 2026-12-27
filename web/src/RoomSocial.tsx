@@ -393,7 +393,8 @@ export function InvitationAvailability() {
   const social = useContext(SocialContext);
   if (!social) return null;
   return <div className="meridian-invite-availability">
-    <button type="button" role="switch" aria-label="Available for invites" title="Available for invites" className="meridian-invite-switch" aria-checked={social.available}
+    <button type="button" role="switch" aria-label="Available for invites" title="In-app availability only. Manage Discord availability in Account settings."
+      className="meridian-invite-switch" aria-checked={social.available}
       onClick={() => social.setAvailable(!social.available)}>
       <span className="meridian-invite-switch-track" aria-hidden="true" />
       <span className="np-invite-label">Available for invites</span><span className="np-invite-short" aria-hidden="true">Invites</span>
@@ -422,7 +423,7 @@ export function InvitationInbox({ unified = false }: { unified?: boolean }) {
       <h2 id="table-invitations-title">Table invitations</h2>
       <label className="social-availability">
         <input type="checkbox" checked={social.available} onChange={(event) => social.setAvailable(event.target.checked)} />
-        Available for invitations
+        Available for invitations in the app
       </label>
     </div>
     {!unified && social.canSharePod && <PodReadinessForm social={social} />}

@@ -518,12 +518,16 @@ invite picker. It is set for Codex seat identities and managed otherwise
 by the configured linked account operator. It grants no game authority.
 Friendship records keep a pending request or an accepted relationship between
 two accounts. Only participants see the relationship. Available friends sort
-first in the invite picker. A separate recipient opt-in allows confirmed,
-Discord-linked friends without active presence. Sending or accepting this
-kind of invitation requires a fresh guild check for both identities outside
-the write transaction, followed by a check of the same pair and current
-credential inside it. Removing the friendship or disabling the preference
-invalidates outstanding offline invitations. The private Discord notification
+first in the invite picker. Existing game presence suffices for ordinary
+invites. Confirmed, linked friends may receive invitations while away from
+the app only when a recent Discord status says Online and the recipient has
+not opted out. Only eligible verified recipient IDs enter the temporary
+presence cache. A dropped connection invalidates the cache. No activity
+history is kept. The room owner checks the same friendship and credential
+after the guild membership lookup and reads presence again when creating
+the invitation. A later status change does not end a valid invitation.
+A friend removal or availability opt-out still revokes Discord-only invites.
+The private Discord notification
 queue uses the bot cooldown and a durable single thread creation reservation.
 Every notification route checks the linked recipient, private parent access
 and the relevant in-game record. A global mute cancels queued sends. The

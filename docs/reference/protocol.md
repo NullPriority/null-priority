@@ -1140,15 +1140,22 @@ state of `received`, `sent` or `accepted`. A stale state returns 404.
 
 `GET /api/v1/me/discord-social` returns the linked player's `offline_invites`
 and `friend_requests` preferences, plus `notifications_enabled` for the global
-Discord mute, `available` for offline invitations and `private_notices` for
+Discord mute, `available` for the Discord presence integration and `private_notices` for
 the private thread configuration. Same-origin, CSRF-checked `PUT` takes
 both preferences as strict booleans and optionally `notifications_enabled`.
 Omitting the latter preserves the existing mute. Eligible friend and online
-game notices default on. Offline availability is a separate game permission.
-Muting all notices cancels pending Discord deliveries and preserves app access.
-An eligible offline friend has `offline: true` and an opaque picker ID.
-The standard room invitation endpoint checks the relationship, consent,
-membership and room rules again. No Discord ID is returned.
+game notices default on. The existing `offline_invites` field now means
+permission to be invited while away from the app and **online on Discord**.
+It defaults to true for new links. Stored false values are preserved.
+Muting all notices cancels queued deliveries without changing game access.
+
+An eligible Discord-only friend has `offline: true` (away from this app),
+`discord_online: true`, `friend: true` and an opaque picker ID. An app-active
+candidate uses just its current presence ID. The server rechecks current
+availability while admitting an invitation, including after guild lookups.
+Missing, stale or unknown Discord presence fails closed. Friend-only admission,
+authorization, expiration and intended-account checks remain in force.
+No raw Discord user ID, activities or last-seen history is exposed.
 
 ## Lifecycle and public history
 

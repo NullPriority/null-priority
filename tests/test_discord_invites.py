@@ -100,7 +100,8 @@ class DiscordInvitesTests(unittest.TestCase):
             worker.deliver_one(self.store, _pending_invites)
 
     def social_pair(self, *, offline=True, notices=True):
-        self.enterContext(patch.dict("os.environ", MTG_DISCORD_PRIVATE_THREADS="1"))
+        self.enterContext(patch.dict("os.environ", MTG_DISCORD_PRIVATE_THREADS="1", MTG_DISCORD_PRESENCE="1"))
+        self.present = self.enterContext(patch.object(type(self.store.discord_presence), "online", return_value=True))
         self.host = self.login(DiscordIdentity("456789012345678901", "Host"))
         self.owner = self.store.authenticate(self.host.cookies[COOKIE_NAME])["guest_id"]
         self.room, self.code = self.new_room()
@@ -236,9 +237,10 @@ class DiscordInvitesTests(unittest.TestCase):
         options = {**self.options, "offline_invites": True}
         self.assertEqual([], self.host.get(self.picker).json()["players"])
         self.assertEqual(200, self.target.put(SOCIAL, json=options).status_code)
-        self.assertFalse(self.host.get(SOCIAL).json()["offline_invites"])
+        self.assertTrue(self.host.get(SOCIAL).json()["offline_invites"])
         player, = self.host.get(self.picker).json()["players"]
-        self.assertEqual({"id": key, "display_name": "Player", "friend": True, "offline": True}, player)
+        self.assertEqual({"id": key, "display_name": "Player", "friend": True,
+                          "offline": True, "discord_online": True}, player)
         self.lookup.return_value = sender.MembershipResult("not_member")
         self.assertEqual(404, self.host.post(self.post, json=self.body).status_code)
         self.lookup.return_value = sender.MembershipResult("member")
@@ -748,3 +750,54 @@ class DiscordInvitesTests(unittest.TestCase):
             db.execute("UPDATE discord_invite_preferences SET enabled = 0")
             worker.initialize(db)
         self.assertFalse(self.target.get(PREFERENCE).json()["enabled"])
+
+    def test_no_app_and_no_confirmed_discord_presence_refuses_picker_and_stale_id(self):
+        key = self.social_pair(notices=False)
+        self.target.put(self.relation + "/accept")
+        self.assertEqual(key, self.host.get(self.picker).json()["players"][0]["id"])
+        self.present.return_value = False
+        self.assertEqual([], self.host.get(self.picker).json()["players"])
+        self.assertEqual(404, self.host.post(self.post, json=self.body).status_code)
+        self.assertEqual([], self.inbox(self.target))
+        # A fresh in-app listing remains sufficient, with or without the Gateway.
+        row, = self.host.get(self.picker).json()["players"]
+        self.assertNotIn("discord_online", row)
+        self.assertNotEqual(key, row["id"])
+        self.assertEqual(200, self.host.post(self.post, json={**self.body, "player_id": row["id"]}).status_code)
+
+    def test_discord_disconnect_during_membership_lookup_cannot_write_an_invite(self):
+        self.social_pair(notices=False)
+        self.target.put(self.relation + "/accept")
+        def disconnect(*args):
+            self.present.return_value = False
+            return sender.MembershipResult("member")
+        self.lookup.side_effect = disconnect
+        self.assertEqual(404, self.host.post(self.post, json=self.body).status_code)
+        self.assertEqual([], self.inbox(self.target))
+
+    def test_presence_default_and_recipient_opt_out_survive_initialization(self):
+        from server.room_presence import _presence_targets
+
+        self.assertTrue(self.target.get(SOCIAL).json()["offline_invites"])
+        self.social_pair(notices=False)
+        self.target.put(self.relation + "/accept")
+        self.assertIn(IDENTITY.provider_id, _presence_targets(self.store))
+        with patch.dict("os.environ", MTG_DISCORD_PRESENCE=""):
+            self.assertEqual([], self.host.get(self.picker).json()["players"])
+            self.assertEqual(404, self.host.post(self.post, json=self.body).status_code)
+            reply = self.target.put(SOCIAL, json={**self.options, "offline_invites": False})
+            self.assertFalse(reply.json()["offline_invites"])
+        with self.store._connection(write=True) as db:
+            initialize_room_presence(db)
+        self.assertNotIn(IDENTITY.provider_id, _presence_targets(self.store))
+        self.assertEqual(404, self.host.post(self.post, json=self.body).status_code)
+        self.assertTrue(self.target.get(SOCIAL).json()["notifications_enabled"])
+
+    def test_presence_loss_suppresses_queued_ping_but_does_not_destroy_existing_invite(self):
+        self.social_pair(notices=False)
+        self.target.put(self.relation + "/accept")
+        self.assertEqual(200, self.host.post(self.post, json=self.body).status_code)
+        self.present.return_value = False
+        self.dispatch()
+        self.private.assert_not_called()
+        self.assertEqual(1, len(self.inbox(self.target)))

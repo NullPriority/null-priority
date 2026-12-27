@@ -13,7 +13,7 @@ from fastapi import HTTPException
 from pydantic import StrictBool
 
 from . import discord_invite_sender as sender, discord_private_threads as threads, discord_social
-from . import discord_notice_lifecycle as lifecycle
+from . import discord_notice_lifecycle as lifecycle, discord_presence
 from .request_auth import StrictModel
 from .store import ServerStore
 
@@ -272,6 +272,29 @@ def _claim_private(store: ServerStore, inbox: Inbox) -> tuple[sender.InviteEvent
         return event, row["attempts"] + 1, lease
 
 
+def _reachable(store: ServerStore, db: sqlite3.Connection, event: sender.InviteEvent) -> bool:
+    """Do not ping a player who has gone unavailable since the invitation was queued."""
+    if event.friend_request:
+        return True
+    row = db.execute("""
+        SELECT EXISTS(
+            SELECT 1 FROM room_player_presence p LEFT JOIN profile_social profile USING(guest_id)
+            WHERE p.guest_id = i.target_guest_id AND p.expires_at > ?
+              AND (p.allow_private_profile = 1 OR profile.is_public = 1)
+        ) AS app, EXISTS(
+            SELECT 1 FROM discord_offline_friends f
+            WHERE f.inviter = i.inviter_guest_id AND f.recipient = i.target_guest_id
+              AND f.recipient_id = d.provider_id
+        ) AS friend
+        FROM room_player_invites i
+        JOIN guest_discord_identities d ON d.guest_id = i.target_guest_id
+        WHERE i.invite_id = ? AND d.provider_id = ?
+    """, (datetime.now(timezone.utc).isoformat(), event.invite_id, event.recipient_id)).fetchone()
+    return bool(row and (row["app"] or (
+        row["friend"] and discord_presence.configured() and store.discord_presence.online(event.recipient_id) is True
+    )))
+
+
 def _deliver_private(store: ServerStore, inbox: Inbox, event: sender.InviteEvent, attempt: int, lease: float) -> None:
     key = event.invite_id
     # The table names come exclusively from the queue that produced this event.
@@ -287,7 +310,7 @@ def _deliver_private(store: ServerStore, inbox: Inbox, event: sender.InviteEvent
         with store._connection(write=reserve) as db:
             if not reserve:
                 db.execute("BEGIN")
-            if time() >= lease or pending(db, key, inbox) != event:
+            if time() >= lease or pending(db, key, inbox) != event or not _reachable(store, db, event):
                 return False
             row = db.execute(f"SELECT reserved FROM {queue} WHERE {column} = ? AND due = ?", (key, lease)).fetchone()
             if not row:

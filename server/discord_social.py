@@ -6,7 +6,7 @@ import sqlite3
 from fastapi import HTTPException
 from pydantic import StrictBool
 
-from . import discord_invite_sender as sender, discord_private_threads as threads
+from . import discord_invite_sender as sender, discord_presence, discord_private_threads as threads
 from .request_auth import StrictModel
 from .store import ServerStore
 
@@ -32,7 +32,7 @@ def initialize(db: sqlite3.Connection) -> None:
         CREATE TABLE IF NOT EXISTS discord_social_preferences (
             guest_id TEXT PRIMARY KEY REFERENCES guest_discord_identities(guest_id) ON DELETE CASCADE,
             provider_id TEXT UNIQUE NOT NULL REFERENCES guest_discord_identities(provider_id) ON DELETE CASCADE,
-            offline_invites INTEGER NOT NULL DEFAULT 0 CHECK(offline_invites IN (0, 1)),
+            offline_invites INTEGER NOT NULL DEFAULT 1 CHECK(offline_invites IN (0, 1)),
             friend_requests INTEGER NOT NULL DEFAULT 1 CHECK(friend_requests IN (0, 1)),
             notifications_enabled INTEGER NOT NULL DEFAULT 1 CHECK(notifications_enabled IN (0, 1)),
             next_post REAL NOT NULL DEFAULT 0
@@ -41,6 +41,19 @@ def initialize(db: sqlite3.Connection) -> None:
     if not any(row[1] == "notifications_enabled" for row in db.execute("PRAGMA table_info(discord_social_preferences)")):
         db.execute("""ALTER TABLE discord_social_preferences
             ADD COLUMN notifications_enabled INTEGER NOT NULL DEFAULT 1 CHECK(notifications_enabled IN (0, 1))""")
+    # The legacy offline_invites field now permits only confirmed online Discord
+    # friends. Preserve all explicit opt-outs across upgrades and subsequent starts.
+    db.execute("""
+        INSERT OR IGNORE INTO discord_social_preferences(guest_id, provider_id, offline_invites, friend_requests)
+        SELECT guest_id, provider_id, 1, 1 FROM guest_discord_identities
+    """)
+    db.execute("""
+        CREATE TRIGGER IF NOT EXISTS discord_availability_on_link
+        AFTER INSERT ON guest_discord_identities BEGIN
+            INSERT OR IGNORE INTO discord_social_preferences(guest_id, provider_id, offline_invites, friend_requests)
+            VALUES (NEW.guest_id, NEW.provider_id, 1, 1);
+        END
+    """)
     db.execute("""
         CREATE TABLE IF NOT EXISTS discord_social_queue (
             event_id TEXT PRIMARY KEY,
@@ -83,12 +96,10 @@ def preferences(store: ServerStore, guest: str, body: Preferences | None = None)
         if not row or not sender.valid_snowflake(row["provider_id"]):
             raise HTTPException(403, "Discord social settings unavailable.")
         provider = row["provider_id"]
-        available = bool(sender.configured_guild())
+        available = discord_presence.configured()
         notices = threads.recipient_configured(provider)
         enabled = bool(row["notifications_enabled"])
         if body is not None:
-            if body.offline_invites and not row["offline_invites"] and not available:
-                raise HTTPException(403, "Discord social settings unavailable.")
             if "notifications_enabled" in body.model_fields_set:
                 enabled = body.notifications_enabled
             db.execute("""
@@ -130,8 +141,8 @@ def enqueue_request(db: sqlite3.Connection, key: str, viewer: str, target: str) 
     if pair and threads.recipient_configured(pair["recipient_id"]):
         # Explicit values keep upgraded databases and fresh installations consistent.
         db.execute("""
-            INSERT OR IGNORE INTO discord_social_preferences(guest_id, provider_id, friend_requests)
-            VALUES (?, ?, 1)
+            INSERT OR IGNORE INTO discord_social_preferences(guest_id, provider_id, offline_invites, friend_requests)
+            VALUES (?, ?, 1, 1)
         """, (target, pair["recipient_id"]))
         enqueue(db, key, key, pair)
 

@@ -76,6 +76,11 @@ export function PublicRooms({ onRoom, embedded = false }: { onRoom: (room: Room)
   </section>;
 }
 
+function eligibleCandidate(player: OnlinePlayer) {
+  if (!player.offline && !player.discord_online) return true;
+  return player.friend === true && player.discord_online === true;
+}
+
 export function RoomPlayerInvites({ roomId, watchOnly = false, allowWatch = true, unified = false }: {
   unified?: boolean;
   roomId: string;
@@ -105,14 +110,14 @@ export function RoomPlayerInvites({ roomId, watchOnly = false, allowWatch = true
       const results = await Promise.allSettled(kinds.map(type => api.onlinePlayers(roomId, signal, type)));
       if (signal.aborted) return;
       const available = results.flatMap((result, index) => result.status === "fulfilled"
-        ? [[kinds[index], result.value.players] as const] : []);
+        ? [[kinds[index], result.value.players.filter(eligibleCandidate)] as const] : []);
       if (!available.length) throw (results[0] as PromiseRejectedResult).reason;
       setListing({ roomId, mode, byKind: Object.fromEntries(available) });
       setSearchFailed(available.length < kinds.length);
     } catch (caught) {
       if (!signal.aborted) {
         setSearchFailed(true);
-        if (caught instanceof ApiError && [403, 404].includes(caught.status)) setListing(undefined);
+        setListing(undefined);
       }
       throw caught;
     }
@@ -129,6 +134,7 @@ export function RoomPlayerInvites({ roomId, watchOnly = false, allowWatch = true
       await api.invitePlayer(roomId, player.id, type);
       setSent("Invitation sent to " + player.display_name + ".");
     } catch (caught) {
+      setListing(undefined);
       setProblem(caught instanceof ApiError && [403, 404, 409].includes(caught.status)
         ? "That player or seat is no longer available." : "Couldn’t send that invitation.");
       refreshPlayers();
@@ -137,10 +143,13 @@ export function RoomPlayerInvites({ roomId, watchOnly = false, allowWatch = true
     }
   }
 
-  return <details className="room-player-invites" onToggle={(event) => setExpanded(event.currentTarget.open)}>
+  return <details className="room-player-invites" onToggle={event => {
+    setExpanded(event.currentTarget.open);
+    if (!event.currentTarget.open) setListing(undefined);
+  }}>
     <summary>{unified ? "Invite" : watchOnly ? "Invite a watcher" : "Invite an online player"}</summary>
     <div className="room-player-invite-body">
-      {!watchOnly && <p>Linked friends who allow offline invitations can also appear here.</p>}
+      <p>Invite players who are available in the app or friends confirmed online on Discord.</p>
       {problem && <p role="alert">{problem}</p>}
       {sent && <p role="status">{sent}</p>}
       {searchFailed && <p role="status">Couldn’t refresh available players.</p>}
@@ -159,11 +168,11 @@ export function RoomPlayerInvites({ roomId, watchOnly = false, allowWatch = true
         {players.map((player) => {
           const ready = !searchFailed && byKind?.seat?.some(candidate => candidate.id === player.id) ? player.pod_ready : undefined;
           const availability = [
-            player.offline ? "Friend · Offline" : player.friend ? "Friend" : "",
+            player.discord_online ? "Friend · Online on Discord" : player.friend ? "Friend · Available in app" : "Available in app",
             ready ? "Ready · " + roomFormat(ready.format_profile) + " · " + ready.expected_minutes + " min" : "",
           ].filter(Boolean).join(" · ");
           return <li key={player.id}>
-            <div><strong>{player.display_name}</strong>{availability && <small>{availability}</small>}</div>
+            <div><strong>{player.display_name}</strong><small>{availability}</small></div>
             {unified ? <div className="room-invite-actions">
               {(["seat", "watch"] as const).filter(type => byKind?.[type]?.some(entry => entry.id === player.id))
                 .map(type => {
