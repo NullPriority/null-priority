@@ -482,6 +482,7 @@
       "test_token_mill_repeat",
       "test_typed_land_entry_participation",
       "test_upkeep_life_or_tap",
+      "test_w62_profiles",
       "test_ward_discard_replay",
       "test_zone_replacement_compiler"
     ],
@@ -1568,6 +1569,7 @@
       "test_upkeep_hand_differences",
       "test_upkeep_life_or_tap",
       "test_variable_subset_discard_draw",
+      "test_w62_profiles",
       "test_ward_waterbend",
       "test_wave_b2i_numbers_ending_attack_range"
     ],

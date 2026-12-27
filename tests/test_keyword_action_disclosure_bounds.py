@@ -1244,7 +1244,7 @@ class SearchBoundParityTests(unittest.TestCase):
         for raw in ("library", "hand", ["hand"], ("library", "hand"), "graveyard", "exile"):
             zones = [raw] if isinstance(raw, str) else list(raw)
             for qualified in (False, True):
-                with self.subTest(zones=zones, qualified=qualified):
+                with self.subTest(zones=zones, qualified=qualified, input_kind=type(raw).__name__):
                     effect = {
                         "op": "search", "zone": raw,
                         "count": {"minimum": 3, "maximum": 3},
@@ -1350,7 +1350,7 @@ class SearchBoundParityTests(unittest.TestCase):
             ("B", {"library-match", "b-match"}, True),
             ("B", {"library-match"}, False),
         ):
-            with self.subTest(seat=seat, refs=refs):
+            with self.subTest(seat=seat, refs=sorted(refs)):
                 rows = [{"id": ref} for ref in sorted(refs)]
                 advertised = owner._semantic_search_bounds(seat, effect, rows)
                 submitted = owner._semantic_search_bounds(seat, effect, refs)

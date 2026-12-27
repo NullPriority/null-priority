@@ -3434,7 +3434,7 @@ class CommanderZoneMoveRuntimeTests(_RuntimeBase):
             ("library", False, "library"),
         )
         for index, (destination, apply_replacement, expected) in enumerate(cases):
-            with self.subTest(destination=destination):
+            with self.subTest(destination=destination, apply_replacement=apply_replacement):
                 session = self.session(729404 + index)
                 engine = session.engine
                 commander = self.commander(engine, "B")
@@ -4643,7 +4643,7 @@ class LegendarySpellExileNativeTests(InheritedNativeFixture, unittest.TestCase):
             replace(record, type_line="Sorcery"),
             replace(record, oracle_text=oracle.replace("planeswalker", "artifact")),
         ):
-            with self.subTest(mutation=mutation):
+            with self.subTest(mutation=mutation.type_line):
                 changed = compile_oracle_card(mutation, capability_registry=self.registry)
                 self.assertNotEqual("exact", changed.status)
 

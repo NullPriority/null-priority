@@ -395,7 +395,7 @@ class QualifiedAttackBatchCompilerTests(unittest.TestCase):
             for changed in ({"card": "late-entrant"}, {"defender": "V"},
                             {"attacked_recipient_logical_object_id": "W@2"},
                             {"defending_player": "C"}, {"controller": "D"}):
-                with self.subTest(changed=changed), self.assertRaises(ValueError):
+                with self.subTest(changed=changed, round_trip=snapshot is not event), self.assertRaises(ValueError):
                     qualified_attack_incarnations(source, condition, {**contexts[0], **changed})
             self.assertEqual(before, repr(contexts))
 
@@ -552,7 +552,7 @@ class QualifiedAttackBatchCompilerTests(unittest.TestCase):
             condition = binding.condition
             for bad in ({"grouped": 1}, {"value": 1}, {"recipient_kind": "player"}, {"op": "ne"},
                         {"schema_version": True}, {"schema_version": 2}, {"optional": True}):
-                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                with self.subTest(bad=bad, grouped=grouped), self.assertRaises(ValueError):
                     qualified_attack_batch_runtime_dependencies(SimpleNamespace(
                         **{**vars(program), "event_condition": {**condition, **bad}},
                     ))
@@ -564,7 +564,7 @@ class QualifiedAttackBatchCompilerTests(unittest.TestCase):
                 {"effects": ({**program.effects[0], "private": 1},)},
                 {"effects": ({**program.effects[0], "count": True},)},
             ):
-                with self.subTest(mutation=mutation), self.assertRaises(ValueError):
+                with self.subTest(mutation=mutation, grouped=grouped), self.assertRaises(ValueError):
                     qualified_attack_batch_runtime_dependencies(SimpleNamespace(**{**vars(program), **mutation}))
         for text in (
             "Whenever a battle is attacked, draw a card.",

@@ -1453,6 +1453,320 @@ class RevealUntilSelectionNativeTests(unittest.TestCase):
                     live = pending.state.cards[cards["C1"].object_id]
                     self.assertNotIn("borg", pending.engine._effective_type_parts(live)[1])
 
+    def test_libraryborg_transport_authority_and_event_log(self):
+        from quorune.record import authoritative_state_hash
+
+        game, _, cards = self._gift_pending()
+        principal = "pilot:A"
+        captured = game.engine.permissions.capability_for(principal).token
+        restored = self.replay(game, load=True)
+        current = restored.engine.permissions.capability_for(principal).token
+        self.assertNotEqual(captured, current)
+        self._gift_options(restored, "A", ("B2", "C1"))
+        for label, token in (("forged", "invalid-gift-decision"), ("stale", captured)):
+            with self.subTest(authority=label):
+                before = authoritative_state_hash(restored.state), deepcopy(restored.commands)
+                denied = restored.engine.try_submit(
+                    token=token, principal=principal, action="choose", payload={"card": "B2"},
+                )
+                self.assertFalse(denied.ok)
+                self.assertIn("capability", denied.summary.lower())
+                self.assertEqual(before, (authoritative_state_hash(restored.state), restored.commands))
+                self.assertEqual(current, restored.engine.permissions.capability_for(principal).token)
+                self._gift_options(restored, "A", ("B2", "C1"))
+
+        def logs(viewer, stage):
+            packet = restored.packet(viewer, full=True, cursor_key=f"gift-{stage}-{viewer}")
+            events = packet["events"]
+            reveals = [e for e in events if e["c"] == "library.reveal"]
+            self.assertEqual(3, len(reveals))
+            body = json.dumps(events)
+            for ref in ("A0", "B3", "C2"):
+                self.assertNotIn(json.dumps(ref), body)
+                self.assertNotIn(cards[ref].object_id, body)
+            return events, reveals
+
+        before = {viewer: logs(viewer, "choice")[1] for viewer in _GIFT_VIEWERS}
+        last = restored.state.event_sequence
+        self._gift_choose(restored, "B2")
+        self.assertIsNone(self.resolve(restored))
+        self._gift_partition(restored, "B2")
+        for viewer in _GIFT_VIEWERS:
+            events, published = logs(viewer, "settled")
+            self.assertEqual(before[viewer], published)
+            later = [e for e in events if e["id"] > last]
+            self.assertTrue(later)
+            body = json.dumps(later)
+            for ref in ("B0", "B1", "C0", "C1", "D0", "D1"):
+                self.assertNotIn(json.dumps(ref), body)
+                self.assertNotIn(cards[ref].object_id, body)
+            self.assertNotIn(current, body)
+        self.replay(restored, load=True)
+
+    def test_libraryborg_protected_opponent_without_hexproof(self):
+        from quorune.target_protection import TargetProtectionVerdict as Target
+        from quorune.target_protection_engine_adapter import target_protection_verdict_for_row
+
+        game, spell, cards = self._gift_scene()
+
+        def target_verdict():
+            return target_protection_verdict_for_row(
+                game.engine, acting_controller="A", source_ref=spell.ref,
+                row={"category": "player", "ref": "B"},
+            )
+
+        self.assertIs(Target.ALLOWED, target_verdict())
+        game.state.players["B"].stats["protection_from_everything_until_next_turn"] = True
+        self.assertIs(Target.PLAYER_PROTECTION, target_verdict())
+        self.checkpoint(game)
+        self._gift_cast(game, spell)
+        self.resolve(game)
+        self._gift_options(game, "A", ("B2", "C1"))
+        self.assertEqual(list(_GIFT_PREFIXES), self._gift_reveals(game))
+        self._gift_reject(game, "pilot:B", {"action_id": "choose", "card": "B2"})
+        self._gift_choose(game, "B2")
+        self.assertIsNone(self.resolve(game))
+        card = game.state.cards[cards["B2"].object_id]
+        self.assertEqual(("battlefield", "B", "A"), (card.zone, card.owner, card.controller))
+        self.assertIs(Target.PLAYER_PROTECTION, target_verdict())
+        self._gift_partition(game, "B2")
+        self.replay(game, load=True)
+
+    def test_libraryborg_registered_grouped_owner_and_dependency_binding(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.capabilities import load_default_capability_registry
+
+        game, spell, _ = self._gift_scene()
+        key = "spell.library.reveal_creature_assimilate_borg_bottom_random"
+        live = load_default_capability_registry()
+        owner = live.capability(key)
+        self.assertEqual((key, 2, "trusted"), (owner["id"], owner["version"], owner["status"]))
+        self.assertCountEqual(_GIFT_DEPENDENCIES - {key}, owner["dependencies"])
+        self.assertEqual(live.fingerprint, self.registry.fingerprint)
+        self.assertEqual(live.evidence_fingerprint, self.registry.evidence_fingerprint)
+        self.assertCountEqual((
+            "quorune.compiler.reveal_until_library_selection_templates.reveal_until_library_selection_effect_template",
+            "quorune.reveal_until_library_selection_model.grouped_assimilation_effect",
+            "quorune.reveal_until_library_selection_model.validate_grouped_assimilation_effect",
+            "quorune.reveal_until_library_selection_model.GroupedRevealPrefix",
+            "quorune.reveal_until_library_selection_model.GroupedRevealReceipt",
+            "quorune.rules.reveal_until_library_selection_shapes.reveal_until_library_selection_node_capabilities",
+            "quorune.rules.reveal_until_library_selection_shapes.grouped_assimilation_program_dependencies",
+            "quorune.card_programs.event_subscription_requirements.collect_bound_result_runtime_requirements",
+            "quorune.semantic_choices.reveal_until_library_selection.RevealUntilLibrarySelectionHandler",
+            "quorune.semantic_choices.reveal_until_library_selection.prepare_grouped_assimilation",
+            "quorune.semantic_choices.reveal_until_library_selection.validate_grouped_assimilation",
+            "quorune.semantic_choices.reveal_until_library_selection.finish_grouped_assimilation",
+            "quorune.semantic_runtime.borg_return_intent.LibraryAssimilationIntent",
+            "quorune.semantic_runtime.borg_return_intent.library_assimilation_intent",
+            "quorune.semantic_runtime.borg_return_intent.validate_library_assimilation_identity",
+            "quorune.rules.borg_assimilation.require_revealed_entry_card",
+            "quorune.rules.borg_entry_setting.LibraryBorgEntrySetting",
+            "quorune.rules.borg_entry_setting.plan_library_entry",
+            "quorune.rules.borg_entry_setting.commit_library_assimilation",
+            "quorune.rules.borg_entry_setting.commit_entry",
+            "quorune.rules.borg_entry_setting._borg_type_effect",
+            "quorune.rules.borg_entry_setting.borg_type_operations",
+        ), owner["implementation_components"])
+        program, = game.engine.semantics.programs_for_oracle(spell.oracle_id)
+
+        def strict(candidate):
+            return bind_semantic_program_runtime(candidate, capability_registry=live,
+                                                 profile="commander_review")["strict"]
+
+        self.assertTrue(strict(program))
+        self.assertEqual([_GIFT_DESCRIPTOR], list(program.effects))
+        for defect, effects in (
+            ("removed", []),
+            ("duplicate", [_GIFT_DESCRIPTOR, _GIFT_DESCRIPTOR]),
+            ("old", [{**_GIFT_DESCRIPTOR, "schema_version": 1}]),
+            ("unmarked", [{k: v for k, v in _GIFT_DESCRIPTOR.items() if k != "grouped_assimilation"}]),
+        ):
+            with self.subTest(grouped_program=defect):
+                self.assertFalse(strict(replace(program, effects=effects)))
+                self.assertFalse(strict(replace(program, effects=effects, coverage=())))
+        self.assertTrue(strict(program))
+
+    def test_libraryborg_transform_front_is_not_back_creature(self):
+        from quorune import characteristic_evaluation_host as facts
+
+        name = "Autumnal Gloom // Ancient of the Equinox"
+        game, spell, cards = self._gift_scene(libraries={"B": (name, "Grizzly Bears", "Memnite")})
+        printed = self.db.by_oracle_id(cards["B0"].oracle_id)
+        self.assertEqual(("245aa786-d607-414f-ab55-b003b2b9faf4", "transform"),
+                         (printed.oracle_id, printed.layout))
+        front, back = printed.faces
+        self.assertEqual("Enchantment", front["type_line"])
+        self.assertIn("Creature", back["type_line"])
+        before = cards["B0"].logical_object_id
+        self._gift_cast(game, spell)
+        observed = []
+        read = facts.read_library_choice_facts
+
+        def watch(host, card, fields):
+            observed.append(card.ref)
+            self.assertNotIn(card.ref, ("A0", "B2", "C2"))
+            facts_for_card = read(host, card, fields)
+            if card.ref == "B0":
+                self.assertEqual("Enchantment", facts_for_card["type_line"])
+            return facts_for_card
+
+        with patch.object(facts, "read_library_choice_facts", side_effect=watch):
+            self.resolve(game)
+            self._gift_options(game, "A", ("B1", "C1"))
+            self.assertEqual([("B0", "B1"), ("C0", "C1"), ("D0", "D1")], self._gift_reveals(game))
+            self._gift_reject(game, "pilot:A", {"action_id": "choose", "card": "B0"})
+            self._gift_choose(game, "B1")
+        self.assertEqual({"B0", "B1", "C0", "C1", "D0", "D1"}, set(observed))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(("B2", "B0"), self._gift_piles(game)["B"])
+        self.assertEqual(before, game.state.cards[cards["B0"].object_id].logical_object_id)
+        self.assertEqual("battlefield", game.state.cards[cards["B1"].object_id].zone)
+        self.replay(game, load=True)
+
+    def test_libraryborg_historical_descriptor_readers(self):
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+        from quorune.rules.borg_assimilation import AssimilationLink, AssimilationSubject, pair
+        from quorune.rules.borg_entry_setting import BorgEntrySetting
+        from quorune.semantic_choices.borg_assimilation import assimilation_return
+        from quorune.semantic_choices.intent_replacement import validate_semantic_intent_identity
+        from quorune.semantic_choices.zone_move_identity import zone_move_intent_identity
+
+        # Original controller-only reveal grammar, before grouped assimilation.
+        old = {"op": "reveal_until_library_selection", "schema_version": 1, "player": "A",
+               "stop_count": 1, "selection": "matching", "selected_destination": "hand",
+               "entry_tapped": False, "remainder_destination": "graveyard", "remainder_order": "chosen",
+               "predicate_groups": [[ObjectQuerySpec(zones=("library",), types_any=("land",)).to_dict()]]}
+        query, rows = query_rows([(("creature",), ()), (("land",), ()), (("land",), ())])
+        fixed = fixed_selection_after_reveal_until(json.loads(json.dumps(old)), query)
+        self.assertEqual([row.ref for row in rows[:2]], query.inspected)
+        self.assertEqual((2, "all_matching"), (fixed["look_count"], fixed["selection_policy"]))
+        archived = {"schema_version": 1, "source_ref": "original-cube"}
+        self.assertEqual(archived, BorgEntrySetting.from_dict(archived).to_dict())
+        source = ContinuousObjectIdentity("original-cube", "original-cube@1")
+        link = AssimilationLink(source, pair("model", "front", 2))
+        row = ObjectQueryResult(object_id="B", ref="card-B", printed_name="Myr B", owner="B",
+                                controller="B", zone="exile", types=("creature",), logical_object_id="B@1")
+        intent = assimilation_return("A", row, link, "original-cube", subject=AssimilationSubject.CUBE_CREATURE)
+        kind, identity = zone_move_intent_identity(intent)
+        self.assertEqual("borg_assimilation_return", kind)
+        self.assertEqual(["exile"], identity["expected_zones"])
+        self.assertEqual(link.ability_pair, identity["linked_pair"])
+        serialized = json.loads(json.dumps(identity))
+        self.assertEqual(identity, validate_semantic_intent_identity(kind, serialized))
+        with self.assertRaises(ValueError):
+            validate_semantic_intent_identity("library_assimilation", serialized)
+        with self.assertRaises(ValueError):
+            BorgEntrySetting.from_dict({**archived, "grouped_reveal_receipt": {}})
+
+    def test_libraryborg_resumed_next_turn_after_replacements(self):
+        from quorune.record import authoritative_state_hash
+
+        game, _, cards = self._gift_pending(support=(
+            ("scales", "Hardened Scales", "A", "battlefield"),
+            ("season", "Doubling Season", "A", "battlefield"),
+        ))
+        game = self.replay(game, load=True)
+        self._gift_choose(game, "C1")
+        self.assertEqual("replacement.order", game.state.pending_decision.kind)
+        game = self.replay(game, load=True)
+        options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        first, = (row["id"] for row in options if row["source"] == "scales")
+        command = {"action_id": "choose", "replacement": first}
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertIsNone(self.resolve(game))
+        self._gift_reject(game, "pilot:A", command)
+        self._gift_partition(game, "C1")
+        selected = game.state.cards[cards["C1"].object_id]
+        self.assertEqual((1, 4), (selected.zone_change_counter, selected.counters["+1/+1"]))
+        identity = selected.logical_object_id
+        self.assertEqual("A", game.state.active_player)
+        game = self.replay(game, load=True)
+        self._GiftFixture.until(self, game, lambda s: s.state.active_player == "B"
+                                and s.state.phase == "precombat_main" and s.state.step == "main")
+        self.assertEqual("priority", game.state.pending_decision.kind)
+        self.assertEqual("pilot:B", game.pending_principals()[0])
+        self.assertEqual("hand", game.state.cards[cards["B3"].object_id].zone)
+        again = game.state.cards[selected.object_id]
+        self.assertEqual((identity, "battlefield", "A", 4),
+                         (again.logical_object_id, again.zone, again.controller, again.counters["+1/+1"]))
+        self.assertEqual(list(_GIFT_PREFIXES), self._gift_reveals(game))
+        scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "pass"})
+        restored = self.replay(game, load=True)
+        self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(restored.state))
+
+    def test_libraryborg_prospective_borg_observer(self):
+        for subtype, count in (("borg", 2), ("bear", 1)):
+            with self.subTest(chosen_type=subtype):
+                game, spell, cards = self._gift_scene(
+                    support=(("mimic", "Metallic Mimic", "A", "hand"),), mana={"C": 6, "U": 1},
+                )
+                mimic = cards["mimic"]
+                self._GiftFixture.assert_closed(self, game, mimic)
+                self.priority(game, "A")
+                offer = self.action(game, "A", mimic)
+                scenario.accepted_action(self, game.act, "pilot:A",
+                                         {"action_id": offer["id"], "pay": "manual", "payment": {"C": 2}})
+                self.assertEqual("replacement.order", self.resolve(game).kind)
+                options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+                choice, = (row["id"] for row in options if row["id"].endswith(":" + subtype))
+                scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "replacement": choice})
+                self.assertIsNone(self.resolve(game))
+                live = game.state.cards[mimic.object_id]
+                self.assertEqual(subtype, live.annotations["chosen_creature_type"])
+                self.assertIn(subtype, game.engine._effective_type_parts(live)[1])
+                self.priority(game, "A")
+                self._gift_cast(game, spell)
+                self.resolve(game)
+                self._gift_options(game, "A", ("B2", "C1"))
+                self._gift_choose(game, "C1")
+                self.assertIsNone(self.resolve(game))
+                entered = game.state.cards[cards["C1"].object_id]
+                self.assertEqual({"borg"}, game.engine._effective_type_parts(entered)[1])
+                self.assertEqual({"+1/+1": count}, entered.counters)
+                self.assertEqual(1, entered.zone_change_counter)
+                self._gift_partition(game, "C1")
+                self.replay(game, load=True)
+
+    def test_libraryborg_printed_trigger_and_physical_clone(self):
+        game, spell, cards = self._gift_scene(
+            libraries={"A": ("Island", "Plains", "Memnite"), "C": ("Island", "Elvish Visionary", "Dryad Arbor")},
+            support=(("clone", "Clone", "A", "hand"),), mana={"C": 7, "U": 2},
+        )
+        original, clone = cards["C1"], cards["clone"]
+        self._GiftFixture.assert_closed(self, game, original)
+        self._GiftFixture.assert_closed(self, game, clone)
+        self._gift_cast(game, spell)
+        self.resolve(game)
+        self._gift_options(game, "A", ("B2", "C1"))
+        self._gift_choose(game, "C1")
+        self.assertEqual(1, self.trigger_count(game, original))
+        self.assertEqual("library", game.state.cards[cards["A0"].object_id].zone)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("hand", game.state.cards[cards["A0"].object_id].zone)
+        self.assertEqual("library", game.state.cards[cards["A1"].object_id].zone)
+        self.priority(game, "A")
+        self.cast_for(game, "A", clone)
+        decision = self.resolve(game)
+        self.assertEqual(("replacement.order", ["A"]), (decision.kind, decision.actors))
+        options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        option, = (row["id"] for row in options if original.ref in row["id"]
+                   and not row["id"].startswith("decline:"))
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "replacement": option})
+        self.assertEqual(1, self.trigger_count(game, clone))
+        self.assertIsNone(self.resolve(game))
+        source, copy = (game.state.cards[obj.object_id] for obj in (original, clone))
+        self.assertNotEqual(source.logical_object_id, copy.logical_object_id)
+        self.assertEqual(("battlefield", "battlefield"), (source.zone, copy.zone))
+        self.assertEqual("Elvish Visionary", game.engine.display_name(copy.object_id))
+        self.assertEqual(({"artifact", "creature"}, {"borg"}), game.engine._effective_type_parts(source)[:2])
+        self.assertEqual(({"creature"}, {"elf", "shaman"}), game.engine._effective_type_parts(copy)[:2])
+        self.assertEqual({"+1/+1": 1}, source.counters)
+        self.assertFalse(copy.counters)
+        self.assertEqual("hand", game.state.cards[cards["A1"].object_id].zone)
+        self.assertEqual(("A2",), self._gift_piles(game)["A"])
+        self.replay(game, load=True)
+
 class ChosenNameRevealCompilerTests(unittest.TestCase):
 
     def test_chosen_name_reveal_requires_the_complete_printed_procedure(self):
