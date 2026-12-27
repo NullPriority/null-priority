@@ -50,7 +50,9 @@ class AdminMatchTests(unittest.TestCase):
         with self.client.websocket_connect(game_path + "/stream", headers={
             **headers, "origin": "http://testserver",
         }) as stream:
-            self.assertEqual("game_access_lost", stream.receive_json()["type"])
+            response = stream.receive_json()
+            self.assertEqual(("terminal", "game_access_lost"), (response["type"], response["code"]))
+            self.assertEqual({"type", "code", "message"}, set(response))
 
         def footprint():
             with store._connection() as db:
