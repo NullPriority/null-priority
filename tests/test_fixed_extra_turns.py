@@ -1029,13 +1029,30 @@ class TurnDirectionTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.extra_turn_shapes import turn_reversal_runtime_dependencies
         from dataclasses import replace
 
+        from quorune.compiler.nonleaf_effect_closure import direct_effect_program_is_closed
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.semantics import SemanticRegistry
+
         game, (source,) = self._game(5007001)
         card = self.db.by_oracle_id(source.oracle_id)
         for profile in ("traditional", "commander_duel", "commander_review"):
             with self.subTest(profile=profile):
                 self.assertEqual("exact", self._compile(card, profile).status)
+                # A generated ability's closure is bound to its registration profile.
+                registry = game.engine.semantics
+                if profile != "commander_review":
+                    registry = SemanticRegistry()
+                    register_generated_programs(
+                        self.db, registry, (card,), trust_level="provisional",
+                        capability_registry=self.registry, capability_profile=profile,
+                        promote_exact_runtime_handlers=True, promote_exact_trigger_programs=True,
+                        promote_exact_effect_programs=True, promote_exact_capability_declarations=True,
+                    )
+                activation, = (p for p in registry.programs_for_oracle(self.oid) if p.event == "activate")
+                self.assertEqual(("trusted", False), (activation.trust_level, activation.requires_arbiter))
+                self.assertTrue(direct_effect_program_is_closed(activation))
                 program = compile_best_available_card_program(
-                    self.db, card, semantic_registry=game.engine.semantics,
+                    self.db, card, semantic_registry=registry,
                     capability_registry=self.registry, capability_profile=profile,
                 )
                 report = bind_card_program_runtime(program, capability_registry=self.registry, profile=profile)
@@ -1045,8 +1062,11 @@ class TurnDirectionTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIn(self.capability, turn_reversal_runtime_dependencies(activation))
         for activation_index, changed in enumerate(({"effects": []}, {"handlers": []}, {"active_zone": "hand"},
                         {"cost_schema": {**activation.cost_schema, "exile_source": False}})):
-            with self.subTest(activation_index=activation_index), self.assertRaises(ValueError):
-                turn_reversal_runtime_dependencies(replace(activation, **changed))
+            with self.subTest(activation_index=activation_index):
+                malformed = replace(activation, **changed)
+                self.assertFalse(direct_effect_program_is_closed(malformed))
+                with self.assertRaises(ValueError):
+                    turn_reversal_runtime_dependencies(malformed)
 
     def test_turnorder_withdrawal_and_version_controls(self):
         from quorune.rules.extra_turn_shapes import turn_reversal_dependencies

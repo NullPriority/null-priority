@@ -63,8 +63,11 @@ def _is_closed_typed_combat_or_loyalty_result(program):
 def direct_effect_program_is_closed(program):
     """Recognize direct effect owners before composing instructions."""
     from ..activation_x import announced_artifact_tap_dependencies
+    from ..rules.extra_turn_shapes import turn_reversal_runtime_dependencies
 
     try:
+        if turn_reversal_runtime_dependencies(program):
+            return True
         selected_tap = announced_artifact_tap_dependencies(program)
     except (ValueError, TypeError, KeyError):
         return False

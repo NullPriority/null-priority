@@ -565,6 +565,19 @@ class FixedEntryReturnTriggerRuntimeTests(FixedTriggerRuntimeFixture, unittest.T
         current = game.state.cards[source.object_id]
         self.assertEqual((old, "C"), (current.logical_object_id, current.controller))
 
+    def _entry_source_counter_written(self, results, game, source):
+        # A zone transition also submits a counter plan when it has no counter events.
+        if results == ():
+            self.assertEqual(0, game.state.cards[source.object_id].counters.get("+1/+1", 0))
+            return False
+        self.assertEqual(1, len(results))
+        placement, = results
+        self.assertEqual(("permanent", source.object_id, "+1/+1", 1, 1, 0, 1),
+                         (placement.subject_kind, placement.subject_id, placement.counter_name,
+                          placement.requested, placement.placed, placement.before, placement.after))
+        self.assertEqual(1, game.state.cards[source.object_id].counters["+1/+1"])
+        return True
+
     def test_bounceartifact_counter_order(self):
         from quorune import counter_placement, return_to_hand
 
@@ -576,6 +589,8 @@ class FixedEntryReturnTriggerRuntimeTests(FixedTriggerRuntimeFixture, unittest.T
         def capture(label, fn):
             def wrapped(*args, **kwargs):
                 result = fn(*args, **kwargs)
+                if label == "counter" and not self._entry_source_counter_written(result, game, source):
+                    return result
                 transitions.append((label, game.state.cards[target.object_id].zone,
                                     game.state.cards[source.object_id].counters.get("+1/+1", 0),
                                     game.state.pending_decision is None))
@@ -654,13 +669,7 @@ class FixedEntryReturnTriggerRuntimeTests(FixedTriggerRuntimeFixture, unittest.T
             game.commands, game.decisions, self._entry_views(game, epoch),
         ))
 
-    def _entry_fault(self, *, after_counter, seed, compare=False):
-        from quorune import counter_placement, return_to_hand
-        from quorune.record import capability_id
-
-        class EntryWriteFault(RuntimeError):
-            pass
-
+    def _entry_fault_start(self, seed):
         native, game, source, target = entry_game(self, seed, owner="B")
         secret = native.add(game.engine, "Counterspell", seat="D", zone="hand", ref="private-response")
         enter(native, game, source)
@@ -671,6 +680,16 @@ class FixedEntryReturnTriggerRuntimeTests(FixedTriggerRuntimeFixture, unittest.T
         announce(native, game, target)
         for _ in range(len(game.engine.active_seats) - 1):
             scenario.accepted_action(self, game.act, game.pending_principals()[0], {"action_id": "pass"})
+        return native, game, source, target, secret
+
+    def _entry_fault(self, prepared, *, after_counter, compare=False):
+        from quorune import counter_placement, return_to_hand
+        from quorune.record import capability_id
+
+        class EntryWriteFault(RuntimeError):
+            pass
+
+        native, game, source, target, secret = prepared
         principal, = game.pending_principals()
         self.assertEqual("priority", game.state.pending_decision.kind)
         self.assertEqual("battlefield", game.state.cards[target.object_id].zone)
@@ -695,7 +714,9 @@ class FixedEntryReturnTriggerRuntimeTests(FixedTriggerRuntimeFixture, unittest.T
         sentinel = EntryWriteFault(symbol)
 
         def after_write(*args, **kwargs):
-            commit(*args, **kwargs)
+            result = commit(*args, **kwargs)
+            if after_counter and not self._entry_source_counter_written(result, game, source):
+                return result
             hits.append(symbol)
             self.assertEqual("hand", game.state.cards[target.object_id].zone)
             self.assertIn(target.object_id, game.state.players["B"].zones["hand"])
@@ -731,17 +752,25 @@ class FixedEntryReturnTriggerRuntimeTests(FixedTriggerRuntimeFixture, unittest.T
         return authoritative_state_hash(game.state)
 
     def test_bounceartifact_privacy_rollback_replay(self):
-        self._entry_fault(after_counter=False, seed=422170, compare=True)
+        self._entry_fault(self._entry_fault_start(422170), after_counter=False, compare=True)
 
     def test_bounceartifact_rollback_after_return(self):
-        self._entry_fault(after_counter=False, seed=422171)
+        self._entry_fault(self._entry_fault_start(422171), after_counter=False)
 
     def test_bounceartifact_rollback_after_counter(self):
-        self._entry_fault(after_counter=True, seed=422172)
+        self._entry_fault(self._entry_fault_start(422172), after_counter=True)
 
     def test_bounceartifact_mutation_owner_reached_and_restored(self):
-        after_zone = self._entry_fault(after_counter=False, seed=422173, compare=True)
-        after_counter = self._entry_fault(after_counter=True, seed=422173, compare=True)
+        # Preserve the game identity and command prefix across both independent faults.
+        prepared = self._entry_fault_start(422173)
+        native, game, source, target, secret = prepared
+        branch = native.replay(game, load=True)
+        self.assertEqual(game.commands, branch.commands)
+        self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(branch.state))
+        after_zone = self._entry_fault(prepared, after_counter=False, compare=True)
+        after_counter = self._entry_fault(
+            (native, branch, source, target, secret), after_counter=True, compare=True,
+        )
         self.assertEqual(after_zone, after_counter)
 
     def test_entry_return_choice_uses_owner_hand_and_replays(self):
