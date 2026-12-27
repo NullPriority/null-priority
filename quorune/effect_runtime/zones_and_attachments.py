@@ -74,6 +74,10 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
     from ..rules.linked_hand_mana_model import PAIR
     from ..rules.nonland_imprint_cost import PAIR as NONLAND_PAIR
 
+    if operation == "bounce" and "return_artifact_counter_version" in effect:
+        from ..rules.artifact_return_counter import commit_artifact_return
+
+        return commit_artifact_return(host, effect, actor=actor, reason=reason)
     op = operation
     if op == "exile":
         from ..rules.self_death_exile_reflexive import (
