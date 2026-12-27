@@ -40,6 +40,7 @@ RULINGS = {
     52416: "f69e8dc3fdd1398931e39bf2d496f4ba7ba7d9ac16697255a94efeaf75130220",
 }
 BEAR, FLYER = "Grizzly Bears", "Wind Drake"
+SPIDER_TEXT = "Reach (This creature can block creatures with flying.)"
 
 
 def identity(card):
@@ -447,7 +448,7 @@ class ExchangeOfWordsTests(InheritedNativeFixture, unittest.TestCase):
             game, source, a, b = self.scene("Giant Spider", FLYER)
             bounce = self.hand(game, "Unsummon")
             self.exchange(game, source, a, b)
-            departed, remaining, expected = (a, b, "Reach") if left else (b, a, "Flying")
+            departed, remaining, expected = (a, b, SPIDER_TEXT) if left else (b, a, "Flying")
             self.respond(game, bounce, departed)
             self.assertEqual("hand", current(game, departed).zone)
             self.check_text(game, remaining, expected)
@@ -535,7 +536,7 @@ class ExchangeOfWordsTests(InheritedNativeFixture, unittest.TestCase):
         self.respond(game, destroy, source)
         self.assertEqual((z, w), boxes(game))
         self.check_text(game, a, "")
-        self.check_text(game, d, "Reach")
+        self.check_text(game, d, SPIDER_TEXT)
         self.replay(game)
 
     def test_textbox_chained_exchanges_and_expiry_order(self):
@@ -905,7 +906,11 @@ class ExchangeOfWordsTests(InheritedNativeFixture, unittest.TestCase):
                 self.priority(game, "D")
                 before = authoritative_state_hash(game.state)
                 principals = ("pilot:A", "pilot:D", "spectator")
-                packets = [game.packet(p, full=True) for p in principals]
+                # Independent cursors compare complete packets at the same delivery position.
+                def views(stage):
+                    return [game.packet(p, full=True, cursor_key=f"rollback-{stage}:{p}") for p in principals]
+
+                packets = views("before")
                 hit = []
                 owner, method = {
                     "capture": (exchange, "_capture_text_box"), "first": (exchange, "_commit_assignment"),
@@ -925,7 +930,7 @@ class ExchangeOfWordsTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual([{"capture": 0, "first": 1, "event": 2}[point]], hit)
                 self.assertFalse(rejected.ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                self.assertEqual(packets, [game.packet(p, full=True) for p in principals])
+                self.assertEqual(packets, views("after"))
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual(2, len(boxes(game)))
                 self.replay(game)
