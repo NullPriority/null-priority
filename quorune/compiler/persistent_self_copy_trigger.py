@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-"""Compile a targeted upkeep trigger that copies its own permanent."""
+"""Compile triggers that copy the source permanent or change its copiable values."""
 
+from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..native_rules import native
 from ..replacement.face_status_copy import upkeep_refacing_condition
 from ..rules.persistent_self_copy_trigger import (
@@ -23,7 +24,32 @@ def copy_trigger_node(*, printed_card_types, **scope):
     return (
         attack_trigger_copy_node(**scope)
         or cast_source_copy_node(printed_card_types=printed_card_types, **scope)
+        or _nontoken_entry_pair_node(printed_card_types=printed_card_types, **scope)
         or _persistent_self_copy_trigger_node(**scope)
+    )
+
+
+def _nontoken_entry_pair_node(*, printed_card_types, node_id, line, material_line, span,
+                              source_name, capability_registry, capability_profile, residuals):
+    if "creature" not in {kind.casefold() for kind in printed_card_types}:
+        return None
+    if not re.fullmatch(
+        r"When this creature enters, if it isn['’]t a token, create two tokens that are copies of it\.",
+        " ".join(material_line.split()), re.IGNORECASE,
+    ):
+        return None
+
+    from ..rules import nontoken_entry_copy as pair
+
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=pair.DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event="permanent.enter.self", event_condition=dict(pair.CONDITION),
+        reason="Nontoken entry copies require the entering object's identity and copiable values",
+        template_id=pair.TEMPLATE, effects=(pair.effect(),),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"),
+        mechanics=("cr-603-handling-triggered-abilities", "cr-111-tokens", "cr-707-copying-objects",
+                   pair.MECHANIC),
     )
 
 
