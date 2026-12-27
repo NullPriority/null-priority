@@ -70,10 +70,14 @@ test("Discord links select only projected invitations and notifications can be m
   await expect(settings).toContainText("Discord status checks are unavailable");
   await expect(settings).toContainText("Idle, Do Not Disturb and Invisible don’t count");
   expect(writes).toEqual([]);
+  // Simulate another tab changing the stored preference after this dialog loaded.
+  social.offline_invites = false;
   await master.click();
   await expect(settings).toContainText("Discord notifications are muted");
   await expect(online).toBeChecked();
   await expect(friend).toBeChecked();
+  await expect(discord).not.toBeChecked();
+  await discord.click();
   await expect(discord).toBeChecked();
   await discord.click();
   await expect(discord).not.toBeChecked();
@@ -89,10 +93,11 @@ test("Discord links select only projected invitations and notifications can be m
   await expect(friend).not.toBeChecked();
   await expect(master).not.toBeChecked();
   await expect.poll(() => writes).toEqual([
-    { offline_invites: true, friend_requests: true, notifications_enabled: false },
-    { offline_invites: false, friend_requests: true },
+    { notifications_enabled: false },
+    { offline_invites: true },
+    { offline_invites: false },
     { enabled: false },
-    { offline_invites: false, friend_requests: false },
+    { friend_requests: false },
   ]);
 });
 

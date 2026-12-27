@@ -23,7 +23,7 @@ def configured() -> bool:
 
 
 def recipient_configured(recipient_id: str) -> bool:
-    return configured() and sender.valid_snowflake(recipient_id)
+    return configured() and sender.allowed_recipient(recipient_id)
 
 
 def _request(

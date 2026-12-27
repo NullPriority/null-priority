@@ -299,9 +299,9 @@ export const api = {
     request<{ status: "unlinked" | "member" | "not_member" | "unknown" }>(
       "/api/v1/me/discord-membership", { cache: "no-store", signal }),
   discordSocial: () => request<DiscordSocialSettings>("/api/v1/me/discord-social", { cache: "no-store" }),
-  setDiscordSocial: (offline_invites: boolean, friend_requests: boolean, notifications_enabled?: boolean) =>
-    requestJson<DiscordSocialSettings>("/api/v1/me/discord-social", "PUT",
-      { offline_invites, friend_requests, notifications_enabled }),
+  setDiscordSocial: (change: Partial<Pick<DiscordSocialSettings,
+    "offline_invites" | "friend_requests" | "notifications_enabled">>) =>
+    requestJson<DiscordSocialSettings>("/api/v1/me/discord-social", "PUT", change),
   discordInvites: () => request<{ enabled: boolean; available: boolean }>("/api/v1/me/discord-invites"),
   setDiscordInvites: (enabled: boolean) =>
     requestJson<{ enabled: boolean; available: boolean }>("/api/v1/me/discord-invites", "PUT", { enabled }),

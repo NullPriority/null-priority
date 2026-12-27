@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 import sqlite3
 
 from fastapi import HTTPException
-from pydantic import StrictBool
+from pydantic import StrictBool, model_validator
 
 from . import discord_invite_sender as sender, discord_presence, discord_private_threads as threads
 from .request_auth import StrictModel
@@ -14,9 +14,15 @@ _REQUEST_TTL = timedelta(days=7)
 
 
 class Preferences(StrictModel):
-    offline_invites: StrictBool
-    friend_requests: StrictBool
+    offline_invites: StrictBool = True
+    friend_requests: StrictBool = True
     notifications_enabled: StrictBool = True
+
+    @model_validator(mode="after")
+    def require_change(self) -> "Preferences":
+        if not self.model_fields_set:
+            raise ValueError("Provide at least one Discord preference.")
+        return self
 
 
 def request_cutoff() -> str:
@@ -98,22 +104,24 @@ def preferences(store: ServerStore, guest: str, body: Preferences | None = None)
         provider = row["provider_id"]
         available = discord_presence.configured()
         notices = threads.recipient_configured(provider)
-        enabled = bool(row["notifications_enabled"])
+        # Merge only explicit fields under the store's write transaction. Another
+        # browser may have changed any other preference since this tab loaded.
+        choices = {key: bool(row[key]) for key in ("offline_invites", "friend_requests", "notifications_enabled")}
         if body is not None:
-            if "notifications_enabled" in body.model_fields_set:
-                enabled = body.notifications_enabled
+            changes = body.model_dump(exclude_unset=True)
+            choices.update(changes)
             db.execute("""
                 INSERT INTO discord_social_preferences(
                     guest_id, provider_id, offline_invites, friend_requests, notifications_enabled
                 ) VALUES (?, ?, ?, ?, ?)
                 ON CONFLICT(guest_id) DO UPDATE SET offline_invites = excluded.offline_invites,
                     friend_requests = excluded.friend_requests, notifications_enabled = excluded.notifications_enabled
-            """, (guest, provider, body.offline_invites, body.friend_requests, enabled))
-            if not enabled:
+            """, (guest, provider, choices["offline_invites"], choices["friend_requests"], choices["notifications_enabled"]))
+            if changes.get("notifications_enabled") is False:
                 # Muting notices must not invalidate any in-game invitation or relationship.
                 db.execute("DELETE FROM discord_social_queue WHERE recipient_id = ?", (provider,))
                 db.execute("DELETE FROM discord_invite_queue WHERE guest_id = ?", (guest,))
-            if not body.offline_invites:
+            if changes.get("offline_invites") is False:
                 db.execute("""
                     DELETE FROM room_player_invites WHERE offline_friendship_id IS NOT NULL
                       AND target_guest_id = ?
@@ -121,12 +129,10 @@ def preferences(store: ServerStore, guest: str, body: Preferences | None = None)
                 db.execute("""
                     DELETE FROM discord_social_queue WHERE event_id <> friendship_id AND recipient_id = ?
                 """, (provider,))
-            if not body.friend_requests:
+            if changes.get("friend_requests") is False:
                 db.execute("DELETE FROM discord_social_queue WHERE event_id = friendship_id AND recipient_id = ?", (provider,))
         return {
-            "offline_invites": body.offline_invites if body else bool(row["offline_invites"]),
-            "friend_requests": body.friend_requests if body else bool(row["friend_requests"]),
-            "available": available, "private_notices": notices, "notifications_enabled": enabled,
+            **choices, "available": available, "private_notices": notices,
         }
 
 

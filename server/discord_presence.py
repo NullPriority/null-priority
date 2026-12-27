@@ -251,7 +251,7 @@ class Presence:
                         candidates = await asyncio.to_thread(eligible)
                     if not isinstance(candidates, set):
                         raise ValueError
-                    ids = set(nsmallest(_MAX_TRACKED, filter(sender.valid_snowflake, candidates)))
+                    ids = set(nsmallest(_MAX_TRACKED, filter(sender.allowed_recipient, candidates)))
                     del candidates
                 except Exception:
                     # A failed lookup must not prolong an old invitation entitlement.

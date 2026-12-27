@@ -29,11 +29,11 @@ function DiscordSocial({ disabled }: { disabled: boolean }) {
     return () => { active = false; };
   }, []);
 
-  async function change(discordAvailability: boolean, requests: boolean, notifications?: boolean) {
+  async function change(update: Parameters<typeof api.setDiscordSocial>[0]) {
     setSaving(true);
     setError("");
     try {
-      setValue(await api.setDiscordSocial(discordAvailability, requests, notifications));
+      setValue(await api.setDiscordSocial(update));
     } catch {
       setError("Couldn’t confirm your Discord settings. Reopen account settings to check.");
     } finally {
@@ -46,7 +46,7 @@ function DiscordSocial({ disabled }: { disabled: boolean }) {
     {value && typeof value.notifications_enabled === "boolean" && <>
       <label>
         <input type="checkbox" checked={value.notifications_enabled} disabled={disabled || saving}
-          onChange={e => void change(value.offline_invites, value.friend_requests, e.currentTarget.checked)} />
+          onChange={e => void change({ notifications_enabled: e.currentTarget.checked })} />
         Send me Discord notifications
       </label>
       {!value.notifications_enabled && <p role="status">Discord notifications are muted. Your choices below are saved.
@@ -68,14 +68,14 @@ function DiscordSocial({ disabled }: { disabled: boolean }) {
     {value && <>
       <label>
         <input type="checkbox" checked={value.friend_requests} disabled={disabled || saving}
-          onChange={e => void change(value.offline_invites, e.currentTarget.checked)} />
+          onChange={e => void change({ friend_requests: e.currentTarget.checked })} />
         Notify me about friend requests
       </label>
       <h3>Discord availability</h3>
       <label>
         <input type="checkbox" checked={value.offline_invites}
           disabled={disabled || saving}
-          onChange={e => void change(e.currentTarget.checked, value.friend_requests)} />
+          onChange={e => void change({ offline_invites: e.currentTarget.checked })} />
         Let friends invite me when I’m online on Discord
       </label>
       <p>Friends in Null Priority can invite you while you’re away from the app if Discord shows you as Online.

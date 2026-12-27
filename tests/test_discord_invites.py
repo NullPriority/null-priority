@@ -601,6 +601,33 @@ class DiscordInvitesTests(unittest.TestCase):
             self.dispatch(offset)
         self.assertEqual(5, self.online.call_count)
 
+    def test_social_single_field_writes_preserve_other_tab_choices_and_invites(self):
+        self.social_pair()
+        self.assertEqual(200, self.target.put(self.relation + "/accept").status_code)
+        previous = self.target.get(SOCIAL).json()
+        self.assertTrue(previous["offline_invites"])
+        # Another tab disables availability while the original dialog is open.
+        self.assertEqual(200, self.target.put(SOCIAL, json={"offline_invites": False}).status_code)
+        muted = self.target.put(SOCIAL, json={"notifications_enabled": False})
+        self.assertEqual({**previous, "offline_invites": False, "notifications_enabled": False}, muted.json())
+        self.assertEqual(200, self.target.put(SOCIAL, json={"offline_invites": True}).status_code)
+        self.assertEqual(200, self.host.post(self.post, json=self.body).status_code)
+        invite, = self.inbox(self.target)
+        changed = self.target.put(SOCIAL, json={"friend_requests": False})
+        self.assertEqual({**previous, "friend_requests": False, "notifications_enabled": False}, changed.json())
+        self.assertEqual(changed.json(), self.target.get(SOCIAL).json())
+        self.assertEqual(200, self.target.post(INBOX + invite["id"] + "/accept").status_code)
+
+    def test_social_single_field_updates_remain_strict_and_authenticated(self):
+        before = self.target.get(SOCIAL).json()
+        for invalid in ({}, {"offline_invites": None}, {"friend_requests": 0}, {"private_notices": True}):
+            self.assertEqual(422, self.target.put(SOCIAL, json=invalid).status_code)
+        change = {"notifications_enabled": False}
+        self.assertEqual(403, self.host.put(SOCIAL, json=change).status_code)
+        self.assertEqual(403, self.target.put(SOCIAL, headers={"Origin": "https://elsewhere.example"},
+                                              json=change).status_code)
+        self.assertEqual(before, self.target.get(SOCIAL).json())
+
     def test_defaults_and_global_mute_are_durable_and_do_not_revoke_the_inbox(self):
         self.assertEqual({"available": True, "enabled": True}, self.target.get(PREFERENCE).json())
         self.assertTrue(self.target.get(SOCIAL).json()["notifications_enabled"])

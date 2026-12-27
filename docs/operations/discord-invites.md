@@ -123,3 +123,19 @@ with test accounts only. Confirm a non-invited ordinary observer sees no
 notice and cannot act on the copied link. Check a muted recipient, one of
 each notice type, distinct thread IDs, the parent channel, and archiving.
 Keep production delivery disabled throughout a controlled trial.
+
+## Windows service credentials
+
+A separately approved and protected Windows launcher may call
+`server.discord_windows.configure_live()` before starting the game. The
+service login must have the generic credential `NullPriority_Discord_Bot`
+with username `bot`. Leave Discord environment settings unset on this route.
+The existing bot token stays in the server process. The launcher must
+keep delivery off if the credential is unavailable. Presence requires a
+separate approval and remains off by default. Never enter a token in chat,
+a command line, a settings file or a browser build.
+
+The isolated test launcher instead calls `configure_test(settings, recipient)`
+using the test origin and a separate test store. Its credential name is
+`NullPriority_Discord_PrivateTest`. Only the verified recipient can receive
+test notices. No Windows credential is accessed on import.

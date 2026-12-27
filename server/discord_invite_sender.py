@@ -53,7 +53,24 @@ def lobby_url(invite_id: str, *, request: bool = False) -> str:
     return f"{origin}/#/{route}/{invite_id}"
 
 
+@dataclass(frozen=True, slots=True, repr=False)
+class _WindowsDelivery:
+    recipient: str | None
+    token: str
+
+
+_windows_delivery: _WindowsDelivery | None = None
+
+
+def allowed_recipient(provider_id: str) -> bool:
+    return valid_snowflake(provider_id) and (
+        _windows_delivery is None or _windows_delivery.recipient in (None, provider_id)
+    )
+
+
 def _token() -> str:
+    if _windows_delivery is not None:
+        return _windows_delivery.token
     value = os.environ.get("MTG_DISCORD_BOT_TOKEN", "")
     return value if re.fullmatch(r"[a-zA-Z0-9_.-]+", value) else ""
 
