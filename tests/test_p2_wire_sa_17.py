@@ -103,9 +103,11 @@ class P2WireSA17CompilerTests(unittest.TestCase):
             if handler.source == "p2_wire_sa_17"
             for name in handler.face_names
         }
-        migrated = {"Ancient Cornucopia", "Vesuvan Drifter"}
+        migrated = {"Ancient Cornucopia", "Vesuvan Drifter", "Space Beleren", "Gruff Triplets"}
         self.assertEqual(claimed, set(WIRED_CARDS) - migrated)
-        self.assertFalse(any(migrated.intersection(h.face_names) for h in handlers))
+        self.assertFalse(any((migrated - {"Space Beleren"}).intersection(h.face_names) for h in handlers))
+        self.assertEqual(["quorune.compiler.sector_abilities"],
+                         [h.source for h in handlers if "Space Beleren" in h.face_names])
         for card in ALREADY_EXACT_CARDS:
             self.assertNotIn(card, claimed)
 
@@ -185,7 +187,13 @@ class P2WireSA17CompilerTests(unittest.TestCase):
         self.assertEqual(gruff.faces[0].nodes[0].template_id, "printed-keyword-list-v1")
 
     def test_p2_wire_sa_17_fail_closed_without_caps_or_none(self) -> None:
-        for card_name, cap_id, _deps in _WIRED_CAP_SPECS:
+        from quorune.rules import nontoken_entry_copy, source_death_named_counters
+
+        current = [(name, cap) for name, cap, _ in _WIRED_CAP_SPECS if name != "Gruff Triplets"]
+        current.extend([("Gruff Triplets", nontoken_entry_copy.CAPABILITY),
+                        ("Gruff Triplets", source_death_named_counters.CAPABILITY),
+                        ("Space Beleren", "state.sector.space_sculptor")])
+        for card_name, cap_id in current:
             with self.subTest(card=card_name, mode="missing_cap"):
                 record = self.db.lookup(card_name)
                 reg_missing = registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id)
