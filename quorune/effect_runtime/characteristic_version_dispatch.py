@@ -280,6 +280,7 @@ _FIELD_CHARACTERISTIC_DISPATCH: tuple[tuple[str, str, str | None, str], ...] = (
     ("..rules.declared_attack_stats", "FIELD", "..rules.declared_attack_stats", "apply_declared_attack_stats"),
     ("..rules.nonhand_cast_entry_haste", "FIELD", "..rules.nonhand_cast_entry_haste", "apply_original_entry_haste"),
     ("..rules.main_phase_creature_cohort", "COHORT_GRANT_FIELD", None, "apply_creature_cohort_grant"),
+    ("..rules.saga_chapter_grants", "COHORT_FIELD", "..rules.saga_chapter_grants", "apply_saga_cohort_grant"),
     ("..rules.captured_draw_keyword_grant", "CAPTURED_DRAW_KEYWORD_GRANT_FIELD", None, "apply_captured_draw_keyword_grant"),
     ("..rules.captured_counter_keyword_grant", "CAPTURED_COUNTER_KEYWORD_GRANT_FIELD", None, "apply_captured_draw_keyword_grant"),
     ("..rules.vehicle_dwarf_equipment", "ANIMATION_FIELD", "..rules.vehicle_dwarf_equipment", "apply_vehicle_animation"),

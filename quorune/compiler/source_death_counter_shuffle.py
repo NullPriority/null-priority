@@ -48,6 +48,20 @@ def source_death_counter_shuffle_node(*, node_id, line, material_line, span, car
             event_condition=minus_counter_death.CONDITION,
             mechanics=("cr-603-handling-triggered-abilities", "cr-121-drawing-a-card", "cr-119-life"),
         )
+    from ..rules import source_death_named_counters as named
+
+    if named.matches_line(material, card_name=card_name):
+        from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+        return build_gated_triggered_node(
+            node_id=node_id, line=line, span=span, dependencies=named.DEPENDENCIES,
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            capability_registry=capability_registry, capability_profile=capability_profile,
+            residuals=residuals, event="creature.dies.self",
+            reason="Named creature counters require a verified death power and live cohort",
+            template_id=named.TEMPLATE, effects=(named.effect(card_name),),
+            mechanics=("cr-603-handling-triggered-abilities", "cr-122-counters", named.MECHANIC),
+        )
     if native.native_source_death_power_basic_land_search_text(material):
         search = source_death_power_search_spec()
         template, result = SOURCE_DEATH_POWER_SEARCH_TEMPLATE, search.effect()

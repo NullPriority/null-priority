@@ -256,10 +256,55 @@ class CounterIntentMixin:
         intent: PlaceCountersOnSetIntent,
     ) -> tuple[str, ...]:
         try:
+            from ..rules import source_death_named_counters as named
+
+            spec = intent.spec
+            resolving = tuple(item for item in self.state.stack
+                              if item.context.get("currently_resolving") is True)
+            if intent.rules_name is None:
+                for item in resolving:
+                    if item.semantic_key:
+                        program = self.semantics.get(item.semantic_key)
+                        if program is not None and named.runtime_dependencies(program):
+                            raise CounterPlacementSetError("Named placement lost its rules name")
+            else:
+                from ..affected_permanents import bind_creature_set, select_affected_permanents
+                from ..card_printing import normalized_printing_name
+                from ..native_rules import native
+
+                if len(resolving) != 1 or resolving[0].controller != intent.actor:
+                    raise CounterPlacementSetError("Expected one resolving named counter trigger")
+                item = resolving[0]
+                program = self.semantics.get(item.semantic_key)
+                if (program is None or not self.semantic_program_is_current_trusted(program)
+                        or not named.runtime_dependencies(program) or len(program.effects) != 1):
+                    raise CounterPlacementSetError("Expected an authorized death counter program")
+                checked = named.bind(self, item, program.effects[0])
+                if (not checked or checked.get("resolved_creature_name") != intent.rules_name
+                        or checked.get("amount") != intent.amount or checked.get("source") != intent.source_ref):
+                    raise CounterPlacementSetError("Named counter intent changed after binding")
+                candidates = select_affected_permanents(
+                    self.affected_permanent_object_rows(intent.actor), spec, actor=intent.actor,
+                    active_seats=self.affected_permanent_active_seats(),
+                    apnap_order=self.affected_permanent_apnap_order(), source_ref=intent.source_ref,
+                )
+                matches = native.chosen_name_lands(normalized_printing_name(intent.rules_name), [
+                    (row.object_id, row.ref, True,
+                     [normalized_printing_name(name) for name in self.public_zone_move_rules_names(row)])
+                    for row in candidates
+                ])
+                if matches is None:
+                    raise CounterPlacementSetError("Named placement lost public rules names")
+                identities = frozenset(matches)
+                selected = frozenset((row.object_id, row.logical_object_id, row.ref) for row in candidates
+                                     if (row.object_id, row.ref) in identities)
+                if len(selected) != len(matches):
+                    raise CounterPlacementSetError("Invalid public named recipient")
+                spec = bind_creature_set(spec, selected=selected)
             results = resolve_counter_placement_set(
                 self,
                 actor=intent.actor,
-                spec=intent.spec,
+                spec=spec,
                 counter_name=intent.counter_name,
                 amount=intent.amount,
                 reason=intent.reason,
@@ -273,7 +318,7 @@ class CounterIntentMixin:
                     for value in intent.replacement_selections
                 ),
             )
-        except CounterPlacementSetError as exc:
+        except (ValueError, KeyError, TypeError) as exc:
             raise GameRuleError(str(exc)) from exc
         return tuple(unique_preserving_order(self.state.cards[result.object_id].ref for result in results))
 

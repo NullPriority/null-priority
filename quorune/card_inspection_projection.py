@@ -345,6 +345,14 @@ def _declaration_rule_rows(
                 source_id=source_id, category="combat", match="able to block",
             ))
     elif isinstance(rule, DeclarationRestrictionTemplate):
+        from .rules.temporary_declaration_restrictions import _SECTOR_BLOCK
+
+        if rule == _SECTOR_BLOCK:
+            return [_external_rule_row(
+                "restriction", "If in a sector, can be blocked only by creatures in that sector",
+                duration=duration, origin=origin, public_source=public_source,
+                source_id=source_id, category="combat", match="same sector",
+            )]
         decls = set(rule.declarations)
         if rule.mode == "prohibit":
             if rule.scope == "source_option":

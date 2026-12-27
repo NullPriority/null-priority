@@ -106,7 +106,7 @@ def _validate_counter_set_intent_identity(
         raise SemanticChoiceError(
             "Counter-set intent identity must be an object"
         )
-    actual = set(value)
+    actual = set(value) - {"rules_name"}
     if actual != _COUNTER_SET_INTENT_FIELDS:
         missing = sorted(_COUNTER_SET_INTENT_FIELDS - actual)
         unknown = sorted(actual - _COUNTER_SET_INTENT_FIELDS)
@@ -118,7 +118,10 @@ def _validate_counter_set_intent_identity(
             "Counter-set intent identity fields: " + "; ".join(details)
         )
     try:
-        spec = AffectedPermanentSetSpec.from_dict(value["spec"])
+        from ..affected_permanents import split_replacement_set_identity
+
+        ordinary, membership = split_replacement_set_identity(value["spec"])
+        spec = AffectedPermanentSetSpec.from_dict(ordinary)
     except (AffectedPermanentSetError, TypeError) as exc:
         raise SemanticChoiceError(
             "Counter-set intent specification is malformed"
@@ -141,9 +144,19 @@ def _validate_counter_set_intent_identity(
         or (spec.exclude_source and source is None)
     ):
         raise SemanticChoiceError("Counter-set intent identity is malformed")
+    if membership and ("rules_name" in value or counter_name != "+1/+1" or amount != 1 or not source):
+        raise SemanticChoiceError("Changed sector counter placement")
+    if "rules_name" in value:
+        from ..counter_placement_sets import controlled_counter_subjects
+
+        literal = value["rules_name"]
+        if (type(literal) is not str or not literal.strip() or literal != literal.strip()
+                or spec != controlled_counter_subjects("creature") or counter_name != "+1/+1" or not source):
+            raise SemanticChoiceError("Named placement lost its original cohort")
     return {
         "actor": actor,
-        "spec": spec.to_dict(),
+        "spec": {**spec.to_dict(), **membership},
+        **({"rules_name": value["rules_name"]} if "rules_name" in value else {}),
         "counter_name": counter_name,
         "amount": amount,
         _REASON_FIELD: reason,
