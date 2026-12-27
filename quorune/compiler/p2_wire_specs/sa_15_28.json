@@ -2499,45 +2499,6 @@
       "source": "p2_wire_sa_26"
     },
     {
-      "handler_id": "sa-27-rescue-pepper-potts",
-      "card_name": "Rescue, Pepper Potts",
-      "face_name": "Rescue, Pepper Potts",
-      "nodes": [
-        {
-          "match": {
-            "equals": "When Rescue enters, return up to one other target artifact or creature you control to its owner's hand. If it was an artifact, put a +1/+1 counter on Rescue."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "permanent.enter.self",
-          "template_id": "p2-sa-27-rescue-etb-bounce-counter-v1",
-          "effects": [
-            {
-              "op": "p2_sa_27_rescue_etb_bounce_counter",
-              "p2_sa_27_version": 1
-            }
-          ],
-          "mechanics": [
-            "etb-trigger",
-            "up-to-one-target",
-            "bounce-and-conditional-counter"
-          ],
-          "capability_deps": [
-            "trigger.etb.bounce_up_to_one_other_artifact_or_creature_counter_if_artifact",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap"
-          ],
-          "lowerable": false,
-          "reason": "Rescue, Pepper Potts requires an ETB trigger returning up to one other target artifact or creature you control to its owner's hand, adding a +1/+1 counter if it was an artifact.",
-          "node_id": "front:n3",
-          "preserve_fields": [
-            "event_condition"
-          ]
-        }
-      ],
-      "source": "p2_wire_sa_27"
-    },
-    {
       "handler_id": "sa-27-scarlet-witch-chaotic-avenger",
       "card_name": "Scarlet Witch, Chaotic Avenger",
       "face_name": "Scarlet Witch, Chaotic Avenger",

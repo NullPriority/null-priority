@@ -844,6 +844,12 @@ def _public_zone_spec(material_line: str, *, card_name: str | None) -> FixedPubl
     from .owned_subtype_turn_death import owned_subtype_turn_death_binding
     if owned_death := owned_subtype_turn_death_binding(material_line):
         return owned_death
+    from .fixed_entry_return_requirements import artifact_return_entry_body
+
+    if body := artifact_return_entry_body(material_line, card_name=card_name):
+        return _zone_spec("permanent.enter", "fixed_entry_return_requirement", body,
+                          template="fixed-counter-entry-return-public-zone-trigger-v1",
+                          condition=_eq("card", _SRC_REF))
     if (entry_return := _entry_return_spec(material_line)) is not None:
         return entry_return
     from .qualified_entry_effects import qualified_entry_result_binding

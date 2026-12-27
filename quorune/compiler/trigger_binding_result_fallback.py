@@ -467,7 +467,7 @@ def _bound_target_announcement_result(binding, body, card_name, effect_template)
     if copy_recipe is not None:
         return copy_recipe.compiled(), False
     if binding.variant == 'fixed_entry_return_requirement':
-        entry_return = fixed_entry_return_effect_template(body)
+        entry_return = fixed_entry_return_effect_template(body, card_name=card_name)
         if entry_return[0] is not None:
             return entry_return, True
     if (_is_upkeep(binding, body) and body.casefold() in {
