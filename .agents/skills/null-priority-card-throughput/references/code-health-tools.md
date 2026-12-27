@@ -1,8 +1,8 @@
 # Code health tools for Python and Rust
 
-Use a small stack: the repository's architecture checks and existing SpannerCG
-configuration, jscpd for duplicate candidates, ast-grep for focused structural
-searches, and the normal verification workflow. Add tools only for a specific
+Start with local source search, Git history and the repository's architecture
+checks. Use jscpd for duplicate candidates and ast-grep for targeted structural
+queries when those tools add evidence. Add tools only for a specific
 gap. Success means clearer behavior ownership and easier safe changes. Line
 count and clone percentage are evidence, not reduction targets.
 
@@ -16,7 +16,7 @@ count and clone percentage are evidence, not reduction targets.
 | Another established token detector | [PMD CPD](https://pmd.github.io/pmd/pmd_userdocs_cpd.html) supports Python and Rust. Use an existing installation when useful, rather than installing two default detectors. Its documented `--ignore-identifiers` and `--ignore-literals` apply to Java/C++, not Python/Rust. |
 | Python dependency contracts | [Import Linter](https://import-linter.readthedocs.io/en/latest/) supports forbidden imports, layers, independence and acyclic siblings. [Grimp](https://grimp.readthedocs.io/en/stable/usage.html) exposes the underlying import graph for custom queries. Adopt only contracts missing from existing guards. |
 | Rust dependencies and edits | [cargo-modules](https://github.com/regexident/cargo-modules) exposes internal dependencies and cycle checks. [rust-analyzer](https://rust-analyzer.github.io/book/features.html) supports resolved navigation and rename/refactoring assistance. Analyze the intended features and target. |
-| Broader impact and callers | [CodeGraph](https://github.com/colbymchenry/codegraph) provides a local SQLite code graph. [SpannerCG](https://github.com/cloudspannerecosystem/spannercg) supports shared Cloud Spanner or local Omni deployment. Reuse the existing graph, check its source revision, and confirm critical edges against source. |
+| Broader impact and callers | Trace symbols with `rg`, compare revisions with `git grep` and `git diff`, then check registrations, dynamic callers and the repository impact plan. |
 
 The [jscpd CLI reference](https://jscpd.dev/reference/cli) currently describes
 5.4.4. Earlier v5 releases do not have identical capabilities: the
@@ -123,13 +123,10 @@ justify splitting it. Count candidate LOC by merging overlapping intervals per
 file and summing that union. Never add every pair's lengths: one fragment can
 participate in many pairs. Candidate LOC is not estimated removable LOC.
 
-Reuse `spannercg.json`, including its existing exclusions, and
-`platform/architecture-policy.json`. Consult the established
-`scripts/update_architecture_audit.py`, `scripts/validate_architecture.py` and
-`scripts/change_impact.py` workflow before adding another architecture gate.
-Do not reinitialize the graph, replace its configuration, publish source,
-provision a backend, or relax existing exceptions as part of discovery. Missing
-dynamic, macro, feature-dependent or FFI edges require source review.
+Follow `platform/architecture-policy.json` and consult the established
+`scripts/update_architecture_audit.py`, `scripts/validate_architecture.py`
+and `scripts/change_impact.py` workflow before adding an architecture gate.
+Review dynamic, macro, feature-dependent and FFI calls in source.
 
 ## Semantic candidates and behavior contracts
 

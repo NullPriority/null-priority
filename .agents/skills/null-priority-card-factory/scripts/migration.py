@@ -90,10 +90,24 @@ def skill_delta(target, old, new):
     _git(target, "merge-base", "--is-ancestor", old, new)
     allowed = (b".agents/skills/null-priority-card-factory/",
                b".agents/skills/null-priority-card-throughput/")
-    names = _git(target, "log", "--full-history", "-m", "--no-renames", "--name-only", "-z",
-                 "--format=", old + ".." + new, "--")
-    require(names and all(p.startswith(allowed) for p in names.split(b"\0") if p),
-            "outside factory upgrade scope")
+    family = b".agents/skills/null-priority-card-family-consolidation/"
+    guides = {
+        b"AGENTS.md", b"docs/development/agent-workflow.md", b"docs/development/code-health.md",
+        b"docs/extension/card-implementation.md", b"docs/index.md", family + b"SKILL.md",
+        family + b"references/goal-loop.md", family + b"references/mapping.md",
+        family + b"references/spannercg.md", family + b"references/ownership.md",
+    }
+    # With rename detection disabled each side has its own raw mode/path pair.
+    history = _git(target, "log", "--full-history", "--root", "--diff-merges=separate",
+                   "--no-renames", "--raw", "-z", "--format=", old + ".." + new, "--")
+    fields = history.split(b"\0")
+    require(len(fields) >= 3 and len(fields) % 2 == 1 and not fields[-1], "invalid upgrade history")
+    modes = {(b":100644", b"100644", b"M"), (b":000000", b"100644", b"A"),
+             (b":100644", b"000000", b"D")}
+    for index in range(0, len(fields) - 1, 2):
+        meta, path = fields[index].split(), fields[index + 1]
+        require(len(meta) == 5 and (meta[0], meta[1], meta[4]) in modes
+                and (path.startswith(allowed) or path in guides), "outside factory upgrade scope")
     patch = _git(target, "diff", "--binary", "--full-index", old, new)
     require(patch, "empty factory upgrade")
     return guard.digest(patch)

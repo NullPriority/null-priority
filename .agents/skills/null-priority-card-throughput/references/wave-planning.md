@@ -24,13 +24,17 @@ Give each unproven foundation one owner and one bounded roadmap. Seal one whole-
 
 The hub owns shared registry patches, deterministic generation and serial hot-file edits. Workers return structured registry intent alongside their exact source/test patch. If a worker makes no repository edits, its write-claim list may be empty; do not invent a helper or test file merely to create a claim. The hub still integrates the intent and proves every card through the same gates. Disjoint shards may have separate owners where repository policy permits. Include hub-authored integration changes in the author roster and independent review.
 
-## Regular bounded SpannerCG use
+## Map owners and affected tests
 
-Use SpannerCG at meaningful mapping and impact events: preparing a new owner group, resolving uncertain callers, changing a foundation, expanding actual write scope, and checking an assembled candidate's affected owners. Ask a bounded question about related symbols and paths, normally starting with 1–3 files. Reuse the result across the relevant batch; do not repeat one query per card or request full-graph dumps.
+Use the [ownership guide](../../null-priority-card-family-consolidation/references/ownership.md)
+when preparing a family, resolving an uncertain caller, changing a shared
+contract or verifying a candidate. Search related symbols together and trace
+the selected route through its registrations and behavioral tests.
 
-Cache useful mapping and impact answers by source commit, authorized local-patch identity, indexed SHA and query scope. Compare graph identity with the working source. Inspect staged, unstaged and untracked local deltas for changed or absent code. Invalidate affected cache entries when those identities or dependencies change. An unchanged mapping needs no fresh call merely because another card uses it.
-
-When SpannerCG is unavailable or stale, use bounded local inspection and record the limitation. Missing edges do not prove absence. Readers never force refreshes, clear holds or change index settings. Follow the existing controller's supported checkpoint transitions.
+Share a bounded map keyed by base commit, checkout HEAD, local patch and input
+identities. Recheck affected definitions, consumers, new files and removed
+paths. Invalidate only findings that depend on changed inputs. Keep uncertain
+dynamic and native callers visible until direct checks resolve them.
 
 ## Assemble whole batches and verify together
 

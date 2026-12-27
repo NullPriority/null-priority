@@ -22,6 +22,9 @@ from campaign_guard import require, strings
 from campaign_planner import _overlap
 from leases import paths
 
+FACTORY_MODEL = "gpt-6.3-astra"
+FACTORY_EFFORT = "medium"
+
 
 def _claims_path(target):
     common = subprocess.check_output(
@@ -291,8 +294,8 @@ def _authorize(target, action, evidence, *, retry=None, existing=None):
     require(proposal["factory_request"] == action["key"], "wrong approval request")
     runtime = proposal["configuration"]["effective"]["runtime"]
     require(runtime["provider"] == "openai" and runtime["host"] == "codex"
-            and runtime["model_id"] == action["requested_model"] == "gpt-6.3-astra"
-            and runtime["effort"] == action["requested_effort"] == "high", "wrong author runtime")
+            and runtime["model_id"] == action["requested_model"] == FACTORY_MODEL
+            and runtime["effort"] == action["requested_effort"] == FACTORY_EFFORT, "wrong author runtime")
     approved = _one([a for a in proposal["decision"]["actions"] if a["kind"] == "PROPOSE_HANDOFF"
                      and strings(a["handoff"]["oracle_ids"], "planned IDs") == set(step["ids"])],
                     "approved checkpoint handoff")

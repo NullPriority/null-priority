@@ -24,36 +24,18 @@ canonical checkout's pinned database, select that file with `--db` or
 Keep one substantive branch under certification and at most one independent
 next-batch worktree. Do not mix their changes.
 
-## Local SpannerCG census
+## Trace code in a worktree
 
-Run this optional command from the repository root with Node.js 22.16+
-on the 22.x line or Node.js 24+ and npm. The first run downloads the
-[SpannerCG CLI](https://github.com/cloudspannerecosystem/spannercg) from npm.
-
-~~~powershell
-npx --yes @google-cloud/spannercg@0.1.19 census .
-~~~
-
-The census reports indexable files by language and directory. The
-[repository settings](../../spannercg.json) identify this checkout across
-worktrees and exclude generated browser types and test fixture data.
-Tests and production code remain in scope. The CLI may report that no
-backend is configured. The census runs locally without provisioning an
-instance, uploading source, or creating a searchable graph.
-
-For an optional local graph, configure the pinned CLI with a loopback Spanner
-Omni backend. Verify its endpoint and repository ID before indexing. Use
-`index` for initial creation and `sync` for updates. Supply matching SCIP
-artifacts for compiler-backed indexes and keep the compiler coverage guard
-enabled. Regenerate compiler inputs when the source changes. Record the full
-indexed SHA from `status --repo NullPriority/null-priority --json` and check
-symbol and caller retrieval against that revision. Keep the database, machine
-configuration and exports outside tracked source. Compiler overlays change the
-reference population, so validate actual callers before comparing percentages.
+Identify the checkout and changes with `git rev-parse HEAD` and
+`git status --short --branch`. Use `rg -n` in the relevant source and test
+directories, then compare against a pinned revision with `git grep` or
+`git show`. Follow the [ownership guide](../../.agents/skills/null-priority-card-family-consolidation/references/ownership.md)
+for registration, dynamic and native consumers. Share the verified locations
+and input identities with the affected workers.
 
 ## Periodic generated cache refresh
 
-The graph index and generated card reports are separate products. Keep generated
+Keep generated
 reports available in the persistent integration checkout, with immutable owner
 artifacts under `generated-owner-cache` in the repository's Git common directory.
 Linked worktrees reuse those keys while keeping their own materialized outputs,
@@ -109,11 +91,9 @@ refresh appear successful. Diagnose it explicitly. A crashed producer can leave
 a lease; confirm its writer has stopped before explicit operator recovery, and
 never clear leases solely because of age.
 
-The hook does not install a scheduled task, fetch or switch Git, refresh SCIP,
-index SpannerCG, acquire the controller's hold, or publish changes. Wire it into
-the existing controller; do not create a competing refresh loop. Its operational
-checkpoint is not a finalization receipt. Keep selected source, indexed source,
-generated-owner state and CI acceptance visible as separate identities.
+The hook operates on the verified source under the controller lock. Its
+checkpoint is separate from finalization. Keep the selected source, candidate
+revision, generated-owner state and CI acceptance visible independently.
 
 ## Shared development and scope
 

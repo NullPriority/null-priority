@@ -18,7 +18,7 @@ Scan past blocked candidates and give prerequisites their consumers' highest pri
 
 ## Scouts
 
-Follow [demand and ownership rules](../../null-priority-card-throughput/references/wave-planning.md). Prepare about 30 eligible Oracle IDs per compatible route and owner with complete obligations, exact source, catalog and fixture identities, SpannerCG source and local changes, dependencies, predicted paths and shared registry intents. Prepare roughly one replacement per two active lanes without reserving the backlog. Give each shared blocker one owner, affected IDs and next action. Reactivate consumers after proof. Require one complete representative before expanding an unproved route.
+Follow [demand and ownership rules](../../null-priority-card-throughput/references/wave-planning.md). Prepare about 30 eligible Oracle IDs per compatible route and owner with complete obligations, exact source, catalog and fixture identities, verified caller paths and local changes, dependencies, predicted paths and shared registry intents. Prepare roughly one replacement per two active lanes without reserving the backlog. Give each shared blocker one owner, affected IDs and next action. Reactivate consumers after proof. Require one complete representative before expanding an unproved route.
 
 ## Authors
 

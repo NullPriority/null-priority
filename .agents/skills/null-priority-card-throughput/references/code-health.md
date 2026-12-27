@@ -15,16 +15,16 @@ precedence over the campaign priority order below.
 ## Ground the work
 
 Use the existing reusable-rules-piece inventory, architecture policy, change-impact
-policy, and source-current graph. The mapper adds a compact code-health overlay to
+policy, and current source files. The mapper adds a compact code-health overlay to
 its mechanic map: actual files/functions, candidate shared owner, callers,
 intentional differences, dependencies, verification selectors and evidence paths.
 Do not create a competing permanent card or ownership database. Fingerprint the
-source; stale graph or detector results require rechecking affected files.
+source and recheck affected files when the implementation or detector changes.
 
 The bootstrap separates source categories and emits bounded Python body/shape
 and static-import candidates. Rust initially receives a file census; inspect
 Rust syntax and dependencies with the selected tools. Failed, capped, or absent
-analysis is unknown. Large functions, graph centrality, code similarity and few
+analysis is unknown. Large functions, caller fan-out, code similarity and few
 visible callers each identify leads, not defects or dead code.
 
 ## Select a bounded improvement

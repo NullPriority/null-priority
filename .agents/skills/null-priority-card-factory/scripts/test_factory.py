@@ -41,6 +41,18 @@ class OperatorTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 factory.capture(None, state, dict(key=action["key"], kind=kind), None)
 
+    def test_author_defaults_and_support_override_use_exact_medium(self):
+        obs = self.data["observations"]
+        obs.update(requested_model="other", requested_effort="high")
+        obs["support"] = [dict(id="map", role="scout", priority=1,
+                               requested_model="other", requested_effort="high")]
+        with patch.object(factory, "qualify", wraps=factory.qualify) as qualify:
+            action, = factory.tick(None, self.db, self.data)["actions"]
+        observed = qualify.call_args.args[3]
+        self.assertEqual(("gpt-6.3-astra", "medium"),
+                         (observed["requested_model"], observed["requested_effort"]))
+        self.assertEqual(("gpt-6.3-astra", "medium"), (action["model"], action["effort"]))
+
     def test_host_override_cannot_authorize(self):
         self.host.return_value = dict(host="critical", max_add=0, governor={})
         self.data["observations"].update(host="green", max_add=10)

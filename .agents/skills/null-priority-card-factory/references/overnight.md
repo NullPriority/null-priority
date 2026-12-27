@@ -8,7 +8,7 @@ On resume, preserve both original clocks. On a fresh run, record setup separatel
 
 **Prepare a runnable queue while the current shift is still producing.** Each scout should map a different demand family. Rank incomplete saved/imported deck demand, then newest Commander releases, then permitted legal gaps. Give prerequisites their inherited priority. Identify high-yield consumers of already proven owners alongside difficult canaries. Record the complete clauses, selectors, shared owner and permission to pass any blocked higher-ranked work. A list of names or an unbound contract is not ready supply.
 
-Use bounded, source-qualified SpannerCG packets. Include the verified index source, local commit and delta, callers, tests and missing edges. Reuse a valid packet until a relevant input changes. Check changed symbols locally. Workers should not each start another graph server to repeat the same lookup. Never reindex, change the watcher or terminate unrelated sessions to manage capacity.
+Have scouts share one [source map](../../null-priority-card-family-consolidation/references/ownership.md) per implementation route. Include the base, worktree commit, local changes, concrete callers, selectors and remaining unknowns. Authors reuse this evidence and verify only changed paths. Use direct local tools for routine analysis. Start specialist tools only for a task that needs them and release them when that task ends.
 
 Prepare one replacement for every two occupied author lanes. Use measured scouting latency and likely completions to raise this buffer if supply runs dry. Prepare clean source-pinned worker checkouts and verify Python, native and catalog readiness before requesting a start where possible. Do not reserve future write paths for speculative work. Serialize Git mutations, then run independent read-only checks outside the transaction. A valid ready receipt applies only to its original checkout and inputs.
 
@@ -34,7 +34,7 @@ Prepare one replacement for every two occupied author lanes. Use measured scouti
 
 ## Calibrate capacity
 
-Measure incremental memory for a real author including tool helpers, shell and graph access. Use a conservative allowance for peak costs. Avoid summing shared pages across processes as though each were private. If cost is unknown omit `resources.model_gib`. The conservative existing governor then applies.
+Measure incremental memory for a real author including shell, local searches and any task-specific helpers. Use a conservative allowance for peak costs. Avoid summing shared pages across processes as though each were private. If cost is unknown omit `resources.model_gib`. The conservative existing governor then applies.
 
 With an explicit measured overhead, two good samples can admit bounded model-only work while at least 6 GiB remains **after** baseline reserves and all projected starts. This grade cannot authorize heavy work, support starts, freezing or publishing. Legacy and heavy work keep the 8 GiB threshold. Below 5 GiB the hard stop still applies. CPU, disk, queue, quota, hold and native limits remain in force. Do not alter the machine, close user processes or change a reservation to force a green sample.
 

@@ -25,13 +25,12 @@ changing refactor catalogues and receipts in the external evidence directory.
 Start with [reusable rules pieces](../architecture/reusable-rules-pieces.md),
 [dependency rules](../architecture/dependency-rules.md), the
 [architecture policy](../../platform/architecture-policy.json), and
-[test-impact policy](../../platform/change-impact-policy.json). Inspect
-`spannercg.json` and any available graph's source revision before querying callers.
-Follow [graph freshness](../../AGENTS.md#graph-freshness) and the
-[SpannerCG reference](../../.agents/skills/null-priority-card-family-consolidation/references/spannercg.md)
-so selected source, checkout/candidate SHA, indexed full SHA, verification time,
-index-build time, and local deltas versus `HEAD` remain distinct.
-A configuration file does not establish that a graph is running or current.
+[test-impact policy](../../platform/change-impact-policy.json). Follow
+[local code navigation](../../AGENTS.md#code-navigation) and the
+[ownership guide](../../.agents/skills/null-priority-card-family-consolidation/references/ownership.md).
+Pin the selected commit and working changes and inspect actual callers before
+drawing conclusions about ownership.
+
 The bootstrap's temporary import graph supplies review candidates; existing
 architecture owners and guards remain authoritative.
 
@@ -48,17 +47,15 @@ external projection of existing piece IDs and implementation
 owners for the queued mechanic families. Reuse the reusable-piece matrix, card
 relations, interaction evidence, architecture policy and impact planner. Do not
 make a second capability or ownership registry or hand-catalog every method in
-the repository. Deterministic source inventories and compiler indexes supply
+the repository. Source inventories and scoped searches supply
 coordinates; semantic review concentrates on the relevant owner groups.
 
 Each inspected owner records its path/symbol and content identity, source commit
-and local delta, indexed revision/query evidence (or explicit unknowns), known
-callers and registration
-entry points, material contract differences, existing witness IDs, matched impact
+and local delta, verified caller locations, registration entry points, material contract differences, existing witness IDs, matched impact
 rules and their policy fingerprint. Keep unknown dynamic/FFI edges explicit.
 The projection may answer owner, consumer, reuse-candidate and test-impact lookups;
 its rows do not grant support, trust or acceptance. Invalidate affected rows when
-source, graph, policy or dependencies change.
+source, policy or dependencies change.
 
 Produce short worker packets from that projection, with the existing interface,
 examples, exclusions, shared prerequisite and write ownership. Store full scans
@@ -86,13 +83,11 @@ that label. Do not infer contributor ownership from module labels.
 | Where is mutation concentrated? | Use the architecture owner's classified write locations, including compatibility adapters and grandfathered debt. Zero unowned findings applies to that detector's vocabulary, not every possible mutation. |
 | Is the workflow cheaper after a pass? | Record one exact CI run's job envelope, failed stage and repeated work. Multiple runs are needed for latency trends; summed overlapping job durations are not elapsed time or CPU use. |
 
-Use source-backed relationships for dependency measurements. For an exported
-graph, check its indexed commit and file hashes before using coordinates, retain
-edge provenance, and compare imported aliases with the source. A conservative
-static import component can include type-only and function-local imports; it is
-not proof of a runtime import failure. A missing indexed edge is not dead-code
-evidence. Exclude unprovenanced relationships when the exporter cannot establish
-their meaning. Report omissions and denominators with every percentage.
+Trace dependencies through imports, aliases and actual registrations. Record
+the source lines and scope of each measurement. Type-only and function-local
+imports may appear in a static cycle. Check runtime behavior before treating it
+as a fault. Investigate dynamic dispatch and native bindings before retiring
+an apparent orphan. Report omissions and denominators with every percentage.
 
 Rank a few owner changes by repeated correction cost, contract fit and useful
 consumer migration. Keep independent test oracles and narrow host protocols when

@@ -12,6 +12,10 @@ from unittest.mock import patch
 import migration as m
 
 
+def raw_change(path, modes=b":100644 100644", status=b"M"):
+    return modes + b" abcdef0 abcdef1 " + status + b"\0" + path + b"\0"
+
+
 class MigrationTests(unittest.TestCase):
     def setUp(self):
         root = Path(self.enterContext(TemporaryDirectory())).resolve()
@@ -222,11 +226,15 @@ class MigrationTests(unittest.TestCase):
         self.next_review = dict(self.review, invocation_id="new-review", commit="6" * 40,
                                 native_sha256=m.hub_evidence.save(artifacts, b"new approval")["sha256"],
                                 tests_sha256=m.hub_evidence.save(artifacts, b"new tests")["sha256"])
-        self.names = (b".agents/skills/null-priority-card-factory/scripts/migration.py\0"
-                      b".agents/skills/null-priority-card-throughput/SKILL.md\0")
+        self.names = (raw_change(b".agents/skills/null-priority-card-factory/scripts/migration.py")
+                      + raw_change(b".agents/skills/null-priority-card-throughput/SKILL.md"))
         self.enterContext(patch.object(m.active_target, "checkout_commit", return_value="6" * 40))
 
         def git(args, **kwargs):
+            if args[2] == "log":
+                for flag in ("--full-history", "--root", "--diff-merges=separate", "--no-renames", "--raw", "-z"):
+                    self.assertIn(flag, args)
+                self.assertEqual("2" * 40 + ".." + "6" * 40, args[-2])
             if args[2] == "diff":
                 self.assertEqual(["2" * 40, "6" * 40], args[-2:])
             return {"merge-base": b"", "log": self.names, "status": b"", "rev-parse": b"3" * 40,
@@ -283,7 +291,7 @@ class MigrationTests(unittest.TestCase):
         with patch.dict(os.environ, CODEX_THREAD_ID="other"), self.assertRaises(ValueError):
             m.upgrade(self.target, self.next_review)
         for outside in (b"quorune/game.py", b".agents/skills/null-priority-card-factory-forged/patch.py"):
-            with patch.object(self, "names", self.names + outside + b"\0"), self.assertRaises(ValueError):
+            with patch.object(self, "names", self.names + raw_change(outside)), self.assertRaises(ValueError):
                 m.upgrade(self.target, self.next_review)
         with patch.object(m.subprocess, "check_output", side_effect=m.subprocess.CalledProcessError(1, "git")):
             with self.assertRaises(ValueError):
@@ -292,3 +300,30 @@ class MigrationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             m.upgrade(self.target, self.next_review)
         self.assertEqual(before, self.ledger.read_bytes())
+
+    def test_upgrade_includes_reviewed_guides_and_both_sides_of_move(self):
+        self.upgrade_fixture()
+        family = b".agents/skills/null-priority-card-family-consolidation/"
+        for path in (b"AGENTS.md", b"docs/development/agent-workflow.md", b"docs/development/code-health.md",
+                     b"docs/extension/card-implementation.md", b"docs/index.md", family + b"SKILL.md",
+                     family + b"references/goal-loop.md", family + b"references/mapping.md"):
+            self.names += raw_change(path)
+        self.names += raw_change(family + b"references/spannercg.md", b":100644 000000", b"D")
+        self.names += raw_change(family + b"references/ownership.md", b":000000 100644", b"A")
+        m.upgrade(self.target, self.next_review)
+
+    def test_upgrade_blocks_unlisted_guides_modes_and_reverted_drift(self):
+        self.upgrade_fixture()
+        bad = b"docs/other.md"
+        guide = b"docs/index.md"
+        family = b".agents/skills/null-priority-card-family-consolidation/"
+        for change in (raw_change(b"AGENTS.md.py"), raw_change(family + b"references/other.md"),
+                       raw_change(bad, b":100644 000000", b"D") + raw_change(guide, b":000000 100644", b"A"),
+                       raw_change(guide, b":100644 000000", b"D") + raw_change(bad, b":000000 100644", b"A"),
+                       raw_change(guide, b":100644 100755"), raw_change(guide, b":120000 000000", b"D"),
+                       raw_change(guide, b":000000 120000", b"A"),
+                       raw_change(b"game.py", b":000000 100644", b"A")
+                       + raw_change(b"game.py", b":100644 000000", b"D")):
+            with self.subTest(change=change), patch.object(self, "names", change + self.names):
+                with self.assertRaisesRegex(ValueError, "outside factory upgrade scope"):
+                    m.upgrade(self.target, self.next_review)

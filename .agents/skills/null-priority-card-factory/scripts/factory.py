@@ -167,11 +167,11 @@ def tick(target, journal, data):
     host = pressure(target, policy, data)
     now = utc()
     observed = dict(data["observations"], **host)
+    from bridge import FACTORY_MODEL, FACTORY_EFFORT
     for job in observed.get("support", []):
-        job.update(requested_model="gpt-6.3-astra",
-                   requested_effort="medium" if job["role"] == "certifier" else "high")
-    observed.update(controller=controller, parent_id=controller, requested_model="gpt-6.3-astra",
-                    requested_effort="high", can_continue=True)
+        job.update(requested_model=FACTORY_MODEL, requested_effort=FACTORY_EFFORT)
+    observed.update(controller=controller, parent_id=controller, requested_model=FACTORY_MODEL,
+                    requested_effort=FACTORY_EFFORT, can_continue=True)
     operator = Dispatcher(journal, policy, guard=lambda s: admission(target, s))
     prepared, blocked = qualify(target, state, data, observed, policy)
     qualified = [job for job in prepared["portfolios"] if job["id"] in observed["admissible"]]

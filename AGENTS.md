@@ -23,23 +23,17 @@ generated evidence for changing measurements.
 
 ## Code navigation
 
-For code questions, debugging and change impact, reuse a valid source/index-bound
-owner lookup or start with one bounded `spannercg_explore` MCP call when available. Use the [repo ID](spannercg.json)
-`NullPriority/null-priority` and the absolute worktree path as `projectPath`
-when required. Ask one focused question or group related symbols and a
-filename. For a flow, name both endpoints. Start with `maxFiles` of 1–3 and
-widen only for a missing dependency. Skip discovery for a known line, literal
-lookup, log or configuration value.
+Start in the actual worktree. Use `git status --short --branch` and
+`git rev-parse HEAD` to identify the source and local edits. Locate definitions,
+registrations, callers and focused tests with `rg -n` or `git grep -n`.
+Group related symbols, narrow the search by directory and inspect only the
+relevant ranges. Follow aliases, dynamic dispatch, manifests and native
+exports where needed. Use `git show` and scoped diffs to compare revisions.
+Share file locations, source identity, local changes and unresolved questions.
+Recheck changed owners before relying on earlier findings. Use the repository
+impact planner and executable tests to verify behavior.
 
-Use the returned source, paths, callers and dependents directly. For a named
-relationship, confirm that the answer contains the requested owner/caller path;
-a symbol count or successful tool response alone does not establish it. Avoid
-rereading unchanged code or dumping entire responses, inventories or logs.
-Keep only relevant excerpts and file locations. Compare the indexed SHA
-with HEAD and check staged, unstaged and untracked files. For changed or
-missing code, read the affected local ranges. Use targeted search for dynamic
-dispatch, excluded files, fixtures and missing callers. A missing edge never
-proves code is unused. If MCP is unavailable, proceed locally.
+For a bounded worked example, see [locating owners and callers](.agents/skills/null-priority-card-family-consolidation/references/ownership.md).
 
 | Work | Start here |
 | --- | --- |
@@ -108,7 +102,7 @@ with a bounded external shortlist rather than a new registry or deletion quota.
   downloaded card data out of Git. Use scoped worktree ownership and inspect
   staged paths before committing.
 
-## Integration checkout and SpannerCG
+## Integration checkout and source selection
 
 For card campaigns across any host or provider, start with the
 [card factory](.agents/skills/null-priority-card-factory/SKILL.md), then read the
@@ -117,23 +111,23 @@ and the [card family consolidation skill](.agents/skills/null-priority-card-fami
 The main chat coordinates. Keep the card-implementation route provider-neutral;
 take worker-count and batch-size tuning from the active campaign plan or
 generated status rather than hardcoding counts here. Support roles count
-separately. Use SpannerCG for ownership and impact, with source/index
-identities and local-delta checks.
+separately. Confirm ownership and impact against the selected commit,
+working files and the affected test plan.
 
 Resolve the selected delivery branch and its live PR base separately. There
 may be at most one active campaign PR; private task branches share it. A
 merged PR is historical. With no open PR, preserve the selected source and
 prepare locally. The next sole PR requires existing publication authority
 and a resolved source/base. Do not automatically merge or substitute the
-default branch. The general graph-tracking fallback below is not campaign
+default branch. The general source-selection fallback below is not campaign
 authority. A host that does not discover `.agents/skills` must read this same
 canonical skill explicitly; do not create another provider-specific copy.
 
-Use one persistent checkout as the local graph writer and consolidation point.
+Use one persistent checkout as the consolidation point.
 Keep task worktrees separate. The checkout has two modes, detached for tracking
 and on a local branch for consolidation. Use the integration controller when
 installed. Without it, follow the same checks manually. Never move a checkout
-containing local work to make it match a graph or remote.
+containing local work to make it match a remote.
 
 ### Select the source
 
@@ -180,7 +174,7 @@ containing local work to make it match a graph or remote.
    with a pinned candidate SHA and explicit queue states (max 1 in-flight push
    per branch; see [coordination](.agents/skills/null-priority-card-family-consolidation/references/coordination.md#nonblocking-asynchronous-publication-lane)).
    Confirm GitHub's head SHA and CI status separately. Release the hold only
-   with a clean, confirmed remote match, then refresh the graph. Retain
+   with a clean, confirmed remote match. Retain
    unpublished branches for explicit recovery if the PR closes mid-session.
 4. Cutover requires separate authorization. Build from the verified consolidation
    commit, record release and browser identities, preserve the previous release
@@ -191,34 +185,18 @@ containing local work to make it match a graph or remote.
    hashes and data continuity after switching. Keep a tested rollback path.
    Publication, CI, deployment and merge are separate outcomes.
 
-### Graph freshness
+### Checkpoint and evidence freshness
 
-The watcher updates only the clean detached checkout and local Omni.
-During a hold the graph stays at the last verified revision. The controller
-verifies the loopback backend, repo ID, indexed commit and sample queries.
-The scheduled refresh interval is an attempt cadence, not guaranteed freshness.
-Report selected source, checkout/candidate and indexed full SHA separately,
-with the last attempt/result, skip reason, successful verification time and actual
-index-build time where observed; otherwise record unknown or unavailable.
-Source selection or a new verification timestamp alone does not prove that the
-graph was rebuilt. Changing `projectPath` does not index that tree. While a
-candidate is frozen in the controller checkout, assemble its successor in a
-different worktree. Refresh
-at clean accepted checkpoints through the controller; local indexing during a
-hold requires an explicitly supported checkpoint operation. Keep its indexed
-local source identity distinct from the remote publication identity.
-Follow the [compiler coverage workflow](docs/development/agent-workflow.md#local-spannercg-census).
-Readers must not reindex, change MCP settings or bypass SCIP guards.
-Use the impact plan and executable tests for verification.
+Record the selected remote head, local candidate commit and tree, and any
+authorized working changes separately. Keep the candidate immutable during
+verification. Assemble successor work in a separate worktree. Recheck the
+merge base, changed paths, affected registrations and fenced inputs before
+reusing findings. Keep one writer for shared outputs.
 
-The controller may warm generated reports after a verified source refresh using
-the [generated cache hook](docs/development/agent-workflow.md#periodic-generated-cache-refresh).
-Keep its existing writer lock and hold checks active. The hook reuses immutable
-owner artifacts shared by linked worktrees; it does not update the graph,
-manually maintained history, or acceptance evidence. Ordinary implementation
-and consolidation loops request only the reports they need and reuse matching
-owner keys. Do not bootstrap the corpus or run complete finalization on every
-checkpoint, Markdown edit, or unchanged watcher attempt.
+Use the [generated cache procedure](docs/development/agent-workflow.md#periodic-generated-cache-refresh)
+for required reports. Reuse immutable artifacts only when all declared inputs
+match. Keep generated history and acceptance evidence tied to their original
+sources. Run full finalization at the appropriate gate.
 
 ## Local checks
 

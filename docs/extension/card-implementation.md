@@ -43,11 +43,10 @@ Use the current generated reusable-piece indexes after you have the card, an
 ability ID, a capability, or a residual. Obtain artifact-delivered outputs through
 the existing workflow when absent. These commands describe their pinned report snapshot.
 Compare them with a fresh pinned-source compile and audit when working on changes.
-When consulting SpannerCG for callers or owners, follow
-[graph freshness](../../AGENTS.md#graph-freshness) and the
-[SpannerCG reference](../../.agents/skills/null-priority-card-family-consolidation/references/spannercg.md)
-to keep selected source, checkout/candidate SHA, indexed full SHA, verification
-time, index-build time, and local deltas distinct.
+For callers and owners, follow
+[local code navigation](../../AGENTS.md#code-navigation) and the
+[ownership guide](../../.agents/skills/null-priority-card-family-consolidation/references/ownership.md).
+Verify the current implementation, its registration and a behavioral witness.
 
 ```powershell
 .\.venv\Scripts\python.exe simctl.py card pieces "Marionette Apprentice"
@@ -96,7 +95,7 @@ registration and deterministic generation belong to the integration hub.
 The assignment records the chosen route: extend existing parsing, compose
 existing typed pieces, add a missing reusable operation, or use a justified
 reviewed override. Include the owner's path/symbol, a working consumer, intentional
-semantic differences, exact source/graph identities, write claims, prerequisite
+semantic differences, source revision and local patch, write claims, prerequisite
 contract and applicable impact-policy evidence. A graph or detector lead alone
 does not justify a new abstraction or prove an owner is unused.
 

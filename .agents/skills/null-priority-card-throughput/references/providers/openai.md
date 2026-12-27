@@ -4,7 +4,7 @@ Load only for an OpenAI-led campaign. Keep the common skill, queue and acceptanc
 
 ## Resolve the live model inventory
 
-Follow the user's explicit model, effort and speed first. Record the actual model, reasoning effort and service tier separately. For an Astra team request, retain the requested Persistent coordinator, High workers and Extra High difficult mechanics or repairs when available. Standard speed is independent of effort. Native agents sharing the root's tier inherit changes on subsequent turns. The exact independent review contract below still applies. When the user has not selected a worker family, use these defaults and compare versions numerically within each family.
+Follow the user's explicit model, effort and speed first. Record the actual model, reasoning effort and service tier separately. For continuous Astra factory runs use a Persistent coordinator and Medium workers. Reserve the independent Medium certifier. Record the reason for an explicitly authorized higher-effort exception before dispatch and keep the bridge, proposal and observed controls consistent. Standard speed is independent of effort. Native agents sharing the root's tier inherit changes on subsequent turns. The exact independent review contract below still applies. When the user has not selected a worker family, use these defaults and compare versions numerically within each family.
 
 | Role | Model selection | Normal effort |
 | --- | --- | --- |

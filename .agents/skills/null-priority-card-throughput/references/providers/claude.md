@@ -29,6 +29,6 @@ The portable entry point is the conditional card-campaign instruction in the rep
 
 If a compatibility bridge is needed, preserve existing instructions and have `CLAUDE.md` import `@AGENTS.md`. Do not import the full skill eagerly, duplicate its body in `.claude/skills`, rely on Windows symlinks, or promise slash-command discovery from `.agents/skills`. Explicitly reading the canonical skill and this reference works when automatic discovery is unavailable. Inspect before adding any bridge; do not overwrite an existing instruction file.
 
-SpannerCG cadence, whole-batch reconciliation, testing, cleanup and provider handoff use the common workflow. Give each child a fresh bounded brief and applicable repository instructions, not all provider references or the parent transcript. Preserve unfinished IDs on limits, timeouts and context resets.
+Source mapping, whole-batch reconciliation, testing, cleanup and provider handoff use the common workflow. Give each child a fresh bounded brief and applicable repository instructions, not all provider references or the parent transcript. Preserve unfinished IDs on limits, timeouts and context resets.
 
 Host guidance: [skills](https://code.claude.com/docs/en/skills), [subagents](https://code.claude.com/docs/en/sub-agents), [model configuration](https://code.claude.com/docs/en/model-config), [project memory](https://code.claude.com/docs/en/memory). Documentation describes supported mechanisms; actual host access and settings must still be observed.

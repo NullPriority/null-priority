@@ -17,7 +17,7 @@ Load only your host reference, [OpenAI](references/providers/openai.md), [Gemini
 
 Coordinators and mappers use [wave planning](references/wave-planning.md) and [throughput tuning](references/throughput-tuning.md). Reconcile claimed and blocked IDs first. Prioritize imported and saved decks, newest Commander products, then other eligible legal gaps. Prerequisites inherit priority. Preserve unknowns. Separate new eligibility from repairs of already trusted cards.
 
-Use bounded SpannerCG queries for owners and callers. Record the index source and local delta, share findings and recheck changed consumers. Keep one unsealed portfolio per owner. Prove one complete representative before expanding an unproved route. Use the measured host capacity and approval limit.
+Use [local source tracing](../null-priority-card-family-consolidation/references/ownership.md) for owners and callers. Pin the source and local delta, share findings and recheck changed consumers. Keep one unsealed portfolio per owner. Prove one complete representative before expanding an unproved route. Use the measured host capacity and approval limit.
 
 ## Staff and size the work
 

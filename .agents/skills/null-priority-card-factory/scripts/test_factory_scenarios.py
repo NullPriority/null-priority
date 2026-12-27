@@ -33,7 +33,7 @@ def event(action, kind, seconds, **extra):
             source = {"working": "signed_progress", "checkpoint": "hub"}.get(kind, "rollout")
             row.update(invocation_id="turn-" + action["key"], observation_source=source)
     if kind == "started":
-        row.update(model="gpt-6.3-astra", effort="medium" if action["role"] == "certifier" else "high")
+        row.update(model="gpt-6.3-astra", effort="medium")
     return {**row, **extra}
 
 
@@ -49,7 +49,7 @@ class FactoryScenarios(unittest.TestCase):
         self.policy = resolve({}, {"native_limit": 16})
         self.dispatcher = Dispatcher(self.journal, self.policy)
         self.obs = dict(controller="synthetic", parent_id="synthetic-parent", can_continue=True,
-                        native_limit=16, requested_model="gpt-6.3-astra",
+                        native_limit=16, requested_model="gpt-6.3-astra", requested_effort="medium",
                         host="green", qualified=10,
                         queues={"default": dict(ready=0, integration=0, successor=0)})
 

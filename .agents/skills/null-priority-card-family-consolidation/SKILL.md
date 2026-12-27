@@ -15,7 +15,7 @@ does not complete an implementation request.
 | Assignment | Read |
 | --- | --- |
 | Set or resume a recurring consolidation goal | [Goal loop](references/goal-loop.md) |
-| Find an owner, verify a caller or plan impact | [SpannerCG](references/spannercg.md) |
+| Find an owner, verify a caller or plan impact | [Ownership and callers](references/ownership.md) |
 | Identify a family and its existing owner | [Mapping](references/mapping.md) |
 | Implement or migrate consumers | [Implementation](references/implementation.md) |
 | Coordinate claims, packets and handoffs | [Coordination](references/coordination.md) |
@@ -44,8 +44,8 @@ checkpoints as you continue under the existing authorization.
 
 1. Follow root and scoped `AGENTS.md`, `ARCHITECTURE.md`, the existing
    [code-health guide](../../../docs/development/code-health.md), and the
-   authoritative ownership/impact policies. Reuse a source-current graph when
-   available; inspect dynamic, missing and changed edges directly.
+   authoritative ownership/impact policies. Trace the relevant definitions and
+   callers in the current worktree, including dynamic and native consumers.
 2. Record the exact baseline, current patch identity, owned paths, target and
    current user authorization outside Git. Preserve other workers' edits. Do not
    infer publication, persistent campaigns, installation or CI permission.

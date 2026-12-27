@@ -44,7 +44,7 @@ Start with cheap checks for failures that can invalidate a long run. Try collect
 | Compiler, native code or generated inputs | Check compiler identity and the declared transition, schema and migration readers, generated consumers and native source fingerprints. Build one matching native artifact for the combined inputs. Never infer compatibility solely from an unchanged ABI. |
 | Candidate and publication | Derive focused obligations with the previous checkpoint as the explicit base. Retain the cumulative PR comparison and final combined wave. Recheck the current remote, exact reviewed commit, hooks, required CI jobs and actual repair lead time. |
 
-Use bounded SpannerCG lookups for related owners and consumers. Pin the index SHA and compare affected local changes. Share reusable findings and retain valid owner caches. Batch old-source reads and verify that both worktree and merge-base plans keep the same symbols, paths and checks, including deletion and failure cases. Keep private data and case-level logs outside Git.
+Trace related owners and consumers with scoped searches and Git diffs. Pin the worktree commit and check local changes. Share reusable findings and retain valid owner caches. Batch old-source reads and verify that both worktree and merge-base plans keep the same symbols, paths and checks, including deletion and failure cases. Keep private data and case-level logs outside Git.
 
 ## Keep work moving
 

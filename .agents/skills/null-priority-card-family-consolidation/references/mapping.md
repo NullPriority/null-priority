@@ -19,10 +19,10 @@ Inspect a few real consumers and one material boundary case before widening.
 Read canonical owners and their actual callers, not only the implementation being
 removed. Keep independent legality and expected-result authorities independent.
 
-Use source-current graph queries for a bounded flow. Record indexed revision and
-local changes. Supplement missing edges with literal/import searches for registry
-keys, discovery globs, manifests, plugins, fixture declarations and FFI exports.
-A missing edge or text-search caller never establishes dead code.
+Use [local ownership tracing](ownership.md) to connect each caller to its
+implementation. Verify the checkout, local changes and pinned inputs. Trace
+registry keys, discovery globs, manifests, plugins, fixtures and FFI exports
+before drawing conclusions about unused code.
 
 ## Compare contracts, not just shapes
 

@@ -28,6 +28,7 @@ class BridgeTests(unittest.TestCase):
         self.enterContext(patch.object(bridge, "_claims_path", return_value=claims))
         f.context["governor"] = dict(governor.evaluate(25, 20, 80, 0, 2, 10, 1), model_max_add=4)
         f.settings["identity"]["campaign_id"] = f.home.name
+        f.settings["run"]["runtime"]["effort"] = "medium"
         f.settings["run"].update(proven_batch_target=2, proven_batch_max=2)
         f.state["cards"] = f.state["cards"][:2]
         prior = seal("deck", status="accepted")
@@ -74,7 +75,7 @@ class BridgeTests(unittest.TestCase):
                              observed=1000, predecessor_refs={prior["batch_id"]: hub.save(f.artifacts, prior)})
         self.step = dict(ids=ids, writes=writes)
         self.action = dict(role="author", key="k", lane="lane", kind="spawn", source=source, lease_key="k",
-                           requested_model="gpt-6.3-astra", requested_effort="high",
+                           requested_model="gpt-6.3-astra", requested_effort="medium",
                            index=0, portfolio=dict(owner="deck", route="known", source=source,
                                                    checkpoints=[self.step]))
         self.journal = Journal(f.home / "journal")
@@ -108,7 +109,7 @@ class BridgeTests(unittest.TestCase):
         self.evidence["worktree"] = str(tree)
         self.worker = {"HEAD": new, "--git-common-dir": str(f.home), "--show-toplevel": str(tree),
                        "--untracked-files=all": ""}
-        self.delta = {"log": b".agents/skills/null-priority-card-factory/scripts/bridge.py\0",
+        self.delta = {"log": b":100644 100644 abcdef0 abcdef1 M\0.agents/skills/null-priority-card-factory/scripts/bridge.py\0",
                       "merge-base": b"", "rev-parse": b"e" * 40, "status": b"",
                       "--name-only": b"", "--binary": b"skill changes"}
 
@@ -160,7 +161,7 @@ class BridgeTests(unittest.TestCase):
     def test_upgrade_rejects_unverified_changes_and_dirty_or_unrelated_worker(self):
         self.upgrade()
         for fields, changes in [
-            (self.delta, {"log": self.delta["log"] + b"quorune/card.py\0"}),
+            (self.delta, {"log": self.delta["log"] + b":100644 100644 abcdef0 abcdef1 M\0quorune/card.py\0"}),
             (self.delta, {"merge-base": None}), (self.delta, {"--binary": b"unreviewed"}),
             (self.delta, {"status": b"dirty"}), (self.delta, {"--name-only": b"rules/deck.py"}),
             (self.worker, {"HEAD": "b" * 40}), (self.worker, {"--untracked-files=all": "dirty"}),
@@ -250,7 +251,15 @@ class BridgeTests(unittest.TestCase):
             bridge.recover(self.f.target, row)
 
     def test_wrong_author_runtime_never_consumes_approval(self):
-        self.f.settings["run"]["runtime"]["effort"] = "medium"
+        self.f.settings["run"]["runtime"]["effort"] = "high"
+        with self.assertRaisesRegex(ValueError, "author runtime"):
+            self.admit()
+        self.assertNotIn("action_started", self.f.ledger.read_text(encoding="utf8"))
+
+    def test_matching_high_request_cannot_start_new_approval(self):
+        self.action["requested_effort"] = "high"
+        self.reserve()
+        self.f.settings["run"]["runtime"]["effort"] = "high"
         with self.assertRaisesRegex(ValueError, "author runtime"):
             self.admit()
         self.assertNotIn("action_started", self.f.ledger.read_text(encoding="utf8"))

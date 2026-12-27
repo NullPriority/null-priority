@@ -11,7 +11,7 @@ Name the mechanic or next-card route, the repeated decision and the deliverable.
 For example, **Make the next card using this choice easier to add. Migrate two
 named consumers to the existing typed choice owner and leave the next card's route
 and exact witness in the checkpoint.** Record the write scope, execution mode,
-target, baseline commit and tree, current patch identity, and source and graph pins.
+target, baseline commit and tree, current patch identity, and source and test input pins.
 State what evidence would satisfy the goal.
 
 Use the user's requested duration, deadline, or completion goal. This can
@@ -22,7 +22,7 @@ limit or user deadline.
 
 ## Work the next ready chunk
 
-1. **Find.** Use the [SpannerCG route](spannercg.md) and existing code-health
+1. **Find.** Use the [ownership guide](ownership.md) and existing code-health
    inventory, reusable-piece catalog and candidate template. Rank up to ten live
    contract candidates by next-card fit, repeated edit cost, known consumers and
    verification burden. A ready candidate has an owner, real consumers, a
@@ -60,7 +60,7 @@ acceptance, or inferred token or runtime savings.
 ## Resume or stop cleanly
 
 Save the selected target and checkout path, base and candidate commit/tree,
-complete patch identity including additions, index SHA, local delta, owned paths,
+complete patch identity including additions, owned paths,
 review state and evidence locations. On resume, compare those pins with actual
 source and recheck affected bindings, callers and witnesses. Invalidate affected
 evidence when source, policy or inputs change. Keep the candidate frozen during
