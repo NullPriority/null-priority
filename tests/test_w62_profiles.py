@@ -5,7 +5,7 @@ from common import keep_all, resolve_pinned_card_db, register_current_fixture_pr
 from native_database_fixture import finish_native_database, native_database_teardown
 from engine_advance_support import clear_engine_priority
 from scenario_protocol_fixture import accepted_action
-from test_bound_effect_programs import BoundEffectProgramRuntimeTests as Harness
+import test_bound_effect_programs as bound
 from quorune.card_programs.binding import bind_semantic_program_runtime, bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.oracle_ir import compile_oracle_card
@@ -68,20 +68,20 @@ class W62ProfileControls(unittest.TestCase):
         if occupied:
             engine.move_card(commander.object_id, 'battlefield', controller='B', log=False)
         hand = len(actor.zones['hand'])
-        spell = Harness.add(self, engine, self.record.name, seat='A', zone='hand')
-        offer = Harness.ready(self, session, spell, {'C': 2, 'U': 1})
-        Harness.checkpoint(self, session)
+        spell = bound.BoundEffectProgramRuntimeTests.add(self, engine, self.record.name, seat='A', zone='hand')
+        offer = bound.BoundEffectProgramRuntimeTests.ready(self, session, spell, {'C': 2, 'U': 1})
+        bound.BoundEffectProgramRuntimeTests.checkpoint(self, session)
         accepted_action(self, session.act, 'pilot:A',
                         {'action_id': offer['id'], 'targets': ['B'], 'pay': 'auto'})
         self.assertEqual(['B'], session.state.stack[-1].targets)
-        session = Harness.replay(self, session, load=True)
+        session = bound.BoundEffectProgramRuntimeTests.replay(self, session, load=True)
         self.assertEqual(mode, session.state.config.effective_profile(len(session.state.players)))
         self.assertEqual('commander_review', session.state.config.review_profile)
-        self.assertIsNone(Harness.resolve(self, session))
+        self.assertIsNone(bound.BoundEffectProgramRuntimeTests.resolve(self, session))
         self.assertEqual('command', session.state.cards[commander.object_id].zone)
         self.assertEqual('graveyard', session.state.cards[spell.object_id].zone)
         self.assertEqual(hand + 1, len(session.state.players['A'].zones['hand']))
-        Harness.replay(self, session, load=True)
+        bound.BoundEffectProgramRuntimeTests.replay(self, session, load=True)
 
     def _strict_binding(self, semantics, profile):
         ir = compile_oracle_card(self.record, capability_registry=self.registry, capability_profile=profile)
