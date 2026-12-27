@@ -575,9 +575,33 @@ def _domain_capabilities(operation):
     return ()
 
 
+def turn_reversal_domain_handler():
+    """Bind the typed instruction before crossing the existing immutable domain port."""
+    from .turn_direction import ReverseTurnOrderHandler
+
+    class RoutedTurnReversal(ReverseTurnOrderHandler):
+        __slots__ = ()
+
+        def lower(self, effect, context):
+            typed = super().lower(effect, context)
+            intent, = typed.intents
+            request = DomainEffectIntent(
+                actor=intent.actor, operation=self.operation, reason=context.default_reason,
+                effect=FrozenMap({
+                    "op": self.operation, "version": self.schema_version,
+                    "stack_ref": intent.stack_ref, "source_id": intent.source_id,
+                    "source_logical_id": intent.source_logical_id,
+                }),
+            )
+            return IntentPlan(operation=self.operation, handler_id=self.handler_id, intents=(request,))
+
+    return RoutedTurnReversal()
+
+
 DOMAIN_EFFECT_HANDLERS = tuple(
     DomainEffectHandler(operation=operation, contract=contract, capability_dependencies=_domain_capabilities(operation))
     for operation, contract in effect_operation_contracts()
-    # The exchange has an announced-pair choice owner. Only its bound commit uses the domain sink.
-    if operation not in {"bounce", "destroy", "mill", "create_compiled_emblem", "exchange_text_boxes_duration"}
+    # These bespoke handlers send only their bound commits through the domain sink.
+    if operation not in {"bounce", "destroy", "mill", "create_compiled_emblem", "exchange_text_boxes_duration",
+                         "reverse_turn_order"}
 )

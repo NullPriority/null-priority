@@ -125,6 +125,7 @@ EFFECT_FAMILY_CONTRACTS = (
                 "time_travel",
                 "energy",
                 "extra_turn",
+                "reverse_turn_order",
                 "grant_ability_marker",
                 "grant_ability_fragment",
                 "protection_from_everything_until_next_turn",

@@ -292,10 +292,12 @@ def _damage_controllers(state):
 
 def _observe_mandatory_position(host, signature, cursor, *, family, reason, controllers):
     state = host.state
+    from .turn_direction import directed_roster
+
     # Only these closed proof families certify steps with no voluntary choices.
     observed, decision = state.mandatory_linked_loop.observe_trace(
         signature, cursor, family=family, trace=LoopTrace(),
-        turn_order=state.turn_order, active_player=state.active_player,
+        turn_order=directed_roster(state), active_player=state.active_player,
     )
     if decision is not None and decision.draw:
         from .state_based_execution import OutcomeRoster, commit_effect_outcomes
