@@ -671,11 +671,11 @@ class TokenCopyBatchNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(spec.target_schema, program.target_schema)
         self.assertEqual((spec.to_effect(),), tuple(program.effects))
         self.assertIn(ANNOUNCED_OPPONENT_COPY_BATCH_CAPABILITY, program.capability_dependencies)
-        for schema in (None, {**program.target_schema, "controller_relation": "any"},
+        for schema_index, schema in enumerate((None, {**program.target_schema, "controller_relation": "any"},
                        {**program.target_schema, "retain_controller": False},
                        {key: value for key, value in program.target_schema.items()
-                        if key not in {"distinct_controllers", "retain_controller"}}):
-            with self.subTest(schema=schema):
+                        if key not in {"distinct_controllers", "retain_controller"}})):
+            with self.subTest(schema_index=schema_index):
                 changed = replace(program, target_schema=schema)
                 bound = bind_semantic_program_runtime(changed, capability_registry=self.registry, profile="commander_review")
                 self.assertFalse(bound["strict"], bound)

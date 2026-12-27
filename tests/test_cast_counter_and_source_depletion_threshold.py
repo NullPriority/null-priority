@@ -66,14 +66,14 @@ class CastCounterAndSourceDepletionThresholdTests(InheritedNativeFixture, unitte
         self.assertEqual((2, "depletion", 3, "$source.depletion_counter_count"),
                          (sacrifice["schema_version"], sacrifice["counter"],
                           sacrifice["minimum"], sacrifice["observed"]))
-        for text in (
+        for clause_index, text in enumerate((
             record.oracle_text.replace("an opponent", "a player", 1),
             record.oracle_text.replace("three or more", "exactly three", 1),
             record.oracle_text.replace("depletion counter", "charge counter"),
             record.oracle_text.replace("and put", ". If you do, put", 1),
             record.oracle_text + " Invent an unsupported instruction.",
-        ):
-            with self.subTest(text=text):
+        )):
+            with self.subTest(clause_index=clause_index):
                 ir = compile_oracle_card(replace(record, oracle_text=text), capability_registry=self.registry,
                                         capability_profile=PROFILE)
                 self.assertFalse(any(CAPABILITY in n.capability_dependencies for f in ir.faces for n in f.nodes)

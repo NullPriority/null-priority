@@ -120,7 +120,7 @@ class FixedEntryReturnTriggerRuntimeTests(FixedTriggerRuntimeFixture, unittest.T
 
         self.assertEqual(ARTIFACT_RETURN_DEPENDENCIES, node(SimpleNamespace(**base)))
         self.assertEqual(ARTIFACT_RETURN_DEPENDENCIES, checked_entry_return_runtime_dependencies(SimpleNamespace(**base)))
-        for change in (
+        for change_index, change in enumerate((
             {"event": "spell.cast"}, {"event_condition": None}, {"active_zone": "hand"},
             {"event_condition": {**base["event_condition"], "value": "$target.0"}},
             {"trigger_limit": 1}, {"cost_schema": {}}, {"handlers": [{"op": "bounce"}]},
@@ -132,8 +132,8 @@ class FixedEntryReturnTriggerRuntimeTests(FixedTriggerRuntimeFixture, unittest.T
             *({"target_schema": {**schema, field: value}} for field, value in (
                 ("up_to", True), ("up_to", 2), ("count", 1), ("types_any", ["artifact"]),
                 ("controller_relation", "opponent"), ("source_exclusion", 1))),
-        ):
-            with self.subTest(change=change):
+        )):
+            with self.subTest(change_index=change_index):
                 candidate = SimpleNamespace(**{**base, **change})
                 if "effects" in change or "target_schema" in change:
                     self.assertFalse(node(candidate))
@@ -359,10 +359,10 @@ class FixedEntryReturnTriggerRuntimeTests(FixedTriggerRuntimeFixture, unittest.T
         native, game, source, target = entry_game(self, 422132)
         second = native.add(game.engine, "Grizzly Bears")
         enter(native, game, source)
-        for fields in ({"targets": [target.ref, second.ref]}, {"targets": [target.ref] * 2},
+        for target_set_index, fields in enumerate(({"targets": [target.ref, second.ref]}, {"targets": [target.ref] * 2},
                        {"targets": ["stale-reference"]}, {"targets": [target.ref], "quantity": 2},
-                       {"targets": [game.state.cards[source.object_id].ref]}):
-            with self.subTest(fields=fields):
+                       {"targets": [game.state.cards[source.object_id].ref]})):
+            with self.subTest(target_set_index=target_set_index):
                 self._entry_denied(game, "pilot:A", {"action_id": "choose", **fields})
         announce(native, game, second)
         self._entry_finish(native, game, source, second, 0)

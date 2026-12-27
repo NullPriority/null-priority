@@ -174,15 +174,15 @@ class B2W7VariableBestowTests(unittest.TestCase):
 
         # Negative: malformed VariableManaBestowSpec descriptors fail closed.
         raw = spec.to_dict()
-        for mutation in (
+        for mutation_index, mutation in enumerate((
             {"schema_version": 1},
             {"x_symbols": 2},
             {"x_symbols": 0},
             {"ability_id": "ab2"},
             {"cost_text": "{3}{G}"},
             {"mana_cost": {**raw["mana_cost"], "G": 1}},
-        ):
-            with self.subTest(mutation=mutation):
+        )):
+            with self.subTest(mutation_index=mutation_index):
                 with self.assertRaises(BestowError):
                     VariableManaBestowSpec.from_dict({**raw, **mutation})
 

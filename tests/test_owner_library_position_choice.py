@@ -165,9 +165,9 @@ class OwnerLibraryPositionChoiceTests(InheritedNativeFixture, unittest.TestCase)
                        {"types_none": []}, {"zones": ["stack"]}):
             with self.subTest(schema=change):
                 self.assertFalse(required(target={**schema, **change}))
-        for change in ({"player": "$controller"}, {"card": "$target.1"}, {"schema_version": True},
-                       {"player": {**leaf["player"], "index": False}}, {"amount": 1}):
-            with self.subTest(effect=change):
+        for effect_index, change in enumerate(({"player": "$controller"}, {"card": "$target.1"}, {"schema_version": True},
+                       {"player": {**leaf["player"], "index": False}}, {"amount": 1})):
+            with self.subTest(effect_index=effect_index):
                 self.assertFalse(required(effect={**leaf, **change}))
 
     def test_ordinalempower_cast_and_entry(self):
@@ -210,8 +210,8 @@ class OwnerLibraryPositionChoiceTests(InheritedNativeFixture, unittest.TestCase)
     def test_ordinalempower_other_nonland_filter(self):
         game, source, victim = self._plan_scene(58103)
         self._plan_entry(game, source)
-        for refs in ([game.state.cards[source.object_id].ref], ["LAND"], ["SECRET"], [victim.ref, "ALTERNATE"]):
-            with self.subTest(targets=refs):
+        for target_set_index, refs in enumerate(([game.state.cards[source.object_id].ref], ["LAND"], ["SECRET"], [victim.ref, "ALTERNATE"])):
+            with self.subTest(target_set_index=target_set_index):
                 assert_rejected_action_preserves_state_hash(
                     self, game, "pilot:A", {"action_id": "choose", "targets": refs})
         self.target(game, "A", [victim.ref])
@@ -289,8 +289,8 @@ class OwnerLibraryPositionChoiceTests(InheritedNativeFixture, unittest.TestCase)
 
     def test_ordinalempower_noncast_entry_and_blink(self):
         game, source, target = self._plan_scene(58112, source_zone="exile")
-        for targets in ([], [target.ref]):
-            with self.subTest(targets=targets):
+        for target_set_index, targets in enumerate(([], [target.ref])):
+            with self.subTest(target_set_index=target_set_index):
                 old = game.state.cards[source.object_id].logical_object_id
                 game.engine.permissions.invalidate_current()
                 game.state.pending_decision = None

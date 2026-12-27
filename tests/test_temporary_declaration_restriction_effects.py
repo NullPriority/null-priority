@@ -836,18 +836,18 @@ class TemporaryDeclarationRestrictionRuntimeTests(unittest.TestCase):
         self.assertNotIn(target.ref, domains)
         self.assertIn(free_attacker.ref, domains)
         internal_identities = {
-            effect.effect_id,
-            effect.source_id,
-            target.object_id,
-            target.logical_object_id,
+            "effect": effect.effect_id,
+            "source": effect.source_id,
+            "object": target.object_id,
+            "logical_object": target.logical_object_id,
         }
         for seat in ("A", "B", "C", "D"):
             rendered = json.dumps(
                 session.packet(f"pilot:{seat}", full=True),
                 sort_keys=True,
             )
-            for identity in internal_identities:
-                with self.subTest(seat=seat, identity=identity):
+            for field, identity in internal_identities.items():
+                with self.subTest(seat=seat, field=field):
                     self.assertNotIn(identity, rendered)
             self.assertNotIn("continuous_effects", rendered)
 
@@ -1129,11 +1129,11 @@ class GroupDeclarationCompilerTests(unittest.TestCase):
                 zones=("battlefield",), types_all=("creature",), keywords_none=("flying",), controller="B"))
         self.assertEqual(2, live.to_dict()["schema_version"])
         self.assertEqual(live, ResolutionDeclarationRuleEffect.from_dict(live.to_dict()))
-        for changed in (
+        for change_index, changed in enumerate((
             {"schema_version": True}, {"schema_version": 1}, {"live_query": None},
             {"locked_objects": old.to_dict()["locked_objects"]}, {"extra": True},
-        ):
-            with self.subTest(changed=changed), self.assertRaises(ContinuousEffectError):
+        )):
+            with self.subTest(change_index=change_index), self.assertRaises(ContinuousEffectError):
                 ResolutionDeclarationRuleEffect.from_dict({**live.to_dict(), **changed})
         for query in (
             ObjectQuerySpec(zones=("hand",), types_all=("creature",)),
@@ -1542,8 +1542,8 @@ class GroupDeclarationRuntimeTests(unittest.TestCase):
             {"set": spec.to_dict(), "cards": []},
             {"cards": [], "restriction": "arbitrary"},
         )
-        for recipients in malformed:
-            with self.subTest(recipients=recipients):
+        for recipient_set_index, recipients in enumerate(malformed):
+            with self.subTest(recipient_set_index=recipient_set_index):
                 before = authoritative_state_hash(session.state)
                 with self.assertRaises(GameRuleError):
                     session.engine.apply_effect({

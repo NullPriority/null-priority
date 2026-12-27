@@ -939,12 +939,12 @@ class UpkeepExileTypeTokensTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(bound["strict_capability_ready"], bound)
         program, = (row for row in runtime_registry.programs_for_oracle(record.oracle_id)
                     if UPKEEP_EXILE_TYPE_TOKENS_CAPABILITY in row.capability_dependencies)
-        for mutation in (
+        for mutation_index, mutation in enumerate((
             {"event_condition": None},
             {"effects": ({**program.effects[0], "count": 3},)},
             {"effects": ({**program.effects[0], "duration": "until_end_of_next_turn"},)},
-        ):
-            with self.subTest(mutation=mutation):
+        )):
+            with self.subTest(mutation_index=mutation_index):
                 refused = bind_semantic_program_runtime(replace(program, **mutation),
                                                          capability_registry=self.registry, profile=PROFILE)
                 self.assertFalse(refused["strict"], refused)

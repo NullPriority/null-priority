@@ -775,9 +775,9 @@ class FixedCounterPlacementSetRuntimeTests(unittest.TestCase):
         self.assertEqual("Scute Swarm", identity["rules_name"])
         self.assertEqual(identity, validate_semantic_intent_identity(kind, identity))
         self.assertNotIn("rules_name", semantic_intent_identity(base)[1])
-        for fields in (dict(rules_name=" "), dict(rules_name=True), dict(amount=True),
-                       dict(counter_name="charge"), dict(spec=self.creature_set(PermanentControllerRelation.ANY))):
-            with self.subTest(fields=fields), self.assertRaises(ValueError):
+        for fields_index, fields in enumerate((dict(rules_name=" "), dict(rules_name=True), dict(amount=True),
+                       dict(counter_name="charge"), dict(spec=self.creature_set(PermanentControllerRelation.ANY)))):
+            with self.subTest(fields_index=fields_index), self.assertRaises(ValueError):
                 replace(intent, **fields)
         engine = self.session(12280873).engine
         self.add_permanent(engine, name="Scute Swarm", seat="A", ref="named-unauthorized")

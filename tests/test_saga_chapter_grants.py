@@ -159,11 +159,11 @@ class SagaChapterGrantCompilerTests(unittest.TestCase):
         )
 
     def test_missing_source_and_outside_duration_do_not_lower(self):
-        for record in (
+        for record_index, record in enumerate((
             replace(self.record, type_line="Enchantment"),
             replace(self.record, oracle_text=self.record.oracle_text + " until end of turn."),
-        ):
-            with self.subTest(record=record):
+        )):
+            with self.subTest(record_index=record_index):
                 ir = self.compile(record)
                 self.assertTrue(ir.material_residuals)
                 self.assertFalse(any(node.effects for node in ir.faces[0].nodes))
@@ -455,18 +455,18 @@ class SagaChapterGrantTests(unittest.TestCase):
                                     for blocker in residual.blockers))
 
     def test_sagacohort_altered_typed_programs(self):
-        for program in (cohort_program(), cohort_program(cohort_fragment(), 1), cohort_program(cohort_fragment(), 2)):
+        for program_index, program in enumerate((cohort_program(), cohort_program(cohort_fragment(), 1), cohort_program(cohort_fragment(), 2))):
             self.assertEqual(program.capability_dependencies, saga_chapter_grant_runtime_dependencies(program))
             effect, = program.effects
             for change in ({"duration": "permanent"}, {"player": "$opponent"}, {"keywords": ["Trample"]},
                            {"counter": {}}, {"schema_version": True}, {"query": {"zones": ["graveyard"]}}):
-                with self.subTest(change=change), self.assertRaises(ValueError):
+                with self.subTest(change=change, program_index=program_index), self.assertRaises(ValueError):
                     saga_chapter_grant_runtime_dependencies(SimpleNamespace(
                         **{**vars(program), "effects": ({**effect, **change},)}))
             for change in ({"event": "saga.chapter.4"}, {"event_condition": {}}, {"target_schema": {}},
                            {"ability_id": "trigger:front:n4"}, {"provenance": {}},
                            {"cost_schema": {}}, {"effects": ()}, {"handlers": ({"op": "draw"},)}):
-                with self.subTest(change=change), self.assertRaises(ValueError):
+                with self.subTest(change=change, program_index=program_index), self.assertRaises(ValueError):
                     saga_chapter_grant_runtime_dependencies(SimpleNamespace(**{**vars(program), **change}))
 
     def test_sagacohort_positive_resolution(self):
@@ -569,8 +569,8 @@ class SagaChapterGrantTests(unittest.TestCase):
             {"effects": ({**self.effect, "source": "$source"},)},
             {"effects": ({"op": "sequence", "effects": [self.effect]},)},
         )
-        for change in contradictory:
-            with self.subTest(change=change), self.assertRaises(ValueError):
+        for change_index, change in enumerate(contradictory):
+            with self.subTest(change_index=change_index), self.assertRaises(ValueError):
                 saga_chapter_grant_runtime_dependencies(SimpleNamespace(**{**fields, **change}))
 
     def test_legacy_opcode_preserves_its_existing_behavior(self):

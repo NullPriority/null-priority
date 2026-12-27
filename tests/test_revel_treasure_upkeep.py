@@ -655,7 +655,7 @@ class MonarchUpkeepTokenTests(InheritedNativeFixture, unittest.TestCase):
         game = self._game()
         child = self.db.by_oracle_id(self.child_id)
         effect = oracle_reference_token_effect()
-        for owner, method, change in (
+        for fault_index, (owner, method, change) in enumerate((
             (game.engine.card_db, "by_oracle_id", {"side_effect": KeyError(self.child_id)}),
             (game.engine.card_db, "by_oracle_id", {"return_value": replace(child, oracle_text="Haste")}),
             (game.engine.card_db, "by_oracle_id", {"return_value": replace(child, oracle_id=self.parent_id)}),
@@ -663,8 +663,8 @@ class MonarchUpkeepTokenTests(InheritedNativeFixture, unittest.TestCase):
             (game.engine.card_db, "rulings", {"return_value": []}),
             (game.engine.semantics, "programs_for_oracle", {"return_value": ()}),
             (game.engine, "semantic_program_is_current_trusted", {"return_value": False}),
-        ):
-            with self.subTest(method=method), patch.object(owner, method, **change):
+        )):
+            with self.subTest(method=method, fault_index=fault_index), patch.object(owner, method, **change):
                 before = authoritative_state_hash(game.state)
                 with self.assertRaises(TokenCreationError):
                     game.engine.create_token("A", name=effect["name"], characteristics=effect["characteristics"])

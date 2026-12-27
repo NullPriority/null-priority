@@ -542,8 +542,8 @@ class GoadedDamageTreasureTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_goadtreasure_attack_batch(self):
         game, source, first, body, blink = self._attack_game(team=True)
-        for illegal in ([], [first.ref], ["ally"], ["response-land"], [body.ref, "spare"]):
-            with self.subTest(targets=illegal):
+        for target_set_index, illegal in enumerate(([], [first.ref], ["ally"], ["response-land"], [body.ref, "spare"])):
+            with self.subTest(target_set_index=target_set_index):
                 assert_rejected_action_preserves_state_hash(
                     self, game, "pilot:A", {"action_id": "choose", "targets": illegal})
         self.assertEqual("semantic.target", game.state.pending_decision.kind)
@@ -812,22 +812,22 @@ class GoadedDamageTreasureTests(InheritedNativeFixture, unittest.TestCase):
         game, source, bodies, _ = self._combat(12781077)
         attack, = [p for p in game.engine.semantics.programs_for_oracle(source.oracle_id)
                    if p.event == "creature.attacks"]
-        for delta in ({"target_schema": {**attack.target_schema, "controller_relation": "opponent"}},
+        for attack_index, delta in enumerate(({"target_schema": {**attack.target_schema, "controller_relation": "opponent"}},
                       {"target_schema": {**attack.target_schema, "count": True}},
                       {"coverage": [c for c in attack.coverage if c != "opposing_controller_goad_block"]},
-                      {"effects": list(reversed(attack.effects))}):
-            with self.subTest(attack_mutation=delta):
+                      {"effects": list(reversed(attack.effects))})):
+            with self.subTest(attack_index=attack_index):
                 invalid = bind_semantic_program_runtime(replace(attack, **delta),
                                                         capability_registry=self.registry, profile=profile)
                 self.assertFalse(invalid["strict"], invalid["blockers"])
         hit, = [p for p in game.engine.semantics.programs_for_oracle(source.oracle_id)
                 if p.event == "damage.dealt"]
-        for changes in ({"event": "creature.attacks"},
+        for hit_index, changes in enumerate(({"event": "creature.attacks"},
                         {"coverage": [v for v in hit.coverage if v != "one_or_more_event_batch"]},
                         {"event_condition": {"field": "combat", "op": "eq", "value": True}},
                         {"effects": [{**hit.effects[0], "quantity": 2}]},
-                        {"effects": [{**hit.effects[0], "controller": "$target.0"}]}):
-            with self.subTest(change=changes):
+                        {"effects": [{**hit.effects[0], "controller": "$target.0"}]})):
+            with self.subTest(hit_index=hit_index):
                 result = bind_semantic_program_runtime(replace(hit, **changes),
                                                        capability_registry=self.registry, profile=profile)
                 self.assertFalse(result["strict"])

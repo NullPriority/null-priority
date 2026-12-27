@@ -716,15 +716,15 @@ class FixedPhaseOutInstructionTests(unittest.TestCase):
         self.assertIn("target.revalidate_resolution", phase_out_runtime_dependencies(
             SimpleNamespace(**{**closed, "effects": (target,), "target_schema": schema}),
         ))
-        for invalid in (
+        for invalid_index, invalid in enumerate((
             {"active_zone": "stack"},
             {"effects": ({**source, "card": "$target.0"},)},
             {"effects": ({**source, "schema_version": True},)},
             {"effects": ({**target, "card": "$target.1"},), "target_schema": schema},
             {"effects": (target,), "target_schema": {**schema, "count": 2}},
             {"effects": ({"op": "offer_optional_effect", "effects": [source]},)},
-        ):
-            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "one complete"):
+        )):
+            with self.subTest(invalid_index=invalid_index), self.assertRaisesRegex(ValueError, "one complete"):
                 phase_out_runtime_dependencies(SimpleNamespace(**{**closed, **invalid}))
 
 
@@ -762,8 +762,8 @@ class FixedDirectPhaseOutNativeTests(InheritedNativeFixture, unittest.TestCase):
         SourceUnattachmentSacrificeTests.seed_relation(self, game, equipment, first)
         self.prepare(game)
         timestamp = equipment.zone_timestamp
-        for subject in (equipment, first):
-            with self.subTest(direct=subject.ref):
+        for subject_index, subject in enumerate((equipment, first)):
+            with self.subTest(subject_index=subject_index):
                 identity = ContinuousObjectIdentity(subject.object_id, subject.logical_object_id)
                 self.assertEqual(subject.ref, phase_out_permanent(engine, identity, actor="A", reason="status"))
                 self.assertTrue(equipment.phased_out)

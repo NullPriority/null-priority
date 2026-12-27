@@ -1331,11 +1331,11 @@ class QualifiedAttackBatchNativeTests(unittest.TestCase):
         from quorune.compiler.qualified_attack_batches import qualified_attack_batch_binding_spec
 
         text = self.db.lookup("Love on the Battlefield").oracle_text
-        for altered in (text.split(". Whenever")[0] + ".", text.replace("then draw", "then you may draw"),
+        for clause_index, altered in enumerate((text.split(". Whenever")[0] + ".", text.replace("then draw", "then you may draw"),
                         text.replace("this combat", "this turn"), text.replace("exactly two", "at least two"),
                         text.replace("those creatures gain", "draw a card, then those creatures gain")
-                            .replace(", then draw a card", "")):
-            with self.subTest(altered=altered):
+                            .replace(", then draw a card", ""))):
+            with self.subTest(clause_index=clause_index):
                 self.assertIsNone(qualified_attack_batch_binding_spec(altered))
 
     def test_attackpair_renamed(self):

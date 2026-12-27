@@ -79,22 +79,22 @@ class TargetAnnouncementCounterPaymentTests(InheritedNativeFixture, unittest.Tes
         program, = [p for p in semantics.programs_for_oracle(card.oracle_id) if p.event == TARGET_ANNOUNCEMENT_EVENT]
         effect, = thaw_value(program.effects)
         self.assertEqual(TARGET_ANNOUNCEMENT_PAYMENT_VERSION, effect["schema_version"])
-        for changes in (
+        for program_index, changes in enumerate((
             {"event_condition": None},
             {"effects": [{**effect, "stack": "$target.0"}]},
             {"effects": [{**effect, "cost": {**effect["cost"], "GENERIC": 1}}]},
             {"effects": [effect, {"op": "draw", "player": "$controller", "count": 1}]},
-        ):
-            with self.subTest(changes=changes):
+        )):
+            with self.subTest(program_index=program_index):
                 result = bind_semantic_program_runtime(replace(program, **changes),
                     capability_registry=self.registry, profile=PROFILE)
                 self.assertFalse(result["strict"], result)
-        for text in (
+        for clause_index, text in enumerate((
             card.oracle_text.replace("pays {2}", "pays {3}"),
             card.oracle_text.replace(" an opponent controls", ""),
             card.oracle_text.replace("the target of a spell or ability", "the target of a spell"),
-        ):
-            with self.subTest(text=text):
+        )):
+            with self.subTest(clause_index=clause_index):
                 result = compile_oracle_card(replace(card, oracle_text=text),
                     capability_registry=self.registry, capability_profile=PROFILE)
                 self.assertNotEqual("exact", result.status)

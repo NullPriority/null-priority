@@ -256,8 +256,8 @@ class KeywordBoundaryTests(unittest.TestCase):
                                 "cost_option": "normal", "pay": "auto"})
         w.cast_face(game, source, converted=True)
         w.replay(game, load=True)
-        for active, creature in (("A", True), ("C", False), ("A", True)):
-            with self.subTest(active=active):
+        for step_index, (active, creature) in enumerate((("A", True), ("C", False), ("A", True))):
+            with self.subTest(active=active, step_index=step_index):
                 game.state.active_player = active
                 game.engine.permissions.invalidate_current()
                 card_types, subtypes, supertypes = type_parts(w.effective(game, source)["type_line"])

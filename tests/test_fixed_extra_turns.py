@@ -317,13 +317,13 @@ class ScheduledTurnSkipCompilerTests(unittest.TestCase):
         self.assertIn(TARGET_PLAYER_UNTAP_SKIP_TAP_CAPABILITY, node.capability_dependencies)
         program = SimpleNamespace(effects=node.effects, target_schema=node.target_schema, coverage=node.mechanics)
         self.assertIn(TARGET_PLAYER_UNTAP_SKIP_TAP_CAPABILITY, scheduled_turn_skip_event_dependencies(program))
-        for changed in (
+        for schema_index, changed in enumerate((
             {**node.target_schema, "same_player_groups": []},
             {**node.target_schema, "same_player_groups": [["target_1", "target_0"]]},
             {**node.target_schema, "groups": [{**node.target_schema["groups"][0], "count": True},
                                               node.target_schema["groups"][1]]},
-        ):
-            with self.subTest(changed=changed), self.assertRaises(ValueError):
+        )):
+            with self.subTest(schema_index=schema_index), self.assertRaises(ValueError):
                 scheduled_turn_skip_event_dependencies(SimpleNamespace(
                     effects=node.effects, target_schema=changed, coverage=node.mechanics,
                 ))
@@ -1043,9 +1043,9 @@ class TurnDirectionTests(InheritedNativeFixture, unittest.TestCase):
         activation, = (p for p in game.engine.semantics.programs_for_oracle(self.oid) if p.event == "activate")
         self.assertEqual("ab2", activation.handlers[0]["ability"]["ability_id"])
         self.assertIn(self.capability, turn_reversal_runtime_dependencies(activation))
-        for changed in ({"effects": []}, {"handlers": []}, {"active_zone": "hand"},
-                        {"cost_schema": {**activation.cost_schema, "exile_source": False}}):
-            with self.subTest(changed=changed), self.assertRaises(ValueError):
+        for activation_index, changed in enumerate(({"effects": []}, {"handlers": []}, {"active_zone": "hand"},
+                        {"cost_schema": {**activation.cost_schema, "exile_source": False}})):
+            with self.subTest(activation_index=activation_index), self.assertRaises(ValueError):
                 turn_reversal_runtime_dependencies(replace(activation, **changed))
 
     def test_turnorder_withdrawal_and_version_controls(self):

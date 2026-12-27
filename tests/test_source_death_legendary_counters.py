@@ -151,13 +151,13 @@ class SourceDeathLegendaryCountersTests(AttachmentDamageFixture, unittest.TestCa
         self.assertIn(DEATH_COUNTER_PLACEMENT_CAPABILITY, death_counter_shuffle_dependencies(program))
         self.assertEqual(program.effects[0]["op"], death_counter_shuffle_effects()[0]["op"])
         self.assertEqual("shuffle_into_library", death_counter_shuffle_effects()[1]["op"])
-        for changed in (
+        for program_index, changed in enumerate((
             replace(program, target_schema=None),
             replace(program, effects=()),
             replace(program, event="permanent.enter"),
             replace(program, effects=({**program.effects[0], "source_death_counter_placement": True},)),
-        ):
-            with self.subTest(changed=changed), self.assertRaises(ValueError):
+        )):
+            with self.subTest(program_index=program_index), self.assertRaises(ValueError):
                 death_counter_shuffle_dependencies(changed)
 
     def test_standalone_authority_withdrawal_preserves_the_separate_printed_shuffle(self):

@@ -497,9 +497,9 @@ class SectorLoyaltyTests(TestCase):
         validate_sector_decision(decision, continuation)
         forged = deepcopy(decision.payload_by_actor)
         forged["A"]["legal_actions"][0]["choice_schema"]["legal_values"].append("delta")
-        for change in ({"decision_id": "previous"}, {"actors": ["C"]}, {"role": "observer"},
-                       {"payload_by_actor": forged}, {"simultaneous": True}, {"allowed_actions": ["pass"]}):
-            with self.subTest(change=change), self.assertRaises(SemanticChoiceError):
+        for decision_index, change in enumerate(({"decision_id": "previous"}, {"actors": ["C"]}, {"role": "observer"},
+                       {"payload_by_actor": forged}, {"simultaneous": True}, {"allowed_actions": ["pass"]})):
+            with self.subTest(decision_index=decision_index), self.assertRaises(SemanticChoiceError):
                 validate_sector_decision(replace(decision, **change), continuation)
         response = decision.responses["A"]
         query = sector_query(self.host, actor="A", stack_item=item, effect=continuation.effect, response=response)

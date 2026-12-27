@@ -25,12 +25,12 @@ class WalkerRemovalTests(unittest.TestCase):
         """.split()
         for name in names:
             printed = f"Creature Planeswalker — Dragon {name}"
-            for operation, types, terms in (
+            for operation_index, (operation, types, terms) in enumerate((
                 (ContinuousOperation("remove_planeswalker_card_type"), {"creature"}, {"dragon"}),
                 (ContinuousOperation("remove_types", ["planeswalker"]), {"creature"}, {"dragon"}),
                 (ContinuousOperation("remove_types", ["creature"]), {"planeswalker"}, {name.lower()}),
-            ):
-                with self.subTest(name=name, operation=operation):
+            )):
+                with self.subTest(name=name, operation_index=operation_index):
                     layer_fixture.LayerFamilyTests.assert_layers(
                         self, printed, (operation,), (types, terms, set()),
                     )

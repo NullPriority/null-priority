@@ -120,8 +120,8 @@ class DelayedCounterNativeTests(InheritedNativeFixture,unittest.TestCase):
 
     def test_attackpair_either(self):
         game, _, pair = self._declare_pair()
-        for dealers in (pair[:1], pair[1:], pair):
-            with self.subTest(dealers=[card.ref for card in dealers]):
+        for dealer_set_index, dealers in enumerate((pair[:1], pair[1:], pair)):
+            with self.subTest(dealer_set_index=dealer_set_index):
                 items = [item for card in dealers for item in self._combat_hit(game, card)]
                 self.assertEqual([card.logical_object_id for card in dealers],
                                  [item.context[EVENT_COUNTER_CONTEXT]["logical_object_id"] for item in items])
@@ -281,10 +281,10 @@ class DelayedCounterNativeTests(InheritedNativeFixture,unittest.TestCase):
         original = game.state.turn_history
         self.assertEqual(1, original.combat_phases_begun)
         self.assertEqual(original.to_dict(), TurnHistory.from_dict(original.to_dict()).to_dict())
-        for history in (None, TurnHistory(turn_sequence=game.state.turn_sequence), deepcopy(original)):
+        for history_index, history in enumerate((None, TurnHistory(turn_sequence=game.state.turn_sequence), deepcopy(original))):
             if history and history.combat_phases_begun:
                 history.turn_sequence += 1
-            with self.subTest(history=history is None):
+            with self.subTest(history_index=history_index):
                 game.state.turn_history = history
                 with self.assertRaises(GameRuleError):
                     self._combat_hit(game, pair[0])
@@ -301,8 +301,8 @@ class DelayedCounterNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.assertEqual(2, len(resolving_attack_pair(game.engine, item, "A")))
         with self.assertRaises(ValueError):
             resolving_attack_pair(game.engine, item, "D")
-        for members in ((original[0], original[0]), (original[0], ("other", "missing@1"))):
-            with self.subTest(members=members), self.assertRaises(ValueError):
+        for members_index, members in enumerate(((original[0], original[0]), (original[0], ("other", "missing@1")))):
+            with self.subTest(members_index=members_index), self.assertRaises(ValueError):
                 item.context[ATTACK_PAIR_MEMBERS] = members
                 resolving_attack_pair(game.engine, item, "A")
         item.context[ATTACK_PAIR_MEMBERS] = original

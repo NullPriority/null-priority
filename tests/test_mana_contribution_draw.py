@@ -158,7 +158,7 @@ class ManaContributionDrawNativeTests(InheritedNativeFixture, unittest.TestCase)
         mana_action = self.mana_action(first)
         self.assert_rejected(session, "B", {"action_id": mana_action["id"]}, pending_actor="A")
         self.assert_rejected(session, "A", {"action_id": "pass"}, pending_actor="A")
-        for fields in (
+        for payment_index, fields in enumerate((
             {"x": 3},
             {"x": 4},
             {"x": -1},
@@ -167,8 +167,8 @@ class ManaContributionDrawNativeTests(InheritedNativeFixture, unittest.TestCase)
             {"x": 1, "player": "B"},
             {"x": 1, "mana_pool_payment": {PoolManaUnit("C").key: 1}},
             {"x": 1, "mana_pool_payment": {restricted.key: 1}},
-        ):
-            with self.subTest(fields=fields):
+        )):
+            with self.subTest(payment_index=payment_index):
                 self.assert_rejected(session, "A", {"action_id": "choose", **fields},
                                      pending_actor="A")
 
