@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT, keep_all, make_session, pass_current, load_fixture_decks
 from inherited_composition_fixture import InheritedNativeFixture
+from test_delayed_public_exile_return_sets import RandomHandExileFixture
 from native_database_fixture import native_database_teardown, bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.rules.impulse_spawn_settlement import UPKEEP_EXILE_TYPE_TOKENS_CAPABILITY
@@ -1152,3 +1153,250 @@ class CurrentResultImpulseNativeTests(InheritedNativeFixture, unittest.TestCase)
         self.assertEqual(prior_life + 1, game.state.players["A"].life)
         self.assertEqual(0, game.state.players["A"].mana_pool.get("C", 0))
         self.replay(game, load=True)
+
+
+class RandomHandExilePermissionTests(RandomHandExileFixture, unittest.TestCase):
+    def grant(self, game, card, seat="A"):
+        from quorune.rules.random_hand_exile_cast import current_permission
+
+        return current_permission(game.state, seat, game.state.cards[card.object_id])
+
+    def cast_ids(self, game, seat="A"):
+        return {a["id"] for a in self.actions(game, seat) if a["id"].startswith(("cast:", "play-land:"))}
+
+    def test_randomexile_activator_vs_owner_and_source_control(self):
+        game, source, (card,) = self.scene("Lightning Bolt")
+        self.activate(game, source)
+        game.engine.change_control(source.object_id, "D", reason="Steal enchantment in response")
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(["A"], [s for s in "ABCD" if self.grant(game, card, s)])
+        self.assertIn("cast:" + card.ref, self.cast_ids(game))
+
+    def test_randomexile_copied_ability_different_controller(self):
+        game, source, (card,) = self.scene("Lightning Bolt")
+        other = self.add(game.engine, "Divination", zone="hand", seat="D")
+        for oid in tuple(game.state.players["D"].zones["hand"]):
+            if oid != other.object_id:
+                game.engine.move_card(oid, "library", log=False)
+        self.copy_activation(game, self.activate(game, source), target="D")
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(["A"], [s for s in "ABCD" if self.grant(game, card, s)])
+        self.assertEqual(["C"], [s for s in "ABCD" if self.grant(game, other, s)])
+
+    def test_randomexile_source_blink_or_removal(self):
+        for blink in (False, True):
+            game, source, (card,) = self.scene("Lightning Bolt")
+            self.activate(game, source)
+            game.engine.move_card(source.object_id, "exile", reason="Remove the source")
+            if blink:
+                game.engine.move_card(source.object_id, "battlefield", reason="New incarnation")
+            self.assertIsNone(self.resolve(game))
+            self.assertIsNotNone(self.grant(game, card))
+            self.end_trigger(game)
+            self.assertIsNone(self.resolve(game))
+            self.assertIn(card.object_id, game.state.players["B"].zones["hand"])
+
+    def test_randomexile_permission_tracks_one_incarnation(self):
+        from types import SimpleNamespace
+        from quorune.rules.random_hand_exile_cast import (
+            DELAYED_MARKER, PERMISSION, ExileReceipt, ExiledObjectIdentity, commit_cast, current_permission,
+        )
+
+        card = CardInstance(object_id="oid", ref="obj", owner="B", controller="B", zone="exile",
+                            oracle_id="test", printed_name="Same printing")
+        receipt = ExileReceipt(ExiledObjectIdentity("oid", "obj", card.logical_object_id), "A", "B", "S1")
+        trigger = SimpleNamespace(ref="DT1", active=True, condition={DELAYED_MARKER: 1}, event_kind="step.begin",
+                                  controller="A", once=True, expires_turn_sequence=None, referred_object_ids=["oid"],
+                                  stack_template={"context": {"dynamic_effects": [receipt.delayed_effect()]}})
+        card.annotations[PERMISSION] = {"delay": "DT1", "receipt": receipt.to_dict()}
+        players = {seat: SimpleNamespace(in_game=True, zones={"exile": ["oid"] if seat == "B" else []})
+                   for seat in "ABC"}
+        state = SimpleNamespace(cards={"oid": card}, players=players, delayed_triggers=[trigger])
+        self.assertTrue(current_permission(state, "A", card)["without_mana_cost"])
+        self.assertIsNone(current_permission(state, "B", card))
+        raw = card.annotations[PERMISSION]
+        for field, wrong in (("owner", "C"), ("controller", "C"), ("schema_version", True), ("activation", "S2")):
+            card.annotations[PERMISSION] = {**raw, "receipt": {**raw["receipt"], field: wrong}}
+            self.assertIsNone(current_permission(state, "A", card))
+        card.annotations[PERMISSION] = raw
+        trigger.active = False
+        self.assertTrue(current_permission(state, "A", card)["without_mana_cost"])
+        trigger.active = True
+        commit_cast(state, "C", card)
+        self.assertTrue(trigger.active)
+        card.zone_change_counter += 1
+        self.assertIsNone(current_permission(state, "A", card))
+        card.zone_change_counter -= 1
+        commit_cast(state, "A", card)
+        self.assertFalse(trigger.active)
+        self.assertIsNone(current_permission(state, "A", card))
+
+    def test_randomexile_sibling_grants_and_same_printing(self):
+        game, source, pair = self.scene("Lightning Bolt", "Lightning Bolt", mana={"U": 2, "C": 6})
+        for _ in range(2):
+            self.activate(game, source)
+            self.assertIsNone(self.resolve(game))
+        self.assertTrue(all(self.grant(game, c) for c in pair))
+        self.cast(game, "A", pair[0], ["B"])
+        self.assertIsNone(self.resolve(game))
+        self.assertIsNone(self.grant(game, pair[0]))
+        self.assertIsNotNone(self.grant(game, pair[1]))
+        self.assertEqual(1, sum(t.active for t in game.state.delayed_triggers))
+
+    def test_randomexile_countered_return_keeps_permission(self):
+        game, _, card = self.settled(permanents=(("Island", "C"),))
+        counter = self.add(game.engine, "Stifle", seat="C", zone="hand")
+        item = self.end_trigger(game)
+        self.cast(game, "C", counter, [item.ref])
+        self.assertIsNone(self.resolve(game))
+        self.until(game, lambda g: g.state.active_player == "B" and g.state.step == "end_step")
+        self.assertFalse(game.state.stack)
+        self.assertIn("cast:" + card.ref, self.cast_ids(game))
+        self.assertFalse(any(t.active for t in game.state.delayed_triggers))
+
+    def test_randomexile_sorcery_waits_for_legal_priority(self):
+        game, _, card = self.settled("Divination")
+        self.assertIn("cast:" + card.ref, self.cast_ids(game))
+        self.end_trigger(game)
+        self.assertNotIn("cast:" + card.ref, self.cast_ids(game))
+        self.reject(game, "A", {"action_id": "cast:" + card.ref, "pay": "auto"})
+
+    def test_randomexile_instant_in_response_to_return(self):
+        game, _, card = self.settled()
+        self.end_trigger(game)
+        self.assertIn("cast:" + card.ref, self.cast_ids(game))
+        self.cast(game, "A", card, ["D"])
+        self.assertEqual(["triggered_ability", "spell"], [item.kind for item in game.state.stack])
+        self.assertIsNone(self.resolve(game))
+        self.assertIn(card.object_id, game.state.players["B"].zones["graveyard"])
+
+    def test_randomexile_no_land_or_timing_override(self):
+        game, _, card = self.settled("Bala Ged Recovery // Bala Ged Sanctuary")
+        grant = self.grant(game, card)
+        self.assertTrue(grant["allow_spell"])
+        self.assertFalse(grant["allow_land"])
+        self.assertNotIn("play-land:" + card.ref, self.cast_ids(game))
+        self.reject(game, "A", {"action_id": "play-land:" + card.ref})
+
+    def test_randomexile_without_mana_and_x_zero(self):
+        game, _, card = self.settled("Blaze")
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        command = {"action_id": "cast:" + card.ref, "targets": ["B"], "pay": "auto"}
+        self.reject(game, "A", {**command, "x": 3})
+        scenario.accepted_action(self, game.act, "pilot:A", {**command, "x": 0})
+        self.assertEqual(0, game.state.stack[-1].x_value)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(40, game.state.players["B"].life)
+
+    def test_randomexile_additional_costs_kicker_and_taxes(self):
+        game, _, card = self.settled("Burst Lightning", mana={"C": 8, "U": 1},
+                                     permanents=(("Thalia, Guardian of Thraben", "D"),))
+        offer = self.action(game, "A", card)
+        options = offer["cost_options"]
+        self.assertEqual({1, 5}, {sum(row["requirements"].values()) for row in options})
+        kicked, = [row for row in options if sum(row["requirements"].values()) == 5]
+        scenario.accepted_action(self, game.act, "pilot:A", {
+            "action_id": offer["id"], "cost_option": kicked["id"], "targets": ["B"], "pay": "auto",
+        })
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(36, game.state.players["B"].life)
+
+    def test_randomexile_conflicting_alternatives_and_restrictions(self):
+        game, _, card = self.settled(mana={"C": 3, "U": 1, "R": 1})
+        self.assertFalse(self.grant(game, card)["allows_other_spell_costs"])
+        for option in ("flashback", "overload", "escape"):
+            self.reject(game, "A", {"action_id": "cast:" + card.ref, "cost_option": option,
+                                    "targets": ["C"], "pay": "auto"})
+        self.cast(game, "A", card, ["C"])
+        self.assertEqual(1, game.state.players["A"].mana_pool["R"])
+
+    def test_randomexile_cast_stack_owner_and_resolution(self):
+        game, _, card = self.settled()
+        self.cast(game, "A", card, ["C"])
+        item, = game.state.stack
+        self.assertEqual(("A", "B", "stack"), (item.controller, game.state.cards[item.card_object_id].owner,
+                                              game.state.cards[item.card_object_id].zone))
+        self.assertIsNone(self.resolve(game))
+        self.assertIn(card.object_id, game.state.players["B"].zones["graveyard"])
+        self.assertFalse(any(t.active for t in game.state.delayed_triggers))
+        self.replay(game)
+
+    def test_randomexile_countered_spell_not_returned(self):
+        game, _, card = self.settled(permanents=(("Island", "C"), ("Island", "C")))
+        counter = self.add(game.engine, "Counterspell", seat="C", zone="hand")
+        self.cast(game, "A", card, ["D"])
+        self.cast(game, "C", counter, [game.state.stack[-1].ref])
+        self.assertIsNone(self.resolve(game))
+        self.until(game, lambda g: g.state.step == "end_step")
+        self.assertEqual(40, game.state.players["D"].life)
+        self.assertFalse(game.state.stack)
+        self.assertIn(card.object_id, game.state.players["B"].zones["graveyard"])
+
+    def test_randomexile_cancelled_offer_and_failed_payment(self):
+        game, _, card = self.settled(permanents=(("Thalia, Guardian of Thraben", "D"),))
+        self.assertIsNotNone(self.grant(game, card))
+        self.reject(game, "A", {"action_id": "cast:" + card.ref, "pay": "auto", "targets": ["C"]})
+        self.assertIsNotNone(self.grant(game, card))
+        self.end_trigger(game)
+        self.assertIsNone(self.resolve(game))
+        self.assertIn(card.object_id, game.state.players["B"].zones["hand"])
+
+    def test_randomexile_forged_or_wrong_seat_grant(self):
+        from quorune.rules.random_hand_exile_cast import instruction
+        from quorune.semantic_runtime.context import ReadOnlyHandlerContext, SemanticNodeError, SemanticSourceContext
+        from quorune.semantic_runtime.random_hand_look import RevealRandomHandCardHandler, RevealRandomHandCardIntent
+
+        context = ReadOnlyHandlerContext.from_sequences(
+            actor="A", default_reason="test", seats="ABC", active_seats="ABC", apnap_order="ABC",
+            source=SemanticSourceContext("S1", "source", "source@0", "enchantment"),
+        )
+        handler = RevealRandomHandCardHandler()
+        intent, = handler.lower(instruction("B"), context).intents
+        self.assertIsInstance(intent, RevealRandomHandCardIntent)
+        for forged in ({"index": 0}, {"amount": 2}, {"result": "object"}, {"owner": "A"},
+                       {"actor": "C"}, {"schema_version": True}, {"delay": {}}, {"player": "A"},
+                       {"player": "spectator"}, {"grant": True}, {"source": "wrong"}):
+            with self.subTest(fields=forged), self.assertRaises(SemanticNodeError):
+                handler.lower({**instruction("B"), **forged}, context)
+
+    def test_randomexile_stale_cast_and_duplicate_continuation(self):
+        game, source, (card,) = self.scene("Lightning Bolt")
+        choices, effects = self.replacement_choices(source, card)
+        with choices:
+            self.activate(game, source)
+            self.assertEqual("replacement.order", self.resolve(game).kind)
+            command = {"action_id": "choose", "replacement": effects[0].effect_id}
+            self.reject(game, "A", command)
+            self.reject(game, "B", {**command, "replacement": "invalid"})
+            scenario.accepted_action(self, game.act, "pilot:B", command)
+            self.reject(game, "B", command)
+            self.assertEqual(1, len(self.reveals(game)))
+        game, _, card = self.settled()
+        command = {"action_id": self.action(game, "A", card)["id"], "targets": ["C"], "pay": "auto"}
+        self.cast(game, "A", card, ["C"])
+        self.reject(game, "A", command)
+
+    def test_randomexile_invalid_choice_atomic_rollback(self):
+        from quorune.rules import random_hand_exile_cast as random_exile
+
+        game, source, (card,) = self.scene("Lightning Bolt")
+        self.activate(game, source)
+        for _ in range(3):
+            scenario.accepted_action(self, game.act, game.pending_principals()[0], {"action_id": "pass"})
+        actor = game.pending_principals()[0]
+        original = random_exile.resolve_revealed_card
+
+        def fault(*args):
+            original(*args)
+            raise GameRuleError("Deliberate failure after exile")
+
+        with patch.object(random_exile, "resolve_revealed_card", side_effect=fault) as failure:
+            self.reject(game, actor.split(":")[1], {"action_id": "pass"})
+            failure.assert_called_once()
+        self.assertFalse(self.reveals(game))
+        self.assertFalse(game.state.delayed_triggers)
+        self.assertIn(card.object_id, game.state.players["B"].zones["hand"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(card.ref, self.reveals(game)[0].details["object"])
+        self.assertIsNotNone(self.grant(game, card))

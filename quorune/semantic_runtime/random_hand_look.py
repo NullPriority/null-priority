@@ -1,4 +1,4 @@
-"""Closed private random single-card hand look (e.g. Urza's Bauble)."""
+"""Random selection from a live hand, with separate private and public instructions."""
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
@@ -9,7 +9,8 @@ from typing import Any
 from ..errors import GameRuleError
 from ..replacement.immutable import thaw_value
 from ..rules.delayed_draw_capability_shapes import fixed_next_turn_draw_node_capabilities
-from .context import SemanticNodeError
+from ..rules import random_hand_exile_cast as public_exile
+from .context import SemanticNodeError, SemanticSourceContext
 
 LOOK_RANDOM_HAND_CARD_OPERATION = "look_random_hand_card"
 LOOK_RANDOM_HAND_CARD_MECHANIC = "random-target-hand-look"
@@ -157,11 +158,96 @@ class LookRandomHandCardHandler:
         return IntentPlan(operation=self.operation, handler_id=self.handler_id, intents=(intent,))
 
 
+@dataclass(frozen=True, slots=True)
+class RevealRandomHandCardIntent(LookRandomHandCardIntent):
+    """Public operation on the existing player-intent route, never a selectable card."""
+
+    source: SemanticSourceContext
+    replacement_selections: tuple = ()
+
+    def __post_init__(self):
+        from .zone_move_intent import _freeze_replacement_selections
+
+        LookRandomHandCardIntent.__post_init__(self)
+        if (not isinstance(self.source, SemanticSourceContext) or self.actor == self.player
+                or self.source.instruction_pointer != 0):
+            raise ValueError("A random reveal requires the original opposing activation")
+        if not isinstance(self.replacement_selections, (list, tuple)):
+            raise ValueError("Invalid replacement selections")
+        object.__setattr__(self, "replacement_selections", _freeze_replacement_selections(
+            self.replacement_selections, family="Random hand exile",
+        ))
+
+
+@dataclass(frozen=True, slots=True)
+class RevealRandomHandCardHandler:
+    operation: str = public_exile.OPERATION
+    handler_id: str = "generic.reveal-random-hand-exile-cast.v1"
+    schema_version: int = 1
+    family: str = public_exile.CAPABILITY
+    rule_references: tuple[str, ...] = ("400.7", "603.7", "608.2b", "608.2c", "701.20a")
+    capability_dependencies: tuple[str, ...] = public_exile.DEPENDENCIES
+
+    def lower(self, effect, context):
+        from .intents import IntentPlan
+
+        try:
+            player = public_exile.validate_instruction(effect)
+            context.query.require_active_seat(context.actor)
+            context.query.require_active_seat(player)
+            intent = RevealRandomHandCardIntent(
+                context.actor, player, effect.get("reason") or context.default_reason,
+                context.source, effect.get("_replacement_selections", ()),
+            )
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+        return IntentPlan(operation=self.operation, handler_id=self.handler_id, intents=(intent,))
+
+
+def _random_hand_card(host, intent, hand_ids):
+    domain = "random-hand-look-v1"
+    if isinstance(intent, RevealRandomHandCardIntent):
+        domain = f"random-hand-reveal-v1|{intent.source.stack_ref}"
+    rng = Random(
+        f"{host.state.config.seed}|{domain}|{host.state.revision}|"
+        f"{host.state.event_sequence}|{intent.actor}|{intent.player}"
+    )
+    card = host.state.cards.get(rng.choice(hand_ids))
+    if card is None or card.zone != "hand" or card.owner != intent.player:
+        raise GameRuleError("Target hand membership changed before random selection")
+    return card
+
+
+def _public_reveal(host, intent, hand_ids):
+    from ..effect_runtime.hand_inspection import commit_selected_hand_reveal, validate_entry_hand_reveal
+
+    item = public_exile.require_activation(host, intent)
+    retained = public_exile.pending_selection(host, item, intent)
+    if retained is None:
+        if not hand_ids:
+            return None
+        card = _random_hand_card(host, intent, hand_ids)
+        selection = {
+            "object_id": card.object_id, "logical_object_id": card.logical_object_id,
+            "ref": card.ref, "player": intent.player, "oracle_id": card.oracle_id,
+            "name": host.display_name(card.object_id),
+        }
+        validate_entry_hand_reveal(host, selection)
+        commit_selected_hand_reveal(
+            host, selection, source_ref=item.ref, summary="A random hand card was revealed.",
+        )
+    else:
+        card = retained
+    return public_exile.resolve_revealed_card(host, item, intent, card)
+
+
 def execute_look_random_hand_card(host: Any, intent: LookRandomHandCardIntent) -> str | None:
-    """Select one card uniformly at random in target player's hand and reveal privately to actor."""
+    """Dispatch only the typed public variant away from the private look."""
     host._require_seat(intent.actor, in_game=True)
     host._require_seat(intent.player, in_game=True)
     hand_ids = tuple(host.state.players[intent.player].zones["hand"])
+    if isinstance(intent, RevealRandomHandCardIntent):
+        return _public_reveal(host, intent, hand_ids)
     if not hand_ids:
         host._log(
             intent.actor,
@@ -172,14 +258,7 @@ def execute_look_random_hand_card(host: Any, intent: LookRandomHandCardIntent) -
             changed_players=[intent.player],
         )
         return None
-    rng = Random(
-        f"{host.state.config.seed}|random-hand-look-v1|{host.state.revision}|"
-        f"{host.state.event_sequence}|{intent.actor}|{intent.player}"
-    )
-    chosen_id = rng.choice(hand_ids)
-    card = host.state.cards.get(chosen_id)
-    if card is None or card.zone != "hand" or card.owner != intent.player:
-        raise GameRuleError("Target hand membership changed before random look")
+    card = _random_hand_card(host, intent, hand_ids)
     known_to = getattr(card, "known_to", None)
     if known_to is not None:
         card.known_to = sorted(set(known_to).union({intent.actor}))
