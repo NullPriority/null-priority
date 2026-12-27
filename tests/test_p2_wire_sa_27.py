@@ -102,7 +102,7 @@ class P2WireSA27CompilerTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_p2_wire_sa_27_handlers_discovered(self) -> None:
-        migrated = ("Puppet Master, String Puller", "Shang-Chi and the Ten Rings")
+        migrated = ("Puppet Master, String Puller", "Shang-Chi and the Ten Rings", "Rescue, Pepper Potts")
         assert_p2_wire_handlers_discovered(
             self, "p2_wire_sa_27", tuple(name for name in FAMILY_CARDS if name not in migrated),
             (*ALREADY_EXACT_CARDS, *migrated), discover_fn=discover_p2_face_handlers,
@@ -191,6 +191,25 @@ class P2WireSA27CompilerTests(unittest.TestCase):
             (("card", "eq", "$source.ref"), ("card_object_identity", "eq", "$source.logical_object_id"),
              ("counter", "eq", "+1/+1"), ("before", "lt", 10), ("after", "gte", 10)),
         )
+
+    def test_other_artifact_or_creature_return_with_counter(self) -> None:
+        record = self.db.lookup("Rescue, Pepper Potts")
+        options = dict(capability_registry=load_default_capability_registry(), capability_profile="commander_review")
+        ir = compile_oracle_card(record, **options)
+        self.assertEqual(ir.material_residuals, ())
+        flash, flying, trigger = ir.faces[0].nodes
+        self.assertTrue(all(node.exact and node.lowerable for node in (flash, flying, trigger)))
+        self.assertIn(RESCUE_PEPPER_POTTS_CAPABILITY, trigger.capability_dependencies)
+        program, = [p for p in generated_programs(self.db, record, **options) if p.event == "permanent.enter"]
+        self.assertEqual(tuple(program.effects), (
+            {"op": "bounce", "card": "$target.0", "return_artifact_counter_version": 1},
+        ))
+        self.assertIs(type(program.effects[0]["return_artifact_counter_version"]), int)
+        self.assertEqual(tuple(program.target_schema["types_any"]), ("artifact", "creature"))
+        self.assertEqual(program.target_schema["up_to"], 1)
+        self.assertEqual(program.target_schema["controller_relation"], "you")
+        self.assertIs(program.target_schema["source_exclusion"], True)
+        self.assertEqual(program.event_condition, {"field": "card", "op": "eq", "value": "$source.ref"})
 
     def test_p2_wire_sa_27_fail_closed_without_caps_or_none(self) -> None:
         assert_p2_wire_fail_closed_without_caps(
