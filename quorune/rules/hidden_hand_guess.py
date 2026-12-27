@@ -44,13 +44,31 @@ def hidden_hand_guess_runtime_dependencies(program):
     return HIDDEN_HAND_GUESS_DEPENDENCIES
 
 
+def _damage_occurrence(host, item):
+    """Adapt a CR 707.10 stack copy to the native combat occurrence contract."""
+    context = item.context
+    if item.kind == "triggered_ability" and "copied_from_stack" in context:
+        # Engine._copy_stack_item preserves an ability's kind. Never change the
+        # live item or transfer the source controller's hand to the copy.
+        parent = context["copied_from_stack"]
+        if (type(parent) is not str or not parent or parent == item.ref
+                or context.get("copy_permanent_spell") is not False
+                or context.get("targets_chosen_at_creation") is not True
+                or item.card_object_id is not None
+                or item.controller not in host.state.players
+                or context.get("source_controller") not in host.state.players):
+            return False
+        item = replace(item, kind="triggered_ability_copy")
+    return native.own_combat_free_cast_item(item, host.state.players)
+
+
 def _require_occurrence(host, item):
     program = host.semantics.get(item.semantic_key) if item and item.semantic_key else None
     try:
         required = hidden_hand_guess_runtime_dependencies(program) if program else ()
         if (not required or not set(required) <= set(program.capability_dependencies)
                 or not host.semantic_program_is_current_trusted(program)
-                or not native.own_combat_free_cast_item(item, host.state.players)):
+                or not _damage_occurrence(host, item)):
             raise ValueError(_INVALID)
     except (ValueError, TypeError, KeyError) as exc:
         raise GameRuleError(_INVALID) from exc
@@ -155,17 +173,31 @@ def commit_hand_guess(host, item, intent):
         raise GameRuleError(_INVALID)
     pairs = _cast_pairs(host, item, receipt)
     if intent.response is not None:
-        validate_cast_response(intent.response, receipt)
+        validate_cast_response(intent.response, receipt, pairs)
     return pairs
 
 
-def validate_cast_response(response, receipt):
+def validate_cast_response(response, receipt, pairs):
     if (response.get("card") != receipt.card or not response.get("cost_option")
             or type(response["cost_option"]) is not str
             or type(response.get("x", 0)) is not int or response.get("x", 0) != 0
             or set(response) - {
-                "card", "cost_option", "face", "cast_method", "from", "targets", "target_groups",
-                "modes", "divisions", "division", "x", "discard_cards", "return_cards",
+                "card", "cost_option", "face", "cast_method", "from", "targets",
+                "modes", "x", "discard_cards", "return_cards",
                 "sacrifice_cards", "exile_cards", "tap_cards", "sacrifice",
             }):
         raise GameRuleError(_INVALID)
+    if "modes" in response:
+        # Bind modes to this card's issued price. Nonmodal target schemas
+        # otherwise pass unknown modes through canonical_modes unchanged.
+        choices = [option for option, _, _ in pairs
+                   if option["id"] == response["cost_option"] and option["card"] == receipt.card]
+        if len(choices) != 1:
+            raise GameRuleError(_INVALID)
+        legal = (choices[0].get("target_schema") or {}).get("legal_modes")
+        selected = response["modes"]
+        if (legal is None or not isinstance(selected, (tuple, list))
+                or any(type(mode) is not str or mode not in legal for mode in selected)):
+            raise GameRuleError(_INVALID)
+        # The normal cast proposal still enforces the price, cardinality,
+        # cross-mode constraints, targets and all additional costs.

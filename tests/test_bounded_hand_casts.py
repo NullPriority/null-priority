@@ -1358,14 +1358,14 @@ class HiddenHandGuessTests(InheritedNativeFixture, unittest.TestCase):
         build_fixture_database([FIXTURE.parent / "bound-effect-program-cards.json", FIXTURE, fixture], path)
         finish_bound_native_database(cls, path, deck_name="Private hand guesses")
 
-    def _table(self, *children, controller="A", seats="ABCD"):
+    def _table(self, *children, controller="A", seats="ABCD", trace_level="standard"):
         from copy import deepcopy
         from common import keep_all
         from quorune import CommanderSession, GameConfig
 
         game = CommanderSession.create(
             self.db, {seat: deepcopy(self.deck) for seat in seats}, first_player=controller,
-            seed=503447, config=GameConfig(seed=503447, auto_pass_empty_priority=False),
+            seed=503447, config=GameConfig(seed=503447, auto_pass_empty_priority=False, trace_level=trace_level),
         )
         keep_all(game)
         game.engine.permissions.invalidate_current()
@@ -1583,11 +1583,30 @@ class HiddenHandGuessTests(InheritedNativeFixture, unittest.TestCase):
         copied = self.add(game.engine, "Wind Drake", seat="C", zone="hand", ref="copy-secret")
         hit = self._hit(game, source)
         copy = game.engine._copy_stack_item(controller="C", target=hit, targets=[], target_groups={}, reason="copy")
-        self.assertEqual(("triggered_ability_copy", "B"), (copy.kind, copy.context["target"]))
+        self.assertEqual(("triggered_ability", "C", hit.ref, "B", hit.semantic_key),
+                         (copy.kind, copy.controller, copy.context["copied_from_stack"],
+                          copy.context["target"], copy.semantic_key))
+        self.assertNotEqual(hit.ref, copy.ref)
+        self.assertEqual("A", hit.controller)
+        self.assertEqual("A", copy.context["source_controller"])
+        from quorune.rules.hidden_hand_guess import _require_occurrence
+        for forged in ({"copied_from_stack": copy.ref}, {"copied_from_stack": ""},
+                       {"copy_permanent_spell": True}, {"targets_chosen_at_creation": False}):
+            with self.assertRaises(GameRuleError):
+                _require_occurrence(game.engine, replace(copy, context={**copy.context, **forged}))
+        # A foreign controller without authenticated copy metadata is not
+        # entitled to this damage trigger or any private hand inspection.
+        with self.assertRaises(GameRuleError):
+            _require_occurrence(game.engine, replace(hit, controller="C"))
         self.assertEqual(["C"], self.resolve(game).actors)
         self.reject_unchanged(game, {"action_id": "choose", "objects": [original.ref]}, "pilot:C")
         self._select(game, copied, "C")
         copy_option, = self._answer(game, controller="C")
+        self.assertEqual(copied.ref, copy_option["card"])
+        for viewer in ("pilot:A", "pilot:B", "pilot:D", "spectator"):
+            packet = json.dumps([game.packet(viewer, full=True), game.projector.event_page(viewer)])
+            for hidden in (copied.ref, copy_option["id"], "private_hand_guess_commitment", "_receipt"):
+                self.assertNotIn(hidden, packet)
         self._ok(game, "C", self.decline)
         self.assertEqual(["A"], self.resolve(game).actors)
         self._select(game, original)
@@ -1745,7 +1764,9 @@ class HiddenHandGuessTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual(traces[0], trace)
 
     def test_handguess_observer_reconnect_and_public_history(self):
-        game, source, (card,) = self._table("Wind Drake")
+        # Standard journals intentionally omit priority passes, decision
+        # responses and some summaries. Compare complete history in debug.
+        game, source, (card,) = self._table("Wind Drake", trace_level="debug")
         self._hit(game, source)
         self.resolve(game)
         for actor, response in (("A", {"objects": [card.ref]}), ("B", {"guess": "greater"}),
@@ -1808,8 +1829,30 @@ class HiddenHandGuessTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual("graveyard", game.state.cards[target.object_id].zone)
         game, source, (child,) = self._table("Jwari Disruption // Jwari Ruins")
         options = self._offer(game, source, child)
+        # A triggered ability is not a spell. Neither face can be offered.
+        self.assertEqual([], options)
+        self.reject_unchanged(game, self._cast({"card": child.ref, "id": "forged"}, face="Jwari Ruins"))
+        self._ok(game, "A", self.decline)
+
+        # Copy the combat trigger above an actual spell. Now the counterspell
+        # has a legal target while playing its land face remains prohibited.
+        game, source, (child,) = self._table("Jwari Disruption // Jwari Ruins")
+        bolt = self.add(game.engine, "Lightning Bolt", seat="C", zone="hand")
+        self.add(game.engine, "Mountain", seat="C")
+        hit = self._hit(game, source)
+        self.cast_for(game, "C", bolt, ["D"])
+        parent, spell = game.state.stack
+        self.assertEqual((hit.ref, "spell", bolt.object_id), (parent.ref, spell.kind, spell.card_object_id))
+        game.engine._copy_stack_item(controller="A", target=parent, targets=[], target_groups={}, reason="copy")
+        self.assertEqual(["A"], self.resolve(game).actors)
+        self._select(game, child)
+        options = self._answer(game)
         self.assertEqual({"Jwari Disruption"}, {row["face"] for row in options})
         self.reject_unchanged(game, self._cast(options[0], face="Jwari Ruins"))
+        self.reject_unchanged(game, self._cast(options[0], face="Jwari Ruins", targets=[spell.ref]))
+        self._ok(game, "A", self._cast(options[0], targets=[spell.ref]))
+        self.assertEqual((child.object_id, [spell.ref]),
+                         (game.state.stack[-1].card_object_id, game.state.stack[-1].targets))
 
     def test_handguess_no_alternate_cost_or_nonzero_x(self):
         for name in ("Stonecoil Serpent", "Cyclonic Rift"):
@@ -1920,8 +1963,14 @@ class HiddenHandGuessTests(InheritedNativeFixture, unittest.TestCase):
         option, = self._offer(game, source, card)
         for illegal in ({"targets": []}, {"targets": ["Z"]}, {"targets": ["B", "D"]},
                         {"targets": ["B"], "modes": ["invented"]}, {"payment_id": "forged"},
-                        {"targets": ["B"], "divisions": {"B": 8}}):
-            self.reject_unchanged(game, self._cast(option, **illegal))
+                        {"targets": ["B"], "divisions": {"B": 8}},
+                        {"targets": ["B"], "division": {"B": 8}},
+                        {"targets": ["B"], "target_groups": {"forged": ["D"]}}):
+            try:
+                self.reject_unchanged(game, self._cast(option, **illegal))
+            except AssertionError as exc:
+                exc.add_note(f"Invalid announcement was not rejected atomically: {illegal!r}")
+                raise
         self._ok(game, "A", self._cast(option, targets=["C"]))
         self.assertEqual(["C"], game.state.stack[-1].targets)
         self.resolve_top(game)
@@ -1930,6 +1979,10 @@ class HiddenHandGuessTests(InheritedNativeFixture, unittest.TestCase):
         offers = self._offer(game, source, modal, "not_greater")
         self.assertTrue(offers)
         self.reject_unchanged(game, self._cast(offers[0], modes=["invented"]))
+        chosen = next(row for row in offers if row["target_schema"]["legal_modes"] == ["mode_1"])
+        self.reject_unchanged(game, self._cast(chosen, modes=["mode_2"]))
+        self._ok(game, "A", self._cast(chosen, modes=["mode_1"]))
+        self.assertEqual(["mode_1"], game.state.stack[-1].modes)
 
     def test_handguess_cast_triggers_stack_and_responses(self):
         game, source, (child,) = self._table("Lightning Bolt")
@@ -1994,7 +2047,9 @@ class HiddenHandGuessTests(InheritedNativeFixture, unittest.TestCase):
     def test_handguess_pending_rounds_save_load_replay(self):
         from quorune.record import authoritative_state_hash
 
-        game, source, (child,) = self._table("Hill Giant")
+        # Standard journals intentionally omit priority passes, decision
+        # responses and some summaries. Compare complete history in debug.
+        game, source, (child,) = self._table("Hill Giant", trace_level="debug")
         self._hit(game, source)
         self.resolve(game)
         branches = []
