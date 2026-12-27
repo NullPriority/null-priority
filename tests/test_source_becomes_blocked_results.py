@@ -10,14 +10,17 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
+from quorune.projection import StateProjector
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import thaw_value
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from scripts.compact_ci_dependencies import read_card_fixture
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -26,6 +29,45 @@ REGENERATION = "permanent.regeneration.self_activation"
 RANDOM = "zone.discard.fixed_random"
 FIXTURES = ROOT / "tests" / "fixtures"
 ORIGINALS = ("Duskworker", "Corrupt Official")
+
+
+# CR 509.3, 603.5, 608.2b, 510 and the 2004-10-04 rulings. Even a group
+# block produces one trigger. Choose any creature now, then decide whether
+# to use the attacker's power on resolution instead of assigning this turn.
+BLOCKED_DAMAGE_CARDS = (
+    ('Laccolith Rig', '0b583980-1508-4247-8a28-7127241d8ec0', '{R}', 1, 'Enchantment — Aura', None),
+    ('Laccolith Titan', '0d9ac5e0-2b4e-4e7b-937e-9e9bfce7e96b', '{5}{R}{R}', 7, 'Creature — Beast', '6'),
+    ('Laccolith Whelp', 'b16b10ec-a6a3-4bda-a561-9b7bb8eee194', '{R}', 1, 'Creature — Beast', '1'),
+    ('Laccolith Warrior', 'bf957e0b-3070-4a85-a63d-3dadd7364d53', '{2}{R}{R}', 4, 'Creature — Beast Warrior', '3'),
+    ('Laccolith Grunt', 'f973daa7-241e-4eb7-9d98-9ea7557caa3a', '{2}{R}', 3, 'Creature — Beast', '2'),
+)
+
+
+def blocked_damage_fixture(folder):
+    cards = []
+    for name, oid, cost, mv, types, power in BLOCKED_DAMAGE_CARDS:
+        aura = power is None
+        subject = "enchanted creature" if aura else "this creature"
+        affected = "the first creature" if aura else "this creature"
+        text = (("Enchant creature\n" if aura else "") +
+                f"Whenever {subject} becomes blocked, you may have it deal damage equal to its power "
+                f"to target creature. If you do, {affected} assigns no combat damage this turn.")
+        cards.append({
+            "name": name, "oracle_id": oid, "type_line": types, "oracle_text": text, "mana_cost": cost,
+            "cmc": mv, "power": power, "toughness": power, "loyalty": None, "defense": None,
+            "colors": ["R"], "color_identity": ["R"], "keywords": ["Enchant"] if aura else [],
+            "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2000-02-14",
+        })
+    # Same instant-speed reassignment witness as test_batch_b_attachment_reassignment.
+    cards.append({
+        "oracle_id": "00000000-0000-4000-8000-000000903191", "name": "Workshop Redistribution",
+        "type_line": "Instant", "mana_cost": "{1}", "cmc": 1, "colors": [], "color_identity": [],
+        "layout": "normal", "released_at": "2026-01-01", "legalities": {"commander": "legal"},
+        "oracle_text": "Split second\nFor each Aura and Equipment you control, you may attach it to a creature you control.",
+    })
+    part = folder / "blocked-damage.json"
+    part.write_text(json.dumps({"schema_version": 1, "cards": cards, "rulings": []}), encoding="utf-8")
+    return part
 
 
 class SourceBecomesBlockedResultTests(InheritedNativeFixture, unittest.TestCase):
@@ -38,10 +80,13 @@ class SourceBecomesBlockedResultTests(InheritedNativeFixture, unittest.TestCase)
             "source-attack-alone-cards.json": {"Isamaru, Hound of Konda"},
             "attached-destruction-set-cards.json": {"Grizzly Bears", "Unsummon", "Island", "Murder"},
             "activation-restriction-material-cards.json": {"Cloudshift"},
+            "activation-public-state-cards.json": {"Forest", "Giant Growth"},
+            "forced-block-status-cards.json": {"Curtain of Light"},
+            "additional-continuous-carriers-cards.json": {"Ornithopter"},
         }
-        parts = [FIXTURES / "source-becomes-blocked-result-cards.json"]
+        parts = [FIXTURES / "source-becomes-blocked-result-cards.json", blocked_damage_fixture(folder)]
         for filename, names in support.items():
-            selected = json.loads((FIXTURES / filename).read_bytes())
+            selected = read_card_fixture(FIXTURES / filename)
             selected["cards"] = [row for row in selected["cards"] if row["name"] in names]
             assert {row["name"] for row in selected["cards"]} == names
             ids = {row["oracle_id"] for row in selected["cards"]}
@@ -103,6 +148,196 @@ class SourceBecomesBlockedResultTests(InheritedNativeFixture, unittest.TestCase)
                 changed = replace(trigger, **changes)
                 result = bind_semantic_program_runtime(changed, capability_registry=self.registry, profile=PROFILE)
                 self.assertFalse(result["strict"], result)
+
+    def test_blocked_damage_originals_bind_only_their_exact_attacker_and_result(self):
+        for name, oid, *_ in BLOCKED_DAMAGE_CARDS:
+            with self.subTest(name=name):
+                card = self.db.lookup(name, fuzzy=False)
+                bound, semantics = register_card(self.db, self.registry, name)
+                self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+                trigger, = (p for p in semantics.programs_for_oracle(oid) if p.event == "creature.becomes_blocked")
+                self.assertIn("combat.damage.participation.strike_steps", trigger.capability_dependencies)
+                self.assertEqual(["creature"], thaw_value(trigger.target_schema)["types_any"])
+                self.assertEqual(1, trigger.target_schema["count"])
+                self.assertEqual("source_attachment_target_ref" if name == "Laccolith Rig" else "card",
+                                 trigger.event_condition["field"])
+                for text in (
+                    card.oracle_text.replace("this turn.", "this combat."),
+                    card.oracle_text.replace("target creature.", "target blocking creature."),
+                    card.oracle_text.replace("becomes blocked,", "becomes blocked by a creature,"),
+                ):
+                    ir = compile_oracle_card(replace(card, oracle_text=text), capability_registry=self.registry,
+                                             capability_profile=PROFILE)
+                    self.assertNotEqual("exact", ir.status)
+                effects = thaw_value(trigger.effects)
+                effects[0]["effects"][0]["skip_combat_assignment_this_turn"] = 1
+                for mutant in (replace(trigger, event_condition=None), replace(trigger, effects=effects),
+                               replace(trigger, event="creature.becomes_blocked_by")):
+                    result = bind_semantic_program_runtime(mutant, capability_registry=self.registry, profile=PROFILE)
+                    self.assertFalse(result["strict"], result)
+
+    def declare_power_block(self, game, source, blockers):
+        self.attack(game, [(source, "B")])
+        self.until(game, lambda s: s.state.pending_decision and s.state.pending_decision.kind == "combat.blockers")
+        scenario.accepted_action(self, game.act, "pilot:B", {
+            "action_id": "block", "blocks": {card.ref: source.ref for card in blockers},
+        })
+
+    def test_blocked_power_damage_replaces_both_assignments_only_if_accepted(self):
+        for accept in (True, False):
+            with self.subTest(accept=accept):
+                game = self.session(76155500 + int(accept))
+                source = self.add(game.engine, "Laccolith Grunt")
+                source.acquired_control_turn_count = -1
+                source.temporary_keywords.append("Double strike")
+                blockers = [self.add(game.engine, "Laccolith Titan", seat="B", ref=f"titan-{i}") for i in range(2)]
+                other = self.add(game.engine, "Laccolith Warrior", seat="C")
+                scenario.prepare_checkpoint(self, game, source)
+                self.declare_power_block(game, source, blockers)
+                self.target(game, "A", [other.ref])
+                self.assertEqual(1, len(game.state.stack))
+                pending = self.resolve(game)
+                self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+                game = self.replay(game, load=True)
+                projector = StateProjector(self.db, game.state)
+                self.assertIsNotNone(projector._decision("pilot:A"))
+                for seat in "BCD":
+                    self.assertIsNone(projector._decision("pilot:" + seat))
+                before = authoritative_state_hash(game.state)
+                command = {"action_id": "choose", "choice": "apply" if accept else "decline"}
+                self.assertFalse(game.act("pilot:B", command).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                scenario.accepted_action(self, game.act, "pilot:A", command)
+                self.assertEqual(2 if accept else 0, game.state.cards[other.object_id].marked_damage)
+                attacker = game.state.cards[source.object_id]
+                if accept:
+                    self.until(game, lambda s: s.state.phase == "postcombat_main")
+                    self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+                    self.assertEqual([0, 0], [game.state.cards[c.object_id].marked_damage for c in blockers])
+                else:
+                    self.until(game, lambda s: s.state.pending_decision and s.state.pending_decision.kind == "combat.damage")
+                    self.assertTrue(game.engine._assigns_combat_damage_this_step(attacker))
+                self.replay(game, load=True)
+
+    def test_spell_block_without_a_blocking_creature_still_offers_the_attackers_power(self):
+        game = self.session(76155505)
+        source = self.add(game.engine, "Laccolith Titan")
+        source.acquired_control_turn_count = -1
+        victim = self.add(game.engine, "Grizzly Bears", seat="D")
+        curtain = self.add(game.engine, "Curtain of Light", seat="B", zone="hand")
+        for i in range(2):
+            self.add(game.engine, "Generic Bound Plains", seat="B", ref=f"curtain-mana-{i}")
+        scenario.prepare_checkpoint(self, game, source, curtain)
+        self.attack(game, [(source, "B")])
+        self.until(game, lambda s: s.state.step == "declare_blockers" and s.state.combat.blockers_declared)
+        self.cast(game, "B", curtain, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual([], game.state.combat.blockers[source.object_id])
+        self.target(game, "A", [victim.ref])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "apply"})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[victim.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_rig_moves_but_both_controllers_keep_the_original_attacker_and_live_power(self):
+        game = self.session(76155502)
+        source = self.add(game.engine, "Laccolith Whelp")
+        source.acquired_control_turn_count = -1
+        rig = self.add(game.engine, "Laccolith Rig", seat="C")
+        mover = self.add(game.engine, "Workshop Redistribution", seat="C", zone="hand")
+        self.add(game.engine, "Generic Bound Plains", seat="C")
+        new_body = self.add(game.engine, "Grizzly Bears", seat="C")
+        blocker = self.add(game.engine, "Grizzly Bears", seat="B", ref="rig-blocker")
+        victims = [self.add(game.engine, "Laccolith Titan", seat="D", ref=f"victim-{i}") for i in range(2)]
+        growth = self.add(game.engine, "Giant Growth", zone="hand")
+        self.add(game.engine, "Forest")
+        attach_objects(game.state.cards, rig, source, source_timestamp=rig.zone_timestamp, players=game.state.players)
+        scenario.prepare_checkpoint(self, game, source, rig, mover, growth)
+        self.declare_power_block(game, source, [blocker])
+        self.target(game, "A", [victims[0].ref])
+        self.target(game, "C", [victims[1].ref])
+        self.assertEqual(["A", "C"], [item.controller for item in game.state.stack])
+        self.cast(game, "A", growth, [source.ref])
+        self.resolve_top(game)
+        self.cast(game, "C", mover)
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["C"]), (pending.kind, pending.actors))
+        scenario.accepted_action(self, game.act, "pilot:C", {"action_id": "choose", "card": new_body.ref})
+        self.assertEqual(new_body.object_id, game.state.cards[rig.object_id].attached_to)
+        for seat, victim in zip(("C", "A"), reversed(victims)):
+            pending = self.resolve(game)
+            self.assertEqual(("semantic.choice", [seat]), (pending.kind, pending.actors))
+            scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": "choose", "choice": "apply"})
+            self.assertEqual(4, game.state.cards[victim.object_id].marked_damage)
+        self.until(game, lambda s: s.state.phase == "postcombat_main")
+        self.assertEqual(0, game.state.cards[blocker.object_id].marked_damage)
+        self.assertEqual(2, game.state.cards[source.object_id].marked_damage)
+        from quorune.rules.source_blocked_combat import assignment_suppressed
+        self.assertTrue(assignment_suppressed(game.state.cards[source.object_id]))
+        self.assertFalse(assignment_suppressed(game.state.cards[new_body.object_id]))
+        self.until(game, lambda s: s.state.active_player == "B")
+        self.assertFalse(assignment_suppressed(game.state.cards[source.object_id]))
+        self.replay(game, load=True)
+
+    def test_accepting_zero_power_damage_still_skips_assignment_after_growth(self):
+        game = self.session(76155506)
+        source = self.add(game.engine, "Ornithopter")
+        source.acquired_control_turn_count = -1
+        blocker = self.add(game.engine, "Ornithopter", seat="B", ref="blocking-thopter")
+        rig = self.add(game.engine, "Laccolith Rig")
+        growth = self.add(game.engine, "Giant Growth", zone="hand")
+        self.add(game.engine, "Forest")
+        attach_objects(game.state.cards, rig, source, source_timestamp=rig.zone_timestamp, players=game.state.players)
+        scenario.prepare_checkpoint(self, game, source, rig, growth)
+        self.declare_power_block(game, source, [blocker])
+        self.target(game, "A", [blocker.ref])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "apply"})
+        self.assertEqual(0, game.state.cards[blocker.object_id].marked_damage)
+        self.cast(game, "A", growth, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(3, game.engine._numeric_stat(source.object_id, "power"))
+        self.until(game, lambda s: s.state.phase == "postcombat_main")
+        self.assertEqual("battlefield", game.state.cards[blocker.object_id].zone)
+        self.assertEqual(0, game.state.cards[blocker.object_id].marked_damage)
+        self.replay(game, load=True)
+
+    def test_lost_target_leaves_normal_combat_and_blinked_attacker_uses_last_power(self):
+        for blink in (False, True):
+            with self.subTest(blink=blink):
+                game = self.session(76155503 + int(blink))
+                source = self.add(game.engine, "Laccolith Whelp" if blink else "Laccolith Warrior")
+                source.acquired_control_turn_count = -1
+                blocker = self.add(game.engine, "Laccolith Titan", seat="B")
+                other = self.add(game.engine, "Laccolith Titan", ref="idle-titan")
+                response = self.add(game.engine, "Cloudshift", zone="hand")
+                self.add(game.engine, "Generic Bound Plains")
+                if blink:
+                    growth = self.add(game.engine, "Giant Growth", zone="hand")
+                    self.add(game.engine, "Forest")
+                    self.assert_closed(game, growth)
+                scenario.prepare_checkpoint(self, game, source, response)
+                self.declare_power_block(game, source, [blocker])
+                self.target(game, "A", [other.ref])
+                if blink:
+                    self.cast(game, "A", growth, [source.ref])
+                    self.resolve_top(game)
+                    self.assertEqual(4, game.engine._numeric_stat(source.object_id, "power"))
+                self.cast(game, "A", response, [source.ref if blink else other.ref])
+                self.resolve_top(game)
+                if blink:
+                    self.assertEqual("semantic.choice", self.resolve(game).kind)
+                    scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "apply"})
+                    self.assertEqual(1, game.engine._numeric_stat(source.object_id, "power"))
+                    self.assertEqual(4, game.state.cards[other.object_id].marked_damage)
+                    self.assertTrue(game.engine._assigns_combat_damage_this_step(game.state.cards[source.object_id]))
+                else:
+                    self.assertIsNone(self.resolve(game))
+                    self.until(game, lambda s: s.state.phase == "postcombat_main")
+                    self.assertEqual(3, game.state.cards[blocker.object_id].marked_damage)
+                    self.assertEqual(0, game.state.cards[other.object_id].marked_damage)
+                self.replay(game, load=True)
 
     def blocked(self, name, seed, *, reply=None, seat="B"):
         game = self.session(seed)

@@ -8,7 +8,7 @@ from ..controller_creature_keyword_absence import (
     CONTROLLER_CREATURE_KEYWORD_ABSENCE_COVERAGE, ControllerCreatureKeywordAbsence,
 )
 from ..death_keyword_absence import DEATH_KEYWORD_ABSENCE_COVERAGE, DeathKeywordAbsence
-from ..day_night_model import DAY_TOGGLE_COUNTER_VARIANT
+from ..day_night_model import DAY_TOGGLE_EVENT
 from ..life_change import FIRST_LIFE_GAIN_EVENT
 from ..land_entry_condition_model import (
     ENTRANT_LAND_ADVANTAGE_COVERAGE, OTHER_LAND_ARRIVAL_COVERAGE, OTHER_LAND_ARRIVAL_VARIANT,
@@ -225,7 +225,9 @@ def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant
 
     if {COMBAT_POINT_COUNTER_CAPABILITY, GIFT_GIVEN_CAPABILITY}.intersection(binding.public_capabilities):
         current_ability = True
-    if binding.variant in {ATTACHED_PLAYER_ATTACK_VARIANT, ATTACKED_PLAYER_OR_WALKER_VARIANT, DAY_TOGGLE_COUNTER_VARIANT,
+    if binding.event.value == DAY_TOGGLE_EVENT:
+        current_ability = True
+    if binding.variant in {ATTACHED_PLAYER_ATTACK_VARIANT, ATTACKED_PLAYER_OR_WALKER_VARIANT,
                            "attached_player_controls_entering_land", "controller_discards_subtype_union",
                            "source_graveyard_land_entry", "attached_player_card_draw", "public_attack_source_or_enchanted_creature",
                            "self_or_equipped_creature_combat_draw", "controlled_permanent_graveyard_energy"}:

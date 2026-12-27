@@ -315,6 +315,12 @@ def _occurrence_power_damage_capabilities(effect, target_schema, mechanics):
             "damage.result.multitype_permanent",
             "target.revalidate_resolution",
         }))
+    from .source_blocked_combat import BLOCKED_DAMAGE_FIELD, blocked_damage_target
+
+    if BLOCKED_DAMAGE_FIELD in effect:
+        if effect[BLOCKED_DAMAGE_FIELD] is not True or schema != blocked_damage_target():
+            return ()
+        expected[BLOCKED_DAMAGE_FIELD] = True
     if effect != expected or type(effect.get("target_must_be_creature")) is not bool:
         return ()
     damage = fixed_damage_node_capabilities(
@@ -330,6 +336,11 @@ def occurrence_power_damage_runtime_dependencies(program):
     from .turned_face_up_fight import runtime_requirements
 
     leaves = tuple(occurrence_power_damage_in(program.effects))
+    if leaves and program.event == "creature.becomes_blocked":
+        from .source_blocked_combat import blocked_damage_requirements
+
+        if owners := blocked_damage_requirements(program):
+            return owners
     if owners := runtime_requirements(program, leaves):
         return owners
     if not leaves:

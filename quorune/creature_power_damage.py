@@ -199,6 +199,11 @@ def occurrence_power_trigger_context(host, program, event, context, departure_ch
         if event != turned_face_up_fight.TURN_FACE_UP_EVENT:
             raise CreaturePowerDamageError("Turn-up fight cannot use a different occurrence")
         return turned_face_up_fight.capture_turn_up_fighter(host, context)
+    if event == "creature.becomes_blocked":
+        from .event_counter_reference import event_object_identity
+
+        attacker = event_object_identity(event, context)
+        context = {**context, "card_object_identity": attacker["logical_object_id"]}
     identity = context.get("card_object_identity")
     object_id, _, _ = identity.rpartition("@") if isinstance(identity, str) else ("", "", "")
     if event == "creature.dies":
@@ -210,6 +215,8 @@ def occurrence_power_trigger_context(host, program, event, context, departure_ch
             raise CreaturePowerDamageError("Occurrence power damage requires the entering permanent")
         snapshot = occurrence_creature_power_snapshot(host, card)
     raw, _source = validate_occurrence_power_snapshot(context, snapshot)
+    if event == "creature.becomes_blocked":
+        return {"card_object_identity": identity, OCCURRENCE_POWER_DAMAGE_CONTEXT: raw}
     return {OCCURRENCE_POWER_DAMAGE_CONTEXT: raw}
 
 
@@ -540,6 +547,15 @@ def resolve_creature_power_damage(
     if is_creature_self_damage_set(effect) or is_creature_controller_damage_set(effect):
         proposals = _creature_set_damage_proposals(host, effect, actor=actor, reason=reason)
         return _resolve_power_damage_batch(host, effect, proposals)
+    from .rules.source_blocked_combat import BLOCKED_DAMAGE_FIELD, suppress_assignment
+
+    skip_assignment = BLOCKED_DAMAGE_FIELD in effect
+    if skip_assignment:
+        if (effect[BLOCKED_DAMAGE_FIELD] is not True or effect.get("kind") != "bite"
+                or effect.get("schema_version") != OCCURRENCE_POWER_DAMAGE_VERSION
+                or effect.get("target_must_be_creature") is not True):
+            raise CreaturePowerDamageError("Assignment suppression requires an occurrence bite on a creature")
+        effect = {key: value for key, value in effect.items() if key != BLOCKED_DAMAGE_FIELD}
     kind, source_ref, target_ref, must_be_creature, multiplier = _instruction(effect)
     if source_ref is None or target_ref is None:
         return ()
@@ -627,6 +643,8 @@ def resolve_creature_power_damage(
     watch = capture_fight_watch(host, effect, actor, source_card, target_card) if kind == "fight" else None
     result = _resolve_power_damage_batch(host, effect, proposals, excess_target=excess_target,
                                          actor=actor, collect_excess=collect_excess)
+    if skip_assignment:
+        suppress_assignment(host.state, source_damage)
     if watch is not None:
         # A suspended replacement hasn't committed. An empty damage batch still fought.
         schedule_fight_watches(host, *watch)

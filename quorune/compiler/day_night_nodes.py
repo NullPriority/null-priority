@@ -154,12 +154,12 @@ def initial_day_entry_node(*, node_id, line, span, material_line, source_name, c
                            capability_profile, residuals):
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..day_night_model import DAY_ENTRY_CAPABILITY, day_entry_descriptor
-    from ..rules.source_references import SourceReferenceSpec
+    from .public_event_binding_spec import public_event_source_subject
     from .static_runtime_nodes import runtime_handler_node
 
     match = re.fullmatch(r"If it['’]s neither day nor night, it becomes day as (?P<source>.+?) enters\.",
                          material_line, re.IGNORECASE)
-    if match is None or not SourceReferenceSpec(source_name).matches(match["source"]):
+    if match is None or not public_event_source_subject(match["source"], card_name=source_name):
         return None
     return runtime_handler_node(
         node_id=node_id, line=line, span=span,
@@ -175,15 +175,29 @@ def day_night_counter_binding(text, *, card_name):
     from ..day_night_model import (
         DAY_TOGGLE_COUNTER_CAPABILITY, DAY_TOGGLE_COUNTER_VARIANT, DAY_TOGGLE_EVENT, day_night_toggle_condition,
     )
-    from ..rules.source_references import SourceReferenceSpec
-    from .fixed_public_event_trigger_bindings import _spec
+    from .public_event_binding_spec import public_event_binding, public_event_source_subject
 
-    match = re.fullmatch(r"Whenever day becomes night or night becomes day, "
-                         r"(?P<body>put a \+1/\+1 counter on (?P<source>.+?)\.)", text, re.IGNORECASE)
-    if match is None or not card_name or not SourceReferenceSpec(card_name).matches(match["source"]):
+    match = re.fullmatch(r"Whenever day becomes night or night becomes day, (?P<body>.+[.])", text, re.I)
+    if match is None:
         return None
-    return _spec(
-        DAY_TOGGLE_EVENT, DAY_TOGGLE_COUNTER_VARIANT, match["body"],
-        "day-night-toggle-counter-v1", "trigger-event-normalized-public-action",
-        condition=day_night_toggle_condition(), capabilities=(DAY_TOGGLE_COUNTER_CAPABILITY,),
+    body = match["body"]
+    counter = re.fullmatch(r"put a \+1/\+1 counter on (?P<source>.+?)[.]", body, re.I)
+    if counter and public_event_source_subject(counter["source"], card_name=card_name):
+        return public_event_binding(
+            DAY_TOGGLE_EVENT, DAY_TOGGLE_COUNTER_VARIANT, body,
+            "day-night-toggle-counter-v1", "trigger-event-normalized-public-action",
+            condition=day_night_toggle_condition(), capabilities=(DAY_TOGGLE_COUNTER_CAPABILITY,),
+        )
+    if body.casefold() not in {
+        "put a +1/+1 counter on target creature you control.",
+        "draw a card.",
+        "you may tap or untap target nonland permanent.",
+        "this creature deals 1 damage to each opponent.",
+        "discard up to two cards, then draw that many cards.",
+    }:
+        return None
+    return public_event_binding(
+        DAY_TOGGLE_EVENT, "day_night_toggle", body,
+        "day-night-toggle-effect-v1", "trigger-event-normalized-public-action",
+        condition=day_night_toggle_condition(),
     )

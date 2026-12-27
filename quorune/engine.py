@@ -4545,7 +4545,9 @@ class CommanderEngine(
         card: CardInstance,
     ) -> bool:
         combat = self.state.combat
-        if card.logical_object_id in combat.no_combat_damage_attackers:
+        from .rules.source_blocked_combat import assignment_suppressed
+
+        if card.logical_object_id in combat.no_combat_damage_attackers or assignment_suppressed(card):
             return False
         return assigns_in_damage_step(
             object_id=card.object_id,

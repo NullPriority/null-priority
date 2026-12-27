@@ -1,7 +1,9 @@
-"""Exact self-block extra combat and paid turn requirement lowering."""
+"""Lower blocked attacker outcomes and paid turn requirements."""
 
 from ..native_rules import native
 from ..rules.source_blocked_combat import (
+    BLOCKED_DAMAGE_MECHANICS, BLOCKED_DAMAGE_TEMPLATES, blocked_damage_condition,
+    blocked_damage_dependencies, blocked_damage_effect, blocked_damage_target,
     BLOCKED_EXTRA_COMBAT_TEMPLATE, MUST_BLOCK_SOURCE_CAPABILITY, MUST_BLOCK_SOURCE_MECHANIC, MUST_BLOCK_SOURCE_TEMPLATE,
     blocked_extra_combat_condition, blocked_extra_combat_dependencies, blocked_extra_combat_effect,
     must_block_source_activation_capabilities, must_block_source_effect, must_block_source_price,
@@ -14,7 +16,24 @@ from .gated_node import build_gated_triggered_node
 
 def blocked_extra_combat_node(*, node_id, line, material_line, span, card_name, capability_registry,
                               capability_profile, residuals):
-    subject = native.source_blocked_extra_combat_subject(" ".join(material_line.split()))
+    normalized = " ".join(material_line.split())
+    if normalized.casefold().endswith(" assigns no combat damage this turn."):
+        for attached, (attacker, affected) in enumerate((
+            ("this creature", "this creature"), ("enchanted creature", "the first creature"),
+        )):
+            if normalized.casefold() == (
+                f"whenever {attacker} becomes blocked, you may have it deal damage equal to its power "
+                f"to target creature. if you do, {affected} assigns no combat damage this turn."
+            ):
+                return build_gated_triggered_node(
+                    node_id=node_id, line=line, span=span, dependencies=blocked_damage_dependencies(attached),
+                    capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+                    event="creature.becomes_blocked", template_id=BLOCKED_DAMAGE_TEMPLATES[attached],
+                    reason="Optional blocked power damage needs the original attacker and turn assignment rule",
+                    event_condition=blocked_damage_condition(attached), effects=(blocked_damage_effect(),),
+                    target_schema=blocked_damage_target(), mechanics=BLOCKED_DAMAGE_MECHANICS,
+                )
+    subject = native.source_blocked_extra_combat_subject(normalized)
     if subject is None or not SourceReferenceSpec(card_name).matches(subject):
         return None
     return build_gated_triggered_node(
