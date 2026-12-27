@@ -71,13 +71,32 @@ def recheck(host, program, source_object_id, context):
     return not context["token"]
 
 
+def resolving_self_trigger(host, item, original_controller):
+    """Validate the occurrence controller or the engine's committed stack copy."""
+    context = item.context
+    if (item.kind not in {"triggered_ability", "triggered_ability_copy"} or item.targets or item.modes
+            or context.get("currently_resolving") is not True
+            or not any(active is item for active in host.state.stack)
+            or original_controller not in host.state.players):
+        return False
+    if "copied_from_stack" not in context:
+        return item.kind == "triggered_ability" and item.controller == original_controller
+
+    # CR 707.10. A copy retains its parent's kind and occurrence. The
+    # original may already have been countered or its controller eliminated.
+    parent = context["copied_from_stack"]
+    if type(parent) is not str or not parent.strip() or parent == item.ref:
+        return False
+    for event in reversed(host.state.events):
+        if event.code == "stack.copy" and event.details.get("copy_stack") == item.ref:
+            return event.actor == item.controller and event.details.get("source_stack") == parent
+    return False
+
+
 def bind(host, item, raw_effect):
     program = host.semantics.get(item.semantic_key)
     if (program is None or not host.semantic_program_is_current_trusted(program)
-            or item.kind not in {"triggered_ability", "triggered_ability_copy"} or item.targets
-            or item.context.get("currently_resolving") is not True
-            or not any(active is item for active in host.state.stack)
-            or (item.kind == "triggered_ability" and item.controller != item.context.get("controller"))
+            or not resolving_self_trigger(host, item, item.context.get("controller"))
             or immutable_fingerprint(raw_effect) != immutable_fingerprint(effect())):
         raise ValueError("Entry copies lost their original resolving trigger")
     if not recheck(host, program, item.source_object_id, item.context):

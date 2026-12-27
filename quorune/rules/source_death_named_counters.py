@@ -65,14 +65,13 @@ def runtime_dependencies(program):
 
 def bind(host, item, raw_effect):
     from ..scalar_effect_amounts import resolve_scalar_effect_amount
+    from .nontoken_entry_copy import resolving_self_trigger
 
     program = host.semantics.get(item.semantic_key)
     context = item.context
     if (program is None or not host.semantic_program_is_current_trusted(program) or not runtime_dependencies(program)
             or immutable_fingerprint(program.effects[0]) != immutable_fingerprint(raw_effect)
-            or item.kind not in {"triggered_ability", "triggered_ability_copy"} or item.targets
-            or context.get("currently_resolving") is not True or not any(active is item for active in host.state.stack)
-            or (item.kind == "triggered_ability" and item.controller != context.get("previous_controller"))):
+            or not resolving_self_trigger(host, item, context.get("previous_controller"))):
         raise ValueError("Named counters lost the original resolving death trigger")
     references = context.get(SCALAR_REFERENCE_CONTEXT)
     dying = references.get("source") if isinstance(references, Mapping) else None

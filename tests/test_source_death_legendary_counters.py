@@ -48,7 +48,8 @@ class SourceDeathLegendaryCountersTests(AttachmentDamageFixture, unittest.TestCa
         named_copies = path.with_name('garth-named-copy-subset.json')
         named_copies.write_text(json.dumps(subset), encoding='utf-8')
         support = {
-            "pinned-ci-backfill-part-01-cards.json": {TRIPLETS},
+            "pinned-ci-backfill-part-01-cards.json": {TRIPLETS, "Aboleth Spawn"},
+            "spree-mode-cost-cards.json": {"Return the Favor"},
             "fixed-qualified-stack-copy-cards.json": {"Stifle"},
             "announced-populate-cards.json": {"Soul Warden"},
             "announced-reinforce-cards.json": {"Solemnity"},
@@ -1030,3 +1031,111 @@ class SourceDeathLegendaryCountersTests(AttachmentDamageFixture, unittest.TestCa
                 with patch.dict(vars(program), mutation), self.assertRaises(ValueError):
                     owner.runtime_dependencies(program)
             self.assertEqual(owner.DEPENDENCIES, owner.runtime_dependencies(program))
+
+    def check_triplet_copy_authority(self, game, owner):
+        original, copied = game.state.stack
+        self.assertEqual(("triggered_ability", "B", original.ref, original.semantic_key, original.source_object_id),
+                         (copied.kind, copied.controller, copied.context["copied_from_stack"],
+                          copied.semantic_key, copied.source_object_id))
+        self.assertNotEqual(original.ref, copied.ref)
+        program = game.engine.semantics.get(copied.semantic_key)
+        before = authoritative_state_hash(game.state)
+        for parent in ("", None, copied.ref, "S-forged"):
+            with patch.dict(copied.context, {"currently_resolving": True, "copied_from_stack": parent}):
+                with self.assertRaises(ValueError):
+                    owner.bind(game.engine, copied, program.effects[0])
+        with patch.dict(copied.context, {"currently_resolving": True}):
+            del copied.context["copied_from_stack"]
+            with self.assertRaises(ValueError):
+                owner.bind(game.engine, copied, program.effects[0])
+        with patch.dict(original.context, {"currently_resolving": True, "copied_from_stack": copied.ref}):
+            with self.assertRaises(ValueError):
+                owner.bind(game.engine, original, program.effects[0])
+        with patch.dict(original.context, {"currently_resolving": True}), patch.object(original, "controller", "C"):
+            with self.assertRaises(ValueError):
+                owner.bind(game.engine, original, program.effects[0])
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_entrypair_opposing_entry_copy(self):
+        game, source = self.triplets(6036191)
+        observer = self.add(game.engine, "Aboleth Spawn", seat="B")
+        self.assert_closed(game, observer)
+        parent = self.enter_triplets(game, source)
+        self.assertEqual(parent.stack_id, game.state.stack[-1].context["event_id"])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.choose_as(game, "B", choice="apply")
+        self.check_triplet_copy_authority(game, pair)
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertEqual(["B", "B"], [token.controller for token in self.triplet_tokens(game)])
+        self.assertEqual([parent.ref], [item.ref for item in game.state.stack])
+        self.resolve_top(game)
+        self.assertCountEqual(["A", "A", "B", "B"], [token.controller for token in self.triplet_tokens(game)])
+        self.assertFalse(game.state.stack or game.state.pending_trigger_batches)
+        self.assertEqual(2, sum(event.code == "token.create" for event in game.state.events))
+        self.replay(game)
+
+    def opposing_triplet_death(self, seed, *, replacements=False):
+        game, source = self.triplets(seed, zone="battlefield")
+        source.counters["+1/+1"] = 2
+        first = self.add(game.engine, TRIPLETS, ref="original-ally")
+        second = self.add(game.engine, TRIPLETS, seat="B", ref="copy-ally")
+        other = self.add(game.engine, "Grizzly Bears", seat="B")
+        if replacements:
+            self.add(game.engine, "Doubling Season", seat="B", ref="double")
+            self.add(game.engine, "Hardened Scales", seat="B", ref="increment")
+        kill = self.add(game.engine, "Murder", zone="hand")
+        counter = self.add(game.engine, "Stifle", zone="hand")
+        favor = self.add(game.engine, "Return the Favor", seat="B", zone="hand")
+        self.assert_closed(game, favor)
+        game.state.players["B"].mana_pool.update({"R": 3})
+        self.ready(game, {"C": 1, "B": 2, "U": 1})
+        self.cast_for(game, "A", kill, [source.ref], reserve={"U": 1})
+        self.resolve_top(game)
+        parent = self.death_trigger(game, source)
+        self.priority(game, "B")
+        result = game.act("pilot:B", {"action_id": "cast:" + favor.ref, "modes": ["mode_1"],
+                                     "targets": [parent.ref], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.resolve_top(game)
+        self.check_triplet_copy_authority(game, named)
+        copied = game.state.stack[-1]
+        self.assertEqual("A", copied.context["previous_controller"])
+        self.assertEqual(5, copied.context[SCALAR_REFERENCE_CONTEXT]["source"]["power"])
+        return game, first, second, other, counter
+
+    def test_entrypair_opposing_death_copy(self):
+        game, first, second, other, _ = self.opposing_triplet_death(6036192)
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.plus(game, first, 0)
+        self.plus(game, second, 5)
+        self.plus(game, other, 0)
+        self.resolve_top(game)
+        self.plus(game, first, 5)
+        self.plus(game, second, 5)
+        self.plus(game, other, 0)
+        self.replay(game)
+
+    def test_entrypair_copy_survives_countered_parent_and_replacement_order(self):
+        for index, (replacement, amount) in enumerate((("double", 11), ("increment", 12))):
+            with self.subTest(first=replacement):
+                game, first, second, other, counter = self.opposing_triplet_death(6036193 + index, replacements=True)
+                parent, copied = game.state.stack
+                self.cast(game, "A", counter, [parent.ref])
+                self.resolve_top(game)
+                self.assertEqual([copied.ref], [item.ref for item in game.state.stack])
+                game = self.replay(game, load=True)
+                self.assertEqual("replacement.order", self.resolve(game).kind)
+                self.assertEqual(["pilot:B"], game.pending_principals())
+                self.plus(game, second, 0)
+                game = self.replay(game, load=True)
+                options = game.packet("pilot:B", full=True)["decision"]["ctx"]["options"]
+                chosen, = [option["id"] for option in options if option["source"] == replacement]
+                self.choose_as(game, "B", replacement=chosen)
+                self.settle(game)
+                self.plus(game, first, 0)
+                self.plus(game, second, amount)
+                self.plus(game, other, 0)
+                self.assertEqual([amount], [e.details["placed"] for e in game.state.events if e.code == "counter.add"])
+                self.replay(game)
