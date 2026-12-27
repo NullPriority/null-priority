@@ -80,8 +80,14 @@ def zone_move_intent_identity(intent: ZoneMoveIntent) -> tuple[str, dict[str, An
 
     if isinstance(intent, ArtifactReturnIntent):
         return "artifact_entry_return", {**identity, "entry_source_ref": intent.entry_source_ref}
-    from ..semantic_runtime.borg_return_intent import BorgReturnIntent
+    from ..semantic_runtime.borg_return_intent import (
+        LIBRARY_ASSIMILATION_KIND, BorgReturnIntent, LibraryAssimilationIntent,
+    )
 
+    if isinstance(intent, LibraryAssimilationIntent):
+        from ..reveal_until_library_selection_model import GROUPED_RECEIPT_FIELD
+
+        return LIBRARY_ASSIMILATION_KIND, {**identity, GROUPED_RECEIPT_FIELD: intent.receipt.to_dict()}
     if isinstance(intent, BorgReturnIntent):
         return "borg_assimilation_return", {
             **identity,

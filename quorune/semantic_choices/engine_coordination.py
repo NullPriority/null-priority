@@ -176,6 +176,12 @@ class SemanticChoiceCoordinationMixin(
         from .stack_counter_name_scan import materialize_name_scan_exile_names
 
         choice_effect = effect or {}
+        from ..reveal_until_library_selection_model import GROUPED_RECEIPT_FIELD, uses_grouped_assimilation
+        if (uses_grouped_assimilation(choice_effect)
+                or stack_item is not None and GROUPED_RECEIPT_FIELD in stack_item.context):
+            from .reveal_until_library_selection import grouped_choice_query
+
+            return grouped_choice_query(self, stack_item, actor, choice_effect)
         core = self._semantic_choice_query_core_inputs(actor, choice_effect, response, stack_item)
         object_rows = core["object_rows"]
         teams = TeamLedger.read(self.state)

@@ -9943,6 +9943,7 @@
     "tests/fixtures/block-capacity-cards.json",
     "tests/fixtures/blocking-controller-results-cards.json",
     "tests/fixtures/boast-restriction-cards.json",
+    "tests/fixtures/borg-precon-cards.json",
     "tests/fixtures/bound-source-fixed-damage-cards.json",
     "tests/fixtures/bound-static-declaration-cards.json",
     "tests/fixtures/bounded-block-as-though-cards.json",

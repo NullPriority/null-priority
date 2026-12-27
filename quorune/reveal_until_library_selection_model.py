@@ -4,6 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from copy import deepcopy
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .rules.library_selection import LibrarySelectionObjectIdentity
 
 from .object_predicate import ObjectQuerySpec
 from .object_query import object_matches_query
@@ -17,6 +22,123 @@ REVEAL_UNTIL_REFLEXIVE_CAPABILITY = 'trigger.reflexive.revealed_creature_mana_va
 PLAYER_CAPPED_LAND_REVEAL_VERSION = 3
 CHOSEN_NAME_REVEAL_VERSION = 4
 CHOSEN_NAME_REVEAL_CAPABILITY = "library.select.chosen_name_after_top_exile"
+
+
+GROUPED_ASSIMILATION_TEXT = (
+    "Each opponent reveals cards from the top of their library until they reveal a creature card. "
+    "Assimilate one of the creature cards revealed this way. Then each opponent puts the other cards "
+    "they revealed this way on the bottom of their library in a random order."
+)
+
+
+GROUPED_ASSIMILATION_VERSION = 7
+GROUPED_ASSIMILATION_FIELD = "grouped_assimilation"
+GROUPED_RECEIPT_FIELD = "grouped_reveal_receipt"
+GROUPED_ASSIMILATION_CAPABILITY = "spell.library.reveal_creature_assimilate_borg_bottom_random"
+GROUPED_ASSIMILATION_TEMPLATE = "reveal-until-library-selection-v7"
+GROUPED_ASSIMILATION_DEPENDENCIES = (
+    GROUPED_ASSIMILATION_CAPABILITY, REVEAL_UNTIL_CAPABILITY, "library.select.fixed_controller",
+    "library.select.battlefield_controller", "zone.change.destination_replacement",
+    "zone.enter.creature_card_origin_prohibition", "counter.producer.effect_entry",
+    "counter.placement.quantity_replacement", "trigger.placement.apnap",
+)
+
+
+def grouped_assimilation_effect(*, player="$controller"):
+    return {"op": REVEAL_UNTIL_OPERATION, "schema_version": GROUPED_ASSIMILATION_VERSION,
+            "player": player, GROUPED_ASSIMILATION_FIELD: 1}
+
+
+def uses_grouped_assimilation(effect):
+    return isinstance(effect, Mapping) and (
+        GROUPED_ASSIMILATION_FIELD in effect or GROUPED_RECEIPT_FIELD in effect
+        or effect.get("op") == REVEAL_UNTIL_OPERATION and effect.get("schema_version") == GROUPED_ASSIMILATION_VERSION
+    )
+
+
+def validate_grouped_assimilation_effect(effect, *, player="$controller"):
+    if (not isinstance(effect, Mapping) or type(effect.get("schema_version")) is not int
+            or type(effect.get(GROUPED_ASSIMILATION_FIELD)) is not int
+            or dict(effect) != grouped_assimilation_effect(player=player)):
+        raise ValueError("A grouped reveal requires the exact controller instruction")
+
+
+def _identity_text(value):
+    return type(value) is str and bool(value) and value.strip() == value and not value.startswith("$")
+
+
+@dataclass(frozen=True, slots=True)
+class GroupedRevealPrefix:
+    """One original library in top-first order, including the stopping creature if present."""
+    owner: str
+    rows: tuple[LibrarySelectionObjectIdentity, ...]
+    hit: bool
+
+    def __post_init__(self):
+        from .rules.library_selection import LibrarySelectionObjectIdentity
+
+        if (not _identity_text(self.owner) or type(self.rows) is not tuple or type(self.hit) is not bool
+                or self.hit and not self.rows or any(type(row) is not LibrarySelectionObjectIdentity for row in self.rows)):
+            raise ValueError("Expected a complete, ordered reveal prefix")
+
+    def to_dict(self):
+        return {"owner": self.owner, "rows": [row.to_dict() for row in self.rows], "hit": self.hit}
+
+    @classmethod
+    def from_dict(cls, value):
+        from .rules.library_selection import LibrarySelectionObjectIdentity
+
+        if (not isinstance(value, Mapping) or set(value) != {"owner", "rows", "hit"}
+                or not isinstance(value["rows"], (list, tuple))):
+            raise ValueError("Malformed reveal prefix")
+        return cls(value["owner"], tuple(LibrarySelectionObjectIdentity.from_dict(row) for row in value["rows"]),
+                   value["hit"])
+
+
+@dataclass(frozen=True, slots=True)
+class GroupedRevealReceipt:
+    """The controller and one resolving occurrence own all revealed prefixes together."""
+    actor: str
+    stack_ref: str
+    groups: tuple[GroupedRevealPrefix, ...]
+
+    def __post_init__(self):
+        if (not _identity_text(self.actor) or not _identity_text(self.stack_ref)
+                or type(self.groups) is not tuple or any(type(group) is not GroupedRevealPrefix for group in self.groups)):
+            raise ValueError("Invalid grouped reveal authority")
+        owners = {self.actor}
+        objects, incarnations, refs = set(), set(), set()
+        for group in self.groups:
+            if group.owner in owners:
+                raise ValueError("Each opponent contributes at most one library")
+            owners.add(group.owner)
+            for row in group.rows:
+                if row.object_id in objects or row.logical_object_id in incarnations or row.ref in refs:
+                    raise ValueError("Repeated object in a grouped reveal")
+                objects.add(row.object_id)
+                incarnations.add(row.logical_object_id)
+                refs.add(row.ref)
+
+    @property
+    def endpoints(self):
+        return tuple(group.rows[-1] for group in self.groups if group.hit)
+
+    def endpoint(self, ref):
+        if type(ref) is str:
+            for row in self.endpoints:
+                if row.ref == ref:
+                    return row
+        raise ValueError("Choose one original revealed creature")
+
+    def to_dict(self):
+        return {"actor": self.actor, "stack_ref": self.stack_ref, "groups": [g.to_dict() for g in self.groups]}
+
+    @classmethod
+    def from_dict(cls, value):
+        if (not isinstance(value, Mapping) or set(value) != {"actor", "stack_ref", "groups"}
+                or not isinstance(value["groups"], (tuple, list))):
+            raise ValueError("Malformed grouped reveal receipt")
+        return cls(value["actor"], value["stack_ref"], tuple(GroupedRevealPrefix.from_dict(g) for g in value["groups"]))
 
 
 def chosen_name_reveal_effect(*, player="$controller", exile_count):
@@ -150,6 +272,9 @@ def reveal_until_partition(effect, query):
 
 
 def reveal_until_selection_payload_dependencies(value):
+    if uses_grouped_assimilation(value):
+        validate_grouped_assimilation_effect(value)
+        return GROUPED_ASSIMILATION_DEPENDENCIES
     if not isinstance(value,Mapping) or value.get('op')!=REVEAL_UNTIL_OPERATION:return ()
     from .rules.equipped_death_reveal import payload_dependencies, uses_instruction
 

@@ -814,6 +814,14 @@ def prepare_source_bound_resolution(host, item, raw_effect, instruction_pointer)
 
     if type(instruction_pointer) is not int or instruction_pointer < 0:
         raise SemanticNodeError("A source query requires an exact instruction position")
+    from ..reveal_until_library_selection_model import uses_grouped_assimilation
+    if uses_grouped_assimilation(raw_effect):
+        from ..semantic_choices.reveal_until_library_selection import prepare_grouped_assimilation
+
+        try:
+            return True, prepare_grouped_assimilation(host, item, raw_effect, instruction_pointer)
+        except (KeyError, ValueError, TypeError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     if raw_effect.get("op") == "return_transformed" and "craft_exile_identity" in item.context:
         # A resumed instruction must not return a later incarnation via $source.
         from ..stack_resolution import paid_craft_source

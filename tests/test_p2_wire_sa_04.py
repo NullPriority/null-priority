@@ -13,7 +13,6 @@ from card_setup_support import compile_exact_card_and_programs
 # Inlined from declarative spec p2_wire_specs/sa_01_14.json
 EXTRACTION_INTEGRANT_CAPS = ('combat.block.menace', 'static.artifact_creatures.menace_and_block_shrink', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 EZRI_DAX_CAPS = ('replacement.entry.graveyard_this_turn_copy_legendary_trill', 'timing.cast.printed_flash', 'zone.change.destination_replacement')
-GIFT_OF_PERFECTION_CAPS = ('spell.library.reveal_creature_assimilate_borg_bottom_random', 'zone.change.destination_replacement')
 GRILKA_CAPS = ('combat.attack.haste', 'combat.damage.assignment.trample', 'token.creation.fixed_definition', 'trigger.effect.fixed_event', 'trigger.etb.steal_untap_trample_haste_treasure_saboteur', 'trigger.event.normalized_damage', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap')
 GUINAN_CAPS = ('activation.counters.entered_this_turn_threshold_draw', 'counter.placement.mixed_controlled_recipients_plus_one', 'zone.draw.library_to_hand')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
@@ -24,6 +23,8 @@ from quorune.rules.p2_sa_04 import (
     EZRI_DAX_CAPABILITY,
     FAMILY_CARDS,
     GIFT_OF_PERFECTION_CAPABILITY,
+    GIFT_OF_PERFECTION_NAME,
+    GIFT_OF_PERFECTION_ORACLE_ID,
     GRILKA_CAPABILITY,
     GUINAN_ACTIVATION_COST,
     GUINAN_CAPABILITY,
@@ -59,12 +60,6 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], list[str]], ...] = (
         EZRI_DAX_CAPABILITY,
         tuple(c for c in EZRI_DAX_CAPS if c != EZRI_DAX_CAPABILITY),
         ["107.3f", "614.1", "614.1c", "614.12", "707.2", "707.5", "707.9b", "707.9d"],
-    ),
-    (
-        "Gift of Perfection",
-        GIFT_OF_PERFECTION_CAPABILITY,
-        tuple(c for c in GIFT_OF_PERFECTION_CAPS if c != GIFT_OF_PERFECTION_CAPABILITY),
-        ["122.1a", "122.6", "205.1a", "205.3m", "401.2", "608.2", "608.2c", "613.1d", "701.20", "701.20a"],
     ),
     (
         "Grilka, Widowed Warrior",
@@ -115,7 +110,11 @@ class P2WireSa04CompilerTests(unittest.TestCase):
             if handler.source.startswith("p2_wire_specs.sa_01_14:sa-04-")
             for name in handler.face_names
         }
-        self.assertEqual(claimed, set(FAMILY_CARDS) - {"Grilka, Widowed Warrior", "Extraction Integrant"})
+        self.assertEqual(
+            claimed,
+            set(FAMILY_CARDS) - {"Grilka, Widowed Warrior", "Extraction Integrant", GIFT_OF_PERFECTION_NAME},
+        )
+        self.assertFalse(any(GIFT_OF_PERFECTION_NAME in h.face_names for h in handlers))
         for exact_card in ALREADY_EXACT_CARDS:
             self.assertNotIn(exact_card, claimed)
 
@@ -123,17 +122,51 @@ class P2WireSa04CompilerTests(unittest.TestCase):
         for card_name in (*FAMILY_CARDS, *ALREADY_EXACT_CARDS):
             with self.subTest(card=card_name):
                 record = self.db.lookup(card_name)
+                registry = self.default_reg if card_name == GIFT_OF_PERFECTION_NAME else self.reg_with_caps
                 ir, programs = compile_exact_card_and_programs(
-                    self, record, registry=self.reg_with_caps,
+                    self, record, registry=registry,
                     compile_fn=compile_oracle_card, programs_fn=generated_programs,
                 )
                 self.assertIsInstance(programs, list)
+                if card_name == GIFT_OF_PERFECTION_NAME:
+                    from test_controller_creature_keyword_absence import register_card
+
+                    self.assertEqual(GIFT_OF_PERFECTION_ORACLE_ID, record.oracle_id)
+                    face, = ir.faces
+                    node, = face.nodes
+                    self.assertTrue(node.exact and node.lowerable)
+                    self.assertEqual("reveal-until-library-selection-v7", node.template_id)
+                    self.assertEqual((0, len(record.oracle_text), record.oracle_text),
+                                     (node.span.start, node.span.end, node.text))
+                    generated, = programs
+                    bound, semantics = register_card(self.db, registry, card_name)
+                    self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+                    binding, = bound["ability_bindings"]
+                    self.assertTrue(binding["strict"], binding["blockers"])
+                    spell, = semantics.programs_for_oracle(record.oracle_id)
+                    self.assertEqual(generated.key, spell.key)
+                    self.assertEqual(binding["semantic_key"], spell.key)
+                    self.assertEqual(("spell:front", "resolve", "stack", None),
+                                     (spell.ability_id, spell.event, spell.active_zone, spell.target_schema))
+                    self.assertEqual(node.template_id, spell.provenance["template_id"])
+                    self.assertIn(GIFT_OF_PERFECTION_CAPABILITY, spell.capability_dependencies)
+                    effect, = spell.effects
+                    self.assertEqual({
+                        "op": "reveal_until_library_selection", "schema_version": 7,
+                        "player": "$controller", "grouped_assimilation": 1,
+                    }, dict(effect))
+                    self.assertIs(type(effect["schema_version"]), int)
+                    self.assertIs(type(effect["grouped_assimilation"]), int)
                 for prog in programs:
                     self.assertTrue(prog.key)
                     self.assertTrue(prog.oracle_id)
 
     def test_p2_wire_sa_04_fail_closed_without_caps_or_none(self) -> None:
-        for card_name, cap_id, _deps, _rules in _WIRED_CAP_SPECS:
+        by_card = {name: key for name, key, _, _ in _WIRED_CAP_SPECS}
+        by_card[GIFT_OF_PERFECTION_NAME] = GIFT_OF_PERFECTION_CAPABILITY
+        self.assertEqual(set(FAMILY_CARDS), set(by_card))
+        for card_name in FAMILY_CARDS:
+            cap_id = by_card[card_name]
             with self.subTest(card=card_name, mode="missing"):
                 record = self.db.lookup(card_name)
                 ir = compile_oracle_card(
@@ -153,7 +186,16 @@ class P2WireSa04CompilerTests(unittest.TestCase):
                 )
                 self.assertNotEqual(ir.status, "exact")
                 blockers = {b for r in ir.material_residuals for b in r.blockers}
-                if cap_id == EXTRACTION_INTEGRANT_CAPABILITY:
+                if cap_id == GIFT_OF_PERFECTION_CAPABILITY:
+                    # Generic untargeted spell lowering reports an uncovered mechanic without a registry.
+                    self.assertIn("mechanic:reveal-until-library-selection", blockers)
+                    self.assertFalse(any(n.exact for f in ir.faces for n in f.nodes))
+                    with self.assertRaisesRegex(ValueError, "cannot be promoted to trusted generated"):
+                        generated_programs(
+                            self.db, record, capability_registry=None, capability_profile="commander_review",
+                            trust_level="trusted",
+                        )
+                elif cap_id == EXTRACTION_INTEGRANT_CAPABILITY:
                     # Without a registry the inner quotation itself cannot close.
                     self.assertTrue(ir.material_residuals)
                     self.assertFalse(any(n.exact or n.lowerable for f in ir.faces for n in f.nodes))

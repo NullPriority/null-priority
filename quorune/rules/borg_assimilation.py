@@ -336,6 +336,25 @@ def _eligible_return(host, card, intent):
             and not card.face_down and ExiledObjectIdentity.from_dict(receipt["card"]).matches_exiled_card(card))
 
 
+def require_revealed_entry_card(host, card, intent):
+    """Validate one exact physical library member before admission or replacement discovery."""
+    from ..semantic_choices.reveal_until_library_selection import validate_grouped_assimilation
+    from ..semantic_runtime.borg_return_intent import LibraryAssimilationIntent
+
+    if type(intent) is not LibraryAssimilationIntent:
+        raise ValueError("Expected the original library assimilation intent")
+    chosen = validate_grouped_assimilation(host, intent.receipt, intent.object_ref)
+    endpoint = intent.endpoint
+    if (card is None or card is not chosen or host.state.cards.get(endpoint.object_id) is not card
+            or card.zone != "library" or card.owner != intent.supplier
+            or card.ref != endpoint.ref or card.object_id != endpoint.object_id
+            or card.logical_object_id != endpoint.logical_object_id
+            or card.zone_change_counter != intent.expected_zone_change_counter
+            or not card.is_card_object or card.is_token or card.phased_out
+            or card.object_id not in host.state.players[card.owner].zones["library"]):
+        raise ValueError("The revealed library creature changed before assimilation")
+
+
 def commit_assimilation_return(host, card, intent, replacement_selections):
     from ..errors import GameRuleError
     from ..semantic_runtime.zone_replacements import prepare_zone_change_replacement

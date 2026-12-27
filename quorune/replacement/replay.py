@@ -1184,6 +1184,7 @@ def _decode_semantic_intent_continuation(
             "proliferate",
             "surveil_library",
             "delayed_bottom_draw",
+            "library_assimilation",
             "zone_move",
         }
         or type(intent_index) is not int
@@ -1192,6 +1193,21 @@ def _decode_semantic_intent_continuation(
         raise ReplacementEffectError(
             "Semantic intent continuation fields are malformed"
         )
+    effect = semantic.get("effect")
+    if isinstance(effect, Mapping) and ("grouped_reveal_receipt" in effect or "grouped_assimilation" in effect):
+        if intent_kind != "library_assimilation":
+            raise ReplacementEffectError("The grouped reveal cannot resume as a different movement")
+    if intent_kind == "library_assimilation":
+        from ..semantic_runtime.borg_return_intent import validate_library_assimilation_replacement
+
+        try:
+            if intent_index != 0 or "completed_choice" in value:
+                raise ValueError("The selected library entry must be the first and only pending intent")
+            validate_library_assimilation_replacement(
+                semantic_intent, semantic, actor, batch, resume_kind=resume_kind, response=response,
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ReplacementEffectError("Invalid library assimilation replacement") from exc
     completed=value.get('completed_choice')
     if 'completed_choice' in value:
         from ..semantic_choices.completed_choice import validated_remaining_completion

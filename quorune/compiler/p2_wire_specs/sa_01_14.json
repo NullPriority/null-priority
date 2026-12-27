@@ -320,42 +320,6 @@
       ]
     },
     {
-      "handler_id": "sa-04-gift-of-perfection",
-      "card_name": "Gift of Perfection",
-      "face_name": "Gift of Perfection",
-      "expected_node_count": 1,
-      "nodes": [
-        {
-          "match": {
-            "exact_material": "Each opponent reveals cards from the top of their library until they reveal a creature card. Assimilate one of the creature cards revealed this way. Then each opponent puts the other cards they revealed this way on the bottom of their library in a random order."
-          },
-          "kind": "spell_ability",
-          "active_zone": "stack",
-          "event": null,
-          "template_id": "p2-sa-04-gift-of-perfection-v1",
-          "effects": [
-            {
-              "op": "gift_of_perfection_assimilate",
-              "p2_sa_04_version": 1
-            }
-          ],
-          "mechanics": [
-            "gift-of-perfection",
-            "assimilate",
-            "cr-613-layers",
-            "cr-701-shuffle"
-          ],
-          "capability_deps": [
-            "spell.library.reveal_creature_assimilate_borg_bottom_random",
-            "zone.change.destination_replacement"
-          ],
-          "lowerable": false,
-          "reason": "Gift of Perfection requires opponent reveal-until-creature, assimilate, and random bottom ordering.",
-          "node_index": 0
-        }
-      ]
-    },
-    {
       "handler_id": "sa-04-guinan-ancient-advisor",
       "card_name": "Guinan, Ancient Advisor",
       "face_name": "Guinan, Ancient Advisor",

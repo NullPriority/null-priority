@@ -126,6 +126,23 @@ class ZoneIntentMixin:
         return card, types
 
     def move_object_intent(self, intent: ZoneMoveIntent) -> str:
+        from ..semantic_runtime.borg_return_intent import LibraryAssimilationIntent
+
+        if isinstance(intent, LibraryAssimilationIntent):
+            from ..rules.borg_entry_setting import commit_library_assimilation
+            from .reveal_until_library_selection import finish_grouped_assimilation
+
+            # Resolve by physical identity under the public receipt, never by a
+            # name lookup into an opponent's private library. Prohibition of the
+            # selected entry does not cancel the independent remainder.
+            card = self.state.cards.get(intent.endpoint.object_id)
+            selected = tuple(thaw_value(row) for row in intent.replacement_selections)
+            result = commit_library_assimilation(self, card, intent, selected)
+            try:
+                finish_grouped_assimilation(self, intent.receipt, intent.object_ref)
+            except (KeyError, TypeError, ValueError) as exc:
+                raise GameRuleError("The original public library remainder changed") from exc
+            return result
         resolved = self._resolve_zone_move_card(intent)
         if resolved is None:
             return ""

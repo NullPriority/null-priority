@@ -1,4 +1,5 @@
 """Source-scoped noncopiable Borg entry, without a global type-menu update."""
+from contextvars import ContextVar
 from dataclasses import dataclass,replace
 from collections.abc import Mapping
 from ..native_rules import native
@@ -36,6 +37,131 @@ def plan_entry(plan,setting):
     if entry_type_setting(event) is not None:raise ValueError('Assimilation entry is already bound')
     payload=FrozenMap({**event.payload,FIELD:setting.to_dict()})
     return replace(plan,prepared_replacement=replace(plan.prepared_replacement,event=replace(event,payload=payload)))
+
+@dataclass(frozen=True, slots=True)
+class LibraryBorgEntrySetting:
+    """Type rider for just the selected incarnation of a revealed creature."""
+
+    source_ref: str
+    stack_id: str
+    controller: str
+    supplier: str
+    object_id: str
+    logical_object_id: str
+    ref: str
+
+    def __post_init__(self):
+        from .borg_assimilation import incarnation_counter
+
+        incarnation_counter(self.object_id, self.logical_object_id)
+        if (self.supplier == self.controller or any(
+            type(value) is not str or not value or value.startswith("$")
+            for value in (self.source_ref, self.stack_id, self.controller, self.supplier, self.ref)
+        )):
+            raise ValueError("A library entry requires the resolving spell and its opposing supplier")
+
+    def to_dict(self):
+        return {
+            "schema_version": 2, "source_ref": self.source_ref, "stack_id": self.stack_id,
+            "controller": self.controller, "supplier": self.supplier, "object_id": self.object_id,
+            "logical_object_id": self.logical_object_id, "ref": self.ref,
+        }
+
+
+# The serialized choice holds the receipt. This short-lived binding is only for
+# synchronous planning and commitment of the validated move, never for resume.
+_library_move = ContextVar("library_borg_move", default=None)
+
+
+def plan_library_entry(plan, setting):
+    active = _library_move.get()
+    card = plan.card
+    prepared = plan.prepared_replacement
+    if (active is None or setting is not active[0] or card is not active[1] or prepared is not active[2]
+            or plan.origin != "library" or plan.requested_destination != "battlefield"
+            or plan.library_face_down_entry or card.zone != "library" or not card.is_card_object or card.is_token
+            or (card.object_id, card.logical_object_id, card.ref, card.owner) != (
+                setting.object_id, setting.logical_object_id, setting.ref, setting.supplier)
+            or prepared.destination_controller != setting.controller):
+        raise ValueError("Library assimilation lost its prepared source or selected card")
+    if plan.destination != "battlefield":
+        return plan
+    event = prepared.event
+    if event is None or entry_type_setting(event) is not None or "resolution_entry_artifact" in event.payload:
+        raise ValueError("Library assimilation cannot stack conflicting entry settings")
+    payload = FrozenMap({**event.payload, FIELD: setting.to_dict()})
+    return replace(plan, prepared_replacement=replace(prepared, event=replace(event, payload=payload)))
+
+
+def library_entry_setting(event):
+    from ..replacement.immutable import immutable_fingerprint
+
+    active = _library_move.get()
+    if active is None:
+        raise ValueError("A library entry setting cannot authorize a movement")
+    setting, _, prepared, _ = active
+    if (event.event_id != prepared.event.event_id or event.kind != "zone.change"
+            or event.payload.get("origin") != "library" or event.payload.get("destination") != "battlefield"
+            or event.payload.get("logical_object_id") != setting.logical_object_id
+            or event.payload.get("object_ref") != setting.ref or event.payload.get("owner") != setting.supplier
+            or event.affected_object is None or event.affected_object.object_id != setting.object_id
+            or event.affected_object.owner != setting.supplier or event.payload.get("object_kind") != "card"
+            or immutable_fingerprint(event.payload[FIELD]) != immutable_fingerprint(setting.to_dict())):
+        raise ValueError("Library entry event does not match the selected incarnation")
+    return setting
+
+
+def commit_library_assimilation(host, card, intent, replacement_selections):
+    """Prepare both riders before replacements and let the ordinary move own the transaction."""
+    from ..errors import GameRuleError
+    from ..permanent_transform import physical_entry_plan
+    from ..semantic_runtime.entry_admission import creature_card_entry_is_prohibited
+    from ..semantic_runtime.zone_replacements import prepare_zone_change_replacement
+    from ..stack_resolution import live_resolution_item
+    from ..zone_transition_model import prepare_move_entry_characteristics
+    from ..zone_transitions import ZoneTransitionOwner
+    from .borg_assimilation import require_revealed_entry_card
+
+    try:
+        require_revealed_entry_card(host, card, intent)
+        item = live_resolution_item(host, intent.receipt.stack_ref)
+        if (item.kind not in {"spell", "spell_copy"} or item.controller != intent.actor or item.targets
+                or item.context.get("currently_resolving") is not True):
+            raise ValueError("Expected a resolving untargeted spell or copy")
+        setting = LibraryBorgEntrySetting(
+            item.ref, item.stack_id, item.controller, intent.supplier,
+            card.object_id, card.logical_object_id, card.ref,
+        )
+    except (ValueError, TypeError, KeyError) as exc:
+        raise GameRuleError("The revealed creature or its resolving authority changed") from exc
+    if creature_card_entry_is_prohibited(host, card):
+        if replacement_selections:
+            raise GameRuleError("A prohibited entry cannot consume replacement choices")
+        return ""
+    arrival = physical_entry_plan(host, card, None)
+    if arrival.destination != "battlefield":
+        raise GameRuleError("The revealed card has no legal creature entry face")
+    projected, _ = prepare_move_entry_characteristics(
+        host, card, arrival.face, False, "battlefield", cloaked=False, meld_entry=None, type_setting=setting,
+    )
+    # Allow ReplacementChoiceRequired to suspend the original first intent.
+    prepared = prepare_zone_change_replacement(
+        host, card, "battlefield", destination_controller=intent.actor,
+        entry_characteristics=projected, effect_entry_counters=intent.effect_entry_counters,
+        transition_kind=intent.transition_kind, selections=replacement_selections, error_type=GameRuleError,
+    )
+    token = _library_move.set((setting, card, prepared, host))
+    try:
+        moved = ZoneTransitionOwner(host).move_card(
+            card.object_id, "battlefield", controller=intent.actor, putting_player=intent.actor,
+            reason=intent.reason, semantic_events=True, enter_face=arrival.face,
+            transition_kind=intent.transition_kind, prepared_replacement=prepared,
+            resolution_entry_enchantment=setting,
+        )
+    finally:
+        _library_move.reset(token)
+    return moved.ref if moved.zone == "battlefield" else ""
+
 
 def graveyard_entry_inputs(source, actor, cards):
     """Attach both CR 701.72b riders to the same simultaneous graveyard entry proposal."""
@@ -105,7 +231,15 @@ def _commit_borg_type_effect(host, card, *, effect_id, source_ref):
 
 def commit_entry(host,card,event):
     setting = entry_type_setting(event)
-    if not isinstance(setting, BorgEntrySetting):
+    if isinstance(setting, LibraryBorgEntrySetting):
+        from .borg_assimilation import incarnation_counter
+
+        _, chosen, _, owner = _library_move.get()
+        if (host is not owner or card is not chosen or card.zone != "battlefield"
+                or card.object_id != setting.object_id or card.owner != setting.supplier
+                or card.zone_change_counter != incarnation_counter(setting.object_id, setting.logical_object_id) + 1):
+            raise ValueError("Library rider requires the resulting battlefield incarnation")
+    elif not isinstance(setting, BorgEntrySetting):
         return
     _commit_borg_type_effect(
         host,

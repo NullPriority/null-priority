@@ -285,6 +285,13 @@ def _validate_zone_change_continuation(
             return validate_delayed_bottom_identity(value, _validate_zone_move_intent_identity)
         except (ValueError, KeyError, TypeError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
+    if kind == "library_assimilation":
+        from ..semantic_runtime.borg_return_intent import validate_library_assimilation_identity
+
+        try:
+            return validate_library_assimilation_identity(value)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticChoiceError("Invalid library assimilation continuation") from exc
     if kind == "borg_assimilation_return":
         from ..semantic_runtime.borg_return_intent import validate_borg_return_identity
 

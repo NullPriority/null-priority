@@ -62,6 +62,7 @@ from .blight_shapes import fixed_blight_node_capabilities
 from .discover_capability_shapes import discover_node_capabilities
 from .detain import detain_node_capabilities, direct_action_prohibition_node_capabilities
 from .variable_library_selection_shapes import variable_library_selection_node_capabilities
+from ..reveal_until_library_selection_model import REVEAL_UNTIL_OPERATION, uses_grouped_assimilation
 from .reveal_until_library_selection_shapes import reveal_until_library_selection_node_capabilities
 from .linked_exile_return_shapes import linked_exile_return_node_capabilities
 from .fixed_resolution_characteristic_shapes import (
@@ -317,6 +318,10 @@ def _single_effect_component_route(effects, target_schema, mechanics):
     if len(effects) != 1:
         return None
     effect = effects[0]
+    if effect.get("op") == REVEAL_UNTIL_OPERATION and uses_grouped_assimilation(effect):
+        # This instruction owns the complete spell, including its choice and
+        # replacement continuations. It cannot be a child of a sequence.
+        return ()
     if effect.get("op") == "choose_option":
         from .paid_attack_counter_results import CHOICE_FIELD, choice_component
         if CHOICE_FIELD in effect:

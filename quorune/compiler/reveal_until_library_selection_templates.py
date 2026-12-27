@@ -47,6 +47,12 @@ def chosen_name_reveal_template(text):
 def reveal_until_library_selection_effect_template(text, *, allow_reflexive=False):
     if 'until' not in text.casefold() or 'reveal' not in text.casefold():return None
     material = without_ability_word_label(' '.join(text.strip().split()))
+    from ..reveal_until_library_selection_model import GROUPED_ASSIMILATION_TEXT
+
+    if material == GROUPED_ASSIMILATION_TEXT:
+        from ..reveal_until_library_selection_model import GROUPED_ASSIMILATION_TEMPLATE, grouped_assimilation_effect
+
+        return (GROUPED_ASSIMILATION_TEMPLATE, (grouped_assimilation_effect(),), None, (REVEAL_UNTIL_MECHANIC,))
     match = _HEADER.fullmatch(material) if material is not None else None
     if match is None:return None
     count = 1 if match['count'].casefold() in {'a','an'} else fixed_number(match['count'])
