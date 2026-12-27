@@ -7,6 +7,27 @@ from .impending_nodes import fixed_mana_impending_nodes
 from . import regex_working_set as re
 
 
+def entrant_keyword_counter_result(binding, body, *, card_name):
+    """Lower the complete mandatory two-sentence reward for one other Hero."""
+    from ..entry_keyword_grants import entrant_turn_keyword_effects
+    from ..rules.counter_placement_capability_shapes import (
+        ENTRANT_REWARD_MECHANICS, entrant_reward_condition, entrant_source_counters,
+    )
+    from ..rules.source_references import SourceReferenceSpec
+
+    if (body != binding.body or (binding.event.value, binding.active_zone) != ("permanent.enter", "battlefield")
+            or binding.event_condition != entrant_reward_condition()):
+        return None
+    prefix = ("it gains vigilance and haste until end of turn. "
+              "Put a +1/+1 counter on that Hero and a +1/+1 counter on ")
+    if not body.startswith(prefix) or not body.endswith("."):
+        return None
+    if not SourceReferenceSpec(card_name).matches(body[len(prefix):-1]):
+        return None
+    effects = (*entrant_turn_keyword_effects(), *entrant_source_counters())
+    return ("fixed-entrant-keywords-paired-counters-v1", effects, None, ENTRANT_REWARD_MECHANICS), True
+
+
 _CHOSEN_TRANSFER = re.compile(
     r"as (?P<source>.+?) enters, remove all counters from any number of "
     r"(?P<first>artifacts|creatures|enchantments), (?P<second>artifacts|creatures|enchantments),? "

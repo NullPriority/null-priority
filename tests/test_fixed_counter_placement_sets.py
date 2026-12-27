@@ -9,7 +9,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, load_fixture_decks, add_fixture_permanent
+from common import ROOT, load_fixture_decks, add_fixture_permanent, pass_fixture_stack
+from test_fixed_combat_entry_keyword_lifecycles import entry_fixtures, entry_game, ENTRY_ABILITIES
 from quorune.affected_permanents import (
     AffectedPermanentSetSpec,
     PermanentControllerRelation,
@@ -86,7 +87,7 @@ def _projected_string_values(value: object) -> set[str]:
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    return build_fixture_card_database(directory, "fixed-counter-placement-sets.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json'))
+    return build_fixture_card_database(directory, "fixed-counter-placement-sets.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json', *entry_fixtures(directory)))
 
 
 class _SnapshotQuery:
@@ -605,6 +606,118 @@ class FixedCounterPlacementSetRuntimeTests(unittest.TestCase):
             "counter": "+1/+1",
             "amount": 1,
         }
+
+    def test_heroentry_pair_doubling_and_denial(self):
+        for observer, change, expected in (("Doubling Season", False, (2, 2)),
+                                           ("Doubling Season", True, (2, 1)),
+                                           ("Doc Samson, Super Psychiatrist", True, (2, 1)),
+                                           ("Solemnity", False, (0, 0))):
+            with self.subTest(observer=observer, change=change):
+                game, leader, entrant = entry_game(self, observers=(("A", observer),))
+                if change:
+                    game.engine.change_control(entrant.object_id, "B")
+                pass_fixture_stack(game)
+                self.assertEqual(expected, tuple(c.counters.get("+1/+1", 0) for c in (leader, entrant)))
+                self.assertTrue(ENTRY_ABILITIES <= set(game.engine._combat_keywords(entrant)))
+
+    def test_heroentry_pair_order_and_publication(self):
+        from quorune.semantic_choices import counter_intent_host
+
+        game, leader, entrant = entry_game(self)
+        observations = []
+        place = counter_intent_host.place_counters_on_refs
+
+        def observe(host, **kwargs):
+            observations.append((kwargs["object_refs"], kwargs["source_ref"], kwargs["amount"],
+                                 set(host._combat_keywords(entrant)), host.state.pending_decision))
+            return place(host, **kwargs)
+
+        with patch.object(counter_intent_host, "place_counters_on_refs", observe):
+            pass_fixture_stack(game)
+        self.assertEqual([(entrant.ref,), (leader.ref,)], [tuple(row[0]) for row in observations])
+        for _, source, amount, abilities, decision in observations:
+            self.assertEqual((leader.ref, 1, None), (source, amount, decision))
+            self.assertTrue(ENTRY_ABILITIES <= abilities)
+        self.assertEqual([entrant.ref, leader.ref], [event.details["object"] for event in game.state.events
+                                                    if event.code == "counter.add"])
+
+    def test_heroentry_pair_failure_restore(self):
+        from quorune.semantic_choices import counter_intent_host
+
+        for position in (1, 2):
+            with self.subTest(position=position):
+                game, leader, entrant = entry_game(self)
+                scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "pass"})
+                before = authoritative_state_hash(game.state), tuple(game.commands), tuple(game.decisions)
+                reached = []
+                place = counter_intent_host.place_counters_on_refs
+
+                def fail(host, **kwargs):
+                    reached.append(tuple(kwargs["object_refs"]))
+                    if len(reached) == position:
+                        self.assertTrue(ENTRY_ABILITIES <= set(host._combat_keywords(entrant)))
+                        self.assertEqual(position - 1, entrant.counters.get("+1/+1", 0))
+                        raise GameRuleError("Injected counter failure")
+                    return place(host, **kwargs)
+
+                with patch.object(counter_intent_host, "place_counters_on_refs", fail):
+                    result = game.act("pilot:B", {"action_id": "pass"})
+                self.assertEqual([(entrant.ref,), (leader.ref,)][:position], reached)
+                self.assertFalse(result.ok)
+                self.assertEqual(before, (authoritative_state_hash(game.state), tuple(game.commands), tuple(game.decisions[:-1])))
+                self.assertFalse(game.decisions[-1]["accepted"])
+                scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "pass"})
+                for recipient in (leader, entrant):
+                    self.assertEqual({"+1/+1": 1}, game.state.cards[recipient.object_id].counters)
+
+    def test_heroentry_pair_order_and_resume(self):
+        from quorune.session import CommanderSession
+
+        observers = (("A", "Doubling Season"), ("A", "Doc Samson, Super Psychiatrist"))
+        game, leader, entrant = entry_game(self, observers=observers)
+        for seat in ("A", "B"):
+            scenario.accepted_action(self, game.act, f"pilot:{seat}", {"action_id": "pass"})
+        self.assertEqual("replacement.order", game.state.pending_decision.kind)
+        self.assertTrue(ENTRY_ABILITIES <= set(game.engine._combat_keywords(entrant)))
+        self.assertFalse(leader.counters or entrant.counters)
+        self.assertNotIn("replacement.order", json.dumps(game.packet("pilot:B", full=True)))
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "suspended"
+            game.save(path)
+            totals = set()
+            for index in (0, 1):
+                resumed = CommanderSession.load(self.db, path)
+                for _ in (entrant, leader):
+                    options = resumed.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+                    self.assertEqual(2, len(options), options)
+                    selected = options[index]
+                    command = {"action_id": "choose", "replacement": selected["id"]}
+                    before = authoritative_state_hash(resumed.state)
+                    scenario.rejected_action(self, resumed.act, "pilot:B", command)
+                    self.assertEqual(before, authoritative_state_hash(resumed.state))
+                    scenario.accepted_action(self, resumed.act, "pilot:A", command)
+                self.assertFalse(resumed.state.stack)
+                results = [resumed.state.cards[card.object_id].counters for card in (entrant, leader)]
+                self.assertEqual(results[0], results[1])
+                totals.add(results[0]["+1/+1"])
+                self.assertEqual(2, len([e for e in resumed.state.events if e.code == "counter.add"]))
+
+            self.assertEqual({3, 4}, totals)
+
+    def test_heroentry_pair_paid_x_isolation(self):
+        from quorune.rules.counter_placement_capability_shapes import (
+            entrant_source_runtime_dependencies, entrant_source_counters,
+        )
+        from quorune.rules.entrant_x_reflexive import entrant_x_condition
+
+        game, _, _ = entry_game(self)
+        program = game.engine.semantics.get(game.state.stack[-1].semantic_key)
+        self.assertIn("counter.producer.fixed_event_object", entrant_source_runtime_dependencies(program))
+        for changes in ({"event_condition": entrant_x_condition()}, {"event": "creature.enter"},
+                        {"cost_schema": {"mana": "{X}"}}, {"effects": entrant_source_counters()},
+                        {"effects": (*program.effects[:3], {**program.effects[3], "amount": True})}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                entrant_source_runtime_dependencies(replace(program, **changes))
 
     def test_fixed_counter_set_resolves_canonical_apnap_batch(self):
         session = self.session(12280801)

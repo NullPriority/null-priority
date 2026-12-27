@@ -41,6 +41,14 @@ SOURCE_TARGET_COUNTER_BATCH_CARD_FIELD = "paired_source_card"
 _SOURCE_TARGET_COUNTER_BATCH_FIELDS = {SOURCE_TARGET_COUNTER_BATCH_VERSION_FIELD, SOURCE_TARGET_COUNTER_BATCH_CARD_FIELD}
 
 
+def closed_entrant_counter_pair(effects):
+    """Admit two distinct, fixed recipients, never a caller-supplied amount."""
+    from .rules.counter_placement_capability_shapes import entrant_source_counters
+
+    return (tuple(effects) == entrant_source_counters()
+            and all(type(effect.get("amount")) is int for effect in effects))
+
+
 def uses_source_target_counter_batch(effect):
     return isinstance(effect, Mapping) and bool(_SOURCE_TARGET_COUNTER_BATCH_FIELDS.intersection(effect))
 
