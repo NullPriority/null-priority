@@ -50,13 +50,13 @@ snapshots remain stale even though the selection revision is unchanged.
 Supply two strict JSON documents. The request contains preferences. The separate controller context comes from actual user authority, observed controls and available resources after support and independent review are reserved. Do not take it from a worker. An example author request is
 
 ```json
-{"schema_version":1,"identity":{"campaign_id":"spring","run_id":"day-1","role":"bounded_author","assignment_id":"a1"},"profile":{"profile_id":"openai-codex"},"campaign":{"author_cap":6,"owner_lookahead_ids":40},"run":{"initial_authors":3,"all_roles":{"effort":"high"},"proven_batch_target":10,"proven_batch_max":20,"idle_coalesce_max_seconds":600,"ready_age_soft_limit_seconds":900,"completion_reserve_seconds":1800,"deadline_utc":null,"max_uncached_input_tokens":null,"max_output_tokens":null},"assignment":{"runtime":{"effort":"medium"}}}
+{"schema_version":1,"identity":{"campaign_id":"spring","run_id":"day-1","role":"bounded_author","assignment_id":"a1"},"profile":{"profile_id":"openai-codex"},"campaign":{"author_cap":16,"owner_lookahead_ids":40},"run":{"initial_authors":12,"proven_batch_target":10,"proven_batch_max":20,"idle_coalesce_max_seconds":600,"ready_age_soft_limit_seconds":900,"completion_reserve_seconds":1800,"deadline_utc":null,"max_uncached_input_tokens":null,"max_output_tokens":null},"assignment":{"runtime":{"effort":"medium"}}}
 ```
 
-A small example of controller context is
+For the 15–20 active subagent target, set author counts explicitly in the request. For example, if twenty seats are approved, four are reserved for support including the certifier, and the host can currently serve twelve authors, request up to sixteen authors with twelve initially. The trusted context below constrains that request. These are example inputs. Use the actual inventory, explicit author limit, reserved slots and live observations. The resolver's fallback values apply when counts are omitted. Resolve again when constraints change and retain existing seals.
 
 ```json
-{"authority":{"author_cap":6},"capacity":{"author_cap":5,"active_authors":1,"max_heavy_producers":1},"capabilities":{"profile":"openai-codex","models":{"gpt-6.2-sol":{"efforts":["medium","high"]}}}}
+{"authority":{"author_cap":16},"capacity":{"author_cap":12,"active_authors":1,"max_heavy_producers":1},"capabilities":{"profile":"openai-codex","models":{"gpt-6.3-astra":{"efforts":["medium","high"]}}}}
 ```
 
 Use current provider inventory in place of example values. `runtime` and `roles` may specify an available model ID, effort or explicitly observed tier. The selected profile translates aliases. Resolution records each source in the order defaults, profile, campaign, run, role and assignment. An all-role change replaces older role preferences at that layer. Explicit constraints, existing seals and actual host capacity take precedence. Reuse the immutable effective snapshot until a real input changes. Scheduler-only preferences such as reporting intervals do not enter generation inputs. No preference can grant publication, replace a signed reviewer or remove a gate.
