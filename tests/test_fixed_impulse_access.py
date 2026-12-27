@@ -1309,7 +1309,12 @@ class RandomHandExilePermissionTests(RandomHandExileFixture, unittest.TestCase):
         for option in ("flashback", "overload", "escape"):
             self.reject(game, "A", {"action_id": "cast:" + card.ref, "cost_option": option,
                                     "targets": ["C"], "pay": "auto"})
-        self.cast(game, "A", card, ["C"])
+        offer = self.action(game, "A", card)
+        free, = [row for row in offer["cost_options"] if row["id"] == "without_mana_cost"]
+        self.assertEqual(0, sum(free["requirements"].values()))
+        scenario.accepted_action(self, game.act, "pilot:A", {
+            "action_id": offer["id"], "cost_option": free["id"], "targets": ["C"], "pay": "manual", "payment": {},
+        })
         self.assertEqual(1, game.state.players["A"].mana_pool["R"])
 
     def test_randomexile_cast_stack_owner_and_resolution(self):

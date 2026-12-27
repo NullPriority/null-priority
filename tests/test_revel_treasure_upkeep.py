@@ -935,21 +935,24 @@ class MonarchUpkeepTokenTests(InheritedNativeFixture, unittest.TestCase):
         from quorune import token_creation
         from quorune.errors import GameRuleError
         from quorune.record import authoritative_state_hash
-        from quorune.rules.activation import payment_commit
+        from quorune.rules.activation import commit
 
         game, queen = self._queen_ready()
         command = self._command(game, queen)
-        pay = payment_commit.commit_activation_payments
+        pay_source = commit._commit_source_cost
         observed = []
 
         def interrupt_payment(*args, **kwargs):
-            pay(*args, **kwargs)
+            pay_source(*args, **kwargs)
             observed.append(game.state.cards[queen.object_id].zone)
             raise GameRuleError("Interrupted paid sacrifice")
 
-        with patch.object(payment_commit, "commit_activation_payments", side_effect=interrupt_payment):
+        with patch.object(commit, "_commit_source_cost", side_effect=interrupt_payment):
             self._deny(game, command)
         self.assertEqual(["graveyard"], observed)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.resolve_top(game)
+        self.assertEqual(46, game.state.players["A"].life)
         game, _ = self._upkeep(extra="Parallel Lives")
         create = token_creation._commit_token_object
 
