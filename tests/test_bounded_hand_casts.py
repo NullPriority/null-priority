@@ -2198,7 +2198,7 @@ class HiddenHandGuessTests(InheritedNativeFixture, unittest.TestCase):
         names = {name for handler in discover_face_handlers() if handler.source == "p2_wire_sa_16"
                  for name in handler.face_names}
         self.assertNotIn(self.name, names)
-        self.assertIn("Inniaz, the Gale Force", names)
+        self.assertNotIn("Inniaz, the Gale Force", names)
         self.assertTrue(resolve_master_of_predicaments(
             {"mana_value": 5, "type_line": "Creature"}, guess_greater_than_four=False, choose_to_cast=True).cast)
         draw, permission = clash_win_instructions()

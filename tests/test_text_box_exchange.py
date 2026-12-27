@@ -134,12 +134,29 @@ class ExchangeOfWordsTests(InheritedNativeFixture, unittest.TestCase):
 
     def copy_trigger(self, game, copier, a, b):
         original = game.state.stack[-1]
+        self.assertEqual("triggered_ability", original.kind)
+        announced = tuple(original.targets)
         self.activate(game, copier, original.ref)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [a.ref, b.ref]})
         clone = game.state.stack[-1]
-        self.assertEqual("triggered_ability_copy", clone.kind)
+        # Only spells change kind on copying. Ability copies keep the
+        # source trigger kind and point back to the copied stack reference.
+        self.assertEqual(original.kind, clone.kind)
+        self.assertEqual(original.ref, clone.context["copied_from_stack"])
+        self.assertNotEqual(original.ref, clone.ref)
         self.assertNotEqual(original.stack_id, clone.stack_id)
+        self.assertEqual((original.source_object_id, original.semantic_key, "A"),
+                         (clone.source_object_id, clone.semantic_key, clone.controller))
+        self.assertEqual((a.ref, b.ref), tuple(clone.targets))
+        self.assertEqual({a.ref, b.ref}, set(clone.context["target_snapshots"]))
+        for card in (a, b):
+            snapshot = clone.context["target_snapshots"][card.ref]
+            self.assertEqual((card.object_id, card.zone_change_counter),
+                             (snapshot["object_id"], snapshot["zone_change_counter"]))
+        retained, = (item for item in game.state.stack if item.ref == original.ref)
+        self.assertEqual((original.stack_id, announced), (retained.stack_id, tuple(retained.targets)))
+        self.assertNotIn("copied_from_stack", retained.context)
         self.assertEqual(original.context["source_logical_object_id"], clone.context["source_logical_object_id"])
         return original, clone
 
@@ -184,7 +201,9 @@ class ExchangeOfWordsTests(InheritedNativeFixture, unittest.TestCase):
         self.assertNotEqual("exact", bare.status)
         for dependency in DEPENDENCIES:
             with self.subTest(dependency=dependency):
-                self.assert_requires_capability(OID, dependency)
+                # Removing shared graph nodes also leaves unrelated aggregate
+                # declarations dangling. Block one prerequisite in place.
+                self.assert_shared_capability_required(OID, dependency)
 
     def test_textbox_malformed_mask_version_and_owner(self):
         a, b, c = [ContinuousObjectIdentity(k, k + "@1") for k in "abc"]
@@ -719,16 +738,21 @@ class ExchangeOfWordsTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game)
 
     def test_textbox_static_self_reference_and_controller(self):
-        game, source, a, b = self.scene(BEAR, "Benalish Marshal")
-        ally = self.add(game.engine, "Memnite", seat="A")
-        enemy = self.add(game.engine, "Savannah Lions", seat="B")
+        game, source, a, b = self.scene(BEAR, "Benalish Marshal", seats=("B", "A"))
+        ally = self.add(game.engine, "Memnite", seat="B")
+        enemy = self.add(game.engine, "Savannah Lions", seat="A")
+        steal = self.hand(game, "Act of Treason")
         self.exchange(game, source, a, b)
         self.assertEqual(2, int(data(game, a)["power"]))
         self.assertEqual(2, int(data(game, ally)["power"]))
-        current(game, a).controller = "B"
+        self.assertEqual("B", current(game, a).controller)
+        self.assertEqual(2, int(data(game, enemy)["power"]))
+        self.respond(game, steal, a)
+        self.assertEqual("A", current(game, a).controller)
         self.assertEqual(1, int(data(game, ally)["power"]))
         self.assertEqual(3, int(data(game, enemy)["power"]))
         self.assertEqual(2, int(data(game, a)["power"]))
+        self.replay(game)
 
     def test_textbox_later_layers_and_cda(self):
         game, source, a, b = self.scene(BEAR, "Serra Avatar")
@@ -736,9 +760,11 @@ class ExchangeOfWordsTests(InheritedNativeFixture, unittest.TestCase):
         boost = self.hand(game, "Giant Growth")
         self.exchange(game, source, a, b)
         self.assertEqual(game.state.players["A"].life, int(data(game, a)["power"]))
-        self.assertEqual(1, int(data(game, b)["power"]))
+        # The layered base excludes the deferred counter and turn modifiers.
+        self.assertEqual(0, int(data(game, b)["power"]))
+        self.assertEqual(1, game.engine._numeric_stat(b.object_id, "power"))
         self.respond(game, boost, a)
-        self.assertEqual(game.state.players["A"].life + 3, int(data(game, a)["toughness"]))
+        self.assertEqual(game.state.players["A"].life + 3, game.engine._numeric_stat(a.object_id, "toughness"))
 
     def test_textbox_state_based_actions_after_text_change(self):
         game, source, a, b = self.scene(BEAR, "Benalish Marshal")
@@ -825,10 +851,16 @@ class ExchangeOfWordsTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(boxes(game))
 
     def test_textbox_face_down_visibility_and_spectator_reconnect(self):
+        from quorune.manifest import is_manifested, library_face_down_annotations
+
         game, source, a, b = self.scene("Prodigal Sorcerer", FLYER)
         a.face_down = True
         a.known_to = ["A"]
         a.revealed_to = []
+        a.annotations.update(library_face_down_annotations(cloaked=False))
+        self.assertTrue(is_manifested(a))
+        self.check_text(game, a, "")
+        self.assertFalse(data(game, a)["activated_abilities"])
         self.exchange(game, source, a, b)
         self.check_text(game, b, "")
         self.check_text(game, a, "Flying")

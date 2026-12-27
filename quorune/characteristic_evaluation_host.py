@@ -231,7 +231,7 @@ def text_definition_effects(card, state, effects, context, *, ignore_face_down):
     from .continuous_effects import evaluate_continuous_effects
 
     transfers = {effect.effect_id for effect in effects if effect.layer == Layer.TEXT
-                 and any(op.op == "transfer_text" for op in effect.operations)}
+                 and any(op.op in {"transfer_text", "set_captured_text_box"} for op in effect.operations)}
     if not transfers:
         return effects
     # Use the same applicability, ordering and two-object visibility checks
@@ -469,7 +469,7 @@ class CharacteristicEvaluationHostMixin:
                 ))
         if (maximum_layer is None or maximum_layer >= Layer.TEXT) and any(
             effect.layer is Layer.TEXT and any(
-                op.op in {"transfer_text", "add_oracle_names"} for op in effect.operations
+                op.op in {"transfer_text", "set_captured_text_box", "add_oracle_names"} for op in effect.operations
             ) for effect in runtime_effects
         ):
             evaluate = partial(

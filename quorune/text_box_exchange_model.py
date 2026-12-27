@@ -183,6 +183,17 @@ def is_captured_text_effect(effect, locked):
 
 def apply_captured_text_box(state, value):
     box = CapturedTextBox.from_dict(value)
+    from .all_colors import AllColorsCharacteristicDefinitionSpec
+    from .characteristic_fragment_models import ColorlessCharacteristicDefinitionSpec
+    from .rules.face_characteristic_values import printed_face_colors
+
+    # A catalog color may already reflect the outgoing definition. Restore
+    # the recipient's own symbols and indicator before layer five runs.
+    if any(isinstance(fragment, (AllColorsCharacteristicDefinitionSpec, ColorlessCharacteristicDefinitionSpec))
+           for fragment in state.ability_fragments):
+        state.colors = set(printed_face_colors({
+            "mana_cost": state.mana_cost, "color_indicator": state.color_indicator,
+        }))
     state.text = box.text
     state.executable_text = box.executable_text
     state._display_only = box.display_only

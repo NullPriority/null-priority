@@ -767,11 +767,10 @@ def _has_query_characteristic_input(
         return True
     for effect in effects:
         for operation in effect.operations:
-            # Copying, turning face down and granting a fragment are the
-            # layer operations that can introduce new typed ability fragments.
+            # A captured rules box can introduce a live quantity before layer six.
             if operation.op == "add_ability_fragment":
                 inputs = (operation.value,)
-            elif operation.op in {"copy_values", "face_down"}:
+            elif operation.op in {"copy_values", "face_down", "set_captured_text_box"}:
                 inputs = operation.value.get("ability_fragments", ())
             else:
                 continue

@@ -265,7 +265,10 @@ def _capture_text_box(host, source, recipient, donor, card):
                     for op in effect.operations)
     if not inherited and not card.face_down:
         oracle_id = copiable_oracle_id(card, data)
-        record = host.card_db.by_oracle_id(oracle_id)
+        # A token can copy a catalog program. Test its layer-one provenance, not its token flag.
+        record = None
+        if not oracle_id.startswith(("custom-token:", "custom-copy:", "custom-emblem:")):
+            record = host.card_db.by_oracle_id(oracle_id)
         if record is not None and not any(isinstance(f, CopiableProgramSourceSpec) for f in fragments):
             face_id = data.get(COPIABLE_FACE_FIELD) or printed_face_id(record, card)
             fragments = canonical_ability_fragments((*fragments, CopiableProgramSourceSpec(oracle_id, face_id)))
