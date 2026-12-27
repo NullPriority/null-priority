@@ -390,10 +390,15 @@ class FixedCounterPlacementSetHandler:
 
         placing_player = context.actor
         try:
+            if "resolved_creature_name" in effect:
+                if (type(effect["resolved_creature_name"]) is not str or PLAYER_PAIR_FIELD in effect
+                        or context.source is None or not context.source.stack_ref):
+                    raise ValueError("Named placement requires its original source")
             if PLAYER_PAIR_FIELD in effect:
                 placing_player = player_pair_counter_actor(effect, context)
                 effect = {key: value for key, value in effect.items() if key != PLAYER_PAIR_FIELD}
             native.validate_counter_set_header(effect, self.operation, (
+                "resolved_creature_name",
                 PAIRED_PLANESWALKER_LOYALTY_FIELD, SOURCE_AND_CONTROLLED_SUBTYPE_FIELD, DECLARED_ATTACK_COUNTER_FIELD,
             ))
         except ValueError as exc:
@@ -458,6 +463,7 @@ class FixedCounterPlacementSetHandler:
                 paired_loyalty_source=paired_loyalty_source,
                 paired_loyalty_includes_source=paired_loyalty_includes_source,
                 source_and_subtype_identity=source_and_subtype_identity,
+                rules_name=effect.get("resolved_creature_name"),
                 declared_attack_members=declared_attack_members,
             )
         except ValueError as exc:

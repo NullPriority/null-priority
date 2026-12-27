@@ -123,6 +123,20 @@ def current_printed_face_keywords(host, card, record, base):
         )
     else:
         result = _current_printed_face_keywords_python(host, card, record, base)
+    if (record is not None and not record.faces and not card.is_token
+            and card.object_kind not in {"card_copy", "spell_copy"}
+            and card.annotations.get("copy_overrides") is None
+            and not any(word.casefold() == "space sculptor" for word in result)
+            and any(
+                program.provenance.get("template_id") == "space-sculptor-v1"
+                and program.event == "continuous" and program.active_zone == "battlefield"
+                and "state.sector.space_sculptor" in program.capability_dependencies
+                and "planeswalker.space_sculptor.sector_abilities" in program.capability_dependencies
+                and program_matches_face(record, program, card)
+                and host.semantic_program_is_current_trusted(program)
+                for program in host.semantics.programs_for_oracle(record.oracle_id)
+            )):
+        result = [*result, "Space sculptor"]
     if (not result or record is None or record.faces or card.is_token
             or card.annotations.get("copy_overrides") is not None
             or card.object_kind in {"card_copy", "spell_copy"}):

@@ -419,11 +419,14 @@ def semantic_intent_identity(intent: Any) -> tuple[str, dict[str, Any]]:
     if isinstance(intent, PlaceCounterBatchIntent):
         return "place_counter_batch", _counter_batch_intent_identity(intent)
     if isinstance(intent, PlaceCountersOnSetIntent):
+        from ..affected_permanents import replacement_set_identity
+
         return (
             "place_counters_on_set",
             {
                 "actor": intent.actor,
-                "spec": intent.spec.to_dict(),
+                **({"rules_name": intent.rules_name} if intent.rules_name is not None else {}),
+                "spec": replacement_set_identity(intent.spec),
                 "counter_name": intent.counter_name,
                 "amount": intent.amount,
                 _REASON_FIELD: intent.reason,
