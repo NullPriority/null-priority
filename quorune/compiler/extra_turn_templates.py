@@ -131,3 +131,27 @@ def fixed_extra_turn_effect_template(text: str):
     effects = tuple({"op": "extra_turn", "player": player, "source": "$source"} for _ in range(count))
     mechanics = (FIXED_EXTRA_TURN_MECHANIC, *(("cr-115-targets",) if targeted else ()))
     return "fixed-extra-turn-after-current-v1", effects, schema, mechanics
+
+
+TURN_REVERSAL_CAPABILITY = "turn_order.reverse.effect"
+TURN_REVERSAL_MECHANIC = "fixed-reverse-turn-order"
+TURN_REVERSAL_OPERATION = "reverse_turn_order"
+
+
+def turn_reversal_instruction():
+    return {"op": TURN_REVERSAL_OPERATION, "version": 1}
+
+
+def turn_reversal_activation(ability, *, type_line, source_line, public_timing):
+    from .activated_costs import activated_ability_cost, reversal_price_is_closed
+
+    if (public_timing is not None or not type_line
+            or "artifact" not in type_line.casefold().partition("—")[0].split()
+            or ability.zones != ("battlefield",) or ability.mana_ability
+            or ability.sorcery_speed or ability.target_schema is not None or ability.activation_conditions
+            or without_parenthetical_reminder(source_line) != "{T}, Exile this artifact: Reverse the game's turn order."
+            or ability.effect_text != "Reverse the game's turn order."
+            or not reversal_price_is_closed(activated_ability_cost(ability))):
+        return None
+    return ("fixed-reverse-turn-order-v1", (turn_reversal_instruction(),),
+            None, (TURN_REVERSAL_MECHANIC,))

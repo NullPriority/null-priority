@@ -163,6 +163,7 @@ class TurnPriorityDecisionOwner:
             "permanent.goad",
             "permanent.goad.expire",
             "player.eliminated",
+            "turn.direction",
         }:
             self.increment_yield_change_epoch("public")
 
@@ -924,9 +925,17 @@ class TurnPriorityDecisionOwner:
                            for group in previous]
             if None in represented or seat in represented or len(set(represented)) != len(previous):
                 raise StateInvariantError("Invalid team priority passes")
-        return _native.prepare_priority_pass(
+        plan = _native.prepare_priority_pass(
             rotation, self.state, seat, StateInvariantError, PriorityPassPlan,
         )
+        # A completed pass round or a duel has the same successor after a flip.
+        # Still reject any plan issued before that direction transition.
+        count = getattr(self.state, "turn_reversal_count", 0)
+        if count:
+            from dataclasses import replace
+
+            return replace(plan, turn_reversal_count=count)
+        return plan
 
     def commit_priority_pass(
         self, plan: PriorityPassPlan, *, automatic: bool = False

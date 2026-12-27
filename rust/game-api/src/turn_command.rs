@@ -132,9 +132,12 @@ pub(crate) fn stage_turn_command(
         return Err(unsupported("Step effects require a different replay owner"));
     }
     // CR 117.3a and 800.4j grant the first live seat from the active player's
-    // physical position after the rules owner settles the step.
+    // established position in the current direction after the step settles.
     let controls = TurnControls::read_draft(&draft)?;
-    let seats: Vec<String> = field(&draft, "turn_order")?;
+    let seats = crate::priority_execution::scheduler_order(
+        field(&draft, "turn_order")?,
+        draft.state_member("turn_direction"),
+    )?;
     let anchor = seats
         .iter()
         .position(|seat| seat == &step.active_player)
