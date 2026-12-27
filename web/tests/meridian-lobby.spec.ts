@@ -190,8 +190,8 @@ test("@browser-lifecycle @T21 keeps four isolated lobby seats with Meridian room
     await screenshot(host, "meridian-lobby-resume");
     await resume.getByRole("button", { name: "Resume game", exact: true }).click();
     await expect(host.locator(".game-shell")).toHaveAttribute("data-game-id", oldGame!);
-    await expect(host.getByTestId("tabletop-hand")).toBeVisible();
     await expect(host.getByTestId("meridian-field").locator("canvas[data-environment=tide]")).toBeVisible({ timeout: 55_000 });
+    await expect(host.getByTestId("tabletop-hand")).toBeVisible();
     expect((await projectedPacket(host)).principal).toBe("pilot:A");
     expect(observed.get(classic)).toEqual([]);
   } finally {
