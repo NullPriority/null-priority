@@ -12,6 +12,34 @@ Have scouts share one [source map](../../null-priority-card-family-consolidation
 
 Prepare one replacement for every two occupied author lanes. Use measured scouting latency and likely completions to raise this buffer if supply runs dry. Prepare clean source-pinned worker checkouts and verify Python, native and catalog readiness before requesting a start where possible. Do not reserve future write paths for speculative work. Serialize Git mutations, then run independent read-only checks outside the transaction. A valid ready receipt applies only to its original checkout and inputs.
 
+## Reuse the local environment
+
+Prepare the interpreter while the preceding checkpoint is under test. Make one
+worktree-local CPython 3.12 environment per owner. Use the machine's shared
+package cache with an immutable version manifest from a qualified checkout.
+Verify interpreter identity, dependency files, version pins and binary ABI
+before installing into a clean environment. When the wheels are already cached,
+the following PowerShell command installs independent copies without a build.
+
+~~~powershell
+$py = '.\.venv\Scripts\python.exe'
+uv pip install --offline --no-build --link-mode copy --python $py -r requirements.txt -r requirements-dev.txt -c $pins
+uv pip check --python $py
+~~~
+
+Supply an absolute path to the reviewed constraints file in `$pins`. If the
+cache misses, provision the missing pinned wheel once and repeat the check.
+Compare installed versions with that manifest and import the packages in
+isolated mode. Check each module path against the worker's own site-packages.
+Exercise the actual server import path before handing a selector suite to a
+tester. A passing worktree bootstrap can still leave server imports unavailable.
+
+Pair a worktree with a native receipt only after checking every declared Rust
+source and build input. Preserve the previous binary outside the checkout.
+Verify the copied binary's checksum, ABI and smoke result under the receiving
+interpreter. Route changed Rust inputs to a single builder and keep unrelated
+Python development moving. Record build, install and test durations separately.
+
 ## Stay on the dispatch path
 
 1. Reconcile pending requests against native observations. Finish durable handoffs, issue exact tester receipts and resolve current holds. Verify actual writes, the exact submission, unresolved writes and the acknowledgement before allowing reuse.
@@ -39,6 +67,31 @@ Measure incremental memory for a real author including shell, local searches and
 With an explicit measured overhead, two good samples can admit bounded model-only work while at least 6 GiB remains **after** baseline reserves and all projected starts. This grade cannot authorize heavy work, support starts, freezing or publishing. Legacy and heavy work keep the 8 GiB threshold. Below 5 GiB the hard stop still applies. CPU, disk, queue, quota, hold and native limits remain in force. Do not alter the machine, close user processes or change a reservation to force a green sample.
 
 The starting 16 roles and expansion toward 20 are conditional on qualified supply, first-pass results and service capacity. Record occupied roles by actual observation. Do not use lifetime launch counts, review questions or thread availability to claim author throughput.
+
+## Measure complete delivery
+
+Before implementation, freeze the canonical ID, baseline status, source and
+rulings, material behavior weights and the independent selectors for each
+requirement. Use equal weights for distinct obligations unless the experiment
+declares a different basis in advance. A synthetic production-closure label
+has no weight. Keep all of its production gates mandatory. A second test
+for one requirement adds coverage without changing its weight.
+
+Credit only verified passing behaviors with complete parameter coverage in
+both catalogs on the integrated source. An unresolved dependency, skip or
+changed input with no applicable evidence earns no credit. Use the lower of
+0.9 and the fraction of verified weight. Reserve 1 for full acceptance after
+independent review. Preserve failures and subtract lost points immediately.
+Invalidate affected consumers together before crediting a shared repair.
+
+Report net new approved unique IDs and net completion-equivalents separately
+over the past hour and from the session start, including setup and downtime.
+Break out inherited work, previously trusted repairs, publication and hosted
+acceptance. Keep the earlier author-only clock as a diagnostic. Measure cached
+input, uncached input, output and runtime by role. With zero accepted IDs the
+per-card token cost is undefined. Keep waits distinct from signed progress.
+Compare matched families over repeated cohorts and keep a change only when
+completed throughput improves without increasing unchecked work.
 
 ## Report and stop
 
