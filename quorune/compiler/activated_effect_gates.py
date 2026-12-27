@@ -414,6 +414,15 @@ def _result_shape_activation_gate(
     mechanics: tuple[str, ...],
     target_schema: Mapping[str, Any] | None,
 ) -> DependencyGate | None:
+    from ..rules.extra_turn_shapes import turn_reversal_dependencies
+    from .extra_turn_templates import TURN_REVERSAL_CAPABILITY
+
+    reversal = turn_reversal_dependencies(effects, target_schema, mechanics, cost_schema)
+    if reversal is not None:
+        return _required_gate(
+            reversal if active_zone == "battlefield" else (),
+            f"capability:{TURN_REVERSAL_CAPABILITY}", capability_registry, capability_profile,
+        )
     from ..colored_hand_reveal_model import COLORED_REVEAL_MECHANIC, COLORED_REVEAL_OPERATION
     from ..rules.qualified_library_cast import OPERATION, qualified_library_cast_node_capabilities
 

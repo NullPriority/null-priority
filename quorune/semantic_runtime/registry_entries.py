@@ -189,6 +189,7 @@ def mechanic_runtime_entries() -> tuple[SemanticNodeHandler, ...]:
         RevealEachLibraryTopHandler,
     )
     from .roll_d4_treasure_pass_right import RollD4TreasuresPassRightHandler
+    from .effect_handlers import turn_reversal_domain_handler
     from .scheduled_turn_skip import ScheduledTurnSkipHandler
     from .suspect_handler import HarnessHandler, SuspectHandler
     from .target_become_prepared import TargetBecomePreparedHandler
@@ -220,6 +221,7 @@ def mechanic_runtime_entries() -> tuple[SemanticNodeHandler, ...]:
         RevealEachLibraryTopHandler(),
         EnterRevealedLibraryTopHandler(),
         PlaceMatchingRevealedPermanentHandler(),
+        turn_reversal_domain_handler(),
         ScheduledTurnSkipHandler(),
         FlipSourceHandler(),
         ScheduledAdditionalBeginningHandler(),

@@ -109,12 +109,15 @@ def state_based_replacement_frame(host: Any, *, include_legend_choices: bool = T
             "power": data.get("power"), "toughness": data.get("toughness"),
             "ability_fragments": canonical_ability_fragment_dicts(data.get("ability_fragments", ())),
         })
+    from .turn_direction import directed_participants
+
+    order, live = directed_participants(host.state, host.active_seats)
     return {**({'legend_choices': current_legend_choices().to_dict()}
                if include_legend_choices and current_legend_choices() is not None else {}),
             "active_player": host.state.active_player, "phase": host.state.phase, "step": host.state.step,
             "turn_sequence": host.state.turn_sequence, "stack_refs": [item.ref for item in host.state.stack],
-            "battlefield": battlefield, "turn_order": list(host.state.turn_order),
-            "active_seats": list(host.active_seats)}
+            "battlefield": battlefield, "turn_order": list(order),
+            "active_seats": list(live)}
 
 
 def issue_state_based_replacement_choice(host: Any, required: Any, selections: Sequence[Any], zone_selections: Sequence[Any] = ()) -> None:

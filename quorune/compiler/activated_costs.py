@@ -550,6 +550,14 @@ def one_generic_activation_price_is_closed(cost: Mapping | None) -> bool:
     return isinstance(cost, Mapping) and stable_json(thaw_value(cost)) == stable_json(expected)
 
 
+def reversal_price_is_closed(cost: Mapping | None) -> bool:
+    from ..replacement.immutable import thaw_value
+    from ..util import stable_json
+
+    expected = {**_TAP_ONLY_COST, "text": "{T}, Exile this artifact", "exile_source": True}
+    return isinstance(cost, Mapping) and stable_json(thaw_value(cost)) == stable_json(expected)
+
+
 def plain_tap_activation_price_is_closed(cost: Mapping | None) -> bool:
     from ..replacement.immutable import thaw_value
     from ..util import stable_json

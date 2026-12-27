@@ -1183,49 +1183,6 @@
       ]
     },
     {
-      "handler_id": "sac-source-aeon-engine",
-      "card_name": "Aeon Engine",
-      "face_name": "Aeon Engine",
-      "source": "p2_wire_sac_source",
-      "expected_node_count": 2,
-      "require_siblings_exact": true,
-      "nodes": [
-        {
-          "match": {
-            "exact_material": "{T}, Exile this artifact: Reverse the game's turn order."
-          },
-          "kind": "activated_ability",
-          "active_zone": "battlefield",
-          "event": null,
-          "template_id": "p2-aeon-engine-reverse-turn-order-v1",
-          "effects": [
-            {
-              "op": "p2_sac_source_aeon_engine_reverse_turn_order",
-              "version": 1
-            }
-          ],
-          "mechanics": [
-            "p2-sac-source",
-            "cr-101-4-turn-order-reversal",
-            "cr-602-activated-abilities"
-          ],
-          "capability_deps": [
-            "activation.source_zone_change.fixed",
-            "turn_order.reverse.effect"
-          ],
-          "lowerable": false,
-          "reason": "Aeon Engine requires turn-order reversal capability.",
-          "node_index": 1,
-          "preserve_fields": [
-            "active_zone",
-            "event",
-            "event_condition",
-            "kind"
-          ]
-        }
-      ]
-    },
-    {
       "handler_id": "sac-source-cliffside-rescuer",
       "card_name": "Cliffside Rescuer",
       "face_name": "Cliffside Rescuer",

@@ -369,7 +369,7 @@ def commit_prevention_mill(host, events, effects):
     """CR 615.5, 615.12, 614.1a. Commit prevention mills and combat-damage-replacement mills."""
     from .milling import MillRequest, mill_cards, mill_player_batch
     from .rules.combat_damage_counters_mill import plan_combat_damage_counters_mill
-    from .turn_priority_model import apnap_participants
+    from .turn_direction import decision_order
 
     players = {effect.effect_id: op.mill_player for effect in effects for op in effect.operations
                if isinstance(op, PreventAmount) and op.mill_player is not None}
@@ -429,7 +429,7 @@ def commit_prevention_mill(host, events, effects):
             continue
         controller = opponents_of[effect_id]
         teams = getattr(host.state, "teams", None)
-        ordered = apnap_participants(host.state.turn_order, host.active_seats, host.state.active_player)
+        ordered = decision_order(host.state, host.active_seats, host.state.active_player)
         opponents = tuple(
             seat for seat in ordered
             if (teams.are_opponents(controller, seat) if teams is not None else seat != controller)
@@ -439,7 +439,7 @@ def commit_prevention_mill(host, events, effects):
                 host,
                 [MillRequest(controller, seat, amount, "Damage prevention", entry_scope=scope) for seat in opponents],
             )
-    ordered_seats = apnap_participants(host.state.turn_order, host.active_seats, host.state.active_player)
+    ordered_seats = decision_order(host.state, host.active_seats, host.state.active_player)
     for (actor, scope), by_player in combat_totals.items():
         requests = [
             MillRequest(actor, seat, by_player[seat], "Combat damage replacement", entry_scope=scope)

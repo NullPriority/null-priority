@@ -551,6 +551,8 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
         return search_preview_cards(self, rows, show_entry_life=show_entry_life)
 
     def _turn_snapshot(self) -> dict[str, Any]:
+        from .turn_direction import direction_fields
+
         graveyard_activity = next((
             event.event_id for event in reversed(self.state.events)
             if (event.code == "card.mill" or event.code == "zone.move" and (
@@ -559,6 +561,7 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
         ), 0)
         return {
             "seq": self.state.turn_sequence,
+            **direction_fields(self.state.turn_reversal_count),
             "active": self.state.active_player,
             "number": self.state.players[self.state.active_player].turns_begun if self.state.active_player else 0,
             "phase": self.state.phase,

@@ -94,7 +94,6 @@ _CAP_SPECS: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
 )
 
 _WIRED_CARDS: tuple[str, ...] = (
-    "Aeon Engine",
     "Cliffside Rescuer",
     "Coin of Fate",
     "Magus of the Balance",
@@ -179,6 +178,7 @@ class P2WireSacSourceTests(unittest.TestCase):
         discovered_handlers = [
             handler for handler in discovered if handler.source == "p2_wire_sac_source"
         ]
+        self.assertNotIn("Aeon Engine", discovered_faces)
         self.assertEqual(discovered_faces, set(_WIRED_CARDS))
         self.assertEqual(len(discovered_handlers), len(_WIRED_CARDS))
         for handler in discovered_handlers:
@@ -216,7 +216,7 @@ class P2WireSacSourceTests(unittest.TestCase):
     def test_p2_wire_sac_source_wired_nodes_lowerable_false(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             reg = _reg_with_caps(Path(tmp))
-            for name in _WIRED_CARDS:
+            for name in ("Aeon Engine", *_WIRED_CARDS):
                 with self.subTest(card=name):
                     record = self.db.lookup(name)
                     ir = compile_oracle_card(
@@ -230,13 +230,23 @@ class P2WireSacSourceTests(unittest.TestCase):
                         for node in face.nodes
                         if node.template_id and node.template_id.startswith("p2-")
                     ]
+                    if name == "Aeon Engine":
+                        self.assertEqual(wired_nodes, [])
+                        entry, activated = ir.faces[0].nodes
+                        self.assertEqual("zone-entry-state-self-tapped-v1", entry.template_id)
+                        self.assertEqual("fixed-reverse-turn-order-v1", activated.template_id)
+                        self.assertTrue(entry.lowerable and entry.exact and activated.lowerable and activated.exact)
+                        self.assertEqual([{"op": "reverse_turn_order", "version": 1}], list(activated.effects))
+                        self.assertIn("turn_order.reverse.effect", activated.capability_dependencies)
+                        self.assertIn("activation.source_zone_change.fixed", activated.capability_dependencies)
+                        continue
                     self.assertEqual(len(wired_nodes), 1)
                     self.assertFalse(wired_nodes[0].lowerable)
                     self.assertTrue(wired_nodes[0].exact)
                     self.assertTrue(wired_nodes[0].capability_dependencies)
 
     def test_p2_wire_sac_source_fail_closed_without_registry(self) -> None:
-        for name in _WIRED_CARDS:
+        for name in ("Aeon Engine", *_WIRED_CARDS):
             with self.subTest(card=name):
                 record = self.db.lookup(name)
                 ir = compile_oracle_card(
@@ -246,6 +256,9 @@ class P2WireSacSourceTests(unittest.TestCase):
                 )
                 self.assertNotEqual(ir.status, "exact")
                 self.assertTrue(ir.material_residuals)
+                if name == "Aeon Engine":
+                    blockers = {b for res in ir.material_residuals for b in res.blockers}
+                    self.assertIn("capability:turn_order.reverse.effect", blockers)
 
     def test_p2_wire_sac_source_fail_closed_when_each_cap_untrusted(self) -> None:
         cap_to_card = {
@@ -288,6 +301,45 @@ class P2WireSacSourceTests(unittest.TestCase):
                 )
                 self.assertEqual(ir.status, "exact")
                 self.assertEqual(ir.material_residuals, ())
+
+    def test_reverse_turn_order_domain_requires_bound_activation(self) -> None:
+        from types import SimpleNamespace
+        from quorune.errors import GameRuleError
+        from quorune.effect_runtime import dispatch_effect
+        from quorune.semantic_runtime.context import (
+            ReadOnlyHandlerContext, SemanticNodeError, SemanticSourceContext,
+        )
+        from quorune.semantic_runtime.domain_intent import DomainEffectIntent
+        from quorune.semantic_runtime.effect_handlers import DOMAIN_EFFECT_HANDLERS
+        from quorune.semantic_runtime.registry_entries import mechanic_runtime_entries
+
+        op = "reverse_turn_order"
+        self.assertNotIn(op, {h.operation for h in DOMAIN_EFFECT_HANDLERS})
+        handler, = (h for h in mechanic_runtime_entries() if h.operation == op)
+        context = ReadOnlyHandlerContext.from_sequences(
+            actor="A", default_reason="reversal", seats="ABC", active_seats="ABC",
+            apnap_order="ACB", source=SemanticSourceContext(
+                stack_ref="S1", object_id="clock", logical_object_id="paid",
+            ),
+        )
+        instruction = {"op": op, "version": 1}
+        plan = handler.lower(instruction, context)
+        intent, = plan.intents
+        self.assertIs(type(intent), DomainEffectIntent)
+        self.assertEqual(("A", op, handler.handler_id), (intent.actor, intent.operation, plan.handler_id))
+        self.assertEqual({**instruction, "stack_ref": "S1", "source_id": "clock",
+                          "source_logical_id": "paid"}, dict(intent.effect))
+        for bad in ({"actor": "C"}, {"version": True}, {"stack_ref": "S1"}):
+            with self.assertRaises(SemanticNodeError):
+                handler.lower({**instruction, **bad}, context)
+        # Malformed commits must fail before reading game state.
+        for bad in (instruction, {**intent.effect, "actor": "B"}, {**intent.effect, "version": True},
+                    {**intent.effect, "source_id": None}, {**intent.effect, "op": "extra_turn"}):
+            with self.assertRaises(GameRuleError):
+                dispatch_effect(object(), bad, actor="A", operation=op, reason="invalid")
+        with self.assertRaises(GameRuleError):
+            dispatch_effect(SimpleNamespace(state=SimpleNamespace(stack=[])), dict(intent.effect),
+                            actor="A", operation=op, reason="stale")
 
     def test_p2_wire_sac_source_rulings_aeon_engine(self) -> None:
         four_player = ("p1", "p2", "p3", "p4")
