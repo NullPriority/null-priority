@@ -32,12 +32,19 @@ def initial_cast_base_authority(host, seat, card, alternative_base, *, force_wit
         suppressed=force_without_mana_cost or suppress_source_costs or intrinsic_disturb,
     )
     library_life_base = alternative_base is not None and mana_value_life_price_field(alternative_base) is not None
+    from ..random_hand_exile_cast import current_permission as current_hand_exile
+
+    hand_grant = current_hand_exile(host.state, seat, card) if card.zone == "exile" else None
     ordinary_private_authority = bool(
         temporary_permission and temporary_permission.get("without_mana_cost")
         and (controller_private_top_exile_play_permission(host, seat, card) is not None
              or temporary_permission.get("conditional_impulse_incarnation") == card.logical_object_id
              and temporary_permission.get("allows_other_spell_costs") is True
-             or linked_emblem_play_source_for_view(host.state, seat, card) is not None)
+             or linked_emblem_play_source_for_view(host.state, seat, card) is not None
+             or hand_grant is not None and (
+                 temporary_permission.get("allows_other_spell_costs") is True
+                 or _ordinary_zone_price_allowed(host, seat, card)
+             ))
     )
     cast_without_mana, separately_payable = opponent_library_exile_cast_mode(
         host.state, seat, card, temporary_permission,

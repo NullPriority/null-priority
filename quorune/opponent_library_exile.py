@@ -324,10 +324,21 @@ def opponent_library_exile_cast_mode(
         permission and permission.get("without_mana_cost") and not intrinsic_disturb
         and not resolving_exile_authority and not library_life_base
     )
+    competing_permission = current_opponent_library_exile_play_permission(state, seat, card) if legacy_free else None
+    independently_payable = competing_permission is not None
+    if legacy_free and "random_hand_exile_identity" in permission:
+        from .rules.random_hand_exile_cast import current_permission as current_hand_exile
+        if (permission["random_hand_exile_identity"] != card.logical_object_id
+                or current_hand_exile(state, seat, card) is None):
+            raise ValueError("Missing the original public hand exile permission")
+        independently_payable = bool(
+            competing_permission and competing_permission.get("allow_spell", True)
+            and not competing_permission.get("without_mana_cost")
+        )
     separately_payable = (
         legacy_free and not force_without_mana_cost and alternative_base is None
         and not permission.get("free_one_batch_id")
-        and (ordinary_private_authority or current_opponent_library_exile_play_permission(state, seat, card) is not None)
+        and (ordinary_private_authority or independently_payable)
     )
     return force_without_mana_cost or (legacy_free and not separately_payable), separately_payable
 

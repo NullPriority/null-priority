@@ -333,6 +333,7 @@ _LAZY_MODULE_SPECS: tuple[tuple[str, str], ...] = (
     ("_m2_rules_controller_damage_redirection", "quorune.rules.controller_damage_redirection"),
     ("_m2_rules_grantor_damage_redirection", "quorune.rules.grantor_damage_redirection"),
     ("_m2_rules_chosen_damage_redirection", "quorune.rules.chosen_damage_redirection"),
+    ("_m2_rules_random_hand_exile_cast", "quorune.rules.random_hand_exile_cast"),
     ("_m2_semantic_runtime_random_hand_look", "quorune.semantic_runtime.random_hand_look"),
     ("_m2_semantic_runtime_announced_unblockable_power", "quorune.semantic_runtime.announced_unblockable_power"),
     ("_m2_semantic_runtime_damage_and_controller_draw_x", "quorune.semantic_runtime.damage_and_controller_draw_x"),
