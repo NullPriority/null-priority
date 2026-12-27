@@ -277,6 +277,7 @@ def _resolve_handler(handler_module: str | None, handler_attr: str):
 _FIELD_CHARACTERISTIC_DISPATCH: tuple[tuple[str, str, str | None, str], ...] = (
     ("..rules.attacking_target_ability_loss", "FIELD", "..rules.attacking_target_ability_loss", "apply"),
     ("..rules.controller_hand_base_stats", "FIELD", "..rules.controller_hand_base_stats", "apply_controller_hand_base_stats"),
+    ("..rules.delayed_counter_shapes", "STRIKE_FIELD", "..rules.delayed_counter_shapes", "apply_declared_strike"),
     ("..rules.declared_attack_stats", "FIELD", "..rules.declared_attack_stats", "apply_declared_attack_stats"),
     ("..rules.nonhand_cast_entry_haste", "FIELD", "..rules.nonhand_cast_entry_haste", "apply_original_entry_haste"),
     ("..rules.main_phase_creature_cohort", "COHORT_GRANT_FIELD", None, "apply_creature_cohort_grant"),

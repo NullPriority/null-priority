@@ -407,7 +407,10 @@ class TriggerProcessingOwner:
         self.state.delayed_triggers.append(trigger)
         from .rules.watched_combat_draw import WATCHED_COMBAT_DRAW_FIELD
 
-        public_condition = ({WATCHED_COMBAT_DRAW_FIELD: 1} if WATCHED_COMBAT_DRAW_FIELD in condition
+        from .rules.delayed_counter_shapes import WATCH_FIELD
+
+        public_condition = ({WATCH_FIELD: 1} if WATCH_FIELD in condition
+                            else {WATCHED_COMBAT_DRAW_FIELD: 1} if WATCHED_COMBAT_DRAW_FIELD in condition
                             else copy.deepcopy(frozen_condition))
         self.host._log(
             controller,
@@ -424,6 +427,9 @@ class TriggerProcessingOwner:
         event_kind: str,
         context: Mapping[str, Any],
     ) -> bool:
+        # These subscriptions are consumed by the committed damage batch alone.
+        if "declared_combat_counter" in trigger.condition:
+            return False
         if not trigger.active or trigger.event_kind != event_kind:
             return False
         if (
@@ -1476,6 +1482,13 @@ def validate_delayed_receipt(state: Any, item: StackItem) -> None:
     copied = "copied_from_stack" in item.context
     if copied:
         _require_copy_parent(item)
+    if "declared_combat_counter" in row.condition:
+        from .rules.delayed_counter_shapes import validate_combat_counter_item
+
+        try:
+            validate_combat_counter_item(row, item)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise GameRuleError(str(exc)) from exc
     expected_key = row.stack_template.get("semantic_key")
     if expected_key is None and row.event_kind == "spell.cast":
         from .event_spell_copy_model import (

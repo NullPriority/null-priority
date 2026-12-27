@@ -34,12 +34,11 @@ RESIDUAL_CARDS: tuple[str, ...] = (
     "Lady Loki, Agent of Chaos",
     "Living Laser",
     "Loki, the Deceiver",
-    "Love on the Battlefield",
 )
 
-ALREADY_EXACT_CARDS: tuple[str, ...] = ()
+ALREADY_EXACT_CARDS: tuple[str, ...] = ("Love on the Battlefield",)
 
-FAMILY_CARDS: tuple[str, ...] = tuple(sorted(RESIDUAL_CARDS))
+FAMILY_CARDS: tuple[str, ...] = tuple(sorted(RESIDUAL_CARDS + ALREADY_EXACT_CARDS))
 
 KIMOYO_MODES: tuple[str, ...] = ("av_bead", "communication_bead", "prime_bead")
 LADY_LOKI_SPELL_TYPES: frozenset[str] = frozenset({"instant", "sorcery", "villain"})
