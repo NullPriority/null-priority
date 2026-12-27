@@ -17,7 +17,13 @@ Load only your host reference, [OpenAI](references/providers/openai.md), [Gemini
 
 Coordinators and mappers use [wave planning](references/wave-planning.md) and [throughput tuning](references/throughput-tuning.md). Reconcile claimed and blocked IDs first. Prioritize imported and saved decks, newest Commander products, then other eligible legal gaps. Prerequisites inherit priority. Preserve unknowns. Separate new eligibility from repairs of already trusted cards.
 
-Use bounded SpannerCG queries for owners and callers. Record the index source and local delta, share findings and recheck changed consumers. Keep one unsealed portfolio per owner. Prove one complete representative before expanding an unproved route. Aim for ten compatible IDs per proven handoff, soft maximum twenty. Use the measured host capacity and approval limit. Start with three useful authors when possible. Add one at a time toward six after proof and stable downstream service.
+Use bounded SpannerCG queries for owners and callers. Record the index source and local delta, share findings and recheck changed consumers. Keep one unsealed portfolio per owner. Prove one complete representative before expanding an unproved route. Aim for ten compatible IDs per proven handoff, soft maximum twenty. Use the measured host capacity and approval limit.
+
+## Staff and size the work
+
+For an authorized throughput run, target **15–20 concurrently productive subagents**, mostly card authors. Reserve one independent certifier per cohort. Count only active assignments, report authors and support separately, and refill disjoint lanes as they finish. A seat reservation, a finished task and an idle warm session contribute zero to active headcount. Respect the user's limits and the measured resources available.
+
+Aim for **20 minutes of useful work per author assignment** (15–25 minutes). Size proven batches from comparable completed work. If eight minutes covered the last batch, try 2–2.5 times as much compatible work within the handoff limits. Preserve one complete canary per unproved route. Include its behavioral tests, negative controls, and repairs. Hand off early when ready. Start hourly throughput measurement at the first author launch and record setup time separately. Follow [throughput tuning](references/throughput-tuning.md) for admission and measurement.
 
 ## Integrate and verify
 

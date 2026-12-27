@@ -10,7 +10,17 @@ Use this with [operations](operations.md), [wave planning](wave-planning.md) and
 4. Keep a bounded unsealed portfolio of up to 40 eligible IDs per owner. Group actual owners, roles, prerequisites, overlapping writes and generated inputs. Use the approved controller capacity. An unproved route gets one representative unless distinct mandatory branches require more.
 5. Seal whole-card handoffs with every face, ruling, cost, clause, claim, independent outcome and test. Aim for ten eligible IDs on a proven route, soft maximum twenty. Explain scarce singletons. Keep one continuing owner across overlapping writes and require an acknowledged predecessor before reusing the claim.
 
-Start with three useful authors when host and review capacity permit. Add one after a qualified representative, an improved comparable first-pass result, stable inputs and demonstrated downstream drain, up to the resolved maximum (six by default). Keep the reviewer and heavy-job capacity reserved.
+## Staff an active team
+
+Target 15–20 concurrently productive subagents when the user has authorized that range. Most should own card implementation. Include all support roles in the total. Reserve one independent certifier for each cohort and keep that person out of authorship and integration. A reserved seat counts against available slots but only active work counts toward throughput staffing. Report the instantaneous active count, separately for authors and support. Never count finished tasks, idle sessions or lifetime launches toward the target.
+
+Resolve the author budget from the approved team size minus occupied or reserved support and review slots. Apply explicit user limits first. Pass the resulting author budget and initial author request to the [controller](controller.md) before sealing. Limit concurrent native builds, generation, tests and browsers separately. Respect the governor and measured CPU, RAM, disk, backlog and review capacity. Start with available independent work and increase admissions singly after canary proof, improved comparable first-pass yield and visible downstream drain. Refill a released lane immediately when there is qualified disjoint work. If an owner is blocked, route useful capacity to its prerequisites or repairs. Avoid splitting a task into brief reviews just to occupy seats.
+
+## Size assignments by elapsed work
+
+Target 20 minutes of useful work per author assignment, usually 15–25 minutes. Measure dispatch to complete handoff by mechanic, owner and complexity. Record external waits separately for sizing. Use the median of comparable assignments. If equivalent batches finish in eight minutes, try 2–2.5 times the work on the next proven handoff. For example, four compatible IDs can become eight to ten. Reduce scope when work routinely exceeds 25 minutes, first-pass yield drops or verification queues grow. Record the reason when a family has fewer eligible cards.
+
+Retain the one-card canary for an unproved route. Its scope includes every material clause, production binding, behavioral witnesses, negative controls and necessary repairs. Expand only after proof. Keep the existing proven handoff target of about ten IDs, soft maximum twenty and portfolio limit of forty. Never edit a sealed roster to meet a timing target. A finished handoff goes to integration immediately.
 
 ## Plan the first hour
 
@@ -76,7 +86,7 @@ For a local full compiler scan set `QUORUNE_CENSUS_WORKERS` to a tested value fr
 
 ## Measure and act
 
-Use the existing phase ledger. At each checkpoint, normally every 20–30 minutes, record the delta, current SHA, unique IDs at each stage, oldest ready age, open failure clusters, live jobs and recovery point. Preserve the original endpoint across resets. Record authored, integrated, reviewed, verified, published, accepted and deck-ready states separately.
+Use the existing phase ledger. Seal authenticated carry-in before authoring. Start the card throughput clock at the first observed author launch, persist that UTC instant and resume cursor, and report setup separately. Use fixed 60-minute windows from that instant across resumes. Include all elapsed waits after launch. For each hour record active authors and support, assignment durations, first-pass yield, pending counts and oldest age, stage changes by unique Oracle ID, regressions, carry-in, repairs and last-hour and cumulative net CI-accepted IDs per hour. Report the slowest gate, owner cache and CI waits and observed allowance. Keep unknowns explicit. Late evidence counts when observed. Refresh controller observations before policy expiry without moving the reporting boundaries.
 
 Measure net accepted IDs per elapsed hour using distinct newly accepted IDs less distinct regressions since the same baseline. A repair of a newly accepted card that regressed cannot earn a second gain. Use before-and-after sets to compute the net change. Separate new whole-card playability, corrected registrations on already playable cards, tests of already correct behavior and newly ready decks. Do not count a printing, retry, additional deck appearance or prior accepted ID twice.
 
