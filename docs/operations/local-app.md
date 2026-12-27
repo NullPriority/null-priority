@@ -92,6 +92,40 @@ The browser receives projected card fields and constrained image routes, never
 the bulk export. Archives, databases, retained snapshots, images, records, and
 caches are local runtime data and must not be committed.
 
+### Refresh cards and Commander precons
+
+Choose a new staging path outside the installed release, source tree and
+managed cache. The import downloads the current Scryfall Oracle, rulings
+and All Cards exports. It builds a fresh database and checks the MTGJSON
+Commander index against the deck archive. Keep the printed receipt digest.
+
+~~~powershell
+& $python -I -B scripts/refresh_playtest_data.py stage --output $staging
+~~~
+
+Place the verified `catalog.sqlite3` and `bulk` from this stage in the new
+release before sealing it. Keep saved games and their required snapshots
+separate. Never overwrite a database held by the running application.
+Use the staged `precons` when building badges. Rebuild the snapshot from
+the stamped candidate application directory with its actual runtime.
+
+~~~powershell
+& $releasePython -B -m server.precon_snapshot $catalog $stagedPrecons --workers 2
+~~~
+
+With cache readers and writers stopped, install the verified precons
+into the managed data root used by the release. Pass the parent of the
+`precons` directory and the exact receipt digest.
+
+~~~powershell
+& $python -I -B scripts/refresh_playtest_data.py replace-precons --stage $staging --receipt-sha256 $receiptDigest --managed-root $managedRoot
+~~~
+
+The installer verifies the replacement and removes the retired managed
+list and deck files. It refuses unexpected files. Check the active list,
+badges and print lookups after the managed restart. Player-saved decks,
+game records and unrelated files are outside this replacement.
+
 ### Verify the staged catalog before a playtest deployment
 
 Run this check from the release checkout before stopping the live app. Pass the

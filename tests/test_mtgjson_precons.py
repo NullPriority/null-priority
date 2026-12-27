@@ -1152,5 +1152,140 @@ class CoveredPreconReportTests(unittest.TestCase):
             self.assertEqual((2, 1), (row["copies"], row["unique"]))
 
 
+class PlaytestRefreshTests(unittest.TestCase):
+    def setUp(self):
+        from scripts import refresh_playtest_data
+
+        self.tool = refresh_playtest_data
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.live = self.root / "managed"
+        self.live.mkdir()
+        self.stage = self.root / "stage"
+        self.target = self.live / "precons"
+
+    def build(self, names=("ConstructLegion_BRO",), index_names=None, *, verified=True):
+        import gzip
+        from unittest.mock import patch
+
+        raw = _sample_colorless_deck_payload()
+        index = dict(meta=raw["meta"], data=[
+            dict(fileName=name, name=raw["data"]["name"], code="BRO", type=raw["data"]["type"])
+            for name in (names if index_names is None else index_names)
+        ])
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as z:
+            for name in names:
+                z.writestr(name + ".json", json.dumps(raw))
+        sources = {"DeckList.json": json.dumps(index).encode(), "AllDeckFiles.zip": archive.getvalue()}
+        card = dict(oracle_id="66666666-6666-6666-6666-666666666666", name="Colorless Construct",
+                    mana_cost="{2}", cmc=2, type_line="Artifact", oracle_text="", colors=[], color_identity=[],
+                    keywords=[], produced_mana=[], layout="normal", released_at="2022-11-18", legalities={})
+        ruling = dict(oracle_id=card["oracle_id"], published_at="2022-11-18", source="wotc", comment="Example")
+        blobs = {}
+        records = []
+        for kind in ("oracle_cards", "rulings", "all_cards"):
+            prefix = kind.replace("_", "-")
+            url = f"https://data.scryfall.io/{prefix}/{prefix}-20261227100000.jsonl.gz"
+            blobs[kind] = gzip.compress((json.dumps(ruling if kind == "rulings" else card) + "\n").encode())
+            records.append(dict(type=kind, name=prefix, updated_at="2026-12-27T10:00:00Z",
+                                compressed_size=len(blobs[kind]), jsonl_download_uri=url))
+        manifest = dict(object="list", data=records)
+        tool = self.tool
+        items = tool.bulk.parse_bulk_manifest(manifest)
+
+        def download(item, folder, **kwargs):
+            path = folder / item.download_uri.split("/")[-1]
+            path.write_bytes(blobs[item.type])
+            return path
+
+        discovery = (items, manifest)
+        with patch.object(tool.bulk, "fetch_bulk_manifest", return_value=discovery), \
+             patch("scripts.verify_playtest_catalog.fetch_bulk_manifest",
+                   return_value=discovery if verified else ({}, {})), \
+             patch.object(tool.bulk, "_download_bulk_item", side_effect=download), \
+             patch.object(tool.mtg, "_fetch_bytes", side_effect=lambda url, **kw: sources[url.split("/")[-1]]):
+            return tool.stage(self.stage)["receipt_sha256"]
+
+    def test_fresh_stage_and_exact_replacement_remove_stale_decks_only(self):
+        receipt = self.build()
+        self.assertTrue((self.stage / "catalog.sqlite3").is_file())
+        with self.assertRaises(FileExistsError):
+            self.tool.stage(self.stage)
+        self.tool.replace_precons(self.stage, receipt, self.live)
+        old = parse_mtgjson_deck_payload(
+            _sample_partner_deck_payload(), file_name="Former_CMM",
+            source_url="https://mtgjson.com/api/v5/decks/Former_CMM.json",
+        )
+        save_precon_cache(self.target, [old])
+        other = self.live / "untouched"
+        other.write_text("outside", encoding="utf8")
+        self.tool.replace_precons(self.stage, receipt, self.live)
+        self.assertEqual({"precons", "untouched"}, {p.name for p in self.live.iterdir()})
+        self.assertEqual("outside", other.read_text(encoding="utf8"))
+        self.assertEqual({"constructlegion_bro"}, self.tool.validate_precons(self.target))
+        self.assertFalse((self.target / "decks/former_cmm.json").exists())
+
+    def test_index_mismatch_or_duplicate_aborts_before_receipt(self):
+        for i, names in enumerate((("Other",), ("Deck", "deck"), ())):
+            self.stage = self.root / f"stage{i}"
+            with self.subTest(names=names), self.assertRaises(ValueError):
+                self.build(names, index_names=("Deck",))
+            self.assertFalse((self.stage / "refresh.json").exists())
+
+    def test_new_scryfall_observation_must_still_match(self):
+        with self.assertRaisesRegex(ValueError, "Scryfall verification failed"):
+            self.build(verified=False)
+        self.assertFalse((self.stage / "refresh.json").exists())
+
+    def test_unknown_files_and_unapproved_receipts_never_replace_cache(self):
+        receipt = self.build()
+        with self.assertRaisesRegex(ValueError, "Receipt hash"):
+            self.tool.replace_precons(self.stage, "0" * 64, self.live)
+        self.assertFalse(self.target.exists())
+        self.tool.replace_precons(self.stage, receipt, self.live)
+        foreign = self.target / "decks/personal.txt"
+        foreign.write_bytes(b"retain")
+        with self.assertRaises(ValueError):
+            self.tool.replace_precons(self.stage, receipt, self.live)
+        self.assertEqual(b"retain", foreign.read_bytes())
+        (self.stage / "catalog.sqlite3").write_bytes(b"drift")
+        with self.assertRaisesRegex(ValueError, "changed stage"):
+            self.tool.replace_precons(self.stage, receipt, self.live)
+
+    def test_validation_error_after_swap_restores_original_cache(self):
+        from unittest.mock import patch
+
+        receipt = self.build()
+        old = parse_mtgjson_deck_payload(
+            _sample_partner_deck_payload(), file_name="Old_CMM",
+            source_url="https://mtgjson.com/api/v5/decks/Old_CMM.json",
+        )
+        save_precon_cache(self.target, [old])
+        inspect = self.tool.cache_hashes
+        original = inspect(self.target)
+
+        def fail_after_install(folder, **kwargs):
+            value = inspect(folder, **kwargs)
+            if folder == self.target and value != original:
+                raise ValueError("Injected validation error after activation")
+            return value
+
+        with patch.object(self.tool, "cache_hashes", side_effect=fail_after_install):
+            with self.assertRaisesRegex(ValueError, "Injected validation"):
+                self.tool.replace_precons(self.stage, receipt, self.live)
+        self.assertEqual(original, inspect(self.target))
+
+    def test_wrong_reuse_hash_and_stamped_roots_fail_closed(self):
+        source = self.root / "DeckList.json"
+        source.write_bytes(b"input")
+        self.stage.mkdir()
+        with self.assertRaisesRegex(ValueError, "Changed archive"):
+            self.tool.copy_source([str(source), "d" * 64], self.stage / source.name)
+        (self.live / "verified-release-candidate.json").write_bytes(b"{}")
+        with self.assertRaisesRegex(ValueError, "stamped release"):
+            self.tool.stage(self.live / "nested")
+        self.assertFalse((self.live / "nested").exists())
+
+
 if __name__ == "__main__":
     unittest.main()
