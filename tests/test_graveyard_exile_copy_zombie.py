@@ -100,7 +100,11 @@ class GraveyardExileCopyZombieTests(InheritedNativeFixture, unittest.TestCase):
         with patch.object(zone_replacements, "collect_zone_change_replacement_effects", side_effect=redirected):
             self.assertIsNone(self.resolve(game))
             self.assertEqual("hand", game.state.cards[target.object_id].zone)
-            self.assert_zombie_copy(game, self.only_token(game), "Grizzly Bears")
+            token = self.only_token(game)
+            self.assertEqual(target.oracle_id, token.oracle_id)
+            self.assertNotEqual(target.object_id, token.object_id)
+            self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+            self.assert_zombie_copy(game, token, "Grizzly Bears")
             self.replay(game, load=True)
 
     def test_desertcopy_copied_entry(self):

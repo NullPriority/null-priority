@@ -91,6 +91,52 @@ class AnnouncedGraveyardCopyTests(InheritedNativeFixture, unittest.TestCase):
         exact = self.assert_requires_capability(card.oracle_id, GRAVEYARD_EXILE_COPY_TOKEN_CAPABILITY)
         self.assertEqual(3, len(exact.faces[0].nodes))
         self.assertTrue(all(node.lowerable for node in exact.faces[0].nodes))
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.oracle_ir import generated_programs
+        from quorune.rules.graveyard_exile_tokens import DESERT_COPY_CAPABILITY
+
+        owner = DESERT_COPY_CAPABILITY
+        token = GRAVEYARD_EXILE_COPY_TOKEN_CAPABILITY
+        self.assertEqual("announced-graveyard-zombie-copy-v1", exact.faces[0].nodes[2].template_id)
+        self.assertIn(token, self.registry.closure((owner,), profile="commander_review").reachable)
+        paid, = [p for p in generated_programs(self.db, card, capability_registry=self.registry,
+                                               capability_profile="commander_review")
+                 if p.ability_id == "ability:ab3"]
+        self.assertEqual(("activate", "battlefield"), (paid.event, paid.active_zone))
+        self.assertLessEqual({owner, token}, set(paid.capability_dependencies))
+        bound = bind_semantic_program_runtime(paid, capability_registry=self.registry, profile="commander_review")
+        self.assertTrue(bound["strict"], bound["blockers"])
+
+        # Provisional syntax can still lower. Exercise admission independently of recognition.
+        for profile in ("traditional", "commander_duel"):
+            limited = compile_oracle_card(card, capability_registry=self.registry, capability_profile=profile)
+            colorless, colored, copy = limited.faces[0].nodes
+            self.assertTrue(colorless.exact and colored.exact, profile)
+            self.assertFalse(copy.exact, profile)
+            self.assertNotEqual("exact", limited.status, profile)
+            reasons = {b for residual in limited.material_residuals for b in residual.blockers}
+            blocked = {f"profile:{key}:{profile}" for key in (owner, token)}
+            self.assertLessEqual({"capability:" + b for b in blocked}, reasons)
+            denied = bind_semantic_program_runtime(paid, capability_registry=self.registry, profile=profile)
+            self.assertFalse(denied["strict"], profile)
+            self.assertIn("capability:closure_untrusted", denied["blockers"])
+            self.assertLessEqual(blocked, set(denied["capability_closure"]["blockers"]))
+
+        # Withdraw each row in place so a missing parent cannot mask a missing prerequisite.
+        for key in (owner, token):
+            document = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+            row = next(r for r in document["capabilities"] if r["id"] == key)
+            row.update(status="blocked", blockers=["Withdrawn for the paid copy boundary"])
+            withheld = CapabilityRegistry(document)
+            withheld.mark_evidence_verified(self.registry.evidence_fingerprint)
+            denied = bind_semantic_program_runtime(paid, capability_registry=withheld, profile="commander_review")
+            self.assertFalse(denied["strict"], key)
+            self.assertIn("capability:closure_untrusted", denied["blockers"])
+            self.assertIn(f"status:{key}:blocked", denied["capability_closure"]["blockers"])
+            limited = compile_oracle_card(card, capability_registry=withheld, capability_profile="commander_review")
+            self.assertEqual([True, True, False], [n.exact for n in limited.faces[0].nodes], key)
+            self.assertIn(f"capability:status:{key}:blocked",
+                          {b for residual in limited.material_residuals for b in residual.blockers})
         self.assertNotEqual("exact", compile_oracle_card(card, capability_registry=None,
                                                         capability_profile="commander_review").status)
         for old, new in (("mana value X", "mana value X or less"), ("your graveyard", "a graveyard"),

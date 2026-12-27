@@ -454,7 +454,10 @@ class NumberOfTokenNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.cast_for(game, "B", counter, [game.state.stack[-1].ref])
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertNotIn("linked_entry_life", game.state.cards[source.object_id].annotations)
         self.assertEqual(40, game.state.players["A"].life)
+        self.assertFalse(any(event.code == "life.pay" for event in game.state.events))
+        self._minions(game)
         self.replay(game, load=True)
 
         game, source = self._payment_game(119405)
@@ -473,8 +476,13 @@ class NumberOfTokenNativeTests(InheritedNativeFixture,unittest.TestCase):
 
         with patch.object(zone_replacements, "collect_zone_change_replacement_effects", with_redirect):
             pending = self.resolve(game)
+            self.assertIsNotNone(pending)
             if pending is not None:
                 self.assertEqual("replacement.order", pending.kind)
+                options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+                self.assertIn(redirect.effect_id, {row["id"] for row in options})
+                self.assertTrue(any(row["id"].startswith("replacement.zone.entry-linked-life.v1:")
+                                    for row in options))
                 self._accept(game, "A", {"action_id": "choose", "replacement": redirect.effect_id})
                 self.assertIsNone(self.resolve(game))
             card = game.state.cards[source.object_id]
@@ -482,6 +490,25 @@ class NumberOfTokenNativeTests(InheritedNativeFixture,unittest.TestCase):
             self.assertNotIn("linked_entry_life", card.annotations)
             self.assertFalse(any(event.code == "life.pay" for event in game.state.events))
             self.assertEqual(40, game.state.players["A"].life)
+            self._minions(game)
+            self.replay(game, load=True)
+
+        # Even when the player orders payment first, the later redirect prevents entry.
+        game, source = self._payment_game(119425)
+        self._begin_payment(game)
+        self.cast_for(game, "A", source)
+        with patch.object(zone_replacements, "collect_zone_change_replacement_effects", with_redirect):
+            self.assertEqual("replacement.order", self.resolve(game).kind)
+            options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+            select, = [row["id"] for row in options if row["label"] == f"{source.ref}: pay life 6"]
+            self._accept(game, "A", {"action_id": "choose", "replacement": select})
+            self.assertIsNone(self.resolve(game))
+            card = game.state.cards[source.object_id]
+            self.assertEqual("exile", card.zone)
+            self.assertNotIn("linked_entry_life", card.annotations)
+            self.assertFalse(any(event.code == "life.pay" for event in game.state.events))
+            self.assertEqual(40, game.state.players["A"].life)
+            self._minions(game)
             self.replay(game, load=True)
 
     def test_processor_zero_and_full(self):
@@ -499,18 +526,27 @@ class NumberOfTokenNativeTests(InheritedNativeFixture,unittest.TestCase):
                 self.replay(game, load=True)
 
     def test_processor_life_denial(self):
+        from quorune.effect_runtime.life_effects import commit_linked_entry_payment
         from quorune.effect_runtime.life_effects import prepare_linked_entry_payment
         from quorune.errors import GameRuleError
 
         game, source = self._payment_game(119407)
+        pending = prepare_linked_entry_payment(game.engine, "A", 1)
         self.add(game.engine, "Platinum Emperion")
         self._begin_payment(game)
+        before = authoritative_state_hash(game.state)
         with self.assertRaises(GameRuleError):
             prepare_linked_entry_payment(game.engine, "A", 1)
+        with self.assertRaises(GameRuleError):
+            commit_linked_entry_payment(game.engine, pending, source_ref=source.ref)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.assertNotIn("linked_entry_life", game.state.cards[source.object_id].annotations)
+        self._minions(game)
         self.assertEqual(0, prepare_linked_entry_payment(game.engine, "A", 0).amount)
         self.cast_for(game, "A", source)
         self.assertIsNone(self.resolve(game))
         self._linked_value(game, source, 0)
+        self._minions(game)
         self.assertEqual(40, game.state.players["A"].life)
         self.assertFalse(any(event.code == "life.pay" for event in game.state.events))
         self.replay(game, load=True)
@@ -568,6 +604,18 @@ class NumberOfTokenNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.assertNotEqual(previous, game.state.cards[source.object_id].logical_object_id)
         self._linked_value(game, source, 7)
         self.assertEqual((36, 33), tuple(game.state.players[seat].life for seat in "AB"))
+        offer, = self._offers(game, source, "B")
+        before = authoritative_state_hash(game.state)
+        current = game.state.cards[source.object_id].annotations["linked_entry_life"]
+        # A valid amount from the old permanent cannot pay for this ability.
+        game.state.cards[source.object_id].annotations["linked_entry_life"] = {
+            "incarnation": previous, "amount": 4,
+        }
+        self._deny(game, "B", {"action_id": offer["id"], "pay": "auto"})
+        game.state.cards[source.object_id].annotations["linked_entry_life"] = current
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.assertFalse(game.state.stack)
+        self._minions(game, 4, seat="B")
         self._activate(game, source, "B")
         self.assertIsNone(self.resolve(game))
         self._minions(game, 4, 7, seat="B")
@@ -784,7 +832,16 @@ class NumberOfTokenNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.replay(game, load=True)
 
     def test_processor_source_and_dependency_controls(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.oracle_ir import generated_programs
+        from quorune.replacement_effects import SetField
+        from quorune.rules.capabilities import CapabilityRegistry, read_capability_registry_document
         from quorune.rules.entry_pay_life_counters import linked_program_dependencies
+        from quorune.semantic_runtime.entry_designations import LinkedLifeEntryHandler
+        from quorune.semantic_runtime.zone_replacement_model import ZoneChangeSubjectSnapshot
+        from quorune.semantic_runtime.zone_replacement_registry import ZoneDestinationReplacementHandler
+        from quorune.semantic_runtime.zone_replacements import collect_zone_change_replacement_effects
+        from quorune.semantics import SemanticProgram
 
         record = self.db.by_oracle_id(PROCESSOR_ID)
         self.assertEqual((PROCESSOR, PROCESSOR_TEXT), (record.name, record.oracle_text))
@@ -795,6 +852,102 @@ class NumberOfTokenNativeTests(InheritedNativeFixture,unittest.TestCase):
         entry, = [row for row in programs if row.event == "zone.change"]
         activation, = [row for row in programs if row.event == "activate"]
         self.assertEqual("ability:ab2", activation.ability_id)
+
+        # The entry writer only chooses a price. Destination rewriting belongs to a separate handler.
+        destination = "zone.change.destination_replacement"
+        required = {LINKED_PAYMENT, "life.change.effect", "token.creation.fixed_definition"}
+        writer = LinkedLifeEntryHandler()
+        self.assertEqual(required, set(writer.capability_dependencies))
+        writer.validate(entry.handlers[0])
+        self.assertEqual(("all", "zone.change"), (entry.active_zone, entry.event))
+        document = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        row = next(c for c in document["capabilities"] if c["id"] == destination)
+        row.update(status="blocked", blockers=["Withhold generic redirects for the entry-only witness"])
+        limited = CapabilityRegistry(document)
+        limited.mark_evidence_verified(self.registry.evidence_fingerprint)
+        for profile in ("traditional", "commander_duel", "commander_review"):
+            self.assertTrue(self.registry.closure((destination,), profile=profile).trusted)
+            self.assertFalse(limited.closure((destination,), profile=profile).trusted)
+            self.assertEqual(required, set(limited.closure((LINKED_PAYMENT,), profile=profile).reachable))
+            ir = compile_oracle_card(record, capability_registry=limited, capability_profile=profile)
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            programs = generated_programs(self.db, record, capability_registry=limited, capability_profile=profile)
+            for event in ("zone.change", "activate"):
+                current, = [p for p in programs if p.event == event]
+                self.assertEqual(required, set(linked_program_dependencies(current)))
+                bound = bind_semantic_program_runtime(current, capability_registry=limited, profile=profile)
+                self.assertTrue(bound["strict"], bound["blockers"])
+                self.assertNotIn(destination, bound["capability_closure"]["reachable"])
+                self.assertNotIn(destination, bound["required_registered_capabilities"])
+
+        subject = ZoneChangeSubjectSnapshot(
+            object_id=source.object_id, object_ref=source.ref, logical_object_id=source.logical_object_id,
+            owner=source.owner, controller=None, origin="hand", destination="battlefield",
+            destination_controller="A", entry_face_id="front", object_types=("artifact",), is_card_object=True,
+        )
+        limited_entry, = [p for p in programs if p.event == "zone.change"]
+        choices = writer.subject_replacement_effects(
+            limited_entry.handlers[0], subject=subject, component_id=f"{limited_entry.key}:0",
+            host=game.engine, simultaneous_departures=(),
+        )
+        self.assertEqual([(SetField("entry_linked_life", n),) for n in range(41)],
+                         [choice.operations for choice in choices])
+
+        # A syntactically valid competing replacement with no authority cannot join the choice.
+        rival = self.add(game.engine, "Generic Bound Body", seat="B")
+        handler = ZoneDestinationReplacementHandler()
+        descriptor = {
+            "handler_id": handler.handler_id, "schema_version": 1, "event": "zone.change",
+            "condition": {"destination": "battlefield", "owner_relation": "opponent", "object_kind": "card"},
+            "destination": "exile", "counters": {},
+        }
+        candidate = SemanticProgram(
+            key=f"{rival.oracle_id}:static:front:redirect", oracle_id=rival.oracle_id,
+            label="Untrusted competing entry redirect", ability_id="static:front:redirect",
+            event="zone.change", active_zone="battlefield", handlers=[descriptor],
+        )
+        redirect = handler.source_replacement_effect(
+            descriptor, source_ref=rival.ref, source_controller="B", component_id=f"{candidate.key}:0",
+        )
+        self.assertEqual((SetField("destination", "exile"),), redirect.operations)
+        denied = bind_semantic_program_runtime(candidate, capability_registry=self.registry, profile="commander_review")
+        self.assertFalse(denied["strict"])
+        self.assertIn("capability:undeclared_runtime_dependency:" + destination, denied["blockers"])
+        unauthorized = replace(
+            candidate, capability_dependencies=[destination],
+            capability_closure=limited.closure((destination,), profile="commander_review").to_dict(),
+        )
+        denied = bind_semantic_program_runtime(unauthorized, capability_registry=limited, profile="commander_review")
+        self.assertFalse(denied["strict"])
+        self.assertIn("capability:closure_untrusted", denied["blockers"])
+        self.assertIn(f"status:{destination}:blocked", denied["capability_closure"]["blockers"])
+        self.assertFalse(game.engine.semantic_program_is_current_trusted(unauthorized))
+        self._begin_payment(game)
+        self.cast_for(game, "A", source)
+        catalog = game.engine.semantics
+        original = catalog.runtime_handler_programs_for_oracle
+
+        def include_competitor(oracle_id, *, active_zone, event):
+            rows = original(oracle_id, active_zone=active_zone, event=event)
+            if (oracle_id, active_zone, event) == (rival.oracle_id, "battlefield", "zone.change"):
+                return [*rows, unauthorized]
+            return rows
+
+        with patch.object(catalog, "runtime_handler_programs_for_oracle", side_effect=include_competitor) as read:
+            effects = collect_zone_change_replacement_effects(game.engine, sources=[rival])
+            read.assert_any_call(rival.oracle_id, active_zone="battlefield", event="zone.change")
+            self.assertNotIn(redirect.effect_id, {effect.effect_id for effect in effects})
+            choose = self._entry_payment(game, 3)
+        self._deny(game, "A", {"action_id": "choose", "replacement": redirect.effect_id})
+        self.assertEqual("stack", game.state.cards[source.object_id].zone)
+        self.assertNotIn("linked_entry_life", game.state.cards[source.object_id].annotations)
+        self.assertEqual(40, game.state.players["A"].life)
+        self._accept(game, "A", choose)
+        self.assertIsNone(self.resolve(game))
+        self._linked_value(game, source, 3)
+        self.assertEqual(37, game.state.players["A"].life)
+        self._minions(game)
+
         for program in (entry, activation):
             self.assertTrue(game.engine.semantic_program_is_current_trusted(program))
             self.assertIn(LINKED_PAYMENT, linked_program_dependencies(program))

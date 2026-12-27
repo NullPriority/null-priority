@@ -228,3 +228,123 @@ class BoundaryMutationTests(unittest.TestCase):
                    trigger_limit=model.life_limit(),event_condition=model.life_condition(),effects=(model.life_effect(),))
         self.assertTrue(program.trigger_limit)
         self._check(model,"life_limit",lambda real:{},lambda:model.is_cast_color_life_program(program),True,False)
+
+
+    def test_combat_share_wrong_choice_grant_is_denied(self):
+        from quorune.compiler import combat_keyword_share_templates as compiler
+        from quorune.rules import combat_keyword_share as rules
+
+        body = ("Choose first strike, vigilance, or lifelink. "
+                "Creatures you control gain that ability until end of turn.")
+        binding = NS(body=body, event=NS(value="step.begin"), active_zone="battlefield",
+                     variant="each combat", event_condition=rules.CONDITION)
+
+        def substitute(real, branches):
+            value = real(branches)
+            value["then_by_choice"]["Vigilance"] = value["then_by_choice"]["Lifelink"]
+            return value
+
+        def observe():
+            template, effects, schema, mechanics = compiler.combat_keyword_share_template(binding, body)
+            self.assertEqual(rules.CHOICE_TEMPLATE, template)
+            self.assertEqual(["First Strike", "Vigilance", "Lifelink"], [o["id"] for o in effects[0]["options"]])
+            grant, = effects[0]["then_by_choice"]["Vigilance"]
+            deps = rules.combat_keyword_share_result_dependencies(
+                effects=effects, target_schema=schema, mechanic_ids=mechanics,
+            )
+            return [list(grant["keywords"]), rules.CHOICE_CAPABILITY in deps, bool(deps)]
+
+        self._check(compiler, "combat_keyword_choice", substitute, observe,
+                    [["Vigilance"], True, True], [["Lifelink"], False, False])
+
+    def test_library_assimilation_wrong_trigger_is_denied(self):
+        from quorune.compiler import borg_assimilation as compiler
+        from quorune.compiler.ir_model import SourceSpan
+        from quorune.rules import borg_assimilation as rules
+        from quorune.rules.capabilities import load_default_capability_registry
+
+        registry = getattr(self, "registry", None)
+        if registry is None:
+            registry = load_default_capability_registry()
+        oid = "b03d6bc2-d9f1-4d03-b1b3-77993bec6547"
+        span = SourceSpan(start=42, end=409, line=2)
+        self.assertIs(compiler.condition, rules.condition)
+
+        def observe():
+            residuals = []
+            node = compiler.node(
+                node_id="front:n2", line=compiler._LIBRARY_MATERIAL, material_line=compiler._LIBRARY_MATERIAL,
+                span=span, oracle_id=oid, face_id="front", capability_registry=registry,
+                capability_profile="commander_review", residuals=residuals,
+            )
+            self.assertTrue(node.exact and node.lowerable)
+            self.assertEqual([], residuals)
+            self.assertEqual("$target", node.effects[0]["supplier"])
+            program = NS(oracle_id=oid, ability_id="trigger:front:n2", event=node.event,
+                         event_condition=node.event_condition, active_zone=node.active_zone,
+                         effects=node.effects, target_schema=node.target_schema, handlers=node.handlers,
+                         trigger_limit=node.trigger_limit, cost_schema=node.cost, coverage=node.runtime_coverage,
+                         capability_dependencies=node.capability_dependencies,
+                         provenance={"template_id": node.template_id, "face_id": "front",
+                                     "source_span": {"start": 42, "end": 409, "line": 2}})
+            try:
+                return rules.LIBRARY_CAPABILITY in rules.runtime_dependencies(program)
+            except ValueError as error:
+                self.assertEqual("Library assimilation needs one opponent on its own entry or attack", str(error))
+                return False
+
+        self._check(compiler, "condition", lambda real: {"field": "step", "op": "eq", "value": "upkeep"},
+                    observe, True, False)
+
+    def test_discard_types_public_draw_is_denied(self):
+        from quorune.compiler import discard_result_templates as compiler
+        from quorune.rules import discard_result_shapes as rules
+
+        text = ("Draw X cards, then discard X cards. Create a 1/1 white Spirit creature token "
+                "with flying for each card type among cards discarded this way.")
+
+        def expose(real):
+            draw, discard = real()
+            return dict(draw, private=False), discard
+
+        def observe():
+            template, effects, schema, mechanics = compiler.discard_types_template(text)
+            self.assertEqual("announced-draw-discard-distinct-types-v1", template)
+            self.assertEqual(effects[0]["count"], effects[1]["count"])
+            deps = rules.discard_result_node_capabilities(
+                effects=effects, target_schema=schema, mechanic_ids=mechanics,
+            )
+            return [effects[0]["private"], rules.DISCARD_TYPES_CAPABILITY in deps, bool(deps)]
+
+        self._check(compiler, "discard_types_effects", expose, observe,
+                    [True, True, True], [False, False, False])
+
+    def test_graveyard_assimilation_batch_preserves_borg_subtypes(self):
+        from quorune.rules import borg_entry_setting as owner
+
+        def observe():
+            cards = tuple(NS(object_id=ref, logical_object_id=ref + ":1", zone="battlefield",
+                             zone_change_counter=1, zone_timestamp=4) for ref in ("a", "b"))
+            state = NS(timestamp_sequence=4, cards={c.object_id: c for c in cards}, continuous_effects=[])
+
+            def advance():
+                state.timestamp_sequence += 1
+                return state.timestamp_sequence
+
+            owner.commit_graveyard_entries(
+                NS(state=state, _next_zone_timestamp=advance), NS(stack_ref="stack:1"), cards,
+            )
+            self.assertEqual(5, state.timestamp_sequence)
+            self.assertEqual(2, len(state.continuous_effects))
+            journal = []
+            for card, effect in zip(cards, state.continuous_effects, strict=True):
+                self.assertEqual(5, effect.timestamp)
+                target, = effect.locked_objects
+                self.assertEqual((card.object_id, card.logical_object_id), (target.object_id, target.logical_object_id))
+                self.assertEqual("add_types", effect.operations[0].op)
+                self.assertEqual(("Artifact", "Creature"), tuple(effect.operations[0].value))
+                journal.append([list(op.value) for op in effect.operations if op.op == "set_creature_subtypes"])
+            return journal
+
+        self._check(owner, "borg_type_operations", lambda real: real()[:1], observe,
+                    [[["borg"]], [["borg"]]], [[], []])
