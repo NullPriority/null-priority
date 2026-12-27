@@ -151,6 +151,49 @@ process log and terminal. Serialize any writer to a shared fixture. Compare
 time from first reservation through the last receipt, including all retries
 and review. A faster start or a higher process count alone earns no credit.
 
+### Schedule full gates by measured module time
+
+Use one authenticated parent job per catalog. On a host with enough memory,
+give each parent three worker slots using the existing focused pool. Run all
+catalog-local gates in their own process first. Then use the previous receipt's
+method times and fixture setup costs to divide eligible test modules among
+three interpreters. Keep each module together. Both parents may run concurrently
+when their catalogs and mutable fixtures are isolated. Keep globally shared
+writers exclusive. If the scope is uncertain, serialize it.
+
+The first eight-card comparison on a 12-core Windows host had full paired
+receipts in 431 seconds with six test workers. The previous pair took 978 seconds
+with one worker per catalog. The second candidate included an additional
+replacement-order test. This measures test time only. Repeat the comparison on
+another cohort and keep the full session clock running throughout.
+
+1. Freeze the configuration and the source of the timings before dispatch.
+   Check that the union of all child selectors equals the complete required
+   roster with no duplicates. Keep each selector's exact parameter tokens.
+2. Reserve every worker slot and include the two supervising processes in the
+   memory estimate. Check physical and commit headroom, CPU and other active
+   reservations twice before launch. Release unused reservations promptly.
+3. Compare the command, parent and child execution IDs, exit status, source
+   before and after, logs, subcase counts and timing files. Reconstruct the
+   full selector and case union from the children. A failed child stops the
+   cohort. Preserve all records for diagnosis.
+4. Apply the independent review to the entire integrated revision. When an
+   uncovered legal action fails, withdraw the affected credit and withhold the
+   cohort. Preserve the failure, add a named regression and re-run both gates
+   on the repaired commit.
+
+Do not let sorted JSON key order schedule a lane. Specify the order explicitly.
+Run the previously failing diagnostic, then the affected cases, smoke, full
+compact and pinned cases, and the remaining regressions. Include setup
+failures and every method that never started in the next focused run.
+
+Before committing a new test module, update its primary entry in
+`platform/test-shards.json`. Run the repository's `validate_partition`
+against the candidate tests directory and check for missing, duplicate and
+unknown entries. Repeat the normal worktree readiness check before allocating
+more workers. A focused pass can succeed while the next checkout fails
+discovery.
+
 ## Measure complete delivery
 
 Before implementation, freeze the canonical ID, baseline status, source and

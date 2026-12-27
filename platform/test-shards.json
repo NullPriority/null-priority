@@ -3246,6 +3246,7 @@
       "test_expend_events",
       "test_explore_rules",
       "test_extinguisher_battleship",
+      "test_factory_owner_mutations",
       "test_fam_effect_w2_cards",
       "test_fam_p1_rot_curse_rakshasa",
       "test_fam_spell_effect_w2",
