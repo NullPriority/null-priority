@@ -315,8 +315,16 @@ class SourceBecomesBlockedResultTests(InheritedNativeFixture, unittest.TestCase)
                 player = packet["state"]["players"]["A"]
                 self.assertEqual(len(hand), player["hand_n"])
                 self.assertNotIn("hand", player)
-                self.assertNotIn("known_hand", player)
-                # Public history may name the attacker. Its successor is private.
+                # Returning a public attacker preserves each player's knowledge
+                # of that one card. The rest of the hand stays private.
+                if viewer == "spectator":
+                    self.assertNotIn("known_hand", player)
+                else:
+                    self.assertEqual(
+                        [{"id": returned.ref, "cid": "b16b10ec", "n": "Laccolith Whelp"}],
+                        player["known_hand"],
+                    )
+                # Players who know the card cannot inspect its new object.
                 self.assertNotIn(returned.logical_object_id, json.dumps(packet))
                 self.assertNotIn("occurrence_power_damage_lki", json.dumps(packet))
 
