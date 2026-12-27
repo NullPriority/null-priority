@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import re
 import secrets
 from typing import Protocol
 from urllib.parse import urlsplit
@@ -16,6 +17,7 @@ from .request_auth import (
     COOKIE_NAME, CSRF_COOKIE_NAME, TAB_COOKIE_PREFIX, RequestRuntime, _COOKIE_SUFFIX,
     _bearer, _request_tab_id, _tab_cookie_name, no_store, same_http_origin,
 )
+from .room_presence import has_pending_notice
 from .store import StoreForbidden
 
 SESSION_AGE = 7 * 24 * 60 * 60
@@ -123,6 +125,20 @@ def _boot_tab(request: Request) -> str | None:
     return _request_tab_id(request)
 
 
+def _remembered_boot(request: Request, remembered: str | None) -> tuple[str | None, str | None, bool]:
+    """Return the existing credential, optional inbox target and legacy-client flag."""
+    values = request.headers.getlist(RESTORE_HEADER)
+    if not values:
+        return remembered, None, True
+    if len(values) != 1 or request.headers.get("sec-fetch-site") != "same-origin":
+        return None, None, False
+    if values[0] == "1":
+        return remembered or request.cookies.get(COOKIE_NAME), None, False
+    if re.fullmatch(r"(invitation|friend-request):[0-9a-f]{32}", values[0]):
+        return remembered, values[0], False
+    return None, None, False
+
+
 def current_player(request: Request, response: Response, runtime: RequestRuntime, settings: AccountRouteSettings):
     request.state.private_response = True
     no_store(response)
@@ -132,23 +148,19 @@ def current_player(request: Request, response: Response, runtime: RequestRuntime
     remembered = request.cookies.get(name)
     token = _bearer(request)
     restoring = False
+    notice = None
     legacy = False
     if tab and token is None and not signed_out(request, tab):
-        # A normal API request never uses the browser-wide credential for another tab.
-        intent = request.headers.get(RESTORE_HEADER)
-        if intent == "1" and request.headers.get("sec-fetch-site") == "same-origin":
-            token = remembered or request.cookies.get(COOKIE_NAME)
-        elif intent is None:
-            # Compatibility for Discord clients predating the affirmative restore header.
-            token = remembered
-            legacy = True
+        token, notice, legacy = _remembered_boot(request, remembered)
         restoring = bool(token)
     try:
         guest = runtime.store.authenticate(token or "")
     except StoreForbidden as exc:
         raise HTTPException(401, "Sign in or choose guest play") from exc
     methods = runtime.store.linked_methods(guest["guest_id"])
-    if legacy and "discord" not in methods:
+    if (legacy or notice) and "discord" not in methods:
+        raise HTTPException(401, "This tab has no active session")
+    if notice and not has_pending_notice(runtime.store, guest["guest_id"], notice):
         raise HTTPException(401, "This tab has no active session")
     if tab and token:
         expires = datetime.fromisoformat(guest["expires_at"])

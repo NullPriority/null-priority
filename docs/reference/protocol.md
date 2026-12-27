@@ -64,6 +64,13 @@ It includes the optional top-level flag `restored_guest: true` only when this
 request explicitly restored an unlinked guest into a new tab. A refresh or a
 linked sign-in omits the flag. It grants no authority and does not extend expiry.
 
+When a Discord notice opens in a new tab, the same-origin request to
+`GET /api/v1/me` can send `X-Commander-Restore` with `invitation:<id>` or
+`friend-request:<id>`. The server validates the remembered Discord-linked
+session and checks the recipient's pending inbox before issuing a tab cookie.
+The ID is a locator. It grants no access and does not accept the item.
+Sign-out, session expiry and the current tab's identity take precedence.
+
 `GET /api/v1/me/discord-membership` returns only the authenticated player's
 `status`. The value is `unlinked`, `member`, `not_member` or `unknown`. The
 server resolves the linked identity and configured guild itself and sends

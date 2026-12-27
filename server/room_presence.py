@@ -310,6 +310,20 @@ def _pending_invites(
     return [dict(row) for row in rows]
 
 
+def has_pending_notice(store: ServerStore, guest_id: str, notice: str) -> bool:
+    """A link can only select a pending item from the authenticated player's inbox."""
+    kind, _, key = notice.partition(":")
+    if not _ID.fullmatch(key):
+        return False
+    with store._connection() as db:
+        if kind == "invitation":
+            return bool(_pending_invites(db, guest_id, _now().isoformat(), key))
+        return kind == "friend-request" and any(
+            row["id"] == key and row["status"] == "received"
+            for row in profile_social.friends(db, guest_id, prioritize=key)
+        )
+
+
 def _pod_readiness(row: sqlite3.Row) -> dict[str, str | int] | None:
     if row["pod_format"] is None:
         return None

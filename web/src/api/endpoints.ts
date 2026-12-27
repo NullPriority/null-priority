@@ -84,6 +84,8 @@ type DiscordSocialSettings = {
   private_notices: boolean;
 };
 
+export type SessionRestore = boolean | `${"invitation" | "friend-request"}:${string}`;
+
 export const api = {
   reportBug: (report: { report_id: string; game_id?: string; room_id?: string; context?: { section: string; view?: string; display: string; viewport: string; observed_at: string }; title: string; description: string; client_build: string }) =>
     request<{ report_id: string; status: "queued" }>("/api/v1/bug-reports", {
@@ -100,8 +102,9 @@ export const api = {
       method: "POST", body: JSON.stringify({ proposal_id, approve }),
     }),
   system: () => request<SystemStatus>("/api/v1/system"),
-  me: (restore = false) => request<{ guest: Guest; restored_guest?: boolean }>("/api/v1/me", {
-    cache: "no-store", headers: { "X-Commander-Restore": restore ? "1" : "0" },
+  me: (restore: SessionRestore = false) => request<{ guest: Guest; restored_guest?: boolean }>("/api/v1/me", {
+    cache: "no-store",
+    headers: { "X-Commander-Restore": typeof restore === "string" ? restore : restore ? "1" : "0" },
   }),
   signOut: () => request<{ signed_out: boolean }>("/api/v1/auth/logout", { method: "POST" }),
   replayChapters: (gameId: string, signal?: AbortSignal) =>

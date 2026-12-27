@@ -1,6 +1,79 @@
 import { expect, test } from "@playwright/test";
 import { account } from "./support/accountJourney";
 
+test("fresh private notice tabs request only the linked recipient while the lobby stays open", async ({ page, context }) => {
+  const invitation = "a".repeat(32);
+  const friend = "f".repeat(32);
+  const guest = { guest_id: "1".repeat(32), display_name: "Player", discord_linked: true, expires_at: "2099-01-01" };
+  const actions: string[] = [];
+  await context.addInitScript(() => { document.cookie = "commander_csrf=mock; Path=/"; });
+  await context.route("**/api/v1/**", async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const ok = (json: object) => route.fulfill({ json });
+    switch (path) {
+      case "/api/v1/system": return ok({ card_data: { ready: true } });
+      case "/api/v1/me": return ok({ guest });
+      case "/api/v1/auth/providers": return ok({ discord: true });
+      case "/api/v1/me/games": return ok({ games: [] });
+      case "/api/v1/me/decks": return ok({ decks: [] });
+      case "/api/v1/me/table-preferences": return ok({ guest_id: guest.guest_id, preferences: {}, colors: null });
+      case "/api/v1/me/presence": {
+        const body = request.postDataJSON();
+        return ok({
+          available: true,
+          invites: body.target_invite_id === invitation ? [{ id: invitation, kind: "seat",
+            format_profile: "commander_duel", host_name: "Chosen host", expires_at: "2099-01-01" }] : [],
+          friends: body.target_friend_id === friend ? [{ id: friend, display_name: "Rowan",
+            status: "received", expires_at: "2099-01-01" }] : [],
+        });
+      }
+      default:
+        if (path.endsWith("/accept") || path.endsWith("/join")) actions.push(path);
+        return route.fulfill({ status: 404, json: { detail: "Unavailable." } });
+    }
+  });
+  const lobby = page.waitForRequest("**/api/v1/me");
+  await page.goto("/");
+  const selector = (await lobby).headers()["x-commander-tab"];
+  expect(selector).toMatch(/^[a-f0-9]{32}$/);
+  await expect.poll(() => page.evaluate(async id =>
+    (await navigator.locks.query()).held?.some(lock => lock.name === "np:account-view:" + id), selector)).toBe(true);
+
+  for (const [path, restore, name] of [
+    ["invitations/" + invitation, "invitation:" + invitation, "Chosen host"],
+    ["friend-requests/" + friend, "friend-request:" + friend, "Rowan"],
+  ] as const) {
+    const tab = await context.newPage();
+    const boot = tab.waitForRequest("**/api/v1/me");
+    await tab.goto("/#/" + path);
+    const headers = (await boot).headers();
+    expect(headers["x-commander-restore"]).toBe(restore);
+    expect(headers["x-commander-tab"]).not.toBe(selector);
+    const prompt = tab.locator(".social-invite-toast");
+    await expect(prompt).toContainText(name);
+    await expect(prompt.getByRole("button", { name: "Accept" })).toBeVisible();
+    expect(actions).toEqual([]);
+    await tab.close();
+  }
+
+  const ordinary = await context.newPage();
+  const malformed = ordinary.waitForRequest("**/api/v1/me");
+  await ordinary.goto("/#/invitations/" + invitation.toUpperCase());
+  expect((await malformed).headers()["x-commander-restore"]).toBe("0");
+  await ordinary.close();
+
+  const duplicate = await context.newPage();
+  await duplicate.addInitScript(id => sessionStorage.setItem("commander-browser-tab", id), selector);
+  const boot = duplicate.waitForRequest("**/api/v1/me");
+  await duplicate.goto("/#/invitations/" + invitation);
+  const headers = (await boot).headers();
+  expect(headers["x-commander-restore"]).toBe("0");
+  expect(headers["x-commander-tab"]).not.toBe(selector);
+  expect(await page.evaluate(() => sessionStorage.getItem("commander-browser-tab"))).toBe(selector);
+  expect(actions).toEqual([]);
+});
+
 test("Discord links select only projected invitations and notifications can be muted before setup", async ({ page }) => {
   const key = "a".repeat(32);
   const guest = { guest_id: "1".repeat(32), display_name: "Player", discord_linked: true, expires_at: "2099-01-01" };
@@ -159,7 +232,9 @@ test("switching from a same-name account retains only the public link and requir
   await expect(prompt).toContainText("unavailable for this account");
   await expect(prompt).not.toContainText("Chosen host");
   await account(page);
+  const signedOut = page.waitForRequest("**/api/v1/me");
   await page.getByTestId("account-dialog").getByTestId("sign-out").click();
+  expect((await signedOut).headers()["x-commander-restore"]).toBe("0");
   await expect(page.getByTestId("create-guest")).toBeVisible();
   await expect(page).toHaveURL(new RegExp("/#/invitations/" + key + "$"));
   await page.getByRole("button", { name: "Sign in with Discord", exact: true }).click();

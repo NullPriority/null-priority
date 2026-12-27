@@ -1,5 +1,7 @@
 import { useLayoutEffect } from "react";
 import { beginGuestSession, browserTabId, resetEditorSession } from "../api/client.ts";
+import type { SessionRestore } from "../api/endpoints.ts";
+import { parseLobbyRoute } from "../lobbyRoutes";
 import { clearDiscordReturn } from "../tabletop/discordReturn";
 
 const ownerKey = "np:active-profile";
@@ -110,10 +112,10 @@ function reserveOpening() {
   });
 }
 
-let startup: Promise<boolean> | undefined;
+let startup: Promise<SessionRestore> | undefined;
 export function restoreOnBoot() {
   // Decide once, before even the public system request creates a tab selector.
-  return startup ??= (async () => {
+  return startup ??= (async (): Promise<SessionRestore> => {
     const existing = sessionStorage.getItem("commander-browser-tab");
     const views = await openViews(browserTabId());
     if (views.duplicate) {
@@ -121,7 +123,11 @@ export function restoreOnBoot() {
       clearTab();
       beginGuestSession();
     }
-    if (existing || views.active) return false;
+    if (existing !== null || views.duplicate) return false;
+    // Only a fresh tab may ask the server to check a remembered notice recipient.
+    const route = parseLobbyRoute(window.location.hash);
+    if (route.kind === "invitation" || route.kind === "friend-request") return `${route.kind}:${route.id}`;
+    if (views.active) return false;
     return guestReturnEnabled ? reserveOpening() : true;
   })();
 }

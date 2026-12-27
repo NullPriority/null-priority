@@ -12,9 +12,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from server import discord_invite_sender as sender, discord_invites as worker
+from server.account_sessions import RESTORE_HEADER, _remembered_name
 from server.discord_auth import DiscordIdentity
 from server.profile_social import initialize_profile_social, register_profile_social_routes
-from server.request_auth import COOKIE_NAME, CSRF_COOKIE_NAME
+from server.request_auth import COOKIE_NAME, CSRF_COOKIE_NAME, TAB_COOKIE_PREFIX
 from server.room_presence import _pending_invites, initialize_room_presence, register_room_presence_routes
 from server.room_routes import register_room_routes
 from server.store import ServerStore
@@ -828,3 +829,161 @@ class DiscordInvitesTests(unittest.TestCase):
         self.dispatch()
         self.private.assert_not_called()
         self.assertEqual(1, len(self.inbox(self.target)))
+
+    def notice_tab(self, remembered=None, *, active=None):
+        if not hasattr(self, "notice_app"):
+            from server.account_routes import register_account_routes
+
+            self.notice_app = FastAPI()
+            self.notice_app.state.runtime = self.app.state.runtime
+            register_account_routes(self.notice_app, SimpleNamespace(
+                secure_cookies=True, discord_oauth=None, google_oidc=None, apple_oidc=None, email_auth=None,
+            ))
+            register_room_presence_routes(self.notice_app)
+            register_profile_social_routes(self.notice_app)
+        tab = uuid4().hex
+        browser = TestClient(self.notice_app, base_url=ORIGIN, follow_redirects=False, headers={
+            "Origin": ORIGIN, "Sec-Fetch-Site": "same-origin", "X-Commander-Tab": tab,
+        })
+        self.addCleanup(browser.close)
+        if remembered is not None:
+            browser.cookies.set(_remembered_name(True), remembered.cookies[COOKIE_NAME], domain="lobby.example.test")
+        if active is not None:
+            browser.cookies.set(TAB_COOKIE_PREFIX + tab, active.cookies[COOKIE_NAME], domain="lobby.example.test")
+        return browser
+
+    def notice_me(self, browser, intent, **extra):
+        headers = [(RESTORE_HEADER, intent), *extra.items()]
+        return browser.get("/api/v1/me", headers=headers)
+
+    def assert_notice_denied(self, browser, intent, **extra):
+        response = self.notice_me(browser, intent, **extra)
+        self.assertIn(response.status_code, (400, 401))
+        self.assertNotIn(TAB_COOKIE_PREFIX + browser.headers["X-Commander-Tab"], browser.cookies)
+        self.assertNotIn("set-cookie", response.headers)
+        self.assertNotIn(self.guest, response.text)
+        self.assertNotIn(self.room, response.text)
+
+    def test_invitation_restore_binds_new_tab_and_still_requires_explicit_csrf_acceptance(self):
+        key = self.invite()
+        tab = self.notice_tab(self.target)
+        token = self.target.cookies[COOKIE_NAME]
+        response = self.notice_me(tab, "invitation:" + key)
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(self.guest, response.json()["guest"]["guest_id"])
+        self.assertTrue(response.json()["guest"]["discord_linked"])
+        self.assertIn("no-store", response.headers["cache-control"])
+        self.assertEqual(ORIGIN + "/api/v1/me", str(response.request.url))
+        self.assertNotIn(token, response.text)
+        self.assertNotIn(self.code, response.text)
+        name = TAB_COOKIE_PREFIX + tab.headers["X-Commander-Tab"]
+        self.assertEqual(token, tab.cookies[name])
+        cookie, = [v for v in response.headers.get_list("set-cookie") if v.startswith(name + "=")]
+        for flag in ("httponly", "secure", "samesite=strict"):
+            self.assertIn(flag, cookie.lower())
+        accept = INBOX + key + "/accept"
+        self.assertEqual(403, tab.post(accept).status_code)
+        self.assertEqual(403, tab.post(accept, headers={"X-CSRF-Token": "wrong"}).status_code)
+        self.assertEqual([key], [row["id"] for row in self.inbox(self.target)])
+        accepted = tab.post(accept, headers={"X-CSRF-Token": tab.cookies[CSRF_COOKIE_NAME]})
+        self.assertEqual(self.room, accepted.json()["room"]["room_id"])
+        self.assert_notice_denied(self.notice_tab(self.target), "invitation:" + key)
+
+    def test_friend_restore_is_incoming_only_and_does_not_accept(self):
+        key = self.social_pair()
+        intent = "friend-request:" + key
+        self.assert_notice_denied(self.notice_tab(self.host), intent)
+        self.assert_notice_denied(self.notice_tab(self.target), "invitation:" + key)
+        tab = self.notice_tab(self.target)
+        response = self.notice_me(tab, intent)
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(self.guest, response.json()["guest"]["guest_id"])
+        self.assertEqual(403, tab.put(self.relation + "/accept").status_code)
+        csrf = {"X-CSRF-Token": tab.cookies[CSRF_COOKIE_NAME]}
+        result = tab.post("/api/v1/me/presence", headers=csrf, json={"available": False, "target_friend_id": key})
+        incoming, = result.json()["friends"]
+        self.assertEqual((key, "received"), (incoming["id"], incoming["status"]))
+        self.assertEqual(200, tab.put(self.relation + "/accept", headers=csrf).status_code)
+        self.assert_notice_denied(self.notice_tab(self.target), intent)
+
+    def test_notice_restore_never_switches_active_account_or_uses_other_cookies(self):
+        intent = "invitation:" + self.invite()
+        stranger = self.login(DiscordIdentity("567890123456789012", "Visitor"))
+        self.assert_notice_denied(self.notice_tab(), intent)
+        self.assert_notice_denied(self.notice_tab(stranger), intent)
+        legacy = self.notice_tab()
+        legacy.cookies.set(COOKIE_NAME, self.target.cookies[COOKIE_NAME])
+        self.assert_notice_denied(legacy, intent)
+        tab = self.notice_tab(self.target, active=stranger)
+        response = self.notice_me(tab, intent)
+        self.assertEqual(200, response.status_code)
+        other = self.store.authenticate(stranger.cookies[COOKIE_NAME])["guest_id"]
+        self.assertEqual(other, response.json()["guest"]["guest_id"])
+        self.assertEqual(stranger.cookies[COOKIE_NAME], tab.cookies[TAB_COOKIE_PREFIX + tab.headers["X-Commander-Tab"]])
+        self.assertEqual(self.target.cookies[COOKIE_NAME], tab.cookies[_remembered_name(True)])
+        self.assertEqual(self.guest, self.notice_me(self.notice_tab(self.target), "1").json()["guest"]["guest_id"])
+
+    def test_notice_restore_rejects_ambiguous_headers_and_foreign_contexts(self):
+        key = self.invite()
+        intent = "invitation:" + key
+        for invalid in (intent[:-1], intent + "0", "invitation:" + "g" * 32, "invitations:" + key,
+                        "friend-request:" + key, intent + ", 1", "invitation:" + uuid4().hex):
+            with self.subTest(value=invalid):
+                self.assert_notice_denied(self.notice_tab(self.target), invalid)
+        for other in (intent, "1"):
+            with self.subTest(duplicate=other):
+                self.assert_notice_denied(self.notice_tab(self.target), intent, **{RESTORE_HEADER: other})
+        for header, value in (("Origin", "https://foreign.example.test"), ("Sec-Fetch-Site", "cross-site"),
+                              ("Sec-Fetch-Site", "same-site")):
+            with self.subTest(header=header, value=value):
+                self.assert_notice_denied(self.notice_tab(self.target), intent, **{header: value})
+        tab = self.notice_tab(self.target)
+        del tab.headers["Sec-Fetch-Site"]
+        self.assert_notice_denied(tab, intent)
+
+    def test_notice_restore_honors_logout_revocation_and_expired_sessions(self):
+        intent = "invitation:" + self.invite()
+        tab = self.notice_tab(self.target, active=self.target)
+        tab.cookies.set(CSRF_COOKIE_NAME, "csrf")
+        stale = self.notice_tab(self.target)
+        response = tab.post("/api/v1/auth/logout", headers={"X-CSRF-Token": "csrf"})
+        self.assertEqual(200, response.status_code)
+        self.assert_notice_denied(stale, intent)
+        fresh = self.login()
+        tab.cookies.set(_remembered_name(True), fresh.cookies[COOKIE_NAME], domain="lobby.example.test")
+        self.assert_notice_denied(tab, intent)
+        self.assertEqual(200, self.notice_me(self.notice_tab(fresh), intent).status_code)
+        with self.store._connection(write=True) as db:
+            expired = ("2000-01-01T00:00:00+00:00", self.guest)
+            db.execute("UPDATE guest_sessions SET expires_at = ? WHERE guest_id = ?", expired)
+            db.execute("UPDATE guest_extra_sessions SET expires_at = ? WHERE guest_id = ?", expired)
+        self.assert_notice_denied(self.notice_tab(fresh), intent)
+
+    def test_notice_restore_does_not_follow_expired_or_replaced_locators(self):
+        first = self.invite()
+        with self.store._connection(write=True) as db:
+            db.execute("UPDATE room_player_invites SET expires_at = '2000-01-01T00:00:00+00:00'")
+        self.assert_notice_denied(self.notice_tab(self.target), "invitation:" + first)
+        current = self.invite()
+        self.assertNotEqual(first, current)
+        self.assert_notice_denied(self.notice_tab(self.target), "invitation:" + first)
+        self.assertEqual(200, self.notice_me(self.notice_tab(self.target), "invitation:" + current).status_code)
+        self.assertEqual(200, self.target.delete(INBOX + current).status_code)
+        self.assert_notice_denied(self.notice_tab(self.target), "invitation:" + current)
+        request = self.social_pair()
+        with self.store._connection(write=True) as db:
+            db.execute("UPDATE profile_friendships SET requested_at = '2000-01-01' WHERE friendship_id = ?", (request,))
+        self.assert_notice_denied(self.notice_tab(self.target), "friend-request:" + request)
+
+    def test_notice_restore_requires_a_link_even_for_a_real_guest_invitation(self):
+        self.target.post("/api/v1/me/presence", json={"available": False})
+        _, token = self.store.create_guest("Guest recipient")
+        self.target = self.client(token)
+        self.assertEqual([], self.inbox(self.target))
+        player, = self.host.get(f"/api/v1/rooms/{self.room}/online-players").json()["players"]
+        self.player = player["id"]
+        key = self.invite()
+        self.assert_notice_denied(self.notice_tab(self.target), "invitation:" + key)
+        ordinary = self.notice_me(self.notice_tab(self.target), "1")
+        self.assertTrue(ordinary.json()["restored_guest"])
+        self.assertEqual([key], [row["id"] for row in self.inbox(self.target)])
