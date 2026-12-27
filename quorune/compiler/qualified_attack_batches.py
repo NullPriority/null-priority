@@ -47,6 +47,20 @@ def qualified_attack_batch_binding_spec(text):
     from ..attack_recipient_model import AttackRecipientKind
     from ..qualified_attack_model import QUALIFIED_ATTACK_VARIANT
 
+    pair = re.fullmatch(
+        r"Whenever you attack with exactly two creatures, "
+        r"(?P<body>those creatures gain first strike until end of turn, then draw a card\. "
+        r"Whenever either of those creatures deals combat damage to a player this combat, "
+        r"put a \+1/\+1 counter on it\.)", text, re.I,
+    )
+    if pair:
+        from ..rules.attack_batches import attack_pair_condition
+        from ..rules.delayed_counter_shapes import PAIR_DEPENDENCIES, PAIR_TEMPLATE
+
+        return _spec("creature.attacks", QUALIFIED_ATTACK_BATCH_VARIANT, pair["body"],
+                     PAIR_TEMPLATE, "trigger-event-normalized-public-action",
+                     condition=attack_pair_condition(), capabilities=PAIR_DEPENDENCIES)
+
     # The attacked permanent is the source, irrespective of who controls
     # the attackers or protects the battle. Keep other outcomes residual.
     attacked = re.fullmatch(
@@ -116,6 +130,22 @@ def source_commander_attack_node(*, node_id, line, material_line, span, card_nam
     from ..rules.source_references import SourceReferenceSpec
 
     normalized = " ".join(material_line.split())
+    if normalized.casefold().startswith("whenever you attack with exactly "):
+        from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from ..rules.delayed_counter_shapes import PAIR_MECHANICS, PAIR_TEMPLATE, attack_pair_effects
+        from .gated_node import build_gated_triggered_node
+
+        binding = qualified_attack_batch_binding_spec(normalized)
+        if binding and binding.template_id == PAIR_TEMPLATE:
+            return build_gated_triggered_node(
+                node_id=node_id, line=line, span=span, dependencies=binding.capabilities,
+                capability_registry=capability_registry, capability_profile=capability_profile,
+                residuals=residuals, event=binding.event, template_id=binding.template_id,
+                reason="The declared pair needs an ordered strike grant, draw and combat damage watch",
+                effects=attack_pair_effects(), event_condition=binding.condition, mechanics=PAIR_MECHANICS,
+                runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "one_or_more_event_batch",
+                                  "fixed_typed_event_effect_trigger"),
+            )
     ordinary = native.native_coattacker_draw_subject(normalized)
     equipped = ordinary is not None and ordinary.casefold() == "equipped creature"
     subject = ordinary or native.legendary_coattacker_draw_subject(normalized)

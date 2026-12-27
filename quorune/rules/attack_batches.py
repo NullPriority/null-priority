@@ -298,7 +298,78 @@ def declared_attack_counter_condition(condition):
     return canonical["all"][1]
 
 
+ATTACK_PAIR_MEMBERS = "declared_attack_pair"
+
+
+def attack_pair_condition():
+    spec = QualifiedAttackBatchSpec(
+        ObjectQuerySpec(zones=("battlefield",), types_all=("creature",)), 2, schema_version=2,
+    )
+    return {"all": [
+        {"field": "controller", "op": "eq", "value": "$source.controller"},
+        {"field": ATTACK_BATCH_CONDITION, "op": "eq", "value": 2, "attack_batch": spec.to_dict()},
+    ]}
+
+
+def attack_pair_program_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from .delayed_counter_shapes import (
+        PAIR_CAPABILITY, STRIKE_FIELD, WATCH_FIELD, attack_pair_capabilities,
+    )
+    from .effect_shape_walkers import contains_nested_key
+
+    if not (PAIR_CAPABILITY in getattr(program, "capability_dependencies", ())
+            or any(contains_nested_key(program.effects, key) for key in (STRIKE_FIELD, WATCH_FIELD))
+            or any(spec.schema_version == 2 for spec in attack_batch_conditions(program.event_condition))):
+        return ()
+    required = attack_pair_capabilities(program.effects, program.target_schema)
+    if (not required or (program.event, program.active_zone) != ("creature.attacks", "battlefield")
+            or thaw_value(program.event_condition) != attack_pair_condition()
+            or program.cost_schema is not None or program.handlers or program.trigger_limit is not None
+            or "intervening_condition" in program.coverage
+            or not {"one_or_more_event_batch", CURRENT_ABILITY_FRAGMENT_COVERAGE} <= set(program.coverage)):
+        raise ValueError("The declared pair requires one untargeted grant, draw and combat watch")
+    return required
+
+
+def _attack_pair(source, context):
+    condition = attack_pair_condition()["all"][1]
+    members = qualified_attack_incarnations(source, condition, context)
+    if (len(members) != 2 or "attack_transition" not in context or context.get("controller") != source.controller
+            or type(context.get("attacker_count")) is not int
+            or context["attacker_count"] != len(context[ATTACK_BATCH_CONTEXT])):
+        raise ValueError("An attack pair requires two original members of the same declaration")
+    return members
+
+
+def resolving_attack_pair(host, item, actor):
+    from types import SimpleNamespace
+
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    context = item.context
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or not (required := attack_pair_program_dependencies(program))
+            or not set(required) <= set(program.capability_dependencies)
+            or item.kind not in {"triggered_ability", "triggered_ability_copy"} or item.targets
+            or item.controller != actor or context.get("currently_resolving") is not True
+            or context.get("event") != "creature.attacks"
+            or ("copied_from_stack" not in context and actor != context.get("controller"))):
+        raise ValueError("Attack pair lost its original resolving trigger")
+    members = _attack_pair(SimpleNamespace(controller=context.get("controller")), context)
+    attack = AttackTransitionEvent.from_dict(context["attack_transition"])
+    if (attack.turn_sequence != host.state.turn_sequence
+            or members != validate_declared_attack_counter_members(context.get(ATTACK_PAIR_MEMBERS))):
+        raise ValueError("Attack pair disagrees with its original declaration")
+    participants = {row.reference: row for row in attack.participants}
+    return tuple(participants[ref] for ref, _ in members)
+
+
 def declared_attack_counter_context(program, source, context):
+    from .delayed_counter_shapes import PAIR_CAPABILITY
+
+    if PAIR_CAPABILITY in getattr(program, "capability_dependencies", ()):
+        attack_pair_program_dependencies(program)
+        return {ATTACK_PAIR_MEMBERS: _attack_pair(source, context)}
     if len(program.effects) != 1 or not declared_attack_counter_effect_capabilities(program.effects[0]):
         return {}
     condition = declared_attack_counter_condition(program.event_condition)
@@ -710,6 +781,9 @@ def attack_declaration_condition_actual(host, condition, *, source, context):
     if field == ATTACK_FACT_EQUAL_POWER_TOUGHNESS:
         return True, declared_attacker_has_equal_power_and_toughness(context)
     if field == ATTACK_BATCH_CONDITION:
+        spec, = attack_batch_conditions(condition)
+        if spec.schema_version == 2 and "attack_transition" not in context:
+            raise ValueError("Exact attack counts require a completed declaration")
         return True, qualified_attack_match_count(source, condition, context)
     if field == SOLE_PLAYER_ATTACK_FIELD:
         if condition != sole_player_attack_condition() or condition["value"] is not True:
@@ -892,6 +966,8 @@ def _direct_player_attack_event_dependencies(program, condition):
 def qualified_attack_batch_runtime_dependencies(program):
     from .attack_event_results import player_attack_mode_dependencies
 
+    if required := attack_pair_program_dependencies(program):
+        return required
     if required := player_attack_mode_dependencies(program):
         return required
     if required := _attacked_permanent_runtime_dependencies(program):
