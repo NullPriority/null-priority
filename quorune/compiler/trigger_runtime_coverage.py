@@ -75,7 +75,10 @@ def fixed_typed_result_requires_current_ability(binding, template, required):
     if template in {BOUND_DISCARD_DEFENDER_STAT_TEMPLATE, BOUND_ENERGY_ATTACK_ANGEL_TEMPLATE}:
         return True
     from ..rules.keep_three_sacrifice import KEEP_UP_TO_TWO_TEMPLATE
-    from ..rules.combat_keyword_share import TEMPLATE as COMBAT_KEYWORD_SHARE_TEMPLATE
+    from ..rules.combat_keyword_share import (
+        CHOICE_TEMPLATE as COMBAT_KEYWORD_CHOICE_TEMPLATE,
+        TEMPLATE as COMBAT_KEYWORD_SHARE_TEMPLATE,
+    )
     from ..entry_designations import LINKED_PLAYER_CAST_MILL_TEMPLATE, LINKED_PLAYER_RECEIVED_DAMAGE_TEMPLATE
     from ..rules.event_damage_sources import PAIRED_RECEIVING_DAMAGE_RESULT, TARGETED_RECEIVING_DAMAGE_RESULT
     from ..rules.counter_placement_blocking import COUNTER_PLACEMENT_BLOCKING_TEMPLATE
@@ -118,7 +121,8 @@ def fixed_typed_result_requires_current_ability(binding, template, required):
             "fixed-counter-upkeep-target-hand-life-v1", "upkeep-fixed-other-controlled-creature-damage-v1",
             CONTROLLER_SACRIFICE_LIFE_TEMPLATE, ENTRY_SACRIFICE_POWER_DRAW_TEMPLATE, ATTACK_SACRIFICE_STAT_TEMPLATE,
             LINKED_PLAYER_RECEIVED_DAMAGE_TEMPLATE, LINKED_PLAYER_CAST_MILL_TEMPLATE, ATTACHED_COPY_PAYMENT_TEMPLATE,
-            COMBAT_KEYWORD_SHARE_TEMPLATE, OPPONENT_SACRIFICE_DISCARD_TEMPLATE,
+            COMBAT_KEYWORD_SHARE_TEMPLATE, COMBAT_KEYWORD_CHOICE_TEMPLATE,
+            OPPONENT_SACRIFICE_DISCARD_TEMPLATE,
             TARGETED_RECEIVING_DAMAGE_RESULT, NAMED_LEGENDARY_OCCURRENCE_COPY_TEMPLATE,
             PAIRED_RECEIVING_DAMAGE_RESULT,
             KEEP_UP_TO_TWO_TEMPLATE,

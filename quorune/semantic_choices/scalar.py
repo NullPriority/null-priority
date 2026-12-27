@@ -623,6 +623,7 @@ class ChooseOptionHandler:
     continuation_fields: tuple[str, ...] = (
         "options",
         "then_by_choice",
+        "combat_keyword_share_version",
         "paid_attacker_counter_choice",
         "reselect_attack", "_reselection_identity", "_recipients",
         "chosen_opponent_hand_surplus_version",
@@ -885,6 +886,9 @@ class ChooseOptionHandler:
         if CHOICE_FIELD in continuation.effect:
             validate_paid_choice(continuation.effect, query, actor=continuation.semantic_frame.controller,
                                  stack_ref=continuation.stack_ref, response=response)
+        from ..rules.combat_keyword_share import VERSION as SHARE_VERSION, validate_combat_keyword_choice
+        if SHARE_VERSION in continuation.effect:
+            validate_combat_keyword_choice(continuation, response, query)
         dispatched = self._dispatch_complete_handler(continuation, response, query)
         if dispatched is not None:
             return dispatched

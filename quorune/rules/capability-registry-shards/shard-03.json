@@ -6,6 +6,76 @@
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
+          "Compiled card program node gated by spell.turn_order_choose_creature_you_dont_control_destroy and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_57_all_cards_exact_with_caps, test_p2_wire_sa_57_fail_closed_without_caps_or_none, test_p2_wire_sa_57_ruling_sadistic_shell_game_turn_order."
+        ],
+        "summary": "Hub-verified P2 wiring capability spell.turn_order_choose_creature_you_dont_control_destroy (P2_wire_sa_57_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "permanent.destroy.effect"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (permanent.destroy.effect) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_57_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.turn_order_choose_creature_you_dont_control_destroy",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.sa_57_70",
+        "quorune.rules.p2_sa_57.turn_order_starting_with_next_opponent",
+        "quorune.rules.p2_sa_57.resolve_sadistic_shell_game"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_57_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_sa_57_ruling_sadistic_shell_game_turn_order"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_sa_57_ruling_sadistic_shell_game_turn_order"
+      ],
+      "negative_tests": [
+        "test_p2_wire_sa_57_fail_closed_without_caps_or_none"
+      ],
+      "official_rules": [
+        "101.4",
+        "608.2c",
+        "608.2d",
+        "701.8a",
+        "701.8b"
+      ],
+      "positive_tests": [
+        "test_p2_wire_sa_57_all_cards_exact_with_caps",
+        "test_p2_wire_sa_57_ruling_sadistic_shell_game_turn_order"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_sa_57_fail_closed_without_caps_or_none"
+      ],
+      "replay_tests": [
+        "test_p2_wire_sa_57_all_cards_exact_with_caps",
+        "test_p2_wire_sa_57_ruling_sadistic_shell_game_turn_order"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
           "Compiled card program node gated by spell.turn_watcher.opponent_nontoken_creature_etb_token_copy and its trusted dependencies."
         ],
         "outputs": [
@@ -71598,75 +71668,6 @@
       ],
       "replay_tests": [
         "test_p2_wire_b23_combat_util_stalking_leonin_rulings"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "creatures attacking other players or removed from combat before resolution"
-        ],
-        "inputs": [
-          "resolving Sentry Bot ETB triggered ability stack item"
-        ],
-        "outputs": [
-          "canonical player energy counter gain matching current attacker count"
-        ],
-        "summary": "When Sentry Bot enters, controller gets {E} equal to the number of creatures attacking them as the ability resolves (ruling 66166)."
-      },
-      "blockers": [],
-      "dependencies": [
-        "counter.producer.fixed_player_effect",
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_60.P2Sb60SentryBotTests.test_combat_energy_auto_continues_when_below_3_p2_sb_60.",
-      "dependency_fail_closed_status": "passed",
-      "id": "trigger.etb.sentry_bot_energy_per_attacker",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_specs.p2_b2_53",
-        "quorune.semantic_runtime.tokens_counters_12_runtime.SentryBotEtbEnergyHandler",
-        "quorune.semantic_runtime.tokens_counters_12_runtime.SentryBotEtbEnergyIntent",
-        "quorune.semantic_runtime.tokens_counters_12_runtime.execute_sentry_bot_etb_energy_intent"
-      ],
-      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_60.P2Sb60SentryBotTests.test_etb_energy_counts_attackers_at_resolution_p2_sb_60.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_combat_energy_pay_decline_non_repeatable_and_replay_p2_sb_60"
-      ],
-      "multiplayer_tests": [
-        "test_etb_energy_counts_attackers_at_resolution_p2_sb_60"
-      ],
-      "negative_tests": [
-        "test_combat_energy_auto_continues_when_below_3_p2_sb_60"
-      ],
-      "official_rules": [
-        "107.14",
-        "122.1c",
-        "603.2",
-        "608.2h"
-      ],
-      "positive_tests": [
-        "test_etb_energy_counts_attackers_at_resolution_p2_sb_60"
-      ],
-      "privacy_tests": [
-        "test_wire_spec_oracle_hashes_and_registry_registration_p2_sb_60"
-      ],
-      "replay_tests": [
-        "test_combat_energy_pay_decline_non_repeatable_and_replay_p2_sb_60"
       ],
       "required_evidence": [
         "positive",

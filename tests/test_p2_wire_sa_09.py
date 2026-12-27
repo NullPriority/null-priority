@@ -128,7 +128,8 @@ class TestP2WireSa09Compiler(unittest.TestCase):
         self.assertNotIn(TPRING_NAME, registered_faces)
         self.assertNotIn(GUARDIAN_OF_FOREVER_NAME, registered_faces)
         self.assertNotIn(STARFLEET_COMMUNICATOR_NAME, registered_faces)
-        for name in set(P2_SA_09_CAPABILITIES) - {SINS_OF_THE_FATHER_NAME, TPRING_NAME, GUARDIAN_OF_FOREVER_NAME, STARFLEET_COMMUNICATOR_NAME}:
+        self.assertNotIn(BORG_QUEEN_NAME, registered_faces)
+        for name in set(P2_SA_09_CAPABILITIES) - {BORG_QUEEN_NAME, SINS_OF_THE_FATHER_NAME, TPRING_NAME, GUARDIAN_OF_FOREVER_NAME, STARFLEET_COMMUNICATOR_NAME}:
             self.assertIn(name, registered_faces)
 
     def test_p2_wire_sa_09_all_cards_compile_exact(self) -> None:
@@ -152,6 +153,12 @@ class TestP2WireSa09Compiler(unittest.TestCase):
             self.assertTrue(all(f.exact for f in ir.faces), f"{card_name} should compile exact")
             self.assertEqual({n.template_id for f in ir.faces for n in f.nodes}, templates)
             programs = generated_programs(self.db, rec, capability_registry=self.reg_with_caps)
+            if card_name == BORG_QUEEN_NAME:
+                trigger, = [p for p in programs if p.provenance.get("template_id") == BORG_QUEEN_TRIGGER_TEMPLATE_ID]
+                self.assertEqual("permanent.enter", trigger.event)
+                self.assertIn(P2_SA_09_CAPABILITIES[card_name], trigger.capability_dependencies)
+                self.assertEqual("linked_borg_assimilation", trigger.effects[0]["op"])
+                self.assertEqual(3, trigger.effects[0]["schema_version"])
             if card_name == GUARDIAN_OF_FOREVER_NAME:
                 paid, = [p for p in programs if p.event == "activate" and p.effects]
                 self.assertIsNone(paid.target_schema)

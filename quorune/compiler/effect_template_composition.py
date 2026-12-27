@@ -157,7 +157,8 @@ def _whole_contextual_effect_template(text, *, card_name, cast_x_available):
             or owned_graveyard_turn_play_template(text)
             or fixed_excess_permanent_treasure_template(text, source_name=card_name))
     if result is None and cast_x_available:
-        return excess_damage_tapped_treasure_template(text, source_name=card_name)
+        from .discard_result_templates import discard_types_template
+        return discard_types_template(text) or excess_damage_tapped_treasure_template(text, source_name=card_name)
     return result
 
 

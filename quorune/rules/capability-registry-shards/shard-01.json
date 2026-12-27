@@ -4721,6 +4721,98 @@
     {
       "applicability": {
         "exclusions": [
+          "Other options, targeting, donor-dependent grants and choices made when the trigger is stacked"
+        ],
+        "inputs": [
+          "An unconditional beginning-of-combat battlefield trigger with one closed resolution-time choice"
+        ],
+        "outputs": [
+          "The chosen keyword on the resolving controller’s current creatures until end of turn"
+        ],
+        "summary": "The battlefield trigger at the beginning of each combat lets its controller choose first strike, vigilance, or lifelink at resolution. Only creature incarnations controlled at resolution gain the selected ability until end of turn."
+      },
+      "blockers": [],
+      "dependencies": [
+        "combat.attack.vigilance",
+        "combat.damage.participation.strike_steps",
+        "continuous.resolution.fixed_characteristics_until_end_of_turn",
+        "damage.result.lifelink"
+      ],
+      "dependency_fail_closed_rationale": "Removing the fixed cohort grant or any listed keyword owner must withhold the entire result.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.resolution.combat_creature_keyword_choice",
+      "implementation_components": [
+        "quorune.compiler.combat_keyword_share_templates.combat_keyword_share_template",
+        "quorune.rules.combat_keyword_share.combat_keyword_choice",
+        "quorune.rules.combat_keyword_share.combat_keyword_share_result_dependencies",
+        "quorune.rules.combat_keyword_share.combat_keyword_share_program_dependencies",
+        "quorune.semantic_choices.scalar.ChooseOptionHandler",
+        "quorune.compiler.continuous_templates.controlled_characteristic_until_end_of_turn_effect",
+        "quorune.rules.combat_keyword_share.validate_combat_keyword_choice",
+        "quorune.compiler.combat_keyword_share_templates._combat_keyword_choice_template"
+      ],
+      "implementation_mutation_rationale": "Changing the trigger schedule, option set, branch payload or affected cohort cannot bind the admitted program.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_resolution_cohort_and_incarnations",
+        "test_stacked_grants_and_cleanup",
+        "test_flying_and_blockers"
+      ],
+      "multiplayer_tests": [
+        "test_own_opposing_and_extra_combat",
+        "test_multiple_sources_and_absence"
+      ],
+      "negative_tests": [
+        "test_timing_controller_and_stack",
+        "test_authority_rollback_and_replay",
+        "test_source_and_dependency_controls"
+      ],
+      "official_rules": [
+        "113.7a",
+        "400.7",
+        "507.1",
+        "514.2",
+        "603.2",
+        "603.3a",
+        "608.2d",
+        "611.2c",
+        "613.1f",
+        "702.15",
+        "702.17",
+        "702.20",
+        "702.7",
+        "702.9"
+      ],
+      "positive_tests": [
+        "test_first_strike_damage",
+        "test_lifelink_damage",
+        "test_vigilance_attack"
+      ],
+      "privacy_tests": [
+        "test_authority_rollback_and_replay"
+      ],
+      "replay_tests": [
+        "test_authority_rollback_and_replay"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Trample over planeswalkers requires a separate admission and combat assignment owner"
         ],
         "inputs": [
@@ -81033,93 +81125,6 @@
         "test_actual_strip_bare_uses_current_attachments_after_a_real_squire_move",
         "test_actual_strip_bare_allows_empty_set_and_rechecks_anchor_hexproof",
         "test_actual_competing_replacements_retain_the_new_set_identity_through_pending_replay"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Multiple choosers, additional effect clauses, regeneration prohibition, targeted destruction, noncreature permanents, and duration or designation choices"
-        ],
-        "inputs": [
-          "one authentic resolving item and its controller",
-          "one canonical creature subtype",
-          "the effective type parts of phased-in battlefield creatures"
-        ],
-        "outputs": [
-          "a recorded subtype choice",
-          "an ordinary simultaneous creature destruction",
-          "the existing regeneration, indestructible, and zone-change behavior",
-          "exact v3 choice and result replay"
-        ],
-        "summary": "The resolving controller chooses one existing creature type, then applies ordinary simultaneous destruction to current battlefield creatures of that type or its complement."
-      },
-      "blockers": [],
-      "dependencies": [
-        "permanent.destroy.fixed_set"
-      ],
-      "dependency_fail_closed_rationale": "Only the exact typed untargeted choice and two closed result scopes return the independent destruction capability. Malformed dependencies and unsupported neighbors fail before mutation.",
-      "dependency_fail_closed_status": "passed",
-      "id": "permanent.destroy.chosen_creature_type_set",
-      "implementation_components": [
-        "quorune.compiler.destruction_templates.destruction_effect_template",
-        "quorune.rules.destruction_result_model.ChosenCreatureTypeDestruction",
-        "quorune.semantic_choices.scalar.ChooseCreatureTypeHandler",
-        "quorune.rules.destruction_regeneration_capability_shapes.mass_destruction_node_capabilities",
-        "quorune.destruction_sets.resolve_destruction_set"
-      ],
-      "implementation_mutation_rationale": "Omitting the exact compiler grammar restores the sole material spell residual on both complete originals.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_actual_extinction_destroys_matching_players_creatures_and_regeneration_applies",
-        "test_actual_kindred_dominance_uses_live_creature_types_and_one_choice_before_death_triggers"
-      ],
-      "multiplayer_tests": [
-        "test_actual_extinction_destroys_matching_players_creatures_and_regeneration_applies",
-        "test_actual_kindred_dominance_uses_live_creature_types_and_one_choice_before_death_triggers"
-      ],
-      "negative_tests": [
-        "test_wire_is_one_closed_creature_choice_and_ordinary_simultaneous_set",
-        "test_actual_kindred_dominance_uses_live_creature_types_and_one_choice_before_death_triggers"
-      ],
-      "official_rules": [
-        "117.2e",
-        "205.3e",
-        "205.3m",
-        "608.2c",
-        "608.2d",
-        "613.1d",
-        "701.8a",
-        "701.8c",
-        "702.12b",
-        "702.26b",
-        "702.73a"
-      ],
-      "positive_tests": [
-        "test_complete_originals_bind_their_own_match_and_complement_with_no_targets",
-        "test_actual_extinction_destroys_matching_players_creatures_and_regeneration_applies",
-        "test_actual_kindred_dominance_uses_live_creature_types_and_one_choice_before_death_triggers"
-      ],
-      "privacy_tests": [
-        "test_actual_kindred_dominance_uses_live_creature_types_and_one_choice_before_death_triggers"
-      ],
-      "replay_tests": [
-        "test_actual_extinction_destroys_matching_players_creatures_and_regeneration_applies",
-        "test_actual_kindred_dominance_uses_live_creature_types_and_one_choice_before_death_triggers"
       ],
       "required_evidence": [
         "positive",

@@ -133,7 +133,7 @@ class P2WireB38CompilerTests(unittest.TestCase):
 
     def test_p2_wire_b38_handlers_discovered(self) -> None:
         assert_p2_handlers_discovered(
-            self, discover_p2_face_handlers, "p2_wire_b38", FAMILY_CARDS
+            self, discover_p2_face_handlers, "p2_wire_b38", set(FAMILY_CARDS) - {"Occult Epiphany"}
         )
 
     def test_p2_wire_b38_all_cards_exact_with_caps(self) -> None:
@@ -143,6 +143,15 @@ class P2WireB38CompilerTests(unittest.TestCase):
                 assert_wire_card_complete(
                     self, record, lambda: compile_oracle_card, lambda: generated_programs,
                 )
+                if card_name == "Occult Epiphany":
+                    from quorune.discard_result_model import DISCARD_TYPES_TEMPLATE, DISCARD_TYPES_VERSION
+                    ir = compile_oracle_card(record, capability_registry=self.reg_with_caps,
+                                             capability_profile="commander_review")
+                    node, = ir.faces[0].nodes
+                    self.assertTrue(node.lowerable)
+                    self.assertEqual(DISCARD_TYPES_TEMPLATE, node.template_id)
+                    self.assertIn(OCCULT_EPIPHANY_CAPABILITY, node.capability_dependencies)
+                    self.assertEqual(DISCARD_TYPES_VERSION, node.effects[-1]["schema_version"])
 
     def test_p2_wire_b38_preserves_already_exact_nodes(self) -> None:
         cases = (

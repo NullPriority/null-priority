@@ -239,11 +239,14 @@ def _with_committed_quantity_followup(host, completion, intent, index, result, *
             raise SemanticChoiceError("An ordered discard requires its exact committed result")
         if is_ordered_group_discard(effect):
             return completion
-        binding = SelectedLandDiscardCounterDraws if intent.selected_lands else IntentResultPlayerDraws
-        if effect.get("schema_version") == 9:
+        if intent.selected_types:
+            from ..discard_result_model import DiscardTypeSpirits
+            effects = DiscardTypeSpirits(0, "own").resolved_effects(result)
+        elif effect.get("schema_version") == 9:
             from ..discard_result_model import RedDiscardDraws
             effects = RedDiscardDraws(0, "own", 1).resolved_effects(result)
         else:
+            binding = SelectedLandDiscardCounterDraws if intent.selected_lands else IntentResultPlayerDraws
             effects = binding(0, "own").resolved_effects(result)
         return replace(completion, prepend_effects=(*effects, *completion.prepend_effects))
     if isinstance(intent, ProliferateIntent) and intent.choose_phase_out:

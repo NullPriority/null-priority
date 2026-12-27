@@ -146,6 +146,11 @@ def current_printed_face_keywords(host, card, record, base):
            for program in host.semantics.programs_for_oracle(record.oracle_id)
            for effect in program.effects):
         granted.add("flying")
+    from .combat_keyword_share import CHOICE_CAPABILITY, CHOICE_KEYWORDS
+    if any(CHOICE_CAPABILITY in program.capability_dependencies
+           and host.semantic_program_is_current_trusted(program)
+           for program in host.semantics.programs_for_oracle(record.oracle_id)):
+        granted.update(word.casefold() for word in CHOICE_KEYWORDS)
     if not granted:
         return result
     scoped = granted - _trusted_printed_face_keywords(host, card, record)

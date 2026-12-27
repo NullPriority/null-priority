@@ -10040,6 +10040,7 @@
     "tests/fixtures/combat-discard-then-draw-cards.json",
     "tests/fixtures/combat-draw-history-cards.json",
     "tests/fixtures/combat-goad-prohibition-cards.json",
+    "tests/fixtures/combat-keyword-share-cards.json",
     "tests/fixtures/combat-point-counter-cards.json",
     "tests/fixtures/combat-prevention-dual-draw-cards.json",
     "tests/fixtures/combat-prevention-excluded-target-incarnation-cards.json",

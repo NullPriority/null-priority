@@ -1055,40 +1055,6 @@
       ]
     },
     {
-      "handler_id": "sa-09-the-borg-queen",
-      "card_name": "The Borg Queen",
-      "face_name": "The Borg Queen",
-      "expected_node_count": 2,
-      "nodes": [
-        {
-          "match": {
-            "exact_material": "Whenever The Borg Queen enters or attacks, target opponent exiles cards from the top of their library until they exile a creature card. Assimilate that card. They put the rest on the bottom in a random order."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "permanent.enter_or_attack",
-          "template_id": "borg-queen-etb-attack-assimilate-v1",
-          "effects": [
-            {
-              "op": "borg_queen_exile_until_creature_assimilate",
-              "version": 1
-            }
-          ],
-          "mechanics": [
-            "assimilate",
-            "cr-603-handling-triggered-abilities",
-            "cr-613-layers"
-          ],
-          "capability_deps": [
-            "trigger.etb_or_attack.exile_until_creature_assimilate"
-          ],
-          "lowerable": false,
-          "reason": "The Borg Queen requires an ETB/attack trigger exiling until a creature card, assimilating it, and bottoming the rest randomly.",
-          "node_index": 1
-        }
-      ]
-    },
-    {
       "handler_id": "sa-10-the-promise-of-kahless",
       "card_name": "The Promise of Kahless",
       "face_name": "The Promise of Kahless",

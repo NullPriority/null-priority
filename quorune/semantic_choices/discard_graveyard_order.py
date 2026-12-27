@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 
 from ..discard_result_model import (
-    DISCARD_GRAVEYARD_ORDER_FIELD, EVENT_PLAYER_DISCARD_RESULT_VERSION, SELECTED_LAND_DISCARD_RESULT_VERSION,
+    DISCARD_GRAVEYARD_ORDER_FIELD, DISCARD_TYPES_VERSION, EVENT_PLAYER_DISCARD_RESULT_VERSION, SELECTED_LAND_DISCARD_RESULT_VERSION,
     DiscardWholeHandsResultIntent, ORDERED_OPPONENTS_DISCARD_VERSION, ORDERED_SELECTED_HAND_DISCARD_VERSION,
     decode_discard_result_identity,
     is_ordered_group_discard, ordered_group_discard_players, validate_discard_draw,
@@ -25,8 +25,9 @@ def prepare_discard_graveyard_order(host, continuation, intent, required, *, ind
             or not intent.require_graveyard_order or intent.graveyard_orders is not None or group is None
             or (not ordered_group and (len(required.orders.groups) != 1 or intent.players != (group.owner,)))
             or (ordered_group and any(member.owner not in intent.players for member in required.orders.groups))
-            or version not in (9, EVENT_PLAYER_DISCARD_RESULT_VERSION, SELECTED_LAND_DISCARD_RESULT_VERSION,
+            or version not in (9, DISCARD_TYPES_VERSION, EVENT_PLAYER_DISCARD_RESULT_VERSION, SELECTED_LAND_DISCARD_RESULT_VERSION,
                                ORDERED_OPPONENTS_DISCARD_VERSION, ORDERED_SELECTED_HAND_DISCARD_VERSION)
+            or intent.selected_types != (version == DISCARD_TYPES_VERSION)
             or intent.selected_lands != (version == SELECTED_LAND_DISCARD_RESULT_VERSION)
             or continuation.semantic_frame.controller != intent.actor):
         raise SemanticChoiceError("Graveyard ordering requires the original event-player discard")
@@ -89,7 +90,7 @@ def complete_discard_graveyard_order(continuation, response, query):
         effect.pop("player", None)
     try:
         validate_discard_draw(effect)
-        if (effect["schema_version"] not in (9, EVENT_PLAYER_DISCARD_RESULT_VERSION, SELECTED_LAND_DISCARD_RESULT_VERSION,
+        if (effect["schema_version"] not in (9, DISCARD_TYPES_VERSION, EVENT_PLAYER_DISCARD_RESULT_VERSION, SELECTED_LAND_DISCARD_RESULT_VERSION,
                                               ORDERED_OPPONENTS_DISCARD_VERSION, ORDERED_SELECTED_HAND_DISCARD_VERSION)
                 or not isinstance(retained, Mapping)
                 or set(retained) != {"intent", "orders", "replacement_selections"}):
@@ -102,6 +103,7 @@ def complete_discard_graveyard_order(continuation, response, query):
                             else tuple(effect["players"]))
         if (data["actor"] != continuation.semantic_frame.controller or data["actor"] != effect["actor"]
                 or tuple(data["players"]) != expected_players
+                or data.get("selected_types", False) != (effect["schema_version"] == DISCARD_TYPES_VERSION)
                 or data.get("selected_lands", False) != (effect["schema_version"] == SELECTED_LAND_DISCARD_RESULT_VERSION)
                 or not data.get("require_graveyard_order") or "graveyard_orders" in data
                 or FrozenMap(data["hands"]) != query.discard_hand_inputs):

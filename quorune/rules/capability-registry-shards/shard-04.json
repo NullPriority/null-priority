@@ -3,6 +3,75 @@
     {
       "applicability": {
         "exclusions": [
+          "creatures attacking other players or removed from combat before resolution"
+        ],
+        "inputs": [
+          "resolving Sentry Bot ETB triggered ability stack item"
+        ],
+        "outputs": [
+          "canonical player energy counter gain matching current attacker count"
+        ],
+        "summary": "When Sentry Bot enters, controller gets {E} equal to the number of creatures attacking them as the ability resolves (ruling 66166)."
+      },
+      "blockers": [],
+      "dependencies": [
+        "counter.producer.fixed_player_effect",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_60.P2Sb60SentryBotTests.test_combat_energy_auto_continues_when_below_3_p2_sb_60.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.etb.sentry_bot_energy_per_attacker",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_53",
+        "quorune.semantic_runtime.tokens_counters_12_runtime.SentryBotEtbEnergyHandler",
+        "quorune.semantic_runtime.tokens_counters_12_runtime.SentryBotEtbEnergyIntent",
+        "quorune.semantic_runtime.tokens_counters_12_runtime.execute_sentry_bot_etb_energy_intent"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_60.P2Sb60SentryBotTests.test_etb_energy_counts_attackers_at_resolution_p2_sb_60.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_combat_energy_pay_decline_non_repeatable_and_replay_p2_sb_60"
+      ],
+      "multiplayer_tests": [
+        "test_etb_energy_counts_attackers_at_resolution_p2_sb_60"
+      ],
+      "negative_tests": [
+        "test_combat_energy_auto_continues_when_below_3_p2_sb_60"
+      ],
+      "official_rules": [
+        "107.14",
+        "122.1c",
+        "603.2",
+        "608.2h"
+      ],
+      "positive_tests": [
+        "test_etb_energy_counts_attackers_at_resolution_p2_sb_60"
+      ],
+      "privacy_tests": [
+        "test_wire_spec_oracle_hashes_and_registry_registration_p2_sb_60"
+      ],
+      "replay_tests": [
+        "test_combat_energy_pay_decline_non_repeatable_and_replay_p2_sb_60"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
@@ -1254,57 +1323,90 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Revealing cards instead of exiling them",
+          "Assimilation of a battlefield permanent"
         ],
         "inputs": [
-          "Compiled card program node gated by trigger.etb_or_attack.exile_until_creature_assimilate and its trusted dependencies."
+          "An enter or attack trigger with a single opponent target"
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_09_all_cards_compile_exact, test_p2_wire_sa_09_fail_closed_none_registry, test_p2_wire_sa_09_fail_closed_missing_capability, test_p2_wire_sa_09_borg_queen_exile_and_dryad_arbor_ruling."
+          "A replacement-aware exile sequence, assimilation entry and random bottom of remaining cards"
         ],
-        "summary": "Hub-verified P2 wiring capability trigger.etb_or_attack.exile_until_creature_assimilate (P2_wire_sa_09_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "When this creature enters or attacks, the targeted opponent exiles cards from their library until they exile a creature card. Assimilate the creature and put the remaining exiled cards on the bottom in random order."
       },
       "blockers": [],
       "dependencies": [
         "continuous.power_toughness.fixed_anthem",
-        "trigger.placement.apnap"
+        "counter.placement.quantity_replacement",
+        "counter.producer.effect_entry",
+        "target.revalidate_resolution",
+        "trigger.event.normalized_public_action",
+        "trigger.event.normalized_self_attack",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "trigger.subscription.fixed_multi_event",
+        "zone.change.destination_replacement",
+        "zone.exile.linked_ability_pair",
+        "zone.linked_assimilation.creature_entry",
+        "zone.single_owner_move.fixed_destination"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (continuous.power_toughness.fixed_anthem, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_09_capabilities.json.",
+      "dependency_fail_closed_rationale": "Withholding a required target, exile, assimilation or entry owner blocks binding.",
       "dependency_fail_closed_status": "passed",
       "id": "trigger.etb_or_attack.exile_until_creature_assimilate",
       "implementation_components": [
-        "quorune.rules.p2_sa_09.apply_assimilate_type_change",
-        "quorune.rules.p2_sa_09.resolve_borg_queen_trigger",
-        "quorune.compiler.p2_wire_specs.sa_01_14"
+        "quorune.compiler.borg_assimilation.node",
+        "quorune.rules.borg_assimilation.runtime_dependencies",
+        "quorune.rules.borg_assimilation.bind",
+        "quorune.semantic_choices.borg_assimilation.BorgAssimilationChoiceHandler.prepare",
+        "quorune.rules.borg_assimilation.commit_assimilation_return",
+        "quorune.discover_cleanup.execute_discover_cleanup"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_09_fail_closed_none_registry, test_p2_wire_sa_09_fail_closed_missing_capability) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "The library scan rejects altered instructions, incorrect source spans and missing runtime owners.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_09_borg_queen_exile_and_dryad_arbor_ruling"
+        "test_p2_wire_sa_09_borg_queen_exile_and_dryad_arbor_ruling",
+        "test_assimilation_artifact_anthem_and_departure",
+        "test_assimilation_source_departure_and_countering",
+        "test_assimilation_incarnation_and_control"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_09_borg_queen_exile_and_dryad_arbor_ruling"
+        "test_p2_wire_sa_09_borg_queen_exile_and_dryad_arbor_ruling",
+        "test_assimilation_entry_attack_and_targets",
+        "test_assimilation_exile_until_first_creature"
       ],
       "negative_tests": [
         "test_p2_wire_sa_09_fail_closed_none_registry",
-        "test_p2_wire_sa_09_fail_closed_missing_capability"
+        "test_p2_wire_sa_09_fail_closed_missing_capability",
+        "test_assimilation_empty_no_hit_and_replacement",
+        "test_assimilation_native_and_binding_controls",
+        "test_assimilation_authority_privacy_and_rollback"
       ],
       "official_rules": [
+        "115.1d",
         "508.1",
         "603.2",
-        "613.1d"
+        "608.2b",
+        "613.1d",
+        "614.12",
+        "701.72b"
       ],
       "positive_tests": [
         "test_p2_wire_sa_09_all_cards_compile_exact",
-        "test_p2_wire_sa_09_borg_queen_exile_and_dryad_arbor_ruling"
+        "test_p2_wire_sa_09_borg_queen_exile_and_dryad_arbor_ruling",
+        "test_assimilation_entry_attack_and_targets",
+        "test_assimilation_forest_borg_entry_and_counter",
+        "test_assimilation_exile_until_first_creature"
       ],
       "privacy_tests": [
         "test_p2_wire_sa_09_fail_closed_none_registry",
-        "test_p2_wire_sa_09_fail_closed_missing_capability"
+        "test_p2_wire_sa_09_fail_closed_missing_capability",
+        "test_assimilation_authority_privacy_and_rollback"
       ],
       "replay_tests": [
         "test_p2_wire_sa_09_all_cards_compile_exact",
-        "test_p2_wire_sa_09_borg_queen_exile_and_dryad_arbor_ruling"
+        "test_p2_wire_sa_09_borg_queen_exile_and_dryad_arbor_ruling",
+        "test_assimilation_random_bottom_and_replay",
+        "test_assimilation_authority_privacy_and_rollback"
       ],
       "required_evidence": [
         "positive",
@@ -1320,7 +1422,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
