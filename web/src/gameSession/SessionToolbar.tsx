@@ -338,7 +338,8 @@ export function SessionToolbar({
           {liveDecision && lifecycle?.seat && view.decision?.cap && <DecisionBookmarkAction
             key={`${view.decision.id}:${view.viewRevision}`} gameId={gameId}
             decisionId={view.decision.id} revision={view.viewRevision} />}
-          {lifecycle?.practice && <button type="button" className="secondary-button" onClick={returnToPractice}>Return to practice</button>}
+          {lifecycle?.practice && <button type="button" className="secondary-button" disabled={leavingRoom}
+            onClick={returnToPractice}>{lifecycle.practice.lesson ? "Exit tutorial" : "Return to practice"}</button>}
           {lifecycle?.owner && !lifecycle.practice && lifecycle.visibility === "invite" && ["active", "paused", "complete"].includes(lifecycle.status)
             && <SpectatorAdmissionPanel gameId={gameId} />}
           {(lifecycle?.status === "active" || lifecycle?.status === "paused") && (lifecycle.seat

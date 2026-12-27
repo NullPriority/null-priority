@@ -11,14 +11,14 @@ export function AdministrationNav({ sections, selected }: { sections: Administra
   return <>
     <nav className="admin-nav admin-categories" aria-label="Administration">
       {available.map(group => {
-        const only = group.pages.length === 1;
+        const only = group.pages.length === 1 && group.pages[0] !== "matches";
         return <a key={group.name} href={"#/admin/" + group.pages[0]}
           aria-current={active === group ? (only ? "page" : "location") : undefined}>
           {only ? sectionLabels[group.pages[0]] : group.name}
         </a>;
       })}
     </nav>
-    {active && active.pages.length > 1 && <nav className="admin-nav admin-context" aria-label={active.name}>
+    {active && (active.pages.length > 1 || selected === "matches") && <nav className="admin-nav admin-context" aria-label={active.name}>
       {active.pages.map(item => <a key={item} href={"#/admin/" + item}
         aria-current={selected === item ? "page" : undefined}>{sectionLabels[item]}</a>)}
     </nav>}

@@ -114,7 +114,7 @@ import { DetachedBoardsPortal } from "./gameSession/DetachedBoardsPortal.tsx";
 
 const TableComparison = lazy(() => import("./table/session/TableComparison"));
 
-export function GameSessionHost({ gameId, guest, accountTable, system, onGame, onExit, onRoom, renderer, onRendererChange }: GameSessionHostProps) {
+export function GameSessionHost({ gameId, guest, accountTable, system, onGame, onExit, onRoom, roomSwitch, renderer, onRendererChange }: GameSessionHostProps) {
   const tabletop = renderer === "tabletop";
   const sessionInput = useSessionInput(tabletop);
   const [lifecycle, setLifecycle] = useState<GameLifecycle | null>(null);
@@ -219,8 +219,9 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
   const results = useResultPanel(responseScope, gameId, activityFullscreen || Boolean(tabletop && activityHost), rewindTimeline, view?.principal);
   const logHistory = results.history;
   const { refresh: refreshLogHistory } = logHistory;
-  const lifecycleActions = useMatchLifecycleActions({ gameId, lifecycle, setLifecycle, setNotice, onExit, onRoom });
-  const { codexPause, preparingRematch, leavingRoom, playAgain, leaveGameRoom, returnToPractice } = lifecycleActions;
+  const lifecycleActions = useMatchLifecycleActions({ gameId, lifecycle, setLifecycle, setNotice, onExit, onRoom, onGame, roomSwitch });
+  const { codexPause, preparingRematch, leavingRoom, playAgain, leaveGameRoom, returnToPractice,
+    exitGame, exitLesson, changeLesson } = lifecycleActions;
   const [bottomDockRef, shellStyle, turnHasHand] = useTableDockClearance(gameId, view);
   const choiceDialogRef = useRef<HTMLFormElement | null>(null);
   const actionPickerRef = useRef<HTMLElement | null>(null);
@@ -436,11 +437,11 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
     return <main className="loading-screen" style={{ position: "relative", isolation: "isolate", overflow: "hidden" }}>
       {deviceOptions.scene && <TerrainBridge world={tableWorld} />}
       <p role="status">Synchronizing the public table…</p>
-      <button type="button" onClick={onExit}>Return to lobby</button>
+      <button type="button" onClick={exitGame}>Return to lobby</button>
     </main>;
   }
   if (!view || departedPilot || (isSpectator && view.principal !== "spectator")) return <TableLoading connection={connection}
-    notice={departedPilot ? "Synchronizing the public table…" : notice} onExit={onExit} />;
+    notice={departedPilot ? "Synchronizing the public table…" : notice} onExit={exitGame} />;
   const currentView = view;
   const state = view.state;
   const codexSpeeds = lifecycle?.owner ? lifecycle.codex_seats ?? [] : [];
@@ -709,7 +710,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
   // the phase bar while it is needed, even when the other tools collapse.
   const teachingMana = foldTools && guidedTurn && lesson.stage === "tap";
   const toolbar = (
-    <SessionToolbar connection={connection} setReconnectNonce={setReconnectNonce} onExit={onExit}
+    <SessionToolbar connection={connection} setReconnectNonce={setReconnectNonce} onExit={exitGame}
       enterMeridian={enterMeridian} teachingMana={teachingMana} foldTools={foldTools} isTerminal={isTerminal}
       isSpectator={isSpectator} lifecycle={lifecycle} tabletop={tabletop} tablePreferences={tablePreferences}
       priorityAutomation={priorityAutomation} guidedTurn={guidedTurn} lesson={lesson} manualMana={manualMana}
@@ -858,20 +859,20 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
           inspecting={inspection.card ? cardName(inspection.card) : inspectionTarget ? cardName(inspectionTarget) : undefined}
           finished={isTerminal} winner={lifecycle?.winner} blocked={lifecycle?.practice?.blocked}
           menu={abilityRef} draft={typeof selectedAction?.source === "string" ? selectedAction.source : selectedAction?.card as string | undefined}
-          review={!!selectedAction && targetRefs(choiceValues).length > 0} onExit={onExit} onGame={onGame} />}
-        {lesson.enabled && !isTerminal && !isSpectator && <LiveLesson lesson={lesson} onGame={onGame}
+          review={!!selectedAction && targetRefs(choiceValues).length > 0} onExit={exitLesson} onNext={changeLesson} busy={leavingRoom} />}
+        {lesson.enabled && !isTerminal && !isSpectator && <LiveLesson lesson={lesson} onNext={changeLesson} opening={leavingRoom}
           assigned={Boolean(battlefieldAttacks?.count || Object.keys(meridianCombat?.blocks ?? {}).length)}
           assignedCount={battlefieldAttacks?.count || Object.keys(meridianCombat?.blocks ?? {}).length}
           choosingDefender={!!battlefieldAttacks?.source} inspecting={inspectionTarget ? cardName(inspectionTarget) : undefined}
           choosingBlock={Boolean(meridianCombat?.aim)} blocked={lifecycle?.practice?.blocked}
-          guestId={guest.guest_id} onExit={onExit} />}
+          guestId={guest.guest_id} onExit={exitLesson} />}
         {comparison && <Suspense fallback={null}><TableComparison snapshot={comparison} /></Suspense>}
         <SessionBanners connection={connection} notice={notice} sleeveNotice={sleeveNotice} reconnectAttempts={reconnectAttempts}
           passes={asList(turn.passes).filter((seat): seat is string => !!tableSeat(seat))}
           lifecycle={lifecycle} showInspection={showInspection} statusLabel={statusLabel}
           codexPause={codexPause} rewindPaused={rewindPaused} rewindSeat={rewindSeat}
           onReviewRewind={() => rewindToggleRef.current?.click()} loopPlayback={loopPlayback}
-          returnToPractice={chapter.active ? () => { onExit(); window.location.hash = "/tutorials/board"; } : returnToPractice} preparingRematch={preparingRematch} leavingRoom={leavingRoom}
+          returnToPractice={returnToPractice} preparingRematch={preparingRematch} leavingRoom={leavingRoom}
           playAgain={playAgain} leaveGameRoom={leaveGameRoom} />
         {!tabletop && <TableMotion key={gameId} view={view} ownSeat={ownSeat} />}
         {tabletop ? (

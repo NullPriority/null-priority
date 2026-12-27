@@ -539,6 +539,7 @@
     "server-replay-privacy": [
       "test_account_api",
       "test_admin_first_login",
+      "test_admin_matches",
       "test_all_colors",
       "test_announced_graveyard_return",
       "test_announced_hand_discard_costs",
@@ -762,6 +763,7 @@
     ],
     "windows-compat": [
       "test_account_api",
+      "test_admin_matches",
       "test_application_protocol",
       "test_attached_object_keywords",
       "test_bulk_data",
@@ -1593,6 +1595,7 @@
       "test_additional_token_compiler",
       "test_additional_token_definitions",
       "test_admin_first_login",
+      "test_admin_matches",
       "test_aggregated_zone_event_triggers",
       "test_airbend_draw_spell",
       "test_akroma_will",

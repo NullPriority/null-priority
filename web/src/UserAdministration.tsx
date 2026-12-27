@@ -56,7 +56,7 @@ export function AdministrationPage({ guest, access, section, profile, refreshAcc
     if (can("admin.manage_roles") && can("account.read")) sections.push("dashboard", "analytics", "tokens");
     if (accountControls.some(can)) sections.push("accounts");
     if (can("admin.manage_roles")) sections.push("roles", "permissions");
-    if (access.has_match_roles || matchControls.some(can)) sections.push("matches");
+    if (access.has_match_roles || matchControls.some(can) || (can("admin.manage_roles") && can("account.read"))) sections.push("matches");
     if (can(artworkControl)) sections.push("artwork");
     if (can("admin.manage_roles") && can("match.performance")) sections.push("performance");
   }
@@ -104,7 +104,9 @@ export function AdministrationPage({ guest, access, section, profile, refreshAcc
         </Suspense> : selected === "roles" ? <RolesPanel access={access} refreshAccess={refreshAccess}
           onRoleChange={() => setRoleRevision(revision => revision + 1)} />
           : selected === "permissions" ? <PermissionsPanel />
-          : selected === "matches" ? <MatchesPanel />
+          : selected === "matches" ? <MatchesPanel
+            key={JSON.stringify([guest.guest_id, access.has_match_roles, [...access.permissions].sort()])}
+            readBoard={access.permissions.includes("admin.manage_roles") && access.permissions.includes("account.read")} />
           : selected === "artwork" ? <Suspense fallback={<p role="status">Loading template management…</p>}>
             <ArtworkTemplateManagement />
           </Suspense> : selected === "performance" ? <Suspense fallback={<p role="status">Loading game performance…</p>}>

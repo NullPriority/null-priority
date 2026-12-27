@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactNode, useEffect, useState } from "react";
+import { lazy, Suspense, type ReactNode, useEffect, useRef, useState } from "react";
 import { api, ApiError, errorMessage, type Guest, type Room, type SystemStatus } from "./api";
 import { inviteStorageKey, RoomView } from "./RoomView";
 import { SetupScreen } from "./SetupScreen";
@@ -53,6 +53,7 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
   const [roomEntryGeneration, setRoomEntryGeneration] = useState(0);
   const [invite, setInvite] = useState("");
   const [gameId, setGameId] = useState("");
+  const roomSwitch = useRef<((room: Room) => void) | null>(null);
   const [preferredDeck, setPreferredDeck] = useState<SavedDeckSelection>();
   const [returnOwner, setReturnOwner] = useState<string>();
   const [bootProblem, setBootProblem] = useState("");
@@ -199,7 +200,10 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
   if (screen === "welcome") return <Welcome meridian={meridian} onReady={(value) => { setProfile(value.guest_id); setGuest(value); setScreen("lobby"); }} />;
   if (!guest) return null;
   const tableSettingsScope = room?.room_id ?? (screen === "game" ? gameId : "");
-  return <RoomSocialScope key={guest.guest_id} guestId={guest.guest_id} onRoom={enterRoom}>
+  return <RoomSocialScope key={guest.guest_id} guestId={guest.guest_id} onRoom={(next) => {
+    if (roomSwitch.current) roomSwitch.current(next);
+    else enterRoom(next);
+  }}>
     <AccountTableScope guestId={guest.guest_id} roomScope={tableSettingsScope}
       roomEntryGeneration={roomEntryGeneration}>{(accountTable) => {
       if (screen === "lobby") return <ProfileHost guest={guest} meridian={meridian} onChange={setGuest}>
@@ -209,7 +213,7 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
       </ProfileHost>;
       if (screen === "room" && room) return <RoomView key={room.room_id} meridian={meridian} guest={guest} initial={room} invite={invite}
         onGame={enterGame} onRoom={enterRoom} onLeave={leaveRoomScreen} initialSavedDeck={preferredDeck} />;
-      if (screen === "game" && gameId) return <GameSessionHost key={gameId} gameId={gameId} accountTable={accountTable} onGame={enterGame}
+      if (screen === "game" && gameId) return <GameSessionHost key={gameId} gameId={gameId} roomSwitch={roomSwitch} accountTable={accountTable} onGame={enterGame}
         renderer={renderer} onRendererChange={allowSwitch ? setTableRenderer : undefined}
         guest={guest} system={system} onExit={leaveRoomScreen} onRoom={enterRoom} />;
       return null;

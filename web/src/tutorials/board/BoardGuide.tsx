@@ -1,10 +1,9 @@
-import {useEffect,useRef,useState} from "react";
-import { errorMessage } from "../../api";
+import {useEffect,useState} from "react";
 import type {ProjectedView} from "../../protocol";
 import {Narration} from "../Narration";
 import {LessonSpotlight} from "../gameplay/LessonSpotlight";
 import {complete} from "../courseProgress";
-import {order,topics,startPosition,preparePosition,remember,kenrith,puzzles,type Topic} from "./positions";
+import {order,topics,preparePosition,remember,kenrith,puzzles,type Topic} from "./positions";
 import {scene,type Chapter} from "./useChapter";
 import lines from "./script.json";
 import "./board.css";
@@ -23,8 +22,8 @@ function selector(focus:string|undefined,view:ProjectedView) {
   const id=ref(focus)??ref(focus,"B");
   return id?'[data-scene-key][data-card-ref="'+CSS.escape(id)+'"]':undefined;
 }
-export function BoardGuide({chapter,view,guestId,onExit,onGame,winner,finished,blocked,menu,draft,review,inspecting}:{
- chapter:Chapter;view:ProjectedView;guestId:string;onExit:()=>void;onGame?:(id:string,roomId?:string)=>void;
+export function BoardGuide({chapter,view,guestId,onExit,onNext,busy,winner,finished,blocked,menu,draft,review,inspecting}:{
+ chapter:Chapter;view:ProjectedView;guestId:string;onExit:(route:string)=>void;onNext:(topic:Topic)=>void;busy:boolean;
  winner?:string|null;finished:boolean;blocked?:boolean;menu?:string;draft?:string;review:boolean;inspecting?:string;
 }) {
  const {topic,step,waiting,next,hint,setHint,held,hold,retryCue}=chapter;
@@ -32,9 +31,6 @@ export function BoardGuide({chapter,view,guestId,onExit,onGame,winner,finished,b
  const [seen,setSeen]=useState<Set<Color>>(new Set());
  const [elapsed,setTime]=useState(0);
  const [preview,setPreview]=useState(false);
- const [busy,setBusy]=useState(false);
- const run=useRef<AbortController|null>(null);
- useEffect(()=>()=>run.current?.abort(),[]);
  const won=finished && winner==="A";
  const done=won||!step;
  useEffect(()=>{
@@ -50,18 +46,6 @@ export function BoardGuide({chapter,view,guestId,onExit,onGame,winner,finished,b
  },[after]);
  if(!topic)return null;
  const group=puzzles.includes(topic)?"Puzzle "+(puzzles.indexOf(topic)+1)+" / 3":"Kenrith · "+(kenrith.indexOf(topic)+1)+" / 4";
- function exit(hash:string){onExit();window.location.hash=hash;}
- async function launch(key:Topic){
-   if(run.current)return;
-   if(!onGame){exit("/tutorials/board");return;}
-   const abort=new AbortController();
-   run.current=abort;setBusy(true);setHint("");
-   try{
-     const game=await startPosition(key,abort.signal);
-     if(!abort.signal.aborted)onGame(game.game_id,game.room_id);
-   }catch(e){if(!abort.signal.aborted)setHint(errorMessage(e, "Couldn’t load this position."));}
-   finally{run.current=null;setBusy(false);}
- }
  const end=finished||done||blocked;
  const decision=view.decision;
  const extra=waiting&&decision&&decision.kind!=="priority"&&decision.kind!=="combat.attackers";
@@ -114,14 +98,14 @@ export function BoardGuide({chapter,view,guestId,onExit,onGame,winner,finished,b
  const primary=target ? selector(target,view) : focus?.startsWith("[")?focus:selector(focus,view);
  return <aside aria-label="Board lesson" className="live-lesson academy-guide" data-lesson-cue={cue} data-chapter={topic}>
    <div><small>{group}</small><h2>{subtitle}</h2>
-    <div className="academy-tools"><button onClick={()=>exit("/tutorials/board")}>Chapters</button>
-    <button disabled={busy} onClick={()=>void launch(topic)}>Retry</button></div></div>
+    <div className="academy-tools"><button disabled={busy} onClick={()=>onExit("/tutorials/board")}>Chapters</button>
+    <button disabled={busy} onClick={()=>onNext(topic)}>Retry</button></div></div>
    <p className="lesson-body" tabIndex={0}>{message}</p>
    <div className="academy-action">
      {hint?<span role="alert">{hint}</span>:!end&&<strong role="status">{task}</strong>}
      {end?<div>
-       {done&&after&&<button disabled={busy} onClick={()=>void launch(after)}>{busy?"Preparing…":puzzles.includes(after)?"Next puzzle":"Next chapter"}</button>}
-       <button onClick={()=>exit("/tutorials/gameplay")}>Lessons</button><button onClick={()=>exit("")}>Home</button>
+       {done&&after&&<button disabled={busy} onClick={()=>onNext(after)}>{busy?"Preparing…":puzzles.includes(after)?"Next puzzle":"Next chapter"}</button>}
+       <button disabled={busy} onClick={()=>onExit("/tutorials/gameplay")}>Lessons</button><button disabled={busy} onClick={()=>onExit("")}>Home</button>
      </div>:!waiting&&<>
        {step?.quiz && <div className="academy-answers" data-count={step.quiz.length}>
          {step.quiz.map(([label,answer,feedback])=><button key={label} onClick={()=>answer?next():setHint(feedback)}>{label}</button>)}

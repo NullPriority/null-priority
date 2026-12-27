@@ -105,7 +105,7 @@ from .room_artwork_warmup import RoomArtworkWarmup
 from .openai_artwork_provider import OpenAIArtworkProvider, OpenAIArtworkSettings
 from .guided_practice import GuidedPracticeService
 from .lesson_checkpoints import fork_lesson
-from .practice import lesson_for_room, practice_game_view
+from .practice import lesson_for_room, owned_tutorial_status, practice_game_view
 from .practice_routes import prepare_first_duel, register_practice_routes
 from .practice_seat import attach_practice_runner
 from .account_email import EmailSettings
@@ -860,6 +860,28 @@ class ServerRuntime:
             if self.rewinds.resume_candidate(game_id) == candidate:
                 self.rewinds.hold(game_id)
 
+    async def leave_game_room(self, game_id: str, guest_id: str, token: str) -> None:
+        """An explicit student exit closes a lesson before acknowledging departure."""
+        def tutorial_status() -> str | None:
+            return owned_tutorial_status(self.store, game_id, guest_id, token)
+
+        def admit() -> None:
+            # Credentials and the seat can change while waiting for the game writer.
+            status = tutorial_status()
+            if status is None:
+                raise StoreForbidden("This tutorial no longer belongs to this player")
+            if status not in {"active", "paused"}:
+                raise GameLifecycleConflict("The tutorial has already ended")
+
+        if await asyncio.to_thread(tutorial_status) in {"active", "paused"}:
+            try:
+                await self.abandon_game(game_id, "Tutorial exited by its owner", admit=admit)
+            except GameLifecycleConflict:
+                # Another exit or natural completion can win the actor queue.
+                if await asyncio.to_thread(tutorial_status) not in {"complete", "aborted"}:
+                    raise
+        await asyncio.to_thread(self.store.leave_game_room, game_id, guest_id)
+
     async def abandon_game(
         self, game_id: str, reason: str, *, admit: Callable[[], object],
     ) -> None:
@@ -1189,11 +1211,14 @@ def _register_game_history_routes(app: FastAPI) -> None:
         guest: dict[str, Any] = Depends(_guest),
         runtime: ServerRuntime = Depends(_runtime),
     ) -> dict[str, bool]:
+        tab_id = _request_tab_id(request)
         try:
-            await asyncio.to_thread(runtime.store.leave_game_room, game_id, guest["guest_id"])
+            await runtime.leave_game_room(game_id, guest["guest_id"], _bearer(request) or "")
         except (StoreForbidden, StoreNotFound, StoreConflict) as exc:
             raise _translate_store_error(exc) from exc
-        runtime.game_reconnects.leave(game_id, guest["guest_id"], _request_tab_id(request))
+        except GameLifecycleConflict as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        runtime.game_reconnects.leave(game_id, guest["guest_id"], tab_id)
         return {"left": True}
 
     @app.get("/api/v1/games/{game_id}/rematch")

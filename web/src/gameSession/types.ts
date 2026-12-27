@@ -48,6 +48,7 @@ export type GameSessionHostProps = {
   system: SystemStatus | null;
   onExit: () => void;
   onGame?: (id: string, roomId?: string) => void;
+  roomSwitch?: { current: ((room: Room) => void) | null };
   accountTable: AccountTableSettings;
   renderer: TableRenderer;
   onRendererChange?: (renderer: TableRenderer) => void;

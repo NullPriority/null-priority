@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from pydantic import Field
 
 from .account_identities import cancel_account_attempts
+from .admin_matches import MATCH_CONTROLS, register_admin_match_routes
 from .site_controls import controls
 from .deck_artwork import erase_account_artwork
 from .permissions import (
@@ -22,7 +23,6 @@ from .store import ServerStore, StoreForbidden, require_session, token_hash, utc
 
 
 ACCOUNT_CONTROLS = {"admin.manage_roles", "account.read", "account.credentials", "account.delete"}
-MATCH_CONTROLS = {"match.pause", "match.resume", "match.abandon"}
 
 
 class _Hub(Protocol):
@@ -266,48 +266,6 @@ def _admin_overview(
         ]}
 
 
-def _admin_matches(
-    guest: dict = Depends(_guest), runtime: RequestRuntime = Depends(_runtime),
-) -> dict:
-    store = runtime.store
-    actor = guest["guest_id"]
-    with store._connection() as connection:
-        keys = effective_permissions(connection, store, actor)
-        if keys.intersection(MATCH_CONTROLS):
-            rows = connection.execute("""
-                SELECT game_id, status FROM games WHERE status IN ('active', 'paused')
-                ORDER BY updated_at DESC, game_id LIMIT 60
-            """).fetchall()
-        else:
-            rows = connection.execute("""
-                SELECT DISTINCT g.game_id, g.status, g.updated_at FROM games g
-                JOIN access_grants a ON a.game_scope = g.game_id
-                JOIN access_roles r USING (role_id)
-                JOIN json_each(r.permissions_json) p
-                WHERE a.guest_id = ? AND g.status IN ('active', 'paused')
-                  AND p.value IN ('match.pause', 'match.resume', 'match.abandon')
-                ORDER BY g.updated_at DESC, g.game_id LIMIT 60
-            """, (actor,)).fetchall()
-            if not rows:
-                raise HTTPException(403, "Match administration access required")
-        return {"games": [{"game_id": row["game_id"], "status": row["status"]} for row in rows]}
-
-
-def _admin_read_match(
-    game_id: str, guest: dict = Depends(_guest), runtime: RequestRuntime = Depends(_runtime),
-) -> dict:
-    store = runtime.store
-    with store._connection() as connection:
-        keys = effective_permissions(connection, store, guest["guest_id"], game_id)
-        match_controls = keys.intersection(MATCH_CONTROLS)
-        if not match_controls:
-            raise HTTPException(403, "Match administration access required")
-        game = connection.execute("SELECT game_id, status FROM games WHERE game_id = ?", (game_id,)).fetchone()
-        if game is None:
-            raise HTTPException(404, "Match not found")
-        return {"game": dict(game), "permissions": sorted(match_controls)}
-
-
 def _admin_edit_role(
     role_id: str, body: RoleEdit, request: Request, guest: dict = Depends(_guest),
     runtime: RequestRuntime = Depends(_runtime),
@@ -455,8 +413,7 @@ def register_user_admin_routes(app: FastAPI) -> None:
     router.put("/site-controls", dependencies=[Depends(_csrf)])(site_controls)
 
     router.get("")(_admin_overview)
-    router.get("/matches")(_admin_matches)
-    router.get("/matches/{game_id}")(_admin_read_match)
+    register_admin_match_routes(router)
     router.put("/roles/{role_id}", dependencies=[Depends(_csrf)])(_admin_edit_role)
     router.delete("/roles/{role_id}", dependencies=[Depends(_csrf)])(_admin_remove_role)
     router.get("/accounts/{account_id}/grants")(_admin_read_grants)

@@ -1,4 +1,4 @@
-import { request } from "../../api";
+import { api, request } from "../../api";
 
 export const topics = {
   types: ["Reading the battlefield", "Explore permanent types, then spend loyalty to draw with Jace."],
@@ -32,8 +32,12 @@ export function preparePosition(key:Topic | "duel") {
     .then(()=>{},()=>{}).finally(()=>warming.delete(key));
   warming.set(key,pending);
 }
-export function startPosition(key: Topic, signal: AbortSignal) {
-  return request<{game_id:string;room_id:string}>("/api/v1/me/practice/learn/"+key,{method:"POST",signal});
+export async function startPosition(key: Topic | "duel" | "table", cancelled?: AbortSignal) {
+  // A cancelled fetch can still create a match. Keep its response so an abandoned
+  // picker can release only the lesson it actually created.
+  const game = await request<{game_id:string;room_id:string}>("/api/v1/me/practice/learn/"+key,{method:"POST"});
+  if (cancelled?.aborted) await api.leaveGameRoom(game.game_id);
+  return game;
 }
 export function remember(guestId:string,key:Topic) {
   try { localStorage.setItem("np:board:v1:"+guestId+":"+key,"done"); } catch { /* optional */ }

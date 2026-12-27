@@ -14,7 +14,7 @@ from quorune.deck import DeckDefinition, DeckEntry
 
 from .guided_practice import COURSES, DUEL, LEGACY_DUEL, SEED, TABLE, student_deck
 from .lesson_positions import RECIPES, TOPICS, position
-from .store import ServerStore, StoreConflict, StoreNotFound, token_hash, utc_now
+from .store import ServerStore, StoreConflict, StoreNotFound, require_session, token_hash, utc_now
 
 
 StartingSeat = Literal["A", "B"]
@@ -263,6 +263,23 @@ def close_unstarted_practice_room(store: ServerStore, room_id: str) -> None:
                 AND EXISTS (SELECT 1 FROM practice_rooms practice WHERE practice.room_id = rooms.room_id)
                 AND NOT EXISTS (SELECT 1 FROM games game WHERE game.room_id = rooms.room_id)
         """, (room_id,))
+
+
+def owned_tutorial_status(store: ServerStore, game_id: str, guest_id: str, token: str) -> str | None:
+    """Identify the student's game from durable room and setup ownership, never client flags."""
+    with store._connection() as connection:
+        connection.execute("BEGIN")
+        require_session(connection, guest_id, token)
+        row = connection.execute("""
+            SELECT g.status, s.opponent_recipe
+            FROM games g JOIN practice_rooms p ON p.room_id = g.room_id
+            JOIN practice_setups s ON s.setup_id = p.setup_id AND s.owner_guest_id = p.owner_guest_id
+            JOIN rooms r ON r.room_id = g.room_id AND r.owner_guest_id = p.owner_guest_id
+            JOIN room_members m ON m.room_id = g.room_id AND m.guest_id = p.owner_guest_id AND m.spectator = 0
+            JOIN room_seats a ON a.room_id = g.room_id AND a.seat = 'A' AND a.guest_id = p.owner_guest_id
+            WHERE g.game_id = ? AND p.owner_guest_id = ?
+        """, (game_id, guest_id)).fetchone()
+    return row["status"] if row is not None and row["opponent_recipe"] in TUTORIAL_RECIPES else None
 
 
 def practice_game_view(
