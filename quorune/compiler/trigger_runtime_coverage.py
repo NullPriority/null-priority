@@ -155,6 +155,8 @@ def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant
 
     from ..rules.event_damage_sources import GOADED_ATTACK_VARIANT
 
+    if result_template_id in {"clash-win-draw-bounded-hand-cast-v1", "defending-player-clash-v1"}:
+        values.append(CURRENT_ABILITY_FRAGMENT_COVERAGE)
     if binding.variant == GOADED_ATTACK_VARIANT:
         values.append(CURRENT_ABILITY_FRAGMENT_COVERAGE)
     if binding.variant == NONHAND_ENTRY_PUMP_VARIANT:

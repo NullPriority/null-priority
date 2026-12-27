@@ -31,6 +31,40 @@ from .public_zone_move_intent import commit_public_zone_move_intent
 from ..semantic_runtime.zone_replacements import prepare_zone_change_replacement
 
 
+def _track_top_reveal(host, intent, refs):
+    """Bind temporary public visibility to the resolving object and original top."""
+    end = intent.end_public_top_visibility
+    ref = intent.public_top_stack_ref
+    if type(end) is not bool:
+        raise GameRuleError("Invalid end of public reveal")
+    if not end and ref is None:
+        return
+    if (type(ref) is not str or not ref or len(refs) != 1 or intent.public is not True
+            or intent.actor != intent.player or intent.viewer != intent.actor
+            or intent.retain_public_top_visibility is end
+            or (intent.announce_public_prefix or intent.announce_public_top) is end):
+        raise GameRuleError("Expected one bound public top reveal")
+    item = next((i for i in host.state.stack if i.ref == ref), None)
+    if (item is None or item.controller != intent.actor
+            or item.context.get("currently_resolving") is not True):
+        raise GameRuleError("Public top reveal lost its resolving source")
+    card = host.state.cards[host.state.players[intent.player].zones["library"][-1]]
+    key = "retained_public_top"
+    if not end:
+        if key in item.context:
+            raise GameRuleError("A public top reveal is already active")
+        item.context[key] = {"ref": card.ref, "actor": intent.actor, "previous": list(card.revealed_to)}
+        return
+    saved = item.context.get(key)
+    if (not isinstance(saved, dict) or saved.get("ref") != card.ref or saved.get("actor") != intent.actor
+            or not isinstance(saved.get("previous"), list)
+            or not all(isinstance(seat, str) and seat in host.seats for seat in saved["previous"])
+            or set(card.revealed_to) != set(host.seats) or not set(host.seats).issubset(card.known_to)):
+        raise GameRuleError("The original public top reveal is no longer active")
+    card.revealed_to = list(saved["previous"])
+    del item.context[key]
+
+
 class ZoneIntentMixin:
     def public_zone_move_active_seats(self) -> tuple[str, ...]:
         return tuple(self.active_seats)
@@ -366,6 +400,11 @@ class ZoneIntentMixin:
         ) if refs else ()
         if current != refs:
             raise GameRuleError("The inspected library top changed")
+        if intent.end_public_top_visibility and public_top_name is not None:
+            raise GameRuleError("Cannot announce while ending a reveal")
+        _track_top_reveal(self, intent, refs)
+        if intent.end_public_top_visibility:
+            return refs
         if intent.announce_public_prefix:
             from .library_selection_intent_commit import announce_public_library_prefix
 
@@ -562,11 +601,13 @@ class ZoneIntentMixin:
             ZoneTransitionOwner(self).shuffle_library(
                 intent.player, reason=intent.reason, excluded_object_ids=tuple(ids),
             )
-            if len(ids) > 1:
-                for object_id in ids:
-                    card = self.state.cards[object_id]
-                    card.known_to = [intent.viewer]
-                    card.revealed_to = []
+        # A private permutation invalidates prior positional knowledge even
+        # when the viewer happens to keep the old order.
+        if len(ids) > 1:
+            for object_id in ids:
+                card = self.state.cards[object_id]
+                card.known_to = [intent.viewer]
+                card.revealed_to = []
         for object_id in ids:
             library.remove(object_id)
         library.extend(reversed(ids))

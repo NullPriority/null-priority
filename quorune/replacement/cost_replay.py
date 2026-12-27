@@ -137,15 +137,22 @@ def _activation_batch_cost_refs(response:Mapping[str,Any]) -> tuple[str,...] | N
     return tuple(refs)
 
 
-def _selected_zone_life_payment_ids(batch, response, *, action):
-    from ..semantic_runtime.zone_life_followup import zone_life_event_ref, zone_life_is_pending
+def _selected_zone_result_payment_ids(batch, response, *, action):
+    from ..semantic_runtime.graveyard_exile import direct_token_event_id, direct_token_is_pending
+    from ..semantic_runtime.zone_life_followup import zone_result_event_ref, zone_life_is_pending
 
-    if not zone_life_is_pending(batch):
+    if direct_token_is_pending(batch):
+        event_id = direct_token_event_id(batch)
+    elif zone_life_is_pending(batch):
+        event, = batch.events
+        if not isinstance(event.payload.get("source"), str) or not event.payload["source"]:
+            raise ReplacementEffectError("Selected zone life lost its source")
+        event_id = event.event_id
+    else:
         return ()
-    if len(batch.events) != 1 or action not in {"cast", "activate"}:
-        raise ReplacementEffectError("Selected zone life requires one resumable paid departure")
-    event, = batch.events
-    ref = zone_life_event_ref(event.event_id)
+    if action not in {"cast", "activate"}:
+        raise ReplacementEffectError("Selected zone result requires a resumable paid departure")
+    ref = zone_result_event_ref(event_id)
     if action == "cast":
         refs = _casting_zone_cost_selected_refs(response, origin="battlefield", destination="graveyard", object_ref=ref)
     else:
@@ -153,16 +160,16 @@ def _selected_zone_life_payment_ids(batch, response, *, action):
             response, origin="battlefield", destination="graveyard", object_ref=ref,
         )
         refs = _activation_batch_cost_refs(response) or ((selected,) if selected else ())
-    if ref not in refs or not isinstance(event.payload.get("source"), str) or not event.payload["source"]:
-        raise ReplacementEffectError("Selected zone life no longer belongs to an announced death cost")
+    if ref not in refs:
+        raise ReplacementEffectError("Selected zone result no longer belongs to an announced death cost")
     journal = response.get("_mana_replacement_selections") or {}
     if not isinstance(journal, Mapping):
         raise ReplacementEffectError("Selected zone life payment journal is malformed")
     linked_ids = {
-        key for key in journal if zone_life_event_ref(key) in refs
+        key for key in journal if zone_result_event_ref(key) in refs
         or type(key) is str and key.startswith("zone.change:") and any(key.endswith(":" + candidate) for candidate in refs)
     }
-    return {event.event_id, *linked_ids}
+    return {event_id, *linked_ids}
 
 
 def _counter_cost_event_matches(
@@ -277,8 +284,12 @@ def _priority_action_cost_event_ids(
         from ..rules.opponent_block_control import block_payment_cost_event_ids
 
         return block_payment_cost_event_ids(batch, response, seat)
-    if zone_life := _selected_zone_life_payment_ids(batch, response, action=action):
-        return zone_life
+    from ..semantic_runtime.graveyard_exile import direct_token_is_pending
+
+    if WHOLE_ZONE_COST_FRAME_FIELD in response and direct_token_is_pending(batch):
+        return whole_zone_cost_event_ids(batch, response, action=action, seat=seat)
+    if result_ids := _selected_zone_result_payment_ids(batch, response, action=action):
+        return result_ids
     if WHOLE_ZONE_COST_FRAME_FIELD in response:
         return whole_zone_cost_event_ids(batch, response, action=action, seat=seat)
     if action == 'activate' and len(batch.events) > 1:
@@ -354,8 +365,16 @@ def _selected_zone_cost_journal_ids(journal, event, refs):
     current=event.event_id[:-len(':'+event.payload['object_ref'])].split(':')
     if len(current)!=3 or any(not n.isdecimal() for n in current[1:]):raise ReplacementEffectError('Current counted casting event identity is malformed')
     boundary=tuple(map(int,current[1:]))
+    from ..semantic_runtime.zone_life_followup import zone_result_event_ref
+
     ids=set();seen=set()
     for event_id in journal:
+        followup = zone_result_event_ref(event_id)
+        if followup is not None:
+            if followup not in refs or followup == event.payload["object_ref"]:
+                raise ReplacementEffectError("Zone followup does not belong to an earlier payment")
+            ids.add(event_id)
+            continue
         if type(event_id) is not str:raise ReplacementEffectError('Counted casting replacement journal is malformed')
         matches=[ref for ref in refs if event_id.endswith(':'+ref)]
         if len(matches)!=1:raise ReplacementEffectError('Counted casting replacement journal names an unselected object')

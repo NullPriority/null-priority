@@ -13,6 +13,14 @@ from quorune.replacement.model import ReplaceableEvent,AffectedObject
 from quorune.replacement.applicability import condition_matches
 from quorune.replacement.composition_scope import card_only_replacement
 
+from quorune.graveyard_exile_model import (
+    DIRECT_TOKEN_DEPENDENCIES, DIRECT_TOKEN_HANDLER, direct_token_descriptor, validate_direct_token_descriptor,
+)
+
+EXILE_SOURCE = "Kalitas, Traitor of Ghet"
+DIRECT_TEXT = ("If a nontoken creature an opponent controls would die, instead exile that card "
+               "and create a 2/2 black Zombie creature token.")
+
 FIXTURE=ROOT/'tests/fixtures/graveyard-exile-replacement-cards.json'
 CANDIDATES=('Rest in Peace','Leyline of the Void','Samurai of the Pale Curtain','Anafenza, the Foremost','Dryad Militant','Stone of Erech')
 TEXTS=(
@@ -35,7 +43,10 @@ class GraveyardExileModelTests(unittest.TestCase):
         for text in (TEXTS[0]+' Draw a card.',TEXTS[1].replace('exile it instead.','instead exile it with a void counter on it.'),
                 TEXTS[2].replace('permanent','creature'),TEXTS[5].replace('controls','owns'),
                 TEXTS[0].replace('exile it instead.','put it into your hand instead.'),
-                'If a nontoken creature an opponent controls would die, instead exile that card and create a 2/2 black Zombie creature token.'):
+                DIRECT_TEXT.split(" and create")[0] + ".", DIRECT_TEXT.replace("controls", "owns"),
+                DIRECT_TEXT.replace("nontoken ", ""), DIRECT_TEXT.replace("2/2", "3/3"),
+                DIRECT_TEXT.replace("black", "blue"), DIRECT_TEXT.replace("Zombie", "Wolf"),
+                DIRECT_TEXT + " Draw a card.", DIRECT_TEXT + " When you do, draw a card."):
             self.assertIsNone(graveyard_exile_template(text))
         raw=GraveyardExileSpec(Scope.CARD_OR_TOKEN).descriptor()
         for change in ({'schema_version':True},{'schema_version':2},{'event':'creature.dies'},
@@ -133,7 +144,9 @@ class GraveyardExileRuntimeModelTests(unittest.TestCase):
         event=self.event(owner='B',controller='B')
         for scope in (Scope.OPPONENT_CARD,Scope.OPPONENT_CREATURE_CARD,Scope.OPPONENT_CONTROLLED_CREATURE):
             self.assertTrue(condition_matches(self.effect(scope,'A').conditions,event));self.assertFalse(condition_matches(self.effect(scope,'B').conditions,event))
-        for scope in Scope:self.assertFalse(condition_matches(self.effect(scope).conditions,self.event(destination='hand')))
+        for scope in Scope:
+            conditions = GraveyardExileSpec(scope).conditions("A", source_ref="s", logical_id="s:1")
+            self.assertFalse(condition_matches(conditions, self.event(destination="hand")))
     def test_legacy_counter_handler_and_old_dataclass_wire_fields_are_unchanged(self):
         from quorune.compiler.zone_templates import static_zone_destination_replacement_handler
         text="If a card would be put into an opponent's graveyard from anywhere, instead exile it with a void counter on it."
@@ -202,19 +215,21 @@ class GraveyardExileRegistrationTests(unittest.TestCase):
     def test_six_complete_originals_close_normally_while_result_and_sibling_neighbors_remain_unready(self):
         registry=load_default_capability_registry();semantics=SemanticRegistry()
         # The current catalog closes Dauthi's void-counter play and both of Liesa's graveyard abilities.
-        ready_cards = (*CANDIDATES, 'Dauthi Voidwalker', 'Liesa, Forgotten Archangel')
+        ready_cards = (*CANDIDATES, 'Dauthi Voidwalker', 'Liesa, Forgotten Archangel', EXILE_SOURCE)
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/'originals.sqlite3';build_fixture_database([FIXTURE],path)
             with CardDatabase(path) as db:
-                for name in (*ready_cards, 'Kalitas, Traitor of Ghet'):
+                for name in ready_cards:
                     with self.subTest(name=name):
                         card=db.lookup(name,fuzzy=False);register_generated_programs(db,semantics,(card,),trust_level='provisional',capability_registry=registry,
                             capability_profile='commander_review',promote_exact_runtime_handlers=True,promote_exact_trigger_programs=True,
                             promote_exact_effect_programs=True,promote_exact_capability_declarations=True)
                         program=compile_best_available_card_program(db,card,semantic_registry=semantics,capability_registry=registry,capability_profile='commander_review')
                         bound=bind_card_program_runtime(program,capability_registry=registry,profile='commander_review')
-                        if name == 'Kalitas, Traitor of Ghet':
-                            self.assertIn('trust_basis:unresolved', bound['blockers'])
+                        if name == EXILE_SOURCE:
+                            self.assertEqual("e1cfd1cb-44a5-429f-a5c1-e6d29bad1c71", card.oracle_id)
+                            self.assertEqual(4, len(db.rulings(card)))
+                            self.assertFalse(bound["blockers"])
                         self.assertEqual(name in ready_cards,bool(bound['strict_capability_ready'] and bound['trust_basis']=='capability_closed'),(name, bound['blockers']))
 
 class GraveyardExileGameplayTests(unittest.TestCase):
@@ -235,7 +250,34 @@ class GraveyardExileGameplayTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'qualified-exile.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',FIXTURE],path)
+        witnesses = {
+            "activation-paid-result-slot": {"Darksteel Myr", "Stifle", "Vedalken Orrery"},
+            "fixed-qualified-stack-copy": {"Lithoform Engine"},
+            "grouped-trample-damage": {"Fog", "Soul's Fire"},
+            "amplify": {"Changeling Outcast"},
+            "conditional-exile": {"Generic Kindred Zombie Enchantment"},
+            "damage-death-exile": {"Authority of the Consuls"},
+            "announced-reinforce": {"Solemnity"},
+            "announced-populate": {"Soul Warden"},
+            "additional-conditional-modifier": {"Parallel Lives"},
+            "bounded-hand-cast": {"Rule of Law"},
+            "activation-paid-creature-subtype": {"Cloudshift"},
+            "prepared-power-damage": {"Warstorm Surge"},
+            "targeted-spell-cost": {"Dismember"},
+        }
+        # Retain only the needed originals, with their matching pinned rulings.
+        payload = {"schema_version": 1, "cards": [], "rulings": []}
+        for fixture, names in witnesses.items():
+            data = json.loads(FIXTURE.with_name(fixture + "-cards.json").read_text(encoding="utf-8"))
+            cards = [card for card in data["cards"] if card.get("name") in names]
+            if {card["name"] for card in cards} != names:
+                raise ValueError("Incomplete graveyard exile witnesses")
+            identities = {card["oracle_id"] for card in cards}
+            payload["cards"].extend(cards)
+            payload["rulings"].extend(row for row in data["rulings"] if row["oracle_id"] in identities)
+        subset = path.with_suffix(".json")
+        subset.write_text(json.dumps(payload), encoding="utf-8")
+        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json', FIXTURE, subset], path)
         finish_bound_native_database(cls, path, deck_name='Qualified graveyard exile')
     tearDownClass = native_database_teardown(temporary_attribute='temp')
     def closed(self,s,card):
@@ -413,9 +455,9 @@ class GraveyardExileGameplayTests(unittest.TestCase):
         self.replay(s,load=True)
 
     def test_actual_whole_and_card_only_replacements_preserve_token_carrier_component_scope(self):
-        for name in ('Rest in Peace','Leyline of the Void','Anafenza, the Foremost'):
+        for name in ('Rest in Peace','Leyline of the Void','Anafenza, the Foremost', EXILE_SOURCE):
             with self.subTest(source=name):
-                s=self.start(929130+CANDIDATES.index(name));source=self.add(s.engine,name,ref='merged-scope-source');self.closed(s,source)
+                s=self.start(929130+(*CANDIDATES, EXILE_SOURCE).index(name));source=self.add(s.engine,name,ref='merged-scope-source');self.closed(s,source)
                 part=self.add(s.engine,'Vulpikeet',seat='B',zone='hand');self.closed(s,part)
                 create=self.add(s.engine,'Raise the Alarm',seat='B',zone='hand');kill=self.add(s.engine,'Murder',zone='hand')
                 artist=self.add(s.engine,'Blood Artist',seat='C');self.closed(s,artist)
@@ -431,7 +473,7 @@ class GraveyardExileGameplayTests(unittest.TestCase):
                 self.assertTrue(s.state.cards[root.object_id].is_token);self.assertEqual(2,len(s.state.cards[root.object_id].permanent_composition.parts))
                 self.cast(s,kill,[root.ref]);decision=self.resolve(s)
                 if decision is not None and decision.kind=='semantic.choice':
-                    chooser='B' if name=='Anafenza, the Foremost' else 'A'
+                    chooser='B' if name in ('Anafenza, the Foremost', EXILE_SOURCE) else 'A'
                     ctx=s.packet('pilot:'+chooser,full=True)['decision']['ctx']
                     self.assertEqual('composition_departure_order',ctx['operation'])
                     result=s.act('pilot:'+chooser,{'action_id':'choose','cards':[root.ref,part.ref]});self.assertTrue(result.ok,result.summary);decision=self.resolve(s)
@@ -440,8 +482,10 @@ class GraveyardExileGameplayTests(unittest.TestCase):
                     self.assertEqual('semantic.target',decision.kind);self.assertEqual(['C'],decision.actors)
                     result=s.act('pilot:C',{'action_id':'choose','targets':['A']});self.assertTrue(result.ok,result.summary);self.assertIsNone(self.resolve(s))
                 else:self.assertIsNone(decision)
-                self.assertEqual('graveyard' if name=='Anafenza, the Foremost' else 'exile',s.state.cards[part.object_id].zone)
+                self.assertEqual('graveyard' if name in ('Anafenza, the Foremost', EXILE_SOURCE) else 'exile',s.state.cards[part.object_id].zone)
                 self.assertEqual('outside',s.state.cards[root.object_id].zone)
+                if name == EXILE_SOURCE:
+                    self.assertFalse(self._zombies(s))
                 self.assertEqual((39,41) if dies else (40,40),(s.state.players['A'].life,s.state.players['C'].life));self.replay(s,load=True)
     def test_departure_filters_read_the_actual_counter_names_and_power_before_the_move(self):
         cases = (
@@ -702,3 +746,639 @@ class GraveyardExileGameplayTests(unittest.TestCase):
         missing=replace(p,coverage=(),capability_dependencies=deps,capability_closure=self.registry.closure(deps,profile='commander_review').to_dict())
         bound=bind_semantic_program_runtime(missing,capability_registry=self.registry,profile='commander_review')
         self.assertFalse(bound['strict']);self.assertIn('capability:undeclared_runtime_dependency:'+CAP,bound['blockers'])
+
+
+    def _zombies(self, game):
+        return [card for card in game.state.cards.values() if card.zone == "battlefield" and card.is_token
+                and card.printed_name == "Zombie Token"]
+
+    def _activation(self, game, source):
+        self.priority(game, "A")
+        rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        return next(row for row in rows if row["id"].startswith("activate:" + source.ref + ":"))
+
+    def _pay(self, game, source, cost):
+        action = self._activation(game, source)
+        command = {"action_id": action["id"], "pay": "auto", "cost_cards": [cost.ref]}
+        self.reject(game, command, "B")
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("activated_ability", game.state.stack[-1].kind)
+        return game.state.stack[-1]
+
+    def test_exilezombie_casting_identity_and_legend(self):
+        self.deck = DeckDefinition("Exile source", [DeckEntry(EXILE_SOURCE, 1, "commander"),
+                                   DeckEntry("Generic Bound Plains", 30)], [EXILE_SOURCE])
+        game = self.start(929201)
+        commander = next(card for card in game.state.cards.values() if card.owner == "A" and card.is_commander)
+        second = self.add(game.engine, EXILE_SOURCE, zone="hand", ref="second-legend")
+        self.closed(game, second)
+        self.prepare(game, mana={"B": 4, "C": 4})
+        self.checkpoint(game)
+        self.cast(game, commander)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(1, game.state.players["A"].commander_casts[commander.oracle_id])
+        current = game.state.cards[commander.object_id]
+        data = game.engine._effective_card_data(current)
+        self.assertEqual(("Legendary Creature — Vampire Warrior", ["B"]), (data["type_line"], list(data["colors"])))
+        self.assertEqual([3, 4], [game.engine._numeric_stat(current.object_id, key) for key in ("power", "toughness")])
+        self.assertIn("lifelink", game.engine._combat_keywords(current))
+        self.cast(game, second)
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self.assertEqual("state.legend", self.resolve(game).kind)
+        game = self.replay(game, load=True)
+        result = game.act("pilot:A", {"action_id": "choose", "card": commander.ref})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("graveyard", game.state.cards[second.object_id].zone)
+        self.assertFalse(self._zombies(game))
+        self.replay(game, load=True)
+
+    def test_exilezombie_illegal_cast_and_payment(self):
+        for index, mode in enumerate(("mana", "timing", "prohibited")):
+            with self.subTest(mode=mode):
+                game = self.start(929210 + index)
+                source = self.add(game.engine, EXILE_SOURCE, zone="hand")
+                if mode == "prohibited":
+                    self.add(game.engine, "Rule of Law")
+                    spell = self.add(game.engine, "Shock", zone="hand")
+                self.prepare(game, active="B" if mode == "timing" else "A",
+                             mana={"C": 4, "B": 1 if mode == "mana" else 2, "R": 1})
+                self.checkpoint(game)
+                if mode == "prohibited":
+                    self.cast(game, spell, ["B"])
+                    self.assertIsNone(self.resolve(game))
+                self.priority(game, "A")
+                command = {"action_id": "cast:" + source.ref, "pay": "auto"}
+                self.reject(game, command, "C")
+                self.reject(game, command, "A")
+                self.assertEqual("hand", game.state.cards[source.object_id].zone)
+
+    def test_exilezombie_damage_lifelink(self):
+        import test_combat_prevention_source_scopes as combat
+
+        for combat_damage in (False, True):
+            game = self.start(929214 + combat_damage)
+            source = self.add(game.engine, EXILE_SOURCE)
+            source.acquired_control_turn_count = -1
+            source.temporary_keywords.append("Lifelink")
+            fire = self.add(game.engine, "Soul's Fire", zone="hand")
+            self.ready(game)
+            if combat_damage:
+                combat.CombatPreventionSourceRuntimeTests.attack(self, game, "A", [(source, "B")])
+                self.advance(game, lambda g: g.state.phase == "postcombat_main")
+            else:
+                self.cast(game, fire, [source.ref, "B"])
+                self.assertIsNone(self.resolve(game))
+            self.assertEqual([43, 37], [game.state.players[seat].life for seat in "AB"])
+            self.replay(game, load=True)
+
+    def test_exilezombie_prevention_control_and_lki(self):
+        import test_combat_prevention_source_scopes as combat
+
+        game = self.start(929216)
+        source = self.add(game.engine, EXILE_SOURCE, seat="B")
+        steal = self.add(game.engine, "Act of Treason", zone="hand")
+        fog = self.add(game.engine, "Fog", zone="hand")
+        fire = self.add(game.engine, "Soul's Fire", zone="hand")
+        self.ready(game)
+        self.cast(game, steal, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.cast(game, fire, [source.ref, "C"])
+        self.assertIsNone(self.resolve(game))
+        self.cast(game, fog)
+        self.assertIsNone(self.resolve(game))
+        combat.CombatPreventionSourceRuntimeTests.attack(self, game, "A", [(source, "B")])
+        self.advance(game, lambda g: g.state.phase == "postcombat_main")
+        self.assertEqual([43, 40, 37], [game.state.players[seat].life for seat in "ABC"])
+        self.replay(game, load=True)
+
+        game = self.start(929217)
+        self.add(game.engine, "Warstorm Surge")
+        source = self.add(game.engine, EXILE_SOURCE, zone="hand")
+        bounce = self.add(game.engine, "Unsummon", zone="hand")
+        self.ready(game)
+        self.cast(game, source)
+        self.assertEqual("semantic.target", self.resolve(game).kind)
+        result = game.act("pilot:A", {"action_id": "choose", "targets": ["C"]})
+        self.assertTrue(result.ok, result.summary)
+        self.cast(game, bounce, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        self.assertEqual([43, 37], [game.state.players[seat].life for seat in "AC"])
+        self.replay(game, load=True)
+
+    def test_exilezombie_scope_controller_types_and_zones(self):
+        spec = validate_direct_token_descriptor(graveyard_exile_template(DIRECT_TEXT)[1])
+        event = GraveyardExileModelTests.event
+        for owner, controller, kind, origin, types, destination, expected in (
+            ("A", "B", "card", "battlefield", ("creature",), "graveyard", True),
+            ("C", "D", "card", "battlefield", ("land", "creature"), "graveyard", True),
+            ("B", "A", "card", "battlefield", ("creature",), "graveyard", False),
+            ("B", "B", "noncard", "battlefield", ("creature",), "graveyard", False),
+            ("B", "B", "card", "battlefield", ("enchantment", "aura"), "graveyard", False),
+            ("B", None, "card", "hand", ("creature",), "graveyard", False),
+            ("B", None, "card", "library", ("creature",), "graveyard", False),
+            ("C", "C", "card", "battlefield", ("creature",), "hand", False),
+            ("D", "D", "card", "battlefield", ("creature",), "exile", False),
+        ):
+            with self.subTest(owner=owner, controller=controller, origin=origin, destination=destination, types=types):
+                proposal = event(self, kind, origin, types, owner, controller, destination)
+                self.assertEqual(expected, condition_matches(spec.conditions("A"), proposal))
+        for owner, thief in (("A", "B"), ("B", "A")):
+            game = self.start(929220 + (owner == "B"))
+            self.add(game.engine, EXILE_SOURCE)
+            victim = self.add(game.engine, "Grizzly Bears", seat=owner)
+            steal = self.add(game.engine, "Act of Treason", seat=thief, zone="hand")
+            kill = self.add(game.engine, "Murder", zone="hand")
+            game.state.players["A"].mana_pool.update({"B": 3})
+            self.ready(game, actor=thief, active=thief)
+            self.cast(game, steal, [victim.ref], seat=thief)
+            self.assertIsNone(self.resolve(game))
+            self.cast(game, kill, [victim.ref])
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual("exile" if thief == "B" else "graveyard", game.state.cards[victim.object_id].zone)
+            self.assertEqual(int(thief == "B"), len(self._zombies(game)))
+            self.replay(game, load=True)
+
+    def test_exilezombie_source_activity_and_merged_objects(self):
+        from quorune.phasing_model import PhasingRecord
+
+        for phased in (False, True):
+            game = self.start(929222 + phased)
+            source = self.add(game.engine, EXILE_SOURCE)
+            victim = self.add(game.engine, "Grizzly Bears", seat="B")
+            kill = self.add(game.engine, "Murder", zone="hand")
+            frog = self.add(game.engine, "Turn to Frog", zone="hand")
+            if phased:
+                source.phased_out = True
+                source.phasing_record = PhasingRecord("A")
+            self.ready(game)
+            if not phased:
+                self.cast(game, frog, [source.ref])
+                self.assertIsNone(self.resolve(game))
+            self.cast(game, kill, [victim.ref])
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual("graveyard", game.state.cards[victim.object_id].zone)
+            self.assertFalse(self._zombies(game))
+            self.replay(game, load=True)
+        subject = GraveyardExileModelTests.event(self, kind="noncard").to_dict()
+        subject["payload"][COMPONENTS_FIELD] = [CardZoneComponent("part", "part@0", "part-ref").to_dict()]
+        event = ReplaceableEvent.from_dict(subject)
+        spec = validate_direct_token_descriptor(direct_token_descriptor())
+        effect = SimpleNamespace(event_kind="zone.change", conditions=spec.conditions("A"))
+        self.assertIs(event, replacement_condition_event(event, effect))
+        self.assertFalse(condition_matches(effect.conditions, event))
+
+    def test_exilezombie_exile_token_and_observers(self):
+        game = self.start(929224)
+        source = self.add(game.engine, EXILE_SOURCE)
+        self.closed(game, source)
+        victim = self.add(game.engine, "Doomed Traveler", seat="B")
+        self.add(game.engine, "Soul Warden", seat="C")
+        self.add(game.engine, "Blood Artist", seat="D")
+        removal = self.add(game.engine, "Murder", zone="hand")
+        self.ready(game)
+        self.cast(game, removal, [victim.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("exile", game.state.cards[victim.object_id].zone)
+        zombie, = [card for card in game.state.cards.values() if card.zone == "battlefield" and card.is_token]
+        self.assertEqual(("Zombie Token", "A", "A"), (zombie.printed_name, zombie.owner, zombie.controller))
+        data = game.engine._effective_card_data(zombie)
+        self.assertEqual(["B"], list(data["colors"]))
+        self.assertIn("Creature — Zombie", data["type_line"])
+        self.assertEqual([2, 2], [game.engine._numeric_stat(zombie.object_id, key) for key in ("power", "toughness")])
+        self.assertEqual([40, 40, 41, 40], [game.state.players[seat].life for seat in "ABCD"])
+        self.assertEqual(1, sum(event.code == "token.create" for event in game.state.events))
+        self.assertFalse(game.state.stack)
+        self.replay(game, load=True)
+
+    def test_exilezombie_token_dies_and_commander(self):
+        game = self.start(929225)
+        self.add(game.engine, EXILE_SOURCE)
+        self.add(game.engine, "Blood Artist", seat="C")
+        raise_spell = self.add(game.engine, "Raise the Alarm", seat="B", zone="hand")
+        burn = self.add(game.engine, "Shock", zone="hand")
+        game.state.players["B"].mana_pool.update({"W": 2})
+        self.ready(game)
+        self.cast(game, raise_spell, seat="B")
+        self.assertIsNone(self.resolve(game))
+        soldier = next(card for card in game.state.cards.values() if card.is_token and card.controller == "B")
+        self.cast(game, burn, [soldier.ref])
+        self.assertEqual("semantic.target", self.resolve(game).kind)
+        self.assertEqual("outside", game.state.cards[soldier.object_id].zone)
+        self.assertFalse(self._zombies(game))
+        self.assertTrue(game.act("pilot:C", {"action_id": "choose", "targets": ["B"]}).ok)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(39, game.state.players["B"].life)
+        self.replay(game, load=True)
+
+        self.deck = DeckDefinition("Commander exile", [DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
+                                   DeckEntry("Generic Bound Plains", 30)], ["Isamaru, Hound of Konda"])
+        game = self.start(929226)
+        self.add(game.engine, EXILE_SOURCE, seat="B")
+        commander = next(card for card in game.state.cards.values() if card.owner == "A" and card.is_commander)
+        removal = self.add(game.engine, "Murder", zone="hand")
+        self.ready(game)
+        self.cast(game, commander)
+        self.assertIsNone(self.resolve(game))
+        self.cast(game, removal, [commander.ref])
+        self.assertEqual("state.commander_zone", self.resolve(game).kind)
+        self.assertEqual("exile", game.state.cards[commander.object_id].zone)
+        self.assertEqual(["B"], [card.controller for card in self._zombies(game)])
+        game = self.replay(game, load=True)
+        command = {"action_id": "command", "choice": "command"}
+        self.reject(game, command, "B")
+        self.assertTrue(game.act("pilot:A", command).ok)
+        self.assertEqual("command", game.state.cards[commander.object_id].zone)
+        self.assertEqual(1, len(self._zombies(game)))
+        self.replay(game, load=True)
+
+    def test_exilezombie_token_entry_modifiers(self):
+        game = self.start(929227)
+        self.add(game.engine, EXILE_SOURCE)
+        self.add(game.engine, "Parallel Lives")
+        self.add(game.engine, "Authority of the Consuls", seat="C")
+        body = self.add(game.engine, "Grizzly Bears", seat="B")
+        kill = self.add(game.engine, "Murder", zone="hand")
+        self.ready(game)
+        self.cast(game, kill, [body.ref])
+        decision = self.resolve(game)
+        self.assertEqual(("trigger.order", ["C"]), (decision.kind, decision.actors))
+        self.assertEqual("exile", game.state.cards[body.object_id].zone)
+        self.assertEqual([True, True], [card.tapped for card in self._zombies(game)])
+        self.assertEqual(40, game.state.players["C"].life)
+        game = self.replay(game, load=True)
+        triggers = game.packet("pilot:C", full=True)["decision"]["ctx"]["triggers"]
+        self.assertEqual(2, len(triggers))
+        self.assertTrue(all("Authority of the Consuls" in row["label"] for row in triggers))
+        order = [row["id"] for row in reversed(triggers)]
+        self.assertEqual(2, len(set(order)))
+        command = {"action_id": "order", "triggers": order}
+        self.reject(game, command, "A")
+        result = game.act("pilot:C", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(42, game.state.players["C"].life)
+        self.replay(game, load=True)
+
+        game = self.start(929229)
+        self.add(game.engine, EXILE_SOURCE)
+        self.add(game.engine, "Parallel Lives", ref="double-one")
+        self.add(game.engine, "Parallel Lives", ref="double-two")
+        body = self.add(game.engine, "Grizzly Bears", seat="B")
+        kill = self.add(game.engine, "Murder", zone="hand")
+        self.ready(game)
+        self.cast(game, kill, [body.ref])
+        self.assertEqual("replacement.order", self.resolve(game).kind)
+        self.assertEqual("battlefield", game.state.cards[body.object_id].zone)
+        self.assertFalse(self._zombies(game))
+        game = self.replay(game, load=True)
+        options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        self.assertEqual(2, len(options))
+        selection = {"action_id": "choose", "replacement": options[1]["id"]}
+        self.reject(game, selection, "B")
+        accepted = game.act("pilot:A", selection)
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("exile", game.state.cards[body.object_id].zone)
+        self.assertEqual(4, len(self._zombies(game)))
+        self.replay(game, load=True)
+
+    def test_exilezombie_simultaneous_mixed_deaths(self):
+        game = self.start(929228)
+        source = self.add(game.engine, EXILE_SOURCE, ref="00-exile-source")
+        own = self.add(game.engine, "Grizzly Bears", ref="own-bear")
+        artifact = self.add(game.engine, "Sol Ring", seat="D")
+        victims = [self.add(game.engine, "Grizzly Bears", ref="victim-" + seat, seat=seat) for seat in "BCD"]
+        raise_spell = self.add(game.engine, "Raise the Alarm", zone="hand", seat="C")
+        wipe = self.add(game.engine, "Akroma's Vengeance", zone="hand")
+        game.state.players["C"].mana_pool.update({"W": 2})
+        self.ready(game)
+        self.cast(game, raise_spell, seat="C")
+        self.assertIsNone(self.resolve(game))
+        soldiers = [card for card in game.state.cards.values() if card.is_token]
+        self.assertEqual(2, len(soldiers))
+        self.cast(game, wipe)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(["graveyard"] * 3, [game.state.cards[c.object_id].zone for c in (source, own, artifact)])
+        self.assertEqual(["exile"] * 3, [game.state.cards[c.object_id].zone for c in victims])
+        self.assertEqual(["outside"] * 2, [game.state.cards[c.object_id].zone for c in soldiers])
+        self.assertEqual(["A"] * 3, [card.controller for card in self._zombies(game)])
+        self.replay(game, load=True)
+
+    def test_exilezombie_state_actions_and_sacrifice(self):
+        for index, (name, creature, expected) in enumerate((
+            ("Village Rites", "Grizzly Bears", "exile"), ("Shock", "Grizzly Bears", "exile"),
+            ("Dismember", "Darksteel Myr", "exile"), ("Murder", "Darksteel Myr", "battlefield"),
+        )):
+            with self.subTest(spell=name):
+                game = self.start(929230 + index)
+                self.add(game.engine, EXILE_SOURCE, seat="B")
+                victim = self.add(game.engine, creature)
+                spell = self.add(game.engine, name, zone="hand")
+                self.ready(game)
+                if name == "Village Rites":
+                    self.cast_extra(game, spell, sacrifice_cards=[victim.ref])
+                    self.assertEqual(1, len(self._zombies(game)))
+                    self.assertEqual("stack", game.state.cards[spell.object_id].zone)
+                elif name == "Dismember":
+                    self.priority(game, "A")
+                    actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                    offer = next(row for row in actions if row["id"] == "cast:" + spell.ref)
+                    price, = (row for row in offer["cost_options"] if row["requirements"]["B"] == 0)
+                    self.assertEqual(1, price["requirements"]["GENERIC"])
+                    self.cast_extra(game, spell, [victim.ref], cost_option=price["id"])
+                    self.assertEqual(36, game.state.players["A"].life)
+                else:
+                    self.cast(game, spell, [victim.ref])
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(expected, game.state.cards[victim.object_id].zone)
+                self.assertEqual(int(expected == "exile"), len(self._zombies(game)))
+                self.replay(game, load=True)
+
+    def test_exilezombie_competing_sources_and_recheck(self):
+        for index, (other, winner) in enumerate(((EXILE_SOURCE, "A"), (EXILE_SOURCE, "C"),
+                                                 ("Rest in Peace", None), ("Rest in Peace", "A"))):
+            with self.subTest(other=other, winner=winner):
+                game = self.start(929240 + index)
+                first = self.add(game.engine, EXILE_SOURCE, ref="first-source")
+                second = self.add(game.engine, other, seat="C", ref="second-source")
+                victim = self.add(game.engine, "Grizzly Bears", seat="B")
+                kill = self.add(game.engine, "Murder", zone="hand")
+                self.ready(game)
+                self.cast(game, kill, [victim.ref])
+                self.assertEqual("replacement.order", self.resolve(game).kind)
+                self.assertEqual(["pilot:B"], game.pending_principals())
+                self.assertFalse(self._zombies(game))
+                game = self.replay(game, load=True)
+                rows = game.packet("pilot:B", full=True)["decision"]["ctx"]["options"]
+                self.assertEqual(2, len(rows))
+                ref = first.ref if winner == "A" else second.ref
+                selected = next(row["id"] for row in rows if ":" + ref + ":" in row["id"])
+                command = {"action_id": "choose", "replacement": selected}
+                self.reject(game, command, "A")
+                result = game.act("pilot:B", command)
+                self.assertTrue(result.ok, result.summary)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("exile", game.state.cards[victim.object_id].zone)
+                self.assertEqual([] if winner is None else [winner], [card.controller for card in self._zombies(game)])
+                self.replay(game, load=True)
+
+    def test_exilezombie_reflexive_neighbor_and_old_readers(self):
+        from quorune.rules.zone_replacement_token_trigger import HANDLER as trigger, parse_descriptor
+
+        old = graveyard_exile_template(TEXTS[5] + " When you do, create a 2/2 green Wolf creature token.")[1]
+        self.assertEqual(trigger, old["handler_id"])
+        self.assertEqual(parse_descriptor(old), parse_descriptor(json.loads(json.dumps(old))))
+        direct = graveyard_exile_template(DIRECT_TEXT)[1]
+        self.assertEqual(DIRECT_TOKEN_HANDLER, direct["handler_id"])
+        self.assertNotIn("token_consequence", direct)
+        self.assertEqual(Scope.OPPONENT_CONTROLLED_NONTOKEN_CREATURE,
+                         validate_direct_token_descriptor(json.loads(json.dumps(direct))).scope)
+        for parser, rejected in ((parse_descriptor, direct), (validate_direct_token_descriptor, old),
+                                 (GraveyardExileSpec.from_descriptor, direct)):
+            with self.assertRaises(ValueError):
+                parser(rejected)
+        for text in TEXTS:
+            legacy = graveyard_exile_template(text)[1]
+            self.assertEqual(legacy, GraveyardExileSpec.from_descriptor(json.loads(json.dumps(legacy))).descriptor())
+
+
+    def test_exilezombie_activation_cost_and_offers(self):
+        game = self.start(929245)
+        source = self.add(game.engine, EXILE_SOURCE)
+        vampire = self.add(game.engine, "Blood Artist")
+        changeling = self.add(game.engine, "Changeling Outcast")
+        kindred = self.add(game.engine, "Generic Kindred Zombie Enchantment")
+        wrong = self.add(game.engine, "Grizzly Bears")
+        foreign = self.add(game.engine, "Blood Artist", seat="C", ref="foreign-vampire")
+        stale = self.add(game.engine, "Blood Artist", zone="graveyard", ref="past-vampire")
+        self.prepare(game, mana={"C": 2, "B": 1})
+        self.checkpoint(game)
+        action = self._activation(game, source)
+        legal = action["cost_summary"]["choose_cost"][0]["legal_refs"]
+        self.assertCountEqual([vampire.ref, changeling.ref, kindred.ref], legal)
+        self.assertFalse(action.get("target_schema"))
+        for refs in ([], [source.ref], [foreign.ref], [wrong.ref], [stale.ref], [vampire.ref, kindred.ref],
+                     [changeling.ref, changeling.ref]):
+            self.reject(game, {"action_id": action["id"], "pay": "auto", "cost_cards": refs}, "A")
+        self.reject(game, {"action_id": action["id"], "pay": "manual", "payment": {},
+                           "cost_cards": [kindred.ref]}, "A")
+        self._pay(game, source, kindred)
+        self.assertEqual("graveyard", game.state.cards[kindred.object_id].zone)
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self.assertEqual(0, game.state.cards[source.object_id].counters.get("+1/+1", 0))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(2, game.state.cards[source.object_id].counters["+1/+1"])
+        self.replay(game, load=True)
+
+    def test_exilezombie_sacrifice_exclusions_and_replacements(self):
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+        from quorune.continuous_effect_state import commit_continuous_effect
+        from quorune.sacrifice_prohibition_model import ResolvedSacrificeProhibition
+
+        game = self.start(929246)
+        source = self.add(game.engine, EXILE_SOURCE)
+        self.add(game.engine, "Rest in Peace")
+        blocked = self.add(game.engine, "Blood Artist")
+        allowed = self.add(game.engine, "Changeling Outcast")
+        commit_continuous_effect(game.state, ResolvedSacrificeProhibition(
+            "no-sacrifice", game.engine._next_zone_timestamp(),
+            ContinuousObjectIdentity(blocked.object_id, blocked.logical_object_id),
+        ))
+        self.ready(game)
+        action = self._activation(game, source)
+        self.assertEqual([allowed.ref], action["cost_summary"]["choose_cost"][0]["legal_refs"])
+        self.reject(game, {"action_id": action["id"], "pay": "auto", "cost_cards": [blocked.ref]}, "A")
+        self._pay(game, source, allowed)
+        self.assertEqual("exile", game.state.cards[allowed.object_id].zone)
+        self.assertFalse(self._zombies(game))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(2, game.state.cards[source.object_id].counters["+1/+1"])
+        self.replay(game, load=True)
+
+        game = self.start(929247)
+        source = self.add(game.engine, EXILE_SOURCE)
+        victim = self.add(game.engine, "Grizzly Bears", seat="C")
+        kill = self.add(game.engine, "Murder", zone="hand")
+        self.ready(game)
+        self.cast(game, kill, [victim.ref])
+        self.assertIsNone(self.resolve(game))
+        token, = self._zombies(game)
+        self._pay(game, source, token)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("outside", game.state.cards[token.object_id].zone)
+        self.assertEqual(2, game.state.cards[source.object_id].counters["+1/+1"])
+        self.replay(game, load=True)
+
+    def test_exilezombie_counter_resolution_and_modifiers(self):
+        for index, (modifier, expected) in enumerate((("Generic Bound Counter Doubler", 4), ("Solemnity", 0),
+                                                        ("Control Magic", 2))):
+            with self.subTest(modifier=modifier):
+                game = self.start(929250 + index)
+                source = self.add(game.engine, EXILE_SOURCE)
+                cost = self.add(game.engine, "Generic Kindred Zombie Enchantment")
+                if modifier == "Control Magic":
+                    self.add(game.engine, "Vedalken Orrery", seat="B")
+                    steal = self.add(game.engine, modifier, seat="B", zone="hand")
+                    game.state.players["B"].mana_pool.update({"U": 4})
+                else:
+                    self.add(game.engine, modifier)
+                self.ready(game)
+                self._pay(game, source, cost)
+                if modifier == "Control Magic":
+                    self.cast(game, steal, [source.ref], seat="B")
+                self.assertIsNone(self.resolve(game))
+                current = game.state.cards[source.object_id]
+                self.assertEqual("B" if modifier == "Control Magic" else "A", current.controller)
+                self.assertEqual(expected, current.counters.get("+1/+1", 0))
+                self.replay(game, load=True)
+
+    def test_exilezombie_copied_countered_or_departed_source(self):
+        for index, (name, expected) in enumerate((("Lithoform Engine", 4), ("Stifle", 0),
+                                                  ("Unsummon", 0), ("Cloudshift", 0))):
+            with self.subTest(response=name):
+                game = self.start(929255 + index)
+                source = self.add(game.engine, EXILE_SOURCE)
+                cost = self.add(game.engine, "Generic Kindred Zombie Enchantment")
+                response = self.add(game.engine, name, zone="battlefield" if name == "Lithoform Engine" else "hand")
+                self.ready(game)
+                identity = source.logical_object_id
+                item = self._pay(game, source, cost)
+                if name == "Lithoform Engine":
+                    self.priority(game, "A")
+                    rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                    row = next(row for row in rows if row["id"].startswith("activate:" + response.ref + ":")
+                               and item.ref in json.dumps(row.get("target_schema")))
+                    result = game.act("pilot:A", {"action_id": row["id"], "targets": [item.ref], "pay": "auto"})
+                    self.assertTrue(result.ok, result.summary)
+                else:
+                    self.cast(game, response, [item.ref if name == "Stifle" else source.ref])
+                self.assertIsNone(self.resolve(game))
+                current = game.state.cards[source.object_id]
+                if name in {"Cloudshift", "Unsummon"}:
+                    self.assertNotEqual(identity, current.logical_object_id)
+                self.assertEqual(expected, current.counters.get("+1/+1", 0))
+                self.assertEqual("graveyard", game.state.cards[cost.object_id].zone)
+                self.assertEqual(1, game.state.cards[cost.object_id].zone_change_counter)
+                if name == "Lithoform Engine":
+                    self.assertEqual(1200 - 5, sum(game.state.players["A"].mana_pool.values()))
+                self.replay(game, load=True)
+
+    def test_exilezombie_authority_and_privacy(self):
+        game = self.start(929260)
+        source = self.add(game.engine, EXILE_SOURCE)
+        cost = self.add(game.engine, "Generic Kindred Zombie Enchantment")
+        secret = self.add(game.engine, "Generic Bound Growth", seat="D", zone="hand", ref="hidden-under-test")
+        self.ready(game)
+        action = self._activation(game, source)
+        command = {"action_id": action["id"], "pay": "auto", "cost_cards": [cost.ref]}
+        from quorune import CommandEnvelope, GameService, PROTOCOL_VERSION
+        from quorune.record import authoritative_state_hash
+
+        service = GameService(game)
+        packet = service.observe("pilot:A", full=True)
+        decision = packet["decision"]
+        envelope = CommandEnvelope(
+            protocol_version=PROTOCOL_VERSION, game_id=game.state.game_id, command_id="foreign-cost",
+            decision_id=decision["id"], action_id=action["id"], capability=decision["cap"],
+            expected_view_revision=packet["view_revision"], choices={"cost_cards": [cost.ref], "pay": "auto"},
+        )
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(service.command(envelope, principal="pilot:D").ok)
+        forged = replace(envelope, command_id="forged-cost", capability=decision["cap"] + "-invalid")
+        self.assertFalse(service.command(forged, principal="pilot:A").ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.reject(game, {**command, "cost_cards": [secret.ref]}, "A")
+        self._pay(game, source, cost)
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(service.command(replace(envelope, command_id="stale-cost"), principal="pilot:A").ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.reject(game, command, "A")
+        self.assertIsNone(self.resolve(game))
+        self.priority(game, "A")
+        self.reject(game, command, "A")
+        for principal in ("pilot:A", "pilot:B", "pilot:C", "spectator"):
+            self.assertNotIn(secret.ref, str(game.packet(principal, full=True)))
+        self.replay(game, load=True)
+
+    def test_exilezombie_rollback_and_replay(self):
+        from quorune.errors import GameRuleError
+        from quorune.record import authoritative_state_hash
+        from quorune import token_creation
+
+        game = self.start(929261)
+        self.add(game.engine, EXILE_SOURCE)
+        victim = self.add(game.engine, "Doomed Traveler", seat="B")
+        kill = self.add(game.engine, "Murder", zone="hand")
+        self.ready(game)
+        self.cast(game, kill, [victim.ref])
+        original = token_creation._commit_token_object
+        observed = []
+
+        def fault(host, controller, plan):
+            created = original(host, controller, plan)
+            observed.append((host.state.cards[victim.object_id].zone, host.state.cards[created].printed_name))
+            raise GameRuleError("Injected failure after token insertion")
+
+        with patch.object(token_creation, "_commit_token_object", fault):
+            for _ in range(8):
+                principal = game.pending_principals()[0]
+                before = authoritative_state_hash(game.state)
+                result = game.act(principal, {"action_id": "pass"})
+                if not result.ok:
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                    break
+            else:
+                self.fail("No fault reached the resolution boundary")
+        self.assertEqual([("exile", "Zombie Token")], observed)
+        self.assertFalse(self._zombies(game))
+        self.assertEqual("battlefield", game.state.cards[victim.object_id].zone)
+        game = self.replay(game, load=True)
+        result = game.act(principal, {"action_id": "pass"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(1, len(self._zombies(game)))
+        self.assertEqual("exile", game.state.cards[victim.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_exilezombie_source_and_dependency_controls(self):
+        from quorune.semantic_runtime.graveyard_exile import GraveyardExileCreateTokenHandler
+        from quorune.semantic_runtime.context import SemanticNodeError
+
+        game = self.start(929262)
+        source = self.add(game.engine, EXILE_SOURCE)
+        self.closed(game, source)
+        record = self.db.lookup(EXILE_SOURCE)
+        self.assertEqual(["Lifelink", DIRECT_TEXT,
+                          "{2}{B}, Sacrifice another Vampire or Zombie: Put two +1/+1 counters on Kalitas."],
+                         record.oracle_text.splitlines())
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertTrue(all(node.lowerable for node in ir.faces[0].nodes))
+        node = ir.faces[0].nodes[1]
+        self.assertEqual(("front:n2", DIRECT_TEXT), (node.node_id, node.text))
+        self.assertEqual(DIRECT_TOKEN_HANDLER, node.handlers[0]["handler_id"])
+        handler = GraveyardExileCreateTokenHandler()
+        descriptor = direct_token_descriptor()
+        for mutation in ({"handler_id": HANDLER}, {"schema_version": True}, {"unexpected": "token"},
+                         {"subject": GraveyardExileSpec(Scope.OPPONENT_CONTROLLED_CREATURE).to_dict()},
+                         {"creation": {**descriptor["creation"], "quantity": True}},
+                         {"creation": {**descriptor["creation"], "controller": "$owner"}},
+                         {"creation": {**descriptor["creation"], "name": "Spirit Token"}}):
+            with self.assertRaises(SemanticNodeError):
+                handler.validate({**descriptor, **mutation})
+        with self.assertRaises(SemanticNodeError):
+            handler.source_replacement_effect(descriptor, source_ref=source.ref, source_controller="A",
+                                              component_id="component")
+        program = next(p for p in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                       if any(h.get("handler_id") == DIRECT_TOKEN_HANDLER for h in p.handlers))
+        for dependency in DIRECT_TOKEN_DEPENDENCIES:
+            self.assertIn(dependency, program.capability_dependencies)
+            deps = tuple(cap for cap in program.capability_dependencies if cap != dependency)
+            missing = replace(program, coverage=(), capability_dependencies=deps,
+                              capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+            binding = bind_semantic_program_runtime(missing, capability_registry=self.registry,
+                                                     profile="commander_review")
+            self.assertFalse(binding["strict"])
+            self.assertIn("capability:undeclared_runtime_dependency:" + dependency, binding["blockers"])

@@ -788,6 +788,10 @@ def _owned_operation_payload_dependencies(value: Mapping[str, Any]) -> tuple[str
         return _m_mana_value_filter.ManaValueFilter.from_dict(value['mana_value_filter']).capability_dependencies
     if impulse := _m_rules_impulse_access_capability_shapes.declared_impulse_access_dependencies(value) or _m_rules_impulse_access_capability_shapes.next_end_step_impulse_dependencies(value):
         return impulse
+    if "defender_clash" in value:
+        from ..rules.clash import CLASH_CAPABILITY, validate_defender_clash
+        validate_defender_clash(value)
+        return (CLASH_CAPABILITY,)
     if owned_choice := (_m_bounded_hand_cast_model.bounded_hand_cast_payload_dependencies(value)
                         or _m_rules_distinct_sacrifices.distinct_sacrifice_payload_dependencies(value) or _m_drawing_captured_hand.captured_draw_cast_payload_dependencies(value)
                         or _m_dungeon_progress.venture_payload_dependencies(value) or _m_initiative_model.initiative_payload_dependencies(value)

@@ -161,6 +161,10 @@ def announced_x_activation_cost(ability):
 def announced_x_activation_effect(ability, *, source_name, compile_fixed, text):
     if not ability.chooses_activation_x:
         return None
+    from .fixed_top_order_templates import announced_top_order_template
+
+    if order := announced_top_order_template(ability, text):
+        return order
     from .announced_artifact_sacrifice_return import announced_artifact_sacrifice_return_template
 
     if artifact_return := announced_artifact_sacrifice_return_template(ability, text):

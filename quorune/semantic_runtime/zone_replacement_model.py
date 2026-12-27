@@ -3,7 +3,10 @@ from __future__ import annotations
 from ..life_change import PreparedLifeChangeBatch
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from .graveyard_exile import DirectTokenPlan
 
 from ..entry_keyword_grants import EntryKeywordGrant
 from ..discard_effect_origin import DiscardEffectOrigin
@@ -501,6 +504,7 @@ class PreparedZoneChange:
     entry_chosen_card_name: str | None = None
     replacement_life: PreparedLifeChangeBatch | None = None
     entry_admission: BattlefieldEntryAdmission | None = None
+    direct_token_plan: DirectTokenPlan | None = None
 
     @property
     def entry_prohibited(self) -> bool:

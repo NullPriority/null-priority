@@ -6,6 +6,7 @@ from ..ripple_model import RippleSpec,RippleCastSnapshot
 from .library_selection import LibrarySelectionObjectIdentity
 from .ripple import RIPPLE_FIELD,decode_revealed_library_cast,ripple_instruction
 from .revealed_library_cast import (
+    ODD_CAST_SOURCE, odd_library_cast_instruction, uses_odd_library_cast,
     ATTACK_POWER_LOOK_COUNT, MANA_VALUE_CAST_FIELD, AttackingPowerLibraryLook, HandCastRevealSnapshot,
     EnergyActivationLibraryLook, attacking_power_look_instruction, energy_library_look_instruction,
     mana_value_cast_instruction, uses_attacking_power_library_look, uses_energy_library_look,
@@ -18,7 +19,7 @@ _BASE_FIELDS={'op','player',RIPPLE_FIELD,'cast_snapshot'}
 @dataclass(frozen=True,slots=True)
 class RippleResolutionState:
     spec: RippleSpec | None
-    source: RippleCastSnapshot | HandCastRevealSnapshot | AttackingPowerLibraryLook | EnergyActivationLibraryLook
+    source: RippleCastSnapshot | HandCastRevealSnapshot | AttackingPowerLibraryLook | EnergyActivationLibraryLook | str
     stack_ref: str
     looked: tuple[LibrarySelectionObjectIdentity,...]
     stage: str='cast'
@@ -30,8 +31,11 @@ class RippleResolutionState:
         mana_value = self.spec is None and isinstance(self.source, (
             HandCastRevealSnapshot, AttackingPowerLibraryLook, EnergyActivationLibraryLook,
         ))
+        if self.odd_cast and (self.actor is None or self.spec is not None or self.stage != "cast"
+                              or not isinstance(self.looked, tuple) or len(self.looked) != 1):
+            raise ValueError("The odd reveal permits exactly one card, one actor and no bottom stage")
         if (type(self.schema_version) is not int or self.schema_version!=1
-                or not (ripple or mana_value)
+                or not (ripple or mana_value or self.odd_cast)
                 or type(self.stack_ref) is not str or not self.stack_ref or self.stage not in ('cast','bottom')
                 or not isinstance(self.looked,tuple) or len(self.looked)>self.reveal_count
                 or any(not isinstance(i,LibrarySelectionObjectIdentity) for i in self.looked)
@@ -46,6 +50,10 @@ class RippleResolutionState:
         return self.spec is None
 
     @property
+    def odd_cast(self):
+        return type(self.source) is str and self.source == ODD_CAST_SOURCE
+
+    @property
     def private_look(self):
         return isinstance(self.source, (AttackingPowerLibraryLook, EnergyActivationLibraryLook))
 
@@ -55,12 +63,16 @@ class RippleResolutionState:
 
     @property
     def reveal_count(self):
+        if self.odd_cast:
+            return 1
         if self.private_look:
             return ATTACK_POWER_LOOK_COUNT
         return self.source.mana_value if self.casts_once else self.spec.count
 
     def effect(self):
-        if self.energy_look:
+        if self.odd_cast:
+            instruction = odd_library_cast_instruction(actor=self.actor)
+        elif self.energy_look:
             instruction = energy_library_look_instruction(actor=self.actor)
         elif self.private_look:
             instruction = attacking_power_look_instruction(actor=self.actor)
@@ -76,7 +88,7 @@ class RippleResolutionState:
         if not isinstance(effect, Mapping):
             raise ValueError('Revealed-library resolution requires its exact fields')
         fields = _BASE_FIELDS
-        if uses_attacking_power_library_look(effect) or uses_energy_library_look(effect):
+        if uses_attacking_power_library_look(effect) or uses_energy_library_look(effect) or uses_odd_library_cast(effect):
             fields = {"op", "player", MANA_VALUE_CAST_FIELD}
         elif MANA_VALUE_CAST_FIELD in effect:
             fields = (_BASE_FIELDS - {RIPPLE_FIELD}) | {MANA_VALUE_CAST_FIELD}

@@ -19,7 +19,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.loyalty_spell_results import CAPABILITY, HAND_COUNT_COUNTERS_CAPABILITY
 from scripts.build_test_database import build_fixture_database
-from fixture_db_support import attach_fixture_db_deck
+from fixture_db_support import attach_fixture_db_deck, write_fixture_card_subset
 from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
@@ -38,7 +38,11 @@ class FixedLoyaltySpellResultTests(InheritedNativeFixture, unittest.TestCase):
             directory / "jace-theorist-hand-count-cards.json",
             directory / "colorless-nonland-exile-cast-cards.json",
         ]
+        sources.append(write_fixture_card_subset(
+            directory, scratch, "shared-card-records.json", {"Doubling Season", "Stifle"}, by_sorted_key=True,
+        ))
         additional = {
+            "pinned-ci-backfill-part-01-cards.json": {"Fatehold Charm"},
             "bounded-hand-cast-cards.json": {
                 "Wind Drake", "Cyclonic Rift", "Brazen Borrower // Petty Theft", "Plains",
             },
@@ -106,6 +110,195 @@ class FixedLoyaltySpellResultTests(InheritedNativeFixture, unittest.TestCase):
             cards = [row["id"] for row in context["hand"][:context["count"]]]
             result = scenario.accepted_action(self, game.act, principal, {"action_id": "discard", "cards": cards})
         self.fail(f"The next turn for {seat} did not begin")
+
+    from test_controlled_planeswalker_loyalty_grants import ControlledPlaneswalkerLoyaltyGrantTests as _grant
+
+    abilities = _grant.abilities
+    action_id = _grant.action_id
+    offers = _grant.offers
+
+    def _empower_spell(self, seed):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Fatehold Charm", zone="hand")
+        self.assert_closed(game, source)
+        return game, source
+
+    def _resolve_empower(self, game, source):
+        self.prepare(game, mana={"W": 1, "U": 1})
+        self.checkpoint(game)
+        option = self.action(game, "A", source)
+        scenario.accepted_action(self, game.act, "pilot:A",
+            {"action_id": option["id"], "modes": ["mode_1"], "pay": "auto"})
+        return self.resolve(game)
+
+    def test_fatehold_create_before_state_actions(self):
+        game, source = self._empower_spell(182101)
+        physical = self.add(game.engine, "The Theorist, Jace Beleren")
+        physical.counters["loyalty"] = 4
+        self.assertIsNone(self._resolve_empower(game, source))
+        token, = WayOfThePyromancerTests.jaces(self, game)
+        self.assertEqual(2, token.counters["loyalty"])
+        self.assertEqual(4, game.state.cards[physical.object_id].counters["loyalty"])
+        self.assertEqual({-1, -3}, set(self.abilities(game, token)))
+        self.assertEqual({"U"}, set(game.engine._effective_card_data(token)["colors"]))
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.replay(game)
+
+    def test_fatehold_creation_and_counter_replacements(self):
+        from quorune.engine import CommanderEngine
+
+        game, source = self._empower_spell(182102)
+        self.add(game.engine, "Doubling Season")
+        self.assertEqual("semantic.choice", self._resolve_empower(game, source).kind)
+        first, second = WayOfThePyromancerTests.jaces(self, game)
+        self.assertEqual([0, 0], [card.counters.get("loyalty", 0) for card in (first, second)])
+        game = self.replay(game, load=True)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "objects": [second.ref]})
+        survivor, = WayOfThePyromancerTests.jaces(self, game)
+        self.assertEqual((second.object_id, 4), (survivor.object_id, survivor.counters["loyalty"]))
+        self.assertNotIn(first.object_id, game.state.players["A"].zones["battlefield"])
+        self.replay(game)
+
+        game, source = self._empower_spell(182103)
+        top = game.state.players["A"].zones["library"][-1]
+        with patch.object(CommanderEngine, "create_token", return_value=()) as prevented:
+            self.assertIsNone(self._resolve_empower(game, source))
+            prevented.assert_called_once()
+        self.assertIn(top, game.state.players["A"].zones["hand"])
+        self.assertFalse(WayOfThePyromancerTests.jaces(self, game))
+        self.assertFalse(game.state.stack)
+
+    def test_fatehold_existing_and_copied_tokens(self):
+        game, source = self._empower_spell(182104)
+        physical = self.add(game.engine, "The Theorist, Jace Beleren", seat="B")
+        physical.counters["loyalty"] = 5
+        ref, = game.engine.create_token("A", name="", copy_of=physical.ref)
+        copy = game.engine._resolve_object("A", ref, zones={"battlefield"})
+        copy.counters["loyalty"] = 3
+        self.assertIsNone(self._resolve_empower(game, source))
+        survivor, = WayOfThePyromancerTests.jaces(self, game)
+        self.assertEqual((copy.logical_object_id, 5), (survivor.logical_object_id, survivor.counters["loyalty"]))
+        self.assertEqual(5, game.state.cards[physical.object_id].counters["loyalty"])
+        self.replay(game)
+
+    def test_fatehold_mandatory_choice_and_identity(self):
+        from quorune.replacement.immutable import FrozenMap
+        from quorune.semantic_choices.context import ChoiceObjectView, SemanticChoiceContext, SnapshotSemanticChoiceQuery
+        from quorune.semantic_choices.model import SemanticChoiceContinuation, SemanticChoiceError, SemanticChoiceFrame
+        from quorune.semantic_choices.public_selection import PublicObjectChoiceHandler
+        from quorune.semantic_choices.context import ChoiceStackView
+        from quorune.semantic_runtime.context import SemanticSourceContext
+
+        game, source = self._empower_spell(182105)
+        self.add(game.engine, "Doubling Season")
+        self.assertEqual("semantic.choice", self._resolve_empower(game, source).kind)
+        first, second = WayOfThePyromancerTests.jaces(self, game)
+        for actor, ids in (("D", [first.ref]), ("A", [second.ref, second.ref]), ("A", [first.ref, second.ref]),
+                           ("A", []), ("A", [source.ref])):
+            self.reject(game, {"action_id": "choose", "objects": ids}, seat=actor)
+        command = {"action_id": "choose", "objects": [first.ref]}
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.reject(game, command)
+        self.replay(game)
+
+        program, = [p for p in game.engine.semantics.programs_for_oracle(source.oracle_id) if p.event == "resolve"]
+        effect = FrozenMap({**program.target_schema["modes"]["mode_1"]["effects"][1],
+                            "player": "A", "source": source.ref})
+        one = ChoiceObjectView("one", "j1", "Jace", "A", "A", "battlefield", token=True,
+                               types=("planeswalker",), subtypes=("jace",), logical_object_id="one:1")
+        two = replace(one, object_id="two", ref="j2", logical_object_id="two:1")
+        stack = ChoiceStackView("stack-1", "A", "Empower", program.key, (), ("mode_1",), kind="spell")
+        query = SnapshotSemanticChoiceQuery(seat_order=tuple("ABCD"), active_order=tuple("ABCD"),
+            stack_rows=(stack,), object_rows=(one, two), resolution_source=SemanticSourceContext("stack-1"))
+        context = SemanticChoiceContext(actor="A", stack_ref="stack-1", stack_controller="A", stack_label="Empower",
+            semantic_program_id=program.key, semantic_program_version=program.version, source_ref=source.ref,
+            card_ref=source.ref, query=query)
+        handler = PublicObjectChoiceHandler()
+        plan = handler.prepare(effect, context)
+        self.assertEqual(("j1", "j2"), plan.request.choice.legal_refs)
+        self.assertFalse(plan.preparation_intents)
+        frame = SemanticChoiceFrame(program.key, program.version, "stack-1", 1, "A")
+        pending = SemanticChoiceContinuation(handler.handler_id, handler.schema_version, "stack-1",
+            plan.continuation_effect, (), None, "", frame).with_pending_choice("one-choice")
+        answer = {"objects": ["j2"]}
+        for changed in (replace(two, logical_object_id="two:2"), replace(two, controller="D"),
+                        replace(two, phased_out=True), replace(two, token=False), replace(two, types=("creature",))):
+            with self.assertRaises(SemanticChoiceError):
+                handler.complete(pending, answer, replace(query, object_rows=(one, changed)))
+        with self.assertRaises(SemanticChoiceError):
+            handler.complete(pending, answer, replace(query, resolution_source=SemanticSourceContext("stack-2")))
+        for stale in ((), (replace(stack, controller="B"),), (replace(stack, modes=("mode_3",)),),
+                      (replace(stack, semantic_key="other"),), (stack, stack)):
+            with self.assertRaises(SemanticChoiceError):
+                handler.complete(pending, answer, replace(query, stack_rows=stale))
+        placement, = handler.complete(pending, answer, query).intents
+        self.assertEqual((("j2",), 2), (placement.object_refs, placement.amount))
+
+    def test_fatehold_surveil_and_loyalty_costs(self):
+        for mill in (False, True):
+            with self.subTest(mill=mill):
+                game, source = self._empower_spell(182106 + mill)
+                self.assertIsNone(self._resolve_empower(game, source))
+                token, = WayOfThePyromancerTests.jaces(self, game)
+                top_id = game.state.players["A"].zones["library"][-1]
+                private = game.state.cards[top_id]
+                self.assertEqual({-1}, self.offers(game, token))
+                self.reject(game, {"action_id": self.action_id(game, token, -3), "pay": "auto"})
+                command = {"action_id": self.action_id(game, token, -1), "pay": "auto"}
+                scenario.accepted_action(self, game.act, "pilot:A", command)
+                self.assertEqual(1, game.state.cards[token.object_id].counters["loyalty"])
+                self.assertEqual("activated_ability", game.state.stack[-1].kind)
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                self.assertIn(private.ref, json.dumps(game.packet("pilot:A", full=True)["decision"]))
+                for principal in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                    self.assertNotIn(json.dumps(private.ref), json.dumps(game.packet(principal, full=True)))
+                game = self.replay(game, load=True)
+                scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose",
+                    "cards": {"top": [] if mill else [private.ref], "graveyard": [private.ref] if mill else []}})
+                self.assertEqual("graveyard" if mill else "library", game.state.cards[top_id].zone)
+                self.assertFalse(self.offers(game, token))
+                self.reject(game, command)
+                self.replay(game)
+
+        game, source = self._empower_spell(182108)
+        self.prepare(game, actor="A", active="B", mana={"W": 1, "U": 1})
+        self.checkpoint(game)
+        scenario.accepted_action(self, game.act, "pilot:A",
+            {"action_id": self.action(game, "A", source)["id"], "modes": ["mode_1"], "pay": "auto"})
+        self.assertIsNone(self.resolve(game))
+        token, = WayOfThePyromancerTests.jaces(self, game)
+        self.assertFalse(self.offers(game, token))
+        self.reject(game, {"action_id": self.action_id(game, token, -1), "pay": "auto"})
+        self.replay(game)
+
+    def test_fatehold_draw_at_zero_and_countered_activation(self):
+        game, source = self._empower_spell(182109)
+        stifle = self.add(game.engine, "Stifle", seat="B", zone="hand")
+        self.assertIsNone(self._resolve_empower(game, source))
+        token, = WayOfThePyromancerTests.jaces(self, game)
+        token.counters["loyalty"] = 3
+        game.state.players["B"].mana_pool.update(U=1)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.assertIn(-3, self.offers(game, token))
+        top_id = game.state.players["A"].zones["library"][-1]
+        scenario.accepted_action(self, game.act, "pilot:A",
+                                 {"action_id": self.action_id(game, token, -3), "pay": "auto"})
+        activation = game.state.stack[-1]
+        self.assertEqual("activated_ability", activation.kind)
+        self.assertNotIn(token.object_id, game.state.players["A"].zones["battlefield"])
+        cancelled = self.replay(game, load=True)
+        self.cast_for(cancelled, "B", stifle, [activation.ref])
+        self.assertIsNone(self.resolve(cancelled))
+        self.assertEqual(top_id, cancelled.state.players["A"].zones["library"][-1])
+        self.assertNotIn(token.object_id, cancelled.state.players["A"].zones["battlefield"])
+        self.replay(cancelled)
+        self.assertIsNone(self.resolve(game))
+        self.assertIn(top_id, game.state.players["A"].zones["hand"])
+        for principal in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+            self.assertNotIn(json.dumps(game.state.cards[top_id].ref), json.dumps(game.packet(principal, full=True)))
+        self.replay(game)
 
     def test_jace_theorist_requires_the_ordered_hand_count_result(self):
         from quorune.card_programs.binding import bind_semantic_program_runtime

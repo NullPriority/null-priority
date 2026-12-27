@@ -7,6 +7,22 @@ from ..manifest import MANIFEST_ATTACHMENT_VERSION, MANIFEST_COUNTERS_FIELD
 from ..query_effect_amount_model import CastXAmountSpec
 
 
+def shuffled_pile_trigger_template(binding, body):
+    from ..native_rules import native
+    from ..replacement.immutable import FrozenMap
+    from ..rules.die_roll_token_count import SOURCE_COMBAT_PLAYER_CONDITION
+    from ..rules.manifest_shapes import shuffled_pile_effect
+
+    if ((binding.event.value, binding.variant, binding.active_zone)
+            != ("damage.dealt.self", "source_combat_damage_player", "battlefield")
+            or body != binding.body
+            or FrozenMap(binding.event_condition or {}) != SOURCE_COMBAT_PLAYER_CONDITION
+            or not native.EntryCharacteristicPlans.manifest_shuffled_pile_clause(body.strip())):
+        return None
+    return ("source-combat-shuffled-manifest-v1", (shuffled_pile_effect(),), None,
+            ("manifest", "cr-701-manifest", "trigger-event-normalized-damage"))
+
+
 def manifest_effect_template(text: str):
     from ..native_rules import native
 

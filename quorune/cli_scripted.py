@@ -74,6 +74,8 @@ def _scripted_cast_payment(option: dict[str, Any]) -> dict[str, Any]:
 def _scripted_target_groups(
     target_schema: dict[str, Any],
 ) -> tuple[list[str], list[dict[str, Any]]]:
+    if 0 in target_schema.get("legal_mode_counts", ()):
+        return [], []
     legal_modes = list(target_schema.get("legal_modes") or [])
     if legal_modes:
         mode = legal_modes[0]
@@ -118,7 +120,7 @@ def _scripted_semantic_choice(
     if kind == "semantic.target":
         schema = dict(context.get("target_schema") or {})
         modes, groups = _scripted_target_groups(schema)
-        if modes:
+        if modes or "legal_mode_counts" in schema:
             choices["modes"] = modes
         choices["targets"] = [
             ref

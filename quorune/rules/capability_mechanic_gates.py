@@ -83,6 +83,10 @@ _FIXED_COUNTER_CONTROLLER_SEQUENCE_MECHANIC = (
 )
 
 CLOSED_CARD_MECHANIC_DEPENDENCIES = {
+    "cr-701-30-clash": (
+        "trigger.attack.marvo_clash_and_win_free_cast", "trigger.event.normalized_public_action",
+        "trigger.effect.fixed_event", "trigger.placement.apnap",
+    ),
     "saga-treasure-threshold-sacrifice-dragon": ("saga.result.treasure_threshold_sacrifice_dragon",),
     "reveal-until-shrine-optional-entry-shuffle": ("library.reveal_until.optional_shrine_entry_shuffle",),
     "reveal-until-opponent-creatures-goad-control": ("library.reveal_until.opponent_count_creature_goad_control",),

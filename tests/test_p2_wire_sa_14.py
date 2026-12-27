@@ -95,7 +95,8 @@ class P2WireSA14CompilerTests(unittest.TestCase):
             if handler.source.startswith("p2_wire_specs.sa_01_14:sa-14-")
             for name in handler.face_names
         }
-        self.assertEqual(claimed, set(FAMILY_CARDS) - {"Mass Polymorph", "Nissa, Leyline Tamer"})
+        self.assertEqual(claimed, set(FAMILY_CARDS) - {"Mass Polymorph", "Nissa, Leyline Tamer", "Fatehold Charm"})
+        self.assertFalse(any("Fatehold Charm" in handler.face_names for handler in handlers))
         self.assertNotIn("Mass Polymorph", claimed)
         self.assertNotIn("Nissa, Leyline Tamer", claimed)
 
@@ -117,6 +118,33 @@ class P2WireSA14CompilerTests(unittest.TestCase):
         program, = generated_programs(self.db, record, **options)
         self.assertEqual((record.oracle_id, "spell:front"), (program.oracle_id, program.ability_id))
         self.assertEqual(IMMEDIATE_TEMPLATE, program.provenance["template_id"])
+
+        from quorune.ability_fragments import ability_fragment_from_dict
+        from quorune.replacement.immutable import thaw_value
+        from quorune.rules.token_creation_reflexive import empower_jace_instruction
+
+        charm = self.db.lookup("Fatehold Charm", fuzzy=False)
+        spell, surveil, draw = compile_oracle_card(charm, **options).faces[0].nodes
+        self.assertTrue(all(node.exact and node.lowerable for node in (spell, surveil, draw)))
+        self.assertEqual(("spell_ability", "stack", "resolve", ()),
+                         (spell.kind, spell.active_zone, spell.event, spell.effects))
+        self.assertRegex(spell.template_id, r"^fixed-nonrepeating-modal-[0-9a-f]{16}-v1$")
+        self.assertTrue(set(FATEHOLD_CHARM_CAPS).issubset(spell.capability_dependencies))
+        schema = spell.target_schema
+        self.assertEqual((1, 1, 1), (schema["mode_count"], schema["min_modes"], schema["max_modes"]))
+        self.assertEqual(("mode_1", "mode_2", "mode_3"), tuple(schema["modes"]))
+        private_draw = {"op": "draw", "count": 1, "player": "$controller", "private": True}
+        first, action = schema["modes"]["mode_1"]["effects"]
+        self.assertEqual(private_draw, first)
+        instruction = empower_jace_instruction(action)
+        self.assertEqual(2, instruction.amount)
+        fragments = thaw_value(instruction.token["ability_fragments"])
+        self.assertEqual([-1, -3], [ability_fragment_from_dict(row).loyalty_delta for row in fragments])
+        for child in (surveil, draw):
+            self.assertEqual(("granted_activated_ability", "battlefield", "activate", 2),
+                             (child.kind, child.active_zone, child.event, child.span.line))
+        self.assertEqual(({"op": "surveil", "count": 1, "player": "$controller"},), surveil.effects)
+        self.assertEqual((private_draw,), draw.effects)
 
         ginger_ir = compile_oracle_card(
             self.db.lookup("Ginger, Queen of Sweets"),

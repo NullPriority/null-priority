@@ -473,6 +473,7 @@ def validate_face_down_entry_move(
     manifest_entry: bool,
     cloak_entry: bool,
     effect_face_down: bool,
+    controller: str | None = None,
 ) -> None:
     if type(effect_face_down) is not bool or effect_face_down and (
         card.zone != "graveyard" or destination != "battlefield"
@@ -480,20 +481,23 @@ def validate_face_down_entry_move(
         or entry_instruction is not None
     ):
         raise ValueError("Effect-only face-down entry requires a graveyard card")
-    validate_face_down_library_entry(card, destination, manifest_entry, cloak_entry)
+    validate_face_down_library_entry(card, destination, manifest_entry, cloak_entry, controller=controller)
 
 
 def validate_face_down_library_entry(
-    card: CardInstance, destination: str, manifest_entry: bool, cloak_entry: bool,
+    card: CardInstance, destination: str, manifest_entry: bool, cloak_entry: bool, *, controller: str | None = None,
 ) -> None:
     """Validate the represented source zones for a face-down entry."""
-    from .manifest import face_down_entry_source_zone
+    from .manifest import authorized_manifest_exile_entry, face_down_entry_source_zone
+
+    pile = (card.zone == "exile" and card.face_down and manifest_entry is True and cloak_entry is False
+            and controller is not None and authorized_manifest_exile_entry(card, controller))
 
     if (
         type(manifest_entry) is not bool or type(cloak_entry) is not bool
         or manifest_entry and cloak_entry
         or (manifest_entry or cloak_entry)
-        and (not face_down_entry_source_zone(card.zone, cloaked=cloak_entry)
+        and (not (pile or face_down_entry_source_zone(card.zone, cloaked=cloak_entry))
              or destination != "battlefield" or card.object_kind != "card")
     ):
         raise GameRuleError("Face-down entry requires a card from an authorized source zone")

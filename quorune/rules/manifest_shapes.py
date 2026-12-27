@@ -12,6 +12,18 @@ from ..query_effect_amount_model import CastXAmountSpec, DECLARED_AMOUNT_CAPABIL
 from ..shared_type_doors import DOOR_UNLOCKED_EVENT
 
 
+SHUFFLED_PILE = "shuffled_exile_pile"
+PILE_CAPABILITY = "combat.damage.player_exile_shuffle_manifest_pile"
+PILE_REQUIREMENTS = (
+    PILE_CAPABILITY, MANIFEST_CAPABILITY, "trigger.event.normalized_damage",
+    "trigger.effect.fixed_event", "trigger.placement.apnap",
+)
+
+
+def shuffled_pile_effect(actor="$controller"):
+    return {"op": "manifest_card", "mode": SHUFFLED_PILE, "player": actor}
+
+
 DEATH_COUNT = "death_counter_count"
 DEATH_MANIFEST_REQUIREMENTS = (
     MANIFEST_CAPABILITY, "quantity_expression.public_counter_total", "trigger.event.normalized_zone_change", "trigger.effect.fixed_event", "trigger.placement.apnap",
@@ -35,6 +47,10 @@ def death_manifest_context(source, program, event, occurrence):
 
 
 def validate_manifest_instruction(effect, actor, *, resolved=False):
+    if effect.get("mode") == SHUFFLED_PILE:
+        if effect != shuffled_pile_effect(actor):
+            raise ValueError("Shuffled manifest accepts no chosen members or order")
+        return False
     if MANIFEST_AURA_VERSION in effect:
         if (type(effect[MANIFEST_AURA_VERSION]) is not int or effect != {
                 "op": "manifest_card", "player": actor, "mode": "top", MANIFEST_AURA_VERSION: 1}):
@@ -77,6 +93,9 @@ def validate_manifest_instruction(effect, actor, *, resolved=False):
 
 
 def manifest_result_payload_dependencies(effect):
+    if effect.get("mode") == SHUFFLED_PILE:
+        validate_manifest_instruction(effect, "$controller")
+        return PILE_REQUIREMENTS
     if MANIFEST_AURA_RESULT in effect:
         raise ValueError("Manifest Aura binding requires a committed entry")
     if MANIFEST_AURA_VERSION in effect:
@@ -95,6 +114,16 @@ def manifest_result_payload_dependencies(effect):
 def validate_manifest_result_envelope(program):
     from .effect_shape_walkers import nested_effects
 
+    if any(effect.get("mode") == SHUFFLED_PILE for effect in nested_effects((*program.effects, *program.handlers))):
+        from ..replacement.immutable import FrozenMap
+        from .die_roll_token_count import SOURCE_COMBAT_PLAYER_CONDITION
+
+        if ((program.event, program.active_zone) != ("damage.dealt.self", "battlefield")
+                or program.target_schema is not None or program.cost_schema is not None
+                or FrozenMap(program.event_condition or {}) != SOURCE_COMBAT_PLAYER_CONDITION
+                or program.handlers or program.trigger_limit is not None
+                or tuple(program.effects) != (shuffled_pile_effect(),)):
+            raise ValueError("Shuffled manifest requires one combat-damage-to-player trigger")
     if any(effect.get("mode") == DEATH_COUNT for effect in nested_effects((*program.effects, *program.handlers))):
         if ((program.event, program.active_zone) != ("creature.dies.self", "battlefield")
                 or program.target_schema is not None or program.cost_schema is not None or program.event_condition
@@ -166,6 +195,8 @@ def manifested_attachment_is_current(cards, effect):
 
 def _manifest_effect_capabilities(effect):
     attaches = validate_manifest_instruction(effect, "$controller")
+    if effect["mode"] == SHUFFLED_PILE:
+        return PILE_REQUIREMENTS
     deps = {MANIFEST_CAPABILITY}
     if attaches:
         deps.add(MANIFEST_AURA_CAPABILITY if MANIFEST_AURA_VERSION in effect else MANIFEST_ATTACHMENT_CAPABILITY)
@@ -203,7 +234,7 @@ def manifest_node_capabilities(*, effects, target_schema, mechanics):
         deps = {cap for effect in effects for cap in _manifest_effect_capabilities(effect)}
     except (TypeError, ValueError, KeyError):
         return ()
-    if len(effects) != 1 and deps & {MANIFEST_ATTACHMENT_CAPABILITY, MANIFEST_COUNTERS_CAPABILITY, MANIFEST_TOP_TWO_CAPABILITY,
+    if len(effects) != 1 and deps & {PILE_CAPABILITY, MANIFEST_ATTACHMENT_CAPABILITY, MANIFEST_COUNTERS_CAPABILITY, MANIFEST_TOP_TWO_CAPABILITY,
                                      MANIFEST_HAND_CAPABILITY, MANIFEST_AURA_CAPABILITY}:
         return ()
     if 'cr-603-handling-triggered-abilities' in mechanics:

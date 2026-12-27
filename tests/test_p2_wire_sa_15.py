@@ -40,7 +40,11 @@ from quorune.rules.p2_sa_15 import (
 )
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
-from capability_registry_support import build_wired_capability_registry
+from capability_registry_support import (
+    build_wired_capability_registry, registry_downgrading, registry_without_cap_transitive,
+)
+from quorune.stack_spell_copy_model import STACK_SPELL_COPY_CAPABILITY
+from quorune.token_copy_recipes import TOKEN_COPY_BATCH_CAPABILITY
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -59,12 +63,6 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] 
         PROTEUS_STAFF_CAPABILITY,
         tuple(c for c in PROTEUS_STAFF_CAPS if c != PROTEUS_STAFF_CAPABILITY),
         ("401.2", "401.4", "602.2", "602.5d", "608.2"),
-    ),
-    (
-        "Venser, Fervent Forger",
-        VENSER_FERVENT_FORGER_CAPABILITY,
-        tuple(c for c in VENSER_FERVENT_FORGER_CAPS if c != VENSER_FERVENT_FORGER_CAPABILITY),
-        ("603.7", "700.2", "702.8", "702.10", "707.2", "707.10"),
     ),
     (
         "Exchange of Words",
@@ -138,7 +136,8 @@ class P2WireSa15CompilerTests(unittest.TestCase):
             if handler.source == "p2_wire_sa_15":
                 discovered_faces.update(handler.face_names)
         self.assertNotIn("Extinction Event", discovered_faces)
-        self.assertEqual(discovered_faces, set(P2_SA_15_WIRED_CARDS) - {"Extinction Event"})
+        self.assertEqual(discovered_faces, set(P2_SA_15_WIRED_CARDS) - {"Extinction Event", "Venser, Fervent Forger"})
+        self.assertFalse(any("Venser, Fervent Forger" in handler.face_names for handler in handlers))
         for exact_card in P2_SA_15_ALREADY_EXACT_CARDS:
             self.assertNotIn(exact_card, discovered_faces)
 
@@ -148,6 +147,14 @@ class P2WireSa15CompilerTests(unittest.TestCase):
             self.assertEqual(rec.oracle_id, expected_oid, card_name)
 
     def test_p2_wire_sa_15_all_wired_cards_exact_with_caps(self) -> None:
+        venser = self.db.lookup("Venser, Fervent Forger")
+        ir = compile_oracle_card(venser, capability_registry=self.reg_default, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status)
+        self.assertEqual((), ir.material_residuals)
+        deps = set(ir.faces[0].nodes[1].capability_dependencies)
+        self.assertTrue({STACK_SPELL_COPY_CAPABILITY, TOKEN_COPY_BATCH_CAPABILITY}.issubset(deps))
+        self.assertNotIn(VENSER_FERVENT_FORGER_CAPABILITY, deps)
+
         for card_name, cap_id, _deps, _rules in _WIRED_CAP_SPECS:
             rec = self.db.lookup(card_name)
             ir = compile_oracle_card(
@@ -191,15 +198,53 @@ class P2WireSa15CompilerTests(unittest.TestCase):
             capability_profile="commander_review",
         )
         nodes = venser_ir.faces[0].nodes
-        self.assertEqual(len(nodes), 4)
+        self.assertEqual(len(nodes), 2)
         self.assertEqual(nodes[0].template_id, "printed-flash-cast-permission-v1")
         self.assertTrue(nodes[0].lowerable)
         self.assertTrue(nodes[0].exact)
-        for wired in nodes[1:]:
-            self.assertFalse(wired.lowerable)
-            self.assertTrue(wired.exact)
+        trigger = nodes[1]
+        self.assertTrue(trigger.lowerable and trigger.exact)
+        self.assertEqual(("triggered_ability", "battlefield", "permanent.enter.self"),
+                         (trigger.kind, trigger.active_zone, trigger.event))
+        self.assertEqual((), trigger.effects)
+        schema = trigger.target_schema
+        self.assertEqual((1, 1, 1), (schema["mode_count"], schema["min_modes"], schema["max_modes"]))
+        self.assertEqual(("mode_1", "mode_2"), tuple(schema["modes"]))
+        spell, permanent = schema["modes"].values()
+        spell_target, = spell["groups"]
+        token_target, = permanent["groups"]
+        for target, zone, category, identifier in (
+            (spell_target, "stack", "spell", "mode_1_target_1"),
+            (token_target, "battlefield", "permanent", "mode_2_target_1"),
+        ):
+            self.assertEqual(([zone], [category], 1, identifier, "opposing_controller"),
+                             (target["zones"], target["categories"], target["count"], target["id"],
+                              target["controller_relation"]))
+        self.assertEqual(["instant", "sorcery"], spell_target["types_any"])
+        self.assertIs(True, spell_target["source_exclusion"])
+        self.assertEqual([{"op": "copy_stack_item", "stack": "$target.0"}] * 2, spell["effects"])
+        self.assertEqual([{"op": "create_token_batch", "controller": "$controller",
+                           "copy_batch": {"kind": "opposing_permanent_pair", "schema_version": 10}}],
+                         permanent["effects"])
 
     def test_p2_wire_sa_15_fail_closed_without_caps_or_none(self) -> None:
+        venser = self.db.lookup("Venser, Fervent Forger")
+        for dependency in (STACK_SPELL_COPY_CAPABILITY, TOKEN_COPY_BATCH_CAPABILITY):
+            for label, registry, expected in (
+                ("none", None, "capability:" + dependency),
+                ("missing", registry_without_cap_transitive(_DEFAULT_REGISTRY_PATH, dependency),
+                 "capability:missing:" + dependency),
+                ("implemented", registry_downgrading(
+                    dependency, verified_fingerprint=self.reg_default._evidence_fingerprint,
+                ), None),
+            ):
+                with self.subTest(card=venser.name, dependency=dependency, registry=label):
+                    ir = compile_oracle_card(venser, capability_registry=registry, capability_profile="commander_review")
+                    self.assertNotEqual("exact", ir.status)
+                    self.assertTrue(ir.material_residuals)
+                    if expected is not None:
+                        self.assertIn(expected, {b for r in ir.material_residuals for b in r.blockers})
+
         for card_name, cap_id, _deps, _rules in _WIRED_CAP_SPECS:
             rec = self.db.lookup(card_name)
             ir_none = compile_oracle_card(

@@ -380,6 +380,7 @@ def collect_action_permission_requirements(program: Any, required: set[str], blo
     for resolver, label in (
         (mods["_m2_semantic_runtime_action_permissions"].qualified_library_top_runtime_dependencies, "qualified_library_top"),
         (mods["_m2_rules_library_order_shapes"].paid_private_top_cycle_runtime_dependencies, "paid_private_top_cycle"),
+        (mods["_m2_rules_library_order_shapes"].announced_top_order_runtime_dependencies, "announced_top_order"),
         (mods["_m2_rules_controller_hand_exile"].controller_hand_exile_program_dependencies, "controller_hand_exile"),
         (mods["_m2_kicker"].positive_generic_kicker_runtime_dependencies, "positive_generic_kicker"),
         (mods["_m2_rules_player_capped_land_reveal"].player_capped_land_reveal_runtime_dependencies, "player_capped_land_reveal"),

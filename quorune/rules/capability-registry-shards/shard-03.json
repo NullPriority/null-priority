@@ -3264,27 +3264,29 @@
     {
       "applicability": {
         "exclusions": [
-          "multiple copies and type/color exceptions",
+          "Unrepresented quantities, type changes and color exceptions",
           "unrepresented source qualifications and unknown siblings",
           "new nonspell/permanent spell-copy productions"
         ],
         "inputs": [
           "one source-spanned fixed copy instruction",
           "one current legal instant/sorcery spell target",
-          "original target snapshots and authenticated choice controller"
+          "original target snapshots and authenticated choice controller",
+          "For a pair, one current instant or sorcery spell controlled by an opponent"
         ],
         "outputs": [
           "one independent stack copy retaining original casting choices",
           "optional legal new targets or retained original incarnations",
-          "pending choice and deterministic replay"
+          "pending choice and deterministic replay",
+          "Two independent stack copies preserving casting choices and target divisions, with optional legal new targets for each"
         ],
-        "summary": "One current instant/sorcery stack spell is copied through the existing staged choice and typed copy owner; optional current-controller restriction and explicitly permitted new targets are closed. New programs require the explicit compiler whole-source certificate before strict execution. One exact ordered spell optionally retargets the original before copying the same selected instant or sorcery."
+        "summary": "Copy one current instant or sorcery spell through the staged target-choice owner. Supported cases include one copy, optional retargeting of the original before a copy, and two independently retargetable copies of an opponent's spell."
       },
       "blockers": [],
       "dependencies": [
         "target.revalidate_resolution"
       ],
-      "dependency_fail_closed_rationale": "Missing precise copy/target dependencies, malformed shapes and unknown siblings remain residual.",
+      "dependency_fail_closed_rationale": "Missing precise copy/target dependencies, malformed shapes and unknown siblings remain residual. Reject an opposing pair if its shape-specific runtime dependencies are absent.",
       "dependency_fail_closed_status": "passed",
       "id": "stack.copy.fixed_instant_or_sorcery",
       "implementation_components": [
@@ -3297,9 +3299,11 @@
         "quorune.engine.CommanderEngine._copy_stack_item",
         "quorune.card_programs.admission.program_has_declared_complete_source_admission",
         "quorune.card_programs.validation.program_source_is_current",
-        "quorune.compiler.activated_mana_nodes._activated_effect_dependency_gate"
+        "quorune.compiler.activated_mana_nodes._activated_effect_dependency_gate",
+        "quorune.stack_spell_copy_model.opposing_spell_pair",
+        "quorune.rules.stack_spell_copy_shapes.qualified_stack_copy_runtime_dependencies"
       ],
-      "implementation_mutation_rationale": "Omitting the closed compiler production fails the independently specified source-spanned positive contract. Native omission of the canonical copy commit preserves full admission but fails the asserted independent stack copy.",
+      "implementation_mutation_rationale": "Omitting the closed compiler production fails the independently specified source-spanned positive contract. Native omission of the canonical copy commit preserves full admission but fails the asserted independent stack copy. The paired-mode negative controls change the target schema and batch descriptor independently.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
         "test_actual_reverberate_copies_a_spell_with_independent_targets_and_full_replay",
@@ -3319,7 +3323,10 @@
         "test_actual_spell_copy_uses_zero_spent_colors_and_original_keeps_three",
         "test_actual_radiant_flames_copy_zero_preserves_paid_damage_to_all_creatures_only",
         "test_actual_infuse_copy_zero_still_grants_trample_and_paid_counters_use_replacement",
-        "test_actual_roilmage_copy_zero_keeps_each_controller_scope_and_both_fixed_draws"
+        "test_actual_roilmage_copy_zero_keeps_each_controller_scope_and_both_fixed_draws",
+        "test_opposingcopy_independent_counter",
+        "test_opposingcopy_independent_resolution_choices",
+        "test_opposingcopy_copy_trigger_and_remove_source"
       ],
       "multiplayer_tests": [
         "test_actual_reverberate_copies_a_spell_with_independent_targets_and_full_replay",
@@ -3339,7 +3346,10 @@
         "test_actual_spell_copy_uses_zero_spent_colors_and_original_keeps_three",
         "test_actual_radiant_flames_copy_zero_preserves_paid_damage_to_all_creatures_only",
         "test_actual_infuse_copy_zero_still_grants_trample_and_paid_counters_use_replacement",
-        "test_actual_roilmage_copy_zero_keeps_each_controller_scope_and_both_fixed_draws"
+        "test_actual_roilmage_copy_zero_keeps_each_controller_scope_and_both_fixed_draws",
+        "test_opposingcopy_entry_apnap_and_one_mode",
+        "test_opposingcopy_no_targets_or_one_mode",
+        "test_opposingcopy_opposing_spell_scope"
       ],
       "negative_tests": [
         "test_fixed_stack_copy_source_span_and_exact_shape_reject_unknown_variants",
@@ -3356,14 +3366,55 @@
         "test_permanent_spell_and_activated_ability_are_not_eligible_spell_copy_targets",
         "test_retain_old_target_incarnation_or_choose_returned_creature_as_new_target",
         "test_unsupported_source_siblings_have_no_independent_executable_copy_fallback",
-        "test_whole_source_certificate_is_enforced_without_forcing_trust"
+        "test_whole_source_certificate_is_enforced_without_forcing_trust",
+        "test_opposingcopy_reject_nearby_text",
+        "test_opposingcopy_reject_malformed_or_missing_capability",
+        "test_opposingcopy_flash_denials",
+        "test_opposingcopy_no_flash_cleanup",
+        "test_opposingcopy_illegal_retained_target",
+        "test_opposingcopy_recheck_countered_or_control_changed"
       ],
       "official_rules": [
+        "102.4",
+        "107.3",
+        "111.2",
+        "111.3",
+        "111.6",
+        "113.7a",
+        "115.1d",
         "115.7d",
+        "115.7e",
+        "117.1a",
+        "302.6",
+        "400.7",
+        "513.2",
+        "601.2c",
+        "603.3b",
+        "603.3c",
+        "603.3d",
+        "603.6a",
+        "603.7",
+        "603.7b",
+        "603.7c",
+        "603.7e",
         "608.2b",
+        "608.2c",
+        "611.2a",
+        "614.12",
+        "700.2",
+        "700.2a",
+        "701.21a",
+        "701.7a",
+        "702.10a",
+        "702.8a",
+        "704.5j",
         "707.10",
         "707.10a",
-        "707.10c"
+        "707.10b",
+        "707.10c",
+        "707.2",
+        "707.4",
+        "707.5"
       ],
       "positive_tests": [
         "test_actual_reverberate_copies_a_spell_with_independent_targets_and_full_replay",
@@ -3385,7 +3436,13 @@
         "test_actual_spell_copy_uses_zero_spent_colors_and_original_keeps_three",
         "test_actual_radiant_flames_copy_zero_preserves_paid_damage_to_all_creatures_only",
         "test_actual_infuse_copy_zero_still_grants_trample_and_paid_counters_use_replacement",
-        "test_actual_roilmage_copy_zero_keeps_each_controller_scope_and_both_fixed_draws"
+        "test_actual_roilmage_copy_zero_keeps_each_controller_scope_and_both_fixed_draws",
+        "test_opposingcopy_complete_physical_binding",
+        "test_opposingcopy_flash_above_spell",
+        "test_opposingcopy_two_copies_no_cast",
+        "test_opposingcopy_original_modes_x_and_costs",
+        "test_opposingcopy_keep_partial_and_replace_all",
+        "test_opposingcopy_preserve_division_and_count"
       ],
       "privacy_tests": [
         "test_actual_reverberate_copies_a_spell_with_independent_targets_and_full_replay",
@@ -3393,7 +3450,8 @@
         "test_actual_spell_copy_uses_zero_spent_colors_and_original_keeps_three",
         "test_actual_radiant_flames_copy_zero_preserves_paid_damage_to_all_creatures_only",
         "test_actual_infuse_copy_zero_still_grants_trample_and_paid_counters_use_replacement",
-        "test_actual_roilmage_copy_zero_keeps_each_controller_scope_and_both_fixed_draws"
+        "test_actual_roilmage_copy_zero_keeps_each_controller_scope_and_both_fixed_draws",
+        "test_opposingcopy_authority_and_privacy"
       ],
       "replay_tests": [
         "test_actual_reverberate_copies_a_spell_with_independent_targets_and_full_replay",
@@ -3413,7 +3471,9 @@
         "test_actual_spell_copy_uses_zero_spent_colors_and_original_keeps_three",
         "test_actual_radiant_flames_copy_zero_preserves_paid_damage_to_all_creatures_only",
         "test_actual_infuse_copy_zero_still_grants_trample_and_paid_counters_use_replacement",
-        "test_actual_roilmage_copy_zero_keeps_each_controller_scope_and_both_fixed_draws"
+        "test_actual_roilmage_copy_zero_keeps_each_controller_scope_and_both_fixed_draws",
+        "test_opposingcopy_pending_choice_recovery",
+        "test_opposingcopy_rollback_and_replay"
       ],
       "required_evidence": [
         "positive",
@@ -3429,7 +3489,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -22762,26 +22822,28 @@
     {
       "applicability": {
         "exclusions": [
-          "other target roles, individually announced copy models, multiple creation recipients, hidden and off-battlefield selection, copy exceptions other than the fixed nonlegendary form and unrepresented siblings"
+          "Unrepresented target roles or quantities, multiple creation recipients, hidden or off-battlefield models, and unsupported copy exceptions"
         ],
         "inputs": [
           "one still-legal targeted player's current creatures, the resolving controller's current tokens, or the resolving controller's current nontoken creatures, or the resolving controller’s current artifact creatures",
           "one current copiable snapshot per model",
-          "the plain copy or the fixed nonlegendary exception for the nontoken creature set"
+          "the plain copy or the fixed nonlegendary exception for the nontoken creature set",
+          "One current legal permanent controlled by an opponent for the two-token variant"
         ],
         "outputs": [
           "one simultaneous creation batch with normal replacement and entry choices",
           "no creation for a lawful empty model set",
           "independent copied Aura attachment choices before any copy enters",
-          "stable public and private replay boundaries"
+          "stable public and private replay boundaries",
+          "For the targeted pair, grant haste after creation and schedule sacrifice of those objects at the next end step"
         ],
-        "summary": "Create copies from one current public battlefield cohort for the resolving controller through one replacement-aware token creation batch."
+        "summary": "Create copies from a current public battlefield cohort or two copies of a single targeted opposing permanent through one replacement-aware creation batch."
       },
       "blockers": [],
       "dependencies": [
         "token.creation.fixed_copy"
       ],
-      "dependency_fail_closed_rationale": "The exact batch operation, descriptor schema, subject domain and existing copy authority are independently required. Genuine withdrawal preserves the separate single-model copy grammar.",
+      "dependency_fail_closed_rationale": "The exact batch operation, descriptor schema, subject domain and existing copy authority are independently required. Genuine withdrawal preserves the separate single-model copy grammar. Reject an opposing pair if its shape-specific runtime dependencies are absent.",
       "dependency_fail_closed_status": "passed",
       "id": "token.creation.current_battlefield_copy_batch",
       "implementation_components": [
@@ -22791,23 +22853,30 @@
         "quorune.rules.token_creation_capability_shapes.token_definition_payload_dependencies",
         "quorune.token_copy_runtime.apply_copy_batch",
         "quorune.token_creation._create_token_specs",
-        "quorune.copied_token_aura_entry.complete_copied_aura_token_choice"
+        "quorune.copied_token_aura_entry.complete_copied_aura_token_choice",
+        "quorune.token_copy_runtime._prepare_copy_batch",
+        "rust/rules-runtime/src/python_token_copy_batches.rs",
+        "rust/rules-runtime/src/python_token_copy_compiler.rs"
       ],
-      "implementation_mutation_rationale": "Omitting the exact typed compiler producer withholds all three otherwise complete originals. Native paid actions distinguish the live set, one simultaneous creation, ordinary replacement, copied Aura suspension and nonlegendary copiable values. Omitting the current artifact-creature batch withholds the paired Overload original.",
+      "implementation_mutation_rationale": "Omitting the exact typed compiler producer withholds all three otherwise complete originals. Native paid actions distinguish the live set, one simultaneous creation, ordinary replacement, copied Aura suspension and nonlegendary copiable values. Omitting the current artifact-creature batch withholds the paired Overload original. The paired-mode negative controls change the target schema and batch descriptor independently.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
         "test_actual_clone_legion_copies_current_models_in_one_replacement_aware_batch",
         "test_actual_harvest_copies_its_treasure_and_aura_in_one_resumable_batch",
         "test_actual_incursion_copies_nontoken_creatures_with_a_copiable_nonlegendary_exception",
         "test_actual_march_normal_targets_one_and_overload_copies_current_controlled_artifact_creatures",
-        "test_real_copy_of_overloaded_march_uses_its_own_controller_and_keeps_the_mode"
+        "test_real_copy_of_overloaded_march_uses_its_own_controller_and_keeps_the_mode",
+        "test_opposingcopy_entry_choices_and_counters",
+        "test_opposingcopy_replacements_aura_and_prevention",
+        "test_opposingcopy_simultaneous_etb_and_legend"
       ],
       "multiplayer_tests": [
         "test_actual_clone_legion_copies_current_models_in_one_replacement_aware_batch",
         "test_actual_harvest_copies_its_treasure_and_aura_in_one_resumable_batch",
         "test_actual_march_normal_targets_one_and_overload_copies_current_controlled_artifact_creatures",
         "test_clone_legion_can_target_a_player_with_an_empty_cohort",
-        "test_real_copy_of_overloaded_march_uses_its_own_controller_and_keeps_the_mode"
+        "test_real_copy_of_overloaded_march_uses_its_own_controller_and_keeps_the_mode",
+        "test_opposingcopy_opposing_permanent_scope"
       ],
       "negative_tests": [
         "test_actual_harvest_copies_its_treasure_and_aura_in_one_resumable_batch",
@@ -22816,21 +22885,60 @@
         "test_complete_march_keeps_both_targeted_and_overloaded_copy_results",
         "test_complete_originals_require_one_typed_model_scope_and_batch_dependency",
         "test_verified_batch_withdrawal_keeps_ordinary_single_model_copies",
-        "test_verified_copy_batch_withdrawal_keeps_march_unresolved_as_a_whole"
+        "test_verified_copy_batch_withdrawal_keeps_march_unresolved_as_a_whole",
+        "test_opposingcopy_control_and_zone_changes",
+        "test_opposingcopy_counter_or_copy_cleanup",
+        "test_opposingcopy_haste_not_copiable",
+        "test_opposingcopy_stolen_gone_and_returned_tokens",
+        "test_opposingcopy_reject_malformed_or_missing_capability"
       ],
       "official_rules": [
+        "102.4",
+        "107.3",
         "111.2",
         "111.3",
+        "111.6",
+        "113.7a",
         "115.1a",
+        "115.1d",
+        "115.7d",
+        "115.7e",
+        "117.1a",
+        "302.6",
         "303.4f",
+        "400.7",
+        "513.2",
+        "601.2c",
         "603.3",
+        "603.3b",
+        "603.3c",
+        "603.3d",
+        "603.6a",
+        "603.7",
+        "603.7b",
+        "603.7c",
+        "603.7e",
         "608.2b",
+        "608.2c",
         "608.2h",
+        "611.2a",
         "614.12",
         "616.1",
+        "700.2",
+        "700.2a",
+        "701.21a",
+        "701.7a",
+        "702.10a",
         "702.26b",
+        "702.8a",
         "704.5j",
+        "707.10",
+        "707.10a",
+        "707.10b",
+        "707.10c",
         "707.2",
+        "707.4",
+        "707.5",
         "707.9b"
       ],
       "positive_tests": [
@@ -22841,11 +22949,17 @@
         "test_clone_legion_can_target_a_player_with_an_empty_cohort",
         "test_complete_march_keeps_both_targeted_and_overloaded_copy_results",
         "test_complete_originals_require_one_typed_model_scope_and_batch_dependency",
-        "test_real_copy_of_overloaded_march_uses_its_own_controller_and_keeps_the_mode"
+        "test_real_copy_of_overloaded_march_uses_its_own_controller_and_keeps_the_mode",
+        "test_opposingcopy_complete_physical_binding",
+        "test_opposingcopy_token_and_clone_models",
+        "test_opposingcopy_haste_attack_tap_and_noncreature",
+        "test_opposingcopy_next_end_step_and_source_gone",
+        "test_opposingcopy_permanent_x_and_noncopy_layers"
       ],
       "privacy_tests": [
         "test_actual_clone_legion_copies_current_models_in_one_replacement_aware_batch",
-        "test_actual_harvest_copies_its_treasure_and_aura_in_one_resumable_batch"
+        "test_actual_harvest_copies_its_treasure_and_aura_in_one_resumable_batch",
+        "test_opposingcopy_token_authority_and_privacy"
       ],
       "replay_tests": [
         "test_actual_clone_legion_copies_current_models_in_one_replacement_aware_batch",
@@ -22853,7 +22967,9 @@
         "test_actual_incursion_copies_nontoken_creatures_with_a_copiable_nonlegendary_exception",
         "test_actual_march_normal_targets_one_and_overload_copies_current_controlled_artifact_creatures",
         "test_clone_legion_can_target_a_player_with_an_empty_cohort",
-        "test_real_copy_of_overloaded_march_uses_its_own_controller_and_keeps_the_mode"
+        "test_real_copy_of_overloaded_march_uses_its_own_controller_and_keeps_the_mode",
+        "test_opposingcopy_token_pending_choice_recovery",
+        "test_opposingcopy_token_rollback_and_replay"
       ],
       "required_evidence": [
         "positive",
@@ -22869,7 +22985,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -33048,51 +33164,105 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Undeclared attackers and unrelated winners",
+          "Casting from another zone or ignoring additional costs"
         ],
         "inputs": [
-          "Compiled card program node gated by trigger.attack.marvo_clash_and_win_free_cast and its trusted dependencies."
+          "Declared attack against a player, planeswalker or battle and an authenticated clash outcome with current source and controller."
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_b37_all_cards_compile_exact, test_p2_wire_b37_fail_closed_missing_capability, test_p2_wire_b37_marvo_and_manaform_rulings."
+          "Public comparison and ordered placements, then an independent winning trigger using the updated hand and normal casting restrictions."
         ],
-        "summary": "Hub-verified P2 wiring capability trigger.attack.marvo_clash_and_win_free_cast (P2_wire_b37_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "Clash with the defending player on attack. Winning a clash independently triggers a draw followed by an optional free hand cast with mana value at most eight."
       },
       "blockers": [],
-      "dependencies": [],
-      "dependency_fail_closed_rationale": "Capability has no upstream capability dependencies.",
-      "dependency_fail_closed_status": "not_applicable",
+      "dependencies": [
+        "casting.resolution.fixed_bounded_hand",
+        "trigger.effect.fixed_event",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap",
+        "zone.draw.library_to_hand"
+      ],
+      "dependency_fail_closed_rationale": "Withdrawing the clash trigger, draw or bounded casting owner must prevent binding.",
+      "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.marvo_clash_and_win_free_cast",
       "implementation_components": [
-        "quorune.rules.p2_b37.resolve_clash",
-        "quorune.rules.p2_b37.resolve_marvo_win_clash_trigger",
-        "quorune.compiler.p2_wire_specs.sb_2"
+        "quorune.compiler.clash.defender_clash_trigger_result",
+        "quorune.compiler.bounded_hand_cast_templates.clash_win_hand_cast_trigger_result",
+        "quorune.rules.clash.clash_runtime_dependencies",
+        "quorune.semantic_choices.clash.commit_clash",
+        "quorune.selection.clash.begin_defender_clash",
+        "quorune.selection.clash.complete_clash_placement",
+        "quorune.rules.event_subscriptions.publish_clash_win",
+        "quorune.rules.bounded_hand_cast.execute_bounded_hand_cast"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b37_fail_closed_missing_capability) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "The source and dependency controls must reject an altered typed program and missing runtime dependencies.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_b37_marvo_and_manaform_rulings"
+        "test_p2_wire_b37_marvo_and_manaform_rulings",
+        "test_marvo_attack_lifetime_and_departure",
+        "test_marvo_planeswalker_and_battle",
+        "test_marvo_free_cast_taxes_and_costs",
+        "test_marvo_x_and_alternative_costs",
+        "test_marvo_opposing_and_unrelated_clashes",
+        "test_marvo_draw_replacement_and_empty_library",
+        "test_marvo_simultaneous_wins_and_copies",
+        "test_marvo_win_source_lifetime"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_b37_marvo_and_manaform_rulings"
+        "test_p2_wire_b37_marvo_and_manaform_rulings",
+        "test_marvo_declared_defender_multiplayer",
+        "test_marvo_apnap_placement_order",
+        "test_marvo_simultaneous_wins_and_copies"
       ],
       "negative_tests": [
-        "test_p2_wire_b37_fail_closed_missing_capability"
+        "test_p2_wire_b37_fail_closed_missing_capability",
+        "test_marvo_no_attack_false_positives",
+        "test_marvo_duplicate_and_forged_winner",
+        "test_marvo_forged_and_stale_placements",
+        "test_marvo_malformed_sibling_and_dependency_controls",
+        "test_marvo_missing_characteristics",
+        "test_marvo_unauthorized_hand_and_expired_permission",
+        "test_marvo_source_and_dependency_controls",
+        "test_marvo_empty_libraries_and_zero",
+        "test_marvo_cast_restrictions_stack_and_responses"
       ],
       "official_rules": [
         "118.9",
-        "701.30"
+        "508.1",
+        "508.5",
+        "601.2",
+        "603.2",
+        "603.3",
+        "608.2",
+        "701.30",
+        "701.30a",
+        "701.30b",
+        "701.30c",
+        "701.30d"
       ],
       "positive_tests": [
         "test_p2_wire_b37_all_cards_compile_exact",
-        "test_p2_wire_b37_marvo_and_manaform_rulings"
+        "test_p2_wire_b37_marvo_and_manaform_rulings",
+        "test_marvo_default_binding_complete_face",
+        "test_marvo_fixed_pair_public_reveal",
+        "test_marvo_draw_then_updated_hand",
+        "test_marvo_decline_and_current_hand",
+        "test_marvo_revealed_values_and_ties",
+        "test_marvo_proposed_spell_value_and_faces"
       ],
       "privacy_tests": [
-        "test_p2_wire_b37_fail_closed_missing_capability"
+        "test_p2_wire_b37_fail_closed_missing_capability",
+        "test_marvo_authority_and_privacy",
+        "test_marvo_public_and_private_observations",
+        "test_marvo_unauthorized_hand_and_expired_permission"
       ],
       "replay_tests": [
         "test_p2_wire_b37_all_cards_compile_exact",
-        "test_p2_wire_b37_marvo_and_manaform_rulings"
+        "test_p2_wire_b37_marvo_and_manaform_rulings",
+        "test_marvo_rollback_and_replay",
+        "test_marvo_interrupted_resume_and_duplicate_commands",
+        "test_marvo_transactional_faults"
       ],
       "required_evidence": [
         "positive",
@@ -33108,7 +33278,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -39641,55 +39811,112 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Repeated modes, duplicate player targets, single-mode selection, and another player’s turn."
         ],
         "inputs": [
-          "Compiled card program node gated by trigger.begin_combat.modal_two_distinct_players and its trusted dependencies."
+          "A controller combat trigger, a legal pair of modes, and two distinct player targets if accepted."
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_b23_combat_util_shadrix_exact_and_fail_closed, test_p2_wire_b23_combat_util_shadrix_rulings."
+          "Resolve legal modes in printed order for an Inkling, a draw followed by life loss, or counters on the targeted player’s creatures."
         ],
-        "summary": "Hub-verified P2 wiring capability trigger.begin_combat.modal_two_distinct_players (P2_wire_b23_combat_util_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "At the beginning of combat on the controller’s turn, allow a decline or exactly two distinct modes targeting different players."
       },
       "blockers": [],
       "dependencies": [
+        "choice.modal.fixed_nonrepeating",
+        "counter.producer.fixed_permanent_set_effect",
+        "life.change.effect",
+        "target.revalidate_resolution",
         "token.creation.fixed_definition",
+        "trigger.effect.fixed_event",
         "trigger.event.normalized_public_action",
-        "trigger.placement.apnap"
+        "trigger.placement.apnap",
+        "zone.draw.library_to_hand"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (token.creation.fixed_definition, trigger.event.normalized_public_action, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_b23_combat_util_capabilities.json.",
+      "dependency_fail_closed_rationale": "Withdrawing this capability or a required dependency must prevent binding of the typed program.",
       "dependency_fail_closed_status": "passed",
       "id": "trigger.begin_combat.modal_two_distinct_players",
       "implementation_components": [
-        "quorune.rules.p2_b23_combat_util.validate_shadrix_modes",
-        "quorune.rules.p2_b23_combat_util.resolve_shadrix_trigger",
-        "quorune.compiler.p2_wire_specs.sb_1"
+        "quorune.rules.modal_selection.distinct_player_pair_matches",
+        "quorune.rules.modal_selection.canonical_modes",
+        "quorune.compiler.modal_context_nodes._combat_player_pair_modes"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b23_combat_util_shadrix_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "Source and dependency controls must reject altered descriptors and missing prerequisites before mutation.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_b23_combat_util_shadrix_rulings"
+        "test_p2_wire_b23_combat_util_shadrix_rulings",
+        "test_combatmodes_copy_and_retarget",
+        "test_combatmodes_counter_replacements_and_batch",
+        "test_combatmodes_draw_replacements_and_empty_library",
+        "test_combatmodes_empty_army_and_current_control",
+        "test_combatmodes_token_replacements_and_observers"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_b23_combat_util_shadrix_rulings"
+        "test_p2_wire_b23_combat_util_shadrix_rulings",
+        "test_combatmodes_apnap_and_source_lifetime",
+        "test_combatmodes_distinct_player_offer_and_command"
       ],
       "negative_tests": [
-        "test_p2_wire_b23_combat_util_shadrix_exact_and_fail_closed"
+        "test_p2_wire_b23_combat_util_shadrix_exact_and_fail_closed",
+        "test_combatmodes_source_and_dependency_controls",
+        "test_combatmodes_decline_and_insufficient_targets",
+        "test_combatmodes_invalid_modal_commands",
+        "test_combatmodes_malformed_neighbors",
+        "test_combatmodes_one_or_all_targets_illegal"
       ],
       "official_rules": [
         "111.1",
+        "111.2",
+        "111.4",
+        "113.7a",
+        "115.1d",
+        "115.7e",
+        "119.3",
+        "121.1",
+        "121.4",
+        "122.1a",
+        "122.6",
+        "507.1",
+        "507.2",
         "603.2",
+        "603.3a",
+        "603.3b",
+        "603.3c",
+        "603.3d",
+        "608.2b",
+        "608.2c",
+        "608.2h",
+        "614.1",
+        "700.2",
         "700.2a",
-        "700.2b"
+        "700.2b",
+        "700.2c",
+        "700.2d",
+        "700.2f",
+        "700.2g",
+        "700.2h",
+        "702.4",
+        "702.9",
+        "704.5b",
+        "707.10",
+        "800.4a"
       ],
       "positive_tests": [
-        "test_p2_wire_b23_combat_util_shadrix_rulings"
+        "test_p2_wire_b23_combat_util_shadrix_rulings",
+        "test_combatmodes_all_pairs_and_printed_order",
+        "test_combatmodes_own_turn_and_extra_combats",
+        "test_combatmodes_original_and_complete_lowering",
+        "test_combatmodes_inkling_recipient_characteristics",
+        "test_combatmodes_flying_and_double_strike"
       ],
       "privacy_tests": [
-        "test_p2_wire_b23_combat_util_shadrix_exact_and_fail_closed"
+        "test_p2_wire_b23_combat_util_shadrix_exact_and_fail_closed",
+        "test_combatmodes_authority_and_privacy",
+        "test_combatmodes_private_draw_then_life_loss"
       ],
       "replay_tests": [
-        "test_p2_wire_b23_combat_util_shadrix_rulings"
+        "test_p2_wire_b23_combat_util_shadrix_rulings",
+        "test_combatmodes_rollback_and_replay"
       ],
       "required_evidence": [
         "positive",
@@ -39705,7 +39932,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {

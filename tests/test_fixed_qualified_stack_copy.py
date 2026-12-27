@@ -273,9 +273,472 @@ class QualifiedStackCopyNativeTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory(); path = Path(cls.temporary.name)/'qualified-copy-native.sqlite3'
-        build_fixture_database(FIXTURES, path); cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
+        from fixture_db_support import write_fixture_card_subset
+
+        extra = {
+            "pinned-ci-backfill-part-02-cards.json": {"Venser, Fervent Forger"},
+            "any-number-target-cards.json": {"Arc Lightning"},
+            "cast-spell-mana-value-cards.json": {"Blaze"},
+            "global-alternative-cost-cards.json": {"Burst Lightning"},
+            "targeted-spell-control-cards.json": {"Aethersnatch"},
+            "announced-populate-cards.json": {"Soul Warden"},
+        }
+        fixtures = [write_fixture_card_subset(ROOT / "tests/fixtures", path.parent, name, cards)
+                    for name, cards in extra.items()]
+        build_fixture_database([*FIXTURES, *fixtures], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition('Qualified stack copies', [DeckEntry('Sliver Hivelord', 1, 'commander'),
             DeckEntry('Generic Bound Plains', 30)], ['Sliver Hivelord'])
+
+    def opposing_game(self, seed, *, active="B", mana=None, support=(), teams=False):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        if teams:
+            from quorune.rules.variant_spec import Variant, VariantSpec
+
+            order = tuple(game.state.turn_order)
+            variant = VariantSpec.resolve(Variant.TEAM_VS_TEAM, order, teams=("blue", "blue", "red", "red"))
+            game.state.config.multiplayer = variant
+            game.state.influence_snapshot = variant.turn_start(order).influence
+        source = self.add(game.engine, "Venser, Fervent Forger", zone="hand")
+        self.assert_closed(game, source)
+        extras = [self.add(game.engine, name, seat=seat, zone=zone, ref=f"support-{index}")
+                  for index, (name, seat, zone) in enumerate(support)]
+        game.state.current_turn = replace(game.state.current_turn, player=active)
+        game.state.last_normal_turn_player = active
+        for seat, pool in (mana or {"A": {"C": 4, "R": 2}, "B": {"R": 1}}).items():
+            game.state.players[seat].mana_pool.update(pool)
+        # Priority snapshots the legal cast offers for the active player.
+        self.prepare(game, actor=active, active=active)
+        self.checkpoint(game)
+        return game, source, extras
+
+    def opposing_mode(self, game, ref):
+        self.assertEqual("semantic.target", self.resolve(game).kind)
+        command = {"action_id": "choose", "modes": ["mode_1"], "targets": [ref]}
+        self.reject(game, "B", command)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        trigger = game.state.stack[-1]
+        self.assertEqual(("A", "triggered_ability", ["mode_1"], [ref]),
+                         (trigger.controller, trigger.kind, trigger.modes, trigger.targets))
+        return trigger
+
+    def opposing_spell(self, seed, *, name="Shock", pool=None, targets=("D",), fields=None,
+                       support=(), mana=None, reserve=None):
+        pools = {"A": {"C": 4, "R": 2}, "B": pool or {"R": 1}, **(mana or {})}
+        game, source, (spell, *extras) = self.opposing_game(
+            seed, mana=pools, support=((name, "B", "hand"), *support),
+        )
+        refs = [extras[t].ref if isinstance(t, int) else t for t in targets]
+        command = {"action_id": self.action(game, "B", spell)["id"], "pay": "auto",
+                   "targets": refs, **(fields or {})}
+        scenario.accepted_action(self, game.act, "pilot:B", command)
+        original = game.state.stack[-1]
+        self.cast_for(game, "A", source, reserve=reserve)
+        self.opposing_mode(game, original.ref)
+        return game, source, original, extras
+
+    def opposing_answer(self, game, targets=None):
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        command = {"action_id": "choose"}
+        if targets is not None:
+            command["targets"] = targets
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+
+    def test_opposingcopy_complete_physical_binding(self):
+        game, source, _ = self.opposing_game(824000)
+        row = self.db.lookup(source.printed_name)
+        self.assertEqual(("{4}{R}{R}", "5", "3", "Legendary Creature — Human Sorcerer"),
+                         (row.mana_cost, row.power, row.toughness, row.type_line))
+        ir = compile_oracle_card(row, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        trigger, = (n for n in ir.faces[0].nodes if (n.target_schema or {}).get("modes"))
+        self.assertEqual(row.oracle_text.split("\n", 1)[1], row.oracle_text[trigger.span.start:trigger.span.end])
+        self.assertEqual("battlefield", trigger.active_zone)
+        first, second = trigger.target_schema["modes"].values()
+        self.assertEqual(["copy_stack_item"] * 2, [e["op"] for e in first["effects"]])
+        self.assertEqual(["create_token_batch"], [e["op"] for e in second["effects"]])
+        for mode in (first, second):
+            group, = mode["groups"]
+            self.assertEqual((1, "opposing_controller"), (group["count"], group["controller_relation"]))
+        self.assertTrue(all(game.engine.semantic_program_is_current_trusted(program)
+                            for program in game.engine.semantics.programs_for_oracle(row.oracle_id)))
+
+    def test_opposingcopy_reject_nearby_text(self):
+        row = self.db.lookup("Venser, Fervent Forger")
+        for old, new in (("twice", "three times"), ("two tokens", "three tokens"),
+                         ("an opponent controls", "a teammate controls"),
+                         ("They gain haste.", "They gain haste until end of turn."),
+                         ("sacrifice them.", "sacrifice them. Then draw seven cards."),
+                         ("• Copy", "• Optionally copy")):
+            with self.subTest(old=old):
+                altered = replace(row, oracle_text=row.oracle_text.replace(old, new))
+                self.assertNotEqual("exact", compile_oracle_card(
+                    altered, capability_registry=self.registry, capability_profile="commander_review",
+                ).status)
+        lines = row.oracle_text.splitlines()
+        for omitted in (2, 3):
+            altered = replace(row, oracle_text="\n".join(line for i, line in enumerate(lines) if i != omitted))
+            self.assertNotEqual("exact", compile_oracle_card(
+                altered, capability_registry=self.registry, capability_profile="commander_review").status)
+        self.assertIsNone(fixed_stack_spell_copy_template(lines[2][2:].replace(" twice", "")))
+
+    def test_opposingcopy_reject_malformed_or_missing_capability(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.token_copy_recipes import TokenCopyBatchSpec, TokenCopyRecipeError
+
+        game, source, _ = self.opposing_game(824001)
+        program, = (program for program in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if (program.target_schema or {}).get("modes"))
+        for dep in ("stack.copy.fixed_instant_or_sorcery", "token.creation.current_battlefield_copy_batch",
+                    "trigger.delayed.fixed_object_action", "continuous.resolution.fixed_keyword_zone_object"):
+            self.assertIn(dep, program.capability_dependencies)
+            deps = tuple(d for d in program.capability_dependencies if d != dep)
+            altered = replace(program, capability_dependencies=deps,
+                              capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+            self.assertFalse(bind_semantic_program_runtime(
+                altered, capability_registry=self.registry, profile="commander_review")["strict"])
+        for key in ("source_oracle_hash", "source_rulings_hash"):
+            forged = replace(program, provenance={**program.provenance, key: "stale"})
+            self.assertFalse(game.engine.semantic_program_is_current_trusted(forged))
+        first, second = program.target_schema["modes"].values()
+        effect, = second["effects"]
+        for change in ({"schema_version": True}, {"schema_version": 9}, {"copies": 3}, {"kind": "unknown"}):
+            with self.assertRaises(TokenCopyRecipeError):
+                TokenCopyBatchSpec.from_effect({**effect, "copy_batch": {**effect["copy_batch"], **change}})
+        schema = {k: v for k, v in first["groups"][0].items() if k != "id"}
+        for changes in ({"count": True}, {"source_exclusion": 1}, {"types_any": ["instant"]}):
+            self.assertFalse(fixed_stack_spell_copy_node_capabilities(
+                effects=first["effects"], target_schema={**schema, **changes}, mechanic_ids=first["mechanics"]))
+
+    def test_opposingcopy_flash_above_spell(self):
+        game, source, (spell,) = self.opposing_game(824002, support=(("Shock", "B", "hand"),))
+        self.cast_for(game, "B", spell, ["D"])
+        self.cast_for(game, "A", source)
+        self.assertEqual("B", game.state.active_player)
+        self.assertEqual([spell.object_id, source.object_id], [item.card_object_id for item in game.state.stack])
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self.replay(game, load=True)
+
+    def test_opposingcopy_flash_denials(self):
+        for index, pool in enumerate(({"C": 4, "R": 1}, {"C": 6}, {"C": 4, "R": 2})):
+            game, source, _ = self.opposing_game(824003 + index, mana={"A": pool})
+            command = {"action_id": "cast:" + source.ref, "pay": "auto"}
+            self.reject(game, "A", command)
+            self.reject(game, "B", command)
+            self.priority(game, "A")
+            if index < 2:
+                self.reject(game, "A", command)
+            else:
+                scenario.accepted_action(self, game.act, "pilot:A", command)
+
+    def test_opposingcopy_no_flash_cleanup(self):
+        game, source, _ = self.opposing_game(824006, active="A")
+        self.cast_for(game, "A", source)
+        self.assertIsNone(self.resolve(game))
+        self.until(game, lambda g: g.state.step == "end_step")
+        self.assertFalse(game.state.stack)
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self.replay(game)
+
+    def test_opposingcopy_entry_apnap_and_one_mode(self):
+        game, source, (spell, model) = self.opposing_game(
+            824007, support=(("Shock", "B", "hand"), ("Soul Warden", "B", "battlefield")))
+        self.cast_for(game, "B", spell, ["D"])
+        ref = game.state.stack[-1].ref
+        self.cast_for(game, "A", source)
+        self.assertEqual("semantic.target", self.resolve(game).kind)
+        self.assertEqual(["pilot:A"], game.pending_principals())
+        for modes, targets in (([], []), (["mode_1", "mode_2"], [ref, model.ref]),
+                               (["mode_1"], [model.ref]), (["mode_2"], [ref])):
+            self.reject(game, "A", {"action_id": "choose", "modes": modes, "targets": targets})
+        self.opposing_mode(game, ref)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertEqual([model.object_id, source.object_id], [i.source_object_id for i in game.state.stack[-2:]])
+
+        # A blink is a fresh entry, with no second cast and no inherited choice.
+        game, source, (model, blink) = self.opposing_game(
+            824027, active="A", mana={"A": {"C": 5, "R": 2, "W": 1}},
+            support=(("Grizzly Bears", "B", "battlefield"), ("Momentary Blink", "A", "hand")))
+        self.cast_for(game, "A", source, reserve={"C": 1, "W": 1})
+        self.assertEqual("semantic.target", self.resolve(game).kind)
+        choice = {"action_id": "choose", "modes": ["mode_2"], "targets": [model.ref]}
+        scenario.accepted_action(self, game.act, "pilot:A", choice)
+        self.cast_for(game, "A", blink, [source.ref])
+        self.assertEqual("semantic.target", self.resolve(game).kind)
+        scenario.accepted_action(self, game.act, "pilot:A", choice)
+        self.assertEqual(2, self.trigger_count(game, source))
+        self.assertEqual(2, len(game.engine._current_turn_history("spell_cast")))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(4, sum(c.is_token and c.zone == "battlefield" for c in game.state.cards.values()))
+        self.replay(game)
+
+    def test_opposingcopy_no_targets_or_one_mode(self):
+        game, source, _ = self.opposing_game(824008, active="A")
+        self.cast_for(game, "A", source)
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(game.state.stack)
+        game, source, (spell,) = self.opposing_game(824009, support=(("Shock", "B", "hand"),))
+        self.cast_for(game, "B", spell, ["C"])
+        ref = game.state.stack[-1].ref
+        self.cast_for(game, "A", source)
+        self.assertEqual("semantic.target", self.resolve(game).kind)
+        self.reject(game, "A", {"action_id": "choose", "modes": ["mode_2"], "targets": [source.ref]})
+        self.opposing_mode(game, ref)
+
+    def test_opposingcopy_opposing_spell_scope(self):
+        game, source, (spell, ally, own) = self.opposing_game(
+            824010, active="C", teams=True, mana={"A": {"C": 4, "R": 3}, "B": {"R": 1}, "C": {"R": 1}},
+            support=tuple(("Shock", seat, "hand") for seat in "CBA"))
+        self.cast_for(game, "C", spell, ["D"])
+        self.cast_for(game, "B", ally, ["D"])
+        self.cast_for(game, "A", own, ["D"])
+        rival, teammate, mine = (item.ref for item in game.state.stack)
+        self.cast_for(game, "A", source)
+        self.assertEqual("semantic.target", self.resolve(game).kind)
+        for ref in (mine, teammate, source.ref, "S-nonexistent"):
+            self.reject(game, "A", {"action_id": "choose", "modes": ["mode_1"], "targets": [ref]})
+        self.opposing_mode(game, rival)
+        game, source, (body, spell, rod) = self.opposing_game(
+            824028, mana={"A": {"C": 4, "R": 2}, "B": {"C": 4, "G": 1, "R": 1}},
+            support=(("Grizzly Bears", "B", "hand"), ("Shock", "B", "hand"),
+                     ("Rod of Ruin", "B", "battlefield")))
+        self.cast_for(game, "B", body, reserve={"C": 3, "R": 1})
+        self.priority(game, "B")
+        actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+        row = next(a for a in actions if a["id"].startswith("activate:" + rod.ref + ":"))
+        scenario.accepted_action(self, game.act, "pilot:B", {
+            "action_id": row["id"], "targets": ["C"], "pay": "auto", "reserve": {"R": 1},
+        })
+        self.cast_for(game, "B", spell, ["C"])
+        permanent, ability, instant = (item.ref for item in game.state.stack)
+        self.cast_for(game, "A", source)
+        self.assertEqual("semantic.target", self.resolve(game).kind)
+        for ref in (permanent, ability):
+            self.reject(game, "A", {"action_id": "choose", "modes": ["mode_1"], "targets": [ref]})
+        self.opposing_mode(game, instant)
+
+        # A copy on the stack is also a spell, even without another cast.
+        game, source, (spell, copier) = self.opposing_game(
+            824025, mana={"A": {"C": 4, "R": 2}, "B": {"R": 1}, "C": {"R": 2}},
+            support=(("Shock", "B", "hand"), ("Reverberate", "C", "hand")))
+        self.cast_for(game, "B", spell, ["D"])
+        self.cast_for(game, "C", copier, [game.state.stack[-1].ref])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        scenario.accepted_action(self, game.act, "pilot:C", {"action_id": "choose", "targets": ["B"]})
+        copy = game.state.stack[-1]
+        self.assertEqual("spell_copy", copy.kind)
+        self.cast_for(game, "A", source)
+        self.opposing_mode(game, copy.ref)
+        self.opposing_answer(game)
+        self.opposing_answer(game)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((34, 38), (game.state.players["B"].life, game.state.players["D"].life))
+        self.replay(game)
+
+    def test_opposingcopy_two_copies_no_cast(self):
+        game, _, original, _ = self.opposing_spell(824011)
+        self.opposing_answer(game)
+        self.opposing_answer(game, ["B"])
+        base, first, second = game.state.stack
+        self.assertEqual(original.ref, base.ref)
+        self.assertEqual(3, len({item.ref for item in game.state.stack}))
+        self.assertEqual([["D"], ["D"], ["B"]], [item.targets for item in game.state.stack])
+        for item in (first, second):
+            self.assertEqual(("A", "spell_copy", base.ref),
+                             (item.controller, item.kind, item.context["copied_from_stack"]))
+        self.assertEqual(2, len(game.engine._current_turn_history("spell_cast")))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((36, 38), (game.state.players["D"].life, game.state.players["B"].life))
+        self.replay(game, load=True)
+
+    def test_opposingcopy_original_modes_x_and_costs(self):
+        for i, (spell, pool, fields, damage) in enumerate((
+            ("Blaze", {"C": 3, "R": 1}, {"x": 3}, 3),
+            ("Burst Lightning", {"C": 4, "R": 1}, {"cost_option": "kicked"}, 4),
+        )):
+            game, _, _, _ = self.opposing_spell(824012 + i, name=spell, pool=pool, fields=fields)
+            self.opposing_answer(game)
+            self.opposing_answer(game)
+            self.assertEqual([fields.get("x", 0)] * 3, [item.x_value or 0 for item in game.state.stack])
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual(40 - damage * 3, game.state.players["D"].life)
+        game, _, _, _ = self.opposing_spell(
+            824014, name="Abrade", pool={"C": 1, "R": 1}, fields={"modes": ["mode_1"]},
+            targets=(0,), support=(("Colossal Dreadmaw", "C", "battlefield"),))
+        self.opposing_answer(game)
+        self.opposing_answer(game)
+        self.assertEqual([["mode_1"]] * 3, [item.modes for item in game.state.stack])
+
+    def divided_spell(self, seed):
+        return self.opposing_spell(seed, name="Arc Lightning", pool={"C": 2, "R": 1}, targets=("A", "D"),
+                                   fields={"damage_allocation": {"A": 1, "D": 2}})[0]
+
+    def test_opposingcopy_keep_partial_and_replace_all(self):
+        game = self.divided_spell(824015)
+        self.opposing_answer(game, [{"retain": 0}, "B"])
+        self.opposing_answer(game, ["C", "B"])
+        self.assertEqual([["A", "D"], ["A", "B"], ["C", "B"]], [i.targets for i in game.state.stack])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((38, 36, 39, 38), tuple(game.state.players[s].life for s in "ABCD"))
+        self.replay(game)
+
+    def test_opposingcopy_preserve_division_and_count(self):
+        from quorune.announced_damage import ANNOUNCED_DAMAGE_CONTEXT
+
+        game = self.divided_spell(824016)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        for targets in (["B"], ["A", "B", "D"], ["B", "B"], [{"retain": 1}, "B"]):
+            self.reject(game, "A", {"action_id": "choose", "targets": targets})
+        self.opposing_answer(game, ["B", "C"])
+        self.opposing_answer(game)
+        for item in game.state.stack:
+            self.assertEqual([1, 2], item.context[ANNOUNCED_DAMAGE_CONTEXT]["shares"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((38, 39, 38, 36), tuple(game.state.players[s].life for s in "ABCD"))
+
+    def test_opposingcopy_illegal_retained_target(self):
+        game, _, original, (model, bounce) = self.opposing_spell(
+            824017, targets=(0,), support=(("Grizzly Bears", "C", "battlefield"), ("Unsummon", "C", "hand")),
+            mana={"C": {"U": 1}})
+        self.cast_for(game, "C", bounce, [model.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[model.object_id].zone)
+        self.opposing_answer(game)
+        self.opposing_answer(game, ["B"])
+        self.assertEqual(original.targets, game.state.stack[1].targets)
+        self.assertEqual(original.context["target_snapshots"], game.state.stack[1].context["target_snapshots"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(38, game.state.players["B"].life)
+        self.assertEqual("hand", game.state.cards[model.object_id].zone)
+        self.replay(game)
+
+    def test_opposingcopy_independent_counter(self):
+        game, _, original, (counter,) = self.opposing_spell(
+            824018, support=(("Counterspell", "C", "hand"),), mana={"C": {"U": 2}})
+        self.opposing_answer(game, ["C"])
+        self.opposing_answer(game, ["B"])
+        first, second = game.state.stack[1:]
+        self.cast_for(game, "C", counter, [second.ref])
+        self.resolve_top(game)
+        self.assertEqual([original.ref, first.ref], [item.ref for item in game.state.stack])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((40, 38, 38), tuple(game.state.players[s].life for s in "BCD"))
+        self.replay(game)
+
+    def test_opposingcopy_recheck_countered_or_control_changed(self):
+        game, _, original, (counter, _) = self.opposing_spell(
+            824019, support=(("Counterspell", "C", "hand"), ("Grizzly Bears", "C", "battlefield")),
+            mana={"C": {"U": 2}})
+        self.cast_for(game, "C", counter, [original.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(40, game.state.players["D"].life)
+        self.assertFalse(any(c.is_spell_copy or c.is_token for c in game.state.cards.values()))
+        self.replay(game)
+
+        game, _, original, (takeover,) = self.opposing_spell(
+            824026, support=(("Aethersnatch", "A", "hand"),),
+            mana={"A": {"C": 8, "R": 2, "U": 2}}, reserve={"C": 4, "U": 2})
+        self.cast_for(game, "A", takeover, [original.ref])
+        self.opposing_answer(game)
+        self.assertEqual("A", game.state.stack[0].controller)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(38, game.state.players["D"].life)
+        self.assertFalse(any(c.is_spell_copy for c in game.state.cards.values()))
+        self.replay(game)
+
+    def test_opposingcopy_independent_resolution_choices(self):
+        game, _, _, (model,) = self.opposing_spell(
+            824020, name="Twiddle", pool={"U": 1}, targets=(0,), support=(("Grizzly Bears", "D", "battlefield"),))
+        self.opposing_answer(game)
+        self.opposing_answer(game)
+        for seat, choice in (("A", "tap"), ("A", "untap"), ("B", "tap")):
+            self.assertEqual("semantic.choice", self.resolve(game).kind)
+            self.assertEqual(["pilot:" + seat], game.pending_principals())
+            scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": "choose", "choice": choice})
+            self.assertEqual(choice == "tap", game.state.cards[model.object_id].tapped)
+        self.assertIsNone(self.resolve(game))
+        self.replay(game)
+
+    def test_opposingcopy_copy_trigger_and_remove_source(self):
+        game, source, original, (resonator, bounce) = self.opposing_spell(
+            824021, support=(("Strionic Resonator", "A", "battlefield"), ("Unsummon", "C", "hand")),
+            mana={"A": {"C": 6, "R": 2}, "C": {"U": 1}}, reserve={"C": 2})
+        trigger = game.state.stack[-1]
+        self.cast_for(game, "C", bounce, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        self.activate_target(game, resonator, trigger.ref)
+        self.opposing_answer(game)
+        copy = game.state.stack[-1]
+        self.assertEqual((["mode_1"], [original.ref]), (copy.modes, copy.targets))
+        for target in "BCBC":
+            self.opposing_answer(game, [target])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((36, 36, 38), tuple(game.state.players[s].life for s in "BCD"))
+        self.replay(game)
+
+    def test_opposingcopy_authority_and_privacy(self):
+        game, _, _, (private,) = self.opposing_spell(824022, support=(("Counterspell", "C", "hand"),))
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        for seat in "BCD":
+            self.assertIsNone(game.packet("pilot:" + seat, full=True)["decision"])
+            self.reject(game, seat, {"action_id": "choose", "targets": ["A"]})
+        self.reject(game, "A", {"action_id": "choose", "targets": [private.ref]})
+        self.opposing_answer(game)
+        self.opposing_answer(game)
+        self.reject(game, "A", {"action_id": "choose", "targets": ["A"]})
+        self.finish(game, private)
+
+    def test_opposingcopy_pending_choice_recovery(self):
+        game, _, _, _ = self.opposing_spell(824023)
+        for target in "BC":
+            self.assertEqual("semantic.choice", self.resolve(game).kind)
+            live = game
+            game = self.replay(game, load=True)
+            decision = live.packet("pilot:A", full=True)["decision"]
+            restored = game.packet("pilot:A", full=True)["decision"]
+            self.assertTrue(decision["legal_actions"])
+            self.assertEqual(decision["legal_actions"], restored["legal_actions"])
+            self.assertNotEqual(decision["cap"], restored["cap"])
+            hidden = live.state.cards[live.state.players["A"].zones["hand"][0]].ref
+            for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                for session in (live, game):
+                    packet = session.packet(viewer, full=True)
+                    self.assertIsNone(packet["decision"])
+                    encoded = json.dumps(packet, sort_keys=True)
+                    self.assertNotIn(json.dumps(hidden), encoded)
+                    self.assertNotIn(json.dumps(decision["legal_actions"], sort_keys=True), encoded)
+                    self.assertNotIn(decision["cap"], encoded)
+                    self.assertNotIn(restored["cap"], encoded)
+            self.opposing_answer(game, [target])
+        self.assertEqual([["D"], ["B"], ["C"]], [item.targets for item in game.state.stack])
+        self.assertIsNone(self.resolve(game))
+        self.replay(game)
+
+    def test_opposingcopy_rollback_and_replay(self):
+        from quorune.engine import CommanderEngine
+        from quorune.errors import GameRuleError
+
+        game, _, _, _ = self.opposing_spell(824024)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        original = CommanderEngine._copy_stack_item
+        created = []
+
+        def fail_after_copy(host, **kwargs):
+            created.append(original(host, **kwargs).ref)
+            raise GameRuleError("Failure after copy insertion")
+
+        command = {"action_id": "choose", "targets": ["B"]}
+        with patch.object(CommanderEngine, "_copy_stack_item", fail_after_copy):
+            self.reject(game, "A", command)
+        self.assertTrue(created)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.opposing_answer(game, ["C"])
+        self.assertEqual(created[0], game.state.stack[1].ref)
+        self.assertIsNone(self.resolve(game))
+        self.replay(game, load=True)
 
     def activate_target(self, s, source, target_ref, *, reserve=None, x=None):
         self.priority(s, 'A')

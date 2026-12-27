@@ -349,6 +349,16 @@ export function fieldErrors(field: ChoiceField, values: ChoiceValues, compatibil
     const modes = list(values.modes);
     const minimumModes = schema.min_modes ?? schema.mode_count;
     const maximumModes = schema.max_modes ?? schema.mode_count;
+    if (schema.legal_mode_counts !== undefined) {
+      const counts = list(schema.legal_mode_counts);
+      if (!counts.includes(modes.length) || (values.modes !== undefined && !Array.isArray(values.modes))) {
+        errors.push("Choose " + counts.join(" or ") + " modes.");
+      } else if (modes.length && schema.legal_mode_pairs !== undefined &&
+          !list(schema.legal_mode_pairs).some(pair => list(pair).length === modes.length &&
+            modes.every(mode => list(pair).includes(mode)))) {
+        errors.push("Choose a pair of modes with legal targets.");
+      }
+    }
     if (minimumModes !== undefined && modes.length < Number(minimumModes)) {
       errors.push(`Choose at least ${minimumModes} mode(s).`);
     }
@@ -387,6 +397,10 @@ export function fieldErrors(field: ChoiceField, values: ChoiceValues, compatibil
       const id = stringValue(group.id || "target");
       return [id, list(targets[id]).map(String)];
     }));
+    if (schema.legal_mode_counts !== undefined &&
+        (!isJsonRecord(value) || Object.keys(targets).some(id => !selectedById.has(id)))) {
+      errors.push("Choose targets only for the selected modes.");
+    }
     const conflict = targetRelations(targetGroups, selectedById, schema.globally_distinct === true);
     if (conflict) errors.push(label + " " + conflict);
     const selectedRefs = targetGroups.flatMap((group) => list(targets[stringValue(group.id || "target")]));
@@ -495,6 +509,7 @@ export function executableChoices(form: ChoiceForm, values: ChoiceValues): Choic
     if (name) permitted.add(name);
     if (field.control === "targets") {
       permitted.add("modes");
+      if (list(record(field.schema).legal_mode_counts).includes(0)) result.modes = [];
       const allocation = selectedTargetAllocation(field, values);
       if (allocation) result[allocation.name] = structuredClone(allocation.shares);
     }

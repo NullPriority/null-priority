@@ -27,10 +27,10 @@ MANIFOLD_INSIGHTS_TEMPLATE_ID = 'manifold-insights-opponent-nonland-pick-v1'
 MARSHLAND_BLOODCASTER_CAPABILITY = 'activation.alt_cost.marshland_bloodcaster_next_spell_life'
 MARSHLAND_BLOODCASTER_NAME = 'Marshland Bloodcaster'
 MARSHLAND_BLOODCASTER_TEMPLATE_ID = 'marshland-bloodcaster-next-spell-life-v1'
-MARVO_CLASH_TEMPLATE_ID = 'marvo-deep-operative-attack-clash-v1'
+MARVO_CLASH_TEMPLATE_ID = 'fixed-typed-effect-source-attacks-trigger-v1'
 MARVO_DEEP_OPERATIVE_CAPABILITY = 'trigger.attack.marvo_clash_and_win_free_cast'
 MARVO_DEEP_OPERATIVE_NAME = 'Marvo, Deep Operative'
-MARVO_WIN_CLASH_TEMPLATE_ID = 'marvo-deep-operative-win-clash-free-cast-v1'
+MARVO_WIN_CLASH_TEMPLATE_ID = 'fixed-typed-effect-controller-wins-clash-trigger-v1'
 MELEK_IZZET_PARAGON_NAME = 'Melek, Izzet Paragon'
 P2_B37_CAPABILITIES = {'Magma Opus': 'spell.mixed.magma_opus_damage_tap_elemental_draw', 'Mana-Charged Dragon': 'trigger.join_forces.mana_charged_dragon_attack_block_pump', 'Manaform Hellkite': 'trigger.spell_cast.manaform_hellkite_mana_spent_dragon_illusion', 'Manifold Insights': 'spell.library_reveal.manifold_insights_opponent_nonland_pick', 'Marshland Bloodcaster': 'activation.alt_cost.marshland_bloodcaster_next_spell_life', 'Marvo, Deep Operative': 'trigger.attack.marvo_clash_and_win_free_cast'}
 P2_B37_ORACLE_IDS = {'Magma Opus': '985f9dd7-e693-48ff-9dd6-a1a3cbaa236b', 'Mana-Charged Dragon': '87354a7b-01be-419e-b383-4c28e12a2f2b', 'Manaform Hellkite': 'f426aa1a-e1dc-4563-b450-2e23d6bd980b', 'Manifold Insights': '9c793037-6ba8-400a-b24d-6032141e8dae', 'Marshland Bloodcaster': '5ecf35b1-0bfd-4c60-a791-5a3b918dd630', 'Marvo, Deep Operative': '317ab0b3-1163-4893-a881-4c397feb213d', 'Melek, Izzet Paragon': '095d9719-0db6-43de-8e4f-a0035a4c65ed'}
@@ -139,8 +139,8 @@ class TestP2WireB37Compiler(unittest.TestCase):
             MANAFORM_HELLKITE_NAME,
             MANIFOLD_INSIGHTS_NAME,
             MARSHLAND_BLOODCASTER_NAME,
-            MARVO_DEEP_OPERATIVE_NAME,
         }
+        self.assertFalse(any(MARVO_DEEP_OPERATIVE_NAME in handler.face_names for handler in handlers))
         self.assertEqual(wired_faces, expected_faces)
 
     def test_p2_wire_b37_all_cards_compile_exact(self) -> None:
@@ -164,7 +164,29 @@ class TestP2WireB37Compiler(unittest.TestCase):
             for face in ir.faces:
                 self.assertTrue(face.exact, msg=name)
                 self.assertEqual(face.residuals, (), msg=name)
-            if name in expected_templates:
+            if name == MARVO_DEEP_OPERATIVE_NAME:
+                from quorune.rules.clash import (
+                    CLASH_ATTACK_CONDITION, CLASH_WIN_CONDITION, clash_win_instructions, defender_clash_effect,
+                )
+
+                attack, win = ir.faces[0].nodes
+                for node, event, template, condition, effects in (
+                    (attack, "creature.attacks", MARVO_CLASH_TEMPLATE_ID, CLASH_ATTACK_CONDITION,
+                     (defender_clash_effect(),)),
+                    (win, "clash.won", MARVO_WIN_CLASH_TEMPLATE_ID, CLASH_WIN_CONDITION,
+                     clash_win_instructions()),
+                ):
+                    self.assertTrue(node.exact and node.lowerable)
+                    self.assertEqual(("triggered_ability", "battlefield", event, template),
+                                     (node.kind, node.active_zone, node.event, node.template_id))
+                    self.assertEqual(condition, node.event_condition)
+                    self.assertEqual(effects, node.effects)
+                    self.assertIsNone(node.target_schema)
+                    self.assertIn(P2_B37_CAPABILITIES[name], node.capability_dependencies)
+                    self.assertIn(MARVO_DEEP_OPERATIVE_CAPABILITY, node.capability_dependencies)
+                    self.assertIn("cr-701-30-clash", node.mechanics)
+                self.assertIn("casting.resolution.fixed_bounded_hand", win.capability_dependencies)
+            elif name in expected_templates:
                 templates = {
                     node.template_id
                     for face in ir.faces
@@ -189,6 +211,12 @@ class TestP2WireB37Compiler(unittest.TestCase):
                 capability_profile="commander_review",
             )
             self.assertIsInstance(programs, list)
+            if name == MARVO_DEEP_OPERATIVE_NAME:
+                from quorune.rules.clash import clash_runtime_dependencies
+
+                self.assertEqual([prog.event for prog in programs], ["creature.attacks", "clash.won"])
+                for prog in programs:
+                    self.assertTrue(clash_runtime_dependencies(prog))
             for prog in programs:
                 self.assertEqual(prog.oracle_id, oid)
                 self.assertIsInstance(prog.key, str)

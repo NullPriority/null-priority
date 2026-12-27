@@ -61,6 +61,9 @@ export function TargetControl({
   const targetModes = targetGroupModes(field);
   const minimumModes = Number(schema.min_modes ?? schema.mode_count ?? 1);
   const maximumModes = Number(schema.max_modes ?? schema.mode_count ?? 1);
+  const allowedCounts = list(schema.legal_mode_counts);
+  const unavailablePair = (mode: string) => schema.legal_mode_pairs !== undefined && modes.length === 1 &&
+    !list(schema.legal_mode_pairs).some(pair => list(pair).includes(modes[0]) && list(pair).includes(mode));
   const allocation = selectedTargetAllocation(field, values);
   const reservedTotal = allocation?.refs.reduce((sum, ref) =>
     sum + Math.max(1, Number(allocation.shares[ref] ?? 0)), 0) ?? 0;
@@ -102,7 +105,8 @@ export function TargetControl({
       ) : legalModes.length > 0 && (
         <>
           <p className="choice-help" aria-live="polite">
-            {modes.length} selected · Choose {minimumModes === maximumModes ? minimumModes : `${minimumModes}–${maximumModes}`}
+            {modes.length} selected · Choose {allowedCounts.length ? allowedCounts.join(" or ") :
+              minimumModes === maximumModes ? minimumModes : `${minimumModes}–${maximumModes}`}
           </p>
           <div className="choice-options">
             {legalModes.map((mode, index) => (
@@ -111,7 +115,8 @@ export function TargetControl({
                   type="checkbox"
                   data-testid={`choice-mode-${testValue(mode)}`}
                   checked={modes.includes(mode)}
-                  disabled={maximumModes !== 1 && modes.length >= maximumModes && !modes.includes(mode)}
+                  disabled={!modes.includes(mode) && (unavailablePair(mode) ||
+                    (maximumModes !== 1 && modes.length >= maximumModes))}
                   onChange={(event) => toggleMode(mode, event.target.checked)}
                 />
                 <span><ManaText text={text(modeLabels[mode]) || modeLabel(mode, index)} /></span>
@@ -156,7 +161,8 @@ export function TargetControl({
                         type="checkbox"
                         data-testid={`choice-target-${testValue(ref)}`}
                         checked={selected.includes(ref)}
-                        disabled={full && !selected.includes(ref)}
+                        disabled={!selected.includes(ref) && (full || (schema.globally_distinct === true &&
+                          Object.entries(targets).some(([other, refs]) => other !== id && list(refs).includes(ref))))}
                         onChange={(event) => toggleTarget(group, ref, event.target.checked)}
                       />
                       <span>{labelFor(ref)}</span>

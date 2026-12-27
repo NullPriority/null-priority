@@ -1855,63 +1855,6 @@
       ]
     },
     {
-      "handler_id": "sb3-combat-decl-jeskai-infiltrator",
-      "card_name": "Jeskai Infiltrator",
-      "face_name": "Jeskai Infiltrator",
-      "source": "p2_wire_combat_decl",
-      "expected_node_count": 2,
-      "require_siblings_exact": true,
-      "nodes": [
-        {
-          "match": {
-            "exact_material": "When this creature deals combat damage to a player, exile it and the top card of your library in a face-down pile, shuffle that pile, then manifest those cards."
-          },
-          "node_index": 1,
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "damage.dealt.self",
-          "event_condition": {
-            "all": [
-              {
-                "field": "target_kind",
-                "op": "eq",
-                "value": "player"
-              },
-              {
-                "field": "combat",
-                "op": "truthy",
-                "value": true
-              },
-              {
-                "field": "source_logical_object_id",
-                "op": "eq",
-                "value": "$source.logical_object_id"
-              }
-            ]
-          },
-          "template_id": "p2-jeskai-infiltrator-manifest-pile-v1",
-          "effects": [
-            {
-              "op": "p2_jeskai_infiltrator_manifest_pile",
-              "p2_combat_decl_version": 1
-            }
-          ],
-          "mechanics": [
-            "p2-combat-decl",
-            "cr-701-40-manifest",
-            "cr-603-handling-triggered-abilities"
-          ],
-          "capability_deps": [
-            "combat.damage.player_exile_shuffle_manifest_pile",
-            "keyword_action.manifest.card",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap"
-          ],
-          "reason": "trigger effect has no exact generic template"
-        }
-      ]
-    },
-    {
       "handler_id": "sb3-combat-decl-locke-treasure-hunter",
       "card_name": "Locke, Treasure Hunter",
       "face_name": "Locke, Treasure Hunter",

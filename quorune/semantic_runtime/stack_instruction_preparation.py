@@ -633,6 +633,9 @@ def _prepare_staged_and_triggered_effect(host, item, raw_effect, instruction_poi
         from ..rules.zoyowas_justice import MARKER_FIELD as ZJ_MARKER, execute_zoyowas_justice
         if ZJ_MARKER in raw_effect:
             return True, execute_zoyowas_justice(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        from ..rules.modal_selection import PLAYER_PAIR_FIELD, bind_player_pair_instruction
+        if PLAYER_PAIR_FIELD in raw_effect:
+            return True, bind_player_pair_instruction(host, item, raw_effect)
         from ..rules.balor import MARKER_FIELD as BALOR_MARKER, execute_balor_mode
         if BALOR_MARKER in raw_effect:
             return True, execute_balor_mode(host, item, raw_effect, instruction_pointer=instruction_pointer)

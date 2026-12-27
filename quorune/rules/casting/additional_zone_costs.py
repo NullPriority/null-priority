@@ -380,15 +380,15 @@ def _ordered_zone_selections(option, response, costs, order):
     if not isinstance(raw_journal, Mapping):
         raise ValueError("The casting replacement journal is malformed")
     per_position = {pos: {} for pos in order}
-    from ...semantic_runtime.zone_life_followup import zone_life_event_ref
+    from ...semantic_runtime.zone_life_followup import zone_result_event_ref
     for event, choices in raw_journal.items():
         if type(event) is not str or not isinstance(choices, (list, tuple)):
             raise ValueError("The casting replacement journal is malformed")
-        life_ref = zone_life_event_ref(event)
+        life_ref = zone_result_event_ref(event)
         if life_ref is not None:
             matches = [pos for pos, row in by_position.items() if row["card"] == life_ref]
             if len(matches) != 1:
-                raise ValueError("Life replacement must name a selected payment")
+                raise ValueError("Zone followup must name a selected payment")
             per_position[matches[0]][event] = tuple(choices)
             continue
         if not event.startswith("zone.change:"):

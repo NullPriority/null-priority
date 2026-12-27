@@ -14,6 +14,66 @@ import test_spree_mode_costs as spree
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
+class DistinctPlayerPairSelectionTests(unittest.TestCase):
+    def setUp(self):
+        from quorune.rules.modal_selection import distinct_player_pair_schema
+        from quorune.selection.targeting import TargetSelectionOwnerMixin
+
+        self.host = TargetSelectionOwnerMixin()
+        self.schema = distinct_player_pair_schema()
+
+    def project(self, *pools):
+        from quorune.selection.target_validation import public_modal_target_schema
+        from quorune.targets import target_plan
+
+        rows = {}
+        for mode, refs in zip(self.schema["modes"], pools, strict=True):
+            plan = target_plan(self.schema, (mode,), require_modes=False)
+            group, = plan.groups
+            if refs:
+                rows[mode] = {"groups": [group.public_dict(refs)]}
+        return public_modal_target_schema(self.schema, list(rows), rows, 0, 2, [], host=self.host)
+
+    def test_optional_pair_declines_or_uses_distinct_players(self):
+        from quorune.cli_scripted import _scripted_semantic_choice
+        from quorune.errors import GameRuleError
+        from quorune.rules.modal_selection import canonical_modes
+        from quorune.selection.target_validation import validate_grouped_target_assignment
+        from quorune.targets import target_plan
+
+        public = self.project(["A", "B"], ["A", "B"], ["A", "B"])
+        self.assertEqual([0, 2], public["legal_mode_counts"])
+        self.assertEqual(["mode_1", "mode_2", "mode_3"], public["legal_modes"])
+        self.assertTrue(public["globally_distinct"])
+        self.assertEqual((), target_plan(self.schema).groups)
+        response = _scripted_semantic_choice("semantic.target", {"target_schema": public})
+        self.assertEqual(([], []), (response["modes"], response["targets"]))
+        for modes in (["mode_1"], ["mode_2", "mode_2"], public["legal_modes"]):
+            with self.assertRaises(ValueError):
+                canonical_modes(self.schema, modes)
+        pair = canonical_modes(self.schema, ["mode_3", "mode_1"])
+        self.assertEqual(("mode_1", "mode_3"), pair)
+        plan = target_plan(self.schema, pair)
+        first, second = (group.group_id for group in plan.groups)
+        pools = {first: ["A", "B"], second: ["A", "B"]}
+        with self.assertRaises(GameRuleError):
+            validate_grouped_target_assignment(self.host, plan, {first: ["A"], second: ["A"]}, pools)
+        self.assertEqual(["A", "B"], validate_grouped_target_assignment(
+            self.host, plan, {first: ["A"], second: ["B"]}, pools,
+        ))
+
+    def test_pair_probes_remove_impossible_choices_without_losing_decline(self):
+        for pools in (([], [], []), (["A"], ["A"], ["A"]), (["A", "B"], [], [])):
+            public = self.project(*pools)
+            self.assertEqual(([0], 0, [], {}, []), (
+                public["legal_mode_counts"], public["max_modes"], public["legal_modes"],
+                public["mode_schemas"], public["legal_refs"],
+            ))
+        partial = self.project(["A"], ["A"], ["B"])
+        self.assertEqual([["mode_1", "mode_3"], ["mode_2", "mode_3"]], partial["legal_mode_pairs"])
+        self.assertEqual([0, 2], partial["legal_mode_counts"])
+
+
 class BoundTargetMutationIdentityTests(unittest.TestCase):
     def test_bound_liveness_policy_contains_only_registered_scalar_mutations(self):
         from quorune.semantic_runtime import default_semantic_handler_registry

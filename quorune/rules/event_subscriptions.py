@@ -1448,3 +1448,31 @@ __all__ = [
     "death_keyword_absence_runtime_dependencies",
     "source_event_intervening_recheck",
 ]
+
+
+def publish_clash_win(host, result):
+    """Consume only the just-committed outcome inside the resolver transaction."""
+    from ..errors import GameRuleError
+    from ..semantic_choices.clash import validate_clash_events
+    from .clash import ClashOutcome
+
+    events = host.state.events
+    if type(result) is not ClashOutcome or not events or events[-1].code != "clash.result":
+        raise GameRuleError("A clash must be committed exactly once before win discovery")
+    event = events[-1]
+    result.validate()
+    validate_clash_events(events[-2:] if result.revealed else events[-1:])
+    if (event.actor != result.actor or event.event_id != host.state.event_sequence
+            or result != ClashOutcome.restore(event.to_dict()["details"]["replay"])):
+        raise GameRuleError("The committed clash does not match this round")
+    winner = result.winner
+    if winner is None:
+        return
+    # The receipt precedes discovery so even a reentrant callback cannot publish twice.
+    # Dispatch discovers current fragments and queues triggers for normal APNAP placement.
+    context = {"player": winner, "clash_event_id": event.event_id}
+    if any(row.get("kind") == "clash.win_discovery" and row.get("clash_event_id") == event.event_id
+           for row in host.state.annotations):
+        raise GameRuleError("A clash win cannot be delivered twice")
+    host.state.annotations.append({"kind": "clash.win_discovery", **context})
+    host._dispatch_semantic_event("clash.won", context)

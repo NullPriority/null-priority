@@ -54,6 +54,13 @@ class FixedStackSpellCopySpec:
         return (STACK_SPELL_COPY_MECHANIC, 'cr-115-targets')
 
 
+def opposing_spell_pair():
+    """Two sequential copy instructions share the original announced target."""
+    spec = FixedStackSpellCopySpec()
+    schema = {**spec.target_schema, "controller_relation": "opposing_controller"}
+    return (*spec.effects, *spec.effects), schema, spec.mechanics
+
+
 @dataclass(frozen=True, slots=True)
 class FixedQualifiedStackCopySpec:
     """A separate closed kind preserves the historical spell-copy declaration."""

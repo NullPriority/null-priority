@@ -10,7 +10,7 @@ from ..manifest import (
     MANIFEST_COUNTERS_FIELD, MANIFEST_COUNTERS_OPERATION,
 )
 from ..replacement.immutable import FrozenMap
-from ..rules.manifest_shapes import validate_manifest_instruction
+from ..rules.manifest_shapes import SHUFFLED_PILE, validate_manifest_instruction
 from ..semantic_runtime.domain_intent import DomainEffectIntent
 from ..semantic_runtime.intents import PlaceCountersIntent, RevealLibraryCardsIntent
 from ..semantic_runtime.zone_move_intent import MoveObjectsSimultaneouslyIntent, ZoneMoveIntent
@@ -22,9 +22,22 @@ from .model import (
 from .model import automatic_preparation, intent_completion, requested_preparation
 
 
+def commit_shuffled_pile(host, effect):
+    from ..manifest import ManifestExileBatch
+
+    payload = dict(effect)
+    stack = payload.pop("_pile_stack", None)
+    source = payload.pop("_pile_source", None)
+    batch = ManifestExileBatch(stack, payload.get("player"), source)
+    validate_manifest_instruction(payload, batch.actor, resolved=True)
+    batch.resolve(host)
+
+
 def commit_manifest_dread(host, effect):
-    """CR 701.62b. Both automatic and answered paths finish after the last move."""
-    if effect.get("op") == "manifest_card" and effect.get("mode") == "dread":
+    """Finish an automatic pile or emit the Dread event after its last movement."""
+    if effect.get("op") == "manifest_card" and effect.get("mode") == SHUFFLED_PILE:
+        commit_shuffled_pile(host, effect)
+    elif effect.get("op") == "manifest_card" and effect.get("mode") == "dread":
         host._dispatch_semantic_event("player.manifests_dread", {"player": effect["player"]})
 
 
@@ -192,11 +205,14 @@ class ManifestChoiceHandler:
     continuation_fields: tuple[str, ...] = (
         'player', 'mode', '_choice_actor', '_looked_refs', '_looked_incarnations',
         MANIFEST_ATTACHMENT_VERSION, '_equipment_incarnation', MANIFEST_COUNTERS_FIELD, '_manifest_top_entries',
-        MANIFEST_AURA_VERSION,
+        MANIFEST_AURA_VERSION, '_pile_stack', '_pile_source',
     )
-    private_data: tuple[str, ...] = ('actor top library and selected hand identities',)
+    private_data: tuple[str, ...] = ('actor top library and selected hand identities', 'shuffled pile origins')
     projected_fields: tuple[str, ...] = ('prompt', 'objects', 'legal_actions.choice_schema.legal_refs')
-    mutation_path: tuple[str, ...] = ('RevealLibraryCardsIntent', 'ZoneMoveIntent manifested entry then remainder graveyard')
+    mutation_path: tuple[str, ...] = (
+        'RevealLibraryCardsIntent', 'ZoneMoveIntent manifested entry then remainder graveyard',
+        'ManifestExileBatch simultaneous exile and ordered entries',
+    )
     replay_fixture: str = 'manifest-controller-private-choice'
     test_modules: tuple[str, ...] = ('tests.test_manifest',)
 
@@ -209,6 +225,14 @@ class ManifestChoiceHandler:
             attaches = validate_manifest_instruction(effect, context.actor, resolved=True)
         except ValueError as exc:
             raise SemanticChoiceError(str(exc)) from exc
+        if effect["mode"] == SHUFFLED_PILE:
+            if context.stack_controller != context.actor or not context.source_logical_object_id:
+                raise SemanticChoiceError("Shuffled manifest requires the resolving source and controller")
+            return automatic_preparation(
+                continuation_effect=FrozenMap({**effect, "_pile_stack": context.stack_ref,
+                                               "_pile_source": context.source_logical_object_id}),
+                reason="Exile, shuffle and manifest the committed pile.",
+            )
         if effect["mode"] == "hand":
             return _prepare_hand_manifest(effect, context)
         refs, rows = _manifest_prefix(context.query, context.actor, 2 if effect['mode'] == 'dread' else 1)

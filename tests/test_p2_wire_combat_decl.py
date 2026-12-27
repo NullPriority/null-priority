@@ -17,7 +17,6 @@ from wire_assertion_support import (
 # Constants migrated from retired quorune.compiler.p2_wire_combat_decl to p2_wire_specs/sb_3.json.
 DAXOS_DEPS = ('combat.damage.player_exile_lifegain_any_color_cast', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 GOBLIN_SPYMASTER_DEPS = ('combat.declaration.opponent_forced_attack_token_end_step', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
-JESKAI_DEPS = ('combat.damage.player_exile_shuffle_manifest_pile', 'keyword_action.manifest.card', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 LOCKE_DEPS = ('combat.attack.mug_mill_treasure_single_graveyard_cast', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 ODRIC_DEPS = ('combat.declaration.attacker_chooses_blockers_on_four_attackers', 'combat.block.capacity', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 SABIN_DEPS = ('casting.alternative_cost.blitz_discard_from_graveyard', 'casting.lifecycle.battlefield_blitz_grant', 'combat.damage.participation.strike_steps')
@@ -41,20 +40,16 @@ from quorune.rules.p2_combat_decl import (
     can_block_pair,
     can_cast_sabin,
     can_cast_with_daxos_permission,
-    can_turn_up_manifested,
     cast_sabin_with_blitz,
     cast_with_locke_mug,
     daxos_combat_damage_trigger,
     goblin_spymaster_attack_requirements,
     goblin_spymaster_end_step_trigger,
-    jeskai_infiltrator_combat_damage_trigger,
     locke_mug_attack_trigger,
     make_copy_without_blitz,
-    project_manifested_for_viewer,
     resolve_sabin_blitz,
     sabin_blitz_dies_trigger,
     sabin_blitz_end_step_sacrifice,
-    turn_up_manifested,
     validate_forced_attack_declaration,
     validate_odric_block_proposal,
 )
@@ -172,13 +167,36 @@ class P2WireCombatDeclTests(unittest.TestCase):
         )
 
     def test_p2_wire_combat_decl_jeskai_exact_and_fail_closed(self) -> None:
-        self._assert_card_exact_and_fail_closed(
-            name="Jeskai Infiltrator",
-            cap_id=CAPABILITY_JESKAI_MANIFEST_PILE,
-            deps=JESKAI_DEPS,
-            expected_node_count=2,
-            kept_exact_template="intrinsic-no-other-creature-evasion-v1",
-            wired_indices=(1,),
+        record = self.db.by_oracle_id(JESKAI_INFILTRATOR_ORACLE_ID)
+        ir = compile_oracle_card(record, capability_registry=self.base_registry, capability_profile=PROFILE)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        static, trigger = ir.faces[0].nodes
+        self.assertEqual("intrinsic-no-other-creature-evasion-v1", static.template_id)
+        # The event owns the outer node. Its bound result owns the shuffled pile instruction.
+        from quorune.compiler.fixed_counter_trigger_nodes import fixed_counter_trigger_binding
+        from quorune.compiler.manifest_templates import shuffled_pile_trigger_template
+
+        self.assertEqual("fixed-typed-effect-source-combat-damage-player-trigger-v1", trigger.template_id)
+        material = record.oracle_text.splitlines()[1].partition(" (")[0]
+        binding = fixed_counter_trigger_binding(material, card_name=record.name)
+        self.assertIsNotNone(binding)
+        result = shuffled_pile_trigger_template(binding, binding.body)
+        self.assertIsNotNone(result)
+        template, effects, targets, _ = result
+        self.assertEqual("source-combat-shuffled-manifest-v1", template)
+        self.assertEqual(({"op": "manifest_card", "mode": "shuffled_exile_pile", "player": "$controller"},), effects)
+        self.assertIsNone(targets)
+        self.assertEqual(effects, trigger.effects)
+        self.assertIsNone(trigger.target_schema)
+        self.assertEqual("damage.dealt.self", trigger.event)
+        self.assertTrue(trigger.lowerable)
+        self.assertIn(CAPABILITY_JESKAI_MANIFEST_PILE, trigger.capability_dependencies)
+        programs = generated_programs(self.db, record, capability_registry=self.base_registry, capability_profile=PROFILE)
+        self.assertEqual({"combat.declaration", "damage.dealt.self"}, {p.event for p in programs})
+        assert_fail_closed_without_capability(
+            self, record, self.base_registry, CAPABILITY_JESKAI_MANIFEST_PILE,
+            registry_without_fn=registry_without_caps, all_blockers_fn=_all_blockers,
+            compile_fn=compile_oracle_card, profile=PROFILE,
         )
 
     def test_p2_wire_combat_decl_locke_exact_and_fail_closed(self) -> None:
@@ -278,23 +296,9 @@ class P2WireCombatDeclTests(unittest.TestCase):
         rulings = _fetch_rulings(JESKAI_INFILTRATOR_ORACLE_ID)
         self.assertEqual(30, len(rulings))
 
-        ji = CardSnapshot("ji", "ji@1", "Jeskai Infiltrator", JESKAI_INFILTRATOR_ORACLE_ID, "B", "A", "battlefield", "Creature — Human Monk", mana_cost="{2}{U}", power=2, toughness=3, capabilities=frozenset({CAPABILITY_JESKAI_MANIFEST_PILE}))
-        top = CardSnapshot("tp", "tp@1", "Grizzly Bears", "otp", "A", "A", "library", "Creature — Bear", mana_cost="{1}{G}", power=2, toughness=2)
-        bf = [ji]
-        lib = [top]
-        exile: list[CardSnapshot] = []
-        res = jeskai_infiltrator_combat_damage_trigger(ji, target_kind="player", damage_amount=2, is_combat=True, battlefield=bf, controller_library=lib, exile=exile, shuffle_seed="seed-1")
-        self.assertEqual(2, len(res.manifested_ids))
-        # Owner B can identify their own stolen face-down card; third-party C cannot.
-        ji_view_b = project_manifested_for_viewer(ji, viewer="B")
-        ji_view_c = project_manifested_for_viewer(ji, viewer="C")
-        self.assertIn("visible_identity", ji_view_b)
-        self.assertNotIn("visible_identity", ji_view_c)
-        # Turning up preserves tapped state.
-        ji.tapped = True
-        self.assertTrue(can_turn_up_manifested(ji, actor="A")[0])
-        self.assertTrue(turn_up_manifested(ji, actor="A")[0])
-        self.assertTrue(ji.tapped)
+        comments = [str(row["comment"]).lower() for row in rulings]
+        for clause in ("pile is shuffled", "owned by different players", "face down", "mana cost"):
+            self.assertTrue(any(clause in text for text in comments), clause)
 
     def test_p2_wire_combat_decl_locke_rulings(self) -> None:
         rulings = _fetch_rulings(LOCKE_TREASURE_HUNTER_ORACLE_ID)

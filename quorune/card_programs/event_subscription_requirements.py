@@ -143,6 +143,8 @@ def _collect_remaining_event_dependencies(program, subscriptions, required):
     required.update(attached_temporary_control_runtime_dependencies(program))
     required.update(announced_x_damage_hand_cast_program_dependencies(program))
     required.update(source_control_or_conversion_runtime_dependencies(program))
+    from ..rules.clash import clash_runtime_dependencies
+    required.update(clash_runtime_dependencies(program))
     required.update(_hand_cast_event_requirements(program))
     required.update(entrant_name_absence_runtime_dependencies(program))
     required.update(other_subtype_entry_counter_runtime_dependencies(program))

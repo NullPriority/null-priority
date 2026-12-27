@@ -212,8 +212,34 @@ def target_choice_requirement(
     return {**requirement, "when_target_counts": conditions} if conditions else None
 
 
-def public_modal_target_schema(schema, legal_modes, mode_schemas, minimum, maximum, requirements):
+def _feasible_player_pairs(host, schema, legal_modes, mode_schemas):
+    """A single-mode probe is not an announcement. Check each complete pair."""
+    from itertools import combinations
+    from ..targets import target_plan
+
+    pairs = []
+    for modes in combinations(legal_modes, 2):
+        plan = target_plan(schema, modes)
+        candidates = {row["id"]: row["legal_refs"] for mode in modes for row in mode_schemas[mode]["groups"]}
+        if host._target_plan_feasible(plan, candidates):
+            pairs.append(list(modes))
+    return pairs
+
+
+def public_modal_target_schema(schema, legal_modes, mode_schemas, minimum, maximum, requirements, *, host=None):
     """Keep cross-mode relations in both the issued form and its live recheck."""
+    pairs = None
+    if "legal_mode_counts" in schema:
+        from ..rules.modal_selection import distinct_player_pair_matches
+
+        if host is None or not distinct_player_pair_matches(schema):
+            return None
+        pairs = _feasible_player_pairs(host, schema, legal_modes, mode_schemas)
+        legal_modes = [mode for mode in legal_modes if any(mode in pair for pair in pairs)]
+        mode_schemas = {mode: mode_schemas[mode] for mode in legal_modes}
+        requirements = [requirement for requirement in requirements if requirement["modes"] in pairs]
+        if not pairs:
+            maximum = 0
     groups = [group for mode in legal_modes for group in mode_schemas[mode]["groups"]]
     refs = unique_preserving_order(ref for group in groups for ref in group["legal_refs"])
     distinct = schema.get("globally_distinct") is True
@@ -233,6 +259,10 @@ def public_modal_target_schema(schema, legal_modes, mode_schemas, minimum, maxim
         "mode_schemas": mode_schemas,
         "legal_refs": refs,
     }
+    if pairs is not None:
+        result["legal_mode_counts"] = [0, 2] if pairs else [0]
+        if len(pairs) < len(legal_modes) * (len(legal_modes) - 1) // 2:
+            result["legal_mode_pairs"] = pairs
     if distinct:
         result["globally_distinct"] = True
     if requirements:

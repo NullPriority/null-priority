@@ -5,6 +5,7 @@ from ..rules.linked_graveyard_play import EXILE_LINK_FIELD, PRIOR_CONTROL_FIELD,
 from typing import Any, Iterable, Mapping, Sequence
 
 from .face_status_copy import ENTRY_COPY_HISTORY_FIELD, FACE_UP_COPY_EVENT, FACE_UP_COPY_RESULT
+from ..graveyard_exile_model import DIRECT_TOKEN_FIELD, DirectTokenResult
 from ..turn_skip_model import TURN_BOUNDARY_SKIP_EVENT
 from ..day_night_model import DAY_ENTRY_FIELD, DAY_ENTRY_HANDLER
 from ..self_graveyard_exile_model import SELF_GRAVEYARD_SHUFFLE_RESULT, RevealForOwnerLibraryShuffle
@@ -88,7 +89,7 @@ _LIFE_LOSS_DIRECTION = "loss"
 
 _SET_FIELDS = {
     "damage": {"amount", "prevented", "prevented_by", "target"},
-    "zone.change": {"destination", "read_ahead_chapter", "tapped", "entry_linked_loyalty_emblem", "entry_chosen_card_name", "entry_chosen_color", "entry_chosen_number", "entry_chosen_creature_type", "entry_chosen_basic_land_type", "entry_basic_land_type_life_available", "entry_basic_land_type_life_decided", "entry_chosen_faction", "entry_chosen_jeskai_temur_faction", "entry_chosen_temur_sultai_faction", "entry_chosen_opponent", "entry_linked_card_type", "entry_copy", "entry_copy_source", "entry_copy_form", "object_types", 'entry_revealed_hand_card','entry_land_discard','entry_prepared','_counter_permissions',ENTRY_COPY_HISTORY_FIELD,DAY_ENTRY_FIELD,EXILE_LINK_FIELD,ZONE_LIFE_FIELD,"zone_replacement_token_trigger",ENTRY_RAD_CHOICE_FIELD,SELF_DEATH_LIBRARY_POSITION_FIELD,EFFECT_DISCARD_LIBRARY_TOP_FIELD,ENTRY_LAND_SACRIFICE_FIELD,COSMIC_INTERVENTION_RETURN_FIELD},
+    "zone.change": {"destination", "read_ahead_chapter", "tapped", "entry_linked_loyalty_emblem", "entry_chosen_card_name", "entry_chosen_color", "entry_chosen_number", "entry_chosen_creature_type", "entry_chosen_basic_land_type", "entry_basic_land_type_life_available", "entry_basic_land_type_life_decided", "entry_chosen_faction", "entry_chosen_jeskai_temur_faction", "entry_chosen_temur_sultai_faction", "entry_chosen_opponent", "entry_linked_card_type", "entry_copy", "entry_copy_source", "entry_copy_form", "object_types", 'entry_revealed_hand_card','entry_land_discard','entry_prepared','_counter_permissions',ENTRY_COPY_HISTORY_FIELD,DAY_ENTRY_FIELD,EXILE_LINK_FIELD,ZONE_LIFE_FIELD,"zone_replacement_token_trigger", DIRECT_TOKEN_FIELD,ENTRY_RAD_CHOICE_FIELD,SELF_DEATH_LIBRARY_POSITION_FIELD,EFFECT_DISCARD_LIBRARY_TOP_FIELD,ENTRY_LAND_SACRIFICE_FIELD,COSMIC_INTERVENTION_RETURN_FIELD},
     "token.create": {"quantity", "created_types", "created_subtypes"},
     "counter.place": {"amount"},
     "counter.add": {"amount", "quantity"},
@@ -197,7 +198,7 @@ def _nested_event_from_mapping(
         RESULT_FIELD, "entry_copy", "entry_copy_source", "entry_copy_form",
         "entry_linked_loyalty_emblem",
         "entry_chosen_faction", "entry_chosen_jeskai_temur_faction", "entry_chosen_temur_sultai_faction",
-        "entry_linked_card_type", "zone_replacement_token_trigger",
+        "entry_linked_card_type", "zone_replacement_token_trigger", DIRECT_TOKEN_FIELD,
         "entry_chosen_card_name", "entry_chosen_color", "entry_chosen_number",
         "entry_chosen_creature_type", "entry_chosen_basic_land_type",
         "entry_chosen_opponent", ENTRY_RAD_CHOICE_FIELD, DAY_ENTRY_FIELD,
@@ -862,6 +863,11 @@ def _validate_set_field(event, payload, operation, effect_id):
 
         try:
             validate_death_exile_life_application(event, payload, operation.value, effect_id)
+        except ValueError as exc:
+            raise ReplacementEffectError(str(exc)) from exc
+    if operation.field == DIRECT_TOKEN_FIELD:
+        try:
+            DirectTokenResult.from_dict(operation.value).validate_application(event, payload, effect_id)
         except ValueError as exc:
             raise ReplacementEffectError(str(exc)) from exc
     if operation.field == "zone_replacement_token_trigger":

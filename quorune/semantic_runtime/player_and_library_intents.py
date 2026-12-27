@@ -238,6 +238,8 @@ class RevealLibraryCardsIntent:
     announce_public_top: bool = False
     announce_public_prefix: bool = False
     retain_public_top_visibility: bool = False
+    end_public_top_visibility: bool = False
+    public_top_stack_ref: str | None = None
 
 @dataclass(frozen=True, slots=True)
 class RevealEachLibraryTopIntent:

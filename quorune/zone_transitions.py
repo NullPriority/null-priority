@@ -806,10 +806,18 @@ class ZoneTransitionOwner:
         suspension_arrival=None,
         _journal_discard_origin: DiscardEffectOrigin | None = None,
         _journal_discard_reveals=(),
+        _manifest_exile_batch=None,
         triggered_movement_cause=None,
     ) -> CardInstance:
         validate_single_move_options(defer_control_sync=defer_control_sync, entry_instruction=entry_instruction)
         card = validate_zone_transition_request(self.state.cards, object_id, destination, transition_kind)
+        if _manifest_exile_batch is not None:
+            from .manifest import ManifestExileBatch
+
+            if (not isinstance(_manifest_exile_batch, ManifestExileBatch) or not _devour_batch
+                    or destination != "exile" or card.zone not in {"battlefield", LIBRARY_ZONE}
+                    or not _manifest_exile_batch.authorizes_departure(card)):
+                raise GameRuleError("Face-down pile movement requires its prepared exile batch")
         if self._command_bound(card, destination):
             return card
         if zone_transition_is_prohibited(self.host, card, destination, transition_kind, triggered_movement_cause):
@@ -843,7 +851,7 @@ class ZoneTransitionOwner:
         validate_face_down_entry_move(
             card, destination, enter_face=enter_face,
             entry_instruction=entry_instruction, manifest_entry=manifest_entry,
-            cloak_entry=cloak_entry, effect_face_down=effect_face_down,
+            cloak_entry=cloak_entry, effect_face_down=effect_face_down, controller=controller,
         )
         # Reject broken graphs before offering replacement choices.
         # The batch path checks the complete graph before detachment.
@@ -890,7 +898,10 @@ class ZoneTransitionOwner:
         if not _devour_batch:
             self._preflight_departure(card)
         life_plans = () if _devour_batch else (plan.prepared_replacement,)
+        from .semantic_runtime.graveyard_exile import validate_direct_token_results
+
         validate_zone_life_batches(self.host, life_plans)
+        validate_direct_token_results(self.host, life_plans)
         reveals = () if _devour_batch else prepare_zone_side_effects(self.host, (plan.prepared_replacement,))
         if plan.origin in {"battlefield", "graveyard", "exile"} and not characteristic_lki_prepared:
             self.pin_characteristic_departures((card,))
@@ -914,15 +925,24 @@ class ZoneTransitionOwner:
             unviewed_library_exile=unviewed_library_exile,
             private_library_cast_source=private_library_cast_source,
         )
+        if _manifest_exile_batch is not None and plan.destination == "exile":
+            _manifest_exile_batch.grant_committed(card)
         self._finish_departure_exposure(exposure)
         if plan.origin == "graveyard":
             from .counter_keyword_abilities import record_scavenge_payment
 
             record_scavenge_payment(self.host, card, error_type=StateInvariantError)
+        from .semantic_runtime.graveyard_exile import commit_direct_token_results
+
+        token_records = commit_direct_token_results(self.host, life_plans)
         zone_life_records = self._journal_committed_move(
             plan, departure, life_plans, reveals,
             reveal_to=tuple(reveal_to or ()), reason=reason, log=log,
-            unviewed_library_exile=unviewed_library_exile and plan.destination == "exile",
+            # A shuffled pile cannot give the old owner a private identity trail.
+            unviewed_library_exile=(
+                (unviewed_library_exile or _manifest_exile_batch is not None) and plan.destination == "exile"
+                or plan.origin == "exile" and manifest_entry and plan.destination == "battlefield"
+            ),
             discard_effect_origin=discard_effect_origin or _journal_discard_origin,
             discard_reveals=_journal_discard_reveals or reveals,
         )
@@ -934,7 +954,7 @@ class ZoneTransitionOwner:
             semantic_events=semantic_events,
             transition_kind=transition_kind,
             defer_control_sync=defer_control_sync, discard_effect_origin=discard_effect_origin,
-            counter_results=_counter_results, zone_life_records=zone_life_records,
+            counter_results=_counter_results, zone_life_records=zone_life_records, token_records=token_records,
             suspension_arrival=suspension_arrival,
             committed_reveals=tuple(row for row in reveals if row.object_id in self._revealed_library_reordered),
             replacement_journal_viewer=(
@@ -1465,7 +1485,7 @@ class ZoneTransitionOwner:
         defer_control_sync: bool = False,
         discard_effect_origin: DiscardEffectOrigin | None = None,
         replacement_journal_viewer: str | None = None, counter_results: list[Any] | None = None,
-        zone_life_records=(), committed_reveals=(),
+        zone_life_records=(), committed_reveals=(), token_records=(),
         suspension_arrival=None,
     ) -> None:
         card = plan.card
@@ -1574,7 +1594,10 @@ class ZoneTransitionOwner:
             enqueue_trigger_batch(self.host,trigger_batch)
             from .semantic_runtime.zone_life_followup import publish_zone_life_records
 
+            from .semantic_runtime.graveyard_exile import publish_direct_token_results
+
             publish_zone_life_records(self.host, zone_life_records)
+            publish_direct_token_results(self.host, token_records)
             from .conditional_exile_return import return_from_departure_snapshots
             return_from_departure_snapshots(self.host, ((card, departure),))
 
@@ -1784,7 +1807,9 @@ class ZoneTransitionOwner:
         if private_top_exile is not None:
             from .rules.private_opponent_top_exile import PrivateTopExileBatch
 
-            if not isinstance(private_top_exile, PrivateTopExileBatch):
+            from .manifest import ManifestExileBatch
+
+            if not isinstance(private_top_exile, (PrivateTopExileBatch, ManifestExileBatch)):
                 raise GameRuleError("Private exile requires its typed batch")
             private_top_exile.validate(self.host, changes)
         changes, transition_kinds = filter_prohibited_zone_transitions(self.host, changes, transition_kinds, triggered_movement_cause)
@@ -2049,6 +2074,12 @@ class ZoneTransitionOwner:
             capture_displaced_dinosaurs_sources,
         )
 
+        pile = None
+        if private_top_exile is not None:
+            from .manifest import ManifestExileBatch
+
+            if isinstance(private_top_exile, ManifestExileBatch):
+                pile = private_top_exile
         displaced_sources = capture_displaced_dinosaurs_sources(self.host)
         entrants = (card.object_id for card, departure in snapshots
                     if departure.origin != "battlefield" and prepared[card.object_id].destination == "battlefield")
@@ -2075,7 +2106,9 @@ class ZoneTransitionOwner:
                     _devour_batch=True, _counter_results=counter_results,
                     _journal_discard_origin=discard_effect_origin,
                     _journal_discard_reveals=reveals,
-                    **({"unviewed_library_exile": True} if private_top_exile is not None else {}),
+                    **({"_manifest_exile_batch": pile} if pile is not None else {}),
+                    **({"unviewed_library_exile": True} if private_top_exile is not None
+                       and prepared[object_id].origin == LIBRARY_ZONE else {}),
                 )
             if displaced_sources:
                 for card, departure in snapshots:
@@ -2092,7 +2125,7 @@ class ZoneTransitionOwner:
 
             journal_entry_timestamps(self.host, entry_stamps, destination=prepared[next(iter(entry_stamps))].destination)
         record_simultaneous_protection_attachments(self.host, snapshots)
-        if private_top_exile is not None:
+        if private_top_exile is not None and pile is None:
             for card, _ in snapshots:
                 private_top_exile.grant_committed(card)
         fixed = frozenset(oid for oid, requested in changes
@@ -2119,6 +2152,9 @@ class ZoneTransitionOwner:
             from .life_change import commit_life_change_batch
 
             commit_life_change_batch(self.host, simultaneous_life, dispatch_events=False)
+        from .semantic_runtime.graveyard_exile import commit_direct_token_results, publish_direct_token_results
+
+        token_records = commit_direct_token_results(self.host, prepared)
         zone_life_records = commit_zone_life_batches(self.host, prepared.values())
         from .control_effects import synchronize_control_effects
         synchronize_control_effects(self.host, reason="control duration sources changed zones simultaneously")
@@ -2177,6 +2213,7 @@ class ZoneTransitionOwner:
             dispatch_life_loss_records(self.host, simultaneous_life.records)
             dispatch_life_gain_records(self.host, simultaneous_life.records)
         publish_zone_life_records(self.host, zone_life_records)
+        publish_direct_token_results(self.host, token_records)
         from .conditional_exile_return import return_from_departure_snapshots
         return_from_departure_snapshots(self.host, snapshots)
         return [card for card, _departure in snapshots]
@@ -2254,7 +2291,10 @@ class ZoneTransitionOwner:
             self._validate_batch_replacement(oid, destination, prepared[oid], controllers, entry_characteristics, kinds)
         from .semantic_runtime.zone_life_followup import validate_zone_life_batches
 
+        from .semantic_runtime.graveyard_exile import validate_direct_token_results
+
         validate_zone_life_batches(self.host, prepared.values())
+        validate_direct_token_results(self.host, prepared)
         if not capture_lki and batch_needs_departure_observer_facts(self.host, changes):
             # Expanded entry payments can introduce battlefield departures.
             source_snapshot = capture_zone_trigger_snapshot(self.host, sources)

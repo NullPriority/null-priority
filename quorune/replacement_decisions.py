@@ -654,14 +654,21 @@ def _resume_mana_replacement(
     try:
         _validate_mana_payment_frame(host, restored.thaw_priority_frame())
         response = restored.thaw_priority_response()
-        if WHOLE_ZONE_COST_FRAME_FIELD in response and all(event.kind == "zone.change" for event in restored.batch.events):
+        from .semantic_runtime.graveyard_exile import direct_token_event_id, direct_token_is_pending
+
+        token_id = direct_token_event_id(restored.batch) if direct_token_is_pending(restored.batch) else None
+        if WHOLE_ZONE_COST_FRAME_FIELD in response and (
+            token_id or all(event.kind == "zone.change" for event in restored.batch.events)
+        ):
             frame = WholeZoneCostFrame.from_dict(response[WHOLE_ZONE_COST_FRAME_FIELD])
             response[WHOLE_ZONE_COST_FRAME_FIELD] = frame.append_selection(selection).to_dict()
             resume_mana_choice_capable_priority_action(
                 host, seat=restored.priority_seat, action=restored.priority_action, response=response,
             )
             return
-        if restored.priority_action == "combat_block_payment" and restored.resume_kind == "priority_action_cost":
+        if token_id:
+            event_id = token_id
+        elif restored.priority_action == "combat_block_payment" and restored.resume_kind == "priority_action_cost":
             from .rules.opponent_block_control import block_payment_mana_event_id
 
             pending = next_batch_replacement_choice(restored.batch, restored.effects)
@@ -683,7 +690,7 @@ def _resume_mana_replacement(
             )
     except ReplacementEffectError as exc:
         raise error_type(str(exc)) from exc
-    if restored.priority_action == 'activate' and len(restored.batch.events) > 1:
+    if not token_id and restored.priority_action == 'activate' and len(restored.batch.events) > 1:
         pending = next_batch_replacement_choice(restored.batch, restored.effects)
         if pending is None or pending.event_order_options or type(selection) is not str:
             raise error_type('Counted activation replacement choice disappeared')
@@ -903,6 +910,9 @@ def complete_replacement_order_choice(
     )
     selection = _bind_entry_card_name_choice(host, effects, response, selection, error_type=error_type)
     selection = _scope_replayed_event_choice(host, restored, pending, selection)
+    from .semantic_runtime.graveyard_exile import scope_direct_token_selection
+
+    selection = scope_direct_token_selection(batch, selection)
     from .semantic_runtime.zone_life_followup import zone_life_is_pending
 
     if zone_life_is_pending(batch):

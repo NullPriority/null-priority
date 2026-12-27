@@ -861,7 +861,7 @@ def _commit_source_cost(
             raise ActivationProposalError("Owner-library-bottom cost requires the controlled battlefield source")
         destination = "library"
     if destination is not None:
-        from ...semantic_runtime.zone_life_followup import zone_life_cost_selections
+        from ...semantic_runtime.zone_life_followup import zone_result_cost_selections
 
         raw_journal = response.get("_mana_replacement_selections") or {}
         if not isinstance(raw_journal, Mapping):
@@ -896,7 +896,7 @@ def _commit_source_cost(
                 "Activation source-cost replacement selections are malformed",
                 reason="replacement_journal_malformed",
             )
-        selections = (*selections, *zone_life_cost_selections(raw_journal, source.ref))
+        selections = (*selections, *zone_result_cost_selections(raw_journal, source.ref))
         if origin == "hand" and ability.exile_source and ability.mana_ability:
             from ...mana_mode_effects import pay_hand_exile_mana_cost
 

@@ -14,7 +14,7 @@ AMBASSADOR_PARLEY_CAPABILITY = "trigger.vigilance.parley_beginning_combat_counte
 KIMAHRI_RONSO_RAGE_CAPABILITY = "trigger.vigilance.ronso_rage_counter_tap_copy"
 RIDERS_PROTECTION_CAPABILITY = "static.vigilance.riders_human_protection_chosen_type"
 TARIEL_REANIMATE_CAPABILITY = "activation.vigilance.tariel_random_opponent_graveyard_reanimate"
-YENNETT_ATTACK_TRIGGER_CAPABILITY = "trigger.vigilance.yennett_attack_reveal_odd_free_cast_or_draw"
+_MIGRATED = {"Yennett, Cryptic Sovereign"}
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_vigilance_util import (
@@ -89,18 +89,6 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
             "zone.change.destination_replacement",
         ),
     ),
-    (
-        "Yennett, Cryptic Sovereign",
-        YENNETT_ATTACK_TRIGGER_CAPABILITY,
-        (
-            "combat.attack.vigilance",
-            "combat.block.flying",
-            "combat.block.menace",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap",
-            "zone.draw.library_to_hand",
-        ),
-    ),
 )
 
 _EXPECTED_ORACLE_IDS: dict[str, str] = {
@@ -109,7 +97,6 @@ _EXPECTED_ORACLE_IDS: dict[str, str] = {
     "Kimahri, Valiant Guardian": "6d42e81a-84d3-4c90-9c69-c0d562c66cac",
     "Riders of Gavony": "60dabe9e-4872-4aec-9e8e-35358b3b7dd5",
     "Tariel, Reckoner of Souls": "9c00b503-ae5e-4ce3-ad6a-92b541b2e3cd",
-    "Yennett, Cryptic Sovereign": "4eec6838-3565-407f-8941-ce9421402f0b",
 }
 
 
@@ -147,7 +134,7 @@ class P2WireVigilanceUtilCompilerTests(unittest.TestCase):
             if handler.source == "p2_wire_vigilance_util"
             for name in handler.face_names
         }
-        self.assertEqual(claimed, set(VIGILANCE_FAMILY_CARDS))
+        self.assertEqual(claimed, set(VIGILANCE_FAMILY_CARDS) - _MIGRATED)
 
     def test_p2_wire_vigilance_util_all_cards_exact_with_caps(self) -> None:
         for card_name, cap_id, _deps in _WIRED_CAP_SPECS:
@@ -179,7 +166,7 @@ class P2WireVigilanceUtilCompilerTests(unittest.TestCase):
                 )
 
     def test_p2_wire_vigilance_util_preserves_already_exact_nodes_and_marks_wired_non_lowerable(self) -> None:
-        for card_name in VIGILANCE_FAMILY_CARDS:
+        for card_name in sorted(set(VIGILANCE_FAMILY_CARDS) - _MIGRATED):
             with self.subTest(card=card_name):
                 ir = compile_oracle_card(
                     self.db.lookup(card_name),

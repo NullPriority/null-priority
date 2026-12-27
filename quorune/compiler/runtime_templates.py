@@ -85,10 +85,10 @@ class StaticRuntimeTemplate:
 
 
 def _zone_destination_template(compiled):
-    from ..graveyard_exile_model import GRAVEYARD_EXILE_HANDLER
+    from ..graveyard_exile_model import DIRECT_TOKEN_HANDLER, GRAVEYARD_EXILE_HANDLER
     from ..rules.zone_replacement_token_trigger import HANDLER as token_trigger_handler
 
-    current = compiled[1].get('handler_id') in (GRAVEYARD_EXILE_HANDLER, token_trigger_handler)
+    current = compiled[1].get('handler_id') in (GRAVEYARD_EXILE_HANDLER, token_trigger_handler, DIRECT_TOKEN_HANDLER)
     return StaticRuntimeTemplate(compiled=compiled,kind='replacement_effect',event='zone.change',
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,) if current else (),
         dependency_reason='Generic destination replacement depends on an untrusted rules capability')

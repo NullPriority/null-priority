@@ -5952,61 +5952,114 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Targeted ordering",
+          "An optional shuffle after ordering",
+          "A count supplied by a client response"
         ],
         "inputs": [
-          "Compiled card program node gated by activation.announced_x.look_top_x_reorder and its trusted dependencies."
+          "An authenticated stack value and a permutation of the complete current prefix, bounded by library size."
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_17_handlers_discovered, test_p2_wire_sa_17_all_cards_exact_with_caps, test_p2_wire_sa_17_preserves_exact_nodes_untouched, test_p2_wire_sa_17_fail_closed_without_caps_or_none, test_p2_wire_sa_17_ruling_soothsaying_look_reorder."
+          "Only the viewer learns the resulting order. The suffix remains unchanged."
         ],
-        "summary": "Hub-verified P2 wiring capability activation.announced_x.look_top_x_reorder (P2_wire_sa_17_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "Privately reorder the current top X cards of the controller's library on resolution of an announced mana-only X activation."
       },
       "blockers": [],
       "dependencies": [
         "activation.mana_cost.announced_x",
-        "library.order.fixed_target_then_optional_shuffle"
+        "library.order.fixed_controller",
+        "quantity_expression.declared_effect_amount"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (activation.mana_cost.announced_x, library.order.fixed_target_then_optional_shuffle) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_17_capabilities.json.",
+      "dependency_fail_closed_rationale": "The complete original must fail binding when its typed capability or a required runtime dependency is withdrawn.",
       "dependency_fail_closed_status": "passed",
       "id": "activation.announced_x.look_top_x_reorder",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_15_28",
-        "quorune.rules.p2_sa_17.resolve_soothsaying_look_reorder"
+        "quorune.compiler.activation_x_costs.announced_x_activation_effect",
+        "quorune.compiler.fixed_top_order_templates.announced_top_order_template",
+        "quorune.library_order_model.validate_announced_top_order",
+        "quorune.rules.library_order_shapes.announced_top_order_runtime_dependencies",
+        "quorune.semantic_choices.fixed_top_order.FixedTopLibraryOrderingHandler",
+        "quorune.semantic_choices.stack_views.project_choice_stack"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_17_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "Malformed program and source controls must distinguish the exact supported behavior from a changed descriptor or adjacent wording.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_17_ruling_soothsaying_look_reorder"
+        "test_privateorder_independent_stack_values",
+        "test_privateorder_response_shuffle_and_counter",
+        "test_privateorder_sibling_regression"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_17_ruling_soothsaying_look_reorder"
+        "test_privateorder_copy_controller_and_source_loss"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_17_fail_closed_without_caps_or_none"
+        "test_p2_wire_sa_17_fail_closed_without_caps_or_none",
+        "test_privateorder_continuation_tampering",
+        "test_privateorder_dependency_withdrawal",
+        "test_privateorder_invalid_order_and_principal",
+        "test_privateorder_malformed_programs_and_mutants",
+        "test_privateorder_reject_adjacent_wording",
+        "test_privateorder_reject_forged_announcements",
+        "test_privateorder_stale_prefix_and_incarnation"
       ],
       "official_rules": [
+        "101.1",
+        "107.1",
         "107.3a",
+        "107.3i",
+        "107.3k",
+        "109.5",
+        "113.7a",
+        "115.1c",
+        "117.1b",
+        "400.7",
         "401.2",
+        "401.3",
         "401.4",
+        "401.5",
+        "401.6",
+        "601.2b",
+        "601.2f",
+        "601.2g",
+        "601.2h",
+        "602.1",
         "602.2",
+        "602.2a",
+        "602.2b",
         "608.2",
-        "701.16"
+        "608.2c",
+        "608.2d",
+        "609.3",
+        "701.16",
+        "701.20b",
+        "701.20d",
+        "701.20e",
+        "701.24a",
+        "701.24e",
+        "707.10",
+        "707.10b"
       ],
       "positive_tests": [
         "test_p2_wire_sa_17_handlers_discovered",
         "test_p2_wire_sa_17_all_cards_exact_with_caps",
         "test_p2_wire_sa_17_preserves_exact_nodes_untouched",
-        "test_p2_wire_sa_17_ruling_soothsaying_look_reorder"
+        "test_privateorder_announced_x_cost_and_modifiers",
+        "test_privateorder_exact_permutations_and_suffix",
+        "test_privateorder_printed_program_and_catalog",
+        "test_privateorder_zero_empty_singleton_short_and_large",
+        "test_privateorder_shuffle_cost_and_events"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_17_fail_closed_without_caps_or_none"
+        "test_p2_wire_sa_17_fail_closed_without_caps_or_none",
+        "test_privateorder_principal_views_and_pending_recovery",
+        "test_privateorder_private_look_time_and_known_top",
+        "test_privateorder_shuffle_zero_singleton_and_visibility"
       ],
       "replay_tests": [
         "test_p2_wire_sa_17_handlers_discovered",
         "test_p2_wire_sa_17_all_cards_exact_with_caps",
         "test_p2_wire_sa_17_preserves_exact_nodes_untouched",
-        "test_p2_wire_sa_17_ruling_soothsaying_look_reorder"
+        "test_privateorder_payment_and_resolution_rollback",
+        "test_privateorder_private_replay_and_rng"
       ],
       "required_evidence": [
         "positive",
@@ -6022,7 +6075,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -64346,57 +64399,93 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Damage to a nonplayer or noncombat damage",
+          "Substitution of a new source incarnation or unrelated exiled card"
         ],
         "inputs": [
-          "Compiled card program node gated by combat.damage.player_exile_shuffle_manifest_pile and its trusted dependencies."
+          "Source incarnation at resolution, available top card, replacement results and a private ordering of the cards actually exiled."
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_combat_decl_jeskai_exact_and_fail_closed, test_p2_wire_combat_decl_jeskai_rulings."
+          "Manifest the eligible exiled objects with controller-only inspection, preserved ownership, entry processing and face-up permissions."
         ],
-        "summary": "Hub-verified P2 wiring capability combat.damage.player_exile_shuffle_manifest_pile (P2_wire_combat_decl_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "Resolve player combat damage by exiling the source and top card face down, shuffling the resulting pile and manifesting those cards."
       },
       "blockers": [],
       "dependencies": [
         "keyword_action.manifest.card",
+        "trigger.effect.fixed_event",
+        "trigger.event.normalized_damage",
         "trigger.event.normalized_public_action",
         "trigger.placement.apnap"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (keyword_action.manifest.card, trigger.event.normalized_public_action, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_combat_decl_capabilities.json.",
+      "dependency_fail_closed_rationale": "Withdrawing damage, trigger placement or manifest authority must prevent binding.",
       "dependency_fail_closed_status": "passed",
       "id": "combat.damage.player_exile_shuffle_manifest_pile",
       "implementation_components": [
-        "quorune.rules.p2_combat_decl.jeskai_infiltrator_combat_damage_trigger",
-        "quorune.rules.p2_combat_decl.project_manifested_for_viewer",
-        "quorune.rules.p2_combat_decl.can_turn_up_manifested",
-        "quorune.rules.p2_combat_decl.turn_up_manifested",
-        "quorune.compiler.p2_wire_specs.sb_3"
+        "quorune.compiler.manifest_templates.shuffled_pile_trigger_template",
+        "quorune.rules.manifest_shapes.validate_manifest_result_envelope",
+        "quorune.manifest.ManifestExileBatch",
+        "quorune.manifest.authorized_manifest_exile_entry",
+        "quorune.semantic_choices.manifest.commit_shuffled_pile"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_combat_decl_jeskai_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "The source and dependency controls must reject an altered typed program and missing runtime dependencies.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_combat_decl_jeskai_rulings"
+        "test_p2_wire_combat_decl_jeskai_rulings",
+        "test_manifestpile_copies_and_control",
+        "test_manifestpile_exile_replacements_and_token",
+        "test_manifestpile_replacement_and_observer_order",
+        "test_manifestpile_same_object_and_attachment_lifetime",
+        "test_manifestpile_morph_dfc_and_lost_abilities",
+        "test_manifestpile_reveal_return_and_player_exit"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_combat_decl_jeskai_rulings"
+        "test_p2_wire_combat_decl_jeskai_rulings",
+        "test_manifestpile_player_damage_and_apnap",
+        "test_manifestpile_foreign_ownership_and_reconnect",
+        "test_manifestpile_copies_and_control"
       ],
       "negative_tests": [
-        "test_p2_wire_combat_decl_jeskai_exact_and_fail_closed"
+        "test_p2_wire_combat_decl_jeskai_exact_and_fail_closed",
+        "test_manifestpile_damage_controls",
+        "test_manifestpile_source_absent_empty_and_blinked",
+        "test_manifestpile_source_and_dependency_controls",
+        "test_manifestpile_forced_nonpermanent_reveal",
+        "test_manifestpile_evasion_timing_and_control"
       ],
       "official_rules": [
+        "400.7",
         "509.1b",
+        "510.2",
+        "603.2",
+        "603.3",
+        "608.2",
         "701.40a",
         "701.40b",
-        "704.5d"
+        "701.40c",
+        "701.40d",
+        "701.40e",
+        "701.40f",
+        "704.5d",
+        "708.5",
+        "708.9"
       ],
       "positive_tests": [
-        "test_p2_wire_combat_decl_jeskai_rulings"
+        "test_p2_wire_combat_decl_jeskai_rulings",
+        "test_manifestpile_blocker_offers_and_commands",
+        "test_manifestpile_exile_to_manifest_entry",
+        "test_manifestpile_priority_and_printed_cost",
+        "test_manifestpile_characteristics_and_copy"
       ],
       "privacy_tests": [
-        "test_p2_wire_combat_decl_jeskai_exact_and_fail_closed"
+        "test_p2_wire_combat_decl_jeskai_exact_and_fail_closed",
+        "test_manifestpile_authority_and_privacy",
+        "test_manifestpile_private_permutations",
+        "test_manifestpile_foreign_ownership_and_reconnect"
       ],
       "replay_tests": [
-        "test_p2_wire_combat_decl_jeskai_rulings"
+        "test_p2_wire_combat_decl_jeskai_rulings",
+        "test_manifestpile_rollback_and_replay"
       ],
       "required_evidence": [
         "positive",
@@ -64412,7 +64501,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -81165,6 +81254,217 @@
         "commander_review"
       ],
       "version": 9
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "chosen players, types, colors, names, and private object identities",
+          "Devotion and its modifiers, party, sticker, history, tapped, face-down, linked-exile, and aggregate-counter quantities",
+          "negative/open arithmetic, nested or more-than-two sums, comparisons, conditional/combat-state and quoted or granted definitions",
+          "ability-addition or ability-removal applicability outside the shared layer-6 ability-presence query"
+        ],
+        "inputs": [
+          "one source-spanned source-possessive power, toughness, or paired definition",
+          "copied typed all-zone definition fragment",
+          "controller, opponent, global, public-graveyard, raw hand-size, or source-counter quantity",
+          "layer-5 object types, subtypes, supertypes, colors, token state, and source exclusion",
+          "complete public negative-supertype predicate through the shared existing ObjectQuerySpec exclusion"
+        ],
+        "outputs": [
+          "controller-correct and multiplayer-correct live quantity",
+          "cycle-safe layer-5 characteristic predicate",
+          "all-zone characteristic-defining layer-7a power and/or toughness setting",
+          "copiable executable fragment",
+          "hidden-identity-free hand count",
+          "noncreature subtype quantity nouns correlate with the existing pinned card-type/subtype vocabulary, preserving zone, controller and printed token restrictions"
+        ],
+        "summary": "Define one or both printed power/toughness fields in all zones from closed layer-5 public quantities. Versioned reductions preserve distinctness, mana-value and colored-symbol meaning, fixed arithmetic, two independent leaf sums and separate paired-field offsets. Bare creature-subtype queries include Kindred objects; explicit Creature card-type predicates remain separate. Closed scalar arithmetic uses unfiltered public hand size and named source counters; singular instant/sorcery graveyard card definitions use the existing all-zone owner. Fixed nonlegendary-creature and nonbasic-land public descriptions preserve absence of a supertype, independently of subtype, token state and Commander designation, through the existing query owner. Closed public characteristic quantities compose the existing flat earlier-layer type/subtype union and count each current object once under the quantity source relation; unresolved branch-local references remain unsupported. A source definition can read its original chosen opponent's exact tapped-land count, one-plus creature count, or numeric hand size. The exact signed life definition sets both base statistics in all zones and preserves the printed defining ability in token copies. An exact definition can use the signed ceiling of half the highest opposing life total for both base statistics in every zone."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "The definition consumes one closed typed quantity through the shared cycle-safe layer-5 characteristic boundary and has no capability dependency.",
+      "dependency_fail_closed_status": "not_applicable",
+      "id": "continuous.characteristics.query_power_toughness_definition",
+      "implementation_components": [
+        "quorune.characteristic_evaluation.evaluate_card_characteristics",
+        "quorune.characteristic_evaluation_host.CharacteristicEvaluationHostMixin",
+        "quorune.characteristic_fragments.QueryPowerToughnessDefinitionSpec",
+        "quorune.compiler.collection_quantity_templates.collection_quantity",
+        "quorune.compiler.collection_quantity_templates.fixed_quantity_arithmetic",
+        "quorune.compiler.noncreature_quantity_subtypes._plural",
+        "quorune.compiler.noncreature_quantity_subtypes.noncreature_quantity_subtype_fields",
+        "quorune.compiler.query_characteristic_templates.query_power_toughness_definition_handler",
+        "quorune.compiler.receiver_union_queries.characteristic_quantity_union",
+        "quorune.compiler.receiver_union_queries.relative_characteristic_quantity_query",
+        "quorune.compiler.shared_characteristic_queries.shared_characteristic_quantity",
+        "quorune.continuous_effects.evaluate_continuous_effects",
+        "quorune.dynamic_characteristics.query_characteristic_count",
+        "quorune.public_quantity_reductions.reduce_public_quantity",
+        "quorune.semantic_runtime.ability_fragments.QueryPowerToughnessDefinitionAbilityFragmentHandler",
+        "quorune.compiler.query_characteristic_templates._linked_opponent_definition_handler"
+      ],
+      "implementation_mutation_rationale": "Focused compiler and runtime mutations remove a defined field, redirect the quantity relation or layer, or expose hidden identity; exact all-zone, controller, copy, layer-ordering, projection, and replay assertions reject each survivor. Fresh native witnesses also kill omission of the shared negative-supertype producer.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_duggan_reads_resolution_hand_count_and_once_usage_survives_untap",
+        "test_actual_magnivore_counts_all_players_sorceries_and_ignores_instants",
+        "test_actual_masumaro_tracks_private_draws_current_controller_and_new_zone",
+        "test_actual_mwonvuli_uses_nested_counter_arithmetic_before_later_modifiers",
+        "test_actual_nonbasic_count_distinguishes_land_types_and_keeps_cda_in_hand_after_real_responses",
+        "test_actual_sharpshooter_reads_current_count_or_its_battlefield_lki",
+        "test_actual_worldwagon_declined_entry_search_keeps_library_and_shuffle_count",
+        "test_actual_worldwagon_entry_and_attack_search_update_live_power_before_damage",
+        "test_original_keldon_warlord_excludes_walls_and_opponents_at_current_layer",
+        "test_overlapping_public_objects_are_counted_once_under_the_shared_controller",
+        "test_query_definition_ability_removal_sibling_withholds_runtime_admission",
+        "test_query_definition_copy_and_control_change_use_current_source",
+        "test_query_definition_counts_layer_five_types_and_orders_in_layer_seven_a",
+        "test_real_disturb_aura_keeps_union_keywords_protection_and_exile_after_departure",
+        "test_real_paid_axe_equip_uses_equipment_controller_after_recipient_control_changes",
+        "test_actual_pallimud_counts_only_the_chosen_players_current_tapped_lands",
+        "test_actual_lost_order_counts_one_plus_the_chosen_creatures_and_leaves_a_live_one_one",
+        "test_actual_entropic_specter_uses_chosen_hand_and_keeps_flying_and_private_damage_discard",
+        "test_actual_borrowed_avatar_uses_controller_for_a_paid_sacrifice_and_owner_after_arrival",
+        "test_actual_encore_copies_reevaluate_life_and_retain_their_separate_attack_plans",
+        "test_actual_opposing_life_and_departure_update_the_original_and_its_damage_stays_unpreventable",
+        "test_actual_control_change_and_destroyed_card_use_different_opponent_rosters"
+      ],
+      "multiplayer_tests": [
+        "test_actual_duggan_reads_resolution_hand_count_and_once_usage_survives_untap",
+        "test_actual_magnivore_counts_all_players_sorceries_and_ignores_instants",
+        "test_actual_masumaro_tracks_private_draws_current_controller_and_new_zone",
+        "test_actual_nonbasic_count_distinguishes_land_types_and_keeps_cda_in_hand_after_real_responses",
+        "test_actual_sharpshooter_reads_current_count_or_its_battlefield_lki",
+        "test_actual_worldwagon_declined_entry_search_keeps_library_and_shuffle_count",
+        "test_actual_worldwagon_entry_and_attack_search_update_live_power_before_damage",
+        "test_original_keldon_warlord_excludes_walls_and_opponents_at_current_layer",
+        "test_query_definition_copy_and_control_change_use_current_source",
+        "test_real_paid_katilda_counts_enchantment_spirit_once_and_current_controller",
+        "test_real_paid_maraxus_counts_dual_types_once_and_rechecks_tap_and_ability_loss",
+        "test_actual_pallimud_counts_only_the_chosen_players_current_tapped_lands",
+        "test_actual_lost_order_counts_one_plus_the_chosen_creatures_and_leaves_a_live_one_one",
+        "test_actual_entropic_specter_uses_chosen_hand_and_keeps_flying_and_private_damage_discard",
+        "test_actual_borrowed_avatar_uses_controller_for_a_paid_sacrifice_and_owner_after_arrival",
+        "test_actual_encore_copies_reevaluate_life_and_retain_their_separate_attack_plans",
+        "test_actual_opposing_life_and_departure_update_the_original_and_its_damage_stays_unpreventable",
+        "test_actual_control_change_and_destroyed_card_use_different_opponent_rosters"
+      ],
+      "negative_tests": [
+        "test_actual_duggan_reads_resolution_hand_count_and_once_usage_survives_untap",
+        "test_actual_nonbasic_count_distinguishes_land_types_and_keeps_cda_in_hand_after_real_responses",
+        "test_actual_sharpshooter_reads_current_count_or_its_battlefield_lki",
+        "test_actual_worldwagon_declined_entry_search_keeps_library_and_shuffle_count",
+        "test_actual_worldwagon_entry_and_attack_search_update_live_power_before_damage",
+        "test_complete_public_phrases_reuse_versioned_supertype_exclusion_and_preserve_boundaries",
+        "test_hand_arithmetic_reads_only_cardinality_and_counter_arithmetic_remains_closed",
+        "test_query_power_toughness_definition_descriptors_fail_closed",
+        "test_query_power_toughness_definition_grammar_keeps_open_families_residual",
+        "test_shared_query_producer_mutation_and_unknown_terms_fail_closed",
+        "test_union_quantities_reject_hidden_nested_unresolved_and_ambiguous_queries",
+        "test_verified_each_owner_withdrawal_blocks_only_dependent_compositions",
+        "test_raw_defined_count_rejects_battlefield_only_scope_and_unowned_fields",
+        "test_actual_pallimud_counts_only_the_chosen_players_current_tapped_lands",
+        "test_actual_lost_order_counts_one_plus_the_chosen_creatures_and_leaves_a_live_one_one",
+        "test_complete_originals_use_one_all_zone_definition_and_keep_their_other_abilities",
+        "test_signed_definition_codec_rejects_offsets_inexact_roles_and_modifier_reuse",
+        "test_original_binds_both_defining_stats_and_the_independent_damage_prohibition",
+        "test_signed_half_ceiling_and_undetermined_opponent_maximum_use_the_typed_definition"
+      ],
+      "official_rules": [
+        "109.2",
+        "109.2a",
+        "205.3m",
+        "604.3",
+        "611.3a",
+        "613.1g",
+        "613.4a",
+        "205.4a",
+        "205.4b",
+        "205.4c",
+        "205.3a",
+        "205.3b",
+        "205.3c",
+        "608.2h"
+      ],
+      "positive_tests": [
+        "test_actual_duggan_reads_resolution_hand_count_and_once_usage_survives_untap",
+        "test_actual_magnivore_counts_all_players_sorceries_and_ignores_instants",
+        "test_actual_masumaro_tracks_private_draws_current_controller_and_new_zone",
+        "test_actual_mwonvuli_uses_nested_counter_arithmetic_before_later_modifiers",
+        "test_actual_nonbasic_count_distinguishes_land_types_and_keeps_cda_in_hand_after_real_responses",
+        "test_actual_sharpshooter_reads_current_count_or_its_battlefield_lki",
+        "test_actual_worldwagon_declined_entry_search_keeps_library_and_shuffle_count",
+        "test_actual_worldwagon_entry_and_attack_search_update_live_power_before_damage",
+        "test_closed_quantity_grammar_preserves_union_domains_and_old_descriptors",
+        "test_complete_public_phrases_reuse_versioned_supertype_exclusion_and_preserve_boundaries",
+        "test_definitions_preserve_complete_nested_public_arithmetic",
+        "test_originals_have_complete_normal_binding_and_exact_capability_minima",
+        "test_query_definitions_apply_in_every_zone_and_preserve_undefined_field",
+        "test_query_power_toughness_definition_grammar_compiles_closed_fragments",
+        "test_shared_characteristic_queries_preserve_union_exclusion_and_late_layer_boundary",
+        "test_complete_originals_preserve_all_zone_definitions_and_independent_specter_discard",
+        "test_actual_pallimud_counts_only_the_chosen_players_current_tapped_lands",
+        "test_actual_lost_order_counts_one_plus_the_chosen_creatures_and_leaves_a_live_one_one",
+        "test_actual_entropic_specter_uses_chosen_hand_and_keeps_flying_and_private_damage_discard",
+        "test_complete_originals_use_one_all_zone_definition_and_keep_their_other_abilities",
+        "test_off_battlefield_life_definition_retains_a_signed_state_value",
+        "test_actual_borrowed_avatar_uses_controller_for_a_paid_sacrifice_and_owner_after_arrival",
+        "test_actual_encore_copies_reevaluate_life_and_retain_their_separate_attack_plans",
+        "test_original_binds_both_defining_stats_and_the_independent_damage_prohibition",
+        "test_signed_half_ceiling_and_undetermined_opponent_maximum_use_the_typed_definition",
+        "test_actual_opposing_life_and_departure_update_the_original_and_its_damage_stays_unpreventable",
+        "test_actual_control_change_and_destroyed_card_use_different_opponent_rosters"
+      ],
+      "privacy_tests": [
+        "test_actual_duggan_reads_resolution_hand_count_and_once_usage_survives_untap",
+        "test_actual_magnivore_counts_all_players_sorceries_and_ignores_instants",
+        "test_actual_masumaro_tracks_private_draws_current_controller_and_new_zone",
+        "test_actual_nonbasic_count_distinguishes_land_types_and_keeps_cda_in_hand_after_real_responses",
+        "test_actual_worldwagon_declined_entry_search_keeps_library_and_shuffle_count",
+        "test_actual_worldwagon_entry_and_attack_search_update_live_power_before_damage",
+        "test_query_definition_hand_count_projects_without_hidden_identity",
+        "test_real_disturb_aura_keeps_union_keywords_protection_and_exile_after_departure",
+        "test_real_paid_axe_equip_uses_equipment_controller_after_recipient_control_changes",
+        "test_actual_entropic_specter_uses_chosen_hand_and_keeps_flying_and_private_damage_discard"
+      ],
+      "replay_tests": [
+        "test_actual_duggan_reads_resolution_hand_count_and_once_usage_survives_untap",
+        "test_actual_magnivore_counts_all_players_sorceries_and_ignores_instants",
+        "test_actual_masumaro_tracks_private_draws_current_controller_and_new_zone",
+        "test_actual_mwonvuli_uses_nested_counter_arithmetic_before_later_modifiers",
+        "test_actual_nonbasic_count_distinguishes_land_types_and_keeps_cda_in_hand_after_real_responses",
+        "test_actual_sharpshooter_reads_current_count_or_its_battlefield_lki",
+        "test_actual_worldwagon_declined_entry_search_keeps_library_and_shuffle_count",
+        "test_actual_worldwagon_entry_and_attack_search_update_live_power_before_damage",
+        "test_original_keldon_warlord_excludes_walls_and_opponents_at_current_layer",
+        "test_query_definition_save_load_and_replay_exactly",
+        "test_real_disturb_aura_keeps_union_keywords_protection_and_exile_after_departure",
+        "test_real_paid_axe_equip_uses_equipment_controller_after_recipient_control_changes",
+        "test_real_paid_katilda_counts_enchantment_spirit_once_and_current_controller",
+        "test_real_paid_maraxus_counts_dual_types_once_and_rechecks_tap_and_ability_loss",
+        "test_actual_pallimud_counts_only_the_chosen_players_current_tapped_lands",
+        "test_actual_lost_order_counts_one_plus_the_chosen_creatures_and_leaves_a_live_one_one",
+        "test_actual_entropic_specter_uses_chosen_hand_and_keeps_flying_and_private_damage_discard",
+        "test_actual_borrowed_avatar_uses_controller_for_a_paid_sacrifice_and_owner_after_arrival",
+        "test_actual_encore_copies_reevaluate_life_and_retain_their_separate_attack_plans",
+        "test_actual_opposing_life_and_departure_update_the_original_and_its_damage_stays_unpreventable",
+        "test_actual_control_change_and_destroyed_card_use_different_opponent_rosters"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 10
     }
   ]
 }

@@ -155,8 +155,10 @@ def issue_mana_payment_replacement_choice(
     from .semantic_runtime.zone_life_followup import zone_life_is_pending
 
     pending = required.pending
-    zone_life = zone_life_is_pending(required.batch)
-    if pending.choice.chooser != seat and not zone_life:
+    from .semantic_runtime.graveyard_exile import direct_token_is_pending
+
+    zone_result = zone_life_is_pending(required.batch) or direct_token_is_pending(required.batch)
+    if pending.choice.chooser != seat and not zone_result:
         raise ReplacementEffectError(
             "Priority-action cost replacement must be chosen by the affected player"
         )
@@ -169,7 +171,7 @@ def issue_mana_payment_replacement_choice(
         event_kinds and all(kind == "damage" for kind in event_kinds)
     ):
         resume_kind = "mana_payment"
-    elif zone_life and action in {"cast", "activate"}:
+    elif zone_result and action in {"cast", "activate"}:
         resume_kind = "priority_action_cost"
     elif mana_life_replacement_event(required.batch, response, seat) is not None:
         resume_kind = "priority_action_cost"
@@ -180,7 +182,7 @@ def issue_mana_payment_replacement_choice(
             raise ReplacementEffectError("Mill cost amount replacement lost its printed cost")
         resume_kind = "priority_action_cost"
     elif action == "combat_block_payment" and (
-        zone_life or (event_kinds and all(kind in {"counter.place", "zone.change"} for kind in event_kinds))
+        zone_result or (event_kinds and all(kind in {"counter.place", "zone.change"} for kind in event_kinds))
     ):
         from .rules.opponent_block_control import BLOCK_PAYMENT_EVENTS, seal_block_payment_events
 

@@ -125,7 +125,21 @@ def dependency_gate(
     if capability_registry is None and capabilities and target_schema:
         from ..rules.opponent_graveyard_trigger_return import ARRIVAL_CAPABILITY, ARRIVAL_SCHEMA
 
-        if ARRIVAL_SCHEMA in target_schema and ARRIVAL_CAPABILITY in capabilities:
+        from ..stack_spell_copy_model import STACK_SPELL_COPY_CAPABILITY
+        from ..token_copy_recipes import TOKEN_COPY_BATCH_CAPABILITY
+
+        paired_copy = ("fixed-nonrepeating-modal" in mechanic_ids
+                       and STACK_SPELL_COPY_CAPABILITY in capabilities
+                       and TOKEN_COPY_BATCH_CAPABILITY in capabilities)
+        if paired_copy or (ARRIVAL_SCHEMA in target_schema and ARRIVAL_CAPABILITY in capabilities):
+            missing = explicit_capabilities_gate(
+                capabilities, capability_registry=None, capability_profile=capability_profile,
+            )
+            return DependencyGate(blockers=(*blockers, *missing.blockers), capabilities=missing.capabilities)
+    if capability_registry is None and capabilities:
+        from ..rules.clash import CLASH_CAPABILITY
+
+        if CLASH_CAPABILITY in capabilities:
             missing = explicit_capabilities_gate(
                 capabilities, capability_registry=None, capability_profile=capability_profile,
             )

@@ -5,6 +5,8 @@ from types import SimpleNamespace
 import json,unittest
 from unittest.mock import patch
 from common import ROOT
+import top_order_fixture
+from quorune.record import authoritative_state_hash
 from quorune.library_order_model import FixedTopLibraryOrderSpec, TOP_ORDER_CAPABILITY, SHUFFLE_CAPABILITY, fixed_shuffle_effect, validate_fixed_shuffle_effect
 from quorune.semantic_choices.fixed_top_order import FIXED_TOP_ORDER_HANDLERS
 from quorune.semantic_choices.ordering import LibraryOrderingHandler
@@ -308,3 +310,603 @@ class FixedTopOrderCompilerTests(unittest.TestCase):
         with patch("quorune.compiler.fixed_top_order_templates.fixed_affected_player_hand_top_effect_template",
                    return_value=None), self.assertRaises(AssertionError):
             witness()
+
+
+class AnnouncedTopOrderTests(top_order_fixture.TopOrderFixture, unittest.TestCase):
+    """CR 107.3, 401.2, 401.4, 602.2, 608.2, 609.3, 701.24 and 707.10."""
+
+    oracle_id = "517b702a-2c5c-40d7-825e-6c674019b298"
+    viewers = ("pilot:B", "pilot:C", "pilot:D", "spectator")
+
+    def _scene(self, *, size=5, mana=None, counter=False, public=False, trace_level="standard"):
+        game = self.session(401602)
+        game.state.config.trace_level = trace_level
+        source = self.add(game.engine, "Soothsaying")
+        for oid in tuple(game.state.players["A"].zones["library"]):
+            game.engine.move_card(oid, "outside", log=False, semantic_events=False)
+        for index in reversed(range(size)):
+            card = self.add(game.engine, "Memnite" if index % 2 else "Grizzly Bears",
+                            zone="library", ref=f"inspected-secret-{index}")
+            card.known_to = list("ABCD") if public and index == 0 else []
+            card.revealed_to = list(card.known_to)
+        if counter:
+            self.add(game.engine, "Stifle", seat="B", zone="hand")
+            self.add(game.engine, "Island", seat="B")
+        self.assert_closed(game, source)
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, mana={"C": 20, "U": 2} if mana is None else mana)
+        self.checkpoint(game)
+        return game, source
+
+    def _offer(self, game, source, *, shuffle=False):
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        matches = [row for row in actions if row["id"].startswith("activate:" + source.ref + ":")
+                   and ("x" in (row.get("choice_schema") or {})) != shuffle]
+        self.assertEqual(1, len(matches), actions)
+        return matches[0]
+
+    def _activate(self, game, source, x=None):
+        action = self._offer(game, source, shuffle=x is None)
+        command = {"action_id": action["id"], "pay": "auto"}
+        if x is not None:
+            command["x"] = x
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        item = game.state.stack[-1]
+        self.assertEqual("activated_ability", item.kind)
+        self.assertFalse(item.targets)
+        self.assertEqual(x, item.x_value)
+        self.assertFalse(game.state.cards[source.object_id].tapped)
+        return item
+
+    def _reject(self, game, command, principal="pilot:A"):
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act(principal, command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def _look(self, game, refs, actor="A"):
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertEqual(["pilot:" + actor], game.pending_principals())
+        decision = game.packet("pilot:" + actor, full=True)["decision"]
+        self.assertEqual(refs, [card["id"] for card in decision["ctx"]["cards"]])
+        self.assertEqual("top_to_bottom", decision["legal_actions"][0]["choice_schema"]["order"])
+        return decision
+
+    def _answer(self, game, order, actor="A"):
+        result = game.act("pilot:" + actor, {"action_id": "choose", "cards": list(order)})
+        self.assertTrue(result.ok, result.summary)
+
+    def _programs(self, game, source):
+        return {program.cost_schema["text"]: program for program in
+                game.engine.semantics.programs_for_oracle(source.oracle_id, event="activate") if program.effects}
+
+    def _private(self, game, refs):
+        for principal in self.viewers:
+            packet = game.packet(principal, full=True)
+            if game.state.pending_decision.kind == "semantic.choice":
+                self.assertIsNone(packet["decision"])
+            data = json.dumps(packet)
+            for secret in (*refs, "Memnite", "Grizzly Bears", "_looked_incarnations"):
+                self.assertNotIn(secret, data, principal)
+
+    def _shuffles(self, game):
+        return game.state.players["A"].stats.get("shuffle_count", 0)
+
+    def test_privateorder_printed_program_and_catalog(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.library_order_model import announced_top_order_effect
+
+        game, source = self._scene()
+        record = self.db.by_oracle_id(self.oracle_id)
+        self.assertEqual(("{U}", "Enchantment"), (record.mana_cost, record.type_line))
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        face, = ir.faces
+        shuffle, order = face.nodes
+        self.assertEqual(("front:n1", "front:n2"), (shuffle.node_id, order.node_id))
+        self.assertNotEqual(shuffle.span, order.span)
+        self.assertEqual(record.oracle_text.splitlines(), [shuffle.text, order.text])
+        self.assertEqual("fixed-controller-shuffle-v1", shuffle.template_id)
+        self.assertEqual("announced-controller-top-order-v1", order.template_id)
+        self.assertEqual((announced_top_order_effect(),), order.effects)
+        self.assertEqual((fixed_shuffle_effect(),), shuffle.effects)
+        programs = self._programs(game, source)
+        self.assertEqual({"{3}{U}{U}", "{X}"}, set(programs))
+        for node in face.nodes:
+            self.assertTrue(node.lowerable and node.exact)
+            self.assertEqual(("activate", "battlefield", None), (node.event, node.active_zone, node.target_schema))
+            program = programs[node.cost["text"]]
+            self.assertEqual("trusted", program.trust_level)
+            binding = bind_semantic_program_runtime(program, capability_registry=self.registry,
+                                                    profile="commander_review")
+            self.assertTrue(binding["strict"], binding)
+
+    def test_privateorder_reject_adjacent_wording(self):
+        text = "Look at the top X cards of your library, then put them back in any order."
+        for clause in (text, "{2}: " + text, "{X}: " + text.replace("your", "target player's"),
+                       "{X}: " + text.replace("your", "an opponent's"),
+                       "{X}: " + text.replace("back", "on the bottom"),
+                       "{X}: " + text.replace("any order", "the same order"),
+                       "{X}: " + text + " You may shuffle.", "{X}: " + text + " X can't be 0."):
+            with self.subTest(clause=clause):
+                record = replace(query_record(clause), type_line="Sorcery" if clause == text else "Enchantment")
+                ir = compile_oracle_card(record, capability_registry=self.registry)
+                self.assertNotIn("announced-controller-top-order-v1", [node.template_id for node in ir.faces[0].nodes])
+
+    def test_privateorder_dependency_withdrawal(self):
+        from quorune.activation_x import ANNOUNCED_ACTIVATION_X_CAPABILITY
+        from quorune.library_order_model import ANNOUNCED_TOP_ORDER_CAPABILITY
+        from quorune.query_effect_amount_model import DECLARED_AMOUNT_CAPABILITY
+
+        for dependency in (ANNOUNCED_TOP_ORDER_CAPABILITY, ANNOUNCED_ACTIVATION_X_CAPABILITY,
+                           DECLARED_AMOUNT_CAPABILITY, TOP_ORDER_CAPABILITY, SHUFFLE_CAPABILITY):
+            with self.subTest(dependency=dependency):
+                if dependency in (TOP_ORDER_CAPABILITY, SHUFFLE_CAPABILITY):
+                    # These owners are members of shared aggregates. Withhold
+                    # trust without leaving dangling aggregate references.
+                    self.assert_shared_capability_required(self.oracle_id, dependency)
+                else:
+                    self.assert_requires_capability(self.oracle_id, dependency)
+
+    def test_privateorder_malformed_programs_and_mutants(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.library_order_shapes import announced_top_order_runtime_dependencies
+
+        game, source = self._scene()
+        program = self._programs(game, source)["{X}"]
+        effect, = program.effects
+        self.assertTrue(announced_top_order_runtime_dependencies(program))
+        descriptor, = program.handlers
+        bad_event = {"event": "resolve"}
+        open_handler = {"handlers": [{**descriptor, "extra": "unbound"}]}
+        with self.assertRaisesRegex(ValueError, "Runtime handler event must match"):
+            replace(program, **bad_event)
+        with self.assertRaisesRegex(ValueError, "activated ability catalog handler has unknown fields: extra"):
+            replace(program, **open_handler)
+        for changes in ({"active_zone": "hand"}, bad_event, {"cost_schema": None}, {"handlers": []},
+                        open_handler,
+                        {"handlers": [{**descriptor, "ability": {**descriptor["ability"],
+                                                               "builtin_semantic_key": "foreign"}}]},
+                        {"cost_schema": {**program.cost_schema, "announced_x_symbols": True}},
+                        {"target_schema": {"count": 1}}, {"effects": []},
+                        *({"effects": [{**effect, **update}]} for update in (
+                            {"player": "$target.0"}, {"shuffle": True}, {"count": 2},
+                            {"announced_top_order": True}, {"count": {**effect["count"], "coefficient": -1}},
+                            {"count": {**effect["count"], "extra": False}}))):
+            with self.subTest(changes=changes):
+                # Exercise the runtime guard independently, including drift
+                # in a program that passed construction before it was altered.
+                mutant = replace(program)
+                for field, value in changes.items():
+                    setattr(mutant, field, value)
+                with self.assertRaises(ValueError):
+                    announced_top_order_runtime_dependencies(mutant)
+                report = bind_semantic_program_runtime(mutant, capability_registry=self.registry,
+                                                       profile="commander_review")
+                self.assertFalse(report["strict"], report)
+        with patch("quorune.compiler.fixed_top_order_templates.announced_top_order_template", return_value=None):
+            record = replace(query_record(self.db.lookup("Soothsaying").oracle_text), type_line="Enchantment")
+            self.assertNotEqual("exact", compile_oracle_card(record, capability_registry=self.registry).status)
+
+        from quorune.semantic_choices.model import SemanticChoiceContinuation
+
+        game, source = self._scene(size=13)
+        self._activate(game, source, 12)
+        refs = self.top_refs(game, 12)
+        self._look(game, refs)
+        pending = SemanticChoiceContinuation.from_dict(game.state.pending_decision.continuation)
+        handler = FIXED_TOP_ORDER_HANDLERS[0]
+        item = game.state.stack[-1]
+        instruction = {"op": "order_library_top", "player": "A", "announced_top_order": 1, "count": 12}
+        context = game.engine._semantic_choice_context(item, "A", instruction)
+        for forged in (10, 11, 13, True, None):
+            with self.subTest(changed_count=forged), self.assertRaises(SemanticChoiceError):
+                handler.prepare({**instruction, "count": forged}, context)
+        for x in (None, True, 11):
+            row = context.query.stack_object(item.ref)
+            query = replace(context.query, stack_rows=(replace(row, x_value=x),))
+            with self.subTest(changed_stack=x), self.assertRaises(SemanticChoiceError):
+                handler.prepare(instruction, replace(context, query=query))
+        chosen = refs[1:] + refs[:1]
+        with self.assertRaises(SemanticChoiceError):
+            handler.complete(pending, {"cards": chosen, "choice_schema": {"extra": {}}}, context.query)
+
+        def witness():
+            prepared = handler.prepare(instruction, context)
+            look, = prepared.preparation_intents
+            self.assertFalse(look.public)
+            self.assertEqual(tuple(refs), look.refs_top_first)
+            completed = handler.complete(pending, {"cards": chosen}, context.query)
+            self.assertEqual(tuple(chosen), completed.intents[0].refs_top_first)
+
+        witness()
+        prepare = LibraryOrderingHandler.prepare
+        complete = LibraryOrderingHandler.complete
+
+        def public_look(owner, effect, context):
+            prepared = prepare(owner, effect, context)
+            look, = prepared.preparation_intents
+            return replace(prepared, preparation_intents=(replace(look, public=True),))
+
+        def reverse_order(owner, continuation, response, query):
+            return complete(owner, continuation, {"cards": response["cards"][::-1]}, query)
+
+        with patch.object(LibraryOrderingHandler, "prepare", public_look), self.assertRaises(AssertionError):
+            witness()
+        with patch.object(LibraryOrderingHandler, "complete", reverse_order), self.assertRaises(AssertionError):
+            witness()
+
+    def test_privateorder_sibling_regression(self):
+        from quorune.rules.p2_sa_17 import WIRED_CARDS
+
+        self.assertNotIn("Soothsaying", WIRED_CARDS)
+        self.assertIn("Space Beleren", WIRED_CARDS)
+        for name in ("Aven Fateshaper", "Index", "Gilt-Leaf Seer"):
+            ir = compile_oracle_card(self.db.lookup(name), capability_registry=self.registry)
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            self.assertTrue(any(node.template_id == "fixed-controller-top-order-v1" for node in ir.faces[0].nodes))
+
+    def test_privateorder_announced_x_cost_and_modifiers(self):
+        from quorune.activation_cost_modifiers import FixedActivationCostModifierSpec
+
+        for adjustment in (-1, 0, 2):
+            with self.subTest(adjustment=adjustment):
+                modifiers = (FixedActivationCostModifierSpec(adjustment, subject_relation="any"),) if adjustment else ()
+                with patch("quorune.rules.activation.pricing.current_activation_cost_modifiers", return_value=modifiers):
+                    game, source = self._scene(mana={"C": 6})
+                    offer = self._offer(game, source)
+                    self.assertEqual(0, offer["choice_schema"]["x"]["minimum"])
+                    self._activate(game, source, 3)
+                    self.assertEqual(3 - adjustment, game.state.players["A"].mana_pool["C"])
+                    self._look(game, self.top_refs(game, 3))
+
+    def test_privateorder_reject_forged_announcements(self):
+        from quorune.rules.activation.commit import commit_activation
+        from quorune.rules.activation.model import ActivationProposalError, ActivationProposalRequest
+        from quorune.rules.activation.proposal import build_activation_proposal
+
+        game, source = self._scene(mana={"C": 3})
+        offer = self._offer(game, source)
+        command = {"action_id": offer["id"], "pay": "auto"}
+        self._reject(game, command)
+        for bad in (None, True, -1, 1.25, "2", 4):
+            with self.subTest(x=bad):
+                self._reject(game, {**command, "x": bad})
+        self._reject(game, {**command, "x": 3}, "pilot:B")
+        submission = {"source": source.ref, "ability": offer["id"].split(":")[-1], "pay": "auto", "x": 3}
+        # An abandoned announcement has not paid for anything or created a stack item.
+        announced = authoritative_state_hash(game.state)
+        plan = build_activation_proposal(game.engine, ActivationProposalRequest.from_submission("A", submission),
+                                         record_optimization=False)
+        self.assertEqual(announced, authoritative_state_hash(game.state))
+        for x in (2, 3):
+            if x == 3:
+                self._activate(game, source, 3)
+            before = authoritative_state_hash(game.state)
+            with self.assertRaises(ActivationProposalError):
+                commit_activation(game.engine, plan, {**submission, "x": x})
+            self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_privateorder_independent_stack_values(self):
+        game, source = self._scene(mana={"C": 5})
+        first = self._activate(game, source, 2)
+        second = self._activate(game, source, 3)
+        self.assertNotEqual(first.ref, second.ref)
+        self.assertEqual([2, 3], [item.x_value for item in game.state.stack])
+        order = self.top_refs(game, 3)
+        self._look(game, order)
+        self._answer(game, reversed(order))
+        self._look(game, [order[2], order[1]])
+        self._answer(game, order[1:])
+        self.assertEqual(order[1:] + order[:1], self.top_refs(game, 3))
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+
+    def test_privateorder_copy_controller_and_source_loss(self):
+        game, source = self._scene(mana={"C": 3})
+        original = self._activate(game, source, 3)
+        before = dict(game.state.players["B"].mana_pool)
+        copy = game.engine._copy_stack_item(controller="B", target=original, targets=(), target_groups={},
+                                            reason="Copy the announced activation")
+        self.assertEqual(3, copy.x_value)
+        self.assertEqual(before, game.state.players["B"].mana_pool)
+        game.engine.move_card(source.object_id, "graveyard", reason="Remove the ability source")
+        refs = [game.state.cards[i].ref for i in reversed(game.state.players["B"].zones["library"][-3:])]
+        original_refs = self.top_refs(game, 3)
+        self._look(game, refs, "B")
+        self.assertNotIn(refs[0], json.dumps(game.packet("pilot:A", full=True)))
+        self._answer(game, reversed(refs), "B")
+        self._look(game, original_refs)
+        self._answer(game, original_refs)
+        self.assertEqual(refs, [game.state.cards[i].ref for i in game.state.players["B"].zones["library"][-3:]])
+        self.assertEqual(original_refs, self.top_refs(game, 3))
+
+    def test_privateorder_response_shuffle_and_counter(self):
+        game, source = self._scene(mana={"C": 7, "U": 2}, counter=True)
+        self._activate(game, source, 2)
+        self._activate(game, source)
+        self.resolve_top(game)
+        current = self.top_refs(game, 2)
+        self._look(game, current)
+        self._answer(game, reversed(current))
+        self.settle(game)
+        previous = list(self.top_refs(game, 5))
+        item = self._activate(game, source, 2)
+        self.cast(game, "B", game.state.cards["fixture:stifle"], [item.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(previous, self.top_refs(game, 5))
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self.assertEqual(1, sum(event.code == "library.reorder" for event in game.state.events))
+        self.assertEqual(1, sum(event.code == "library.look" for event in game.state.events))
+        self.replay(game, load=True)
+
+    def test_privateorder_zero_empty_singleton_short_and_large(self):
+        for size, x in ((5, 0), (0, 3), (1, 1), (2, 13), (14, 12)):
+            with self.subTest(size=size, x=x):
+                game, source = self._scene(size=size, mana={"C": x})
+                original = self.top_refs(game, size) if size else []
+                self._activate(game, source, x)
+                expected = original[:x]
+                if expected:
+                    self._look(game, expected)
+                    self._answer(game, reversed(expected))
+                else:
+                    self.assertIsNone(self.resolve(game))
+                self.assertEqual(expected[::-1] + original[x:], self.top_refs(game, size) if size else [])
+                self.assertFalse(game.state.players["A"].attempted_empty_draw)
+                self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+                self.assertFalse(any(event.code == "library.scry" for event in game.state.events))
+                looks = [event for event in game.state.events if event.code == "library.look"]
+                self.assertEqual(int(bool(expected)), len(looks))
+
+    def test_privateorder_private_look_time_and_known_top(self):
+        game, source = self._scene(public=True)
+        refs = self.top_refs(game, 3)
+        cards = [game.state.cards[i] for i in reversed(game.state.players["A"].zones["library"][-3:])]
+        self._activate(game, source, 3)
+        self.assertIn("B", cards[0].revealed_to)
+        self.assertNotIn("A", cards[1].known_to)
+        self._look(game, refs)
+        self.assertIn("A", cards[1].known_to)
+        self.assertNotIn("B", cards[1].known_to)
+        self._answer(game, refs[1:] + refs[:1])
+        for card in cards:
+            live = game.state.cards[card.object_id]
+            self.assertNotIn("B", live.known_to)
+            self.assertNotIn("B", live.revealed_to)
+
+    def test_privateorder_exact_permutations_and_suffix(self):
+        from itertools import permutations
+
+        for perm in permutations(range(3)):
+            with self.subTest(perm=perm):
+                game, source = self._scene()
+                before = self.top_refs(game, 5)
+                original = self._shuffles(game)
+                self._activate(game, source, 3)
+                self._look(game, before[:3])
+                order = [before[i] for i in perm]
+                self._answer(game, order)
+                self.assertEqual(order + before[3:], self.top_refs(game, 5))
+                self.assertEqual(5, len(game.state.players["A"].zones["library"]))
+                self.assertEqual(original, self._shuffles(game))
+
+    def test_privateorder_invalid_order_and_principal(self):
+        game, source = self._scene()
+        self._activate(game, source, 3)
+        refs = self.top_refs(game, 3)
+        self._look(game, refs)
+        answer = {"action_id": "choose", "cards": refs}
+        for principal in self.viewers:
+            self._reject(game, answer, principal)
+        for invalid in (refs[:-1], [refs[0]] * 3, refs[:2] + ["foreign"], self.top_refs(game, 4)[1:]):
+            self._reject(game, {**answer, "cards": invalid})
+        self._reject(game, {**answer, "bottom": [refs[0]]})
+        self._answer(game, refs)
+        self._reject(game, answer)
+
+    def test_privateorder_stale_prefix_and_incarnation(self):
+        game, source = self._scene()
+        self._activate(game, source, 3)
+        refs = self.top_refs(game, 3)
+        self._look(game, refs)
+        command = {"action_id": "choose", "cards": refs}
+        library = game.state.players["A"].zones["library"]
+        library[-1], library[-2] = library[-2], library[-1]
+        self._reject(game, command)
+        library = game.state.players["A"].zones["library"]
+        library[-1], library[-2] = library[-2], library[-1]
+        game.engine.move_card(library[-1], "hand", log=False, semantic_events=False)
+        game.engine.move_card(game.state.players["A"].zones["hand"][-1], "library", position="top",
+                              log=False, semantic_events=False)
+        self.assertEqual(refs, self.top_refs(game, 3))
+        self._reject(game, command)
+
+    def test_privateorder_continuation_tampering(self):
+        from copy import deepcopy
+
+        game, source = self._scene(size=2)
+        self._activate(game, source, 5)
+        refs = self.top_refs(game, 2)
+        self._look(game, refs)
+        original = deepcopy(game.state.pending_decision.continuation["effect"])
+        for update in ({"count": 6}, {"count": True}, {"player": "B"}, {"_choice_actor": "B"},
+                       {"_stack_label": "forged"}, {"_looked_refs": refs[::-1]}, {"extra": {"cards": refs}},
+                       {"announced_top_order": True},
+                       {"_looked_incarnations": [{**row, "extra": "foreign"} for row in original["_looked_incarnations"]]}):
+            with self.subTest(update=update):
+                game.state.pending_decision.continuation["effect"] = {**original, **update}
+                self._reject(game, {"action_id": "choose", "cards": refs})
+        game.state.pending_decision.continuation["effect"] = {
+            key: value for key, value in original.items() if key != "announced_top_order"
+        }
+        self._reject(game, {"action_id": "choose", "cards": refs})
+        game.state.pending_decision.continuation["effect"] = original
+        self._answer(game, refs)
+
+    def test_privateorder_principal_views_and_pending_recovery(self):
+        game, source = self._scene()
+        refs = self.top_refs(game, 3)
+        self._activate(game, source, 3)
+        self._private(game, refs)
+        decision = self._look(game, refs)
+        self.assertEqual(["Grizzly Bears", "Memnite", "Grizzly Bears"],
+                         [row["name"] for row in decision["ctx"]["cards"]])
+        self._private(game, refs)
+        self.assertTrue(decision["cap"])
+        for viewer in self.viewers:
+            self.assertNotIn(str(decision["cap"]), json.dumps(game.packet(viewer, full=True)))
+        restored = self.replay(game, load=True)
+        recovered = self._look(restored, refs)
+        self.assertNotEqual(decision["cap"], recovered["cap"])
+        self.assertEqual(decision["ctx"]["cards"], recovered["ctx"]["cards"])
+        self._private(restored, refs)
+        self._answer(restored, reversed(refs))
+        self.settle(restored)
+        self._private(restored, refs)
+        self.assertEqual(refs[::-1], self.top_refs(restored, 3))
+        reorder, = (event for event in restored.state.events if event.code == "library.reorder")
+        self.assertEqual({"A", "analyst"}, set(reorder.visibility))
+        self._private(self.replay(restored, load=True), refs)
+
+    def test_privateorder_shuffle_cost_and_events(self):
+        import random
+
+        game, source = self._scene(mana={"C": 3, "U": 2})
+        action = self._offer(game, source, shuffle=True)
+        command = {"action_id": action["id"], "pay": "auto"}
+        self._reject(game, command, "pilot:B")
+        for forged in (1, 0, None, True):
+            with self.subTest(shuffle_x=forged):
+                self._reject(game, {**command, "x": forged})
+        for mana in ({"C": 5}, {"C": 3, "U": 1}, {}):
+            other, _ = self._scene(mana=mana)
+            self._reject(other, command)
+        initial = list(game.state.players["A"].zones["library"])
+        opponents = {seat: list(game.state.players[seat].zones["library"]) for seat in "BCD"}
+        number = self._shuffles(game)
+        self._activate(game, source)
+        self.assertEqual(initial, game.state.players["A"].zones["library"])
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self._reject(game, command)
+        self.assertIsNone(self.resolve(game))
+        random.Random(f"{game.state.config.seed}|A|shuffle|{number + 1}").shuffle(initial)
+        self.assertEqual(initial, game.state.players["A"].zones["library"])
+        self.assertEqual(number + 1, self._shuffles(game))
+        self.assertEqual(opponents, {seat: game.state.players[seat].zones["library"] for seat in "BCD"})
+        self.assertFalse(any(event.code in {"library.reorder", "library.look"} for event in game.state.events))
+
+    def test_privateorder_shuffle_zero_singleton_and_visibility(self):
+        for size in (0, 1, 4):
+            with self.subTest(size=size):
+                game, source = self._scene(size=size, public=True)
+                start = len(game.state.events)
+                self._activate(game, source)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(1, sum(e.code == "library.shuffle" for e in game.state.events[start:]))
+                self.assertEqual(size, len(game.state.players["A"].zones["library"]))
+                if size > 1:
+                    for oid in game.state.players["A"].zones["library"]:
+                        self.assertFalse(game.state.cards[oid].revealed_to)
+                        self.assertFalse(game.state.cards[oid].known_to)
+
+    def _abort_after(self, game, owner, method, command):
+        from quorune.errors import GameRuleError
+
+        original = getattr(owner, method)
+        completed = []
+
+        def abort(*args, **kwargs):
+            original(*args, **kwargs)
+            completed.append(True)
+            raise GameRuleError("Abort after committed private-order step")
+
+        before = game.state.to_dict()
+        with patch.object(owner, method, abort):
+            self._reject(game, command, game.pending_principals()[0])
+        self.assertEqual([True], completed)
+        self.assertEqual(before, game.state.to_dict())
+
+    def test_privateorder_payment_and_resolution_rollback(self):
+        from quorune.rules.activation import payment_commit
+        from quorune.semantic_choices.zone_intent_host import ZoneIntentMixin
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        game, source = self._scene()
+        command = {"action_id": self._offer(game, source)["id"], "pay": "auto", "x": 3}
+        self._abort_after(game, payment_commit, "commit_activation_payments", command)
+        self._activate(game, source, 3)
+        self._activate(game, source)
+        for _ in range(3):
+            result = game.act(game.pending_principals()[0], {"action_id": "pass"})
+            self.assertTrue(result.ok, result.summary)
+        self._abort_after(game, ZoneTransitionOwner, "shuffle_library", {"action_id": "pass"})
+        self.resolve_top(game)
+        refs = self.top_refs(game, 3)
+        self._look(game, refs)
+        self._abort_after(game, ZoneIntentMixin, "reorder_library_top_intent",
+                          {"action_id": "choose", "cards": refs[::-1]})
+        self._look(game, refs)
+        self._answer(game, refs[::-1])
+        self.assertEqual(refs[::-1], self.top_refs(game, 3))
+
+    def _assert_replay_fields(self, expected, actual, path):
+        """Compare complete JSON projections with a useful first differing path."""
+        self.assertIs(type(actual), type(expected), path)
+        if isinstance(expected, dict):
+            self.assertEqual(set(expected), set(actual), path)
+            for key in expected:
+                self._assert_replay_fields(expected[key], actual[key], f"{path}.{key}")
+        elif isinstance(expected, list):
+            self.assertEqual(len(expected), len(actual), path)
+            for index, (left, right) in enumerate(zip(expected, actual, strict=True)):
+                self._assert_replay_fields(left, right, f"{path}[{index}]")
+        else:
+            self.assertEqual(expected, actual, path)
+
+    def _replay_packet(self, game, principal):
+        # Events and definitions are cursor-relative even with a full snapshot.
+        packet = game.packet(principal, full=True, cursor_key="replay-check:" + principal)
+        if packet.get("decision"):
+            self.assertTrue(packet["decision"].pop("cap"))  # reissued on load
+        return json.loads(json.dumps(packet, allow_nan=False))
+
+    def test_privateorder_private_replay_and_rng(self):
+        from contextlib import nullcontext
+        from quorune.record import event_for_trace, event_from_record
+
+        for level in ("standard", "debug"):
+            with self.subTest(trace=level):
+                game, source = self._scene(trace_level=level)
+                self._activate(game, source)
+                self.assertIsNone(self.resolve(game))
+                refs = self.top_refs(game, 3)
+                self._activate(game, source, 3)
+                self._look(game, refs)
+                self._answer(game, refs[::-1])
+                self.settle(game)
+                restored = self.replay(game, load=True)
+                self.assertEqual(level, restored.state.config.trace_level)
+                self.assertEqual(self.top_refs(game, 5), self.top_refs(restored, 5))
+                self.assertEqual(self._shuffles(game), self._shuffles(restored))
+                self._private(game, refs)
+                self._private(restored, refs)
+
+                # Debug retains the live journal verbatim. Standard deliberately
+                # omits bookkeeping and some summaries. Derive its expected
+                # projection from the original events, never the loaded record.
+                expected = game.state.events
+                projection = nullcontext()
+                if level == "standard":
+                    expected = [event_from_record(row) for event in game.state.events
+                                if (row := event_for_trace(event, level)) is not None]
+                    projection = patch.object(game.state, "events", expected)
+                self.assertEqual(len(expected), len(restored.state.events))
+                for original, saved in zip(expected, restored.state.events, strict=True):
+                    self.assertEqual(original.to_dict(), saved.to_dict(), f"{level} event {original.event_id}")
+
+                with projection:
+                    for principal in ("pilot:A", *self.viewers):
+                        self._assert_replay_fields(self._replay_packet(game, principal),
+                                                   self._replay_packet(restored, principal),
+                                                   f"{level}.{principal}")

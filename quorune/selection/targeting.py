@@ -1183,7 +1183,7 @@ class TargetSelectionOwnerMixin:
                         if requirement is not None:
                             combined_requirements.append({"modes": list(selected_modes), **requirement})
             return public_modal_target_schema(
-                schema, legal_modes, mode_schemas, minimum_modes, maximum_modes, combined_requirements,
+                schema, legal_modes, mode_schemas, minimum_modes, maximum_modes, combined_requirements, host=self,
             )
         try:
             plan = target_plan(schema)
@@ -1549,7 +1549,12 @@ class TargetSelectionOwnerMixin:
         targets = self._normalize_target_submission(
             response.get("targets")
         )
-        modes = [str(value) for value in response.get("modes") or []]
+        raw_modes = response.get("modes", [])
+        if target_schema and "legal_mode_counts" in target_schema and (
+            not isinstance(raw_modes, (list, tuple)) or any(type(mode) is not str for mode in raw_modes)
+        ):
+            raise GameRuleError("Choose modes using an array of issued mode identifiers")
+        modes = [str(value) for value in raw_modes or []]
         validated, grouped = self._validate_semantic_targets(
             legality_controller,
             program,

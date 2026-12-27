@@ -10,7 +10,7 @@ import unittest
 from quorune.carddb import CardDatabase
 from capability_registry_support import registry_with_fragment_caps_from_path, registry_without_caps
 from session_fixture_support import all_blockers as _all_blockers, fetch_rulings
-from wire_assertion_support import assert_card_exact_and_fail_closed
+from wire_assertion_support import assert_card_exact_and_fail_closed, assert_fail_closed_without_capability
 # Constants migrated from retired quorune.compiler.p2_wire_b23_combat_util to p2_wire_specs/sb_1.json.
 _SB1_HANDLERS = {h["handler_id"]: h for h in json.loads((Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sb_1.json").read_text(encoding="utf-8"))["handlers"]}
 CAPABILITY_STALKING_LEONIN = "trigger.etb.secret_opponent_reveal_exile_attacker"
@@ -18,7 +18,6 @@ CAPABILITY_SHADRIX_SILVERQUILL = "trigger.begin_combat.modal_two_distinct_player
 CAPABILITY_TARDIS = "trigger.attack.time_lord_cascade_grant_planeswalk"
 CAPABILITY_WREXIAL = "trigger.combat_damage.player_free_graveyard_cast_exile"
 STALKING_LEONIN_DEPS = tuple(_SB1_HANDLERS["b23-stalking-leonin"]["nodes"][0]["capability_deps"])
-SHADRIX_SILVERQUILL_DEPS = tuple(_SB1_HANDLERS["b23-shadrix-silverquill"]["nodes"][0]["capability_deps"])
 TARDIS_DEPS = tuple(_SB1_HANDLERS["b23-tardis"]["nodes"][0]["capability_deps"])
 WREXIAL_DEPS = tuple(_SB1_HANDLERS["b23-wrexial-the-risen-deep"]["nodes"][0]["capability_deps"])
 from quorune.oracle_ir import compile_oracle_card, generated_programs
@@ -105,14 +104,20 @@ class P2WireB23CombatUtilTests(unittest.TestCase):
         )
 
     def test_p2_wire_b23_combat_util_shadrix_exact_and_fail_closed(self) -> None:
-        self._assert_card_exact_and_fail_closed(
-            name="Shadrix Silverquill",
-            cap_id=CAPABILITY_SHADRIX_SILVERQUILL,
-            deps=SHADRIX_SILVERQUILL_DEPS,
-            expected_node_count=5,
-            kept_exact_indices=((0, "printed-keyword-list-v1"),),
-            wired_indices=(1, 2, 3, 4),
-            expected_program_count=1,
+        self.assertNotIn("b23-shadrix-silverquill", _SB1_HANDLERS)
+        card = self.db.lookup("Shadrix Silverquill", fuzzy=False)
+        ir = compile_oracle_card(card, capability_registry=self.base_registry, capability_profile=PROFILE)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        keywords, trigger = ir.faces[0].nodes
+        self.assertEqual("printed-keyword-list-v1", keywords.template_id)
+        self.assertTrue(keywords.lowerable and trigger.lowerable)
+        self.assertIn(CAPABILITY_SHADRIX_SILVERQUILL, trigger.capability_dependencies)
+        programs = generated_programs(self.db, card, capability_registry=self.base_registry, capability_profile=PROFILE)
+        self.assertEqual(1, sum(CAPABILITY_SHADRIX_SILVERQUILL in row.capability_dependencies for row in programs))
+        assert_fail_closed_without_capability(
+            self, card, self.base_registry, CAPABILITY_SHADRIX_SILVERQUILL,
+            registry_without_fn=registry_without_caps, all_blockers_fn=_all_blockers,
+            compile_fn=compile_oracle_card, profile=PROFILE,
         )
 
     def test_p2_wire_b23_combat_util_tardis_exact_and_fail_closed(self) -> None:

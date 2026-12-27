@@ -313,10 +313,42 @@ def _require_counter_artifact_hand_cast(host, item, spec):
         raise GameRuleError(str(exc)) from exc
 
 
+def _require_clash_permission(host, item, spec):
+    from .clash import ClashOutcome, clash_runtime_dependencies
+
+    program = host.semantics.get(item.semantic_key)
+    context = item.context
+    event_id = context.get("clash_event_id")
+    try:
+        required = clash_runtime_dependencies(program) if program is not None else ()
+        if (not required or program.event != "clash.won" or context.get("event") != "clash.won"
+                or not set(required) <= set(program.capability_dependencies)
+                or not host.semantic_program_is_current_trusted(program)
+                or BoundedHandCastSpec.from_effect(program.effects[1]) != spec
+                or type(event_id) is not int or item.targets):
+            raise ValueError("The clash permission lost its original win trigger")
+        event = next((e for e in reversed(host.state.events) if e.event_id == event_id), None)
+        if event is None or event.code != "clash.result":
+            raise ValueError("The clash permission requires a committed clash")
+        result = ClashOutcome.restore(event.to_dict()["details"]["replay"])
+        if (result.winner is None or context.get("player") != result.winner
+                or event.actor != result.actor or event.details.get("winner") != result.winner
+                or not any(row.get("kind") == "clash.win_discovery"
+                           and row.get("player") == result.winner and row.get("clash_event_id") == event_id
+                           for row in host.state.annotations)
+                or item.controller != result.winner and not context.get("copied_from_stack")):
+            raise ValueError("The clash permission lost its original winner")
+    except (TypeError, ValueError, KeyError) as exc:
+        raise GameRuleError(str(exc)) from exc
+
+
 def _option_pairs(host, actor, spec, *, item=None):
     pairs = []
     owner = actor
     trigger_value = None
+    if item is not None and (item.context.get("event") == "clash.won"
+                             or "clash_event_id" in item.context):
+        _require_clash_permission(host, item, spec)
     if spec.schema_version == NONHAND_PERMANENT_VERSION:
         from .kellan_the_kid import is_nonhand_origin, kellan_runtime_dependencies
 
@@ -382,6 +414,10 @@ def execute_bounded_hand_cast(host, intent):
         return
     response = thaw_value(intent.response)
     option_id = response.get('cost_option')
+    if item.context.get("event") == "clash.won" and (
+            type(option_id) is not str or not option_id or type(response.get("card")) is not str
+            or any(field in response for field in ("free", "payment_id", "resolving_payment", "mana_cost"))):
+        raise GameRuleError("Select an issued clash spell and price")
     matches = [(option, card) for public, option, card in pairs
                if option_id in (None, public['id']) and response.get('card', card.ref) == card.ref
                and response.get('face') in (None, option['face'])

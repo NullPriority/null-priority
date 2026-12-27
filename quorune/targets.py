@@ -497,9 +497,14 @@ class TargetGroup:
         creature = shape == (("battlefield",), ("permanent",), ("creature",))
         opponent = (self.controller_relation == "active_player" and self.player_relation == "opponent"
                     and shape == (("player",), ("player",), ()))
-        if not (creature or opponent) or self.controller_seat is not None or (self.min_targets, self.max_targets) != (1, 1):
+        opposing_object = self.controller_relation == OPPOSING_CONTROLLER_RELATION and (
+            shape == (("battlefield",), ("permanent",), ())
+            or (shape == (("stack",), ("spell",), ("instant", "sorcery")) and self.source_exclusion)
+        )
+        if (not (creature or opponent or opposing_object) or self.controller_seat is not None
+                or (self.min_targets, self.max_targets) != (1, 1)):
             if self.controller_relation == OPPOSING_CONTROLLER_RELATION:
-                raise ValueError("An opposing controller requires one battlefield creature")
+                raise ValueError("An opposing controller requires one battlefield permanent or one eligible spell")
             raise ValueError("A defending-player controller requires one battlefield creature")
 
     def _validate_public_name_filters(self) -> None:

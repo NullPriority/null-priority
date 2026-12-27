@@ -16,6 +16,13 @@ def fixed_stack_spell_copy_template(text):
     ):
         spec = PermanentSpellCopySpec("nonlegendary")
         return "copy-nonlegendary-creature-spell-v1", spec.effects, spec.target_schema, ("cr-115-targets",)
+    if re.fullmatch(
+        r"Copy target instant or sorcery spell an opponent controls twice\. "
+        r"You may choose new targets for the copies\.", text.strip(), re.I,
+    ):
+        from ..stack_spell_copy_model import opposing_spell_pair
+
+        return ("fixed-instant-sorcery-copy-opposing-twice-v1", *opposing_spell_pair())
     qualified = fixed_qualified_stack_copy_template(text)
     if qualified is not None:
         return qualified

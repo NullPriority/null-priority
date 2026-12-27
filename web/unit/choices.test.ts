@@ -781,6 +781,34 @@ test("modal target forms validate modes and group cardinality", () => {
   });
 });
 
+test("optional mode pairs allow a decline or two different players", () => {
+  const schema = {
+    legal_modes: ["first", "second", "third"], min_modes: 0, max_modes: 2, mode_count: 0,
+    legal_mode_counts: [0, 2], globally_distinct: true,
+    mode_schemas: Object.fromEntries(["first", "second", "third"].map(id =>
+      [id, { groups: [{ id, min: 1, max: 1, legal_refs: ["A", "B"] }] }])),
+  };
+  const field = { name: "targets", control: "targets", required: true, schema };
+  const target = form([field]);
+  const decline = initialModalChoices(target);
+  assert.equal(forcedModalChoices(target), undefined);
+  assert.deepEqual(validateChoices(target, decline), []);
+  assert.deepEqual(executableChoices(target, decline), { targets: {}, modes: [] });
+  const first = { modes: ["first"], targets: { first: ["A"] } };
+  assert.match(validateChoices(target, first).join(), /0 or 2/);
+  const pair = { modes: ["first", "second"], targets: { first: ["A"], second: ["B"] } };
+  assert.deepEqual(validateChoices(target, pair), []);
+  assert.deepEqual(executableChoices(target, pair), pair);
+  assert.match(validateChoices(target, { ...pair, targets: { first: ["B"], second: ["B"] } }).join(), /different targets/);
+  assert.match(validateChoices(target, { modes: [], targets: first.targets }).join(), /selected modes/);
+  assert.ok(validateChoices(target, { ...pair, modes: ["first", "first"] }).length);
+  const limited = form([{ ...field, schema: { ...schema,
+    legal_mode_pairs: [["first", "third"], ["second", "third"]],
+  } }]);
+  assert.match(validateChoices(limited, pair).join(), /pair of modes/);
+  assert.deepEqual(validateChoices(limited, { modes: ["third", "first"], targets: { third: ["B"], first: ["A"] } }), []);
+});
+
 test("modal clicks use printed order and retain unaffected target groups", () => {
   const schema = {
     legal_modes: ["mode_1", "mode_2", "mode_3"],

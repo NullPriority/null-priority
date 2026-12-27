@@ -728,6 +728,25 @@ def _decorate_nested_token_death(
 
 
 
+def empower_jace_children(
+    *, record, face_id, node_id, span, compile_inner, trigger_node, grant_effect_templates,
+    trusted_mechanics, capability_registry, capability_profile,
+):
+    """Lower both intrinsic loyalty abilities at the source of the keyword action."""
+    from ..rules.token_creation_reflexive import empower_jace_token_characteristics
+
+    if capability_registry is None:
+        return None
+    return _token_fragments_and_children(
+        quoted_abilities=("−1: Surveil 1.", "−3: Draw a card."),
+        characteristics=empower_jace_token_characteristics(),
+        oracle_id=record.oracle_id, face_id=face_id, node_id=node_id, span=span,
+        compile_inner=compile_inner, trigger_node=trigger_node, grant_effect_templates=grant_effect_templates,
+        trusted_mechanics=trusted_mechanics, capability_registry=capability_registry,
+        capability_profile=capability_profile, allow_loyalty=True,
+    )
+
+
 def _empower_jace_token_nodes(
     *, record, face_id, node_id, line, material_line, span, source_name, compile_inner, trigger_node,
     grant_effect_templates, trusted_mechanics, capability_registry, capability_profile,
@@ -735,7 +754,6 @@ def _empower_jace_token_nodes(
     from ..rules.source_references import SourceReferenceSpec
     from ..rules.token_creation_reflexive import (
         EMPOWER_JACE_LEGACY_AMOUNT, EMPOWER_JACE_MECHANIC, empower_jace_dependencies, empower_jace_effect,
-        empower_jace_token_characteristics,
     )
 
     if capability_registry is None:
@@ -745,13 +763,11 @@ def _empower_jace_token_nodes(
     match = re.fullmatch(r"When (?P<source>.+) enters, empower Jace (?P<n>0|[1-9][0-9]*)\.", shell, re.IGNORECASE)
     if match is None or not SourceReferenceSpec(source_name).matches(match["source"]):
         return None
-    compiled = _token_fragments_and_children(
-        quoted_abilities=("−1: Surveil 1.", "−3: Draw a card."),
-        characteristics=empower_jace_token_characteristics(),
-        oracle_id=record.oracle_id, face_id=face_id, node_id=node_id, span=span,
+    compiled = empower_jace_children(
+        record=record, face_id=face_id, node_id=node_id, span=span,
         compile_inner=compile_inner, trigger_node=trigger_node, grant_effect_templates=grant_effect_templates,
         trusted_mechanics=trusted_mechanics, capability_registry=capability_registry,
-        capability_profile=capability_profile, allow_loyalty=True,
+        capability_profile=capability_profile,
     )
     if compiled is None:
         return None

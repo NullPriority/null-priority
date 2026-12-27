@@ -294,7 +294,7 @@
       "mechanic_id": "vanishing"
     }
   ],
-  "capability_count": 4420,
+  "capability_count": 4421,
   "effective_date": "2026-11-06",
   "format": "sharded-v1",
   "profiles": [
@@ -302,37 +302,37 @@
     "commander_duel",
     "commander_review"
   ],
-  "registry_version": 1488,
+  "registry_version": 1490,
   "schema_version": 1,
   "shard_count": 5,
   "shards": [
     {
-      "count": 884,
+      "count": 885,
       "first_id": "ability.grant.attack_double_source_counter_power_draw",
-      "last_id": "continuous.characteristics.query_count_modifier",
+      "last_id": "continuous.characteristics.query_power_toughness_definition",
       "path": "capability-registry-shards/shard-00.json",
-      "sha256": "689c5ae551d7af906546d27ca27dac359a0bcbd951be79f301b1d62a67b9c2ad"
+      "sha256": "e7d41552c1ad99b1419d7ff17c5cdef29261ffcfc6987f1184cd022d7f19b1e6"
     },
     {
       "count": 884,
-      "first_id": "continuous.characteristics.query_power_toughness_definition",
+      "first_id": "continuous.characteristics.self_chosen_creature_type_addition",
       "last_id": "permanent.destroy.attached_set",
       "path": "capability-registry-shards/shard-01.json",
-      "sha256": "fb7a078bc41f772de360865200f1acb296a3263cc15b817b16e909206aecb2b4"
+      "sha256": "864a5b48973edd434dabcc1967e846d82359ae94c2bc24028ed376ee55b7cdad"
     },
     {
       "count": 884,
       "first_id": "permanent.destroy.chosen_creature_type_set",
       "last_id": "spell.turn_face_up_then_power_damage_each_other_creature",
       "path": "capability-registry-shards/shard-02.json",
-      "sha256": "56b47fa76b16a6aaf4c93085163ebfcfdfcb4d7ab4f8ea6540fd24dabbc4450c"
+      "sha256": "6b79a63e5e2dbe71644c36f4f1304ef0fbf5da5057a17eed3930411ab269fa99"
     },
     {
       "count": 884,
       "first_id": "spell.turn_order_choose_creature_you_dont_control_destroy",
       "last_id": "trigger.etb.secret_opponent_reveal_exile_attacker",
       "path": "capability-registry-shards/shard-03.json",
-      "sha256": "22a3e7452331481d7d6f94b0457e056b7a93606ec56cb0c1c1917f861dc120e1"
+      "sha256": "728c6634556839b3e045bb66f6ddbff8d48d4b93daa568998fcc7bb5406a42f0"
     },
     {
       "count": 884,

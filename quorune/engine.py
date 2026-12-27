@@ -2960,7 +2960,7 @@ class CommanderEngine(
                         "exile": "exile",
                     }.get(choice.kind, "graveyard")
                 )
-                from .semantic_runtime.zone_life_followup import zone_life_cost_selections
+                from .semantic_runtime.zone_life_followup import zone_result_cost_selections
 
                 raw_journal = response.get(
                     "_mana_replacement_selections"
@@ -2990,7 +2990,7 @@ class CommanderEngine(
                     destination,
                     reason="activated ability cost",
                     semantic_events=True,
-                    replacement_selections=(*selections, *zone_life_cost_selections(raw_journal, card.ref)),
+                    replacement_selections=(*selections, *zone_result_cost_selections(raw_journal, card.ref)),
                     transition_kind=cost_transition_kind(
                         typed_cost.log_kind
                         if typed_cost is not None

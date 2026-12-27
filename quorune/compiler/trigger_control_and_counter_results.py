@@ -247,6 +247,19 @@ def _mana_value_revealed_cast_result(binding, body):
     return "hand-cast-mana-value-reveal-cast-v1", (mana_value_cast_instruction(),), None, ()
 
 
+def _odd_library_cast_result(binding, body):
+    from ..replacement.immutable import FrozenMap
+    from ..rules.revealed_library_cast import ODD_CAST_CONDITION, odd_library_cast_instruction
+
+    if (not _is_source_attack(binding, body)
+            or FrozenMap(binding.event_condition or {}) != ODD_CAST_CONDITION
+            or _norm_quote(body) != (
+                "reveal the top card of your library. you may cast it without paying its mana cost "
+                "if its mana value is odd. if you don't cast it, draw a card.")):
+        return None
+    return "source-attack-odd-library-cast-or-draw-v1", (odd_library_cast_instruction(),), None, ()
+
+
 def _attacking_power_library_look_result(binding, body):
     from ..replacement.immutable import FrozenMap
     from ..rules.revealed_library_cast import (
@@ -333,6 +346,7 @@ def _bound_source_specific_result(binding, body, *, card_name, effect_template):
         if result := experience_attacking_tokens_template(body):
             return result, True
     if revealed_cast := (_mana_value_revealed_cast_result(binding, body)
+                         or _odd_library_cast_result(binding, body)
                          or _attacking_power_library_look_result(binding, body)):
         return revealed_cast, False
     return _bound_control_and_counter_result(binding, body, card_name=card_name, effect_template=effect_template)

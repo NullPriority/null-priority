@@ -81,6 +81,20 @@ _PAID_TOP_CYCLE_TEXT = (
 )
 
 
+def announced_top_order_template(ability, text):
+    """Only the complete battlefield activation can supply this private count."""
+    from ..library_order_model import announced_top_order_effect
+
+    if (ability.cost_text != "{X}" or ability.announced_x_symbols != 1
+            or ability.announced_x_minimum or ability.zones != ("battlefield",)
+            or ability.sorcery_speed or ability.activation_conditions or ability.activation_limit is not None
+            or ability.effect_text != text
+            or text != "Look at the top X cards of your library, then put them back in any order."):
+        return None
+    return ("announced-controller-top-order-v1", (announced_top_order_effect(),), None,
+            (TOP_ORDER_MECHANIC,))
+
+
 def fixed_top_order_template(text: str):
     if " ".join(text.split()).casefold() == _PAID_TOP_CYCLE_TEXT.casefold():
         return ("fixed-life-paid-private-top-cycle-v1", (paid_private_top_cycle_effect(),), None,

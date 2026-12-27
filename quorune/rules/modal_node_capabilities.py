@@ -21,6 +21,7 @@ from .modal_selection import (
     COMMANDER_CAST_BOTH_MODES_CAPABILITY,
     COMMANDER_CAST_MODE_LIMIT_FIELD,
     WIZARD_CAST_TWO_MODES_CAPABILITY,
+    PLAYER_PAIR_CAPABILITY, PLAYER_PAIR_DEPENDENCIES, PLAYER_PAIR_FIELD, PLAYER_PAIR_TEMPLATE, distinct_player_pair_matches,
     OPTIONAL_CAST_TRIGGER_MODAL_CAPABILITY,
     OPTIONAL_COMBAT_TRIGGER_MODAL_CAPABILITY,
     distinct_turn_trigger_context_matches,
@@ -117,7 +118,17 @@ def attached_attack_modal_counter_dependencies(program):
 
 def _optional_trigger_mode_dependencies(program, schema):
     capability = optional_trigger_mode_capability(schema)
-    declared = {OPTIONAL_CAST_TRIGGER_MODAL_CAPABILITY, OPTIONAL_COMBAT_TRIGGER_MODAL_CAPABILITY,
+    from .effect_shape_walkers import contains_nested_key
+
+    if (capability == PLAYER_PAIR_CAPABILITY or program.provenance.get("template_id") == PLAYER_PAIR_TEMPLATE
+            or contains_nested_key((schema, program.effects, program.handlers), PLAYER_PAIR_FIELD)):
+        from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+        if (capability != PLAYER_PAIR_CAPABILITY or not program.ability_id.startswith("trigger:")
+                or program.trigger_limit is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+                or FIXED_NONREPEATING_MODAL_MECHANIC not in program.coverage):
+            raise ValueError("Combat player modes require the entire original battlefield trigger")
+    declared = {PLAYER_PAIR_CAPABILITY, OPTIONAL_CAST_TRIGGER_MODAL_CAPABILITY, OPTIONAL_COMBAT_TRIGGER_MODAL_CAPABILITY,
                 'choice.modal.optional_entry_target'}.intersection(
         program.capability_dependencies,
     )
@@ -306,6 +317,8 @@ def fixed_modal_capability_dependencies(
     ):
         return ()
     if nonrepeating and target_schema.get("globally_distinct") is True:
+        if distinct_player_pair_matches(target_schema):
+            return PLAYER_PAIR_DEPENDENCIES
         # The branch extractor checked the complete closed shape, including
         # all four instructions and their mode-local targets.
         from .balor import DEPENDENCIES as distinct_opponent_dependencies
@@ -365,7 +378,14 @@ def fixed_modal_capability_dependencies(
     for branch in branches:
         resolver = capability_dependencies_for_node
         from .modal_zone_choices import uses_modal_zone_choice, modal_zone_dependencies
-        if uses_modal_zone_choice(branch.effects):
+        if any("empower_jace" in effect for effect in branch.effects):
+            from .token_creation_reflexive import draw_empower_jace_capabilities
+
+            if (not nonrepeating or len(branches) != 3 or branch is not branches[0]
+                    or (target_schema["min_modes"], target_schema["max_modes"]) != (1, 1)):
+                return ()
+            resolver = draw_empower_jace_capabilities
+        elif uses_modal_zone_choice(branch.effects):
             resolver = modal_zone_dependencies
         elif any(is_equipped_stat_mode_effect(effect) for effect in branch.effects):
             if target_schema.get("max_modes", 1) != 1:

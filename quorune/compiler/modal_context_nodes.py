@@ -370,6 +370,30 @@ def _dragon_damage_modes(node_id, rows, oracle_text, capability_registry, capabi
     return (node,), tuple(residuals)
 
 
+def _combat_player_pair_modes(node_id, rows, oracle_text, capability_registry, capability_profile):
+    from .modal_templates import combat_player_pair_template
+    from .gated_node import build_gated_triggered_node
+    from ..rules.modal_selection import PLAYER_PAIR_DEPENDENCIES, PLAYER_PAIR_TEMPLATE, player_pair_condition
+
+    schema = combat_player_pair_template(tuple(row[1] for row in rows))
+    if schema is None:
+        return None
+    span = SourceSpan(rows[0][2].start, rows[-1][2].end, rows[0][2].line)
+    residuals = []
+    branches = (mechanic for mode in schema["modes"].values() for mechanic in mode["mechanics"])
+    node = build_gated_triggered_node(
+        node_id=node_id, line=oracle_text[span.start:span.end], span=span, residuals=residuals,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        template_id=PLAYER_PAIR_TEMPLATE, dependencies=PLAYER_PAIR_DEPENDENCIES,
+        event="step.begin", event_condition=player_pair_condition(), target_schema=schema,
+        mechanics=tuple(dict.fromkeys(("fixed-nonrepeating-modal", "cr-603-handling-triggered-abilities",
+                                      "fixed-typed-event-effect-trigger", "trigger-event-normalized-public-action",
+                                      *branches))),
+        reason="Beginning-of-combat modes require a decline or two distinct player targets and all three results.",
+    )
+    return (node,), tuple(residuals)
+
+
 def _specialized_modal_trigger_node(
     *,
     node_id: str,
@@ -381,6 +405,8 @@ def _specialized_modal_trigger_node(
     effect_template: Any,
 ) -> tuple[tuple[OracleNode, ...], tuple[OracleResidual, ...]] | None:
     """Match complete trigger blocks before composing a header with individual modes."""
+    if pair := _combat_player_pair_modes(node_id, rows, oracle_text, capability_registry, capability_profile):
+        return pair
     if attack := _sole_player_attack_modes(node_id, rows, oracle_text, capability_registry, capability_profile):
         return attack
     if dragon := _dragon_damage_modes(node_id, rows, oracle_text, capability_registry, capability_profile):

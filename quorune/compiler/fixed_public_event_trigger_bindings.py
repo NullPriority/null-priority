@@ -1220,6 +1220,19 @@ def fixed_public_event_binding_spec(
     *,
     card_name: str | None = None,
 ) -> FixedPublicEventBindingSpec | None:
+    attack = re.fullmatch(r"Whenever (.+?) attacks, (clash with defending player[.])", material_line)
+    if attack and _source_subject(attack[1], card_name=card_name):
+        from ..rules.clash import CLASH_ATTACK_CONDITION, CLASH_CAPABILITY
+
+        return _spec("creature.attacks", "source_attacks", attack[2],
+                     "fixed-counter-source-attacks-trigger-v1", "trigger-event-normalized-public-action",
+                     condition=CLASH_ATTACK_CONDITION, capabilities=(CLASH_CAPABILITY,))
+    if material_line.startswith("Whenever you win a clash, "):
+        from ..rules.clash import CLASH_CAPABILITY, CLASH_WIN_CONDITION
+
+        return _spec("clash.won", "controller_wins_clash", material_line.split(", ", 1)[1],
+                     "fixed-counter-controller-wins-clash-trigger-v1", "trigger-event-normalized-public-action",
+                     condition=CLASH_WIN_CONDITION, capabilities=(CLASH_CAPABILITY,))
     if material_line.casefold() == "whenever this land attacks, scry 1.":
         material_line = "Whenever this creature attacks, scry 1."
     from .blight_templates import opponent_blight_entry_spec

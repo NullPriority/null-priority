@@ -115,6 +115,21 @@ def bounded_hand_cast_template(text):
     return BoundedHandCastSpec(ManaValueLimitSpec(int(match['maximum'])))
 
 
+def clash_win_hand_cast_trigger_result(binding, body):
+    from ..rules.clash import CLASH_MECHANIC, CLASH_WIN_CONDITION, clash_win_instructions
+
+    if ((binding.event.value, binding.variant, binding.active_zone)
+            != ("clash.won", "controller_wins_clash", "battlefield")
+            or binding.event_condition != CLASH_WIN_CONDITION or body != binding.body
+            or " ".join(body.split()).casefold() != (
+                "draw a card. then you may cast a spell from your hand with mana value 8 or less "
+                "without paying its mana cost."
+            )):
+        return None
+    return ("clash-win-draw-bounded-hand-cast-v1", clash_win_instructions(), None,
+            (CLASH_MECHANIC, "cr-121-drawing-a-card", BOUNDED_HAND_CAST_MECHANIC)), True
+
+
 def legendary_wizard_hand_cast_trigger_result(binding, body):
     if (body != binding.body or binding.event.value != "step.begin" or binding.active_zone != "battlefield"
             or FrozenMap(binding.event_condition or {}) != LEGENDARY_WIZARD_HAND_CAST_CONDITION):

@@ -452,6 +452,23 @@ fn commit<'py>(host: &Value<'py>, prepared: &Value<'py>) -> PyResult<()> {
 pub struct EntryCharacteristicPlans;
 
 #[test]
+fn shuffled_manifest_is_a_complete_instruction_without_general_exile_permission() {
+    let body = "Exile it and the top card of your library in a face-down pile, shuffle that pile, then manifest those cards.";
+    assert!(EntryCharacteristicPlans::manifest_shuffled_pile_clause(body));
+    for changed in [
+        body.replace("your library", "their library"),
+        body.replace("face-down", "face-up"),
+        body.replace("shuffle that pile, ", ""),
+        body.replace("those cards", "one card"),
+    ] {
+        assert!(!EntryCharacteristicPlans::manifest_shuffled_pile_clause(&changed));
+    }
+    for cloak in [false, true] {
+        assert!(!EntryCharacteristicPlans::face_down_entry_source_zone("exile", cloak));
+    }
+}
+
+#[test]
 fn cloud_kernel() {
     let body = "it becomes an Aura with enchant creature. Manifest the top card of your library and attach this enchantment to it.";
     assert!(EntryCharacteristicPlans::manifest_aura_clause(body));
@@ -470,6 +487,14 @@ impl EntryCharacteristicPlans {
         text.eq_ignore_ascii_case(
             "it becomes an Aura with enchant creature. Manifest the top card of your library and attach this enchantment to it.",
         )
+    }
+
+    #[staticmethod]
+    fn manifest_shuffled_pile_clause(text: &str) -> bool {
+        text.eq_ignore_ascii_case(concat!(
+            "exile it and the top card of your library in a face-down pile, ",
+            "shuffle that pile, then manifest those cards."
+        ))
     }
 
     #[staticmethod]

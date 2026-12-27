@@ -84,6 +84,7 @@ _RECEIVED_DAMAGE_MECHANIC = "trigger-event-normalized-received-damage"
 FIXED_COUNTER_EVENT_TRIGGER_TEMPLATE_IDS = frozenset({
     COMMANDER_COMBAT_DAMAGE_BINDING,
     MUTATE_TRIGGER_TEMPLATE,
+    "fixed-counter-controller-wins-clash-trigger-v1",
     FIRST_OWN_TURN_LIFE_LOSS_TEMPLATE,
     'fixed-counter-creature-explore-trigger-v1',
     "fixed-counter-step-trigger-v1",
@@ -177,6 +178,7 @@ PUBLIC_ACTION_EVENT_BINDING_CLOSURE_VARIANTS = frozenset({
     *CHOSEN_TYPE_EVENT_VARIANTS,
     CREATURE_EXPLORE_VARIANT,
     MUTATE_SOURCE_VARIANT,
+    "controller_wins_clash",
     'player_expend',
     OWNED_ZONE_EXILE_VARIANT,
     LIBRARY_CREATURE_ARRIVAL_VARIANT,
@@ -863,6 +865,15 @@ def _event_runtime_coverage(
 
 def _binding_effect_template(binding, body, *, card_name, effect_template):
     from .room_bindings import EERIE_VARIANT, OWN_DOOR_VARIANT, door_excess_life_result
+    if binding.variant == "source_attacks":
+        from .clash import defender_clash_trigger_result
+        if result := defender_clash_trigger_result(binding, body):
+            return result
+    if binding.variant == "controller_wins_clash":
+        from .bounded_hand_cast_templates import clash_win_hand_cast_trigger_result
+        if result := clash_win_hand_cast_trigger_result(binding, body):
+            return result
+        return (None, (), None, ()), False
     if door_life := door_excess_life_result(binding, body):
         return door_life, True
     from .impulse_access_templates import upkeep_exile_type_tokens_trigger_result
@@ -1202,6 +1213,14 @@ def fixed_typed_event_effect_trigger_node(
         "cr-603-handling-triggered-abilities", FIXED_TYPED_EVENT_EFFECT_TRIGGER_MECHANIC,
         *binding.event_mechanics, *body_mechanics,
     )
+    clash_dependencies = ()
+    if template in {"defending-player-clash-v1", "clash-win-draw-bounded-hand-cast-v1"}:
+        from ..rules.clash import CLASH_CAPABILITY
+        clash_dependencies = (CLASH_CAPABILITY, "trigger.event.normalized_public_action",
+                              "trigger.effect.fixed_event", "trigger.placement.apnap")
+        if binding.variant == "controller_wins_clash":
+            from ..bounded_hand_cast_model import BOUNDED_HAND_CAST_CAPABILITY
+            clash_dependencies += ("zone.draw.library_to_hand", BOUNDED_HAND_CAST_CAPABILITY)
     goad_scope = ()
     if binding.variant == "controller_attack_batch":
         from .goad_templates import opposing_goad_block_clause
@@ -1234,6 +1253,7 @@ def fixed_typed_event_effect_trigger_node(
         explicit_capabilities=(
             *binding.explicit_capabilities,
             *attack_set_owners,
+            *clash_dependencies,
             *(departure_result[2] if departure_result is not None else ()),
             *ring_damage_trigger_node_dependencies(effects),
         ),

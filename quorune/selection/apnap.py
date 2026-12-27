@@ -660,6 +660,11 @@ class ApnapChoiceOwnerMixin:
         from ..rules.created_token_fights import uses_created_token_fights
         from ..rules.apnap_library_reveals import uses_library_reveal_round
 
+        if "defender_clash" in effect:
+            from .clash import begin_defender_clash
+
+            begin_defender_clash(self, effect, continuation)
+            return
         if uses_library_reveal_round(effect):
             from .apnap_library_reveals import begin_library_reveal_round
 
@@ -904,6 +909,10 @@ class ApnapChoiceOwnerMixin:
 
         if operation_id == "library.departure_order":
             self._complete_library_arrivals(decision)
+            return True
+        from .clash import OPERATION as clash_operation, complete_clash_placement
+        if operation_id == clash_operation:
+            complete_clash_placement(self, decision)
             return True
         if operation_id == library_reveal_operation:
             complete_library_reveal_choice(self, decision)

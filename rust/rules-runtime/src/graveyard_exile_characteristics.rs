@@ -22,6 +22,9 @@ fn native_graveyard_exile_scope(text: &str) -> Option<&'static str> {
         "if a creature an opponent controls would die, exile it instead." => {
             Some("opponent_controlled_creature")
         }
+        "if a nontoken creature an opponent controls would die, instead exile that card and create a 2/2 black zombie creature token." => {
+            Some("opponent_controlled_nontoken_creature")
+        }
         "if this creature would die, exile it instead." => Some("source_dies"),
         _ => None,
     }

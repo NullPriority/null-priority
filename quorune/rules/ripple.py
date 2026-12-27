@@ -3,6 +3,7 @@ from collections.abc import Mapping
 from ..replacement.immutable import FrozenMap
 from ..ripple_model import RippleSpec,RippleCastSnapshot,RIPPLE_CAPABILITY
 from .revealed_library_cast import (
+    ODD_CAST_DEPENDENCIES, decode_odd_library_cast, odd_library_cast_program_dependencies, uses_odd_library_cast,
     MANA_VALUE_CAST_FIELD, decode_mana_value_cast_instruction, mana_value_cast_payload_dependencies,
     mana_value_cast_program_dependencies, ATTACK_POWER_LOOK_DEPENDENCIES, attacking_power_look_program_dependencies,
     decode_attacking_power_look, uses_attacking_power_library_look,
@@ -46,6 +47,8 @@ def uses_revealed_library_cast(effect):
 
 
 def decode_revealed_library_cast(effect, *, actor, allow_symbolic):
+    if uses_odd_library_cast(effect):
+        return None, decode_odd_library_cast(effect, actor=actor)
     if uses_energy_library_look(effect):
         return None, decode_energy_library_look(effect, actor=actor)
     if uses_attacking_power_library_look(effect):
@@ -57,6 +60,9 @@ def decode_revealed_library_cast(effect, *, actor, allow_symbolic):
 
 def ripple_payload_dependencies(effect):
     if not uses_revealed_library_cast(effect):return ()
+    if uses_odd_library_cast(effect):
+        decode_odd_library_cast(effect, actor="$controller")
+        return ODD_CAST_DEPENDENCIES
     if uses_energy_library_look(effect):
         decode_energy_library_look(effect, actor="$controller")
         return ENERGY_LOOK_DEPENDENCIES
@@ -70,6 +76,9 @@ def ripple_payload_dependencies(effect):
 
 
 def ripple_program_dependencies(program):
+    if (any(uses_odd_library_cast(effect) for effect in program.effects)
+            or ODD_CAST_DEPENDENCIES[0] in getattr(program, "capability_dependencies", ())):
+        return odd_library_cast_program_dependencies(program)
     if (any(uses_energy_library_look(effect) for effect in program.effects)
             or ENERGY_LOOK_DEPENDENCIES[0] in getattr(program, "capability_dependencies", ())):
         return energy_library_look_program_dependencies(program)

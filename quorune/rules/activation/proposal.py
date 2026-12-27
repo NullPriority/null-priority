@@ -713,7 +713,12 @@ def build_activation_proposal(
     semantic_key = host._semantic_key_for_ability(source, ability)
     program = host.semantics.get(semantic_key)
     from ...fixed_top_exile import DISTINCT_LANDS_CAPABILITY
+    from ...library_order_model import fixed_shuffle_effect
 
+    if (program is not None and not ability.chooses_activation_x
+            and ("x" in submitted or "x" in response)
+            and tuple(program.effects) == (fixed_shuffle_effect(),)):
+        raise ActivationProposalError("A fixed library shuffle cannot announce X", reason="invalid_activation_x")
     if (program is not None and DISTINCT_LANDS_CAPABILITY in program.capability_dependencies
             and any(key in data for data in (submitted, response) for key in ("x", "count", "discard_cards"))):
         raise ActivationProposalError("This activation counts lands at resolution", reason="invalid_activation_x")

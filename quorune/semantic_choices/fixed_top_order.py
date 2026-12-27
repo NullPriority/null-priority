@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from ..library_order_model import (
-    FixedTopLibraryOrderSpec, TOP_ORDER_OPERATION, TOP_ORDER_CAPABILITY,
+    ANNOUNCED_TOP_ORDER, FixedTopLibraryOrderSpec, TOP_ORDER_OPERATION, TOP_ORDER_CAPABILITY,
     FixedHandTopOrderSpec, HAND_TOP_ORDER_OPERATION, HAND_TOP_ORDER_CAPABILITY,
     HAND_TOP_ORDER_RULES,
     GRAVEYARD_LIBRARY_ORDER_OPERATION, GRAVEYARD_LIBRARY_ORDER_CAPABILITY,
@@ -195,6 +195,48 @@ def _complete_paid_top_cycle(continuation, response, query):
     return intent_completion(intent=_paid_top_cycle_finish(state, order))
 
 
+def _order_count(effect, query, stack_ref, controller, label, program):
+    if ANNOUNCED_TOP_ORDER not in effect:
+        return FixedTopLibraryOrderSpec.from_effect(effect).count
+    parent = query.stack_object(stack_ref)
+    count = effect.get("count")
+    if (set(effect) != {"op", "count", "player", ANNOUNCED_TOP_ORDER}
+            or effect["op"] != TOP_ORDER_OPERATION or effect["player"] != controller
+            or type(effect[ANNOUNCED_TOP_ORDER]) is not int or effect[ANNOUNCED_TOP_ORDER] != 1
+            or type(count) is not int or count < 0 or controller not in query.active_seats
+            or parent is None or parent.controller != controller or parent.label != label
+            or parent.kind != "activated_ability" or parent.targets or parent.modes or parent.semantic_key != program
+            or type(parent.x_value) is not int or parent.x_value != count):
+        raise SemanticChoiceError("The private look requires the resolving controller's original announced X")
+    return count
+
+
+def _order_identities(query, actor, refs, *, announced):
+    rows = tuple(query.object(ref, zones=("library",)) for ref in refs)
+    if any(row is None or row.ref != ref or not row.logical_object_id for row, ref in zip(rows, refs)):
+        raise SemanticChoiceError("Looked card lost its current incarnation")
+    if not announced:
+        return {row.ref: row.logical_object_id for row in rows}
+    if any(row.owner != actor or not row.physical_card for row in rows):
+        raise SemanticChoiceError("The announced look needs its controller's physical library cards")
+    # Distinguish the announced continuation from legacy fixed-count answers.
+    return tuple(card.to_dict() for card in _cycle_identities(rows))
+
+
+def _validate_order_response(response, expected):
+    if (not expected or not isinstance(response, Mapping)
+            or set(response) - {"action", "action_id", "choice_schema"} != {"cards"}
+            or response.get("action", "choose") != "choose" or response.get("action_id", "choose") != "choose"):
+        raise SemanticChoiceError("Only the issued private permutation can be submitted")
+    if "choice_schema" in response:
+        issued = OrderingChoice(
+            field_name="cards", legal_refs=expected, visibility="actor_private",
+            schema_extras=FrozenMap({"order": "top_to_bottom"}),
+        ).choice_schema()
+        if not isinstance(response["choice_schema"], Mapping) or FrozenMap(response["choice_schema"]) != FrozenMap(issued):
+            raise SemanticChoiceError("The issued private card order changed")
+
+
 class FixedTopLibraryOrderingHandler(LibraryOrderingHandler):
     def prepare(self, effect, context):
         if uses_paid_private_top_cycle(effect):
@@ -203,7 +245,10 @@ class FixedTopLibraryOrderingHandler(LibraryOrderingHandler):
             except (TypeError, ValueError, KeyError) as exc:
                 raise SemanticChoiceError(str(exc)) from exc
         try:
-            spec = FixedTopLibraryOrderSpec.from_effect(effect)
+            count = _order_count(
+                effect, context.query, context.stack_ref, context.stack_controller, context.stack_label,
+                context.semantic_program_id if ANNOUNCED_TOP_ORDER in effect else None,
+            )
         except (TypeError, ValueError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
         if effect['player'] != context.actor or context.actor != context.stack_controller:
@@ -211,13 +256,8 @@ class FixedTopLibraryOrderingHandler(LibraryOrderingHandler):
         prepared = super().prepare(effect, context)
         if prepared.request is None:
             return prepared
-        refs = tuple(context.query.library_refs(context.actor, top_first=True)[:spec.count])
-        identities = {}
-        for ref in refs:
-            row = context.query.object(ref, zones=('library',))
-            if row is None or not row.logical_object_id:
-                raise SemanticChoiceError('Looked card lost its current incarnation')
-            identities[ref] = row.logical_object_id
+        refs = tuple(context.query.library_refs(context.actor, top_first=True)[:count])
+        identities = _order_identities(context.query, context.actor, refs, announced=ANNOUNCED_TOP_ORDER in effect)
         return replace(prepared, continuation_effect=FrozenMap({
             **dict(prepared.continuation_effect), '_looked_incarnations': identities,
         }))
@@ -231,26 +271,29 @@ class FixedTopLibraryOrderingHandler(LibraryOrderingHandler):
                 raise SemanticChoiceError(str(exc)) from exc
         local = {'_choice_actor', '_looked_refs', '_stack_label', '_looked_incarnations'}
         try:
-            spec = FixedTopLibraryOrderSpec.from_effect({
-                k: v for k, v in effect.items() if k not in local
-            })
+            instruction = {k: v for k, v in effect.items() if k not in local}
+            announced = ANNOUNCED_TOP_ORDER in instruction
+            count = _order_count(
+                instruction, query, continuation.stack_ref if announced else None,
+                continuation.semantic_frame.controller if announced else None, effect.get("_stack_label"),
+                continuation.semantic_frame.semantic_program_id if announced else None,
+            )
             expected = partition_refs(effect.get('_looked_refs'), field='looked_refs')
+            if announced:
+                if continuation.semantic_frame.stack_object != continuation.stack_ref or continuation.remaining:
+                    raise SemanticChoiceError("Announced order cannot change stack identity or append effects")
+                _validate_order_response(response, expected)
             selected = partition_refs(response.get('cards'), field='cards')
         except (TypeError, ValueError, LibraryPartitionError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
-        if set(effect) != {'op', 'player', 'count', *local} or effect['player'] != effect['_choice_actor']:
+        if not local <= set(effect) or effect['player'] != effect['_choice_actor']:
             raise SemanticChoiceError('Top order continuation fields or actor changed')
         actor = effect['_choice_actor']
-        identities = effect['_looked_incarnations']
-        if (
-            tuple(query.library_refs(actor, top_first=True)[:spec.count]) != expected
-            or set(identities) != set(expected)
-        ):
-            raise SemanticChoiceError('The pinned top set changed')
-        for ref in expected:
-            row = query.object(ref, zones=('library',))
-            if row is None or row.logical_object_id != identities[ref]:
-                raise SemanticChoiceError('A looked-at card changed incarnation')
+        if tuple(query.library_refs(actor, top_first=True)[:count]) != expected:
+            raise SemanticChoiceError("The pinned top set changed")
+        identities = _order_identities(query, actor, expected, announced=announced)
+        if identities != effect["_looked_incarnations"]:
+            raise SemanticChoiceError("A looked-at card changed incarnation")
         if len(selected) != len(expected) or set(selected) != set(expected):
             raise SemanticChoiceError('Order every looked-at card exactly once')
         return super().complete(continuation, {'cards': selected}, query)
@@ -502,7 +545,7 @@ FIXED_TOP_ORDER_HANDLERS = (FixedTopLibraryOrderingHandler(
     capability_dependencies=(TOP_ORDER_CAPABILITY,),
     continuation_fields=(
         'count', 'player', '_choice_actor', '_looked_refs', '_stack_label',
-        '_looked_incarnations', PAID_PRIVATE_TOP_CYCLE, _PAID_CYCLE_STATE,
+        '_looked_incarnations', ANNOUNCED_TOP_ORDER, PAID_PRIVATE_TOP_CYCLE, _PAID_CYCLE_STATE,
     ),
     test_modules=('tests.test_fixed_top_order',),
 ), FixedHandTopOrderingHandler(), GraveyardLibraryOrderingHandler())

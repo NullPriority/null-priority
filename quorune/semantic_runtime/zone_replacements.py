@@ -148,7 +148,9 @@ from .zone_replacement_inputs import (
 )
 
 
-from .graveyard_exile import GraveyardExileReplacementHandler, GraveyardExileTokenTriggerHandler
+from .graveyard_exile import (
+    GraveyardExileCreateTokenHandler, GraveyardExileReplacementHandler, GraveyardExileTokenTriggerHandler,
+)
 from .linked_graveyard_exile import LinkedDeathExileLifeHandler, LinkedGraveyardExileReplacementHandler
 from ..rules.zone_replacement_publication import log_applied_zone_replacements
 from .zone_preparation_results import prepared_from_zone_event as _prepared_from_event
@@ -262,6 +264,7 @@ def default_zone_change_replacement_registry(
             LinkedGraveyardExileReplacementHandler(),
             LinkedDeathExileLifeHandler(),
             GraveyardExileTokenTriggerHandler(),
+            GraveyardExileCreateTokenHandler(),
         )
     )
     return registry.freeze_with_capabilities(capabilities)
@@ -702,7 +705,7 @@ def capture_zone_change_replacement_snapshot(
         )
     face_down = dict(face_down_entry_objects or {})
     if face_down:
-        from ..manifest import face_down_entry_source_zone, has_cloak_mask
+        from ..manifest import authorized_manifest_exile_entry, face_down_entry_source_zone, has_cloak_mask
 
     for key, card in face_down.items():
         current = host.state.cards.get(key)
@@ -712,10 +715,12 @@ def capture_zone_change_replacement_snapshot(
                  and not cloaked
                  and "manifested_card" not in card.annotations and "cloaked_card" not in card.annotations
                  and card.annotations.get(MORPH_FACE_DOWN_ANNOTATION) == MORPH_FACE_DOWN_VALUES)
+        pile = (current is not None and current.zone == "exile" and current.face_down and not cloaked
+                and controllers.get(key) is not None and authorized_manifest_exile_entry(current, controllers[key]))
         if (key not in supplied_ids or current is None or key in prospective
                 or card.object_id != key or card.logical_object_id != current.logical_object_id
                 or card.zone != current.zone or card.face_down is not True
-                or not plain and not face_down_entry_source_zone(current.zone, cloaked=cloaked)
+                or not plain and not pile and not face_down_entry_source_zone(current.zone, cloaked=cloaked)
                 or not plain and (card.annotations.get('manifested_card') != {'schema_version': 1} and not cloaked)
                 or current.zone == 'hand' and (current.object_kind != 'card' or current.owner != controllers.get(key))
                 or (key, 'battlefield') not in supplied):

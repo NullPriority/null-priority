@@ -2,6 +2,7 @@ from __future__ import annotations
 
 """Typed Manifest state and ordinary printed-mana turn-up authority."""
 
+from contextvars import ContextVar
 from dataclasses import dataclass
 import re
 from typing import Any, Mapping
@@ -72,6 +73,157 @@ def library_face_down_annotations(*, cloaked: bool) -> dict[str, Any]:
     marker = CLOAK_MARKER if cloaked else MANIFEST_MARKER
     characteristics = cloak_characteristics() if cloaked else manifest_characteristics()
     return {marker: {"schema_version": 1}, MORPH_FACE_DOWN_ANNOTATION: characteristics}
+
+
+def _shuffle_exiled_members(host, members):
+    from .rules.engine_exile_piles import exile_pile_rng_state, persist_exile_pile_rng_state
+    from .rules.exile_piles import ExilePileRngState
+
+    if len(members) > 1:
+        stream = "shuffled_manifest"
+        state = exile_pile_rng_state(host, stream_key=stream) or ExilePileRngState.from_seed(
+            host.state.config.seed, instruction_key="exile_pile_rng:" + stream, seat="engine",
+        )
+        rng = state.to_random()
+        rng.shuffle(members)
+        persist_exile_pile_rng_state(host, stream_key=stream, rng_state=ExilePileRngState.from_random(rng))
+    # Issue public markers in shuffled order, independent of origin or owner.
+    occupied = {card.ref for card in host.state.cards.values()}
+    for card, _ in members:
+        ref = host._next_ref("manifest")
+        while ref in occupied:
+            ref = host._next_ref("manifest")
+        card.ref = ref
+        occupied.add(ref)
+
+
+@dataclass(slots=True)
+class _ExileCommit:
+    batch: ManifestExileBatch
+    expected: dict[str, int]
+    committed: dict[str, str]
+    originals: dict[str, Any]
+
+
+_pile_commit: ContextVar[_ExileCommit | None] = ContextVar("manifest_pile_commit", default=None)
+_pile_entry = ContextVar("manifest_pile_entry", default=None)
+
+
+def authorized_manifest_exile_entry(card, controller):
+    """Only a live member within its own synchronous entry transaction."""
+    claim = _pile_entry.get()
+    return (claim is not None and card.zone == "exile" and card.face_down
+            and card.object_kind == "card" and not card.is_token
+            and claim == (card.object_id, card.logical_object_id, controller))
+
+
+@dataclass(frozen=True, slots=True)
+class ManifestExileBatch:
+    stack_ref: str
+    actor: str
+    source_identity: str
+
+    def changes(self, host):
+        from .errors import GameRuleError
+        from .rules.manifest_shapes import shuffled_pile_effect, validate_manifest_result_envelope
+
+        item = next((row for row in host.state.stack if row.ref == self.stack_ref), None)
+        if item is None or item.controller != self.actor or self.actor not in host.active_seats:
+            raise GameRuleError("Shuffled manifest lost its resolving controller")
+        context = item.context
+        program = host.semantics.get(item.semantic_key)
+        if (item.kind not in {"triggered_ability", "triggered_ability_copy"} or item.targets
+                or context.get("currently_resolving") is not True or context.get("event") != "damage.dealt"
+                or context.get("target_kind") != "player" or context.get("combat") is not True
+                or type(context.get("amount")) is not int or context["amount"] <= 0
+                or context.get("source_zone") != "battlefield" or not item.source_object_id
+                or context.get("source_object_id") != item.source_object_id
+                or context.get("source_logical_object_id") != self.source_identity
+                or not isinstance(self.source_identity, str)
+                or self.source_identity.rpartition("@")[0] != item.source_object_id
+                or not self.source_identity.rpartition("@")[2].isdecimal()
+                or program is None or not host.semantic_program_is_current_trusted(program)
+                or tuple(program.effects) != (shuffled_pile_effect(),)):
+            raise GameRuleError("Shuffled manifest requires its trusted combat damage occurrence")
+        validate_manifest_result_envelope(program)
+        source = host.state.cards.get(item.source_object_id)
+        changes = []
+        if (source is not None and source.zone == "battlefield" and not source.phased_out
+                and source.logical_object_id == self.source_identity):
+            changes.append((source.object_id, "exile"))
+        library = host.state.players[self.actor].zones["library"]
+        if library:
+            top = host.state.cards[library[-1]]
+            if top.zone != "library" or top.owner != self.actor or top.object_kind != "card":
+                raise GameRuleError("Shuffled manifest requires the actual top library card")
+            changes.append((top.object_id, "exile"))
+        return tuple(changes)
+
+    def validate(self, host, changes):
+        from .errors import GameRuleError
+
+        if not changes or tuple(changes) != self.changes(host):
+            raise GameRuleError("Shuffled manifest membership changed")
+
+    def authorizes_departure(self, card):
+        commit = _pile_commit.get()
+        return (commit is not None and commit.batch is self and commit.originals.get(card.object_id) is card
+                and commit.expected.get(card.object_id) == card.zone_change_counter + 1
+                and card.object_id not in commit.committed and card.zone in {"battlefield", "library"})
+
+    def grant_committed(self, card):
+        from .errors import GameRuleError
+        from .zone_object_state import mark_library_card_exiled_face_down
+
+        commit = _pile_commit.get()
+        if (commit is None or commit.batch is not self or commit.originals.get(card.object_id) is not card
+                or commit.expected.pop(card.object_id, None) != card.zone_change_counter):
+            raise GameRuleError("Unexpected or duplicate shuffled exile movement")
+        if card.zone == "exile" and card.object_kind == "card" and not card.is_token:
+            mark_library_card_exiled_face_down(card, viewer=None)
+            commit.committed[card.object_id] = card.logical_object_id
+
+    def resolve(self, host):
+        from .zone_transitions import ZoneTransitionOwner
+
+        changes = self.changes(host)
+        if not changes:
+            return
+        arrivals = {oid: host.state.cards[oid].zone_change_counter + 1 for oid, _ in changes}
+        committed = {}
+        originals = {oid: host.state.cards[oid] for oid in arrivals}
+        token = _pile_commit.set(_ExileCommit(self, arrivals, committed, originals))
+        try:
+            ZoneTransitionOwner(host).move_cards_simultaneously(
+                changes, reason="Exile a face-down pile", private_top_exile=self, log=False,
+            )
+            arrivals.clear()
+            members = [(host.state.cards[oid], identity) for oid, identity in committed.items()]
+            _shuffle_exiled_members(host, members)
+            for card, identity in members:
+                self.enter(host, card, identity)
+        finally:
+            _pile_commit.reset(token)
+
+    def enter(self, host, card, identity):
+        from .errors import GameRuleError
+        from .zone_transitions import ZoneTransitionOwner
+
+        commit = _pile_commit.get()
+        if (commit is None or commit.batch is not self or commit.expected
+                or host.state.cards.get(card.object_id) is not card
+                or commit.committed.pop(card.object_id, None) != identity):
+            raise GameRuleError("Shuffled manifest requires a single committed exile")
+        token = _pile_entry.set((card.object_id, identity, self.actor))
+        try:
+            if not authorized_manifest_exile_entry(card, self.actor):
+                raise GameRuleError("Shuffled manifest lost its exiled incarnation")
+            ZoneTransitionOwner(host).move_card(
+                card.object_id, "battlefield", controller=self.actor, manifest_entry=True,
+                semantic_events=True, log=False, reason="Manifest a shuffled card",
+            )
+        finally:
+            _pile_entry.reset(token)
 
 
 def face_down_entry_source_zone(zone: str, *, cloaked: bool) -> bool:

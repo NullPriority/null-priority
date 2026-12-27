@@ -50,6 +50,22 @@ def compile_whole_modal_face(*, record, face_id, face_name, type_line, keywords,
         capability_profile=capability_profile, compile_inner=compile_inner, trigger_node=trigger_node,
         grant_effect_templates=grant_effect_templates)
     branches = ModalTokenBranchCompiler(material_rows=material_rows,**arguments)
+    if capability_registry is None and branches.draw_empower:
+        # The token children require a registry. Retain the missing dependency
+        # alongside the ordinary paragraph diagnostics if they cannot be built.
+        from ..rules.token_creation_reflexive import DRAW_EMPOWER_MODAL_CAPABILITY
+        from .dependency_gate import explicit_capability_gate
+
+        missing = explicit_capability_gate(
+            DRAW_EMPOWER_MODAL_CAPABILITY, capability_registry=None, capability_profile=capability_profile,
+        )
+        missing.blocked_residuals(
+            residuals, text=oracle_text, span=SourceSpan(
+                material_rows[0][2].start, material_rows[-1][2].end, material_rows[0][2].line,
+            ),
+            reason="modal token abilities require a trusted registry",
+        )
+        return None
     modal_template = (announced_x_modal_template(record, material_rows)
                       or whole_modal_spell_template(material_rows, compile_effect=branches))
     if modal_template is None and restricted is None and compile_keyword is not None:

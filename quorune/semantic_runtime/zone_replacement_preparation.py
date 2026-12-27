@@ -188,13 +188,17 @@ def prepare_zone_change_replacement_snapshot(
     """Resolve the captured zone choices and their staged life results."""
     from .zone_life_followup import prepare_zone_life_followups, split_zone_life_selections
 
-    zone, life = split_zone_life_selections(selections)
+    from .graveyard_exile import prepare_direct_token_results, split_direct_token_selections
+
+    remaining, tokens = split_direct_token_selections(selections)
+    zone, life = split_zone_life_selections(remaining)
     prepared = _prepare_zone_change_snapshot(
         snapshot, selections=zone, error_type=error_type, event_ids=event_ids, host=host,
         prospective_objects=prospective_objects, prepare_entry_discards=prepare_entry_discards,
     )
     _reserve_prepared_entry_costs(snapshot, prepared, error_type)
-    return prepare_zone_life_followups(host, prepared, life, error_type=error_type)
+    prepared = prepare_zone_life_followups(host, prepared, life, error_type=error_type)
+    return prepare_direct_token_results(host, prepared, tokens, error_type=error_type)
 
 
 def _reserve_prepared_entry_costs(snapshot, prepared, error_type):

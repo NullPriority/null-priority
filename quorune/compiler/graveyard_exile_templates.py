@@ -15,6 +15,18 @@ def graveyard_exile_template(text):
     if kind is None:
         return None
     scope = GraveyardExileScope(kind)
+    if scope is GraveyardExileScope.OPPONENT_CONTROLLED_NONTOKEN_CREATURE:
+        from ..graveyard_exile_model import DIRECT_TOKEN_DEPENDENCIES, direct_token_descriptor
+        from .token_templates import fixed_token_creation_effect_template
+
+        if divider:
+            return None
+        tail = normalized[material.index("create "):]
+        creation = fixed_token_creation_effect_template(tail)
+        descriptor = direct_token_descriptor()
+        if creation is None or creation.target_schema is not None or creation.effect != descriptor["creation"]:
+            return None
+        return "qualified-graveyard-exile-create-token-v1", descriptor, DIRECT_TOKEN_DEPENDENCIES
     if divider:
         return _token_trigger_template(scope, normalized[len(beginning + divider):])
     spec=GraveyardExileSpec(scope)

@@ -617,6 +617,13 @@ def _decode_typed_selection(item: Mapping[str, Any]) -> FrozenMap:
         expected.add("allocation")
     if "event_id" in item:
         expected.add("event_id")
+    if "token_event_id" in item:
+        from ..semantic_runtime.graveyard_exile import direct_token_event_ref
+
+        if (direct_token_event_ref(item.get("event_id")) is None
+                or type(item["token_event_id"]) is not str or not item["token_event_id"]):
+            raise ReplacementEffectError("A nested token selection requires its original departure")
+        expected.add("token_event_id")
     if 'objects' in item:expected.add('objects')
     if expected == {"effect_id"}:
         raise ReplacementEffectError(
@@ -800,7 +807,15 @@ def _validate_replacement_journal(
             raise ReplacementEffectError(
                 "Priority-action replacement journal is malformed"
             )
+        from ..semantic_runtime.graveyard_exile import direct_token_event_ref
+
         for selection in selections:
+            if direct_token_event_ref(event_id) is not None:
+                if (event_id not in typed_event_ids or not isinstance(selection, Mapping)
+                        or selection.get("event_id") != event_id or "allocation" in selection):
+                    raise ReplacementEffectError("Token replacement payment identity changed")
+                _decode_typed_selection(selection)
+                continue
             if type(selection) is str and bool(selection):
                 continue
             if event_id not in typed_event_ids or not isinstance(selection, Mapping):
@@ -911,8 +926,12 @@ def _decode_mana_continuation(
             response=response,
             seat=seat,
         )
-        if action=='cast':event_ids.update(_prior_casting_zone_cost_event_ids(batch,response,seat=seat))
-        if action == 'activate' and len(batch.events) > 1:
+        from ..semantic_runtime.graveyard_exile import direct_token_is_pending
+
+        token_result = direct_token_is_pending(batch)
+        if action == 'cast' and not token_result:
+            event_ids.update(_prior_casting_zone_cost_event_ids(batch, response, seat=seat))
+        if action == 'activate' and len(batch.events) > 1 and not token_result:
             from ..rules.activation_zone_change_costs import counted_activation_replacement_selections
             counted_activation_replacement_selections(response, tuple(
                 event.payload['object_ref'] for event in batch.events
@@ -973,13 +992,13 @@ def _decode_mana_continuation(
             prior_mana_event_ids.update(key for key in journal if mana_life_event_belongs_to_payment(key, payment_id)
                                         or mana_counter_event_belongs_to_payment(key, payment_id))
     event_ids.update(prior_mana_event_ids)
-    from ..semantic_runtime.zone_life_followup import zone_life_event_ref
+    from ..semantic_runtime.zone_life_followup import zone_result_event_ref
 
-    typed_life_event_ids = {event_id for event_id in event_ids if zone_life_event_ref(event_id) is not None}
+    typed_result_event_ids = {event_id for event_id in event_ids if zone_result_event_ref(event_id) is not None}
     _validate_replacement_journal(
         response,
         event_ids=event_ids,
-        typed_event_ids=event_ids if resume_kind == "mana_payment" else prior_mana_event_ids | typed_life_event_ids,
+        typed_event_ids=event_ids if resume_kind == "mana_payment" else prior_mana_event_ids | typed_result_event_ids,
     )
     return continuation_type(
         batch=batch,

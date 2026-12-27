@@ -1005,66 +1005,6 @@
       ]
     },
     {
-      "handler_id": "b37-marvo-deep-operative",
-      "card_name": "Marvo, Deep Operative",
-      "face_name": "Marvo, Deep Operative",
-      "source": "p2_wire_b37",
-      "expected_node_count": 2,
-      "nodes": [
-        {
-          "match": {
-            "exact_material": "Whenever Marvo attacks, clash with defending player."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "template_id": "marvo-deep-operative-attack-clash-v1",
-          "effects": [
-            {
-              "op": "marvo_attack_clash",
-              "version": 1
-            }
-          ],
-          "capability_deps": [
-            "trigger.attack.marvo_clash_and_win_free_cast"
-          ],
-          "reason": "Marvo, Deep Operative requires clash resolution with the defending player on attack (top-card reveal, optional top/bottom placement, MV comparison).",
-          "event": "creature.attacks",
-          "mechanics": [
-            "marvo-attack-clash",
-            "cr-701-30-clash"
-          ],
-          "node_id": "front:n1",
-          "node_index": 0
-        },
-        {
-          "match": {
-            "exact_material": "Whenever you win a clash, draw a card. Then you may cast a spell from your hand with mana value 8 or less without paying its mana cost."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "template_id": "marvo-deep-operative-win-clash-free-cast-v1",
-          "effects": [
-            {
-              "op": "marvo_win_clash_draw_free_cast",
-              "version": 1
-            }
-          ],
-          "capability_deps": [
-            "trigger.attack.marvo_clash_and_win_free_cast"
-          ],
-          "reason": "Marvo, Deep Operative requires drawing a card on winning a clash and optionally casting a spell from hand with mana value 8 or less without paying its mana cost.",
-          "event": "clash.won",
-          "mechanics": [
-            "marvo-win-clash-free-cast",
-            "cr-701-30-clash",
-            "cr-118-9-without-paying-mana-cost"
-          ],
-          "node_id": "front:n2",
-          "node_index": 1
-        }
-      ]
-    },
-    {
       "handler_id": "b38-merciful-mandate",
       "card_name": "Merciful Mandate",
       "face_name": "Merciful Mandate",

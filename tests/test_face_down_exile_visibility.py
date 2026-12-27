@@ -35,6 +35,35 @@ class FaceDownExileVisibilityTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, card)
         return game, card
 
+    def test_unbound_exile_cannot_be_manifested_even_with_look_permission(self):
+        from quorune.errors import GameRuleError
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        game, card = self.staged_card(70145101, viewers=("A", "B"))
+        original = authoritative_state_hash(game.state)
+        for controller in ("A", "B"):
+            for mode in ("manifest_entry", "cloak_entry"):
+                with self.subTest(controller=controller, mode=mode), self.assertRaises(GameRuleError):
+                    ZoneTransitionOwner(game.engine).move_card(
+                        card.object_id, "battlefield", controller=controller, **{mode: True},
+                    )
+                self.assertEqual(original, authoritative_state_hash(game.state))
+
+    def test_unbound_pile_receipt_cannot_hide_a_battlefield_card(self):
+        from quorune.errors import GameRuleError
+        from quorune.manifest import ManifestExileBatch
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        game = self.session(70145102)
+        card = self.add(game.engine, "Sol Ring", seat="B", zone="battlefield")
+        forged = ManifestExileBatch("invented", "A", card.logical_object_id)
+        original = authoritative_state_hash(game.state)
+        with self.assertRaises(GameRuleError):
+            ZoneTransitionOwner(game.engine).move_card(
+                card.object_id, "exile", _manifest_exile_batch=forged, _devour_batch=True,
+            )
+        self.assertEqual(original, authoritative_state_hash(game.state))
+
     def grant_cast(self, game, card, seat):
         grant_temporary_cast_permission(
             game.engine, card=card, reason="ordinary cast visibility fixture",
@@ -47,7 +76,7 @@ class FaceDownExileVisibilityTests(InheritedNativeFixture, unittest.TestCase):
 
     def assert_visible_only_to(self, game, card, viewer=None, *, seat="B", zone="ex"):
         for principal in PRINCIPALS:
-            with self.subTest(principal=principal):
+            with self.subTest(principal=principal, viewer=viewer):
                 packet = game.packet(principal, full=True)
                 row, = (entry for entry in packet["state"]["players"][seat][zone] if entry["id"] == card.ref)
                 if viewer is not None and principal == "pilot:" + viewer:

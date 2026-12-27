@@ -211,10 +211,11 @@ def _collect_spell_cast_copy_source_information(
             characteristics=source_characteristics).to_dict()
     from .revealed_library_cast import (
         MANA_VALUE_CAST_CONTEXT, MANA_VALUE_CAST_FIELD, capture_hand_cast_reveal_snapshot,
-        uses_attacking_power_library_look,
+        uses_attacking_power_library_look, uses_odd_library_cast,
         mana_value_cast_program_dependencies,
     )
     if any(MANA_VALUE_CAST_FIELD in effect and not uses_attacking_power_library_look(effect)
+           and not uses_odd_library_cast(effect)
            for effect in program.effects):
         mana_value_cast_program_dependencies(program)
         result[MANA_VALUE_CAST_CONTEXT] = capture_hand_cast_reveal_snapshot(occurrence_context, source.controller).to_dict()

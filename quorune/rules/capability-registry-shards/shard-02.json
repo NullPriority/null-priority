@@ -18264,61 +18264,118 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Token deaths, other zones, controller matches, and reflexive token triggers."
         ],
         "inputs": [
-          "Compiled card program node gated by replacement.dies.opponent_nontoken_exile_create_zombie and its trusted dependencies."
+          "An active battlefield replacement and a qualifying battlefield departure to a graveyard."
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_12_all_cards_exact_with_caps, test_p2_wire_sa_12_preserves_exact_nodes_untouched, test_p2_wire_sa_12_fail_closed_without_caps_or_none, test_p2_wire_sa_12_ruling_kalitas_death_replacement."
+          "One replacement decision per qualifying event and one token only when the replacement applies."
         ],
-        "summary": "Hub-verified P2 wiring capability replacement.dies.opponent_nontoken_exile_create_zombie (P2_wire_sa_12_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "Replace the death of an opposing nontoken creature with exile and direct creation of one untapped 2/2 black Zombie for the source controller."
       },
       "blockers": [],
       "dependencies": [
         "token.creation.fixed_definition",
-        "zone.change.destination_replacement"
+        "zone.change.destination_replacement",
+        "zone.change.qualified_graveyard_exile"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (token.creation.fixed_definition, zone.change.destination_replacement) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_12_capabilities.json.",
+      "dependency_fail_closed_rationale": "Withdrawing this capability or a required dependency must prevent binding of the typed program.",
       "dependency_fail_closed_status": "passed",
       "id": "replacement.dies.opponent_nontoken_exile_create_zombie",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_01_14",
-        "quorune.rules.p2_sa_12.apply_kalitas_death_replacement",
-        "quorune.rules.p2_sa_12.kalitas_can_sacrifice_for_ability"
+        "quorune.compiler.graveyard_exile_templates.graveyard_exile_template",
+        "quorune.graveyard_exile_model.direct_token_descriptor",
+        "quorune.semantic_runtime.graveyard_exile.GraveyardExileCreateTokenHandler"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_12_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "Source and dependency controls must reject altered descriptors and missing prerequisites before mutation.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_12_ruling_kalitas_death_replacement"
+        "test_p2_wire_sa_12_ruling_kalitas_death_replacement",
+        "test_exilezombie_counter_resolution_and_modifiers",
+        "test_exilezombie_prevention_control_and_lki",
+        "test_exilezombie_reflexive_neighbor_and_old_readers",
+        "test_exilezombie_state_actions_and_sacrifice",
+        "test_exilezombie_token_dies_and_commander",
+        "test_exilezombie_token_entry_modifiers",
+        "test_exilezombie_copied_countered_or_departed_source"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_12_ruling_kalitas_death_replacement"
+        "test_p2_wire_sa_12_ruling_kalitas_death_replacement",
+        "test_exilezombie_simultaneous_mixed_deaths",
+        "test_exilezombie_competing_sources_and_recheck"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_12_fail_closed_without_caps_or_none"
+        "test_p2_wire_sa_12_fail_closed_without_caps_or_none",
+        "test_exilezombie_illegal_cast_and_payment",
+        "test_exilezombie_scope_controller_types_and_zones",
+        "test_exilezombie_source_activity_and_merged_objects",
+        "test_exilezombie_sacrifice_exclusions_and_replacements",
+        "test_exilezombie_source_and_dependency_controls"
       ],
       "official_rules": [
+        "109.5",
+        "110.2",
         "111.1",
+        "111.2",
         "111.3",
+        "111.7",
+        "111.8",
+        "113.10",
+        "113.6",
+        "113.7a",
+        "118.11",
+        "118.3",
+        "120.3f",
+        "122.1a",
+        "122.2",
+        "400.7",
+        "601.2h",
+        "602.2",
+        "603.10",
+        "603.2",
+        "603.6c",
+        "608.2c",
+        "609.3",
         "614.1",
+        "614.12",
         "614.1a",
         "614.4",
+        "614.5",
         "614.6",
-        "700.4"
+        "614.7",
+        "616.1",
+        "616.1f",
+        "616.2",
+        "700.4",
+        "701.13a",
+        "701.21a",
+        "701.7a",
+        "702.15b",
+        "704.5d",
+        "704.5f",
+        "704.5g",
+        "731.3e",
+        "903.9a"
       ],
       "positive_tests": [
         "test_p2_wire_sa_12_all_cards_exact_with_caps",
         "test_p2_wire_sa_12_preserves_exact_nodes_untouched",
-        "test_p2_wire_sa_12_ruling_kalitas_death_replacement"
+        "test_p2_wire_sa_12_ruling_kalitas_death_replacement",
+        "test_exilezombie_exile_token_and_observers",
+        "test_exilezombie_casting_identity_and_legend",
+        "test_exilezombie_activation_cost_and_offers",
+        "test_exilezombie_damage_lifelink"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_12_fail_closed_without_caps_or_none"
+        "test_p2_wire_sa_12_fail_closed_without_caps_or_none",
+        "test_exilezombie_authority_and_privacy"
       ],
       "replay_tests": [
         "test_p2_wire_sa_12_all_cards_exact_with_caps",
         "test_p2_wire_sa_12_preserves_exact_nodes_untouched",
-        "test_p2_wire_sa_12_ruling_kalitas_death_replacement"
+        "test_p2_wire_sa_12_ruling_kalitas_death_replacement",
+        "test_exilezombie_rollback_and_replay"
       ],
       "required_evidence": [
         "positive",
@@ -18334,7 +18391,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -58280,56 +58337,128 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Independent combinations of modes",
+          "Arbitrary planeswalker abilities"
         ],
         "inputs": [
-          "Compiled card program node gated by spell.modal.fatehold_charm_draw_empower_bounce_pump and its trusted dependencies."
+          "A single chosen mode, its legal targets and any required token or loyalty choice."
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_14_all_cards_exact_with_caps, test_p2_wire_sa_14_fail_closed_without_caps_or_none, test_p2_wire_sa_14_ruling_fatehold_charm_empower_jace."
+          "Preserve the announced mode on copies and resolve the chosen branch in order."
         ],
-        "summary": "Hub-verified P2 wiring capability spell.modal.fatehold_charm_draw_empower_bounce_pump (P2_wire_sa_14_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "Choose one spell mode to draw one card then empower Jace 2, return a targeted spell or creature to its owner’s hand, or give controlled creatures +1/+2 until end of turn."
       },
       "blockers": [],
       "dependencies": [
-        "keyword_action.empower_jace.fixed"
+        "counter.placement.quantity_replacement",
+        "counter.producer.fixed_effect",
+        "keyword_action.empower_jace.fixed",
+        "library.surveil.fixed_controller",
+        "token.creation.fixed_definition",
+        "token.creation.typed_ability_definition",
+        "zone.draw.library_to_hand"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (keyword_action.empower_jace.fixed) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_14_capabilities.json.",
+      "dependency_fail_closed_rationale": "The complete original must fail binding when its typed capability or a required runtime dependency is withdrawn.",
       "dependency_fail_closed_status": "passed",
       "id": "spell.modal.fatehold_charm_draw_empower_bounce_pump",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_01_14",
-        "quorune.rules.p2_sa_14.resolve_empower_jace",
-        "quorune.rules.p2_sa_14.resolve_fatehold_charm"
+        "quorune.compiler.modal_token_branches.ModalTokenBranchCompiler._draw_empower_branch",
+        "quorune.compiler.typed_token_ability_nodes.empower_jace_children",
+        "quorune.rules.token_creation_reflexive.draw_empower_jace_capabilities",
+        "quorune.rules.token_creation_reflexive.bind_empower_jace",
+        "quorune.rules.token_creation_reflexive.empower_jace_runtime_dependencies",
+        "quorune.rules.token_creation_reflexive.validate_empower_jace_children",
+        "quorune.semantic_choices.token_creation_intents.prepare_empower_jace",
+        "quorune.semantic_choices.token_creation_intents.complete_empower_jace"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_14_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "Malformed program and source controls must distinguish the exact supported behavior from a changed descriptor or adjacent wording.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_14_ruling_fatehold_charm_empower_jace"
+        "test_p2_wire_sa_14_ruling_fatehold_charm_empower_jace",
+        "test_fatehold_copied_mode",
+        "test_fatehold_copies_and_tokens",
+        "test_fatehold_replaced_draw_and_resumption",
+        "test_fatehold_create_before_state_actions",
+        "test_fatehold_creation_and_counter_replacements",
+        "test_fatehold_draw_at_zero_and_countered_activation",
+        "test_fatehold_existing_and_copied_tokens"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_14_ruling_fatehold_charm_empower_jace"
+        "test_p2_wire_sa_14_ruling_fatehold_charm_empower_jace",
+        "test_fatehold_lock_creatures_at_resolution",
+        "test_fatehold_return_stack_and_permanent_to_owner"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_14_fail_closed_without_caps_or_none"
+        "test_p2_wire_sa_14_fail_closed_without_caps_or_none",
+        "test_fatehold_malformed_and_withdrawn_dependencies",
+        "test_fatehold_illegal_or_stale_target",
+        "test_fatehold_reject_bad_choices",
+        "test_fatehold_source_and_dependency_controls"
       ],
       "official_rules": [
+        "111.1",
+        "111.7",
+        "111.8",
+        "112.1",
+        "115.1a",
+        "115.5",
+        "121.1",
+        "121.4",
+        "122.1",
+        "306.5b",
+        "306.5c",
+        "306.5d",
+        "400.7",
+        "514.2",
+        "601.2b",
+        "601.2c",
+        "601.2e",
+        "606.3",
+        "606.4",
+        "606.6",
         "608.2b",
+        "608.2c",
+        "608.2d",
+        "611.2a",
+        "611.2c",
         "613.1f",
         "613.4c",
+        "614.1",
+        "616.1",
         "700.2",
-        "700.2a"
+        "700.2a",
+        "700.2b",
+        "700.2c",
+        "700.2g",
+        "700.2h",
+        "700.2i",
+        "701.25a",
+        "701.71a",
+        "704.4",
+        "704.5d",
+        "704.5e",
+        "704.5i",
+        "707.10"
       ],
       "positive_tests": [
         "test_p2_wire_sa_14_all_cards_exact_with_caps",
-        "test_p2_wire_sa_14_ruling_fatehold_charm_empower_jace"
+        "test_p2_wire_sa_14_ruling_fatehold_charm_empower_jace",
+        "test_fatehold_closed_modal_and_children",
+        "test_fatehold_cast_offers_and_payment",
+        "test_fatehold_layer_and_cleanup",
+        "test_fatehold_return_stack_and_permanent_to_owner",
+        "test_fatehold_mandatory_choice_and_identity",
+        "test_fatehold_surveil_and_loyalty_costs"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_14_fail_closed_without_caps_or_none"
+        "test_p2_wire_sa_14_fail_closed_without_caps_or_none",
+        "test_fatehold_authority_and_privacy",
+        "test_fatehold_draw_order_and_privacy"
       ],
       "replay_tests": [
         "test_p2_wire_sa_14_all_cards_exact_with_caps",
-        "test_p2_wire_sa_14_ruling_fatehold_charm_empower_jace"
+        "test_p2_wire_sa_14_ruling_fatehold_charm_empower_jace",
+        "test_fatehold_rollback_and_replay"
       ],
       "required_evidence": [
         "positive",
@@ -58345,7 +58474,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {

@@ -1,6 +1,6 @@
 """Typed rules helpers for Stage A ``sa-17`` (6 Commander precon cards).
 
-Cards covered (5 wired residual faces; 1 already-exact preserved untouched):
+Cards covered (4 wired residual faces; 2 handled by shared rules):
 - ``Soothsaying`` (front:n2 ``{X}: Look at the top X cards of your library, then put them back in any order.``; front:n1 shuffle preserved)
 - ``Space Beleren`` (front:n1 Space sculptor, front:n2 +1 sector-blocking restriction, front:n3 -1 +1/+1 counters in chosen sector, front:n4 -5 destroy all creatures in chosen sector)
 - ``Vesuvan Drifter`` (front:n3 beginning-of-combat optional reveal & copy until EOT with flying; front:n1 Flying and front:n2 top-card look preserved)
@@ -27,17 +27,14 @@ FAMILY_CARDS: tuple[str, ...] = (
 )
 
 WIRED_CARDS: tuple[str, ...] = (
-    "Soothsaying",
     "Space Beleren",
     "Vesuvan Drifter",
     "Ancient Cornucopia",
     "Gruff Triplets",
 )
 
-ALREADY_EXACT_CARDS: tuple[str, ...] = ("Grove of the Guardian",)
+ALREADY_EXACT_CARDS: tuple[str, ...] = ("Grove of the Guardian", "Soothsaying")
 
-SOOTHSAING_CAPABILITY = "activation.announced_x.look_top_x_reorder"
-SOOTHSAYING_CAPABILITY = SOOTHSAING_CAPABILITY
 SPACE_BELEREN_CAPABILITY = "planeswalker.space_sculptor.sector_abilities"
 VESUVAN_DRIFTER_CAPABILITY = "trigger.combat_begin.reveal_top_copy_until_eot_with_flying"
 ANCIENT_CORNUCOPIA_CAPABILITY = (
@@ -58,54 +55,6 @@ def _has_space_sculptor(card: Mapping[str, Any]) -> bool:
         return True
     oracle_text = str(card.get("oracle_text") or "")
     return "space sculptor" in oracle_text.casefold()
-
-
-# ---------------------------------------------------------------------------
-# Soothsaying
-# ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True, slots=True)
-class SoothsayingReorderResult:
-    """Result of resolving Soothsaying's ``{X}: Look at the top X cards`` ability."""
-
-    announced_x: int
-    looked_count: int
-    reordered_top: tuple[str, ...]
-    library_after: tuple[str, ...]
-
-
-def resolve_soothsaying_look_reorder(
-    library: Sequence[str],
-    *,
-    announced_x: int,
-    new_order: Sequence[str] | None = None,
-) -> SoothsayingReorderResult:
-    """Look at the top ``announced_x`` cards of ``library`` and put them back in any order.
-
-    If ``announced_x`` exceeds the library size, looks at all cards in the library.
-    The top slice is index ``0:looked_count``.
-    """
-    if isinstance(announced_x, bool) or not isinstance(announced_x, int) or announced_x < 0:
-        raise ValueError(f"announced_x must be a non-negative integer, got {announced_x!r}")
-    lib = tuple(library)
-    looked_count = min(announced_x, len(lib))
-    top = lib[:looked_count]
-    rest = lib[looked_count:]
-    if new_order is None:
-        ordered = top
-    else:
-        ordered = tuple(new_order)
-        if len(ordered) != looked_count or sorted(ordered) != sorted(top):
-            raise ValueError(
-                "new_order must be a permutation of the exact top cards looked at"
-            )
-    return SoothsayingReorderResult(
-        announced_x=announced_x,
-        looked_count=looked_count,
-        reordered_top=ordered,
-        library_after=ordered + rest,
-    )
 
 
 # ---------------------------------------------------------------------------

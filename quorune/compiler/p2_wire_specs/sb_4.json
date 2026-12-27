@@ -2491,55 +2491,6 @@
       ]
     },
     {
-      "handler_id": "vigilance-util-yennett-cryptic-sovereign",
-      "card_name": "Yennett, Cryptic Sovereign",
-      "face_name": "Yennett, Cryptic Sovereign",
-      "source": "p2_wire_vigilance_util",
-      "expected_node_count": 2,
-      "require_siblings_exact": true,
-      "nodes": [
-        {
-          "match": {
-            "exact_material": "Whenever Yennett attacks, reveal the top card of your library. You may cast it without paying its mana cost if its mana value is odd. If you don't cast it, draw a card."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "creature.attacks",
-          "template_id": "p2-vigilance-yennett-attack-trigger-v1",
-          "effects": [
-            {
-              "op": "p2_vigilance_yennett_attack_trigger",
-              "p2_vigilance_util_version": 1
-            }
-          ],
-          "mechanics": [
-            "p2-vigilance-yennett-odd-free-cast",
-            "cr-107-3b-x-as-zero",
-            "cr-118-9-without-paying-mana-cost",
-            "cr-603-handling-triggered-abilities",
-            "cr-702-20-vigilance"
-          ],
-          "capability_deps": [
-            "combat.attack.vigilance",
-            "combat.block.flying",
-            "combat.block.menace",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap",
-            "trigger.vigilance.yennett_attack_reveal_odd_free_cast_or_draw",
-            "zone.draw.library_to_hand"
-          ],
-          "lowerable": false,
-          "reason": "Yennett, Cryptic Sovereign requires attack-time top-card reveal, optional odd-mana-value nonland free cast with X=0 and no alternative costs, or draw.",
-          "node_index": 1,
-          "preserve_fields": [
-            "cost",
-            "event_condition",
-            "target_schema"
-          ]
-        }
-      ]
-    },
-    {
       "handler_id": "x-sinks-geth-lord-of-the-vault",
       "card_name": "Geth, Lord of the Vault",
       "face_name": "Geth, Lord of the Vault",

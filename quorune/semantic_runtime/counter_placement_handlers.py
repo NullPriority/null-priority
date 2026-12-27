@@ -386,7 +386,13 @@ class FixedCounterPlacementSetHandler:
             DECLARED_ATTACK_COUNTER_FIELD, declared_attack_counter_set, resolved_declared_attack_counter_effect,
         )
 
+        from ..rules.modal_selection import PLAYER_PAIR_FIELD, player_pair_counter_actor
+
+        placing_player = context.actor
         try:
+            if PLAYER_PAIR_FIELD in effect:
+                placing_player = player_pair_counter_actor(effect, context)
+                effect = {key: value for key, value in effect.items() if key != PLAYER_PAIR_FIELD}
             native.validate_counter_set_header(effect, self.operation, (
                 PAIRED_PLANESWALKER_LOYALTY_FIELD, SOURCE_AND_CONTROLLED_SUBTYPE_FIELD, DECLARED_ATTACK_COUNTER_FIELD,
             ))
@@ -442,7 +448,7 @@ class FixedCounterPlacementSetHandler:
                 )
                 paired_loyalty_source = native.retained_counter_set_origin(context.source, source_ref, "Paired loyalty")
             intent = PlaceCountersOnSetIntent(
-                actor=context.actor,
+                actor=placing_player,
                 spec=spec,
                 counter_name=counter_name,
                 amount=amount,

@@ -11,7 +11,7 @@ from ..token_copy_recipient_model import (
 )
 from ..token_copy_recipes import (
     TOKEN_COPY_BATCH_CAPABILITY, TOKEN_COPY_BATCH_FIELD, TOKEN_COPY_BATCH_MECHANIC,
-    TokenCopyBatchSpec, TokenCopyRecipeError, TokenCopyRecipeSpec,
+    TokenCopyBatchKind, TokenCopyBatchSpec, TokenCopyRecipeError, TokenCopyRecipeSpec,
 )
 
 from ..ability_fragment_primitives import CrewPowerBonusSpec
@@ -1297,7 +1297,7 @@ def _copy_batch_capabilities(effect, target_schema, mechanics):
         spec = TokenCopyBatchSpec.from_effect(effect)
     except TokenCopyRecipeError:
         return ()
-    if spec.targets_player:
+    if spec.targets_player or spec.kind is TokenCopyBatchKind.OPPOSING_PERMANENT_PAIR:
         required.add("cr-115-targets")
         if not isinstance(target_schema, Mapping) or type(target_schema.get("count")) is not int:
             return ()
