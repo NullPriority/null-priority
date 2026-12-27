@@ -17,6 +17,7 @@ class OperatorTests(unittest.TestCase):
             binding=dict(policy=policy, controller="test", session_start=start, author_start=start),
             leases={"inherited": {"ids": ["held"], "writes": ["held.py"]}}, events=[]))
         self.enterContext(patch.object(factory.migration, "current"))
+        self.enterContext(patch.object(factory, "admission"))
         self.enterContext(patch.object(factory.active_target, "writer_lease", return_value=nullcontext()))
         self.enterContext(patch.object(factory.active_target, "require_current"))
         self.enterContext(patch.object(factory, "_lineage", return_value=(None, None, None)))

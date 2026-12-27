@@ -56,6 +56,29 @@ def status(state, now):
                 benchmark=report(state["events"], bound["session_start"], bound["author_start"], now))
 
 
+def admission(target, state):
+    """The writer must check the fence again before committing a reservation."""
+    binding = migration.current(target, state)
+    from factory_fence import permit
+    permit(target, binding["controller"], factory_author=True)
+
+
+def set_intake(target, paused):
+    """Fence new work without relinquishing live claims, evidence or the controller."""
+    from factory_fence import authority
+    _, ledger, lease = _lineage(target)
+    with active_target.writer_lease(lease):
+        active_target.require_current(target)
+        state = migration.database(target).read()
+        bound = migration.current(target, state)
+        row = authority(ledger)
+        if row.get("intake_paused", False) is not paused:
+            migration._record(ledger, bound, bound["controller"], "active",
+                              intake_paused=paused, prior_epoch=row["recorded_ns"])
+        require(authority(ledger).get("intake_paused", False) is paused, "intake transition failed")
+        return dict(intake_paused=paused, controller=bound["controller"])
+
+
 def authorize(target, journal, action, evidence, *, retry=False):
     """Hub admission is distinct from native tool admission. Never resend a spawn."""
     from bridge import admit, recover
@@ -74,7 +97,7 @@ def authorize(target, journal, action, evidence, *, retry=False):
         receipt = {"scope": "read-only", "job": row["portfolio"]["id"]}
 
     def pin(state):
-        migration.current(target, state)
+        admission(target, state)
         stored = state["requests"][action["key"]]
         require(stored == row, "request changed during admission")
         stored["authorization"] = receipt
@@ -137,7 +160,7 @@ def qualify(target, state, data, observed, policy):
 
 def tick(target, journal, data):
     state = journal.read()
-    migration.current(target, state)
+    admission(target, state)
     policy = state["binding"]["policy"]
     controller = state["binding"]["controller"]
     events, unknown = observe_native(state)
@@ -149,7 +172,7 @@ def tick(target, journal, data):
                    requested_effort="medium" if job["role"] == "certifier" else "high")
     observed.update(controller=controller, parent_id=controller, requested_model="gpt-6.3-astra",
                     requested_effort="high", can_continue=True)
-    operator = Dispatcher(journal, policy, guard=lambda s: migration.current(target, s))
+    operator = Dispatcher(journal, policy, guard=lambda s: admission(target, s))
     prepared, blocked = qualify(target, state, data, observed, policy)
     qualified = [job for job in prepared["portfolios"] if job["id"] in observed["admissible"]]
     with active_target.writer_lease(_lineage(target)[2]):
@@ -176,6 +199,10 @@ def operate(command, data):
         return {"policy": settings(data), "adapter": capabilities()}
     target = active_target.resolve()
     artifacts, _, lease = _lineage(target)
+    if command in {"pause", "resume"}:
+        return set_intake(target, command == "pause")
+    if command == "upgrade":
+        return migration.upgrade(target, data["review"])
     if command == "advance":
         return migration.advance(target)
     if command == "activate":
@@ -191,6 +218,7 @@ def operate(command, data):
     migration.current(target, state)
     operator = Dispatcher(journal, state["binding"]["policy"])
     if command == "retry":
+        admission(target, state)
         row = state["requests"][data["key"]]
         require(row["role"] == "author" and "authorization" not in row and
                 row["runtime"]["kind"] in {"spawn_requested", "continued"},
@@ -243,7 +271,9 @@ def operate(command, data):
             migration.current(target, state)
             capture(operator, state, event, artifacts)
         return {"recorded": event["key"]}
-    return status(state, utc())
+    from factory_fence import authority
+    return dict(status(state, utc()),
+                intake_paused=authority(artifacts.parent / "phase.jsonl").get("intake_paused", False))
 
 
 def capture(operator, state, event, artifacts):
@@ -277,7 +307,7 @@ def capture(operator, state, event, artifacts):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("command", choices=("settings", "activate", "tick", "reconcile",
+    parser.add_argument("command", choices=("settings", "pause", "resume", "upgrade", "activate", "tick", "reconcile",
                                             "receipt", "measure", "status", "advance", "retry", "rollback"))
     parser.add_argument("input", type=Path, nargs="?")
     args = parser.parse_args()

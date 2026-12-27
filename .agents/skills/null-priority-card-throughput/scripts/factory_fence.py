@@ -23,12 +23,14 @@ def authority(ledger):
     return result
 
 
-def permit(target, controller_id, *, factory_author=False):
+def permit(target, controller_id, *, factory_author=False, inspect_only=False):
     """Check at proposal and consumption. Never called to capture existing results."""
     row = authority(Path(target.campaign_root) / "phase.jsonl")
     mode = (row or {}).get("factory_mode", "legacy")
     guard.require(mode == ("active" if factory_author else "legacy"),
                   "new handoffs fenced by controller migration")
+    if factory_author and row and not inspect_only:
+        guard.require(row.get("intake_paused", False) is False, "factory intake paused")
     if row and "factory_mode" in row:
         guard.require(row["controller_id"] == controller_id == os.environ.get("CODEX_THREAD_ID")
                       and row["target_revision"] == target.revision,

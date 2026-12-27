@@ -134,25 +134,58 @@ class CapacityTests(unittest.TestCase):
 
 
 class HostTests(unittest.TestCase):
-    def sample(self, **changes):
+    def sample(self, *, cpu=42, ram=20, free=100, **changes):
         args = dict(active=4, limit=20, queue=0, reserve_gib=2, heavy_gib=6, model_gib=1)
-        with patch("governor.windows_sample", return_value=(42, 20)) as sample, \
+        with patch("governor.windows_sample", return_value=(cpu, ram)) as sample, \
              patch("capacity.shutil.disk_usage") as disk:
-            disk.return_value.free = 100 * 2**30
+            disk.return_value.free = free * 2**30
             result = capacity.measure_host(".", **{**args, **changes})
             sample.assert_called_once_with()
             return result
 
     def test_shared_sample_with_per_thread_overhead_and_distinct_heavy_pressure(self):
-        result = self.sample()
+        result = self.sample(green_streak=1)
         self.assertEqual("heavy", result["host"])
-        self.assertEqual(10, result["max_add"])
-        self.assertEqual(10, result["governor"]["model_max_add"])
+        self.assertEqual(12, result["max_add"])
+        self.assertEqual(12, result["governor"]["model_max_add"])
         self.assertEqual(0, result["governor"]["max_add"])
         self.assertEqual("red", result["heavy_governor"]["state"])
-        self.assertEqual("green", self.sample(active=17)["host"])
-        self.assertEqual(3, self.sample(active=17)["max_add"])
-        self.assertEqual(0, self.sample(active=20)["max_add"])
+        self.assertEqual("green", self.sample(active=17, green_streak=1)["host"])
+        self.assertEqual(3, self.sample(active=17, green_streak=1)["max_add"])
+        self.assertEqual(0, self.sample(active=20, green_streak=1)["max_add"])
+
+    def test_measured_author_only_after_two_readings(self):
+        costs = dict(ram=7.9, reserve_gib=.2, model_gib=.55, heavy_gib=1)
+        first = self.sample(**costs)
+        self.assertEqual(0, first["max_add"])
+        second = self.sample(**costs, green_streak=first["governor"]["green_streak"])
+        self.assertEqual(3, second["max_add"])
+        self.assertAlmostEqual(6.05, second["governor"]["after_reserve_gib"])
+        self.assertTrue(second["governor"]["model_only"])
+        self.assertEqual("amber", second["heavy_governor"]["state"])
+        actual = capacity.assess(resolve({}, {}), dict(
+            **second, queues={"default": queue()}, heavy_slots=3, frozen=0, publishing=0,
+            native_builders=0, generation_producers=0), {})
+        self.assertTrue(actual["author_allowed"])
+        for key in ("scouts", "testers", "consolidators", "certifiers", "heavy_slots",
+                    "allow_native", "allow_generation", "allow_freeze", "allow_publish"):
+            self.assertFalse(actual[key], key)
+        self.assertEqual(1, self.sample(ram=6.8, reserve_gib=.2, model_gib=.55, green_streak=1)["max_add"])
+        self.assertEqual(0, self.sample(ram=7.9, reserve_gib=0, model_gib=None, green_streak=1)["max_add"])
+
+    def test_projected_threshold_and_pressure_reset(self):
+        for state, changes in (
+                ("red", dict(ram=5.4)), ("amber", dict(ram=6.4999)),
+                ("red", dict(cpu=91)), ("amber", dict(cpu=80)),
+                ("red", dict(queue=76)), ("amber", dict(queue=41)),
+                ("red", dict(free=24)), ("red", dict(quota=True)), ("amber", dict(hold=True))):
+            with self.subTest(changes=changes):
+                result = self.sample(green_streak=1, reserve_gib=0, model_gib=.5, **changes)
+                self.assertEqual(state, result["governor"]["state"])
+                self.assertEqual(0, result["governor"]["green_streak"])
+                self.assertEqual(0, result["max_add"])
+                self.assertEqual("critical", result["host"])
+        self.assertEqual(1, self.sample(ram=6.5, reserve_gib=0, model_gib=.5, green_streak=1)["max_add"])
 
     def test_missing_model_cost_preserves_legacy_ramp_and_hard_limits(self):
         self.assertEqual(2, self.sample(model_gib=None, green_streak=1)["max_add"])

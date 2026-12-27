@@ -2,12 +2,14 @@
 import json
 import os
 import unittest
+from contextlib import contextmanager
 from unittest.mock import patch
 from uuid import UUID
 
 import bridge
 import governor
 import hub_evidence as hub
+import migration
 import test_hub_control
 from dispatch import Dispatcher
 from journal import Journal
@@ -35,7 +37,8 @@ class BridgeTests(unittest.TestCase):
         writes = ["rules/deck.py"]
         assignment = dict(controller_id="trusted", run_id="unit", cards=[], batches=[
             dict(batch_id="w", worker_id="w", oracle_ids=ids, write_paths=writes)])
-        spec = dict(key="unit", target_revision=f.target.revision, base=source, hub=[], expected={},
+        spec = dict(key="assignment", target_revision=f.target.revision, base=source, tree="e" * 40,
+                    hub=[], expected={},
                     workers=dict(w=dict(worktree="tree", owner="deck", route="known", paths=writes)),
                     sources={})
         for row, oid in zip(f.state["cards"], ids):
@@ -49,7 +52,9 @@ class BridgeTests(unittest.TestCase):
             spec["expected"][oid] = {"required": True}
             assignment["cards"].append(dict(oracle_id=oid, worker_id="w", source_sha256=data["sha256"],
                                              material_clauses=["all"], required_tests=["test"]))
-        wave = f.home / "unit"
+        wave = f.home / "assignment"
+        wave.mkdir()
+        f.context["control"]["wave"] = wave.name
         sealed = dict(claims={writes[0]: "tree"})
         claims.write_text(json.dumps(sealed["claims"]), encoding="utf8")
         for name, obj in (("assignment", assignment), ("contract", spec)):
@@ -58,7 +63,7 @@ class BridgeTests(unittest.TestCase):
         (wave / "seal.json").write_text(json.dumps(sealed), encoding="utf8")
         f.context["control"]["assignment_ref"] = sealed["assignment"]
         with f.ledger.open("a") as stream:
-            stream.write(json.dumps(dict(phase="sealed", wave_id="unit", role="hub", run_id="unit",
+            stream.write(json.dumps(dict(phase="sealed", wave_id=wave.name, role="hub", run_id="unit",
                 batch_id="w", oracle_ids=ids,
                 controller_id="trusted", assignment_sha256=sealed["assignment"]["sha256"],
                 assignment=sealed["assignment"], contract=sealed["contract"], source=source,
@@ -91,6 +96,98 @@ class BridgeTests(unittest.TestCase):
 
     def admit(self):
         return bridge.admit(self.f.target, self.action, self.evidence, journal=self.journal)
+
+    def upgrade(self):
+        f = self.f
+        old, new = self.action["source"], "d" * 40
+        self.action["source"] = self.action["portfolio"]["source"] = f.state["source"] = new
+        f.commit.return_value = new
+        self.reserve()
+        tree = f.home / "tree"
+        tree.mkdir()
+        self.evidence["worktree"] = str(tree)
+        self.worker = {"HEAD": new, "--git-common-dir": str(f.home), "--show-toplevel": str(tree),
+                       "--untracked-files=all": ""}
+        self.delta = {"log": b".agents/skills/null-priority-card-factory/scripts/bridge.py\0",
+                      "merge-base": b"", "rev-parse": b"e" * 40, "status": b"",
+                      "--name-only": b"", "--binary": b"skill changes"}
+
+        def git(target, *args):
+            result = self.delta[args[1] if args[0] == "diff" else args[0]]
+            if result is None:
+                raise ValueError("unverified ancestry")
+            return result
+
+        def probe(path, *args):
+            return str(f.home) if path == f.target.workspace else self.worker[args[-1]]
+
+        @contextmanager
+        def exclusive(_hold):
+            self.assertFalse(self.locked)
+            self.locked = True
+            try:
+                yield
+            finally:
+                self.locked = False
+
+        self.locked = False
+        self.enterContext(patch.object(bridge.ctl.active_target, "writer_lease", exclusive))
+        self.enterContext(patch.object(bridge.ctl.active_target, "_run", probe))
+        self.enterContext(patch.object(migration, "_git", git))
+        self.enterContext(patch.object(migration, "database", return_value=self.journal))
+        (f.home / "consolidation.json").write_bytes(b"hold")
+        review = dict(commit=new, diff_sha256=bridge.guard.digest(self.delta["--binary"]))
+        binding = dict(controller="trusted", revision=f.target.revision, source=new, previous_source=old,
+                       head_sha=f.target.head_sha, lease_sha256=bridge.guard.digest(b"hold"),
+                       review_sha256=migration._digest(review))
+        self.journal.update(lambda state: state.update(binding=binding, review=review))
+        with f.ledger.open("a") as stream:
+            stream.write(json.dumps(dict(phase="controller_handover", factory_mode="active",
+                controller_id="trusted", previous="trusted", target_revision=f.target.revision,
+                lease_sha256=binding["lease_sha256"], binding_sha256=migration._digest(binding),
+                recorded_ns=2)) + "\n")
+
+    def test_new_worktree_uses_reviewed_source_without_relabeling_original_diagnostics(self):
+        self.upgrade()
+        receipt = self.admit()
+        self.assertEqual(receipt["source"], "d" * 40)
+        self.assertEqual(receipt["upgrade"]["sealed_source"], "b" * 40)
+        self.assertEqual(receipt["upgrade"]["diagnostic_head"], "b" * 40)
+        packet = bridge.guard.artifact(self.f.artifacts, receipt["packet"], True)
+        self.assertEqual(packet["contract"]["reservation"]["upgrade"], receipt["upgrade"])
+        self.assertEqual(receipt, bridge.recover(self.f.target, self.journal.read()["requests"]["k"]))
+
+    def test_upgrade_rejects_unverified_changes_and_dirty_or_unrelated_worker(self):
+        self.upgrade()
+        for fields, changes in [
+            (self.delta, {"log": self.delta["log"] + b"quorune/card.py\0"}),
+            (self.delta, {"merge-base": None}), (self.delta, {"--binary": b"unreviewed"}),
+            (self.delta, {"status": b"dirty"}), (self.delta, {"--name-only": b"rules/deck.py"}),
+            (self.worker, {"HEAD": "b" * 40}), (self.worker, {"--untracked-files=all": "dirty"}),
+            (self.worker, {"--git-common-dir": "different"}),
+        ]:
+            with self.subTest(changes), patch.dict(fields, changes), self.assertRaises(ValueError):
+                self.admit()
+        self.journal.update(lambda state: state["binding"].pop("review_sha256"))
+        with self.assertRaises(ValueError):
+            self.admit()
+        self.assertNotIn("action_started", self.f.ledger.read_text(encoding="utf8"))
+
+    def test_upgrade_never_rebases_a_started_assignment(self):
+        self.upgrade()
+        with self.f.ledger.open("a") as stream:
+            stream.write(json.dumps(dict(phase="author_started", wave_id="assignment", run_id="unit")) + "\n")
+        with self.assertRaisesRegex(ValueError, "already used"):
+            self.admit()
+
+    def test_upgrade_requires_original_diagnostics_before_planning(self):
+        self.upgrade()
+        spec = bridge.guard.decode((self.f.home / "assignment" / "contract.json").read_bytes())
+        info = spec["sources"][self.step["ids"][0]]
+        (self.f.artifacts / info["diagnostic_sha256"]).write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "changed card evidence"):
+            self.admit()
+        self.assertNotIn("planning", self.f.ledger.read_text(encoding="utf8"))
 
     def reject(self, receipt, *, release=True, refusal_key=None):
         key = self.action["key"]

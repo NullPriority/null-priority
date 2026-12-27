@@ -69,6 +69,24 @@ class MigrationTests(unittest.TestCase):
                     checks=dict(workers=True, jobs=True, seals=True, handoffs=True, claims=True,
                                 frozen=True, previous_stopped=True))
 
+    def test_pause_blocks_new_requests_but_keeps_receipts_and_clocks(self):
+        import factory
+        bound = m.activate(*self.args)
+        db = m.database(self.target)
+        with patch.object(factory, "_lineage", m.hub_control._lineage):
+            factory.set_intake(self.target, True)
+            mark = self.ledger.read_bytes()
+            factory.set_intake(self.target, True)
+            self.assertEqual(mark, self.ledger.read_bytes())
+            self.assertEqual(m.current(self.target, db.read()), bound)
+            with self.assertRaisesRegex(ValueError, "intake paused"):
+                factory.admission(self.target, db.read())
+            with self.assertRaisesRegex(ValueError, "fenced"):
+                m.factory_fence.permit(self.target, "old")
+            factory.set_intake(self.target, False)
+            factory.admission(self.target, db.read())
+            self.assertEqual(db.read()["binding"], bound)
+
     def test_activate_once_and_preserve_history_and_exclusions(self):
         prefix = self.ledger.read_bytes()
         binding = m.activate(*self.args)
@@ -197,3 +215,80 @@ class MigrationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 m.current(target, m.database(target).read())
             self.assertEqual(target.head_sha, m.advance(target)["head_sha"])
+
+    def upgrade_fixture(self):
+        m.activate(*self.args)
+        artifacts = self.ledger.parent / "artifacts"
+        self.next_review = dict(self.review, invocation_id="new-review", commit="6" * 40,
+                                native_sha256=m.hub_evidence.save(artifacts, b"new approval")["sha256"],
+                                tests_sha256=m.hub_evidence.save(artifacts, b"new tests")["sha256"])
+        self.names = (b".agents/skills/null-priority-card-factory/scripts/migration.py\0"
+                      b".agents/skills/null-priority-card-throughput/SKILL.md\0")
+        self.enterContext(patch.object(m.active_target, "checkout_commit", return_value="6" * 40))
+
+        def git(args, **kwargs):
+            if args[2] == "diff":
+                self.assertEqual(["2" * 40, "6" * 40], args[-2:])
+            return {"merge-base": b"", "log": self.names, "status": b"", "rev-parse": b"3" * 40,
+                    "diff": b"patch"}[args[2]]
+
+        self.enterContext(patch.object(m.subprocess, "check_output", side_effect=git))
+        return m.database(self.target)
+
+    def test_upgrade_preserves_authority_claims_and_live_workers(self):
+        db = self.upgrade_fixture()
+
+        def running(state):
+            state["leases"]["claims"] = {"key": {"ids": ["live-id"]}}
+            state["requests"] = {"key": {"source": state["binding"]["source"],
+                                         "runtime": {"kind": "working", "receipts": ["r"]}}}
+
+        db.update(running)
+        old = db.read()
+        new = m.upgrade(self.target, self.next_review)
+        receipt = self.ledger.read_bytes()
+        self.assertEqual(new, m.upgrade(self.target, self.next_review))
+        self.assertEqual(receipt, self.ledger.read_bytes())
+        self.assertEqual(new, dict(old["binding"], previous_source="2" * 40, source="6" * 40,
+                                   review_sha256=m._digest(self.next_review)))
+        self.assertEqual(db.read(), dict(old, binding=new, review=self.next_review,
+                                         upgrades=[dict(binding=old["binding"], review=self.review)]))
+        db.update(lambda s: s["review"].update(decision="reject"))
+        with self.assertRaises(ValueError):
+            m.current(self.target, db.read())
+
+    def test_upgrade_restart_after_each_interrupted_write(self):
+        db = self.upgrade_fixture()
+        with patch.object(m.Journal, "update", side_effect=OSError), self.assertRaises(OSError):
+            m.upgrade(self.target, self.next_review)
+        with self.assertRaises(ValueError):
+            m.current(self.target, db.read())
+        with self.assertRaises(ValueError):
+            m.upgrade(self.target, dict(self.next_review, invocation_id="different"))
+        with patch.object(m.hub_evidence, "record", side_effect=OSError), self.assertRaises(OSError):
+            m.upgrade(self.target, self.next_review)
+        with self.assertRaises(ValueError):
+            m.factory_fence.permit(self.target, "new", factory_author=True)
+        self.assertEqual("6" * 40, m.upgrade(self.target, self.next_review)["source"])
+        self.assertEqual(1, len(db.read()["upgrades"]))
+
+    def test_upgrade_rejects_scope_drift_unrelated_history_and_stale_proofs(self):
+        self.upgrade_fixture()
+        before = self.ledger.read_bytes()
+        for changed in (dict(effort="high"), dict(reviewer="builder"), dict(invocation_id="invocation"),
+                        dict(tests_sha256=self.review["tests_sha256"]),
+                        dict(diff_sha256="0" * 64), dict(tests_passed=False), dict(tree="f" * 40)):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                m.upgrade(self.target, dict(self.next_review, **changed))
+        with patch.dict(os.environ, CODEX_THREAD_ID="other"), self.assertRaises(ValueError):
+            m.upgrade(self.target, self.next_review)
+        for outside in (b"quorune/game.py", b".agents/skills/null-priority-card-factory-forged/patch.py"):
+            with patch.object(self, "names", self.names + outside + b"\0"), self.assertRaises(ValueError):
+                m.upgrade(self.target, self.next_review)
+        with patch.object(m.subprocess, "check_output", side_effect=m.subprocess.CalledProcessError(1, "git")):
+            with self.assertRaises(ValueError):
+                m.skill_delta(self.target, "2" * 40, "6" * 40)
+        self.write_hold(self.target, started="other")
+        with self.assertRaises(ValueError):
+            m.upgrade(self.target, self.next_review)
+        self.assertEqual(before, self.ledger.read_bytes())

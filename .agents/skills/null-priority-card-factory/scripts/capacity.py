@@ -40,8 +40,9 @@ def measure_host(disk_root, *, active, limit, queue, reserve_gib, heavy_gib,
                  green_streak=0, quota=False, hold=False, model_gib=None):
     """Use the existing governor with baseline reserve and incremental GiB costs.
 
-    Without a measured model cost, reserve_gib must include model overhead and
-    the legacy ramp is retained. Sample failure propagates to stop admission.
+    Without an explicit per-author cost including local shell overhead, retain
+    the legacy 8 GiB ramp. Two consecutive good measurements can admit only
+    bounded authors in the 6 to 8 GiB range after all projected reserves.
     """
     import governor
 
@@ -56,27 +57,18 @@ def measure_host(disk_root, *, active, limit, queue, reserve_gib, heavy_gib,
     cpu, ram = governor.windows_sample()
     disk = shutil.disk_usage(disk_root).free / 2**30
 
-    def sample(reserve):
-        return {**governor.evaluate(cpu, ram, disk, queue, active, limit, green_streak,
-                                    reserve, quota, hold), "hold": hold}
-
-    slots = max(0, limit - active)
+    sample = cpu, ram, disk, queue, active, limit, green_streak
     if model_gib is None:
-        model = sample(reserve_gib)
-        slots = model["max_add"]
+        model = governor.evaluate(*sample, reserve_gib, quota, hold)
+        model["model_max_add"] = model["max_add"]
     else:
-        # Find a green batch without copying thresholds or resampling the host.
-        while True:
-            model = sample(reserve_gib + max(1, slots) * model_gib)
-            if model["state"] == "green" or slots <= 1:
-                break
-            slots -= 1
-    if model["state"] != "green":
-        slots = 0
-    model["model_max_add"] = slots
-    heavy = sample(reserve_gib + slots * (model_gib or 0) + heavy_gib)
-    host = "critical" if model["state"] != "green" else (
-        "green" if heavy["state"] == "green" else "heavy")
+        model = governor.evaluate_model(*sample, reserve_gib, model_gib, quota, hold)
+    slots = model["model_max_add"]
+    heavy = governor.evaluate(*sample, reserve_gib + slots * (model_gib or 0) + heavy_gib, quota, hold)
+    if model["state"] != "green" or model["green_streak"] < 2:
+        host = "critical"
+    else:
+        host = "green" if heavy["state"] == "green" and not model.get("model_only") else "heavy"
     return dict(host=host, max_add=slots, governor=model, heavy_governor=heavy)
 
 
@@ -193,8 +185,13 @@ def assess(policy, observations, previous):
     pressure = _pressure(policy, observations.get("queues", {}), previous, reasons)
     staffing = _staff(policy, observations, previous, pressure, reasons)
     host = observations.get("host")
+    author_only = observations.get("governor", {}).get("model_only", False)
+    if author_only:
+        # Keep the total ceiling so dispatch still deducts existing support.
+        staffing.update(scouts=0, testers=0, consolidators=0, certifiers=0)
+        reasons.append("measured memory permits bounded authors only")
     threads = host in ("green", "heavy") and staffing["children"] > 0
-    heavy_slots = _count(observations, "heavy_slots") if host == "green" else 0
+    heavy_slots = _count(observations, "heavy_slots") if host == "green" and not author_only else 0
     heavy = heavy_slots > 0
     if not threads:
         reasons.append("critical or unknown host pressure or no native capacity")
@@ -210,4 +207,5 @@ def assess(policy, observations, previous):
                 max_add=maximum if threads else 0, heavy_allowed=heavy, heavy_slots=heavy_slots,
                 allow_native=heavy and free("native_builders"),
                 allow_generation=heavy and free("generation_producers"),
-                allow_freeze=threads and free("frozen"), allow_publish=threads and free("publishing"))
+                allow_freeze=threads and not author_only and free("frozen"),
+                allow_publish=threads and not author_only and free("publishing"))

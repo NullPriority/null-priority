@@ -7,6 +7,10 @@ Map each planner predecessor batch ID to a saved artifact of its exact
 acknowledged snapshot.handoffs row. Keep this call outside Journal.update.
 The returned packet reference is admission evidence only. Worktree readiness
 and native lifecycle receipts remain separate obligations.
+
+After a reviewed factory-only upgrade, submit the new source in the portfolio
+and snapshot, plus evidence.worktree pointing to the prepared author checkout.
+The seal and diagnostic pins remain on the original commit.
 """
 
 from pathlib import Path
@@ -41,6 +45,63 @@ def _one(matches, label):
     return matches[0]
 
 
+def _worker_head(target, path, worker, source):
+    tree = ctl.active_target._path(path)
+    require(tree.name == worker["worktree"] and tree != Path(target.workspace),
+            "different author worktree")
+
+    def git(cwd, *args):
+        return ctl.active_target._run(cwd, "git", "--no-optional-locks", "--no-replace-objects", *args)
+
+    common = ("rev-parse", "--path-format=absolute", "--git-common-dir")
+    require(Path(git(tree, "rev-parse", "--show-toplevel")) == tree
+            and Path(git(tree, *common)) == Path(git(target.workspace, *common))
+            and git(tree, "rev-parse", "HEAD") == source
+            and not git(tree, "status", "--porcelain", "--untracked-files=all"),
+            "wrong or dirty author checkout")
+
+
+def _binding(target, proof, step):
+    """Caller holds the existing writer lease. Do not reacquire it here."""
+    import migration
+
+    state = migration.database(target).read()
+    bound = migration.current(target, state)
+    require(bound.get("previous_source") == proof["sealed_source"] and bound["source"] == proof["source"]
+            and bound.get("review_sha256") and state["review"]["diff_sha256"] == proof["diff_sha256"],
+            "missing reviewed factory-only upgrade")
+    for row in state.get("requests", {}).values():
+        if row["role"] != "author":
+            continue
+        prior = row["portfolio"]["checkpoints"][row["index"]]
+        if set(prior["ids"]).intersection(step["ids"]):
+            require(row["source"] == proof["source"] and not row["runtime"].get("started_at") and
+                    (row["runtime"]["kind"] in {"spawn_requested", "continued"} and "authorization" not in row
+                     or row["runtime"]["kind"] == "released" and row.get("rejected") is True),
+                    "assignment already in use")
+    return bound["review_sha256"]
+
+
+def _upgrade(target, spec, source, step, worker, worktree):
+    import migration
+
+    require(ctl.active_target.checkout_commit(target) == source and
+            not migration._git(target, "status", "--porcelain", "--untracked-files=all"),
+            "wrong or dirty controller checkout")
+    _worker_head(target, worktree, worker, source)
+    old = spec["base"]
+    digest = migration.skill_delta(target, old, source)
+    require(migration._git(target, "rev-parse", old + "^{tree}").decode().strip() == spec["tree"]
+            and not migration._git(target, "diff", "--name-only", old, source, "--", *step["writes"]),
+            "different sealed tree or changed worker paths")
+    proof = dict(sealed_source=old, sealed_tree=spec["tree"], diagnostic_head=old,
+                 source=source, diff_sha256=digest, worktree=worktree)
+    with ctl.active_target.writer_lease(ctl._lineage(target)[2]):
+        ctl.active_target.require_current(target)
+        proof["review_sha256"] = _binding(target, proof, step)
+    return proof
+
+
 def _scope(target, action, evidence):
     control = evidence["context"]["control"]
     root = Path(target.campaign_root)
@@ -51,7 +112,7 @@ def _scope(target, action, evidence):
     seal = guard.decode((root / wave / "seal.json").read_bytes())
     source, portfolio, index = action["source"], action["portfolio"], action["index"]
     guard.sha(source, 40, "checkpoint source")
-    require(source == spec["base"] == evidence["snapshot"]["source"]
+    require(source == evidence["snapshot"]["source"]
             and (index != 0 or source == portfolio["source"])
             and spec["target_revision"] == target.revision, "stale checkpoint")
     identity = evidence["request"]["identity"]
@@ -73,13 +134,27 @@ def _scope(target, action, evidence):
     require(worker["worktree"] and Path(worker["worktree"]).name == worker["worktree"],
             "invalid worker worktree")
     expected = dict(phase="sealed", role="hub", wave_id=wave, run_id=assignment["run_id"],
-                    controller_id=control["controller_id"], source=source, target_revision=target.revision,
+                    controller_id=control["controller_id"], source=spec["base"], target_revision=target.revision,
                     assignment=seal["assignment"], contract=seal["contract"], batch_id=batch["batch_id"],
                     assignment_sha256=seal["assignment"]["sha256"])
     require(any(all(row.get(k) == v for k, v in expected.items())
                 and strings(row["oracle_ids"], "ledger IDs") == ids for row in ctl._rows(ledger)),
             "missing hub seal for this batch and contract")
-    return seal, spec, worker, step, [rows[i] for i in step["ids"]]
+    cards = [rows[i] for i in step["ids"]]
+    proof = None
+    if source != spec["base"]:
+        require(index == 0 and evidence.get("worktree")
+                and all(c.get("source", source) == source for c in evidence["snapshot"]["cards"]
+                        if c["oracle_id"] in ids), "stale checkpoint")
+        for entry in ctl._rows(ledger):
+            if entry.get("wave_id") == wave and entry.get("run_id") == assignment["run_id"]:
+                require(entry["phase"] in {"sealed", "queued"} or
+                        (entry["phase"] in {"action_started", "action_done", "action_retry"}
+                         and entry.get("factory_request") and entry.get("source") == source),
+                        "assignment already used")
+        _materials(root / "artifacts", seal, spec, cards, recovering=True)
+        proof = _upgrade(target, spec, source, step, worker, evidence["worktree"])
+    return seal, spec, worker, step, cards, proof
 
 
 def _materials(artifacts, seal, spec, rows, *, recovering):
@@ -183,6 +258,8 @@ def recover(target, row):
     evidence = dict(request=decision["configuration"], context=dict(control=decision["control"]),
                     snapshot=guard.artifact(artifacts, decision["input"], True),
                     worker_id=receipt["worker_id"], predecessor_refs=receipt["predecessor_refs"])
+    if "upgrade" in receipt:
+        evidence["worktree"] = receipt["upgrade"]["worktree"]
     return _authorize(target, action, evidence, existing=receipt)
 
 
@@ -198,7 +275,7 @@ def _authorize(target, action, evidence, *, retry=None, existing=None):
     require(action["role"] == "author" and action["kind"] in {"spawn", "continue"}
             and all(isinstance(action[k], str) and action[k].strip() for k in ("lane", "key", "lease_key")),
             "invalid author reservation")
-    seal, spec, worker, step, rows = _scope(target, action, evidence)
+    seal, spec, worker, step, rows, proof = _scope(target, action, evidence)
     artifacts = Path(target.campaign_root) / "artifacts"
     claims = _claims_path(target)
     _check_claims(claims, seal["claims"], worker["worktree"], step["writes"])
@@ -230,6 +307,8 @@ def _authorize(target, action, evidence, *, retry=None, existing=None):
     receipt.update(worker_id=evidence["worker_id"], worktree=worker["worktree"], revision=target.revision,
                    ids=step["ids"], writes=step["writes"], decision=ref,
                    approved_action=approved["key"], predecessor_refs=predecessors)
+    if proof:
+        receipt["upgrade"] = proof
     contract = dict(assigned_ids=step["ids"], claims=step["writes"], owner=worker["owner"],
                     source=action["source"], revision=target.revision, hub_intents=spec["hub"],
                     expected={i: spec["expected"][i] for i in step["ids"]}, priority=handoff["priority"],
@@ -243,6 +322,8 @@ def _authorize(target, action, evidence, *, retry=None, existing=None):
     def apply(current, environment):
         require(current == approved and environment["NULLPRIORITY_TARGET_REVISION"] == target.revision,
                 "changed author approval")
+        if proof:
+            require(_binding(target, proof, step) == proof["review_sha256"], "upgrade changed")
         require(guard.decode((artifacts.parent / spec["key"] / "seal.json").read_bytes()) == seal,
                 "changed author seal")
         _check_claims(claims, seal["claims"], worker["worktree"], step["writes"])
@@ -251,8 +332,13 @@ def _authorize(target, action, evidence, *, retry=None, existing=None):
             guard.artifact(artifacts, reference)
         return receipt
 
+    if proof:
+        _worker_head(target, proof["worktree"], worker, action["source"])
     if existing is not None:
         require(existing == receipt, "different interrupted approval")
+        if proof:
+            with ctl.active_target.writer_lease(ctl._lineage(target)[2]):
+                return apply(approved, ctl.active_target.launch_env(target))
         return apply(approved, ctl.active_target.launch_env(target))
     result = ctl.apply_action(target, ref, approved["key"], approved["kind"], source=action["source"],
                               controller_id=evidence["context"]["control"]["controller_id"],

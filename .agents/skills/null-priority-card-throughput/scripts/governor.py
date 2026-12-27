@@ -34,13 +34,18 @@ def windows_sample():
 
 
 def evaluate(cpu, ram, disk, queue, active, limit, streak, reserve=0, quota=False, hold=False):
+    """The legacy and heavy process floor remains 8 GiB after reservations."""
+    return _evaluate(cpu, ram, disk, queue, active, limit, streak, reserve, quota, hold, 8)
+
+
+def _evaluate(cpu, ram, disk, queue, active, limit, streak, reserve, quota, hold, floor):
     if (not all(math.isfinite(n) and n >= 0 for n in (cpu, ram, disk, reserve))
             or cpu > 100 or min(active, limit, queue, streak) < 0 or limit > 129):
         raise ValueError("Invalid load sample or count")
     available = ram - reserve
     if quota or available < 5 or cpu > 90 or queue > 75 or disk < 25:
         state = "red"
-    elif hold or available < 8 or cpu >= 80 or queue > 40:
+    elif hold or available < floor or cpu >= 80 or queue > 40:
         state = "amber"
     else:
         state = "green"
@@ -51,22 +56,53 @@ def evaluate(cpu, ram, disk, queue, active, limit, streak, reserve=0, quota=Fals
                 max_add=min(2, max(0, limit - active)) if streak >= 2 else 0)
 
 
+def evaluate_model(cpu, ram, disk, queue, active, limit, streak, reserve, model_gib, quota, hold):
+    """Project bounded author overhead. Keep full precision for admission replay."""
+    if (any(type(n) is not int or n < 0 for n in (queue, active, limit, streak)) or limit > 129
+            or any(type(n) not in (int, float) or not math.isfinite(n) or n < 0
+                   for n in (cpu, ram, disk, reserve, model_gib))
+            or not model_gib or type(quota) is not bool or type(hold) is not bool):
+        raise ValueError("Invalid measured author overhead or host sample")
+    slots = max(0, limit - active)
+    while slots > 1 and ram - (reserve + slots * model_gib) < 6:
+        slots -= 1
+    projected = reserve + max(1, slots) * model_gib
+    sample = _evaluate(cpu, ram, disk, queue, active, limit, streak, projected, quota, hold, 6)
+    sample.update(cpu_pct=cpu, available_gib=ram, disk_gib=disk, quota=quota,
+                  reserve_gib=reserve, model_gib=model_gib, after_reserve_gib=ram - projected,
+                  model_only=ram - projected < 8,
+                  model_max_add=slots if sample["green_streak"] >= 2 else 0)
+    if sample["model_only"]:
+        sample["max_add"] = 0
+    return sample
+
+
 def _model_slots(observation):
     """Use the model sample only. Heavy operations retain the legacy governor."""
     active, limit = observation.get("active"), observation.get("limit")
     queue = observation.get("queue")
     slots = observation.get("model_max_add", observation["max_add"])
     cpu, ram, disk = (observation.get(k) for k in ("cpu_pct", "after_reserve_gib", "disk_gib"))
-    if (observation.get("hold") is not False
+    if (observation.get("hold") is not False or observation.get("quota", False) is not False
             or any(type(n) is not int or n < 0 for n in (active, limit, queue, slots))
             or any(type(n) not in (int, float) for n in (cpu, ram, disk))):
         raise ValueError("Missing or held model governor sample")
+    if any(k in observation for k in ("model_only", "model_gib", "reserve_gib")):
+        streak = observation.get("green_streak")
+        if type(streak) is not int or streak < 2 or type(observation.get("model_only")) is not bool:
+            raise ValueError("Measured authors require two green readings")
+        checked = evaluate_model(cpu, observation.get("available_gib"), disk, queue, active, limit,
+                                 streak - 1, observation.get("reserve_gib"), observation.get("model_gib"),
+                                 observation.get("quota"), observation["hold"])
+        if checked["state"] != "green" or any(observation.get(k) != v for k, v in checked.items()):
+            raise ValueError("Invalid projected model capacity")
+        return checked["model_max_add"]
     # Recheck measured headroom after model reservations. A slot estimate
     # cannot override host pressure, quota or actual native limits.
     checked = evaluate(cpu, ram, disk, queue, active, limit, 0)
     if observation["state"] != "green" or checked["state"] != "green":
         raise ValueError("Host pressure forbids model admission")
-    return min(slots, max(0, limit - active))
+    return min(slots, observation["max_add"], max(0, limit - active))
 
 
 def bounded_capacity(capacity, observation, *, factory_author=False):
@@ -75,6 +111,8 @@ def bounded_capacity(capacity, observation, *, factory_author=False):
             or observation.get("state") not in ("red", "amber", "green")
             or type(observation.get("max_add")) is not int or observation["max_add"] < 0):
         raise ValueError("Invalid host observation")
+    if not factory_author and any(k in observation for k in ("model_only", "model_gib")):
+        raise ValueError("Measured author-only headroom cannot admit legacy or heavy work")
     active, ceiling = capacity.get("active_authors", 0), capacity.get("author_cap")
     if type(active) is not int or type(ceiling) is not int or min(active, ceiling) < 0:
         raise ValueError("Invalid slot count")

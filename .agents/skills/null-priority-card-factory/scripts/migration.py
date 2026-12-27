@@ -60,17 +60,46 @@ def current(target, state):
     """Call under writer_lease after checking the live target, before admission."""
     binding = state["binding"]
     controller = _controller()
-    row = factory_fence.permit(target, controller, factory_author=True)
+    row = factory_fence.permit(target, controller, factory_author=True, inspect_only=True)
     _, _, hold = hub_control._lineage(target)
     require(not state.get("rolled_back") and binding["controller"] == controller
             and binding["revision"] == target.revision and binding["head_sha"] == target.head_sha
             and row["phase"] == "controller_handover" and row["binding_sha256"] == _digest(binding)
             and binding["lease_sha256"] == row["lease_sha256"] == guard.digest(hold.read_bytes()),
             "stale factory binding")
+    if "review_sha256" in binding:
+        require(_digest(state["review"]) == binding["review_sha256"]
+                and state["review"]["commit"] == binding["source"], "changed upgrade review")
     return binding
 
 
-def _review(target, artifacts, review):
+def _git(target, *args):
+    try:
+        return subprocess.check_output(["git", "--no-optional-locks", *args], cwd=target.workspace,
+                                       env={k: v for k, v in os.environ.items()
+                                            if not k.upper().startswith("GIT_")})
+    except subprocess.CalledProcessError as exc:
+        raise guard.GuardError("unverified implementation history") from exc
+
+
+def skill_delta(target, old, new):
+    """Check every commit and both sides of renames, including reverted changes."""
+    guard.sha(old, 40, "previous implementation")
+    guard.sha(new, 40, "new implementation")
+    require(old != new, "unchanged implementation")
+    _git(target, "merge-base", "--is-ancestor", old, new)
+    allowed = (b".agents/skills/null-priority-card-factory/",
+               b".agents/skills/null-priority-card-throughput/")
+    names = _git(target, "log", "--full-history", "-m", "--no-renames", "--name-only", "-z",
+                 "--format=", old + ".." + new, "--")
+    require(names and all(p.startswith(allowed) for p in names.split(b"\0") if p),
+            "outside factory upgrade scope")
+    patch = _git(target, "diff", "--binary", "--full-index", old, new)
+    require(patch, "empty factory upgrade")
+    return guard.digest(patch)
+
+
+def _review(target, artifacts, review, *, previous_source=None):
     route = default_reviewer_route()
     authors = guard.strings(review["authors"], "implementation authors")
     guard.strings([review["reviewer"], _controller()], "independent reviewer")
@@ -83,16 +112,13 @@ def _review(target, artifacts, review):
         digest = review[key]
         guard.artifact(artifacts, {"path": digest, "sha256": digest})
 
-    def git(*args):
-        return subprocess.check_output(["git", "--no-optional-locks", *args], cwd=target.workspace,
-                                       env={k: v for k, v in os.environ.items()
-                                            if not k.upper().startswith("GIT_")})
-
-    require(not git("status", "--porcelain", "--untracked-files=all")
+    require(not _git(target, "status", "--porcelain", "--untracked-files=all")
             and active_target.checkout_commit(target) == review["commit"]
-            and git("rev-parse", "HEAD^{tree}").decode().strip() == review["tree"]
-            and guard.digest(git("diff", "--binary", "--full-index", target.head_sha, "HEAD"))
-            == review["diff_sha256"], "implementation source changed")
+            and _git(target, "rev-parse", "HEAD^{tree}").decode().strip() == review["tree"],
+            "implementation source changed")
+    patch = (skill_delta(target, previous_source, review["commit"]) if previous_source is not None
+             else guard.digest(_git(target, "diff", "--binary", "--full-index", target.head_sha, "HEAD")))
+    require(patch == review["diff_sha256"], "implementation source changed")
 
 
 def _verified(target, inventory, ledger, hold, *, retry=None):
@@ -128,8 +154,66 @@ def _record(ledger, binding, previous, mode, **proof):
                     else binding["controller"], previous=previous, target_revision=binding["revision"],
                     lease_sha256=binding["lease_sha256"], source=binding["source"], head_sha=binding.get("head_sha"),
                     next_controller=binding["controller"], binding_sha256=_digest(binding), factory_mode=mode)
-    phase = "factory_transition" if mode in {"preparing", "rolling_back", "advancing"} else "controller_handover"
+    phase = "controller_handover" if mode in {"active", "legacy"} else "factory_transition"
+    if "intake_paused" not in proof:
+        prior = factory_fence.authority(ledger) or {}
+        proof["intake_paused"] = prior.get("intake_paused", False)
     hub_evidence.record(ledger, identity, phase, **proof)
+
+
+def upgrade(target, review):
+    """Upgrade the reviewed skills in place. Retry with the same review after an interruption."""
+    artifacts, ledger, hold = hub_control._lineage(target)
+    with active_target.writer_lease(hold):
+        active_target.require_current(target)
+        db = database(target)
+        state = db.read()
+        row = factory_fence.authority(ledger)
+        controller = _controller()
+        binding = state["binding"]
+        raw = hold.read_bytes()
+        require(row and row.get("role") == "hub" and row["controller_id"] == binding["controller"] == controller
+                and row["target_revision"] == binding["revision"] == target.revision
+                and row["head_sha"] == binding["head_sha"] == target.head_sha
+                and row["lease_sha256"] == binding["lease_sha256"] == guard.digest(raw)
+                and binding["delivery"] == _delivery(target, raw) and not state.get("rolled_back"),
+                "wrong upgrade authority")
+        active = row.get("factory_mode") == "active"
+        installed = binding["source"] == review["commit"]
+        require(row["source"] == (binding["source"] if active else review["commit"]), "wrong upgrade source")
+        if active:
+            current(target, state)
+        else:
+            require(row.get("factory_mode") == "upgrading" and row["phase"] == "factory_transition",
+                    "different migration in progress")
+        prior = state["upgrades"][-1] if installed and state.get("upgrades") else state
+        old, original = prior["binding"], prior["review"]
+        require(original["commit"] == old["source"] and all(review[k] != original[k]
+                for k in ("invocation_id", "tests_sha256", "native_sha256")), "stale upgrade review")
+        _review(target, artifacts, review, previous_source=old["source"])
+        new = dict(old, source=review["commit"], previous_source=old["source"], review_sha256=_digest(review))
+        proof = dict(prior_binding_sha256=_digest(old), prior_review_sha256=_digest(original))
+        if installed:
+            require(binding == new and state["review"] == review, "different installed upgrade")
+            if active:
+                return binding
+        if active:
+            _record(ledger, new, controller, "upgrading", **proof)
+        else:
+            require(row["binding_sha256"] == _digest(new) and all(row[k] == v for k, v in proof.items()),
+                    "different pending upgrade")
+
+        def install(saved):
+            require(saved["binding"] == old and saved["review"] == original and not saved.get("rolled_back"),
+                    "factory changed during upgrade")
+            saved.setdefault("upgrades", []).append(dict(binding=old, review=original))
+            saved.update(binding=new, review=review)
+
+        if not installed:
+            db.update(install)
+        require(hold.read_bytes() == raw and db.read()["binding"] == new, "changed hold or journal")
+        _record(ledger, new, controller, "active", **proof)
+        return current(target, db.read())
 
 
 def advance(target):
