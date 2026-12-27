@@ -566,7 +566,9 @@ def mark_departed_phasing_returns(state: GameState, previous_normal: str | None,
     """Cross departed seats only in the ordinary turn rotation."""
     if not state.eliminated_players or previous_normal is None or state.phasing_lifecycle_version is None:
         return
-    order = tuple(state.turn_order)
+    from .turn_direction import directed_roster
+
+    order = directed_roster(state)
     start = order.index(previous_normal)
     skipped = set()
     for offset in range(1, len(order) + 1):
