@@ -33,3 +33,13 @@ A separate agent monitors CI and reviews publication every few hours or after 50
 ## Independent certifier
 
 Reserve one independent invocation per cohort under the sealed reviewer contract. Exclude authors, the consolidator and the controller. Review the complete integrated diff, every material clause and all required evidence at the same source under the [acceptance contract](acceptance.md). Require qualified native proof. Missing, stale or unsupported evidence keeps affected work open. Preserve semantic, behavioral, privacy, replay, native, catalog and hosted gates.
+
+## Keep handoffs small
+
+Give an author five Oracle IDs, priority, source references, write ownership, one working example with the same mechanics and the required outcomes. Send paths to large artifacts. Keep full transcripts, repeated context dumps and passing logs out of routine messages. Communicate changed decisions, actionable failures and completion.
+
+Before handoff, trace each change through the applicable producer, registration, legal action, paid cost, choice, resolution, projection and saved-game path. Check a negative case against the authoritative envelope. Compare a real fixture with the printed starting state. Check whether new effects introduce choices in existing tests and whether replay values use the expected serializer. Record one executable selector for each material clause, including shared behaviors. List gaps explicitly. The consolidator screens the submitted selectors and fills uncovered cases. Only the test owner launches builds and tests.
+
+Use one persistent author per write boundary and send that author all failures for the boundary together. Group repeated errors by source, failing method, parameter and root cause. Keep lane-specific differences. Attach one minimal reproducer with expected and observed values. A reviewer reads prior findings and the delta, then verifies the integrated candidate once. A diagnostic rerun with identical inputs can reuse the review. Changes to source, authority, proofs or dependencies require rechecking affected conclusions. Never copy acceptance to a different revision.
+
+Track first-submission passes per owner, time until the first actionable result, repair queue minutes, extra reviews and their causes, startup, cached and uncached input and output tokens by role. Divide tokens by net accepted cards for the same cohort and interval. With zero net acceptances report totals and leave the ratio undefined. Compare batches of similar priority and difficulty. Retain changes when repeated outcomes improve accepted cards per wall hour without a correctness loss.

@@ -27,6 +27,17 @@ CONTROLS = {
 }
 
 
+def _advance_through_cleanup(case, game, reached):
+    """Submit a required hand-size discard before advancing across the turn boundary."""
+    case.until(game, lambda g: reached(g) or g.state.pending_decision.kind == "cleanup.discard")
+    if not reached(game):
+        principal, = game.pending_principals()
+        choice = game.packet(principal, full=True)["decision"]["ctx"]
+        scenario.accepted_action(case, game.act, principal, {"action_id": "discard",
+            "cards": [row["id"] for row in choice["hand"][:choice["count"]]]})
+        case.until(game, reached)
+
+
 class RevelTreasureUpkeepTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -57,13 +68,7 @@ class RevelTreasureUpkeepTests(InheritedNativeFixture, unittest.TestCase):
         def is_upkeep(current):
             return current.state.active_player == seat and current.state.step == "upkeep"
 
-        self.until(game, lambda current: is_upkeep(current) or current.state.pending_decision.kind == "cleanup.discard")
-        if not is_upkeep(game):
-            principal, = game.pending_principals()
-            choice = game.packet(principal, full=True)["decision"]["ctx"]
-            result = scenario.accepted_action(self, game.act, principal, {"action_id": "discard",
-                "cards": [row["id"] for row in choice["hand"][:choice["count"]]]})
-            self.until(game, is_upkeep)
+        _advance_through_cleanup(self, game, is_upkeep)
 
     @staticmethod
     def create_treasures(game, owner, count):
@@ -578,7 +583,7 @@ class MonarchUpkeepTokenTests(InheritedNativeFixture, unittest.TestCase):
         game.engine.become_monarch("A", reason="prior turn")
         self.prepare(game)
         game.engine.turn_steps.schedule_skip("B", TurnSkipSpec(TurnBoundary.UPKEEP))
-        self.until(game, lambda g: g.state.active_player == "B" and g.state.step == "draw")
+        _advance_through_cleanup(self, game, lambda g: g.state.active_player == "B" and g.state.step == "draw")
         self.assertFalse(self._tokens(game))
         self.assertEqual(0, self.trigger_count(game, source))
 
@@ -621,6 +626,8 @@ class MonarchUpkeepTokenTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual(int(regain), len(self._tokens(game)), "Recheck the resolving controller")
 
     def test_ginger_source_blink_theft_and_departure(self):
+        from engine_advance_support import clear_engine_priority
+
         for response in ("blink", "theft", "exile"):
             game, source = self._upkeep(seat="B")
             original = source.logical_object_id
@@ -631,6 +638,11 @@ class MonarchUpkeepTokenTests(InheritedNativeFixture, unittest.TestCase):
                 if response == "blink":
                     game.engine.move_card(source.object_id, "battlefield", reason=response, semantic_events=True)
                     self.assertNotEqual(original, source.logical_object_id)
+                    # A fresh entry trigger must be placed before the next priority window.
+                    clear_engine_priority(game.engine, clear_passes=True)
+                    game.engine._grant_priority(game.state.active_player)
+                    game.engine.pump()
+                    self.assertEqual(2, self.trigger_count(game, source))
             self.assertIsNone(self.resolve(game))
             token, = self._tokens(game)
             self.assertEqual(("A", "A"), (token.owner, token.controller))
@@ -648,6 +660,7 @@ class MonarchUpkeepTokenTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual(int(holder == "C"), len(self._tokens(game)))
 
     def test_ginger_missing_stale_or_substituted_child(self):
+        from quorune.errors import GameRuleError
         from quorune.fixed_token_production import oracle_reference_token_effect
         from quorune.record import authoritative_state_hash
         from quorune.token_creation_identity import TokenCreationError
@@ -666,8 +679,9 @@ class MonarchUpkeepTokenTests(InheritedNativeFixture, unittest.TestCase):
         )):
             with self.subTest(method=method, fault_index=fault_index), patch.object(owner, method, **change):
                 before = authoritative_state_hash(game.state)
-                with self.assertRaises(TokenCreationError):
+                with self.assertRaises(GameRuleError) as denied:
                     game.engine.create_token("A", name=effect["name"], characteristics=effect["characteristics"])
+                self.assertIsInstance(denied.exception.__cause__, TokenCreationError)
                 self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_ginger_name_cost_types_stats_and_abilities(self):
@@ -688,7 +702,7 @@ class MonarchUpkeepTokenTests(InheritedNativeFixture, unittest.TestCase):
         token.counters["+1/+1"] = 2
         self._activate(game, token, evasion=True)
         self.resolve_top(game)
-        game.engine.create_token("A", name="Copy", copy_of=token.ref)
+        game.engine.create_token("A", name="", copy_of=token.ref)
         copy, = [t for t in self._tokens(game) if t.object_id != token.object_id]
         self.assertEqual("Gingerbrute", copy.printed_name)
         self.assertFalse(copy.counters)
@@ -781,7 +795,7 @@ class MonarchUpkeepTokenTests(InheritedNativeFixture, unittest.TestCase):
         self._activate(game, token, evasion=True)
         self.resolve_top(game)
         self.assertFalse(game.engine._can_block(token, blocker)[0])
-        self.until(game, lambda g: g.state.active_player == "B")
+        _advance_through_cleanup(self, game, lambda g: g.state.active_player == "B")
         self.assertTrue(game.engine._can_block(token, blocker)[0])
         game, token = self._created()
         blocker = self.add(game.engine, "Generic Bound Body", seat="B")
@@ -921,11 +935,11 @@ class MonarchUpkeepTokenTests(InheritedNativeFixture, unittest.TestCase):
         from quorune import token_creation
         from quorune.errors import GameRuleError
         from quorune.record import authoritative_state_hash
-        from quorune.rules.activation import commit
+        from quorune.rules.activation import payment_commit
 
         game, queen = self._queen_ready()
         command = self._command(game, queen)
-        pay = commit.commit_activation_payments
+        pay = payment_commit.commit_activation_payments
         observed = []
 
         def interrupt_payment(*args, **kwargs):
@@ -933,7 +947,7 @@ class MonarchUpkeepTokenTests(InheritedNativeFixture, unittest.TestCase):
             observed.append(game.state.cards[queen.object_id].zone)
             raise GameRuleError("Interrupted paid sacrifice")
 
-        with patch.object(commit, "commit_activation_payments", side_effect=interrupt_payment):
+        with patch.object(payment_commit, "commit_activation_payments", side_effect=interrupt_payment):
             self._deny(game, command)
         self.assertEqual(["graveyard"], observed)
         game, _ = self._upkeep(extra="Parallel Lives")

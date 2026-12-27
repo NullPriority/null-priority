@@ -206,7 +206,7 @@ class AdminMatchTests(unittest.TestCase):
         self.assertEqual(403, self.client.get(path + "/spectate", headers=self.auth(token)).status_code)
 
     def _operator_call(self, suffix="", *, bearer=None, method="GET", extra=(), body=None,
-                       client="127.0.0.1", host=b"127.0.0.1:8000", server="127.0.0.1", scheme="http"):
+                       client="127.0.0.1", host=b"127.0.0.1:8000", server="127.0.0.1", scheme="http", proxy=False):
         """Synthetic ASGI peer on the fixture's actor loop. No sockets or cookies."""
         import json
         from types import SimpleNamespace
@@ -233,7 +233,9 @@ class AdminMatchTests(unittest.TestCase):
             messages.append(message)
 
         async def dispatch():
-            await self.client.app(scope, receive, send)
+            from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
+            app = ProxyHeadersMiddleware(self.client.app) if proxy else self.client.app
+            await app(scope, receive, send)
 
         self.client.portal.call(dispatch)
         start = messages[0]
@@ -267,6 +269,12 @@ class AdminMatchTests(unittest.TestCase):
             denied = self._operator_call(bearer=key, extra=((name, b""),))
             self.assertEqual(403, denied.status, name)
             self.assertIn(b"no-store", denied.headers[b"cache-control"])
+        # Preserve normal HTTPS and client-IP handling on all ordinary routes.
+        # Only the service identity requires a raw request without forwarding hints.
+        for name, value in ((b"x-forwarded-for", b"127.0.0.1"), (b"x-forwarded-proto", b"http")):
+            result = self._operator_call(bearer=key, extra=((name, value),), proxy=True)
+            self.assertEqual(403, result.status)
+        self.assertEqual(200, self._operator_call(bearer=key, proxy=True).status)
         for suffix in ("?token=synthetic", "?since=invalid", "/abcdefgh/spectate?since=a&since=b"):
             self.assertEqual(403, self._operator_call(suffix, bearer=key).status)
         self.assertEqual(422, self._operator_call(bearer=key, body=b"{}").status)

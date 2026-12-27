@@ -687,6 +687,11 @@ def build_activation_proposal(
         raise ActivationProposalError("Invalid attempting player", reason="invalid_actor") from exc
     host._check_priority(request.actor)
     submitted = request.response()
+    if {"controller", "copied_from_stack", "effects"}.intersection(submitted):
+        raise ActivationProposalError(
+            "Activation controller, copy origin and effects are engine-owned",
+            reason="reserved_activation_fields",
+        )
     _validate_activation_variables(submitted)
     response = submitted
     if response.get("semantic_key") is not None:

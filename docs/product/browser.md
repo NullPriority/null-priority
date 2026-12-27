@@ -883,8 +883,13 @@ Choose **Tutorials → Learn to play** for a private duel or four-player game.
 Both use the normal match, phases, stack and rules. The fixed opening teaches
 one land play, manual mana and a creature spell. Inspect a Forest and Llanowar
 Elves, then keep the hand. The lesson disables mulligans. After the guided
-opening, play continues with the usual legal choices. Use **Practice** to
-resume an unfinished lesson.
+opening, play continues with the usual legal choices. **Continue playing**
+keeps the current table. Leaving a tutorial closes that attempt and preserves
+its record. **Retry** and **Next chapter** close the outgoing lesson before
+starting another. If closing fails, retry from the current lesson. Refreshing
+the page or briefly losing the connection can reconnect you to the same
+attempt. Closing a browser window may interrupt the exit request. Use the
+in-game exit to finish a lesson. Ordinary practice games remain resumable.
 
 A click selects a hand card. Click the same card again or drag onto the open
 play area to play it. You can also press Enter on a focused hand card.
@@ -1424,10 +1429,24 @@ On the administration dashboard, **First sign-in** records when the server
 first issued a usable session. **Unknown** means no timestamp was recorded.
 Accounts created before tracking began keep this value even after a new sign-in.
 
-Use **Matches** to pause, resume, or abandon an eligible match. A moderator's
-match controls give access to the lifecycle status. The ordinary membership
-rules still control what the moderator can see at the table. Abandoned matches
-stay in history and do not count as wins, losses, or draws.
+Open **Games → Matches**. Dashboard administrators can search active and
+paused games by player, lesson topic or ID. Select a game to see when it began
+and last changed, its format and visibility, and the host and seats. **Departed**
+means the person left that room. **Online** refers to recent site activity.
+Tutorial and practice labels distinguish these games from regular matches.
+
+Selecting an eligible game loads a single **Public board** snapshot beside
+the controls. **Refresh snapshot** checks for changes. **Watch live** checks
+about every five seconds while the tab is visible. Hide the board, select
+another match or leave the page to discard it. This view does not create a
+spectator seat, notify the table, change a clock or save screenshots. You
+can see public permanents, life totals and zone counts. Hands, library order
+and the identities of face-down cards stay private. Delayed or unverified
+games may have no preview.
+
+A match moderator with only lifecycle permissions can see status and use
+their assigned pause, resume or abandon controls. Abandoned matches stay
+in history and do not count as wins, losses or draws.
 
 **Revoke all sessions** signs an account out on all devices. A Discord-linked
 user can sign in again with the same identity. A guest with no linked login

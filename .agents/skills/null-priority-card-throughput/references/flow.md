@@ -10,7 +10,7 @@
 | Test processes | Start at 8, cap at 12 | Measure capacity separately from agent count. |
 | Release review | 500 net new cards or 3 hours | Review at the first limit reached. |
 | Free memory reserve | 2 GiB | Apply to both physical and commit headroom after forecasting jobs. |
-| Usage stop | 20% remaining | Check each active window. |
+| Usage stop | Disabled by default | For a limited run, set a percentage and check every active window. |
 
 Use current user settings first. A full 12-author wave can produce 60 cards. A 30-card trigger can pick up 33 assembled cards. Keep the last ready group together.
 

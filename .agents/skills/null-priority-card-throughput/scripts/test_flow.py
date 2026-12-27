@@ -39,6 +39,8 @@ class CampaignFlowTests(unittest.TestCase):
         self.assertFalse(observe(self.snap, self.cfg)["pulls"])
 
     def test_any_window_and_pause(self):
+        self.assertEqual(self.cfg["limits"]["stop_remaining_percent"], 0)
+        self.cfg = settings({"limits": {"stop_remaining_percent": 20}})
         for windows in ([22, 20], [0], [], [18, 95]):
             self.snap["remaining_percent"] = windows
             r = observe(self.snap, self.cfg)

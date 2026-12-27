@@ -92,6 +92,31 @@ Administrative role writes and account actions recheck the current credential
 and permission. Scoped match operations can return status to a moderator
 without granting any seat, spectator membership, or projected data.
 
+`GET /api/v1/admin/matches` returns up to 60 recent active and paused games.
+`GET /api/v1/admin/matches/{game_id}` looks up one game and its effective
+moderation controls. Global `admin.manage_roles` and `account.read` together
+add timestamps, revision, format, visibility, match kind, lesson topic,
+recorded seats, host, departure and recent site presence. Scoped moderators
+retain the status-only response for their own matches.
+
+The same global pair permits `GET /api/v1/admin/matches/{game_id}/spectate`.
+The response includes `game`, `snapshot_id` and a reduced public spectator
+`packet`. With an authorized matching `?since=<snapshot_id>` the response
+returns `unchanged: true` in place of the packet. Only public battlefield
+and command-zone data, bounded stack labels, turn information, player totals
+and zone counts are included. No admission, player actions or spectator
+shares are created. The server rechecks authorization and revision after
+capture. A delayed or unavailable board returns 409. Concurrent captures
+for the same game or more than two per process return 429. Responses
+disable storage.
+
+The optional [Windows match operator](../operations/local-app.md#local-match-operator)
+uses the separate loopback prefix `/api/v1/operator/matches` for equivalent
+list, detail and public board reads without online or linked-account information.
+The corresponding `/{game_id}/stop`, `/resume` and `/abandon` operations take
+POST with the literal JSON object `{}`. Normal session cookies cannot
+authorize these operations. They confer no application login.
+
 Matches that require a different saved rules build return HTTP `409` with
 `game_rules_build_required`. The stream sends the same code in a terminal
 message, and the browser offers a return to the lobby.
@@ -111,7 +136,12 @@ room resets readiness for every seat and keeps each player's selected saved
 deck when it is still available. Its lookup is limited to eligible seated
 players. Leaving through the game room route removes a spectator's membership.
 A departing player keeps access to their original seat and record and is
-excluded from automatic entry into the next room.
+excluded from automatic entry into the next room. For a guided tutorial only,
+an authenticated owner's explicit `DELETE /api/v1/games/{game_id}/room-membership`
+closes the active or paused attempt before recording departure. The server
+checks the saved lesson recipe and owner seat at admission. Concurrent exits
+preserve an existing terminal result. A spectator leaving, reconnecting or
+closing a socket does not end the lesson.
 
 A lobby host can use `PUT /api/v1/rooms/{room_id}/rule-zero` with the normal
 same-origin and CSRF checks. Acceptable fields are `bracket` from 1 to 5,

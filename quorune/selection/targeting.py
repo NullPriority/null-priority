@@ -1513,6 +1513,11 @@ class TargetSelectionOwnerMixin:
             raise GameRuleError("The targeted semantic object is no longer on the stack")
         program = self.semantics.get(item.semantic_key)
         target_schema = self._stack_target_schema(item, program)
+        from ..rules.entry_return_capability_shapes import ARTIFACT_RETURN_VERSION_FIELD
+
+        if (program is not None and any(ARTIFACT_RETURN_VERSION_FIELD in effect for effect in program.effects)
+                and set(response) - {"action", "target_schema", "targets", "modes"}):
+            raise GameRuleError("The optional return accepts only its announced target selection")
         # A semantic selection is an initial announcement. Explicit changes
         # have separate copy_targets continuations and retained-slot checks.
         if item.targets or item.context.get("targets_chosen_at_creation") or item.context.get("targets_revalidated"):

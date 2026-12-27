@@ -176,6 +176,13 @@ class OwnerLibraryPositionChoiceTests(InheritedNativeFixture, unittest.TestCase)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(victim.object_id, game.state.players["C"].zones["library"][-1])
         self.assertFalse(any(c.is_token for c in game.state.cards.values()))
+        self.replay(game)
+        # Casting the enchantment consumed A's first noncreature spell this turn.
+        from test_loyalty_spell_results import FixedLoyaltySpellResultTests
+
+        FixedLoyaltySpellResultTests.next_turn(self, game, "A")
+        self.prepare(game, mana={"C": 1})
+        self.checkpoint(game)
         self.cast_for(game, "A", game.state.cards["fixture:FOLLOWUP"])
         spell, trigger = game.state.stack
         self.assertEqual(("spell.cast", [], source.object_id),

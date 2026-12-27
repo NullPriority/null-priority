@@ -279,7 +279,18 @@ Match moderation checks the caller's current credential and scope when the
 serialized actor handles the request. It can return lifecycle status without
 adding the user to the room or to a private state projection. Abandoning an
 active or paused game commits its aborted status and retains the record.
-Verified win, loss, and draw totals count completed games.
+Verified win, loss, and draw totals count completed games. Tutorial exits
+use the same serialized abandonment path after a live owner and recipe
+check. A normal disconnect or practice-room exit keeps its usual behavior.
+
+The admin directory reads seats from durable room assignments. The separate
+dashboard board view captures only the spectator projection. Loaded matches
+use the actor mailbox. Cold matches require a compatible verified checkpoint
+under the load and record locks and use a detached session. Neither path
+joins the game or enables player actions. Snapshot identifiers allow an
+unchanged reply before projection. The optional local operator uses the same
+read and lifecycle owners with separate credential checks and bounded audit
+records. The operator has no guest credential or human role grants.
 
 Session revocation invalidates all active credentials and pending account-link
 attempts. Account deletion removes account-owned settings, social data, private

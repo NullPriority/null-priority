@@ -48,6 +48,7 @@ def settings(overrides=None):
     require(all(team[k] in ("low", "light", "medium", "high") for k in team if k.endswith("_effort")),
             "Unknown effort")
     require(verify["initial_processes"] <= verify["max_processes"], "Invalid process limits")
+    require(type(verify["screen_first"]) is bool, "Use true or false for screen_first")
     require(verify["group_by"] in ("module", "class"), "Choose fixture scope")
     require(verify["catalogs"] == ["compact", "pinned"], "Both catalogs are required")
     for val in (check["elapsed_hours"], verify["reserve_gib"], verify["margin_gib"]):
@@ -154,7 +155,7 @@ def observe(snapshot, cfg):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("operation", choices=["settings", "queue", "pulse", "verify", "route"])
+    p.add_argument("operation", choices=["settings", "queue", "pulse", "verify", "screen", "route"])
     p.add_argument("input", nargs="?")
     p.add_argument("--config", help="Partial JSON overlay on flow.json")
     args = p.parse_args(argv)
@@ -175,7 +176,7 @@ def main(argv=None):
         v = cfg["verification"].copy()
         history = data.get("history", {})
         identity = data["identity"]
-        permitted = {"head", "tree", "attempt", "environment", "inventory", "cold_seconds"}
+        permitted = {"head", "tree", "attempt", "environment", "inventory", "cold_seconds", "inputs_sha256"}
         require(set(identity) <= permitted, "Put resource limits in the campaign profile")
         require({"attempt", "head", "tree"} <= identity.keys(), "Fresh source and attempt required")
         v.update(identity)
@@ -184,6 +185,8 @@ def main(argv=None):
         requested = v.get("initial_processes") if not trials else limit
         v["max_processes"] = min(v["max_processes"], requested, limit)
         return flow_verify.plan(data["cards"], v, resources=data["resources"], history=history)
+    if args.operation == "screen":
+        return flow_verify.screen(data["plan"], data["receipts"])
     result = flow_verify.route(data["plan"], data["receipts"])
     result["acceptance"] = False
     return result

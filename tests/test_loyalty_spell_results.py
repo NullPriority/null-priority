@@ -188,6 +188,11 @@ class FixedLoyaltySpellResultTests(InheritedNativeFixture, unittest.TestCase):
         self.checkpoint(game)
         self.cast_for(game, "A", source)
         self.assertEqual(1, len(game.state.stack))
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.target", ["A"]), (pending.kind, pending.actors))
+        self.target(game, "A", [])
+        entry, = game.state.stack
+        self.assertEqual((source.object_id, []), (entry.source_object_id, entry.targets))
         self.assertIsNone(self.resolve(game))
         self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
         self.cast_for(game, "A", later)

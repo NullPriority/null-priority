@@ -50,6 +50,7 @@ def modify_entry_object(game, card, op, value=None, *, next_entry=False):
     layer, sublayer = {
         "copy_values": (Layer.COPY, "1a"),
         "add_ability": (Layer.ABILITY, "6"),
+        "add_ability_fragment": (Layer.ABILITY, "6"),
         "remove_all_abilities": (Layer.ABILITY, "6"),
     }.get(op, (Layer.TYPE, "4"))
     identity = f"{card.object_id}@{card.zone_change_counter + 1}" if next_entry else card.logical_object_id

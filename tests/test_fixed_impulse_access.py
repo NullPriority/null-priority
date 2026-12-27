@@ -1303,7 +1303,8 @@ class RandomHandExilePermissionTests(RandomHandExileFixture, unittest.TestCase):
         self.assertEqual(36, game.state.players["B"].life)
 
     def test_randomexile_conflicting_alternatives_and_restrictions(self):
-        game, _, card = self.settled(mana={"C": 3, "U": 1, "R": 1})
+        game, _, card = self.settled(mana={"R": 4, "U": 1})
+        self.assertEqual(1, game.state.players["A"].mana_pool["R"])
         self.assertFalse(self.grant(game, card)["allows_other_spell_costs"])
         for option in ("flashback", "overload", "escape"):
             self.reject(game, "A", {"action_id": "cast:" + card.ref, "cost_option": option,

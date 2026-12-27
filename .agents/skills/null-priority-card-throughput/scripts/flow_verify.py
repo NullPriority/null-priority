@@ -89,6 +89,7 @@ def _owners(cards, config):
     workers = {}
     indexes = {}
     exclusive = set()
+    early = set()
     catalogs = _list(config.get("catalogs", ["compact", "pinned"]))
     _need(len(set(catalogs)) == len(catalogs), "duplicate catalog")
     for card in cards:
@@ -100,6 +101,8 @@ def _owners(cards, config):
             spec = dict(selector=item) if isinstance(item, str) else item
             name = _selector(spec["selector"])
             env = _name(spec.get("environment", config.get("environment", "default")))
+            first = spec.get("screen", False)
+            _need(type(first) is bool and (not first or _method(name)), "screen needs an exact method and bool")
             alone = spec.get("exclusive", False)
             _need(type(alone) is bool, "bad isolation flag")
             lanes = [spec["catalog"]] if "catalog" in spec else catalogs
@@ -113,9 +116,11 @@ def _owners(cards, config):
                         gate = "compact" if s.split(".")[-1].startswith("test_compact_") else "pinned"
                         _need(lane == gate, "provide the correct local gate catalog")
                     owners[lane, env, s].add(oid)
+                    if first:
+                        early.add((lane, env, s))
                     if alone or s.startswith("local."):
                         exclusive.add((lane, env, s.rsplit(".", 2)[0]))
-    return owners, workers, exclusive
+    return owners, workers, exclusive, early
 
 
 def plan(cards, config, *, resources, history=None):
@@ -125,7 +130,21 @@ def plan(cards, config, *, resources, history=None):
     history = history or {}
     attempt = _name(config.get("attempt", "initial"))
     n = _capacity(resources, config, history)
-    owners, workers, exclusive = _owners(cards, config)
+    owners, workers, exclusive, early = _owners(cards, config)
+    inputs = config.get("inputs_sha256")
+    _need(inputs is None or re.fullmatch("[0-9a-f]{64}", _name(inputs)), "bad input digest")
+    failed = history.get("failed_selectors", [])
+    _need(isinstance(failed, list), "bad failure history")
+    previous = {_selector(s) for s in failed}
+    _need(all(_method(s) for s in previous), "failure history needs exact methods")
+    # A past failure is scheduling information only. It cannot add or drop coverage.
+    early.update(k for k in owners if k[2] in previous)
+    if not config.get("screen_first", True):
+        early.clear()
+    # Where the same test runs in both lanes, screen the cheaper one first.
+    early = {(lane, env, s) for lane, env, s in early
+             if lane == "compact" or ("compact", env, s) not in early}
+    early_exclusive = {(lane, env, s.rsplit(".", 2)[0]) for lane, env, s in early} & exclusive
     group = config.get("group_by", "module")
     _need(group in ("module", "class"), "bad grouping")
     batches = defaultdict(lambda: defaultdict(list))
@@ -133,9 +152,16 @@ def plan(cards, config, *, resources, history=None):
         module = s.rsplit(".", 2)[0]
         alone = (lane, env, module) in exclusive
         key = module if alone or group == "module" else s.rsplit(".", 1)[0]
-        batches[lane, env, alone][key].append(s)
+        first = (lane, env, s) in early or (lane, env, module) in early_exclusive
+        batches[first, lane, env, alone][key].append(s)
     tasks, stages = [], []
-    for (lane, env, alone), groups in sorted(batches.items(), key=lambda pair: not pair[0][2]):
+    # Independent environments share the same global process and memory limit.
+    regular = defaultdict(list)
+    def order(item):
+        first, lane, env, alone = item
+        return not first, not alone, lane, env
+    for first, lane, env, alone in sorted(batches, key=order):
+        groups = batches[first, lane, env, alone]
         profile = history.get("timings", {}).get(lane, {}).get(env, {})
         times = profile.get("seconds", {})
         setup = profile.get("setup", {})
@@ -151,17 +177,24 @@ def plan(cards, config, *, resources, history=None):
         stage = []
         for row in bins:
             ids = {s: sorted(owners[lane, env, s]) for s in row["selectors"]}
-            row.update(catalog=lane, environment=env, exclusive=alone, owners=ids)
-            payload = [attempt, head, tree, lane, env, alone, ids, workers]
+            row.update(catalog=lane, environment=env, exclusive=alone, owners=ids, screen=first)
+            payload = [attempt, head, tree, inputs, lane, env, alone, first, ids, workers]
             row["task_id"] = sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
             tasks.append(row)
             if alone:
-                stages.append([row["task_id"]])
+                regular[first, True].append([row["task_id"]])
             else:
                 stage.append(row["task_id"])
         if stage:
-            stages.append(stage)
-    return dict(head=head, tree=tree, attempt=attempt, processes=n, tasks=tasks, stages=stages if n else [],
+            regular[first, False].append(stage)
+    for first in (True, False):
+        stages.extend(regular[first, True])
+        queues = regular[first, False]
+        if queues:
+            # Interleave large jobs from each catalog. Start at most n at a time.
+            stages.append([queue[i] for i in range(max(map(len, queues))) for queue in queues if i < len(queue)])
+    return dict(head=head, tree=tree, inputs_sha256=inputs, attempt=attempt, processes=n,
+                tasks=tasks, stages=stages if n else [],
                 cards=workers, status="ready" if n else "blocked")
 
 
@@ -223,3 +256,19 @@ def route(plan, results):
                 cards[oid]["failures"].append(len(failures) - 1)
     return dict(source, status="blocked" if failures else "pass", cards=cards,
                 failures=failures, rerun=rerun)
+
+def screen(plan, receipts):
+    """Release the remaining queue only after its exact early receipts pass."""
+    initial = [t for t in plan["tasks"] if t.get("screen")]
+    ids = {t["task_id"] for t in initial}
+    _need(len(ids) == len(initial), "duplicate screen task")
+    if initial:
+        checked = route(dict(plan, tasks=initial), receipts)
+        failures = checked["failures"]
+    else:
+        _need(not receipts, "unexpected screen receipts")
+        failures = []
+    ready = not failures and plan["status"] == "ready"
+    remaining = [[tid for tid in group if tid not in ids] for group in plan["stages"]]
+    return dict(status="continue" if ready else "blocked", acceptance=False,
+                failures=failures, stages=[row for row in remaining if row] if ready else [])

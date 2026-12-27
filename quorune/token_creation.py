@@ -1355,11 +1355,9 @@ def _commit_resolved_token_specs(
     if accepted_groups is not None:
         resolved_specs, groups = _detach_creation_groups(resolved_specs)
         accepted_groups.extend(groups)
-    if resolved.specs and not resolved_specs:
+    if not resolved_specs:
         return []
-    creation_timestamp = (
-        host.state.timestamp_sequence + 1 if resolved_specs else 0
-    )
+    creation_timestamp = host.state.timestamp_sequence + 1
     plans = _prepare_token_objects(
         host,
         controller,

@@ -21,6 +21,7 @@
     "initial_processes": 8,
     "max_processes": 12,
     "group_by": "class",
+    "screen_first": true,
     "catalogs": [
       "compact",
       "pinned"
@@ -33,6 +34,6 @@
     "elapsed_hours": 3
   },
   "limits": {
-    "stop_remaining_percent": 20
+    "stop_remaining_percent": 0
   }
 }

@@ -207,13 +207,22 @@ class FixedEntryReturnTriggerRuntimeTests(FixedTriggerRuntimeFixture, unittest.T
                 if reason == "timing":
                     source = native.add(game.engine, "Grizzly Bears", zone="hand")
                 if reason == "restriction":
-                    native.add(game.engine, "Teferi, Time Raveler", seat="B")
+                    restriction = native.add(game.engine, "Teferi, Time Raveler", seat="B")
+                    restriction.counters["loyalty"] = int(native.db.by_oracle_id(restriction.oracle_id).loyalty)
+                    native.assert_closed(game, restriction)
                 if reason == "counter":
                     reply = native.add(game.engine, "Counterspell", seat="B", zone="hand")
                 native.prepare(game, active="B", actor="B" if reason == "priority" else "A",
                                mana={"C": 2} if reason == "blue" else {"C": 1, "G": 1, "U": 1})
                 game.state.players["B"].mana_pool["U"] = 2
                 native.checkpoint(game)
+                if reason == "restriction":
+                    current = game.state.cards[restriction.object_id]
+                    self.assertEqual(("battlefield", "B"), (current.zone, current.controller))
+                    self.assertGreater(current.counters["loyalty"], 0)
+                    self.assertEqual("A", game.state.priority_player)
+                    offers = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                    self.assertNotIn("cast:" + source.ref, {row["id"] for row in offers})
                 if reason != "counter":
                     self._entry_denied(game, "pilot:A", {"action_id": "cast:" + source.ref, "pay": "auto"})
                     self.assertEqual("hand", game.state.cards[source.object_id].zone)
@@ -392,10 +401,17 @@ class FixedEntryReturnTriggerRuntimeTests(FixedTriggerRuntimeFixture, unittest.T
         native, game, source, target = entry_game(self, 422134)
         modify_entry_object(game, target, "add_ability", "Hexproof")
         protected = [native.add(game.engine, "Grizzly Bears", ref="shield-" + str(i)) for i in range(2)]
-        for card, keyword in zip(protected, ("Shroud", "Protection from blue")):
-            modify_entry_object(game, card, "add_ability", keyword)
+        from quorune.ability_fragments import parse_protection_line
+        from quorune.protection import protection_fragments_to_dicts
+
+        modify_entry_object(game, protected[0], "add_ability", "Shroud")
+        blue, = protection_fragments_to_dicts(parse_protection_line("Protection from blue"))
+        modify_entry_object(game, protected[1], "add_ability_fragment", blue)
         enter(native, game, source)
+        offered = game.packet("pilot:A", full=True)["decision"]["ctx"]["target_schema"]
+        self.assertIn(target.ref, offered["legal_refs"])
         for card in protected:
+            self.assertNotIn(card.ref, offered["legal_refs"])
             self._entry_denied(game, "pilot:A", {"action_id": "choose", "targets": [card.ref]})
         announce(native, game, target)
         modify_entry_object(game, game.state.cards[source.object_id], "add_ability", "Shroud")
@@ -444,6 +460,7 @@ class FixedEntryReturnTriggerRuntimeTests(FixedTriggerRuntimeFixture, unittest.T
                 announce(native, game, target)
                 original = game.state.stack[-1]
                 chosen = second if retarget else target
+                from quorune.replacement.immutable import thaw_value
                 from quorune.selection.copy_targets import prepare_copy_targets
 
                 proposal = prepare_copy_targets(
@@ -453,8 +470,9 @@ class FixedEntryReturnTriggerRuntimeTests(FixedTriggerRuntimeFixture, unittest.T
                     original_snapshots=original.context["target_snapshots"], submitted=[chosen.ref],
                 )
                 copied = game.engine._copy_stack_item(
-                    controller="A", target=original, targets=proposal.targets, target_groups=proposal.groups,
-                    target_snapshots=proposal.snapshots, reason="Copy targeted entry",
+                    controller="A", target=original, targets=list(proposal.targets),
+                    target_groups=thaw_value(proposal.groups), target_snapshots=thaw_value(proposal.snapshots),
+                    reason="Copy targeted entry",
                 )
                 self.assertNotEqual(original.ref, copied.ref)
                 self.assertEqual([target.ref], original.targets)

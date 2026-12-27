@@ -474,7 +474,11 @@ class RandomHandExileCastTests(RandomHandExileFixture, unittest.TestCase):
             game, source, _ = self.scene("Lightning Bolt")
             self.activate(game, source)
             if departure:
-                scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "concede"})
+                self.priority(game, "B")
+                scenario.accepted_action(self, game.act, "pilot:B", {
+                    "action_id": "concede", "choices": {"confirm_concede": True},
+                })
+                self.assertFalse(game.state.players["B"].in_game)
             else:
                 self.add(game.engine, "Leyline of Sanctity", seat="B")
             with patch("quorune.semantic_runtime.random_hand_look.Random", side_effect=AssertionError):

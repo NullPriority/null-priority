@@ -26,4 +26,8 @@ Maximize net newly accepted canonical cards per wall-clock hour. Keep a single c
 
 ## Operating limits
 
+### Reduce rework
+
+Use one short handoff per owner and one independent decision per integrated candidate. Run the [first-pass checks](references/verification-plan.md#first-pass-checks) before an expensive batch. Put prior failures, actual registration and negative controls first. Build one coverage map keyed by the content of the dependencies. Keep distinct results for implementation, local behavior, independent acceptance and hosted CI. Avoid sending multiple agents to review the same unchanged patch.
+
 Honor explicit stop rules, including any usage window reaching its configured remaining allowance. Use a shorter verification tail ahead of a known stop. Preserve rejected evidence and unmerged work. Keep [measured performance guidance](references/overnight.md) and [hourly reports](references/throughput-tuning.md) current. Distinguish active authors, running processes, blocked time and prepared inventory. Record the next experiment, rollback criteria and restart state before handing off.

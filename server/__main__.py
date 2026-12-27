@@ -153,7 +153,6 @@ def main() -> None:
         raise SystemExit(serve_worker(
             Path(restart_receipt), host=args.host, port=args.port, ws_max_size=MAX_INBOUND_WEBSOCKET_MESSAGE_BYTES,
             log_config=_access_log_config(), lifespan="on",
-            **({"proxy_headers": False} if os.environ.get("MTG_MATCH_OPERATOR_SHA256") else {}),
         ))
     uvicorn.run(
         "server.app:create_app",
@@ -163,7 +162,6 @@ def main() -> None:
         reload=args.reload,
         ws_max_size=MAX_INBOUND_WEBSOCKET_MESSAGE_BYTES,
         log_config=_access_log_config(),
-        **({"proxy_headers": False} if os.environ.get("MTG_MATCH_OPERATOR_SHA256") else {}),
     )
 
 

@@ -894,6 +894,11 @@ def complete_replacement_order_choice(
         restored = ReplacementContinuation.from_dict(continuation)
     except ReplacementEffectError as exc:
         raise error_type(str(exc)) from exc
+    from .rules.entry_return_capability_shapes import ARTIFACT_RETURN_VERSION_FIELD
+
+    if (restored.effect is not None and ARTIFACT_RETURN_VERSION_FIELD in restored.effect
+            and set(response) - {"action", "label", "choice_schema", "replacement", "replacement_event"}):
+        raise error_type("The return replacement accepts only the offered destination choice")
     if restored.damage_proposal_ids and getattr(host.state, DAMAGE_PREVENTION_RESULT_VERSION_FIELD, None) != 1:
         raise error_type("The damage replacement record is missing its execution version")
     batch = restored.batch

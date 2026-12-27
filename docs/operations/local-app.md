@@ -145,6 +145,50 @@ staging and rerun the check before deployment.
 The server's own HTTP origin is accepted automatically for WebSocket upgrades;
 do not repeat it in `MTG_ALLOWED_ORIGINS`. Restrict additional origins exactly.
 
+### Local match operator
+
+The optional **Codex** service identity can list, inspect, pause, resume and
+abandon matches. It receives the public board and names of seated players.
+It has no ordinary login, account management, seat or role grants. Its last
+512 authorized requests are recorded in `match_operator_events` with time,
+operation, match ID and response status. The feature is disabled by default.
+
+Use a trusted Windows login. Other programs running as that user can also
+use its Windows data protection keys. Run the following once with the
+approved interpreter from the released application directory.
+
+~~~powershell
+$python = (Resolve-Path ./.venv/Scripts/python.exe).Path
+& $python -I -S -B scripts/match_operator.py init
+if ($LASTEXITCODE) { throw 'The operator key was not initialized' }
+$verifier = & $python -I -S -B scripts/match_operator.py fingerprint
+if ($LASTEXITCODE -or $verifier -cnotmatch '^[0-9a-f]{64}$') { throw 'Invalid verifier' }
+~~~
+
+The client saves only a Windows DPAPI CurrentUser protected value under
+`%LOCALAPPDATA%/NullPriority/MatchOperator/codex.dpapi` and refuses to replace
+an existing file. Set `MTG_MATCH_OPERATOR_SHA256` to the fingerprint in
+the private server launcher. Never copy the protected bytes or raw key to
+the app, environment, browser, chat, arguments, logs or source control.
+Use direct loopback. Forwarding and browser headers are rejected. Exclude
+`/api/v1/operator/` from external routing. Before using the client, verify
+that the approved app owns the only listener on `127.0.0.1:8000`. The local
+HTTP connection cannot verify the identity of a replacement service.
+
+~~~powershell
+& $python -I -S -B scripts/match_operator.py list
+& $python -I -S -B scripts/match_operator.py show $gameId
+& $python -I -S -B scripts/match_operator.py spectate $gameId
+~~~
+
+Use `stop` to pause and `resume` to restore the specified game. Abandonment
+ends the attempt permanently and requires `abandon $gameId --confirm $gameId`.
+Inspect the current result before retrying a command that timed out. To revoke
+the identity, remove the verifier from the launcher and restart through the
+managed procedure. Check that the old key no longer works. For rotation,
+retire the previous local protected file after revocation, initialize a fresh
+credential and configure the new fingerprint.
+
 ### Configure administration and Codex
 
 Set `MTG_ADMIN_GUEST_ID` to the intended administrator's existing guest ID.
@@ -374,7 +418,11 @@ If the file is new or changed, read it in full and review the difference from
 the previously approved copy. Stop if it is unexpected. Only after approval,
 record the lowercase digest of those exact bytes (`$observed`) in the private configuration
 that supplies `QUORUNE_CODEX_PILOT_AGENTS_SHA256` to the real launch command.
-Never automatically trust the hash found at startup. Keep machine paths,
+Keep a private, versioned copy of the approved file and its digest for use
+by both promotion and recovery. Reuse that approval on every restart or
+release when the actual bytes and selected home still match. Routine changes
+to application code require no new instruction review. Never automatically
+trust the hash found at startup. Keep machine paths,
 instruction contents and pins out of Git. If the installation deliberately
 uses no global file, confirm the file is absent and the pin is unset.
 
