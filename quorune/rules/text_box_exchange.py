@@ -1,4 +1,4 @@
-"""Isolated Layer-3 text-box exchange helper (CR 701.12h, Exchange of Words)."""
+"""Layer-three text exchange and captured resolution assignments (CR 701.12h)."""
 
 from __future__ import annotations
 
@@ -192,7 +192,151 @@ def evaluate_text_box_exchange_pair(
     return first_out, second_out
 
 
+def runtime_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..text_box_exchange_model import (
+        DEPENDENCIES, MECHANIC, OPERATION, TEMPLATE, exchange_instruction, target_schema, validate_instruction,
+    )
+    from .dependency_validators import require_native_closed_turn_result
+    from .effect_shape_walkers import nested_effects
+
+    if not any(effect.get("op") == OPERATION for effect in nested_effects((program.effects, program.handlers))):
+        return ()
+    if len(program.effects) != 1:
+        raise ValueError("A text exchange must be a complete trigger")
+    validate_instruction(program.effects[0])
+    require_native_closed_turn_result(
+        program, ("trigger:", "permanent.enter.self", "battlefield"),
+        ((exchange_instruction(),), target_schema(), None),
+        (MECHANIC, CURRENT_ABILITY_FRAGMENT_COVERAGE), TEMPLATE,
+        "Text exchange requires the original self-entry trigger and two creature targets",
+    )
+    return DEPENDENCIES
+
+
+def is_closed(program):
+    from .rdup_5_common import is_closed_native_program
+
+    return is_closed_native_program(runtime_dependencies, program)
+
+
+def _check_resolving_trigger(host, intent):
+    from ..errors import GameRuleError
+    from ..stack_resolution import live_resolution_item
+    from ..text_box_exchange_model import TextBoxExchangeIntent
+
+    if type(intent) is not TextBoxExchangeIntent:
+        raise GameRuleError("A text exchange requires its typed resolution intent")
+    item = live_resolution_item(host, intent.stack_ref)
+    program = host.semantics.get(intent.program_key)
+    if (item.kind not in {"triggered_ability", "triggered_ability_copy"}
+            or intent.actor != item.controller or intent.actor not in host.active_seats
+            or item.context.get("currently_resolving") is not True
+            or item.context.get("targets_revalidated") is not True
+            or item.semantic_key != intent.program_key or program is None or not is_closed(program)
+            or not host.semantic_program_is_current_trusted(program)
+            or item.source_object_id != intent.source.object_id
+            or item.context.get("source_logical_object_id") != intent.source.logical_object_id
+            or tuple(item.targets) != intent.refs):
+        raise GameRuleError("Text exchange lost its trusted trigger, controller or target pair")
+    for ref, key in zip(intent.refs, intent.recipients, strict=True):
+        snapshot = item.context.get("target_snapshots", {}).get(ref, {})
+        counter = snapshot.get("zone_change_counter")
+        if (snapshot.get("object_id") != key.object_id or type(counter) is not int
+                or key.logical_object_id != f"{key.object_id}@{counter}"):
+            raise GameRuleError("Text exchange lost an original target incarnation")
+
+
+def _capture_text_box(host, source, recipient, donor, card):
+    from dataclasses import replace
+    from ..ability_fragments import canonical_ability_fragments
+    from ..card_program_faces import printed_face_id
+    from ..continuous_effect_state import active_resolution_effects
+    from ..copiable_program_source import CopiableProgramSourceSpec
+    from ..entry_copy import COPIABLE_FACE_FIELD, copiable_oracle_id
+    from ..text_box_exchange_model import CapturedTextBox, SET_TEXT
+
+    # Layer six grants, loss and keyword counters must never enter the payload.
+    data = host._effective_card_data(card, maximum_layer=Layer.TEXT)
+    state = _base_characteristic_state(card, data)
+    fragments = tuple(state.ability_fragments)
+    abilities = tuple(state.activated_abilities)
+    inherited = any(op.op == SET_TEXT for effect in active_resolution_effects(host.state, card)
+                    for op in effect.operations)
+    if not inherited and not card.face_down:
+        oracle_id = copiable_oracle_id(card, data)
+        record = host.card_db.by_oracle_id(oracle_id)
+        if record is not None and not any(isinstance(f, CopiableProgramSourceSpec) for f in fragments):
+            face_id = data.get(COPIABLE_FACE_FIELD) or printed_face_id(record, card)
+            fragments = canonical_ability_fragments((*fragments, CopiableProgramSourceSpec(oracle_id, face_id)))
+        # The activated instruction is compiled against the donor, but its
+        # costs, controller and source are those of the new recipient.
+        abilities = tuple(
+            ability if ability.builtin_semantic_key else replace(
+                ability, builtin_semantic_key=f"{oracle_id}:ability:{ability.ability_id}",
+            ) for ability in abilities
+        )
+    return CapturedTextBox(
+        source, recipient, donor, state.text, state.executable_text, state._display_only,
+        tuple(state.abilities), fragments, abilities,
+    )
+
+
+def _resolved_assignment(box, effect_id, timestamp):
+    from ..text_box_exchange_model import SET_TEXT
+
+    return ContinuousEffect(
+        effect_id=effect_id, source_id=box.source.object_id, layer=Layer.TEXT, sublayer="3",
+        timestamp=timestamp, origin=ContinuousEffectOrigin.RESOLUTION,
+        duration=ContinuousEffectDuration.UNTIL_SOURCE_BATTLEFIELD_EXIT,
+        duration_source=box.source, applies=_DEFAULT_APPLIES, locked_objects=(box.recipient,),
+        operations=(ContinuousOperation(SET_TEXT, box.to_dict()),),
+    )
+
+
+def _commit_assignment(journal, effect):
+    if any(current.effect_id == effect.effect_id for current in journal):
+        raise ContinuousEffectError("Text exchange identity already committed")
+    journal.append(effect)
+
+
+def execute_text_box_exchange(host, intent):
+    """Install simultaneous assignments within the resolving command transaction."""
+    from ..errors import GameRuleError
+
+    _check_resolving_trigger(host, intent)
+    if _is_live_battlefield_card(host.state, intent.source) is None:
+        return ()
+    first, second = intent.recipients
+    cards = tuple(_is_live_battlefield_card(host.state, key) for key in intent.recipients)
+    for ref, card in zip(intent.refs, cards, strict=True):
+        if card is None or card.ref != ref or "creature" not in host._effective_type_parts(card)[0]:
+            return ()
+    boxes = (
+        _capture_text_box(host, intent.source, first, second, cards[1]),
+        _capture_text_box(host, intent.source, second, first, cards[0]),
+    )
+    journal = host.state.continuous_effects
+    if journal is None:
+        raise GameRuleError("Text exchange requires the continuous effect journal")
+    base = host._next_ref("CE")
+    timestamp = host._next_zone_timestamp()
+    assignments = tuple(_resolved_assignment(box, f"{base}:{n}", timestamp)
+                        for n, box in enumerate(boxes, start=1))
+    # No queries or callbacks between assignments. Departure cleanup already
+    # removes only the one-recipient lock and expires both on source exit.
+    for effect in assignments:
+        _commit_assignment(journal, effect)
+    host._log(
+        intent.actor, "permanent.characteristics", "Two creatures exchanged rules text.",
+        {"objects": list(intent.refs)}, changed_objects=[key.object_id for key in intent.recipients],
+        importance=1,
+    )
+    return assignments
+
+
 __all__ = [
+    "execute_text_box_exchange", "runtime_dependencies", "is_closed",
     "TEXT_BOX_EXCHANGE_RULE_REFERENCES",
     "apply_text_box_exchange",
     "build_text_box_exchange_effect",
