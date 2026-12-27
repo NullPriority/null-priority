@@ -106,10 +106,10 @@ class P2WireSA18CompilerTests(unittest.TestCase):
 
     def test_p2_wire_sa_18_handlers_discovered(self) -> None:
         assert_p2_handlers_discovered(
-            self, discover_p2_face_handlers, "p2_wire_sa_18", set(FAMILY_CARDS) - {"Lathiel, the Bounteous Dawn", "Phyrexian Processor"}
+            self, discover_p2_face_handlers, "p2_wire_sa_18", set(FAMILY_CARDS) - {"Lathiel, the Bounteous Dawn", "Phyrexian Processor", "Song of Freyalise"}
         )
         registered = {name for handler in discover_p2_face_handlers() for name in handler.face_names}
-        self.assertFalse(registered.intersection({"Lathiel, the Bounteous Dawn", "Phyrexian Processor"}))
+        self.assertFalse(registered.intersection({"Lathiel, the Bounteous Dawn", "Phyrexian Processor", "Song of Freyalise"}))
 
     def test_p2_wire_sa_18_all_cards_exact_with_caps(self) -> None:
         for card_name in FAMILY_CARDS:
@@ -200,7 +200,10 @@ class P2WireSA18CompilerTests(unittest.TestCase):
         self.assertFalse(strucker_nodes["front:n2"].lowerable)
 
     def test_p2_wire_sa_18_fail_closed_without_caps_or_none(self) -> None:
-        for card_name, cap_id, _deps in _WIRED_CAP_SPECS:
+        from quorune.rules.saga_chapter_grants import COHORT_CAPABILITY
+
+        for card_name, archived, _deps in _WIRED_CAP_SPECS:
+            cap_id = COHORT_CAPABILITY if card_name == "Song of Freyalise" else archived
             record = self.db.lookup(card_name)
             with self.subTest(card=card_name, mode="missing_cap"):
                 reg_missing = registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id)
