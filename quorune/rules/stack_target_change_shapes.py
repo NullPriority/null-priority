@@ -7,6 +7,11 @@ from collections.abc import Mapping
 from ..replacement.immutable import thaw_value
 from ..stack_target_change_model import (
     ANNOUNCED_STACK_TARGET,
+    GREATEST_REVEAL_CAPABILITY,
+    GREATEST_REVEAL_FIELD,
+    GREATEST_REVEAL_OP,
+    TARGET_CHOICE_EVENT,
+    GreatestRevealTargetChange,
     COPY_AFTER_RETARGET,
     MANDATORY_STACK_TARGET_CHANGE_FIELD,
     POWER_ADJUSTED_RETARGET_ROLL,
@@ -141,6 +146,8 @@ STACK_TARGET_EFFECT_RESOLVERS = (
 def single_stack_target_change_runtime_dependencies(program):
     from .chefs_kiss import dependencies as random_copy_dependencies
 
+    if any(GREATEST_REVEAL_FIELD in effect for effect in nested_effects((program.effects, program.handlers))):
+        return greatest_reveal_target_change_dependencies(program)
     if owned := random_copy_dependencies(program):
         return owned
     if source_redirect := source_directed_redirect_runtime_dependencies(program):
@@ -186,3 +193,50 @@ def single_stack_target_change_program_is_closed(program):
         effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
     )
     return bool(required) and set(required).issubset(program.capability_dependencies)
+
+
+GREATEST_REVEAL_DEPENDENCIES = (
+    GREATEST_REVEAL_CAPABILITY, "trigger.effect.fixed_event", "trigger.placement.apnap",
+    "trigger.event.normalized_target_announcement", "target.revalidate_resolution",
+    "library.top.reveal_each_player_result",
+)
+GREATEST_REVEAL_MECHANICS = ("cr-115-targets", "cr-603-handling-triggered-abilities", "targets-chosen-trigger")
+
+
+def greatest_reveal_target_change_capabilities(*, effects, target_schema, mechanic_ids):
+    if (target_schema is not None or len(effects) != 1 or not isinstance(effects[0], Mapping)
+            or type(effects[0].get(GREATEST_REVEAL_FIELD)) is not int
+            or effects[0].get("op") != GREATEST_REVEAL_OP
+            or not set(GREATEST_REVEAL_MECHANICS).issubset(mechanic_ids)):
+        return ()
+    try:
+        expected = GreatestRevealTargetChange("$context.stack", effects[0].get("excluded_name"))
+    except ValueError:
+        return ()
+    return GREATEST_REVEAL_DEPENDENCIES if dict(effects[0]) == expected.effect else ()
+
+
+def greatest_reveal_target_change_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..card_programs.admission import program_has_declared_complete_source_admission
+
+    if (program.event != TARGET_CHOICE_EVENT and GREATEST_REVEAL_CAPABILITY not in program.capability_dependencies
+            and not any(GREATEST_REVEAL_FIELD in effect or effect.get("op") == GREATEST_REVEAL_OP
+                        for effect in nested_effects((program.effects, program.handlers)))):
+        return ()
+    required = greatest_reveal_target_change_capabilities(
+        effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+    )
+    if (not required or not program_has_declared_complete_source_admission(program)
+            or (program.event, program.active_zone) != (TARGET_CHOICE_EVENT, "battlefield")
+            or program.event_condition is not None or program.cost_schema is not None
+            or program.handlers or program.trigger_limit is not None
+            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
+        raise ValueError("The reveal requires a complete untargeted battlefield target-choice trigger")
+    return required
+
+
+def is_closed_greatest_reveal_target_change(program):
+    from .rdup_5_common import is_closed_typed_program
+
+    return is_closed_typed_program(greatest_reveal_target_change_dependencies, program)

@@ -186,7 +186,7 @@ class TargetAnnouncement:
         }
 
 
-def _dispatch_protected_target_occurrence(host, item, ref, snapshot, card, trigger_batch):
+def _dispatch_protected_target_occurrence(host, item, ref, snapshot, card, trigger_batch, sources):
     if (snapshot.get('category') == 'player' and snapshot.get('controller') == ref
             and snapshot.get('ref') == ref and ref in host.active_seats):
         controller, logical = ref, None
@@ -200,7 +200,9 @@ def _dispatch_protected_target_occurrence(host, item, ref, snapshot, card, trigg
         item.ref, item.stack_id, item.controller, item.kind, ref, controller, logical,
     )
     if occurrence is not None:
-        host._dispatch_semantic_event(PROTECTED_TARGET_ANNOUNCEMENT_EVENT, occurrence, trigger_batch=trigger_batch)
+        host._dispatch_semantic_event(
+            PROTECTED_TARGET_ANNOUNCEMENT_EVENT, occurrence, trigger_batch=trigger_batch, **sources,
+        )
 
 
 def dispatch_target_announcements(
@@ -208,10 +210,39 @@ def dispatch_target_announcements(
     previous_target_snapshots: Mapping[str, Any] | None = None,
     trigger_batch: list[Any] | None = None,
     collect_ward: bool = False,
+    chooser: str | None = None,
+    chose_targets: bool = True,
+    excluded_name: str | None = None,
 ) -> None:
     """A stack object targets each new current subject once per occurrence."""
     from .event_subscriptions import event_has_capability_subscriber
     from .bounty_target_and_death import TARGET_CAP as BOUNTY_TARGET_CAP
+
+    from ..stack_target_change_model import GREATEST_REVEAL_CAPABILITY, TARGET_CHOICE_EVENT
+
+    # Apply the printed exception to the abilities of current permanents,
+    # independently of which subjects newly became targets (including Ward).
+    sources = {}
+    excluded = set()
+    if excluded_name is not None:
+        observers = host._semantic_event_sources()
+        excluded = {
+            source.ref for source in observers if source.zone == "battlefield"
+            and host._effective_card_data(source).get("name") == excluded_name
+        }
+        sources["sources"] = [source for source in observers if source.ref not in excluded]
+
+    # This event belongs to the whole announcement, even when no permanent
+    # became a new target (a player, stack object, or zone card was chosen).
+    if (chose_targets and item.targets
+            and event_has_capability_subscriber(host, TARGET_CHOICE_EVENT, GREATEST_REVEAL_CAPABILITY)):
+        actor = item.controller if chooser is None else chooser
+        if actor not in host.active_seats:
+            raise ValueError("A target choice requires an active player")
+        host._dispatch_semantic_event(TARGET_CHOICE_EVENT, {
+            "stack": item.ref, "stack_controller": item.controller, "stack_kind": item.kind,
+            "chooser": actor, "stack_id": item.stack_id,
+        }, trigger_batch=trigger_batch, **sources)
 
     protected = event_has_capability_subscriber(host, PROTECTED_TARGET_ANNOUNCEMENT_EVENT,
                                                PROTECTED_TARGET_ANNOUNCEMENT_CAPABILITY)
@@ -236,7 +267,7 @@ def dispatch_target_announcements(
         card = next((card for card in host.state.cards.values() if card.ref == ref and
             card.zone == 'battlefield' and not card.phased_out), None)
         if protected:
-            _dispatch_protected_target_occurrence(host, item, ref, snapshot, card, trigger_batch)
+            _dispatch_protected_target_occurrence(host, item, ref, snapshot, card, trigger_batch, sources)
         if card is None:
             continue
         if copied_ability and not copied_subscribed:
@@ -250,10 +281,12 @@ def dispatch_target_announcements(
         )
         host._dispatch_semantic_event(
             TARGET_ANNOUNCEMENT_EVENT, occurrence.to_context(), trigger_batch=trigger_batch,
-            target_announcement_subtypes=tuple(sorted(subtypes)),
+            target_announcement_subtypes=tuple(sorted(subtypes)), **sources,
         )
         if collect_ward:
             announced.append(ref)
+    if excluded:
+        announced = [ref for ref in announced if ref not in excluded]
     if announced:
         from ..trigger_processing import collect_ward_occurrences
 

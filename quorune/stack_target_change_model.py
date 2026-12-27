@@ -18,7 +18,10 @@ STACK_SPELL_CONTROL_FIELD = "stack_spell_control"
 STACK_SPELL_CONTROL_CONTEXT = "stack_spell_control_history"
 STACK_TARGET_CHANGE_PAYMENT_VERSION = 15
 STACK_TARGET_SPELL_MANA_VALUE_LOSS_KIND = "stack_target_spell_mana_value_loss"
-STACK_TARGET_CHANGE_FIELDS = frozenset((MANDATORY_STACK_TARGET_CHANGE_FIELD, OPTIONAL_STACK_TARGET_CHANGE_FIELD))
+GREATEST_REVEAL_FIELD = "greatest_reveal_change"
+STACK_TARGET_CHANGE_FIELDS = frozenset((
+    MANDATORY_STACK_TARGET_CHANGE_FIELD, OPTIONAL_STACK_TARGET_CHANGE_FIELD, GREATEST_REVEAL_FIELD,
+))
 REPRESENTED_STACK_TARGET_CHANGE_KINDS = frozenset(("spell", "spell_copy", "activated_ability", "triggered_ability"))
 
 
@@ -256,3 +259,49 @@ def is_mandatory_single_stack_target_change(effect):
 
 def is_optional_stack_target_change(effect):
     return _has_exact_target_change_marker(effect, OPTIONAL_STACK_TARGET_CHANGE_FIELD)
+
+
+TARGET_CHOICE_EVENT = "player.chose_targets.v1"
+GREATEST_REVEAL_CAPABILITY = "trigger.targets_chosen.clash_greatest_mv_change_targets"
+GREATEST_REVEAL_OP = "greatest_reveal_target_change"
+
+
+@dataclass(frozen=True, slots=True)
+class GreatestRevealTargetChange:
+    """The affected object is an event reference, never another target."""
+
+    stack: str
+    excluded_name: str
+
+    def __post_init__(self):
+        if any(type(value) is not str or not value.strip() for value in (self.stack, self.excluded_name)):
+            raise ValueError("A reveal target change requires a stack reference and an excluded name")
+
+    @property
+    def effect(self):
+        return {"op": GREATEST_REVEAL_OP, "stack": self.stack, "excluded_name": self.excluded_name,
+                GREATEST_REVEAL_FIELD: 1}
+
+    def committed(self, reveals):
+        from .replacement.immutable import FrozenMap
+        from .rules.committed_quantity_followups import CommittedQuantityFollowup
+
+        # Compare only actual reveals. A zero-valued card can win alone.
+        seen_seats, seen_cards = set(), set()
+        maximum, winner = -1, None
+        for seat, ref, value in reveals:
+            if (type(seat) is not str or not seat or seat in seen_seats
+                    or type(ref) is not str or not ref or ref in seen_cards
+                    or type(value) is not int or value < 0):
+                raise ValueError("Invalid simultaneous library reveal")
+            seen_seats.add(seat)
+            seen_cards.add(ref)
+            if value > maximum:
+                maximum, winner = value, seat
+            elif value == maximum:
+                winner = None
+        if winner is None:
+            return CommittedQuantityFollowup(())
+        return CommittedQuantityFollowup((FrozenMap({
+            **self.effect, "player": winner, "reveals": reveals,
+        }),))

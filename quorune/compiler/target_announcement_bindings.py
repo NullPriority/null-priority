@@ -235,3 +235,29 @@ def target_announcement_binding_spec(material_line: str, *, card_name: str | Non
     return _target_announcement_spec(
         match['body'], condition={'all': conditions}, source_targeted=source_targeted,
     )
+
+
+def greatest_reveal_target_change_node(*, node_id, line, material_line, card_name, span,
+                                       capability_registry, capability_profile, residuals):
+    """The final name is an exclusion on the change, not the source's current identity."""
+    prefix = (
+        "Whenever a player chooses one or more targets, each player reveals the top card of their library. "
+        "The player who reveals the card with the greatest mana value may change the target or targets. "
+        "If two or more cards are tied for greatest, the target or targets remain unchanged. "
+        "Changing targets this way doesn't trigger abilities of permanents named "
+    )
+    if not card_name or " ".join(material_line.split()) != f"{prefix}{card_name}.":
+        return None
+    from ..rules.stack_target_change_shapes import GREATEST_REVEAL_DEPENDENCIES, GREATEST_REVEAL_MECHANICS
+    from ..stack_target_change_model import TARGET_CHOICE_EVENT, GreatestRevealTargetChange
+    from .gated_node import build_gated_triggered_node
+
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=GREATEST_REVEAL_DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event=TARGET_CHOICE_EVENT,
+        reason="Changing targets after a public comparison requires the unique winner and original target rules",
+        template_id="greatest-reveal-target-change-v1",
+        effects=(GreatestRevealTargetChange("$context.stack", card_name).effect,),
+        mechanics=GREATEST_REVEAL_MECHANICS,
+    )
