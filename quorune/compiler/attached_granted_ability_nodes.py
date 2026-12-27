@@ -1163,6 +1163,15 @@ def _compile_early_token_and_keyword_nodes(*, typed_token_or_exile_copy_nodes, r
         printed_power, source_attachment_relation, trusted_mechanics, capability_registry,
         capability_profile, compile_inner, trigger_node, grant_effect_templates, residuals,
         keyword_node_compiler, material_line_for):
+    from .typed_token_ability_nodes import ordinal_empower_nodes
+
+    ordinal = ordinal_empower_nodes(
+        record=record, face_id=face_id, node_id=node_id, line=line, span=span, residuals=residuals,
+        compile_inner=compile_inner, trigger_node=trigger_node, grant_effect_templates=grant_effect_templates,
+        trusted_mechanics=trusted_mechanics, capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    if ordinal is not None:
+        return ordinal
     typed_token_nodes = typed_token_or_exile_copy_nodes(
         record=record,
         face_id=face_id,

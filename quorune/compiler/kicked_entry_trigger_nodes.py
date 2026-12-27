@@ -35,6 +35,10 @@ def fixed_source_entry_or_step_trigger_node(**kwargs: Any) -> OracleNode | None:
         name: value for name, value in kwargs.items()
         if name not in {"effect_template", "trusted_mechanics"}
     }
+    from .owner_library_position_templates import owner_library_position_entry_node
+
+    if (owner_position := owner_library_position_entry_node(**fixed_args)) is not None:
+        return owner_position
     if (owner_library_choice := entry_trigger_node(**fixed_args)) is not None:
         return owner_library_choice
     from ..rules.graveyard_attached_return import attached_graveyard_return_compiler_node

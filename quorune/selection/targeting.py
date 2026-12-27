@@ -1600,7 +1600,9 @@ class TargetSelectionOwnerMixin:
                 self._grant_priority(self.state.active_player)
                 return
             from ..rules.target_announcements import dispatch_target_announcements
-            dispatch_target_announcements(self, item)
+            # This is the initial trigger announcement, with no cast or
+            # activation payment phase to collect Ward later (CR 702.21).
+            dispatch_target_announcements(self, item, collect_ward=True)
             from ..rules.crime import record_crime_for_stack_placement
             record_crime_for_stack_placement(self,item)
             item.context.pop("trigger_target_selection_pending", None)

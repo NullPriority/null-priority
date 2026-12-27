@@ -834,6 +834,12 @@ def prepare_source_bound_resolution(host, item, raw_effect, instruction_pointer)
             item.context.pop("resolving_craft")
             return True, None
         return True, {"op": "return_transformed", "card": source.ref}
+    from ..rules.owner_library_position_shapes import owner_library_entry_declined
+
+    if owner_library_entry_declined(host, item, raw_effect):
+        if instruction_pointer != 0:
+            raise SemanticNodeError("Owner placement requires its original entry instruction")
+        return True, None
     if _lost_quantity_target(item, raw_effect):
         return True, None
 

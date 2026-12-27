@@ -87,6 +87,8 @@ class TargetAnnouncementActionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
+        from fixture_db_support import write_fixture_card_subset
+
         path = Path(cls.temporary.name) / 'target-announcements.sqlite3'
         build_fixture_database([
             ROOT / 'tests/fixtures/fixed-resolution-payment-cards.json',
@@ -96,6 +98,10 @@ class TargetAnnouncementActionTests(unittest.TestCase):
             ROOT / 'tests/fixtures/target-announcements.json',
             ROOT / 'tests/fixtures/storm-cards.json',
             ROOT / 'tests/fixtures/partial-copy-targets-cards.json',
+            write_fixture_card_subset(ROOT / "tests/fixtures", path.parent,
+                                      "pinned-ci-backfill-part-01-cards.json", {"Plan for All Outcomes"}),
+            write_fixture_card_subset(ROOT / "tests/fixtures", path.parent,
+                                      "mandatory-single-stack-target-change-cards.json", {"Tolarian Terror"}),
         ], path)
         cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition('Target occurrence deck', [DeckEntry('Generic Payment Commander', 1, 'commander'), DeckEntry('Generic Payment Plains', 30)], ['Generic Payment Commander'])
@@ -613,6 +619,85 @@ class TargetAnnouncementActionTests(unittest.TestCase):
         self.resolve(session)
         self.assertEqual('graveyard', session.state.cards[victim.object_id].zone)
         self.replay(session)
+
+    def test_owner_position_trigger_announces_ward_once_after_legal_selection(self):
+        """CR 603.3d and 702.21. Collect one Ward per instance, with no second announcement."""
+        from quorune import trigger_processing
+        from quorune.rules import target_announcements
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        for case in ("opposing", "own", "empty"):
+            with self.subTest(selection=case):
+                session = self.session(582310)
+                engine = session.engine
+                records = [self.db.lookup(name) for name in ("Plan for All Outcomes", "Tolarian Terror")]
+                for record in records:
+                    ir = compile_oracle_card(record, capability_registry=self.registry,
+                                             capability_profile="commander_review")
+                    self.assertEqual("exact", ir.status, ir.material_residuals)
+                register_generated_programs(
+                    self.db, engine.semantics, records, trust_level="provisional",
+                    capability_registry=self.registry, capability_profile="commander_review",
+                    promote_exact_runtime_handlers=True, promote_exact_trigger_programs=True,
+                    promote_exact_effect_programs=True, promote_exact_capability_declarations=True,
+                )
+                source = self.add(engine, records[0].name, ref="PLAN", zone="hand")
+                target = self.add(engine, records[1].name, ref="WARD", seat="C")
+                engine.change_control(target.object_id, "A" if case == "own" else "B")
+                session.state.config.semantic_policy = "trusted_only"
+                actions = self.priority(session, "A", {"C": 3, "U": 1})
+                action, = [row for row in actions if row["id"] == "cast:" + source.ref]
+                self.checkpoint(session)
+                scenario.accepted_action(self, session.act, "pilot:A",
+                                         {"action_id": action["id"], "pay": "auto"})
+                self.resolve(session)
+                self.assertEqual("semantic.target", session.state.pending_decision.kind)
+                command = {"action_id": "choose", "targets": [] if case == "empty" else [target.ref]}
+                with mock.patch.object(target_announcements, "dispatch_target_announcements",
+                                       wraps=target_announcements.dispatch_target_announcements) as announce, \
+                     mock.patch.object(trigger_processing, "collect_ward_occurrences",
+                                       wraps=trigger_processing.collect_ward_occurrences) as collect:
+                    assert_rejected_action_preserves_state_hash(self, session, "pilot:C", command)
+                    assert_rejected_action_preserves_state_hash(
+                        self, session, "pilot:A", {**command, "targets": [target.ref, target.ref]})
+                    announce.assert_not_called()
+                    collect.assert_not_called()
+                    scenario.accepted_action(self, session.act, "pilot:A", command)
+                    announce.assert_called_once()
+                    self.assertIs(announce.call_args.kwargs.get("collect_ward"), True)
+                    if case == "empty":
+                        collect.assert_not_called()
+                    else:
+                        collect.assert_called_once()
+                        self.assertEqual((target.ref,), collect.call_args.kwargs["target_refs"])
+                entry = session.state.stack[0]
+                self.assertEqual((source.object_id, command["targets"]), (entry.source_object_id, entry.targets))
+                wards = [item for item in session.state.stack if item.semantic_key == "builtin:ward"]
+                self.assertEqual(int(case == "opposing"), len(wards))
+                self.assertFalse(session.state.pending_trigger_batches)
+                if wards:
+                    ward, = wards
+                    self.assertEqual(("B", "A", entry.ref, target.ref), (
+                        ward.controller, ward.context["payer"], ward.context["target_stack"],
+                        ward.context["targeted_permanent"],
+                    ))
+                    self.assertEqual([entry.ref, ward.ref], [item.ref for item in session.state.stack])
+                    self.replay(session)
+                    self.resolve(session)
+                    pending = session.state.pending_decision
+                    self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+                    self.assertEqual("ward_counter_unless_pay", pending.payload_by_actor["A"]["operation"])
+                    scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "pay": False})
+                elif case == "own":
+                    self.resolve(session)
+                    self.assertEqual(["C"], session.state.pending_decision.actors)
+                    scenario.accepted_action(self, session.act, "pilot:C",
+                                             {"action_id": "choose", "choice": "top"})
+                self.resolve(session)
+                self.assertFalse(session.state.stack)
+                self.assertEqual("library" if case == "own" else "battlefield",
+                                 session.state.cards[target.object_id].zone)
+                self.replay(session)
 
     def test_actual_triggered_target_choice_announces_only_committed_target(self):
         session = self.session(1150211); engine = session.engine

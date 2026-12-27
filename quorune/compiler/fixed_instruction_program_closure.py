@@ -66,7 +66,10 @@ from ..rules.monarch_capability_shapes import is_closed_fixed_monarch_program
 from ..rules.library_result_capability_shapes import is_closed_mana_contribution_draw_program
 from ..rules.secret_number_choices import is_closed_secret_number_program
 from ..rules.announced_permanent_reveal import is_closed_announced_permanent_reveal_program
-from ..rules.owner_library_position_shapes import is_closed_draw_source_owner_top_program
+from ..rules.owner_library_position_shapes import (
+    is_closed_draw_source_owner_top_program,
+    is_closed_owner_library_position_entry_program,
+)
 from ..rules.loot_transform_graveyard import is_closed_loot_transform_or_graveyard_cast_program
 from ..rules.controller_private_top_exile_model import is_closed_controller_private_top_exile_program
 from ..rules.controller_top_exile_activation import is_closed_controller_top_exile_program
@@ -240,6 +243,7 @@ def _is_closed_typed_instruction_family(program):
         is_closed_secret_number_program,
         is_closed_announced_permanent_reveal_program,
         is_closed_draw_source_owner_top_program,
+        is_closed_owner_library_position_entry_program,
         is_closed_controller_top_exile_program,
         is_closed_controller_private_top_exile_program,
         is_closed_loot_transform_or_graveyard_cast_program,

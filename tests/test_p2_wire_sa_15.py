@@ -137,8 +137,9 @@ class P2WireSa15CompilerTests(unittest.TestCase):
                 discovered_faces.update(handler.face_names)
         self.assertNotIn("Extinction Event", discovered_faces)
         self.assertFalse(any("Exchange of Words" in handler.face_names for handler in handlers))
+        self.assertFalse(any("Plan for All Outcomes" in handler.face_names for handler in handlers))
         self.assertEqual(discovered_faces, set(P2_SA_15_WIRED_CARDS) - {
-            "Extinction Event", "Venser, Fervent Forger", "Exchange of Words",
+            "Extinction Event", "Venser, Fervent Forger", "Exchange of Words", "Plan for All Outcomes",
         })
         self.assertFalse(any("Venser, Fervent Forger" in handler.face_names for handler in handlers))
         for exact_card in P2_SA_15_ALREADY_EXACT_CARDS:
@@ -173,6 +174,20 @@ class P2WireSa15CompilerTests(unittest.TestCase):
                 for node in face.nodes
                 for dep in node.capability_dependencies
             }
+            if cap_id == PLAN_FOR_ALL_OUTCOMES_CAPABILITY:
+                from quorune.rules.token_creation_reflexive import (
+                    EMPOWER_JACE_CAPABILITY, empower_jace_instruction, ordinal_empower_dependencies,
+                )
+                entry, cast, surveil, draw = ir.faces[0].nodes
+                self.assertEqual(["permanent.enter.self", "spell.cast", "activate", "activate"],
+                                 [n.event for n in (entry, cast, surveil, draw)])
+                self.assertTrue(all(n.lowerable and n.exact for n in ir.faces[0].nodes))
+                self.assertIn("choice.target_owner.library_position", entry.capability_dependencies)
+                self.assertEqual("first-noncreature-cast-empower-one-v1", cast.template_id)
+                self.assertEqual(1, empower_jace_instruction(cast.effects[0]).amount)
+                self.assertTrue(set(ordinal_empower_dependencies()) <= set(cast.capability_dependencies))
+                self.assertNotIn(EMPOWER_JACE_CAPABILITY, all_deps)
+                self.assertEqual((cast.span, cast.span), (surveil.span, draw.span))
             if cap_id == EXCHANGE_OF_WORDS_CAPABILITY:
                 from quorune.text_box_exchange_model import DEPENDENCIES, TEMPLATE, exchange_instruction, target_schema
 
@@ -258,6 +273,14 @@ class P2WireSa15CompilerTests(unittest.TestCase):
                     if expected is not None:
                         self.assertIn(expected, {b for r in ir.material_residuals for b in r.blockers})
 
+        from quorune.rules.token_creation_reflexive import EMPOWER_JACE_AMOUNT_CAPABILITY
+        plan = self.db.lookup("Plan for All Outcomes")
+        for denied in (None, registry_without_cap_transitive(_DEFAULT_REGISTRY_PATH, EMPOWER_JACE_AMOUNT_CAPABILITY)):
+            ir = compile_oracle_card(plan, capability_registry=denied, capability_profile="commander_review")
+            self.assertNotEqual("exact", ir.status)
+            prefix = "capability:" if denied is None else "capability:missing:"
+            self.assertIn(prefix + EMPOWER_JACE_AMOUNT_CAPABILITY,
+                          {b for residual in ir.material_residuals for b in residual.blockers})
         for card_name, cap_id, _deps, _rules in _WIRED_CAP_SPECS:
             rec = self.db.lookup(card_name)
             ir_none = compile_oracle_card(
@@ -288,6 +311,15 @@ class P2WireSa15CompilerTests(unittest.TestCase):
 
     def test_p2_wire_sa_15_generated_programs_contract(self) -> None:
         omnath = self.db.lookup("Omnath, Locus of the Void")
+        plan = self.db.lookup("Plan for All Outcomes")
+        plan_programs = generated_programs(
+            self.db, plan, capability_registry=self.reg_default, capability_profile="commander_review",
+        )
+        self.assertEqual(["activate", "activate", "permanent.enter.self", "spell.cast"],
+                         sorted(p.event for p in plan_programs))
+        self.assertTrue(all(p.oracle_id == plan.oracle_id for p in plan_programs))
+        self.assertEqual({"ability:granted:front:n2:token:1", "ability:granted:front:n2:token:2"},
+                         {p.ability_id for p in plan_programs if p.event == "activate"})
         omnath_progs = generated_programs(
             self.db,
             omnath,
