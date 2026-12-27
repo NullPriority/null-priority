@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-"""Lower a Saga chapter's fixed, quoted self-grant and its activation."""
+"""Lower quoted Saga grants and resolution-time creature cohorts."""
 
 from dataclasses import replace
 from ..native_rules import native
@@ -9,7 +9,7 @@ native_saga_grant_quote = native.native_saga_grant_quote
 from ..read_ahead import saga_chapter_line
 from ..rules.saga_chapter_grants import (
     SAGA_CHAPTER_GRANT_MECHANIC, SAGA_CHAPTER_COMBAT_LOSS_GRANT_VERSION, saga_chapter_grant_effect,
-    saga_combat_loss_child_is_closed,
+    saga_combat_loss_child_is_closed, saga_cohort_instruction, saga_cohort_dependencies,
 )
 from . import regex_working_set as re
 from .attached_granted_ability_nodes import attached_granted_ability_plan, compile_early_material_nodes
@@ -45,12 +45,31 @@ def _saga_token_chapter_plan(chapter, values):
             tuple(children), outer.capability_dependencies)
 
 
+_COHORT_MANA = re.compile(
+    r'Until your next turn, creatures you control gain "(?P<activation>\{T\}: Add one mana of any color\.)"'
+)
+_COHORT_COUNTER = (
+    "Put a +1/+1 counter on each creature you control. "
+    "Those creatures gain vigilance, trample, and indestructible until end of turn."
+)
+
+
+def _cohort_plan(effect, children=()):
+    required = saga_cohort_dependencies(effect)
+    dependencies = tuple(sorted({*required, *(key for child in children for key in child.capability_dependencies)}))
+    return (("controlled-creature-chapter-grant-v1", (effect,), None, ("cr-611-continuous-effects",)),
+            children, dependencies)
+
+
 def saga_chapter_grant(
     body, *, record, face_id, node_id, line, span, type_line, printed_card_types,
     compile_inner, trigger_node, grant_effect_templates, trusted_mechanics,
     capability_registry, capability_profile, chapters=(),
 ):
-    parsed = native_saga_grant_quote(body, re)
+    if chapters == (3,) and body == _COHORT_COUNTER:
+        return _cohort_plan(saga_cohort_instruction())
+    cohort = _COHORT_MANA.fullmatch(body) if chapters == (1, 2) else None
+    parsed = (None, cohort["activation"]) if cohort else native_saga_grant_quote(body, re)
     if parsed is None:
         return None
     version, printed_activation = parsed
@@ -109,6 +128,11 @@ def saga_chapter_grant(
             "value": {**fragment["value"], "effect_text": printed_activation.partition(": ")[2]},
         }
     try:
+        if cohort:
+            if plan.node_kind != "granted_mana_ability":
+                return None
+            child = replace(activation_node, kind=plan.node_kind, text=printed_activation, active_zone="battlefield")
+            return _cohort_plan(saga_cohort_instruction(fragment), (child,))
         effect = saga_chapter_grant_effect(fragment, version=version)
     except ValueError:
         return None
@@ -162,6 +186,9 @@ def compile_early_material_nodes_with_saga_grants(*, type_line: str, **values):
         trusted_mechanics=values["trusted_mechanics"], capability_registry=values["capability_registry"],
         capability_profile=values["capability_profile"], chapters=chapter.chapters,
     )
+    if grant is not None and grant[0][0] == "controlled-creature-chapter-grant-v1":
+        if values["capability_registry"] is None or tuple(values["saga_chapters"]) != (1, 2, 3):
+            grant = None
     if grant is None:
         grant = _saga_token_chapter_plan(chapter, values)
     if grant is None:
