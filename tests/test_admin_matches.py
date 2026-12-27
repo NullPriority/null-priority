@@ -202,3 +202,173 @@ class AdminMatchTests(unittest.TestCase):
         self.assertEqual(200, response.status_code)
         self.assertEqual({"game_id", "status"}, set(response.json()["game"]))
         self.assertEqual(403, self.client.get(path + "/spectate", headers=self.auth(token)).status_code)
+
+    def _operator_call(self, suffix="", *, bearer=None, method="GET", extra=(), body=None,
+                       client="127.0.0.1", host=b"127.0.0.1:8000", server="127.0.0.1", scheme="http"):
+        """Synthetic ASGI peer on the fixture's actor loop. No sockets or cookies."""
+        import json
+        from types import SimpleNamespace
+
+        path, _, query = ("/api/v1/operator/matches" + suffix).partition("?")
+        headers = [(b"host", host)]
+        if bearer is not None:
+            headers.append((b"authorization", b"Bearer " + bearer.encode("ascii")))
+        if body is not None:
+            headers.extend([(b"content-length", str(len(body)).encode("ascii")), (b"content-type", b"application/json")])
+        headers.extend(extra)
+        scope = {
+            "type": "http", "http_version": "1.1", "method": method, "scheme": scheme,
+            "path": path, "raw_path": path.encode("ascii"), "query_string": query.encode("ascii"),
+            "headers": headers, "client": (client, 40000), "server": (server, 8000),
+            "root_path": "", "asgi": {"version": "3.0", "spec_version": "2.3"}, "state": {},
+        }
+        messages = []
+
+        async def receive():
+            return {"type": "http.request", "body": body or b"", "more_body": False}
+
+        async def send(message):
+            messages.append(message)
+
+        async def dispatch():
+            await self.client.app(scope, receive, send)
+
+        self.client.portal.call(dispatch)
+        start = messages[0]
+        payload = b"".join(message.get("body", b"") for message in messages[1:])
+        return SimpleNamespace(status=start["status"], headers=dict(start["headers"]), data=json.loads(payload))
+
+    def _operator_fixture(self):
+        from hashlib import sha256
+        import secrets
+        from unittest.mock import patch
+
+        key = secrets.token_hex(32)
+        self.enterContext(patch.dict("os.environ", MTG_MATCH_OPERATOR_SHA256=sha256(key.encode("ascii")).hexdigest()))
+        return key
+
+    def test_match_operator_accepts_only_direct_local_service_credentials(self):
+        from unittest.mock import patch
+
+        key = self._operator_fixture()
+        for bad in ("", "invalid", "A" * 64):
+            with patch.dict("os.environ", MTG_MATCH_OPERATOR_SHA256=bad):
+                self.assertEqual(404, self._operator_call(bearer=key).status)
+        for bad in (None, "", "0" * 64, "a" * 63, "A" * 64):
+            self.assertEqual(401, self._operator_call(bearer=bad).status)
+        for options in ({"client": "192.0.2.1"}, {"client": "::1"}, {"server": "0.0.0.0"},
+                        {"scheme": "https"}, {"host": b"localhost:8000"}, {"host": b"127.0.0.1:1234"}):
+            self.assertEqual(403, self._operator_call(bearer=key, **options).status)
+        for name in (b"origin", b"cookie", b"x-commander-tab", b"x-csrf-token", b"forwarded", b"via",
+                     b"x-forwarded-for", b"cf-connecting-ip", b"x-real-ip", b"true-client-ip",
+                     b"proxy-authorization", b"sec-fetch-site", b"referer", b"host", b"authorization"):
+            denied = self._operator_call(bearer=key, extra=((name, b""),))
+            self.assertEqual(403, denied.status, name)
+            self.assertIn(b"no-store", denied.headers[b"cache-control"])
+        for suffix in ("?token=synthetic", "?since=invalid", "/abcdefgh/spectate?since=a&since=b"):
+            self.assertEqual(403, self._operator_call(suffix, bearer=key).status)
+        self.assertEqual(422, self._operator_call(bearer=key, body=b"{}").status)
+        for body in (None, b'{"reason":"test"}', b'[]', b"null"):
+            self.assertEqual(422, self._operator_call("/abcdefgh/stop", method="POST", body=body, bearer=key).status)
+        self.assertEqual(200, self._operator_call(bearer=key).status)
+        guest, _ = self.guest("Unprivileged guest")
+        self.assertEqual(401, self._operator_call(bearer=guest).status)
+        for path in ("/api/v1/me", "/api/v1/admin", "/api/v1/admin/matches"):
+            self.assertEqual(401, self.client.get(path, headers=self.auth(key)).status_code)
+
+    def test_match_operator_rechecks_admission_and_uses_ordinary_lifecycle(self):
+        import sqlite3
+        from unittest.mock import patch
+        from server import match_operator
+
+        game_id, _, _ = self.create_ready_game(2)
+        runtime = self.client.app.state.runtime
+        actor = runtime.manager.get(game_id)
+        key = self._operator_fixture()
+
+        def action(name):
+            return self._operator_call(f"/{game_id}/{name}", method="POST", body=b"{}", bearer=key)
+
+        with patch.object(match_operator, "_audit", side_effect=sqlite3.OperationalError("synthetic")):
+            self.assertEqual(503, action("stop").status)
+        self.assertEqual("active", runtime.store.game_row(game_id)["status"])
+        pause = actor.pause
+
+        async def revoke_while_queued(*args, **kwargs):
+            with patch.dict("os.environ", MTG_MATCH_OPERATOR_SHA256=""):
+                return await pause(*args, **kwargs)
+
+        with patch.object(actor, "pause", side_effect=revoke_while_queued):
+            self.assertEqual(404, action("stop").status)
+        self.assertEqual("active", runtime.store.game_row(game_id)["status"])
+        self.assertEqual({"game": {"game_id": game_id, "status": "paused"}}, action("stop").data)
+        with patch.object(runtime.rewinds, "pending", return_value=True):
+            self.assertEqual(409, action("resume").status)
+        with runtime.store._connection(write=True) as db:
+            db.execute("UPDATE site_controls SET frozen=1")
+        self.assertEqual(409, action("resume").status)
+        self.assertEqual("paused", runtime.store.game_row(game_id)["status"])
+        with runtime.store._connection(write=True) as db:
+            db.execute("UPDATE site_controls SET frozen=0")
+        self.assertEqual({"game": {"game_id": game_id, "status": "active"}}, action("resume").data)
+        self.assertEqual({"game": {"game_id": game_id, "status": "aborted"}}, action("abandon").data)
+        self.assertEqual(409, action("resume").status)
+        self.assertEqual("aborted", runtime.store.game_row(game_id)["status"])
+
+    def test_match_operator_uses_public_preview_and_bounded_identity_only_audit(self):
+        import json
+        from unittest.mock import patch
+        from server import match_operator
+
+        game_id, _, _ = self.create_ready_game(2, visibility="invite")
+        store = self.client.app.state.runtime.store
+        key = self._operator_fixture()
+        path = "/" + game_id
+        with store._connection() as db:
+            members = db.execute("SELECT COUNT(*) FROM room_members").fetchone()[0]
+            guests = db.execute("SELECT COUNT(*) FROM guest_sessions").fetchone()[0]
+        with patch.object(match_operator, "_AUDIT_LIMIT", 3):
+            listing = self._operator_call(bearer=key)
+            self.assertEqual(game_id, listing.data["games"][0]["game_id"])
+            detail = self._operator_call(path, bearer=key)
+            self.assertEqual(["match.abandon", "match.pause", "match.resume"], detail.data["permissions"])
+            self.assertTrue(detail.data["game"]["can_spectate"])
+            preview = self._operator_call(path + "/spectate", bearer=key)
+            self.assertEqual(200, preview.status)
+            self.assertEqual(b"private, no-store", preview.headers[b"cache-control"])
+            packet = preview.data["packet"]
+            self.assertEqual(("spectator", "full", None), (packet["principal"], packet["mode"], packet["decision"]))
+            for player in packet["state"]["players"].values():
+                self.assertNotIn("hand", player)
+                self.assertNotIn("known_top", player)
+            again = self._operator_call(path + "/spectate?since=" + preview.data["snapshot_id"], bearer=key)
+            self.assertTrue(again.data["unchanged"])
+            self.assertNotIn("packet", again.data)
+            for game in (listing.data["games"][0], detail.data["game"], preview.data["game"], again.data["game"]):
+                self.assertNotIn("online_window_seconds", game)
+                self.assertEqual(["A", "B"], [row["seat"] for row in game["participants"]])
+                for row in game["participants"]:
+                    self.assertNotIn("online", row)
+                    self.assertEqual("player", row["kind"])
+                    self.assertNotIn("guest_id", row)
+        with store._connection() as db:
+            rows = [dict(row) for row in db.execute("SELECT * FROM match_operator_events ORDER BY event_id")]
+            self.assertEqual(3, len(rows))
+            self.assertTrue(all(row["actor"] == "Codex" and row["game_id"] == game_id for row in rows))
+            self.assertTrue(all(row["response_status"] == 200 for row in rows))
+            self.assertTrue(key not in json.dumps(rows))
+            self.assertTrue("Player A" not in json.dumps(rows))
+            self.assertEqual(members, db.execute("SELECT COUNT(*) FROM room_members").fetchone()[0])
+            self.assertEqual(guests, db.execute("SELECT COUNT(*) FROM guest_sessions").fetchone()[0])
+            self.assertEqual(0, db.execute("SELECT COUNT(*) FROM access_grants").fetchone()[0])
+
+    def test_local_match_operator_log_drops_paths_and_queries(self):
+        from logging import INFO, LogRecord
+        from server.__main__ import _CredentialAccessFilter
+
+        for suffix in ("", "/matches", "/matches/invalid", "/matches/invalid/stop"):
+            target = "/api/v1/operator" + suffix + "?unexpected=private"
+            row = LogRecord("access", INFO, "", 0, "%s %s %s %s %s",
+                            ("peer", "GET", target, "HTTP/1.1", 403), None)
+            self.assertTrue(_CredentialAccessFilter().filter(row))
+            self.assertEqual("/api/v1/operator/[redacted]", row.args[2])

@@ -127,6 +127,7 @@ from .spectator_share_routes import register_spectator_share_routes
 from .system_accounts import register_system_account_routes
 from .permissions import effective_permissions, player_controls
 from .user_admin import register_user_admin_routes
+from .match_operator import register_match_operator_routes
 from .table_emotes import register_table_emote_routes
 from .turn_clock import TurnClockRegistry
 from .turn_clock_routes import register_turn_clock_routes
@@ -459,6 +460,7 @@ class ServerRuntime:
             initialize_game_response_times(connection)
         self.site_control_lock = asyncio.Lock()
         self.rewinds = GameRewinds(self.store)
+        self.match_preview_requests: set[str] = set()
         self.priority_policies = MatchPrioritySettings(self.store)
         self.profile_metrics = ProfileMetrics(settings.database, settings.game_root)
         self.game_response_times = GameResponseTimes(self.store)
@@ -811,6 +813,20 @@ class ServerRuntime:
                     raise GameActorUnavailable("The approved rewind needs recovery")
             finally:
                 self.hub.notify(game_id)
+
+    async def pause_game(
+        self, game_id: str, reason: str, *, admit: Callable[[GameActor], object],
+    ) -> dict[str, Any]:
+        actor = await self.actor(game_id)
+
+        def authorize():
+            admit(actor)
+            self.rewinds.hold(game_id)
+
+        result = await actor.pause(reason, admit=authorize)
+        if result["changed"]:
+            self.hub.notify(game_id)
+        return result
 
     async def resume_game(self, game_id: str, *, admit: Callable[[], object]) -> GameActor:
         seats = await asyncio.to_thread(self.store.game_codex_seats, game_id)
@@ -1324,6 +1340,7 @@ def _register_app_routes(
     artwork_store = _register_artwork_routes(app, resolved)
     register_account_routes(app, resolved)
     register_user_admin_routes(app)
+    register_match_operator_routes(app)
     register_community_routes(app, resolved.game_root)
     register_practice_routes(app)
     register_turn_clock_routes(app)

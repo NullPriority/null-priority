@@ -36,7 +36,7 @@ def _access(db, store, guest_id: str, request: Request, game_id: str | None = No
     return effective_permissions(db, store, guest_id, game_id)
 
 
-def _participants(db, games: dict[str, dict]) -> None:
+def _participants(db, games: dict[str, dict], *, account_details: bool) -> None:
     """Use the recorded seats, even when every participant has left the room."""
     if not games:
         return
@@ -48,21 +48,23 @@ def _participants(db, games: dict[str, dict]) -> None:
                CASE WHEN bot.seat IS NOT NULL THEN 'codex'
                     WHEN u.is_system_account THEN 'system'
                     WHEN u.revoked_at IS NOT NULL THEN 'deleted'
+                    WHEN NOT ? THEN 'player'
                     WHEN EXISTS (SELECT 1 FROM guest_discord_identities WHERE guest_id=s.guest_id)
                       OR EXISTS (SELECT 1 FROM guest_account_identities WHERE guest_id=s.guest_id) THEN 'player'
                     ELSE 'guest' END AS kind,
-               a.last_seen >= ? AND (u.expires_at > ? OR EXISTS (
+               CASE WHEN ? THEN a.last_seen >= ? AND (u.expires_at > ? OR EXISTS (
                    SELECT 1 FROM guest_extra_sessions extra WHERE extra.guest_id=s.guest_id AND extra.expires_at > ?
-               )) AS online
+               )) END AS online
         FROM games g JOIN rooms r USING (room_id)
         JOIN room_seats s ON s.room_id=r.room_id
         JOIN guest_sessions u ON u.guest_id=s.guest_id
-        LEFT JOIN dashboard_activity a ON a.guest_id=s.guest_id
+        LEFT JOIN dashboard_activity a ON ? AND a.guest_id=s.guest_id
         LEFT JOIN game_room_departures d ON d.game_id=g.game_id AND d.guest_id=s.guest_id
         LEFT JOIN room_codex_seats bot ON bot.room_id=s.room_id AND bot.seat=s.seat
         WHERE g.game_id IN (SELECT value FROM json_each(?))
         ORDER BY g.game_id,s.seat
-    """, (recent.isoformat(), now.isoformat(), now.isoformat(), json.dumps(list(games))))
+    """, (account_details, account_details, recent.isoformat(), now.isoformat(), now.isoformat(),
+          account_details, json.dumps(list(games))))
     for row in rows:
         kind = row["kind"]
         name = row["display_name"]
@@ -72,11 +74,14 @@ def _participants(db, games: dict[str, dict]) -> None:
             name = f"Codex {row['seat']}"
         elif kind == "system":
             name = "Practice opponent" if games[row["game_id"]]["practice"] else "System player"
-        games[row["game_id"]]["participants"].append({
+        participant = {
             "seat": row["seat"], "name": name, "kind": kind,
             "host": bool(row["host"]), "departed": bool(row["departed"]),
-            "online": bool(row["online"]) if kind in {"guest", "player"} and row["online"] is not None else None,
-        })
+        }
+        if account_details:
+            online = row["online"]
+            participant["online"] = bool(online) if kind in {"guest", "player"} and online is not None else None
+        games[row["game_id"]]["participants"].append(participant)
 
 
 def _available(runtime, game_id: str, status: str, blocked: bool) -> bool:
@@ -88,9 +93,11 @@ def _available(runtime, game_id: str, status: str, blocked: bool) -> bool:
     return actor is None or not actor.requires_recovery
 
 
-def _games(db, runtime, guest_id: str, keys: set[str], game_id: str | None = None) -> dict[str, dict]:
-    dashboard = _DASHBOARD <= keys
-    permitted = dashboard or bool(keys & MATCH_CONTROLS)
+def match_rows(
+    db, runtime, guest_id: str | None, game_id: str | None = None, *, dashboard: bool, moderation: bool = False,
+) -> dict[str, dict]:
+    """Project the authorized directory. A service reader has no guest or seat."""
+    permitted = dashboard or moderation
     if game_id is not None and not permitted:
         raise HTTPException(403, "Match administration access required")
     rows = db.execute("""
@@ -126,11 +133,14 @@ def _games(db, runtime, guest_id: str, keys: set[str], game_id: str | None = Non
         )})
         game.update(
             kind="tutorial" if topic else "practice" if recipe else "match",
-            topic=topic, practice=recipe is not None, participants=[], online_window_seconds=ONLINE_SECONDS,
+            topic=topic, practice=recipe is not None, participants=[],
             can_spectate=_available(runtime, key, row["status"], row["blocked"]),
         )
+        if guest_id is not None:
+            game["online_window_seconds"] = ONLINE_SECONDS
     if dashboard:
-        _participants(db, games)
+        # The local service can inspect a match, never account activity or sign-in methods.
+        _participants(db, games, account_details=guest_id is not None)
     return games
 
 
@@ -139,7 +149,8 @@ def _detail(request, runtime, guest_id, game_id, *, preview=False):
         keys = _access(db, runtime.store, guest_id, request, game_id)
         if preview and not _DASHBOARD <= keys:
             raise HTTPException(403, "Dashboard access required")
-        game = _games(db, runtime, guest_id, keys, game_id).get(game_id)
+        game = match_rows(db, runtime, guest_id, game_id, dashboard=_DASHBOARD <= keys,
+                          moderation=bool(keys & MATCH_CONTROLS)).get(game_id)
         if game is None:
             raise HTTPException(404, "Match not found")
         if preview and not game["can_spectate"]:
@@ -232,15 +243,13 @@ def _snapshot_id(game):
 
 
 def register_admin_match_routes(router: APIRouter) -> None:
-    # Bound the work, never retain a picture or a board between requests.
-    in_flight: set[str] = set()
-
     @router.get("/matches")
     def _admin_matches(request: Request, guest=Depends(_guest), runtime=Depends(_runtime)):
         with runtime.store._connection() as db:
             guest_id = guest["guest_id"]
             keys = _access(db, runtime.store, guest_id, request)
-            games = _games(db, runtime, guest_id, keys)
+            games = match_rows(db, runtime, guest_id, dashboard=_DASHBOARD <= keys,
+                               moderation=bool(keys & MATCH_CONTROLS))
             return private_json({"games": list(games.values())})
 
     @router.get("/matches/{game_id}")
@@ -254,26 +263,36 @@ def register_admin_match_routes(router: APIRouter) -> None:
         guest=Depends(_guest), runtime=Depends(_runtime),
     ):
         guest_id = guest["guest_id"]
-        game, _ = _detail(request, runtime, guest_id, game_id, preview=True)
-        snapshot_id = _snapshot_id(game)
-        if since == snapshot_id:
-            return private_json({"game": game, "snapshot_id": snapshot_id, "unchanged": True})
-        if game_id in in_flight or len(in_flight) >= 2:
-            raise HTTPException(429, "A board preview is already in progress. Try again shortly.",
-                                headers={"Retry-After": "2"})
-        in_flight.add(game_id)
+
+        def authorized_game():
+            return _detail(request, runtime, guest_id, game_id, preview=True)[0]
+
+        return await match_preview(runtime, game_id, since, authorized_game)
+
+
+async def match_preview(runtime, game_id, since, authorized_game):
+    # The two transports share one limit, never a cached image or a packet.
+    in_flight = runtime.match_preview_requests
+    game = authorized_game()
+    snapshot_id = _snapshot_id(game)
+    if since == snapshot_id:
+        return private_json({"game": game, "snapshot_id": snapshot_id, "unchanged": True})
+    if game_id in in_flight or len(in_flight) >= 2:
+        raise HTTPException(429, "A board preview is already in progress. Try again shortly.",
+                            headers={"Retry-After": "2"})
+    in_flight.add(game_id)
+    try:
+        actor = runtime._game_actor(game_id)
         try:
-            actor = runtime._game_actor(game_id)
-            try:
-                packet = await _preview_packet(runtime, game, actor)
-            except (GameActorClosed, GameActorUnavailable, KeyError, OSError, ValueError, sqlite3.DatabaseError):
-                raise HTTPException(409, _UNAVAILABLE) from None
-            # Do not hold a read transaction while waiting for the actor or
-            # disk. A concurrent logout, demotion or timeline swap wins.
-            current, _ = _detail(request, runtime, guest_id, game_id, preview=True)
-            if runtime._game_actor(game_id) is not actor or _snapshot_id(current) != snapshot_id:
-                raise HTTPException(409, _UNAVAILABLE)
-            board = _public_board(packet, current)
-            return private_json({"game": current, "snapshot_id": snapshot_id, "packet": board})
-        finally:
-            in_flight.discard(game_id)
+            packet = await _preview_packet(runtime, game, actor)
+        except (GameActorClosed, GameActorUnavailable, KeyError, OSError, ValueError, sqlite3.DatabaseError):
+            raise HTTPException(409, _UNAVAILABLE) from None
+        # Do not hold a read transaction while waiting for the actor or
+        # disk. A concurrent logout, demotion or timeline swap wins.
+        current = authorized_game()
+        if runtime._game_actor(game_id) is not actor or _snapshot_id(current) != snapshot_id:
+            raise HTTPException(409, _UNAVAILABLE)
+        board = _public_board(packet, current)
+        return private_json({"game": current, "snapshot_id": snapshot_id, "packet": board})
+    finally:
+        in_flight.discard(game_id)

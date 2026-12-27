@@ -30,7 +30,9 @@ class _CredentialAccessFilter(logging.Filter):
         if not isinstance(args, tuple) or len(args) != 5 or not isinstance(args[2], str):
             return True
         path = args[2].partition("?")[0]
-        if _SHARED_DECK_TOKEN_PATH.fullmatch(path):
+        if path.startswith("/api/v1/operator"):
+            path = "/api/v1/operator/[redacted]"
+        elif _SHARED_DECK_TOKEN_PATH.fullmatch(path):
             path = "/shared-deck/[redacted]"
         elif path.rstrip("/") == "/api/v1/system/restart":
             path = "/api/v1/system/restart"
@@ -151,6 +153,7 @@ def main() -> None:
         raise SystemExit(serve_worker(
             Path(restart_receipt), host=args.host, port=args.port, ws_max_size=MAX_INBOUND_WEBSOCKET_MESSAGE_BYTES,
             log_config=_access_log_config(), lifespan="on",
+            **({"proxy_headers": False} if os.environ.get("MTG_MATCH_OPERATOR_SHA256") else {}),
         ))
     uvicorn.run(
         "server.app:create_app",
@@ -160,6 +163,7 @@ def main() -> None:
         reload=args.reload,
         ws_max_size=MAX_INBOUND_WEBSOCKET_MESSAGE_BYTES,
         log_config=_access_log_config(),
+        **({"proxy_headers": False} if os.environ.get("MTG_MATCH_OPERATOR_SHA256") else {}),
     )
 
 

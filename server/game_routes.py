@@ -181,17 +181,12 @@ def _register_game_lifecycle_routes(app: FastAPI) -> None:
     ) -> dict[str, Any]:
         guest_id, token = guest["guest_id"], _bearer(request) or ""
 
-        def admit() -> bool:
-            moderator = runtime.game_control_access(game_id, guest_id, token, "match.pause", actor=actor)
-            runtime.rewinds.hold(game_id)
-            return moderator
+        def admit(actor) -> None:
+            runtime.game_control_access(game_id, guest_id, token, "match.pause", actor=actor)
 
         try:
             moderator = runtime.game_control_access(game_id, guest_id, token, "match.pause")
-            actor = await runtime.actor(game_id)
-            result = await actor.pause(body.reason, admit=admit)
-            if result["changed"]:
-                runtime.hub.notify(game_id)
+            result = await runtime.pause_game(game_id, body.reason, admit=admit)
             if moderator:
                 try:
                     runtime.store.game_membership(game_id, guest["guest_id"])
