@@ -483,6 +483,10 @@ def effect_descriptor_capability_dependencies(effect, registered):
 
 def _domain_capabilities(operation):
     # Handler registration alone cannot authorize these descriptors.
+    if operation == "return_uncast_random_hand_exile":
+        from ..rules.random_hand_exile_cast import DEPENDENCIES
+
+        return DEPENDENCIES
     if operation in {"heal", "time_travel"}:
         return (f"keyword_action.{operation}",)
     if operation == "end_combat":

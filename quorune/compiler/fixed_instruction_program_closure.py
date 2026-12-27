@@ -164,6 +164,7 @@ def is_closed_fixed_instruction_program(program):
 
 
 def _declared_instruction_closure(program) -> bool | None:
+    from ..rules.random_hand_exile_cast import CAPABILITY as RANDOM_HAND_EXILE, runtime_dependencies as random_hand_exile_dependencies
     from ..rules.sacrifice_lesser_return import CAPABILITY as SACRIFICE_RETURN, original_sacrifice_return_program
     from ..rules.opponent_land_prefix import CAPABILITY as OPPONENT_PREFIX, opponent_land_prefix_dependencies
     from ..rules.convoked_connive import CAPABILITY as CONVOKED_CONNIVE, program_dependencies as convoked_connive_dependencies
@@ -182,6 +183,7 @@ def _declared_instruction_closure(program) -> bool | None:
             (DEPARTING_TOKEN, departing_attacking_token_dependencies), (FIRST_TAP_UNTAP, first_tap_untap_dependencies),
             (POSSIBILITY_STORM_CAPABILITY, storm_dependencies),
             (LEGENDARY_HAND_REVEAL, legendary_hand_reveal_dependencies), (OPPOSING_TOKEN_COPY, opposing_token_copy_dependencies),
+            (RANDOM_HAND_EXILE, random_hand_exile_dependencies),
             (SACRIFICE_RETURN, original_sacrifice_return_program),
             (OPPONENT_PREFIX, opponent_land_prefix_dependencies), (CONVOKED_CONNIVE, convoked_connive_dependencies)):
         if capability in program.capability_dependencies:

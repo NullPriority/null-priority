@@ -79,6 +79,7 @@ EFFECT_FAMILY_CONTRACTS = (
                 "exile_opponents_graveyards_for_turn_cast",
                 "exile_for_linked_loyalty_emblem",
                 "return_opponents_graveyard_exile_pool",
+                "return_uncast_random_hand_exile",
                 "exile_top_library_card",
                 "linked_exile_return",
                 "return_linked_exiled_objects",
