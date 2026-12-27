@@ -1069,16 +1069,20 @@ class CommanderEngine(
             raise GameRuleError("No active players remain")
         if seat not in self.state.turn_order:
             raise GameRuleError("Unknown turn order anchor")
-        index = self.state.turn_order.index(seat)
-        for offset in range(1, len(self.state.turn_order) + 1):
-            candidate = self.state.turn_order[(index + offset) % len(self.state.turn_order)]
+        from .turn_direction import directed_roster
+
+        order = directed_roster(self.state)
+        index = order.index(seat)
+        for offset in range(1, len(order) + 1):
+            candidate = order[(index + offset) % len(order)]
             if self.state.players[candidate].in_game:
                 return candidate
         return active[0]
 
     def apnap_order(self) -> list[str]:
-        from .turn_priority_model import apnap_participants
-        return list(apnap_participants(self.state.turn_order, self.active_seats, self.state.active_player))
+        from .turn_direction import decision_order
+
+        return list(decision_order(self.state, self.active_seats, self.state.active_player))
 
     # ------------------------------------------------------------------
     # Zone movement, draw, and knowledge

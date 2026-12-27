@@ -1199,6 +1199,7 @@ class GameState:
     influence_snapshot: InfluenceSnapshot | None = None
     planar_table: PlanarTable | None = field(default=None, repr=False)
     departed_life: dict[str, int] = field(default_factory=dict)
+    turn_reversal_count: int = 0
 
     @staticmethod
     def _life_history(values, players):
@@ -1210,6 +1211,9 @@ class GameState:
         return dict(values)
 
     def __post_init__(self) -> None:
+        from .turn_direction import checked_count
+
+        checked_count(self.turn_reversal_count)
         if isinstance(self.config, GameConfig):
             self.config.validate_seating(self.turn_order, self.players)
 
@@ -1234,11 +1238,14 @@ class GameState:
         return checkpoint_range(self)
 
     def _turn_schedule_fields(self) -> dict[str, Any]:
+        from .turn_direction import direction_fields
+
         saga_intrinsic_ability_version(self.saga_intrinsic_ability_version)
         rad_version = rad_trigger_version(self.rad_trigger_version)
         departed_turn_version = self._departed_turn_boundary_version(self.departed_turn_boundary_version)
         return {
             "turn_order": list(self.turn_order),
+            **direction_fields(self.turn_reversal_count),
             "current_turn": self.current_turn.to_dict() if self.current_turn else None,
             "last_normal_turn_player": self.last_normal_turn_player,
             **({"saga_intrinsic_ability_version": self.saga_intrinsic_ability_version}
@@ -1527,6 +1534,7 @@ class GameState:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "GameState":
+        from .turn_direction import read_direction
         from .mana_provenance import mana_origin_lots
 
         from .rules.batched_entry_choices import read_entry_timestamp_version
@@ -1605,6 +1613,7 @@ class GameState:
             deck_names=dict(data["deck_names"]),
             commander_oracle_ids={seat: list(ids) for seat, ids in data["commander_oracle_ids"].items()},
             turn_order=list(data["turn_order"]),
+            turn_reversal_count=read_direction(data),
             current_turn=(TurnEntry.from_dict(data["current_turn"]) if data.get("current_turn") else None),
             last_normal_turn_player=data.get("last_normal_turn_player"),
             spell_mana_counts_version=spell_mana_counts_version(data.get('spell_mana_counts_version')),

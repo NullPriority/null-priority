@@ -22,6 +22,11 @@ def special_or_modal_node_capabilities(
     *, effects, target_schema, mechanics, mechanic_values, cost_schema, modal_mechanics, modal_resolver,
 ):
     """Dispatch complete owned shapes, including a closed rejection for an invalid Saga grant."""
+    from .extra_turn_shapes import turn_reversal_dependencies
+
+    reversal = turn_reversal_dependencies(effects, target_schema, mechanic_values, cost_schema)
+    if reversal is not None:
+        return reversal
     from .controller_damage_redirection import redirection_node_capabilities
     from .paid_sacrifice_copy import paid_sacrifice_copy_node_capabilities
     from .owner_departure_tokens import OWNER_DEPARTURE_TOKEN_FIELD, owner_departure_token_node_capabilities
