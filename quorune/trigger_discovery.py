@@ -561,6 +561,13 @@ def semantic_intervening_condition_matches(
 
     from .rules.linked_play_damage import matches, reader_pair
 
+    from .rules import nontoken_entry_copy
+
+    if nontoken_entry_copy.MECHANIC in program.coverage:
+        try:
+            return nontoken_entry_copy.recheck(host, program, source_object_id, context)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise GameRuleError(str(exc)) from exc
     if pair := reader_pair(program):
         return matches(host, source_object_id, context.get("source_logical_object_id"), pair, context)
     if EXPLORE_SETTLE_CAPABILITY in program.capability_dependencies:

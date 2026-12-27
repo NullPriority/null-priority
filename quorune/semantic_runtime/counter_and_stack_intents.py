@@ -198,6 +198,7 @@ class PlaceCountersOnSetIntent:
     source_and_subtype_identity: tuple[str, str] | None = None
     declared_attack_members: tuple[tuple[str, str], ...] | None = None
     paired_loyalty_includes_source: bool = False
+    rules_name: str | None = None
 
     def __post_init__(self) -> None:
         normalized = (
@@ -209,6 +210,16 @@ class PlaceCountersOnSetIntent:
         if not isinstance(self.spec, AffectedPermanentSetSpec):
             raise ValueError("Counter-set intents require a typed affected set")
         native.validate_counter_set_price_and_source(self.amount, self.source_ref, self.spec.exclude_source)
+        if self.rules_name is not None:
+            from ..counter_placement_sets import controlled_counter_subjects
+
+            if (type(self.rules_name) is not str or not self.rules_name.strip()
+                    or self.rules_name != self.rules_name.strip() or normalized != "+1/+1"
+                    or self.spec != controlled_counter_subjects("creature")
+                    or self.paired_loyalty_source is not None or self.paired_loyalty_includes_source
+                    or self.source_and_subtype_identity is not None or self.declared_attack_members is not None
+                    or type(self.amount) is not int or self.amount <= 0 or not self.source_ref):
+                raise ValueError("Named placement requires a single controlled creature cohort")
         members = validate_counter_set_recipient_authority(self, normalized)
         object.__setattr__(self, "declared_attack_members", members)
         object.__setattr__(self, "counter_name", normalized)

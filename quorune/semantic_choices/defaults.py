@@ -379,6 +379,10 @@ def _opening_semantic_choice_handlers():
 
 def _board_and_counter_choice_handlers():
     """Register scalar, library, battlefield, stack, token, and counter choice handlers."""
+    from ..rules.saga_chapter_grants import SagaCreatureCohortHandler
+    from ..rules.sectors import SectorInstruction
+    from .sector_selection import SectorSelectionHandler
+
     return (
         *SCALAR_CHOICE_HANDLERS,
         CreatureParityExileHandler(),
@@ -414,6 +418,9 @@ def _board_and_counter_choice_handlers():
         EquipmentSearchAttachmentHandler(),
         OtherCreatureStatCounterSetHandler(),
         *_native_battlefield_choices(),
+        SectorSelectionHandler(SectorInstruction.COUNTER),
+        SectorSelectionHandler(SectorInstruction.DESTROY),
+        SagaCreatureCohortHandler(),
         CapturedDrawKeywordGrantHandler(),
         CapturedCounterKeywordGrantHandler(),
         *SCRY_CHOICE_HANDLERS,

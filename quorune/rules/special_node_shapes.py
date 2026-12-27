@@ -80,6 +80,16 @@ def special_or_modal_node_capabilities(
     )
     if paid_copy is not None:
         return paid_copy
+    from .saga_chapter_grants import COHORT_OPERATION, saga_cohort_dependencies
+
+    if any(effect.get("op") == COHORT_OPERATION for effect in effects):
+        if (len(effects) != 1 or target_schema is not None or cost_schema is not None
+                or "cr-611-continuous-effects" not in mechanics):
+            return ()
+        try:
+            return saga_cohort_dependencies(effects[0])
+        except (TypeError, ValueError, KeyError):
+            return ()
     if SAGA_CHAPTER_GRANT_MECHANIC in mechanics:
         required = saga_chapter_grant_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema,
@@ -972,6 +982,13 @@ def special_node_capabilities(*,effects,target_schema,mechanics,cost_schema=None
     if (random_result := random_result_node_capabilities(effects, target_schema, mechanics, cost_schema)) is not None:
         return random_result
 
+    from . import nontoken_entry_copy, source_death_named_counters
+
+    for owner in (nontoken_entry_copy, source_death_named_counters):
+        if owner.MECHANIC in mechanics or any(owner.FIELD in effect for effect in effects):
+            if cost_schema is not None or target_schema is not None:
+                return ()
+            return owner.node_dependencies(effects, target_schema, mechanics)
     if DEATH_COUNTER_SET_MECHANIC in mechanics:
         return (source_death_legendary_counter_node_dependencies(effects, target_schema, mechanics)
                 if cost_schema is None else ())
@@ -1280,6 +1297,7 @@ def _load_special_node_covered_mechanics_cache():
     from .opposing_owner_entry_life import OPPOSING_OWNER_ENTRY_LIFE_CAPABILITY, OPPOSING_OWNER_ENTRY_LIFE_MECHANIC
     from .owned_commander_amount import OWNED_COMMANDER_AMOUNT_CAPABILITY, OWNED_COMMANDER_AMOUNT_MECHANIC
     from .departure_counter_copy import DEPARTURE_COUNTER_COPY_CAPABILITY, DEPARTURE_COUNTER_COPY_MECHANIC
+    from . import nontoken_entry_copy, source_death_named_counters
     from .source_death_legendary_counters import CAPABILITY as DEATH_COUNTER_SET_CAPABILITY, MECHANIC as DEATH_COUNTER_SET_MECHANIC
     from .temporary_declaration_restrictions import SOURCE_CONTROLLED_BLOCK_CAPABILITY, SOURCE_CONTROLLED_BLOCK_MECHANIC
     from .untap_tap_damage_grant import CAPABILITY as UNTAP_TAP_DAMAGE_CAPABILITY, MECHANIC as UNTAP_TAP_DAMAGE_MECHANIC
@@ -1311,6 +1329,8 @@ def _load_special_node_covered_mechanics_cache():
         **_rolled_result_mechanics(),
         CAST_COIN_CAPABILITY: CAST_COIN_MECHANIC,
         DEPARTURE_COUNTER_COPY_CAPABILITY: DEPARTURE_COUNTER_COPY_MECHANIC,
+        nontoken_entry_copy.CAPABILITY: nontoken_entry_copy.MECHANIC,
+        source_death_named_counters.CAPABILITY: source_death_named_counters.MECHANIC,
         DEATH_COUNTER_SET_CAPABILITY: DEATH_COUNTER_SET_MECHANIC,
         COMBAT_PREVENTION_DRAW_CAPABILITY: TEMPORARY_QUOTED_GRANT_MECHANIC,
         "continuous.ability.temporary_each_color_protection": TEMPORARY_QUOTED_GRANT_MECHANIC,
@@ -1365,6 +1385,12 @@ def special_node_covered_mechanics(supplied):
 
 def _special_case_covered_mechanics(PAID_SACRIFICE_COPY_CAPABILITY, TEMPORARY_LAND_MANA_GRANT_CAPABILITY, TEMPORARY_QUOTED_GRANT_MECHANIC, mapping, supplied):
     covered = {mechanic for capability, mechanic in mapping.items() if capability in supplied}
+    from .saga_chapter_grants import COHORT_CAPABILITY
+
+    if COHORT_CAPABILITY in supplied:
+        covered.add("cr-611-continuous-effects")
+    if {"state.sector.space_sculptor", "planeswalker.space_sculptor.sector_abilities"} <= set(supplied):
+        covered.add("space sculptor")
     if {"continuous.resolution.fixed_characteristics_until_end_of_turn",
         "continuous.resolution.declaration_rules_until_end_of_turn", "target.revalidate_resolution"} <= set(supplied):
         covered.add("temporary-block-subtype")

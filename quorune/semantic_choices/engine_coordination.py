@@ -158,6 +158,13 @@ class SemanticChoiceCoordinationMixin(
         stack_item: StackItem | None = None,
     ) -> SnapshotSemanticChoiceQuery:
         """Materialize immutable facts under the instruction's visibility scope."""
+        from .sector_selection import SECTOR_CHOICES, sector_query
+
+        if effect is not None and effect.get("op") in SECTOR_CHOICES:
+            return sector_query(
+                self, actor=actor, stack_item=stack_item, effect=effect, response=response,
+            )
+
 
         from ..discard_effect_origin import origin_for_resolving_hand_choice
         from ..dungeon_progress import DUNGEON_VENTURE_FIELD, DungeonJourney
@@ -509,6 +516,10 @@ class SemanticChoiceCoordinationMixin(
             handler, continuation = registry.decode_continuation(
                 {key: value for key, value in decision.continuation.items() if key != CONTROL_FIELD}
             )
+            from .sector_selection import SECTOR_CHOICES, validate_sector_decision
+
+            if handler.operation in SECTOR_CHOICES:
+                validate_sector_decision(decision, continuation)
         except SemanticChoiceError as exc:
             raise GameRuleError(str(exc)) from exc
         from .completed_choice import choice_parent

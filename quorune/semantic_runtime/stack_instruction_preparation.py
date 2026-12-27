@@ -446,6 +446,18 @@ def _prepare_rolled_resolution(host, item, raw_effect, instruction_pointer):
 
 
 def _prepare_immediate_source_bound(host, item, raw_effect):
+    from ..rules.sectors import SectorInstruction
+
+    if raw_effect.get("op") == SectorInstruction.BLOCK.value:
+        from ..semantic_choices.model import SemanticChoiceError
+        from ..semantic_choices.sector_selection import resolve_sector_block
+
+        try:
+            resolve_sector_block(host, item, raw_effect, actor=item.controller)
+        except (SemanticChoiceError, TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+        return True, None
+
     from ..extra_combat_model import uses_equipped_first_combat
     from ..rules.event_optional_draw_shapes import EVENT_OPTIONAL_DRAW_FIELD, TABLE_DRAW_LIFE_PHASE, TABLE_DRAW_LIFE_VERSION
     from ..rules.first_multicolored_cast_draw import FIELD as FIRST_MULTICOLORED_DRAW, bind_first_multicolored_draw
