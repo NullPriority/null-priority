@@ -1,0 +1,225 @@
+"""Offline cohort planning and routing. No discovery, execution or acceptance."""
+from collections import defaultdict
+from hashlib import sha256
+import json
+import math
+import re
+
+
+def _need(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+def _name(value):
+    _need(isinstance(value, str) and value.strip() == value and value, "missing identity")
+    return value
+
+
+def _list(values):
+    _need(isinstance(values, list) and values, "expected nonempty list")
+    return values
+
+
+def _number(value, integer=False):
+    _need((type(value) is int or (not integer and type(value) is float))
+          and math.isfinite(value) and value >= 0, "bad measurement")
+    return value
+
+
+def _source(cards, config, key):
+    value = _name(config.get(key, cards[0].get(key)))
+    _need(re.fullmatch("[0-9a-f]{40}|[0-9a-f]{64}", value)
+          and all(c.get(key, value) == value for c in cards)
+          and (key in config or all(key in c for c in cards)), "missing or mixed " + key)
+    return value
+
+
+def _selector(raw):
+    name = _name(raw).removeprefix("tests.")
+    _need(all(s.isidentifier() for s in name.split(".")), "bad selector")
+    return name
+
+
+def _method(name):
+    parts = name.split(".")
+    return len(parts) >= 3 and parts[-1].startswith("test_")
+
+
+def _index(inventory):
+    names = [_selector(s) for s in _list(inventory)]
+    _need(len(names) == len(set(names)) and all(map(_method, names)), "bad inventory")
+    prefixes = defaultdict(list)
+    for name in names:
+        parts = name.split(".")
+        for count in range(len(parts) - 2, len(parts) + 1):
+            prefixes[".".join(parts[:count])].append(name)
+    return prefixes
+
+
+def _expand(selector, inventory):
+    if inventory is None:
+        _need(_method(selector), "broad selector needs a closed inventory")
+        return [selector]
+    return _list(inventory.get(selector))
+
+
+def _capacity(resources, config, history):
+    r = resources
+    limits = [_number(v, True) for v in
+              (r["cpu"], r["slots"], config.get("max_processes", 8))]
+    for free, peak in (("physical_free_gib", "peak_gib"), ("commit_free_gib", "peak_commit_gib")):
+        cost = _number(r[peak])
+        _need(cost > 0, "missing peak")
+        limits.append(math.floor((_number(r[free]) - max(2, _number(config.get("reserve_gib", 2)))
+                                  - _number(config.get("margin_gib", 1))) / cost))
+    cap = max(0, min(limits))
+    # Compare like-for-like cohorts. Prefer fewer processes on equal throughput.
+    rates = defaultdict(list)
+    for sample in history.get("samples", []):
+        n = _number(sample["processes"], True)
+        rate = _number(sample["cases_per_second"])
+        if 0 < n <= cap:
+            rates[n].append(rate)
+    return max(rates, key=lambda n: (sum(rates[n]) / len(rates[n]), -n)) if rates else cap
+
+
+def _owners(cards, config):
+    owners = defaultdict(set)
+    workers = {}
+    indexes = {}
+    exclusive = set()
+    catalogs = _list(config.get("catalogs", ["compact", "pinned"]))
+    _need(len(set(catalogs)) == len(catalogs), "duplicate catalog")
+    for card in cards:
+        oid = _name(card["oracle_id"]).casefold()
+        _need(oid not in workers, "duplicate oracle_id")
+        workers[oid] = dict(worker=_name(card["worker"]),
+                            write_paths=sorted({_name(p) for p in _list(card["write_paths"])}))
+        for item in _list(card["tests"]):
+            spec = dict(selector=item) if isinstance(item, str) else item
+            name = _selector(spec["selector"])
+            env = _name(spec.get("environment", config.get("environment", "default")))
+            alone = spec.get("exclusive", False)
+            _need(type(alone) is bool, "bad isolation flag")
+            lanes = [spec["catalog"]] if "catalog" in spec else catalogs
+            for lane in lanes:
+                _need(_name(lane) in catalogs, "unexpected catalog")
+                if "inventory" in config and (lane, env) not in indexes:
+                    indexes[lane, env] = _index(config["inventory"][lane][env])
+                methods = indexes.get((lane, env))
+                for s in _expand(name, methods):
+                    if s.startswith("local."):
+                        gate = "compact" if s.split(".")[-1].startswith("test_compact_") else "pinned"
+                        _need(lane == gate, "provide the correct local gate catalog")
+                    owners[lane, env, s].add(oid)
+                    if alone or s.startswith("local."):
+                        exclusive.add((lane, env, s.rsplit(".", 2)[0]))
+    return owners, workers, exclusive
+
+
+def plan(cards, config, *, resources, history=None):
+    """Return a frozen-source schedule. Invalid or incomplete inputs are rejected."""
+    head = _source(_list(cards), config, "head")
+    tree = _source(cards, config, "tree")
+    history = history or {}
+    attempt = _name(config.get("attempt", "initial"))
+    n = _capacity(resources, config, history)
+    owners, workers, exclusive = _owners(cards, config)
+    group = config.get("group_by", "module")
+    _need(group in ("module", "class"), "bad grouping")
+    batches = defaultdict(lambda: defaultdict(list))
+    for lane, env, s in sorted(owners):
+        module = s.rsplit(".", 2)[0]
+        alone = (lane, env, module) in exclusive
+        key = module if alone or group == "module" else s.rsplit(".", 1)[0]
+        batches[lane, env, alone][key].append(s)
+    tasks, stages = [], []
+    for (lane, env, alone), groups in sorted(batches.items(), key=lambda pair: not pair[0][2]):
+        profile = history.get("timings", {}).get(lane, {}).get(env, {})
+        times = profile.get("seconds", {})
+        setup = profile.get("setup", {})
+        costs = {key: _number(setup.get(key, 0)) + sum(
+            _number(times.get(s, config.get("cold_seconds", 4.25))) for s in values)
+            for key, values in groups.items()}
+        bins = [dict(seconds=0, selectors=[]) for _ in range(
+            len(groups) if alone else min(len(groups), max(n, 1)))]
+        for index, key in enumerate(sorted(groups, key=lambda k: (-costs[k], k))):
+            row = bins[index] if alone else min(bins, key=lambda b: (b["seconds"], len(b["selectors"])))
+            row["seconds"] += costs[key]
+            row["selectors"].extend(groups[key])
+        stage = []
+        for row in bins:
+            ids = {s: sorted(owners[lane, env, s]) for s in row["selectors"]}
+            row.update(catalog=lane, environment=env, exclusive=alone, owners=ids)
+            payload = [attempt, head, tree, lane, env, alone, ids, workers]
+            row["task_id"] = sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+            tasks.append(row)
+            if alone:
+                stages.append([row["task_id"]])
+            else:
+                stage.append(row["task_id"])
+        if stage:
+            stages.append(stage)
+    return dict(head=head, tree=tree, attempt=attempt, processes=n, tasks=tasks, stages=stages if n else [],
+                cards=workers, status="ready" if n else "blocked")
+
+
+def _check(task, receipts, source):
+    expected = task["selectors"]
+    if len(receipts) != 1:
+        return "duplicate_receipt" if receipts else "missing_receipt", expected
+    result = receipts[0]
+    if any(result.get(k) != v for k, v in source.items()):
+        return "stale_source", expected
+    if any(result.get(k) != task[k] for k in ("catalog", "environment")):
+        return "wrong_context", expected
+    if result.get("status") not in ("pass", "fail"):
+        return "setup_or_execution_error", expected
+    cases = result.get("cases")
+    if not isinstance(cases, list) or any(not isinstance(c, dict) or
+            not isinstance(c.get("selector"), str) for c in cases):
+        return "bad_cases", expected
+    by_id = {c["selector"]: c.get("status") for c in cases}
+    if len(by_id) != len(cases) or set(by_id) != set(expected):
+        return "case_inventory_mismatch", expected
+    failed = [s for s in expected if by_id[s] != "pass"]
+    if (bool(failed) != (result["status"] == "fail")
+            or any(status not in ("pass", "fail") for status in by_id.values())):
+        return "invalid_outcome", expected
+    return "failed_case", failed
+
+
+def route(plan, results):
+    """Route complete task receipts against a trusted plan for the current source."""
+    receipts = defaultdict(list)
+    known = {t["task_id"] for t in plan["tasks"]}
+    _need(known and len(known) == len(plan["tasks"]), "invalid task inventory")
+    error = None
+    for r in results:
+        if not isinstance(r, dict) or not isinstance(r.get("task_id"), str) or r["task_id"] not in known:
+            error = "unknown_receipt"
+        else:
+            receipts[r["task_id"]].append(r)
+    if plan["status"] != "ready":
+        error = "no_capacity"
+    cards = {oid: dict(info, status="pass", failures=[]) for oid, info in plan["cards"].items()}
+    source = {k: plan[k] for k in ("head", "tree")}
+    failures, rerun = [], []
+    for task in plan["tasks"]:
+        tid = task["task_id"]
+        reason, selectors = ((error, task["selectors"]) if error else
+                             _check(task, receipts[tid], source))
+        if not selectors:
+            continue
+        context = {k: task[k] for k in ("catalog", "environment", "exclusive")}
+        rerun.append(dict(context, selectors=selectors))
+        for s in selectors:
+            ids = task["owners"][s]
+            failures.append(dict(context, task_id=tid, selector=s, reason=reason,
+                                 oracle_ids=ids, workers=sorted({cards[i]["worker"] for i in ids})))
+            for oid in ids:
+                cards[oid]["status"] = "blocked"
+                cards[oid]["failures"].append(len(failures) - 1)
+    return dict(source, status="blocked" if failures else "pass", cards=cards,
+                failures=failures, rerun=rerun)

@@ -76,9 +76,9 @@ class FactoryAdmission(unittest.TestCase):
 
     def test_measured_memory_admits_only_factory_handoffs(self):
         f = self.f
-        sample = governor.evaluate_model(25, 7.9, 80, 0, 8, 16, 1, .2, .55, False, False)
+        sample = governor.evaluate_model(25, 3.9, 80, 0, 8, 16, 1, .2, .55, False, False)
         self.assertTrue(sample["model_only"])
-        self.assertEqual("amber", governor.evaluate(25, 7.9, 80, 0, 8, 16, 1)["state"])
+        self.assertEqual("red", governor.evaluate(25, 1.99, 80, 0, 8, 16, 1)["state"])
         f.context["governor"] = json.loads(json.dumps(sample))
         with self.assertRaisesRegex(ValueError, "author-only"):
             f.decision()
@@ -88,7 +88,7 @@ class FactoryAdmission(unittest.TestCase):
         self.assertEqual({"PROPOSE_HANDOFF"}, {a["kind"] for a in row["actions"]})
 
     def test_model_gate_recomputes_headroom_and_streak(self):
-        sample = governor.evaluate_model(25, 6.8, 80, 0, 8, 16, 1, .2, .55, False, False)
+        sample = governor.evaluate_model(25, 2.8, 80, 0, 8, 16, 1, .2, .55, False, False)
         self.assertEqual(1, governor._model_slots(sample))
         for change in (dict(green_streak=1), dict(reserve_gib=0), dict(model_gib=None),
                        dict(model_gib=True), dict(model_gib=.7), dict(available_gib=5.9),
@@ -98,10 +98,21 @@ class FactoryAdmission(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 governor._model_slots({**sample, **change})
         with self.assertRaises(ValueError):
-            governor._model_slots({**governor.evaluate(25, 7.9, 80, 0, 8, 16, 1),
+            governor._model_slots({**governor.evaluate(25, 1.99, 80, 0, 8, 16, 1),
                                    "state": "green", "model_max_add": 1})
         legacy = governor.evaluate(25, 20, 80, 0, 8, 16, 1)
         self.assertEqual(2, governor._model_slots(dict(legacy, model_max_add=8)))
+
+    def test_original_model_receipt_stays_on_its_recorded_policy(self):
+        old = dict(state="green", hold=False, green_streak=2, cpu_pct=25, available_gib=7.9,
+                   after_reserve_gib=7.9 - (.2 + 3 * .55), disk_gib=80, queue=0, active=8,
+                   limit=16, max_add=0, quota=False, reserve_gib=.2, model_gib=.55,
+                   model_only=True, model_max_add=3)
+        self.assertEqual(3, governor._model_slots(old))
+        with self.assertRaises(ValueError):
+            governor._model_slots(dict(old, model_max_add=4))
+        with self.assertRaises(ValueError):
+            governor._model_slots(dict(old, available_gib=3.9, after_reserve_gib=3.9 - (.2 + 3 * .55)))
 
     def test_pressure_invalidates_pending_approval(self):
         self.transition("active")

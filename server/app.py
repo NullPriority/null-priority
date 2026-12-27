@@ -91,7 +91,7 @@ from .profile_metrics import ProfileMetrics
 from .precon_catalog import PreconCatalog
 from .profile_social import initialize_profile_social, register_profile_social_routes
 from .room_deck_routes import register_room_deck_routes
-from .room_presence import initialize_room_presence, maintain_lobby_leases, register_room_presence_routes
+from .room_presence import initialize_room_presence, maintain_lobby_leases, register_room_presence_routes, send_discord_invites
 from .room_routes import register_room_routes
 from .deck_artwork_batch import DEFAULT_BATCH_REQUEST_LIMIT
 from .deck_artwork import ArtworkStore
@@ -125,12 +125,13 @@ from .spectator_admission_routes import register_spectator_admission_routes
 from .spectator_delay import SpectatorDelay, may_publish_public_spectator_result
 from .spectator_share_routes import register_spectator_share_routes
 from .system_accounts import register_system_account_routes
-from .permissions import effective_permissions
+from .permissions import effective_permissions, player_controls
 from .user_admin import register_user_admin_routes
 from .table_emotes import register_table_emote_routes
 from .turn_clock import TurnClockRegistry
 from .turn_clock_routes import register_turn_clock_routes
 from .store import (
+    _active_session,
     RoomStartSpec,
     ServerStore,
     StoreConflict,
@@ -489,7 +490,7 @@ class ServerRuntime:
         )
         self.turn_clocks = TurnClockRegistry()
         self.spectator_delay = SpectatorDelay(self.store, self.hub, extras=self._delayed_readouts)
-        self.game_reconnects = GameReconnectPresence(self.hub.notify)
+        self.game_reconnects = GameReconnectPresence(self._reconnect_changed)
         self.codex_lobby = CodexLobby(settings.codex_pilots, self.store, self.hub)
         self._game_loads: dict[str, tuple[asyncio.Lock, int]] = {}
         self._recovering_games: dict[str, dict[str, PriorityWindowHolds]] = {}
@@ -500,6 +501,11 @@ class ServerRuntime:
         from .lesson_warmup import LessonPool
         self.lesson_pool = LessonPool()
         self._starting_games: set[asyncio.Task[tuple[GameService, BinaryIO]]] = set()
+
+    def _reconnect_changed(self, game_id: str) -> None:
+        if self.game_reconnects.reconnecting_occupants(game_id):
+            self.rewinds.hold(game_id)
+        self.hub.notify(game_id)
 
     def spawn(self, coroutine: Any, *, name: str) -> None:
         task = asyncio.create_task(coroutine, name=name)
@@ -640,7 +646,9 @@ class ServerRuntime:
                 opening.pop_all()
                 return service, lease
 
-    def game_control_access(self, game_id: str, guest_id: str, token: str, permission: str) -> bool:
+    def game_control_access(
+        self, game_id: str, guest_id: str, token: str, permission: str, *, actor: GameActor | None = None,
+    ) -> bool:
         with self.store._connection() as connection:
             try:
                 require_session(connection, guest_id, token)
@@ -649,17 +657,17 @@ class ServerRuntime:
             if permission == "match.resume":
                 from .site_controls import require_resumable
                 require_resumable(connection)
-            if permission in effective_permissions(connection, self.store, guest_id, game_id):
+            keys = effective_permissions(connection, self.store, guest_id, game_id)
+            if permission in keys:
                 return True
-        if permission == "match.pause":
-            self.store.require_game_owner(game_id, guest_id)
-        elif permission == "match.resume":
             member = self.store.game_summary(game_id, guest_id)
-            if not member["owner"] and member["seat"] is None:
-                raise StoreForbidden("Only seated players or the room owner can resume this game")
-        else:
-            raise StoreForbidden("Match abandonment requires moderator access")
-        return False
+            if (permission == "match.pause" and actor is not None and not member["owner"]
+                    and member["seat"] not in actor.service.session.state.active_seats()):
+                raise StoreForbidden("Only the host or players still in the match can stop it")
+            controls = player_controls(connection, self.store, guest_id, game_id, member, permissions=keys)
+            if {"match.pause": "player.pause", "match.resume": "player.resume"}.get(permission) not in controls:
+                raise StoreForbidden("You cannot use this match control")
+            return False
 
     def _game_actor(self, game_id: str) -> GameActor | None:
         try:
@@ -804,9 +812,53 @@ class ServerRuntime:
             finally:
                 self.hub.notify(game_id)
 
+    async def resume_game(self, game_id: str, *, admit: Callable[[], object]) -> GameActor:
+        seats = await asyncio.to_thread(self.store.game_codex_seats, game_id)
+        if seats:
+            self.codex_lobby.require_provider()
+        actor = await self.actor(game_id)
+        if seats:
+            await self.codex_lobby.resume(game_id, actor, seats, admit=admit)
+        elif (await actor.resume(admit=admit))["changed"]:
+            self.hub.notify(game_id)
+        return actor
+
     async def apply_game_rewind(self, game_id: str) -> None:
+        candidate = self.rewinds.resume_candidate(game_id)
         async with self._game_load_scope(game_id):
             await self._restore_game_rewind(game_id)
+        if not candidate:
+            return
+        proposal_id, guest_id = candidate.proposal_id, candidate.guest_id
+
+        def admit() -> None:
+            # Recheck at actor admission, including after any pilot handoff.
+            vote = self.rewinds.public_state(game_id) or {}
+            if (self.rewinds.resume_candidate(game_id) != candidate or vote.get("status") != "complete"
+                    or vote.get("timeline_id") != proposal_id
+                    or self.game_reconnects.seats_for_game(self.store, game_id)):
+                raise GameLifecycleConflict("The restored match needs manual resume")
+            seat, _ = self.rewinds.voters(game_id, guest_id)
+            with self.store._connection() as connection:
+                from .site_controls import require_resumable
+                require_resumable(connection)
+                if _active_session(connection, candidate.credential_hash)["guest_id"] != guest_id:
+                    raise StoreForbidden("The proposer session changed")
+                keys = effective_permissions(connection, self.store, guest_id, game_id)
+                if seat != vote["proposer"] or not {"player.rewind", "player.resume"} <= keys:
+                    raise StoreForbidden("The proposer cannot resume the restored match")
+
+        try:
+            admit()
+            await self.resume_game(game_id, admit=admit)
+        except (GameLifecycleConflict, StoreConflict, StoreForbidden, StoreNotFound, HTTPException,
+                GameActorUnavailable, GameActorClosed):
+            # The record was restored independently. Never retry an automatic
+            # resume later, when the reason for stopping may have changed.
+            self.hub.notify(game_id)
+        finally:
+            if self.rewinds.resume_candidate(game_id) == candidate:
+                self.rewinds.hold(game_id)
 
     async def abandon_game(
         self, game_id: str, reason: str, *, admit: Callable[[], object],
@@ -974,6 +1026,10 @@ class ServerRuntime:
         clock = self.turn_clocks.snapshot(game_id, lifecycle["turn_sequence"], lifecycle["status"])
         practice = practice_game_view(self.store, game_id, guest_id, lifecycle["state_revision"]) if control["owner"] else None
         rewind = self.rewinds.public_state(game_id, lifecycle.get("active_seats")) if not resident else None
+        controls = set()
+        if not resident and lifecycle["status"] in {"active", "paused"}:
+            with self.store._connection() as connection:
+                controls = player_controls(connection, self.store, guest_id, game_id, control)
         return {
             **control,
             **lifecycle,
@@ -983,11 +1039,17 @@ class ServerRuntime:
             **({"codex_seats": speeds} if speeds else {}),
             **({"reconnecting_seats": reconnecting} if reconnecting else {}),
             **({"turn_clock": clock} if clock is not None else {}),
-            "can_stop": bool(
-                not resident and control["owner"] and lifecycle["status"] == "active"
+            "can_stop": (
+                "player.pause" in controls and lifecycle["status"] == "active"
+                and (control["owner"] or control["seat"] in lifecycle.get("active_seats", ()))
+            ),
+            "can_rewind": (
+                "player.rewind" in controls and control["seat"] in lifecycle.get("active_seats", ())
+                and (lifecycle["status"] == "active"
+                     or (lifecycle.get("pause_reason") or {}).get("kind") == "administrative_stop")
             ),
             "can_resume": bool(
-                not resident and (control["owner"] or control["seat"] is not None)
+                "player.resume" in controls
                 and lifecycle["status"] == "paused"
                 and not self.store.matches_frozen()
                 and not self.rewinds.pending(game_id)
@@ -1178,6 +1240,7 @@ def _build_lifespan(
                     # checks or store a practice game until the player clicks.
                     if (resolved.static_dir / "index.html").is_file():
                         runtime.spawn(prepare_first_duel(runtime), name="prepare-first-duel")
+                    runtime.spawn(send_discord_invites(runtime.store), name="discord-invites")
                     runtime.spawn(maintain_lobby_leases(runtime.store), name="room-lobby-leases")
                     runtime.spawn(publish_pending_bug_reports(runtime.store), name="player-bug-reports")
                     runtime.spawn(maintain_unused_artwork(get_artwork_store()), name="artwork-retention")

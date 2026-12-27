@@ -19,12 +19,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import sys
 from uuid import UUID
-
-_legacy = Path(__file__).resolve().parents[2] / "null-priority-card-throughput" / "scripts"
-if _legacy.is_dir() and str(_legacy) not in sys.path:
-    sys.path.insert(0, str(_legacy))
 
 
 def capabilities(provider="codex"):

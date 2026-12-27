@@ -54,15 +54,7 @@ Each tested card has its exact source digest, complete clause-to-owner/source/ex
 
 Review covers the complete integrated diff, relevant source, every included card's full clauses and shared-owner effects. It identifies the candidate, reviewer, exact `full_diff_sha256`, `accept` verdict, per-card clause IDs, full note and nonempty invocation ID. All assigned workers, source/integration authors and the controller are excluded from independent review.
 
-Seal the actual reviewer route and require exact runtime agreement:
-
-| Provider | Required normalized route |
-| --- | --- |
-| OpenAI | `provider: openai`, `model_id: gpt-6.3-astra`, `effort: medium` |
-| Gemini | `provider: gemini`, `model_id: gemini-helium`, `effort: high` |
-| Claude | `provider: claude`, `family: opus`, resolved actual `model_id`, actual supported/effective `effort` |
-
-Claude bare aliases are not resolved model IDs. Use `runtime_default` only when the actual host/model has no supported effort override, preserving that limitation. The trusted adapter proves family resolution, availability and effective settings from real metadata; arbitrary matching labels cannot do so. Runtime agent and invocation must match that exact review and include hashed `raw_observation` for every provider. Prompts do not change running settings.
+Seal the exact [reviewer route](../scripts/provider_adapter.py) and require runtime agreement. Use the applicable adapter contract for [OpenAI](providers/openai.md), [Gemini](providers/gemini.md) or [Claude](providers/claude.md). Preserve historical routes and require fresh authority and qualification for any prospective change. Route syntax alone cannot establish native support. Match the agent and invocation to the review and include a hashed `raw_observation` from trusted metadata. Prompts cannot alter runtime settings.
 
 ## Invocation and atomic accounting
 
@@ -123,7 +115,7 @@ from independent source and gate policy before launching.
 After stream drain, call `collect_process` with the monitored process, frozen identities,
 start timestamp, raw log/report refs and ordered framework collection. Pin the capture
 with the same envelope, selected_attempts, job records, semantic_receipts, review and
-runtime refs. For Codex use `observe_codex` on the trusted reviewer rollout. Preserve
+runtime refs. Observe the original reviewer invocation through the qualified adapter. Preserve
 the raw records privately. Call `normalize(root, plan_ref, capture_ref, dispatch_ref)`
 with independently pinned refs, then reconcile its result with the assignment,
 current submissions and current target. Exceptions withhold the entire candidate.
@@ -171,8 +163,7 @@ monitor and call finish after termination. A failed job retains its execution
 directory. Use a new ID on every retry. Verification and normalization use the
 frozen worktree's interpreter. Preserve its virtual environment and source until
 completion. Keep standalone CLI checks separate and blocked for automatic promotion.
-The OpenAI runtime document must include the digest-bound rollout reference.
-Other providers require independent qualification.
+Require the adapter's digest-bound native evidence and independent qualification for each route.
 
 Append record events to the private phase ledger with run, wave, cohort, batch,
 attempt and role. Include execution IDs for jobs and response IDs for usage.

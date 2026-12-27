@@ -7,6 +7,9 @@ export type LobbyRoute =
   | { kind: "lobby" }
   | { kind: "gallery" }
   | { kind: "invite"; code: string }
+  | { kind: "invitation"; id: string }
+  | { kind: "friend-request"; id: string }
+  | { kind: "inbox" }
   | { kind: "public" }
   | { kind: "ai-games" }
   | { kind: "practice" }
@@ -49,6 +52,11 @@ export type LobbyNavigationGuard = (leave: (replaceFragment?: string) => void) =
 const INVITE_CODE = /^[A-Za-z0-9_-]{20,64}$/;
 
 export function parseLobbyRoute(hash: string): LobbyRoute {
+  if (hash === "#/inbox") return { kind: "inbox" };
+  const friend = /^#\/friend-requests\/([a-f0-9]{32})$/.exec(hash);
+  if (friend) return { kind: "friend-request", id: friend[1] };
+  const invitation = /^#\/invitations\/([a-f0-9]{32})$/.exec(hash);
+  if (invitation) return { kind: "invitation", id: invitation[1] };
   const code = hash.startsWith("#/invite/") ? hash.slice("#/invite/".length) : "";
   if (INVITE_CODE.test(code)) return { kind: "invite", code };
   const watch = /^#\/watch\/([0-9a-f]{32})$/.exec(hash);

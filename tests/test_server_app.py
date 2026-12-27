@@ -584,7 +584,7 @@ class ServerApplicationTests(unittest.TestCase):
         with patch("server.account_routes.exchange_discord_identity",
                    return_value=DiscordIdentity("123456789012345678", "Discord nickname")) as exchange:
             malformed = self.client.get(provider + "/callback",
-                params={"code": "fake-code", "state": "é" * len(first_state)}, follow_redirects=False)
+                params={"code": "fake-code", "state": "Ã©" * len(first_state)}, follow_redirects=False)
             self.assertEqual(422, malformed.status_code)
             self.assertEqual("no-store", malformed.headers["Cache-Control"])
             self.assertEqual("no-referrer", malformed.headers["Referrer-Policy"])
@@ -1638,7 +1638,7 @@ class ServerApplicationTests(unittest.TestCase):
 
         self.assertEqual(503, upload().status_code)
         # A controlled reader returns the transcript of only the received sanitized pixels.
-        transcript = (title, "Mountain", "Basic Land — Mountain", "({T}: Add {R}.)")
+        transcript = (title, "Mountain", "Basic Land â€” Mountain", "({T}: Add {R}.)")
         reader = Mock(return_value=PortraitReading(digest, (50, 70), transcript))
         with patch("server.deck_artwork_routes.windows_portrait_reader", return_value=reader):
             self.restart_client()
@@ -1799,7 +1799,7 @@ class ServerApplicationTests(unittest.TestCase):
                          self.client.get(first_path + "/status", headers=auth).json())
         first_image = self.client.get(first_path + "/image", headers=auth).json()
         self.assertEqual(fitted_draft, base64.b64decode(first_image["png"]))
-        self.assertIn("63 × 88 mm print trim", provider.edit_full_card.call_args.kwargs["prompt"])
+        self.assertIn("63 Ã— 88 mm print trim", provider.edit_full_card.call_args.kwargs["prompt"])
         self.assertEqual(409, self.client.put(first_path + "/review", headers=auth, json={
             **revision, "approved": True, **review, "image_sha256": first_image["image_sha256"],
         }).status_code)
@@ -1902,7 +1902,7 @@ class ServerApplicationTests(unittest.TestCase):
 
         face = {
             "name": "Reaper King", "mana_cost": "{2/W}{2/U}{2/B}{2/R}{2/G}",
-            "type_line": "Legendary Artifact Creature — Scarecrow", "power": "6", "toughness": "6",
+            "type_line": "Legendary Artifact Creature â€” Scarecrow", "power": "6", "toughness": "6",
             "loyalty": None, "defense": None, "colors": [], "index": 0, "count": 1,
             "oracle_text": "({2/W} can be paid with any two mana or with {W}. This card's mana value is 10.)\n"
                            "Other Scarecrow creatures you control get +1/+1.\n"
@@ -1918,7 +1918,7 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertTrue(_transcript_matches(rows, PrintedCardFace.from_view(face), name))
         for position, replacement in (
             (0, "Sung Jinwoo, Shadow Monarch 3* 26 2' 29"), (1, "Reaper Queen"),
-            (2, "Legendary Artifact Creature — Wizard"),
+            (2, "Legendary Artifact Creature â€” Wizard"),
             (3, "( 2* can be paid with any ten mana or with * ."), (4, "This card's mana value is 11.)"),
             (5, "Other Scarecrow creatures you control get +1/+0."), (7, "destroy target land."), (8, "6/8"),
         ):
@@ -1966,7 +1966,7 @@ class ServerApplicationTests(unittest.TestCase):
         ):
             self.assertFalse(_transcript_matches((*header, *lower), expected, long_name))
 
-        sliver = PrintedCardFace.from_view({**vanilla, "type_line": "Legendary Creature — Sliver"})
+        sliver = PrintedCardFace.from_view({**vanilla, "type_line": "Legendary Creature â€” Sliver"})
         for printed in ("[Legendary Creature/Sliver]", "[LEGENDARY CREATURE / SLIVER]"):
             self.assertTrue(_transcript_matches((*alternate_lines, "Reaper King 3O", printed, "6/6"),
                                                 sliver, long_name))
@@ -1975,7 +1975,7 @@ class ServerApplicationTests(unittest.TestCase):
                                                  sliver, long_name))
 
         isolated = PrintedCardFace.from_view({**vanilla, "mana_cost": "{2}",
-                                             "type_line": "Artifact Creature — Shapeshifter"})
+                                             "type_line": "Artifact Creature â€” Shapeshifter"})
         scanned = ("Cyber Dragon", "Reaper King", "ARTIFACT CREATURE/SHAPESHIFTER]", "6/6")
         self.assertFalse(_transcript_matches(scanned, isolated, "Cyber Dragon"))
         self.assertTrue(_transcript_matches(scanned, isolated, "Cyber Dragon", review_isolated_mana=True))
@@ -1987,7 +1987,7 @@ class ServerApplicationTests(unittest.TestCase):
             self.assertFalse(_transcript_matches(altered, isolated, "Cyber Dragon", review_isolated_mana=True))
 
         colored = PrintedCardFace.from_view({**vanilla, "mana_cost": "{W}{U}{B}{R}{G}",
-                                            "type_line": "Legendary Creature — Sliver"})
+                                            "type_line": "Legendary Creature â€” Sliver"})
         self.assertTrue(_transcript_matches((*[line.upper() for line in alternate_lines], "OOOAOO", "REAPER KING",
                                             "[LEGENDARY CREATURE/SLIVER]", "6/6"), colored, long_name))
         self.assertFalse(_transcript_matches(("BLUE-EYES BLACK DRAGON,", "THE WHITE PHANTOM BEAST", "OOOAOO",
@@ -4008,8 +4008,8 @@ class ServerApplicationTests(unittest.TestCase):
             ("Persistent Petitioners", 2, "Island", "Azami, Lady of Scrolls", 200),
             ("Seven Dwarves", 7, "Mountain", "Krenko, Tin Street Kingpin", 200),
             ("Seven Dwarves", 8, "Mountain", "Krenko, Tin Street Kingpin", 409),
-            ("Nazgûl", 9, "Swamp", "Drana, Kalastria Bloodchief", 200),
-            ("Nazgûl", 10, "Swamp", "Drana, Kalastria Bloodchief", 409),
+            ("NazgÃ»l", 9, "Swamp", "Drana, Kalastria Bloodchief", 200),
+            ("NazgÃ»l", 10, "Swamp", "Drana, Kalastria Bloodchief", 409),
         )
         for name, copies, land, commander, status in cases:
             with self.subTest(card=name, copies=copies):
@@ -4242,7 +4242,7 @@ class ServerApplicationTests(unittest.TestCase):
                     ORDER BY published_at, source, comment LIMIT 1
                 )
                 """,
-                ("’", "'", rollick, "’"),
+                ("â€™", "'", rollick, "â€™"),
             ).rowcount
             self.assertEqual(1, changed)
             connection.execute(
@@ -4568,7 +4568,7 @@ class ServerApplicationTests(unittest.TestCase):
         wrong_printing = "7f9f2728-b8fc-4f26-a9cf-bd93213c5650"
         bird_oracle = "ee6f463c-5dd3-4a1d-8543-7f7cf7f27f48"
         producer_oracle = "1c9834c6-1f60-48ba-8e2f-f5188b862934"
-        token_type = "Token Creature — Bird"
+        token_type = "Token Creature â€” Bird"
         bulk = tmp_path / "oracle-cards.jsonl"
         bulk.write_text("\n".join(json.dumps(row) for row in [
             {"id": printing, "oracle_id": bird_oracle, "name": "Bird", "layout": "token", "type_line": token_type},
@@ -5167,9 +5167,22 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertTrue(options["enabled"])
         self.assertEqual(2, len(options["voters"]))
         target = next(row for row in options["targets"] if row["command"] == 0)
-        opened = self.client.post(base + "/rewind", headers=first, json={
-            "revision": options["revision"], "command": target["command"],
-        })
+        from server import game_rewinds
+        freeze = game_rewinds._freeze_rewind_proposal
+
+        async def resume_after_lookup(runtime, actor, *args):
+            # Resume changes the lifecycle without advancing the revision.
+            await actor.resume()
+            return await freeze(runtime, actor, *args)
+
+        self.assertEqual(200, self.client.post(base + "/stop", headers=first, json={}).status_code)
+        request = {"revision": options["revision"], "command": target["command"]}
+        with patch.object(game_rewinds, "_freeze_rewind_proposal", side_effect=resume_after_lookup):
+            stale = self.client.post(base + "/rewind", headers=first, json=request)
+        self.assertEqual(409, stale.status_code)
+        self.assertFalse(self.client.app.state.runtime.rewinds.pending(game_id))
+        self.assertEqual("active", observe(first)["game"]["status"])
+        opened = self.client.post(base + "/rewind", headers=first, json=request)
         self.assertEqual(200, opened.status_code, opened.text)
         proposal = opened.json()["proposal"]
         self.assertEqual("pending", proposal["status"])
@@ -5185,16 +5198,83 @@ class ServerApplicationTests(unittest.TestCase):
         while True:
             result = observe(first)
             status = result["game"]["rewind"]["status"]
-            if status in {"complete", "failed"} or time.monotonic() >= deadline:
+            if status == "failed" or result["game"]["status"] == "active" or time.monotonic() >= deadline:
                 break
             time.sleep(.05)
         self.assertEqual("complete", status, result["game"])
-        self.assertEqual("paused", result["game"]["status"])
+        self.assertEqual("active", result["game"]["status"])
         self.assertEqual(target["revision"], result["game"]["state_revision"])
         self.assertEqual("mulligan.declare", result["packet"]["decision"]["kind"])
         backup = self.settings.game_root / ".rewinds" / game_id / proposal["id"] / "original"
         self.assertTrue((backup / "manifest.json").is_file())
-        self.assertEqual(200, self.client.post(base + "/resume", headers=first, json={}).status_code)
+        self.restart_client()
+        self.assertEqual("active", observe(second)["game"]["status"])
+
+    def test_rewind_authority_and_holds_are_rechecked_after_voting_starts(self):
+        import time
+
+        game_id, tokens, _ = self.create_ready_game(player_count=2)
+        base = "/api/v1/games/" + game_id
+        runtime = self.client.app.state.runtime
+        first, second = (self.auth(token) for token in tokens)
+        basic = {"player.pause", "player.resume", "player.rewind"}
+
+        def defaults(*, remove=None, frozen=False):
+            with runtime.store._connection(write=True) as db:
+                db.execute("UPDATE basic_role SET permissions_json=?", (json.dumps(sorted(basic - {remove})),))
+                db.execute("UPDATE site_controls SET frozen=?", (frozen,))
+
+        for hold in ("decline", "revoke-proposal", "revoke-resume", "freeze", "disconnect", "explicit-stop"):
+            with self.subTest(hold=hold):
+                defaults()
+                resumed = self.client.post(base + "/resume", headers=second, json={})
+                self.assertEqual(200, resumed.status_code, resumed.text)
+                for auth in (first, second):
+                    state = self.client.get(base + "/state?full=true", headers=auth).json()
+                    packet = state["packet"]
+                    decision = packet.get("decision")
+                    if not decision or decision["kind"] != "mulligan.declare":
+                        continue
+                    response = self.client.post(base + "/commands", headers=auth, json={
+                        "protocol_version": "3.0", "game_id": game_id,
+                        "command_id": f"keep-{hold}-{packet['view_revision']}",
+                        "decision_id": decision["id"], "action_id": "keep", "capability": decision["cap"],
+                        "expected_view_revision": packet["view_revision"], "choices": {},
+                    })
+                    self.assertTrue(response.json()["receipt"]["ok"], response.text)
+                options = self.client.get(base + "/rewind", headers=second).json()
+                opened = self.client.post(base + "/rewind", headers=second, json={
+                    "revision": options["revision"], "command": 0,
+                })
+                self.assertEqual(200, opened.status_code, opened.text)
+                proposal = opened.json()["proposal"]
+                if hold in {"decline", "revoke-proposal"}:
+                    defaults(remove="player.rewind")
+                elif hold == "revoke-resume":
+                    defaults(remove="player.resume")
+                elif hold == "freeze":
+                    defaults(frozen=True)
+                elif hold == "disconnect":
+                    occupant = next(iter(current_human_game_seats(runtime.store, game_id)))
+                    with patch.object(runtime.game_reconnects, "reconnecting_occupants", return_value={occupant}):
+                        runtime._reconnect_changed(game_id)
+                elif hold == "explicit-stop":
+                    self.assertEqual(200, self.client.post(base + "/stop", headers=first, json={}).status_code)
+                ballot = {"proposal_id": proposal["id"], "approve": hold != "decline"}
+                vote = self.client.post(base + "/rewind/vote", headers=first, json=ballot)
+                self.assertEqual(200, vote.status_code, vote.text)
+                deadline = time.monotonic() + 15
+                while True:
+                    game = self.client.get(base, headers=first).json()["game"]
+                    if game["rewind"]["status"] != "applying" and not runtime.rewinds.resume_candidate(game_id):
+                        break
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(.05)
+                expected = {"decline": "declined", "revoke-proposal": "failed"}.get(hold, "complete")
+                self.assertEqual(expected, game["rewind"]["status"])
+                self.assertEqual("paused", game["status"])
+                self.assertEqual(0 if expected == "complete" else options["revision"], game["state_revision"])
+                self.assertEqual(hold not in {"revoke-resume", "freeze"}, game["can_resume"])
 
     def test_rewind_excludes_conceded_human_and_restores_their_paused_seat(self):
         import time
@@ -5251,6 +5331,8 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual("spectator", left["packet"]["principal"])
         self.assertNotIn("B", left["game"]["active_seats"])
         self.assertEqual(403, self.client.get(base + "/rewind", headers=second).status_code)
+        self.assertFalse(observe(second)["game"]["can_stop"])
+        self.assertEqual(403, self.client.post(base + "/stop", headers=second, json={}).status_code)
         options = self.client.get(base + "/rewind", headers=first).json()
         self.assertEqual(["A"], [voter["seat"] for voter in options["voters"]])
         target = next(row for row in options["targets"] if row["seat"] == "B" and row["action"] == "concede")
@@ -5270,6 +5352,8 @@ class ServerApplicationTests(unittest.TestCase):
             patch("quorune.record_rewind._apply_replay_commands", side_effect=AssertionError("Replayed a saved rewind point")) as replay_commands,
         ):
             try:
+                self.assertEqual(200, self.client.post(base + "/stop", headers=first,
+                                                       json={"reason": "Table break"}).status_code)
                 response = self.client.post(base + "/rewind", headers=first, json={
                     "revision": options["revision"], "command": target["command"],
                 })
@@ -7367,8 +7451,9 @@ class ServerApplicationTests(unittest.TestCase):
         grant = {"guest_id": moderator_id, "role_id": response.json()["role_id"], "game_id": game_id, "enabled": True}
         self.assertEqual(403, self.client.post(match + "/stop", headers=moderator, json={"reason": "Pause"}).status_code)
         self.assertEqual(200, self.client.put(base + "/grants", headers=admin, json=grant).status_code)
-        self.assertEqual([], self.client.get("/api/v1/me/permissions", headers=moderator).json()["permissions"])
-        self.assertEqual({"match.abandon", "match.pause"}, set(self.client.get(
+        basic = {"player.pause", "player.resume", "player.rewind"}
+        self.assertEqual(basic, set(self.client.get("/api/v1/me/permissions", headers=moderator).json()["permissions"]))
+        self.assertEqual(basic | {"match.abandon", "match.pause"}, set(self.client.get(
             "/api/v1/me/permissions", headers=moderator, params={"game_id": game_id},
         ).json()["permissions"]))
         self.assertEqual(403, self.client.get(base + "/matches/another-match", headers=moderator).status_code)
@@ -7434,6 +7519,82 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertIsNone(former_host["deck"])
         self.assertEqual("", roster["owner_guest_id"])
 
+    def test_basic_role_is_implicit_bounded_and_survives_legacy_role_migration(self):
+        from server.permissions import effective_permissions
+
+        store = self.client.app.state.runtime.store
+        admin, player = (self.guest(name)[0] for name in ("Manager", "Player"))
+        manager, guest = (store.authenticate(token)["guest_id"] for token in (admin, player))
+        basic = ["player.pause", "player.resume", "player.rewind"]
+        legacy = "b" * 32
+        with store._connection(write=True) as db:
+            db.execute("DROP TABLE basic_role")
+            db.execute("INSERT INTO access_roles VALUES (?,?,?)", (legacy, "Basic", '["admin.manage_roles"]'))
+            db.execute("INSERT INTO access_grants(guest_id,role_id) VALUES (?,?)", (manager, legacy))
+        self.restart_client()
+        admin_headers, user_headers = self.auth(admin), self.auth(player)
+        directory = "/api/v1/admin"
+        path = directory + "/roles/basic"
+        self.assertEqual({"permissions": basic, "has_match_roles": False},
+                         self.client.get("/api/v1/me/permissions", headers=user_headers).json())
+        self.assertEqual(403, self.client.get(directory, headers=user_headers).status_code)
+        self.assertEqual(403, self.client.get(directory + "/matches", headers=user_headers).status_code)
+        roles = self.client.get(directory, headers=admin_headers).json()["roles"]
+        self.assertEqual(["basic", legacy], [role["role_id"] for role in roles])
+        self.assertTrue(roles[0]["implicit"])
+        self.assertEqual(["admin.manage_roles"], roles[1]["permissions"])
+        for name, keys in [("Renamed", basic), ("Basic", ["admin.manage_roles"]), ("Basic", ["match.resume"])]:
+            denied = self.client.put(path, headers=admin_headers, json={"name": name, "permissions": keys})
+            self.assertEqual(422, denied.status_code, denied.text)
+        self.assertEqual(403, self.client.delete(path, headers=admin_headers).status_code)
+        self.assertEqual(422, self.client.put(directory + "/grants", headers=admin_headers, json={
+            "guest_id": guest, "role_id": "basic", "enabled": True,
+        }).status_code)
+        change = {"name": "Basic", "permissions": []}
+        self.assertEqual(403, self.client.put(path, headers=user_headers, json=change).status_code)
+        self.assertEqual(200, self.client.put(path, headers=admin_headers, json=change).status_code)
+        self.restart_client()
+        self.assertEqual([], self.client.get("/api/v1/me/permissions", headers=user_headers).json()["permissions"])
+        with self.client.app.state.runtime.store._connection() as db:
+            self.assertEqual({"admin.manage_roles"}, effective_permissions(db, store, manager))
+            self.assertEqual(1, db.execute("SELECT count(*) FROM access_grants").fetchone()[0])
+
+    def test_basic_match_permissions_are_independent_and_seat_scoped(self):
+        game_id, tokens, room = self.create_ready_game(player_count=2)
+        base = "/api/v1/games/" + game_id
+        store = self.client.app.state.runtime.store
+        player = store.authenticate(tokens[1])["guest_id"]
+        seat, host = self.auth(tokens[1]), self.auth(tokens[0])
+
+        def revoke_during_lookup(*args, **kwargs):
+            with store._connection(write=True) as db:
+                db.execute("UPDATE basic_role SET permissions_json='[]'")
+            return []
+
+        with patch.object(self.client.app.state.runtime.rewinds, "targets", side_effect=revoke_during_lookup):
+            self.assertEqual(403, self.client.get(base + "/rewind", headers=seat).status_code)
+        with store._connection(write=True) as db:
+            db.execute("INSERT INTO access_roles VALUES (?,?,?)", ("pause", "Pause", '["player.pause"]'))
+            db.execute("INSERT INTO access_grants VALUES (?,?,?)", (player, "pause", game_id))
+        self.assertEqual(403, self.client.post(base + "/stop", headers=host, json={}).status_code)
+        self.assertEqual(403, self.client.get(base + "/rewind", headers=seat).status_code)
+        self.assertEqual(403, self.client.post(base + "/rewind", headers=seat, json={
+            "revision": 0, "command": 0,
+        }).status_code)
+        self.assertEqual(403, self.client.get("/api/v1/admin/matches", headers=seat).status_code)
+        self.assertEqual(403, self.client.post(base + "/abandon", headers=seat).status_code)
+        self.assertTrue(self.client.get(base, headers=seat).json()["game"]["can_stop"])
+        paused = self.client.post(base + "/stop", headers=seat, json={})
+        self.assertEqual(200, paused.status_code, paused.text)
+        self.assertFalse(paused.json()["game"]["can_resume"])
+        self.assertEqual(403, self.client.post(base + "/resume", headers=seat, json={}).status_code)
+        with store._connection(write=True) as db:
+            db.execute("""UPDATE basic_role SET permissions_json='["player.resume","player.rewind"]'""")
+            db.execute("UPDATE room_guest_admission SET decision='ban' WHERE room_id=? AND guest_id=?", (room, player))
+        self.assertEqual(403, self.client.post(base + "/resume", headers=seat, json={}).status_code)
+        self.assertEqual(403, self.client.get(base + "/rewind", headers=seat).status_code)
+        self.assertEqual(200, self.client.post(base + "/resume", headers=host, json={}).status_code)
+
     def test_owner_stop_resume_inspection_and_restart_are_durable(self):
         game_id, tokens, _ = self.create_ready_game()
         owner_inspection = self.client.get(
@@ -7452,14 +7613,18 @@ class ServerApplicationTests(unittest.TestCase):
         )
         self.assertEqual(200, member_inspection.status_code)
         self.assertFalse(member_inspection.json()["game"]["owner"])
-        self.assertFalse(member_inspection.json()["game"]["can_stop"])
+        self.assertTrue(member_inspection.json()["game"]["can_stop"])
 
-        forbidden = self.client.post(
+        member_stop = self.client.post(
             f"/api/v1/games/{game_id}/stop",
             headers=self.auth(tokens[1]),
-            json={"reason": "Seat B cannot stop the match"},
+            json={"reason": "Seat B needs a break"},
         )
-        self.assertEqual(403, forbidden.status_code, forbidden.text)
+        self.assertEqual(200, member_stop.status_code, member_stop.text)
+        self.assertTrue(member_stop.json()["game"]["can_resume"])
+        self.assertEqual(200, self.client.post(
+            f"/api/v1/games/{game_id}/resume", headers=self.auth(tokens[1]), json={},
+        ).status_code)
 
         packet_response = self.client.get(
             f"/api/v1/games/{game_id}/state?full=true",
@@ -7721,7 +7886,7 @@ class WindowsOcrOutputTests(unittest.TestCase):
 
         if os.name != "nt":
             self.skipTest("Windows OCR worker process")
-        payload = {"width": 32, "height": 32, "lines": [{"text": "café", "x": 0, "y": 0}]}
+        payload = {"width": 32, "height": 32, "lines": [{"text": "cafÃ©", "x": 0, "y": 0}]}
         encoded = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         child_program = '''
 import os, sys, time

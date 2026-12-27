@@ -784,8 +784,8 @@ class CodexLobbyTests(TestCase):
                 resumed = self.client.post(url + "/resume", headers=self.friend, json={})
                 self.assertEqual(200, resumed.status_code, resumed.text)
                 game = resumed.json()["game"]
-                self.assertEqual(("active", "B", False), (game["status"], game["seat"], game["can_stop"]))
-                denied_stop = self.client.post(url + "/stop", headers=self.friend, json={"reason": "Not the host"})
+                self.assertEqual(("active", "B", True), (game["status"], game["seat"], game["can_stop"]))
+                denied_stop = self.client.post(url + "/stop", headers=watcher, json={"reason": "Spectator"})
                 self.assertEqual(403, denied_stop.status_code, denied_stop.text)
                 repeated = self.client.post(url + "/resume", headers=self.host, json={})
                 self.assertEqual(200, repeated.status_code, repeated.text)

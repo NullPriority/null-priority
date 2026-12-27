@@ -44,7 +44,7 @@ class RoomStartRequest(StrictModel):
 
 class StopGameRequest(StrictModel):
     reason: str = Field(
-        default="Match stopped by the room owner",
+        default="Match stopped",
         min_length=1,
         max_length=500,
     )
@@ -182,10 +182,12 @@ def _register_game_lifecycle_routes(app: FastAPI) -> None:
         guest_id, token = guest["guest_id"], _bearer(request) or ""
 
         def admit() -> bool:
-            return runtime.game_control_access(game_id, guest_id, token, "match.pause")
+            moderator = runtime.game_control_access(game_id, guest_id, token, "match.pause", actor=actor)
+            runtime.rewinds.hold(game_id)
+            return moderator
 
         try:
-            moderator = admit()
+            moderator = runtime.game_control_access(game_id, guest_id, token, "match.pause")
             actor = await runtime.actor(game_id)
             result = await actor.pause(body.reason, admit=admit)
             if result["changed"]:
@@ -240,14 +242,7 @@ def _register_game_lifecycle_routes(app: FastAPI) -> None:
 
         try:
             moderator = admit()
-            codex_seats = await asyncio.to_thread(runtime.store.game_codex_seats, game_id)
-            if codex_seats:
-                runtime.codex_lobby.require_provider()
-            actor = await runtime.actor(game_id)
-            if codex_seats:
-                await runtime.codex_lobby.resume(game_id, actor, codex_seats, admit=admit)
-            elif (await actor.resume(admit=admit))["changed"]:
-                runtime.hub.notify(game_id)
+            actor = await runtime.resume_game(game_id, admit=admit)
             if moderator:
                 try:
                     runtime.store.game_membership(game_id, guest["guest_id"])

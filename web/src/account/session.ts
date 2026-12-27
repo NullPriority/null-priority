@@ -84,6 +84,32 @@ async function openViews(selector: string) {
   return { active, duplicate: active && Boolean(window.opener) };
 }
 
+export const guestReturnEnabled = import.meta.env.VITE_GUEST_RETURN === "1";
+
+// Two new tabs may both observe zero active views before either /me finishes.
+// Hold the first opening until its normal account presence takes over.
+let releaseOpening: (() => void) | undefined;
+export function finishOpening() {
+  releaseOpening?.();
+  releaseOpening = undefined;
+  window.removeEventListener("pagehide", finishOpening);
+}
+
+function reserveOpening() {
+  if (!navigator.locks?.request) return true;
+  return new Promise<boolean>(resolve => {
+    void navigator.locks.request("np:account-opening", { ifAvailable: true }, async lock => {
+      if (!lock) return resolve(false);
+      // A previous opener could have finished while we waited for this callback.
+      if ((await openViews(browserTabId())).active) return resolve(false);
+      const lifetime = new Promise<void>(release => { releaseOpening = release; });
+      window.addEventListener("pagehide", finishOpening, { once: true });
+      resolve(true);
+      await lifetime;
+    }).catch(() => resolve(false));
+  });
+}
+
 let startup: Promise<boolean> | undefined;
 export function restoreOnBoot() {
   // Decide once, before even the public system request creates a tab selector.
@@ -95,7 +121,8 @@ export function restoreOnBoot() {
       clearTab();
       beginGuestSession();
     }
-    return !existing && !views.active;
+    if (existing || views.active) return false;
+    return guestReturnEnabled ? reserveOpening() : true;
   })();
 }
 
@@ -108,7 +135,10 @@ export function useAccountView(owner?: string) {
     if (bus) bus.onmessage = event => { if (event.data === "probe") bus.postMessage("open"); };
     let release!: () => void;
     const lifetime = new Promise<void>(resolve => { release = resolve; });
-    void navigator.locks?.request(presence + browserTabId(), () => lifetime).catch(() => {});
+    void navigator.locks?.request(presence + browserTabId(), () => {
+      finishOpening();
+      return lifetime;
+    }).catch(finishOpening);
     const close = () => { release(); bus?.close(); };
     window.addEventListener("pagehide", close);
     return () => {

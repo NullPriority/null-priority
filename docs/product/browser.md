@@ -105,6 +105,12 @@ A guest chooses a display name before hosting, joining, or watching. If Discord
 sign-in is available, you can sign in with Discord or link your current guest
 session from the lobby. Linking keeps your saved decks and seats.
 
+On builds with the returning guest notice enabled, reopening the home lobby
+in the same browser profile can show when your restored guest session expires.
+Choose **Link a sign-in method** if available, **Not now** to dismiss the notice,
+or **Not you?** to review sign-out. Anyone using the unlocked browser profile
+can access that guest. On shared devices use a private window and sign out.
+
 The packaged browser opens Meridian at `/` and also accepts `/tabletop`. An available game
 appears under **Resume a game**, above **Join by invite** and **Host a table**.
 The room shows seat portraits, deck readiness, and **Room rules** beside the
@@ -175,6 +181,20 @@ incoming requests, outgoing requests, and friendships in **Your profile**
 under **Friends**. A request becomes a friendship when the other player
 accepts it. Either friend can remove it.
 
+Open **Inbox** under **More** in Meridian or from the Classic lobby to review
+table invitations and friend requests. You can accept or decline a request,
+cancel one you sent or remove a friend. Requests expire after seven days.
+A friend request link opens a prompt for the intended account. Sign out and
+sign in as that player in the same tab if the request is unavailable.
+
+To receive offline invitations, enable **Allow offline invitations between Discord friends**
+in **Account settings**. Both must link Discord and belong to the Null Priority
+server. Only the recipient needs to opt in. This allows invitations even when online availability is off.
+A friend marked **Offline** appears in the room picker. Invitations still
+expire after five minutes. Where enabled, offline invitations can start a
+private thread in the server. Friend request notices have their own opt-in.
+Discord moderators with permission to manage threads can also see them.
+
 The account manager can open **Find players**, expand **Manage system accounts**,
 search by display name, and toggle **System account**. These accounts can
 still use tables and shared links. The player directory and online invite
@@ -195,6 +215,15 @@ opt in with the same switch. Classic uses **Available for invitations** under
 **Accept** and **Decline** on the lobby, room, or game screen. Accept opens the
 invited table and keeps any seat you already hold. An invitation to watch
 opens spectator access.
+
+If you linked Discord and the server has notifications enabled, open
+**Account settings** and select **Mention me for game invitations in Discord**.
+This is off by default. Anyone who can read **#looking-for-game** can see your
+mention and the link. Sign in as the invited player to review the invitation
+within five minutes. If the invitation is unavailable, check which account
+you are using. You can sign out and sign in as the invited player in the same
+tab. Opening the link never accepts it. Clear the checkbox
+to stop future mentions. Existing posts remain visible.
 
 In Classic, open **Ready for a pod** under **Table invitations**. Choose a preferred
 format and session length, then select **Mark ready**. People inviting a
@@ -1380,13 +1409,20 @@ public replies.
 
 Open **Administration** from the lobby if your account has administrative
 permissions. The dashboard shows the sections your account can access. In
-**Roles**, create a role and select its permissions. In **Accounts**, search by
+**Roles**, edit **Basic** to choose whether players can pause, resume, or propose
+rewinds in their own matches. This role applies automatically to existing and new
+players, including guests. It cannot grant moderation, be renamed, or be deleted.
+Create another role to grant additional permissions. In **Accounts**, search by
 name or account ID and verify the selected ID when names match. To grant a role,
 choose **System-wide** or **One match**. For one match, enter its ID. Only the
 role's match permissions apply in that scope. In **Permissions**, review the
 permission catalog and its available scopes. Revoke a grant to remove the
 permissions it supplies. Permissions supplied by another applicable grant still
 apply.
+
+On the administration dashboard, **First sign-in** records when the server
+first issued a usable session. **Unknown** means no timestamp was recorded.
+Accounts created before tracking began keep this value even after a new sign-in.
 
 Use **Matches** to pause, resume, or abandon an eligible match. A moderator's
 match controls give access to the lifecycle status. The ordinary membership
@@ -1462,8 +1498,9 @@ can unpublish the recap.
 Every game member can inspect safe lifecycle metadata. If you hold a seat or
 own the table, choose **Resume game** from **Tables** in Meridian or
 **Rejoin game** from **Games** in Classic to open your saved view.
-The host controls **Stop match**. A seated player or the host can open
-**Game menu** and choose **Resume match** when a stopped game is resumable.
+By default, the host or a player still in the match can choose **Stop match**
+from **Game menu**. A seated player or the host can choose **Resume match**
+when a stopped game is resumable.
 That restores the saved decision. If you see **Codex seat paused**, choose
 **Resume with fresh Codex chats**. The new chats get the current seat view as
 their decisions arrive. During reconnect, actions become
@@ -1537,7 +1574,10 @@ decision, or resolution. The proposal shows the active seat, turn, phase, and
 how far back it goes. A proposal pauses the table. All human seats must approve,
 and the table needs at least two human players. A decline leaves the original
 checkpoint in place. An approved rewind restores the verified action boundary
-and leaves the table paused for the players to resume.
+and resumes play if the vote interrupted an active game. An existing pause,
+a server restart, a site hold, a player reconnecting at the time of resume,
+or a missing resume permission can leave the table paused. Use **Resume match**
+when available. Players who cannot propose a rewind still have a vote.
 
 The game menu has **Match**, **Table settings**, and **About** sections. Open
 **Your library** to combine card type, mana value, and color filters. Choose

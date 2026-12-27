@@ -151,6 +151,8 @@ test("private results, discoverability and public follows stay in their own view
   await expect(ownPublic.getByText(privateDeck)).toHaveCount(0);
   await expect(ownPublic.getByRole("heading", { name: "Recent games" })).toHaveCount(0);
 
+  const more = page.locator("details.np-more:not([open]) > summary");
+  if (await more.isVisible()) await more.click();
   await page.getByRole("link", { name: "Find players", exact: true }).click();
   const directory = page.getByRole("region", { name: "Discover players" });
   await expect(directory.getByRole("link", { name: guest.display_name })).toBeVisible();

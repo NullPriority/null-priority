@@ -245,9 +245,9 @@ test("@browser-lifecycle admin activity opens exact accounts and persists analyt
   const now = "2026-12-16T18:00:00Z";
   const stats = {games:11, completed:8, abandoned:2, hosted:5, decks:6, published:2, following:2, liked:7, last_game:now};
   const users = [
-    {name:"Alex", online:true, profile, stats, last_seen:now, last_login:now, discord_linked:true},
-    {name:"Alex", online:false, profile:"e".repeat(32), stats:{...stats, decks:8}, last_seen:null, last_login:null},
-    {name:"Cedar", online:false, profile:"f".repeat(32), stats:{...stats, decks:1, published:0}, last_seen:null, last_login:null},
+    {name:"Alex", online:true, profile, stats, first_login:"2024-05-02T12:00:00Z", last_seen:now, last_login:now, discord_linked:true},
+    {name:"Alex", online:false, profile:"e".repeat(32), stats:{...stats, decks:8}, first_login:"2023-05-02T12:00:00Z", last_seen:null, last_login:null},
+    {name:"Cedar", online:false, profile:"f".repeat(32), stats:{...stats, decks:1, published:0}, first_login:null, last_seen:null, last_login:null},
   ];
   let reads = 0, granted = true;
   const days = Array.from({ length:90 }, (_,i) => ({
@@ -280,6 +280,11 @@ test("@browser-lifecycle admin activity opens exact accounts and persists analyt
   const table = page.getByRole("region", {name:"Player presence"});
   const output = process.env.MTG_ADMIN_EVIDENCE;
   await expect(table.getByRole("link")).toHaveCount(3);
+  await table.getByRole("button", {name:"First sign-in"}).click();
+  await expect(table.getByRole("row").nth(1).locator('time[datetime="2024-05-02T12:00:00Z"]')).toHaveCount(1);
+  await table.getByRole("button", {name:"First sign-in"}).click();
+  await expect(table.getByRole("row").nth(1).locator('time[datetime="2023-05-02T12:00:00Z"]')).toHaveCount(1);
+  await expect(table.getByRole("row").last().getByText("Unknown", {exact:true})).toHaveCount(3);
   await page.setViewportSize({width:390,height:844});
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.setViewportSize({width:1280,height:920});

@@ -358,7 +358,7 @@ export function SessionToolbar({
             clearTriggerResponses(gameId);
             setNotice("Remembered trigger responses cleared.");
           }}>Clear trigger responses</button>
-          {lifecycle?.owner && lifecycle.can_stop && (
+          {lifecycle?.can_stop && (
             <label className="stop-control">
               Stop reason
               <input

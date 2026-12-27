@@ -161,5 +161,9 @@ def current_player(request: Request, response: Response, runtime: RequestRuntime
         if not request.cookies.get(CSRF_COOKIE_NAME):
             response.set_cookie(CSRF_COOKIE_NAME, secrets.token_urlsafe(24), **options)
     from .account_appearance import guest_fields
-    return {"guest": {**guest, **guest_fields(runtime.store, guest["guest_id"]),
-                      "discord_linked": "discord" in methods, "linked_methods": methods}}
+    # This response describes one boot, never a durable property of a player.
+    profile = {**guest, **guest_fields(runtime.store, guest["guest_id"]),
+               "discord_linked": "discord" in methods, "linked_methods": methods}
+    if restoring and not legacy and not methods:
+        return {"guest": profile, "restored_guest": True}
+    return {"guest": profile}

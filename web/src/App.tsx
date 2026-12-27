@@ -10,7 +10,7 @@ import { RoomSocialScope } from "./RoomSocial";
 import { ARTWORK_GALLERY_PATH, PUBLIC_GALLERY_PATH, clearLobbyRoute, parseLobbyRoute } from "./lobbyRoutes";
 import { applyDiscordReturn } from "./tabletop/discordReturn";
 import { linkedMethods, callbackMessage } from "./account/auth";
-import { interruptProfile, restoreOnBoot, setProfile, useAccountView } from "./account/session";
+import { finishOpening, guestReturnEnabled, interruptProfile, restoreOnBoot, setProfile, useAccountView } from "./account/session";
 
 import { GameSessionHost } from "./GameSessionHost";
 import { dressRoom } from "./tabletop/deckAppearance";
@@ -54,6 +54,7 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
   const [invite, setInvite] = useState("");
   const [gameId, setGameId] = useState("");
   const [preferredDeck, setPreferredDeck] = useState<SavedDeckSelection>();
+  const [returnOwner, setReturnOwner] = useState<string>();
   const [bootProblem, setBootProblem] = useState("");
   useAccountView(guest?.guest_id);
 
@@ -73,11 +74,17 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
         try {
           const result = await api.me(restore);
           if (stopped) return;
-          if (setProfile(result.guest.guest_id)) clearLobbyRoute();
+          // Restore the validated OAuth return before clearing the previous profile's tab data.
+          // Only a public invitation locator can survive a profile change. It cannot grant access.
+          if (!publicGallery) applyDiscordReturn(linkedMethods(result.guest).length > 0, tabletopEnabled);
+          const switched = setProfile(result.guest.guest_id);
+          if (switched && !["invitation", "friend-request"].includes(parseLobbyRoute(window.location.hash).kind)) {
+            clearLobbyRoute();
+          }
+          setReturnOwner(guestReturnEnabled && restore && result.restored_guest === true &&
+            !switched && !callbackMessage() && !linkedMethods(result.guest).length ? result.guest.guest_id : undefined);
           if (publicGallery && window.location.pathname.startsWith("/artwork/")) {
             window.history.replaceState(window.history.state, "", (tabletopEnabled ? "/tabletop" : "/") + window.location.search + ARTWORK_GALLERY_PATH);
-          } else {
-            applyDiscordReturn(linkedMethods(result.guest).length > 0, tabletopEnabled);
           }
           setRenderer(rendererForPath(window.location.pathname, rendererMode));
           setGuest(result.guest);
@@ -116,6 +123,8 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
           if (!(caught instanceof ApiError) || ![401, 403].includes(caught.status)) throw caught;
           if (stopped) return;
           if (!publicGallery) applyDiscordReturn(false, tabletopEnabled);
+          finishOpening();
+          setReturnOwner(undefined);
           interruptProfile();
           setGuest(null);
           setRenderer(rendererForPath(window.location.pathname, rendererMode));
@@ -164,7 +173,8 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
 
   function finishSignOut() {
     leaveRoomScreen();
-    clearLobbyRoute();
+    if (!["invitation", "friend-request"].includes(parseLobbyRoute(window.location.hash).kind)) clearLobbyRoute();
+    setReturnOwner(undefined);
     setProfile();
     setGuest(null);
     setScreen("welcome");
@@ -193,7 +203,8 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
     <AccountTableScope guestId={guest.guest_id} roomScope={tableSettingsScope}
       roomEntryGeneration={roomEntryGeneration}>{(accountTable) => {
       if (screen === "lobby") return <ProfileHost guest={guest} meridian={meridian} onChange={setGuest}>
-        <Lobby meridian={meridian} accountTable={accountTable} guest={guest} system={system}
+        <Lobby dismissReturn={returnOwner === guest.guest_id ? () => setReturnOwner(undefined) : undefined}
+          meridian={meridian} accountTable={accountTable} guest={guest} system={system}
           onRoom={enterRoom} onGame={enterGame} onSignOut={finishSignOut} />
       </ProfileHost>;
       if (screen === "room" && room) return <RoomView key={room.room_id} meridian={meridian} guest={guest} initial={room} invite={invite}

@@ -109,7 +109,7 @@ export type PodReadiness = {
   expected_minutes: number;
 };
 
-export type OnlinePlayer = { id: string; display_name: string; friend?: boolean; pod_ready?: PodReadiness };
+export type OnlinePlayer = { id: string; display_name: string; friend?: boolean; offline?: boolean; pod_ready?: PodReadiness };
 
 export type StartingPlayer = "random" | "A" | "B" | "C" | "D";
 

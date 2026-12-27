@@ -1,3 +1,20 @@
+.guest-return-slot:empty { display: none; }
+.guest-return {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .75rem 1.25rem;
+  margin-block: .75rem;
+  padding: 1rem;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: 1rem;
+}
+.guest-return p { flex: 1 1 24rem; margin: 0; overflow-wrap: anywhere; }
+.guest-return > div { display: flex; flex-wrap: wrap; gap: .5rem; }
+.guest-return button { white-space: normal; }
+
 .account-panel {
   width: min(30rem, calc(100vw - 1.5rem));
   max-height: calc(100dvh - 2rem);

@@ -88,3 +88,91 @@ test("Meridian navigation keeps core actions reachable on a phone and desktop", 
   await expect(page.locator(".np-models")).toBeVisible();
   await capture("History");
 });
+
+for (const entry of ["/", "/tabletop"]) {
+  test(`Join Discord stays in the lobby header at ${entry}`, async ({ page }) => {
+    const requests: string[] = [];
+    const starts: unknown[] = [];
+    let status = "unlinked";
+    let checks = 0;
+    let owner = "1".repeat(32);
+    await page.addInitScript(() => { document.cookie = "commander_csrf=mock; Path=/"; });
+    await page.route("https://discord.gg/**", route => {
+      requests.push(route.request().url());
+      return route.abort();
+    });
+    await page.route("**/api/v1/**", route => {
+      switch (new URL(route.request().url()).pathname) {
+        case "/api/v1/system": return route.fulfill({ json: { card_data: { ready: true } } });
+        case "/api/v1/me": return route.fulfill({ json: { guest: {
+          guest_id: owner, discord_linked: status !== "unlinked", display_name: "Cedar Woods", expires_at: "2099-01-01",
+        } } });
+        case "/api/v1/auth/providers": return route.fulfill({ json: { discord: true } });
+        case "/api/v1/auth/discord/start":
+          starts.push(route.request().postDataJSON());
+          return route.fulfill({ status: 503, json: { detail: "Unavailable." } });
+        case "/api/v1/me/discord-membership":
+          expect(route.request().method()).toBe("GET");
+          checks++;
+          return status === "failed" ? route.fulfill({ status: 503, json: {} }) : route.fulfill({ json: { status } });
+        case "/api/v1/me/presence": return route.fulfill({ json: { available: true, invites: [] } });
+        case "/api/v1/me/decks": return route.fulfill({ json: { decks: [] } });
+        case "/api/v1/me/games": return route.fulfill({ json: { games: [] } });
+        default: return route.fulfill({ status: 404, json: { detail: "Unavailable." } });
+      }
+    });
+    await page.goto(entry);
+    const header = page.locator(".lobby-shell > header");
+    const join = header.getByRole("link", { name: "Join Discord", exact: true });
+    const link = header.getByRole("button", { name: "Link Discord", exact: true });
+    const invite = page.locator('a[href^="https://discord.gg/"]');
+    await expect(link).toBeVisible();
+    await expect(invite).toHaveCount(0);
+    await page.setViewportSize({ width: 320, height: 844 });
+    await link.click();
+    const prompt = page.getByRole("dialog", { name: "Link Discord first" });
+    await expect(prompt).toContainText("Link your Discord account");
+    await prompt.getByRole("button", { name: "Link Discord account" }).click();
+    await expect(prompt.getByRole("alert")).toBeVisible();
+    expect(starts).toEqual([{ link_current: true }]);
+    await page.keyboard.press("Escape");
+    status = "not_member";
+    await page.reload();
+    await expect(join).toHaveAttribute("href", "https://discord.gg/kScbZdwK99");
+    await expect(join).toHaveAttribute("target", "_blank");
+    await expect(join).toHaveAttribute("rel", "noopener noreferrer");
+    for (const width of [1280, 961, 781, 480, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(join).toBeInViewport({ ratio: 1 });
+      await join.click({ trial: true });
+      expect(await header.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+    }
+    for (const next of ["member", "unknown", "failed", "invalid"]) {
+      const before = checks;
+      const response = page.waitForResponse(r => r.url().endsWith("/api/v1/me/discord-membership"));
+      status = next;
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await (await response).finished();
+      expect(checks).toBeGreaterThan(before);
+      await expect(invite).toHaveCount(0);
+      await expect(link).toHaveCount(0);
+      status = "not_member";
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await expect(join).toBeVisible();
+    }
+    const id = "a".repeat(32);
+    for (const path of [`watch/${id}`, `recap/${id}`, `replay/${id}/turn-1`, "replay-playlists", `replay-playlists/shared/${id}`]) {
+      await page.goto(entry + "#/" + path);
+      await expect(header).toBeVisible();
+      await expect(invite).toHaveCount(0);
+      await page.goto(entry + "#");
+      await expect(join).toBeVisible();
+    }
+    owner = "2".repeat(32);
+    status = "unlinked";
+    await page.reload();
+    await expect(link).toBeVisible();
+    await expect(invite).toHaveCount(0);
+    expect(requests).toEqual([]);
+  });
+}

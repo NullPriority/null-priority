@@ -1,0 +1,192 @@
+import { expect, test } from "@playwright/test";
+import { account } from "./support/accountJourney";
+
+test("Discord links select only projected invitations and account consent is explicit", async ({ page }) => {
+  const key = "a".repeat(32);
+  const guest = { guest_id: "1".repeat(32), display_name: "Player", discord_linked: true, expires_at: "2099-01-01" };
+  const invite = { kind: "seat", format_profile: "commander_duel", expires_at: "2099-01-01" };
+  const writes: unknown[] = [];
+  const joins: string[] = [];
+  let enabled = false;
+  await page.addInitScript(() => { document.cookie = "commander_csrf=mock; Path=/"; });
+  await page.route("**/api/v1/**", async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    switch (path) {
+      case "/api/v1/system": return route.fulfill({ json: { card_data: { ready: true } } });
+      case "/api/v1/me": return route.fulfill({ json: { guest } });
+      case "/api/v1/auth/providers": return route.fulfill({ json: { discord: true } });
+      case "/api/v1/me/decks": return route.fulfill({ json: { decks: [] } });
+      case "/api/v1/me/games": return route.fulfill({ json: { games: [] } });
+      case "/api/v1/me/table-preferences":
+        return route.fulfill({ json: { guest_id: guest.guest_id, preferences: {}, colors: null } });
+      case "/api/v1/me/presence":
+        return route.fulfill({ json: { available: true, invites: [
+          { ...invite, id: "b".repeat(32), host_name: "Other" }, { ...invite, id: key, host_name: "Chosen" },
+        ] } });
+      case "/api/v1/me/discord-invites":
+        if (request.method() === "PUT") {
+          writes.push(request.postDataJSON());
+          enabled = request.postDataJSON().enabled;
+        }
+        return route.fulfill({ json: { available: true, enabled } });
+      default:
+        if (path.endsWith("/accept") || path.endsWith("/join")) joins.push(path);
+        return route.fulfill({ status: 404, json: { detail: "Unavailable." } });
+    }
+  });
+  await page.goto("/#/invitations/" + key);
+  const prompt = page.locator(".social-invite-toast");
+  await expect(prompt).toContainText("Chosen");
+  await page.goto("/#/invitations/" + "c".repeat(32));
+  await expect(prompt).toContainText("unavailable for this account");
+  await expect(prompt.getByRole("button", { name: "Accept" })).toHaveCount(0);
+  await prompt.getByRole("link", { name: "Return to lobby" }).click();
+  expect(joins).toEqual([]);
+  await account(page);
+  const setting = page.getByRole("checkbox", { name: "Mention me for game invitations in Discord" });
+  await expect(setting).not.toBeChecked();
+  await setting.click();
+  await expect(setting).toBeChecked();
+  await setting.click();
+  await expect(setting).not.toBeChecked();
+  await expect.poll(() => writes).toEqual([{ enabled: true }, { enabled: false }]);
+});
+
+test("switching from a same-name account retains only the public link and requires explicit acceptance", async ({ page }) => {
+  const key = "a".repeat(32);
+  const owner = "1".repeat(32);
+  const guestId = "2".repeat(32);
+  const roomId = "3".repeat(32);
+  const room = {
+    room_id: roomId, owner_guest_id: owner, status: "open", game_id: null, visibility: "invite",
+    format_profile: "commander_duel", seat_count: 2, spectator: false,
+    seats: ["A", "B"].map((seat, index) => ({
+      seat, guest_id: index ? guestId : owner, display_name: index ? "Player" : "Chosen host",
+      mine: index === 1, ready: false, deck: null,
+    })),
+  };
+  let active = "4".repeat(32);
+  const accepted: string[] = [];
+  const intended = { id: key, kind: "seat", host_name: "Chosen host", format_profile: "commander_duel", expires_at: "2099-01-01" };
+  const unrelated = { ...intended, id: "b".repeat(32), host_name: "Other host" };
+  await page.addInitScript(() => { document.cookie = "commander_csrf=mock; Path=/"; });
+  await page.route("**/api/v1/**", async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    switch (path) {
+      case "/api/v1/system": return route.fulfill({ json: { card_data: { ready: true } } });
+      case "/api/v1/me": return active
+        ? route.fulfill({ json: { guest: { guest_id: active, display_name: "Player", discord_linked: true, expires_at: "2099-01-01" } } })
+        : route.fulfill({ status: 401, json: { detail: "Sign in." } });
+      case "/api/v1/auth/providers": return route.fulfill({ json: { discord: true } });
+      case "/api/v1/auth/logout":
+        active = "";
+        return route.fulfill({ json: { signed_out: true } });
+      case "/api/v1/auth/discord/start":
+        return route.fulfill({ json: { authorization_url: "/fixture/discord" } });
+      case "/api/v1/me/games": return route.fulfill({ json: { games: [] } });
+      case "/api/v1/me/decks": return route.fulfill({ json: { decks: [] } });
+      case "/api/v1/me/table-preferences":
+        return route.fulfill({ json: { guest_id: active, preferences: {}, colors: null } });
+      case "/api/v1/me/discord-invites":
+        return route.fulfill({ json: { available: true, enabled: false } });
+      case "/api/v1/me/presence": {
+        const targeted = active === guestId && request.postDataJSON().target_invite_id === key && !accepted.length;
+        return route.fulfill({ json: { available: true, invites: targeted ? [intended, unrelated] : [unrelated] } });
+      }
+      case "/api/v1/me/invites/" + key + "/accept":
+        accepted.push(active);
+        return route.fulfill({ json: { room } });
+      case "/api/v1/rooms/" + roomId: return route.fulfill({ json: { room } });
+      default: return route.fulfill({ status: 404, json: { detail: "Unavailable." } });
+    }
+  });
+  await page.route("**/fixture/discord", route => {
+    active = guestId;
+    return route.fulfill({ status: 303, headers: { location: "/" } });
+  });
+  await page.goto("/#/invitations/" + key);
+  const prompt = page.locator(".social-invite-toast");
+  await expect(prompt).toContainText("unavailable for this account");
+  await expect(prompt).not.toContainText("Chosen host");
+  await account(page);
+  await page.getByTestId("account-dialog").getByTestId("sign-out").click();
+  await expect(page.getByTestId("create-guest")).toBeVisible();
+  await expect(page).toHaveURL(new RegExp("/#/invitations/" + key + "$"));
+  await page.getByRole("button", { name: "Sign in with Discord", exact: true }).click();
+  await expect(prompt).toContainText("Chosen host");
+  expect(accepted).toEqual([]);
+  await prompt.getByRole("button", { name: "Accept" }).click();
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("commander-room"))).toBe(roomId);
+  expect(accepted).toEqual([guestId]);
+});
+
+test("private friend links match only received requests and require explicit action in the inbox", async ({ page }) => {
+  const key = "f".repeat(32);
+  const sent = "b".repeat(32);
+  const guest = { guest_id: "1".repeat(32), display_name: "Player", discord_linked: true, expires_at: "2099-01-01" };
+  const incoming = { id: key, display_name: "Rowan", status: "received", expires_at: "2099-01-01" };
+  const outgoing = { ...incoming, id: sent, display_name: "Mina", status: "sent" };
+  const actions: string[] = [];
+  let people = [incoming, outgoing];
+  const consent = { available: true, private_notices: true, friend_requests: false, offline_invites: false };
+  await page.addInitScript(() => { document.cookie = "commander_csrf=mock; Path=/"; });
+  await page.route("**/api/v1/**", async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const ok = (json: object) => route.fulfill({ json });
+    switch (path) {
+      case "/api/v1/system": return ok({ card_data: { ready: true } });
+      case "/api/v1/me": return ok({ guest });
+      case "/api/v1/auth/providers": return ok({ discord: true });
+      case "/api/v1/me/games": return ok({ games: [] });
+      case "/api/v1/me/decks": return ok({ decks: [] });
+      case "/api/v1/me/table-preferences":
+        return ok({ guest_id: guest.guest_id, preferences: {}, colors: null });
+      case "/api/v1/me/discord-invites": return ok({ available: true, enabled: false });
+      case "/api/v1/me/discord-social":
+        if (request.method() === "PUT") Object.assign(consent, request.postDataJSON());
+        return ok(consent);
+      case "/api/v1/me/presence":
+        return ok({ available: true, invites: [{ id: "a".repeat(32), kind: "seat", format_profile: "commander_duel",
+          host_name: "Other table", expires_at: "2099-01-01" }],
+          friends: request.postDataJSON().target_friend_id || request.postDataJSON().include_friends ? people : [] });
+      case "/api/v1/me/profile/friends/" + key + "/accept":
+        actions.push(path);
+        people = [{ ...incoming, status: "accepted" }, outgoing];
+        return ok({ friendship: { id: key, status: "accepted" } });
+      case "/api/v1/me/profile/friends/" + sent:
+      case "/api/v1/me/profile/friends/" + key:
+        actions.push(new URL(request.url()).search);
+        people = people.filter(person => !path.endsWith(person.id));
+        return ok({ friendship: null });
+      default: return route.fulfill({ status: 404, json: { detail: "Unavailable." } });
+    }
+  });
+  await page.goto("/#/friend-requests/" + sent);
+  const prompt = page.locator(".social-invite-toast");
+  await expect(prompt).toContainText("unavailable for this account");
+  await expect(prompt).not.toContainText("Other table");
+  await expect(prompt.getByRole("button")).toHaveCount(0);
+  await page.goto("/#/friend-requests/" + key);
+  await expect(prompt).toContainText("Rowan");
+  expect(actions).toEqual([]);
+  await prompt.getByRole("button", { name: "Accept" }).click();
+  await expect(page).toHaveURL(/#\/inbox$/);
+  const inbox = page.locator(".social-inbox");
+  await expect(inbox).toContainText("Other table");
+  await inbox.getByRole("button", { name: "Cancel request" }).click();
+  await inbox.getByRole("button", { name: "Remove friend" }).click();
+  await expect(inbox).toContainText("No friends or requests yet.");
+  expect(actions).toEqual(["/api/v1/me/profile/friends/" + key + "/accept", "?expected=sent", "?expected=accepted"]);
+  await account(page);
+  const offline = page.getByRole("checkbox", { name: "Allow offline invitations between Discord friends" });
+  const notices = page.getByRole("checkbox", { name: /Notify me about friend requests/ });
+  await expect(offline).not.toBeChecked();
+  await offline.click();
+  await expect(offline).toBeChecked();
+  await expect(notices).not.toBeChecked();
+  await notices.click();
+  await expect.poll(() => consent.friend_requests && consent.offline_invites).toBe(true);
+});

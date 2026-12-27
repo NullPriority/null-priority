@@ -391,7 +391,8 @@ class AccountIdentityStoreTests(unittest.TestCase):
         self.assertEqual(owner, self.store.authenticate(duplicate)["guest_id"])
         self.assertEqual(["google"], self.store.linked_methods(owner))
         with self.store._connection(write=True) as db:
-            self.assertEqual(set(), effective_permissions(db, self.store, owner))
+            self.assertEqual({"player.pause", "player.resume", "player.rewind"},
+                             effective_permissions(db, self.store, owner))
             # A restored legacy primary cannot bypass the newly linked identity.
             db.execute("UPDATE guest_sessions SET token_hash = ?, expires_at = ? WHERE guest_id = ?",
                        (token_hash(token), guest["expires_at"], owner))

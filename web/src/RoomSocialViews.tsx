@@ -140,6 +140,7 @@ export function RoomPlayerInvites({ roomId, watchOnly = false, allowWatch = true
   return <details className="room-player-invites" onToggle={(event) => setExpanded(event.currentTarget.open)}>
     <summary>{unified ? "Invite" : watchOnly ? "Invite a watcher" : "Invite an online player"}</summary>
     <div className="room-player-invite-body">
+      {!watchOnly && <p>Linked friends who allow offline invitations can also appear here.</p>}
       {problem && <p role="alert">{problem}</p>}
       {sent && <p role="status">{sent}</p>}
       {searchFailed && <p role="status">Couldn’t refresh available players.</p>}
@@ -158,7 +159,7 @@ export function RoomPlayerInvites({ roomId, watchOnly = false, allowWatch = true
         {players.map((player) => {
           const ready = !searchFailed && byKind?.seat?.some(candidate => candidate.id === player.id) ? player.pod_ready : undefined;
           const availability = [
-            player.friend ? "Friend" : "",
+            player.offline ? "Friend · Offline" : player.friend ? "Friend" : "",
             ready ? "Ready · " + roomFormat(ready.format_profile) + " · " + ready.expected_minutes + " min" : "",
           ].filter(Boolean).join(" · ");
           return <li key={player.id}>

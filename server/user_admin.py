@@ -13,7 +13,10 @@ from pydantic import Field
 from .account_identities import cancel_account_attempts
 from .site_controls import controls
 from .deck_artwork import erase_account_artwork
-from .permissions import PERMISSIONS, bootstrap_admin, effective_permissions, role_permissions
+from .permissions import (
+    BASIC_ROLE_ID, PERMISSIONS, PLAYER_PERMISSIONS, basic_permissions, bootstrap_admin,
+    effective_permissions, role_permissions,
+)
 from .request_auth import HEX_ID_32_PATTERN, HexId32, RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, private_json
 from .store import ServerStore, StoreForbidden, require_session, token_hash, utc_now
 
@@ -210,6 +213,8 @@ async def site_controls(
         if body.control == "frozen":
             for game_id, status in games:
                 try:
+                    if body.enabled:
+                        runtime.rewinds.hold(game_id)
                     if body.enabled and status == "active":
                         actor = await runtime.actor(game_id)
                         await actor.pause("The administrator has paused all matches.")
@@ -253,8 +258,10 @@ def _admin_overview(
             roles = [{"role_id": row["role_id"], "name": row["name"],
                       "permissions": role_permissions(row["permissions_json"])}
                      for row in connection.execute("SELECT * FROM access_roles ORDER BY name")]
+            roles.insert(0, {"role_id": BASIC_ROLE_ID, "name": "Basic", "implicit": True,
+                             "permissions": sorted(basic_permissions(connection))})
         return {"accounts": accounts, "roles": roles, "permissions": [
-            {"key": key, "label": label, "match_scope": scoped}
+            {"key": key, "label": label, "match_scope": scoped, "player": key in PLAYER_PERMISSIONS}
             for key, (label, scoped) in PERMISSIONS.items()
         ]}
 
@@ -313,6 +320,18 @@ def _admin_edit_role(
         actor = guest["guest_id"]
         _require(connection, runtime.store, actor, "admin.manage_roles", request)
         keys = effective_permissions(connection, runtime.store, actor)
+        if role_id == BASIC_ROLE_ID:
+            if name != "Basic" or not body.permissions <= PLAYER_PERMISSIONS.keys():
+                raise HTTPException(422, "Basic only accepts player permissions and cannot be renamed")
+            if not (body.permissions | basic_permissions(connection)) <= keys:
+                raise HTTPException(403, "You can only manage permissions you hold")
+            connection.execute("UPDATE basic_role SET permissions_json=? WHERE singleton=1",
+                               (json.dumps(sorted(body.permissions)),))
+            return {"role_id": BASIC_ROLE_ID}
+        if name.casefold() == "basic" and not connection.execute(
+            "SELECT 1 FROM access_roles WHERE role_id=? AND name='Basic' COLLATE NOCASE", (role_id,)
+        ).fetchone():
+            raise HTTPException(409, "Basic is the default role for every player")
         if not body.permissions <= keys:
             raise HTTPException(403, "You can only grant permissions you hold")
         role = connection.execute("SELECT permissions_json FROM access_roles WHERE role_id = ?", (role_id,)).fetchone()
@@ -339,6 +358,8 @@ def _admin_remove_role(
         actor = guest["guest_id"]
         _require(connection, store, actor, "admin.manage_roles", request)
         role = connection.execute("SELECT permissions_json FROM access_roles WHERE role_id = ?", (role_id,)).fetchone()
+        if role_id == BASIC_ROLE_ID:
+            raise HTTPException(403, "The default player role cannot be deleted")
         if role is None:
             raise HTTPException(404, "Role not found")
         if not set(role_permissions(role[0])) <= effective_permissions(connection, store, actor):

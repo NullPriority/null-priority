@@ -248,7 +248,16 @@ class AccountAPIIntegrationTests(unittest.TestCase):
             self.assertEqual(401, client.get(LIBRARY, headers=restore).status_code)
             cross_site = {**restore, "Origin": "https://foreign.example.test"}
             self.assertEqual(401, client.get(ME, headers=cross_site).status_code)
-            self.assertEqual(saved[0], self._me(client, restore=True)["guest_id"])
+            restored = client.get(ME, headers=restore)
+            self.assertEqual(200, restored.status_code)
+            self.assertIn("no-store", restored.headers["cache-control"])
+            self.assertIs(restored.json()["restored_guest"], True)
+            self.assertEqual(saved[0], restored.json()["guest"]["guest_id"])
+            # Even an explicit header cannot turn a tab refresh into a new visit.
+            refreshed = client.get(ME, headers=restore)
+            self.assertEqual(200, refreshed.status_code)
+            self.assertNotIn("restored_guest", refreshed.json())
+            self.assertEqual(restored.json()["guest"]["expires_at"], refreshed.json()["guest"]["expires_at"])
             self._assert_owner(client, saved)
         token = self._logout(reopened)
         self._assert_owner(other, b)

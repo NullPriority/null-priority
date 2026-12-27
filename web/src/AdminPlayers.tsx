@@ -4,11 +4,12 @@ import { mediumDateTimeFormat as time } from "./formatLabel";
 
 export type Player = {
   profile?: string; stats?: PlayerStats; discord_linked?: boolean; name: string; online: boolean;
-  last_seen: string | null; last_login: string | null;
+  first_login: string | null; last_seen: string | null; last_login: string | null;
 };
 const columns = {
   name: "Player", online: "Status", decks: "Decks", published: "Public", games: "Games",
-  completed: "Completed", hosted: "Hosted", last_login: "Last sign-in", last_seen: "Last seen",
+  completed: "Completed", hosted: "Hosted", first_login: "First sign-in",
+  last_login: "Last sign-in", last_seen: "Last seen",
 };
 type Column = keyof typeof columns;
 const keys = Object.keys(columns) as Column[];
@@ -18,7 +19,7 @@ export type PlayerView = typeof initial & { scroll?: [number,number]; focus?: st
 function value(row: Player, field: Column) {
   if (field === "online") return Number(row.online);
   if (field === "name") return row.name;
-  if (field === "last_seen" || field === "last_login") return row[field] ? Date.parse(row[field]) : -1;
+  if (field === "first_login" || field === "last_seen" || field === "last_login") return row[field] ? Date.parse(row[field]) : -1;
   return row.stats?.[field] ?? 0;
 }
 
@@ -44,9 +45,13 @@ export function AdminPlayers({ players, view, seconds }: {
   const scroll = useRef<HTMLDivElement>(null);
   const { order, desc } = filters;
   const selected = players.filter(row => matches(row, filters)).sort((a,b) => {
+    if (order === "first_login" && Boolean(a.first_login) !== Boolean(b.first_login)) {
+      return a.first_login ? -1 : 1;
+    }
     const left = value(a, order), right = value(b, order);
     const diff = typeof left === "string" ? left.localeCompare(String(right)) : left - Number(right);
-    return (desc ? -diff : diff) || a.name.localeCompare(b.name);
+    return (desc ? -diff : diff) || a.name.localeCompare(b.name)
+      || (a.profile ?? "").localeCompare(b.profile ?? "");
   });
   useLayoutEffect(() => {
     const previous = view.current;
@@ -79,6 +84,7 @@ export function AdminPlayers({ players, view, seconds }: {
       <button type="button" className="secondary-button" onClick={() => change(initial)}>Reset</button>
     </div>
     <p>Select a player to open Accounts. Online means active within {seconds} seconds.
+      First sign-in includes guest sessions. Unknown means no reliable first sign-in was recorded.
       Games exclude tutorials and practice. Times in {time.resolvedOptions().timeZone}.</p>
     {!selected.length ? <p>No matching players.</p> :
       <div className="monitor-scroll" ref={scroll} role="region" aria-label="Player presence" tabIndex={0}>
@@ -98,7 +104,7 @@ export function AdminPlayers({ players, view, seconds }: {
             <td className={user.online ? "monitor-online" : ""}>{user.online ? "● Online" : "Offline"}</td>
             <td>{user.stats?.decks ?? "—"}</td><td>{user.stats?.published ?? "—"}</td>
             <td>{user.stats?.games ?? "—"}</td><td>{user.stats?.completed ?? "—"}</td><td>{user.stats?.hosted ?? "—"}</td>
-            <td>{timestamp(user.last_login)}</td><td>{timestamp(user.last_seen)}</td>
+            <td>{timestamp(user.first_login)}</td><td>{timestamp(user.last_login)}</td><td>{timestamp(user.last_seen)}</td>
           </tr>)}
         </tbody></table>
       </div>}

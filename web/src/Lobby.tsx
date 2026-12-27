@@ -1,4 +1,4 @@
-import { LobbyNavigation } from "./LobbyNavigation";
+import { DiscordCommunity, LobbyNavigation, useDiscordMembership } from "./LobbyNavigation";
 import { LobbyProfile } from "./profile/ProfileHost";
 import { ServiceNotices } from "./ServiceNotices";
 import { lazy, Suspense, type FormEvent, useLayoutEffect, useRef, useState } from "react";
@@ -10,7 +10,8 @@ import type { useAccountTableSettings } from "./useAccountTableSettings";
 import { PlayerProfileView, PublicTables } from "./CommunityLobby";
 import { SignInMethods, useSignInMethods } from "./DiscordSignIn";
 import { AccountSettings } from "./account/AccountSettings";
-import { accountLabel } from "./account/auth";
+import { accountLabel, linkedMethods } from "./account/auth";
+import { guestReturnEnabled } from "./account/session";
 import { ProfileDirectory, PublicPlayerProfile } from "./ProfileCommunity";
 import { InvitationInbox } from "./RoomSocial";
 import { PublicRooms } from "./RoomSocialViews";
@@ -48,10 +49,11 @@ const meridianPageNames: Partial<Record<LobbyRoute["kind"], string>> = {
   "watch": "Watch a table",
 };
 
-export function Lobby({ guest, system, onRoom, onGame, onSignOut, accountTable, meridian = false }: {
+export function Lobby({ guest, dismissReturn, system, onRoom, onGame, onSignOut, accountTable, meridian = false }: {
   accountTable: ReturnType<typeof useAccountTableSettings>;
   meridian?: boolean;
   guest: Guest; system: SystemStatus | null;
+  dismissReturn?: () => void;
   onRoom: (room: Room, invite?: string, selection?: SavedDeckSelection) => void;
   onGame: (gameId: string, roomId?: string) => void;
   onSignOut: () => void;
@@ -67,12 +69,17 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut, accountTable, 
   const [inviteNotice, setInviteNotice] = useState("");
   const [opening, setOpening] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [returnSlot, setReturnSlot] = useState<HTMLDivElement | null>(null);
   const [signOutProblem, setSignOutProblem] = useState("");
   const pending = useRef(false);
   const invited = route.kind === "invite";
   const browsing = route.kind === "public" || route.kind === "watch";
   const showingAi = route.kind === "ai-games";
   const showingPlaylists = route.kind === "replay-playlists" || route.kind === "shared-replay-playlist";
+  const methods = useSignInMethods();
+  const communityPage = !showingPlaylists && !["watch", "recap", "replay-chapter", "administration"].includes(route.kind)
+    && !(route.kind === "tutorials" && route.course);
+  const membership = useDiscordMembership(guest.guest_id, linkedMethods(guest).includes("discord"), communityPage && !signingOut);
   const browsingDecks = isDeckRoute(route);
   const deckGuard = useRef<LobbyNavigationGuard | null>(null);
   const navigate = useRef((_fragment: string, _replace = false) => {});
@@ -327,12 +334,16 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut, accountTable, 
     {hostPanel}
   </div>);
 
-  const title = route.kind === "gallery" ? "Artwork template gallery" : invited ? "You’re invited" : browsingDecks ? "Decks"
+  const title = route.kind === "inbox" ? "Inbox" : route.kind === "friend-request" ? "Friend request"
+            : route.kind === "gallery" ? "Artwork template gallery" : invited ? "You’re invited" : browsingDecks ? "Decks"
             : meridian ? meridianPageNames[route.kind] ?? "Find your table" : "Find your table";
+  const community = <DiscordCommunity key={guest.guest_id} status={membership} methods={methods} disabled={opening} />;
   const tools = <>
           <FullscreenToggle />
           <BugReport />
-          <AccountSettings guest={guest} meridian={meridian} disabled={opening} signingOut={signingOut}
+          <AccountSettings methods={methods} showDiscordShortcut={membership !== "unlinked"}
+            returnSlot={returnSlot} dismissReturn={dismissReturn}
+            guest={guest} meridian={meridian} disabled={opening} signingOut={signingOut}
             onSignOut={() => {
               if (deckGuard.current) deckGuard.current(() => void signOut());
               else void signOut();
@@ -340,7 +351,7 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut, accountTable, 
   </>;
   return (
     <main className="page-shell lobby-shell" data-meridian-lobby={meridian || undefined}>
-      {meridian ? <LobbyNavigation guest={guest} route={route} title={title}
+      {meridian ? <LobbyNavigation community={community} guest={guest} route={route} title={title}
         admin={hasAdministrationAccess(access)} onWarmDecks={warmDeckLibrary}>{tools}</LobbyNavigation> : <>
       <header className="lobby-header">
         <div>
@@ -353,6 +364,7 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut, accountTable, 
             <strong>{guest.display_name}</strong>
             <span className="lobby-account-status">{accountLabel(guest)}</span>
           </div>
+          {community}
           {tools}
           {signOutProblem && <p className="error-banner" role="alert">{signOutProblem}</p>}
         </div>
@@ -365,11 +377,13 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut, accountTable, 
           onPointerEnter={warmDeckLibrary} onFocus={warmDeckLibrary}>Decks</a>
         <a href={ARTWORK_GALLERY_PATH} aria-current={route.kind === "gallery" ? "page" : undefined}>Artwork gallery</a>
         <a href="#/practice" aria-current={route.kind === "practice" ? "page" : undefined}>Practice</a>
+        <a href="#/inbox" aria-current={route.kind === "inbox" ? "page" : undefined}>Inbox</a>
         <a href="#/profile" aria-current={route.kind === "profile" ? "page" : undefined}>Your profile</a>
         <a href="#/profiles" aria-current={route.kind === "profiles" || route.kind === "player" ? "page" : undefined}>Find players</a>
         {hasAdministrationAccess(access) && <a href="#/admin">Administration</a>}
       </nav>
       </>}
+      {dismissReturn && route.kind === "lobby" && <div ref={setReturnSlot} className="guest-return-slot" />}
       {tables && !invited && <LobbyProfile />}
       {meridian && signOutProblem && <p className="error-banner" role="alert">{signOutProblem}</p>}
       {route.kind === "gallery" && <Suspense fallback={<p role="status">Loading artwork gallery…</p>}>
@@ -384,6 +398,7 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut, accountTable, 
       </Suspense>}
       {route.kind === "practice" && <SoloPractice guest={guest.guest_id} onGame={onGame} />}
       {route.kind === "profile" && <PlayerProfileView onGame={onGame} meridian={meridian} accountTable={accountTable} />}
+      {route.kind === "inbox" && <InvitationInbox unified />}
       {route.kind === "profiles" && <ProfileDirectory />}
       {route.kind === "player" && <PublicPlayerProfile key={route.id} id={route.id} />}
       {!meridian && games && !invited && <nav className="lobby-tabs" aria-label="Game lists">
@@ -466,6 +481,8 @@ export function Welcome({ onReady, meridian = false }: { onReady: (guest: Guest)
           <form onSubmit={submit} className="stack-form" aria-labelledby="guest-entry-title">
             <div>
               <h2 id="guest-entry-title">Join as a guest</h2>
+              {guestReturnEnabled && <p>This browser can remember your guest for up to 7 days.
+                Anyone using this browser profile could play as you. On a shared device, use a private window and sign out when done.</p>}
               <p>Other players see this name. Link a sign-in method in Account settings to recover your guest account.</p>
             </div>
             <label>

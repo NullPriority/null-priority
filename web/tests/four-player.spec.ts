@@ -543,10 +543,8 @@ test("@smoke @browser-lifecycle @reconnect @lifecycle four shared-cookie browser
     }
     await openGameMenu(pages[0]);
     await expect(pages[0].getByTestId("stop-game")).toBeVisible();
-    for (const member of pages.slice(1)) {
-      await expect(member.getByTestId("stop-game")).toHaveCount(0);
-    }
     await openGameMenu(pages[1]);
+    await expect(pages[1].getByTestId("stop-game")).toBeVisible();
     await pages[1].getByTestId("inspect-game").click();
     await expect(pages[1].getByTestId("game-inspection")).toContainText("In progress");
     await pages[0].getByTestId("stop-reason").fill("Browser lifecycle regression");

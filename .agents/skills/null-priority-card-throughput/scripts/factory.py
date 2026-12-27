@@ -7,8 +7,7 @@ import sys
 import subprocess
 
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE), str(HERE.parents[1] / "null-priority-card-throughput" / "scripts"),
-                str(HERE.parents[3])]
+sys.path[:0] = [str(HERE), str(HERE.parents[3])]
 
 import active_target
 from campaign_guard import decode, require, artifact
@@ -111,11 +110,18 @@ def authorize(target, journal, action, evidence, *, retry=False):
 
 def pressure(target, policy, data):
     sample = data["resources"]
-    args = {k: sample[k] for k in ("active", "queue", "reserve_gib", "heavy_gib", "quota", "hold")}
+    args = {k: sample[k] for k in ("active", "queue", "heavy_gib", "quota", "hold")}
+    args["reserve_gib"] = sample.get("reserve_gib", 0)
+    args["model_commit_gib"] = sample.get("model_commit_gib")
+    args["heavy_commit_gib"] = sample.get("heavy_commit_gib")
     args["limit"] = policy["max_children"]
     args["model_gib"] = sample.get("model_gib")
     first = measure_host(target.workspace, **args)
-    return measure_host(target.workspace, green_streak=first["governor"]["green_streak"], **args)
+    second = measure_host(target.workspace, green_streak=first["governor"]["green_streak"],
+                          heavy_streak=first["heavy_governor"]["green_streak"], **args)
+    require(first["governor"]["floor_gib"] == second["governor"]["floor_gib"],
+            "Changed reserve between samples")
+    return second
 
 
 def qualify(target, state, data, observed, policy):

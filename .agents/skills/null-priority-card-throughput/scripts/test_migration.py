@@ -237,7 +237,7 @@ class MigrationTests(unittest.TestCase):
                 self.assertEqual("2" * 40 + ".." + "6" * 40, args[-2])
             if args[2] == "diff":
                 self.assertEqual(["2" * 40, "6" * 40], args[-2:])
-            return {"merge-base": b"", "log": self.names, "status": b"", "rev-parse": b"3" * 40,
+            return {"merge-base": b"", "ls-tree": getattr(self, "retired", b""), "log": self.names, "status": b"", "rev-parse": b"3" * 40,
                     "diff": b"patch"}[args[2]]
 
         self.enterContext(patch.object(m.subprocess, "check_output", side_effect=git))
@@ -301,6 +301,12 @@ class MigrationTests(unittest.TestCase):
             m.upgrade(self.target, self.next_review)
         self.assertEqual(before, self.ledger.read_bytes())
 
+    def test_upgrade_rejects_retired_skill_at_destination(self):
+        self.upgrade_fixture()
+        self.retired = b"040000 tree abcdef0\t.agents/skills/null-priority-card-factory\0"
+        with self.assertRaisesRegex(ValueError, "retired factory tree"):
+            m.upgrade(self.target, self.next_review)
+
     def test_upgrade_includes_reviewed_guides_and_both_sides_of_move(self):
         self.upgrade_fixture()
         family = b".agents/skills/null-priority-card-family-consolidation/"
@@ -308,6 +314,7 @@ class MigrationTests(unittest.TestCase):
                      b"docs/extension/card-implementation.md", b"docs/index.md", family + b"SKILL.md",
                      family + b"references/goal-loop.md", family + b"references/mapping.md"):
             self.names += raw_change(path)
+        self.names += raw_change(b".agents/skills/null-priority-card-factory/SKILL.md", b":100644 000000", b"D")
         self.names += raw_change(family + b"references/spannercg.md", b":100644 000000", b"D")
         self.names += raw_change(family + b"references/ownership.md", b":000000 100644", b"A")
         m.upgrade(self.target, self.next_review)

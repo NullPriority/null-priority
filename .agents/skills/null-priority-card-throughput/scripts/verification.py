@@ -11,10 +11,6 @@ from functools import partial
 from pathlib import Path
 import sys
 
-_legacy = Path(__file__).resolve().parents[2] / "null-priority-card-throughput" / "scripts"
-if _legacy.is_dir() and str(_legacy) not in sys.path:
-    sys.path.insert(0, str(_legacy))
-
 import campaign_guard as guard
 import focused_pool
 import hub_evidence

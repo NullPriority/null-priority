@@ -109,7 +109,7 @@ class BridgeTests(unittest.TestCase):
         self.evidence["worktree"] = str(tree)
         self.worker = {"HEAD": new, "--git-common-dir": str(f.home), "--show-toplevel": str(tree),
                        "--untracked-files=all": ""}
-        self.delta = {"log": b":100644 100644 abcdef0 abcdef1 M\0.agents/skills/null-priority-card-factory/scripts/bridge.py\0",
+        self.delta = {"ls-tree": b"", "log": b":100644 100644 abcdef0 abcdef1 M\0.agents/skills/null-priority-card-throughput/scripts/bridge.py\0",
                       "merge-base": b"", "rev-parse": b"e" * 40, "status": b"",
                       "--name-only": b"", "--binary": b"skill changes"}
 

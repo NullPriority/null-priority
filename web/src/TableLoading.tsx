@@ -9,7 +9,7 @@ export function TableLoading({ connection, notice, onExit }: {
   </main>;
   if (connection === "REWIND_WAITING" || connection === "DELAYED_WAITING") return <main className="loading-screen">
     <div className="spinner" /><p role="status">{connection === "REWIND_WAITING"
-      ? "Verifying the saved match and restoring the rewind point. The match will stay paused." : "Waiting for the delayed spectator view."}</p>
+      ? "Verifying the saved match and restoring the rewind point." : "Waiting for the delayed spectator view."}</p>
     <button type="button" onClick={onExit}>Return to lobby</button>
   </main>;
   return <main className="loading-screen"><div className="spinner" /><p>Opening your projected table…</p>{notice && <div className="error-banner">{notice}</div>}</main>;

@@ -4,9 +4,9 @@ Use the existing controller, assignment ledger and one independent certifier. A 
 
 ## Resolve the role
 
-Supply separate controller inventories in `capabilities.operation` and `capabilities.certifier`. A single Codex inventory remains supported. A Gemini inventory specifies the profile `gemini-native`, host `antigravity`, canonical model `gemini-helium`, exact supported efforts and a controller-pinned `qualification_ref`. The /model or /effort settings are useful for planning only. The native reader checks the actual model and usage identifiers for each observed generation. An unknown model, ambiguous turn, missing completion or different request closes that lane.
+Supply separate controller inventories in `capabilities.operation` and `capabilities.certifier`. A single Codex inventory remains supported. A Gemini inventory specifies the profile `gemini-native`, host `antigravity`, canonical model `gemini-helium`, exact supported efforts and a controller-pinned `qualification_ref`. The /model or /effort settings are useful for planning only. The native reader checks the actual model and usage identifiers for each observed generation. An unknown model, ambiguous turn, missing completion or different request closes that lane. The sealed review route requires `provider: gemini`, `model_id: gemini-helium`, `effort: high`.
 
-Use the resolved runtime. The default for mapping and bounded work is Medium. Difficult mechanics, the hub and the Gemini certifier use High. Low requires an explicitly selected, independently qualified simple route. Preserve a sealed Astra Medium reviewer even when an author runs in Antigravity. Only a newly authorized, independently qualified, freshly sealed prospective cohort can change the reviewer.
+Follow [campaign roles](../roles.md) where admitted. Low effort requires an independently qualified simple route and explicit selection. Preserve the exact existing reviewer across author providers. A change requires explicit authority, independent qualification and a fresh prospective seal. Verify the [reviewer policy](../../scripts/provider_adapter.py).
 
 ## Qualify one channel
 

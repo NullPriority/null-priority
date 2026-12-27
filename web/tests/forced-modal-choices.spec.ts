@@ -204,10 +204,10 @@ async function table(page: Page, preferences: Record<string, JsonValue> = {}, ac
       rewind = proposal;
       revision = proposal.target.revision - 1;
     },
-    pauseBeforeRewindArrives(proposal: RewindProposalState) {
+    pauseBeforeRewindArrives(proposal: RewindProposalState, canPropose = true) {
       status = "paused";
       rewindPause = true;
-      stream!.send(JSON.stringify({ type: "lifecycle", game: { ...lifecycle(), seat: null, rewind: undefined } }));
+      stream!.send(JSON.stringify({ type: "lifecycle", game: { ...lifecycle(), seat: null, rewind: undefined, can_rewind: canPropose } }));
       rewind = proposal;
     },
     showLoop(loop: DetectedLoop | null, holds = loopHolds, result = loopResult) {
@@ -2587,11 +2587,11 @@ test("recovers a missing rewind proposal and keeps the vote reachable from the p
   await fixture.publish(null);
   const proposal: RewindProposalState = {
     id: "vote-after-pause", status: "pending", from_revision: 35, from_turn: 4, proposer: "B",
-    target: { command: 20, revision: 20, turn: 3, seat: "B", active_seat: "B", phase: "precombat_main",
+    target: { command: 20, revision: 20, turn: 3, turn_start: false, seat: "B", active_seat: "B", phase: "precombat_main",
       step: "main", decision: "priority", action: "cast", resolved: [], public_cast: "Tainted Pact" },
     voters: [{ name: "Fixture player", seat: "A" }, { name: "Other player", seat: "B" }], votes: { B: true },
   };
-  fixture.pauseBeforeRewindArrives(proposal);
+  fixture.pauseBeforeRewindArrives(proposal, false); // A voter can respond without proposal rights.
   const dialog = page.getByRole("dialog", { name: "Rewind match" });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText("Seat B · Before casting Tainted Pact");

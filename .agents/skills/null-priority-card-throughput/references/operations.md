@@ -46,11 +46,11 @@ Resolve this skill's `scripts/audit_precons.py` to an absolute path; invoke from
 
 ## Dispatch and capacity
 
-Use actual runtime limits, granted team size, active roles, CPU, RAM, disk, process trees, build footprints, queue age and available allowance. Record the admitted team including support roles. Keep one integration writer and publisher. One independent certifier covers the complete cohort. Assign selective risk reviews separately. If review is saturated, shift workers to prerequisites, reproducible repairs and evidence preparation, then reduce the next cohort until review catches up.
+Use actual runtime limits, granted team size, active roles, CPU, RAM, disk, process trees, build footprints, queue age and available allowance. Record the admitted team including support roles. The High-effort test consolidator is the sole integration writer. A separate [CI and publication agent](roles.md#ci-and-publication-agent) monitors hosted checks and handles authorized publication. One independent certifier covers the complete cohort. Assign selective risk reviews separately. If review is saturated, shift workers to prerequisites, reproducible repairs and evidence preparation, then reduce the next cohort until review catches up.
 
 Refill useful disjoint work when capacity permits. Drain growing verification/review queues; reduce future admissions rather than killing healthy work after one busy sample. Count native builds, test children and browsers in the same host budget, with one native builder and isolated targets. The existing `scripts/governor.py`, when available, is advisory: inspect its interface and use measured inputs. Scripts monitor processes and notify decisions/completions; models need not poll unchanged state. Unknown usage is not zero or a permanent two-worker cap.
 
-Every brief specifies allowed execution. Workers submit exact commits or complete patch identities and affected selectors to the hub; they do not independently run pytest, unittest or Playwright. Permit only explicitly assigned bounded preflight within user scope. Source-authoring mode defers imports, syntax checks, builds, generators and verification. Batch overlapping setup/checks at the hub without dropping obligations.
+Implementers write tests and self-review without running their own tests. Submit exact commits or complete patch identities and affected selectors. The consolidator extends coverage, runs the selector union on about 30 submitted cards and routes failures back to owners. Source-only assignments defer imports, syntax checks, builds, generators and verification. Preserve every obligation.
 
 ## Freeze, verify and advance
 

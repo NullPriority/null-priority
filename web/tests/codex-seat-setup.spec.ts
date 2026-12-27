@@ -427,8 +427,13 @@ test("@browser-lifecycle @T21 Meridian checks vacant seats and the host deck ind
       codex: true, codex_replaceable: true, deck: { ...deck, name: chosen!.name } };
     return route.fulfill({ json: { room } });
   });
-  await page.route((url) => url.pathname === roomPath + "/online-players", (route) =>
-    route.fulfill({ json: { players: [{ id: "8".repeat(32), display_name: "Available pilot" }] } }));
+  const offline = { id: "7".repeat(32), display_name: "Away pilot", friend: true, offline: true };
+  await page.route((url) => url.pathname === roomPath + "/online-players", (route) => {
+    const seats = new URL(route.request().url()).searchParams.get("kind") === "seat";
+    return route.fulfill({ json: { players: [
+      { id: "8".repeat(32), display_name: "Available pilot" }, ...(seats ? [offline] : []),
+    ] } });
+  });
   await page.route((url) => url.pathname === roomPath + "/player-invites", (route) => {
     invites.push(route.request().postDataJSON());
     return route.fulfill({ json: { invited: true } });
@@ -463,10 +468,16 @@ test("@browser-lifecycle @T21 Meridian checks vacant seats and the host deck ind
     await expect(page.getByTestId("start-game")).toBeDisabled();
 
     await header.getByText("Invite", { exact: true }).click();
+    const away = header.getByRole("listitem").filter({ hasText: "Away pilot" });
+    await expect(away).toContainText("Friend · Offline");
+    await expect(away.getByRole("button", { name: "Invite Away pilot to watch" })).toHaveCount(0);
+    await away.getByRole("button", { name: "Invite Away pilot to play" }).click();
+    await expect(header.getByRole("status")).toHaveText("Invitation sent to Away pilot.");
     await header.getByRole("button", { name: "Invite Available pilot to play" }).click();
     await expect(header.getByRole("status")).toHaveText("Invitation sent to Available pilot.");
     await header.getByRole("button", { name: "Invite Available pilot to watch" }).click();
     await expect.poll(() => invites).toEqual([
+      { player_id: offline.id, kind: "seat" },
       { player_id: "8".repeat(32), kind: "seat" }, { player_id: "8".repeat(32), kind: "watch" },
     ]);
     unblock();

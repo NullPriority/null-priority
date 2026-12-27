@@ -36,14 +36,10 @@ def _count(data, name, default=0):
     return _number(data.get(name, default), name, integer=True)
 
 
-def measure_host(disk_root, *, active, limit, queue, reserve_gib, heavy_gib,
-                 green_streak=0, quota=False, hold=False, model_gib=None):
-    """Use the existing governor with baseline reserve and incremental GiB costs.
-
-    Without an explicit per-author cost including local shell overhead, retain
-    the legacy 8 GiB ramp. Two consecutive good measurements can admit only
-    bounded authors in the 6 to 8 GiB range after all projected reserves.
-    """
+def measure_host(disk_root, *, active, limit, queue, reserve_gib=0, heavy_gib,
+                 green_streak=0, quota=False, hold=False, model_gib=None, heavy_streak=None,
+                 model_commit_gib=None, heavy_commit_gib=None):
+    """Subtract pending reservations and measured peaks before testing the floor."""
     import governor
 
     for n in (active, limit, queue, green_streak):
@@ -54,21 +50,34 @@ def measure_host(disk_root, *, active, limit, queue, reserve_gib, heavy_gib,
     if not _number(heavy_gib, "heavy_gib") or (
             model_gib is not None and not _number(model_gib, "model_gib")):
         raise ValueError("Expected positive incremental memory costs")
-    cpu, ram = governor.windows_sample()
+    if model_gib is None and model_commit_gib is not None:
+        raise ValueError("Missing physical model peak")
+    if heavy_commit_gib is None:
+        heavy_commit_gib = heavy_gib
+    if not _number(heavy_commit_gib, "heavy_commit_gib"):
+        raise ValueError("Expected positive commit peak")
+    cpu, ram, commit = governor.windows_sample()
+    _number(commit, "commit_free_gib")
     disk = shutil.disk_usage(disk_root).free / 2**30
 
     sample = cpu, ram, disk, queue, active, limit, green_streak
     if model_gib is None:
-        model = governor.evaluate(*sample, reserve_gib, quota, hold)
+        model = governor.evaluate(*sample, reserve_gib, quota, hold, commit_free_gib=commit)
         model["model_max_add"] = model["max_add"]
     else:
-        model = governor.evaluate_model(*sample, reserve_gib, model_gib, quota, hold)
+        model = governor.evaluate_model(*sample, reserve_gib, model_gib, quota, hold,
+                                        commit_free_gib=commit, model_commit_gib=model_commit_gib,
+                                        heavy_gib=heavy_gib, heavy_commit_gib=heavy_commit_gib)
     slots = model["model_max_add"]
-    heavy = governor.evaluate(*sample, reserve_gib + slots * (model_gib or 0) + heavy_gib, quota, hold)
+    heavy = governor.evaluate(*sample[:-1], green_streak if heavy_streak is None else heavy_streak,
+                              model["projected_gib"] + heavy_gib, quota, hold, commit_free_gib=commit,
+                              commit_cost=model["projected_commit_gib"] + heavy_commit_gib)
+    if heavy["floor_gib"] != model["floor_gib"]:
+        raise ValueError("Changed reserve during sampling")
     if model["state"] != "green" or model["green_streak"] < 2:
         host = "critical"
     else:
-        host = "green" if heavy["state"] == "green" and not model.get("model_only") else "heavy"
+        host = "green" if heavy["green_streak"] >= 2 and not model.get("model_only") else "heavy"
     return dict(host=host, max_add=slots, governor=model, heavy_governor=heavy)
 
 

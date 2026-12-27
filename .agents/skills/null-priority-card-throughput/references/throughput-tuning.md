@@ -1,32 +1,32 @@
 # Scheduling for net card throughput
 
-Use the [card factory](../../null-priority-card-factory/SKILL.md) for dispatch alongside [operations](operations.md), [wave planning](wave-planning.md) and [acceptance](acceptance.md). The controller and ledger remain authoritative. These scheduling choices do not change the verdict contract or grant publication authority.
+Use the [card factory](../SKILL.md) for dispatch alongside [operations](operations.md), [wave planning](wave-planning.md) and [acceptance](acceptance.md). The controller and ledger remain authoritative. These scheduling choices do not change the verdict contract or grant publication authority.
 
 ## Choose the next work
 
 1. Resolve P1 imported and saved demand, P2 Commander products newest first and P3 remaining pinned legal cards. A prerequisite takes the priority of its highest consumer. Release a lower tier only into spare capacity when every higher item has a live reconciled claim or an explicit blocker, owner and next action. Missing private data is unknown. Record the specific unavailable input and recovery attempt before treating the affected work as blocked. Check that the claiming owner and assignment are still active.
 2. Group eligible IDs by the actual missing behavior, production owner, required evidence and overlapping files. Batch-probe the shortlist against the selected source. Compare whole-card registration and every printed ability with the prior snapshot. A badge can hide an omitted intrinsic ability. A historical issue can already be closed. Avoid spending an author slot on a false gap.
 3. Within the eligible group, compare the expected distinct affected IDs and affected decks with the work needed for the implementation, shared edits, tests, independent review and likely repairs. Estimate from the most recent comparable batches. With no observations, sample a real bounded batch first. Break ties in favor of work that releases blocked consumers or has waited longest.
-4. Prepare about 30 eligible IDs per owner and compatible route. Group by actual owners, roles, prerequisites, overlapping writes and generated inputs. Use the approved controller capacity. An unproved route gets one representative unless distinct mandatory branches require more.
-5. Seal whole-card handoffs with every face, ruling, cost, clause, claim, independent outcome and test. Predeclare checkpoints of 5–10 eligible IDs on a proven route. Explain scarce singletons. Keep one continuing owner across overlapping writes and require an acknowledged predecessor before reusing the claim.
+4. Maintain [two ready rounds](roles.md#scouts) of five-card packets. Group by actual owners, roles, prerequisites, overlapping writes and generated inputs. Use the approved controller capacity. An unproved route gets one representative unless distinct mandatory branches require more.
+5. Seal whole-card handoffs with every face, ruling, cost, clause, claim, independent outcome and test. Predeclare checkpoints of five eligible IDs on a proven route. Explain scarce singletons. Keep one continuing owner across overlapping writes and require an acknowledged predecessor before reusing the claim.
 
 ## Staff an active team
 
-Use the [factory profiles](../../null-priority-card-factory/references/roles.md). Start with 16 children when supported, including 10 authors. Expand automatically toward the permitted ceiling of 20 on independent demand, qualified checkpoints, healthy first-pass results and downstream drain. Reserve one independent certifier per cohort outside authorship and integration. Report occupied or reserved slots separately from active authors and support. Never count finished tasks, idle sessions or lifetime launches toward active staffing.
+Follow [campaign roles](roles.md). Count admitted implementers and support within current authority. Reserve an independent certifier outside authorship and integration. Report reserved slots separately from productive work. Never count finished tasks, idle sessions or lifetime launches.
 
 Pass the resolved author budget and initial author request to the [controller](controller.md) before sealing. Limit concurrent native builds, generation, tests and browsers separately. Respect the governor and measured CPU, RAM, disk, backlog and review capacity. Forecast arrivals and use high and low watermarks for ready tests, integration and successor queues. Count portfolio commitments separately. Reassign idle support only at safe checkpoints. Delegate long job monitoring and aim to refill within 60 seconds of qualified demand and available capacity. Scan past blocked candidates, prioritize their prerequisites and keep disjoint work moving. Never invent tasks to occupy seats.
 
 ## Size assignments by elapsed work
 
-Reassess after 20–45 minutes of useful author work. Measure dispatch to complete handoff by mechanic, owner and complexity. Record external waits separately for sizing. Use the median of comparable assignments. If a checkpoint finishes in eight minutes, hand it off and continue immediately. Adjust future scope when first-pass yield drops or verification queues grow. Record the reason when a family has fewer eligible cards.
+Reassess at each handoff. Measure dispatch to complete handoff by mechanic, owner and complexity. Record external waits separately for sizing. Use the median of comparable assignments. If a checkpoint finishes in eight minutes, hand it off and continue immediately. Adjust future scope when first-pass yield drops or verification queues grow. Record the reason when a family has fewer eligible cards.
 
 Retain the one-card canary for an unproved route. Its scope includes every material clause, production binding, behavioral witnesses, negative controls and necessary repairs. Expand only after proof. Never edit a sealed roster to meet a timing target. A finished handoff goes to integration immediately.
 
 ## Plan the first hour
 
-At the first checkpoint, count distinct unclaimed Oracle IDs whose prerequisites have passed and whose owners can implement and test every clause. That count caps immediate new assignments. Keep blocked consumers on the roadmap. If the pool is small, clear shared prerequisites while the first whole batch runs.
+At the first checkpoint, count distinct unclaimed Oracle IDs whose prerequisites have passed and whose owners can implement and write tests for every clause. That count caps immediate new assignments. Keep blocked consumers on the roadmap. If the pool is small, clear shared prerequisites while the first whole batch runs.
 
-Send the first coherent ready handoff to the successor. Choose a generation epoch only after assessing valid payloads, cold critical-path cost, ready age and expected compatible arrivals. Reassess after fifteen minutes of ready age. Wait at most ten minutes for a named arrival with an expiry when its expected gain warrants the delay. Keep a healthy producer running.
+The High-effort test consolidator extends coverage and runs the test union at about 30 submitted cards or sooner under the [wave rules](wave-planning.md). Send the first coherent ready handoff to the successor. Choose a generation epoch only after assessing valid payloads, cold critical-path cost, ready age and expected compatible arrivals. Reassess after fifteen minutes of ready age. Wait at most ten minutes for a named arrival with an expiry when its expected gain warrants the delay. Keep a healthy producer running.
 
 ## Before freezing
 
@@ -96,4 +96,4 @@ For retries, retain the cause, source, input fingerprints, selectors, configurat
 
 Every 30–60 minutes compare the rate, queue age, first-pass conversion, repair time, review capacity, remaining time and actual account limits. Token volume alone cannot measure allowance. If the account meter is unavailable or shared, record that limitation. When targeting the full available allowance, reserve roughly 10–15% initially for completion and repairs, then release it as obligations drain. Spend spare capacity on useful work. Avoid idle polling and repeated static reports.
 
-Keep publication separate from integration. Review progress at the resolved publication interval, normally about three hours, and do not supersede an acceptance-capable hosted run for a routine handoff. Allow enough time for complete history, assembled verification, final-source tests, review, publication, CI and repair. Leave a recovery record before exhaustion.
+Keep publication separate from integration. Have the CI agent review every few hours or after 500 newly accepted IDs, whichever comes first, and do not supersede an acceptance-capable hosted run for a routine handoff. Allow enough time for complete history, assembled verification, final-source tests, review, publication, CI and repair. Leave a recovery record before exhaustion.

@@ -1,21 +1,110 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { Guest } from "../api";
-import { DiscordSignIn, SignInMethods, useSignInMethods } from "../DiscordSignIn";
+import { api, type Guest } from "../api";
+import { DiscordSignIn, SignInMethods, type useSignInMethods } from "../DiscordSignIn";
 import { isConflict, linkedMethods } from "./auth";
 import { useProfileEditor } from "../profile/ProfileHost";
 import "./account.css";
 
 type Props = {
+  methods: ReturnType<typeof useSignInMethods>;
+  showDiscordShortcut: boolean;
   guest: Guest;
+  returnSlot?: HTMLDivElement | null;
+  dismissReturn?: () => void;
   meridian: boolean;
   disabled: boolean;
   signingOut: boolean;
   onSignOut: () => void;
 };
 
-export function AccountSettings({ guest, meridian, disabled, signingOut, onSignOut }: Props) {
-  const methods = useSignInMethods();
+function DiscordSocial({ disabled }: { disabled: boolean }) {
+  const [value, setValue] = useState<Awaited<ReturnType<typeof api.discordSocial>>>();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    api.discordSocial().then(result => { if (active) setValue(result); })
+      .catch(() => { if (active) setError("Couldn’t load Discord friend settings."); });
+    return () => { active = false; };
+  }, []);
+
+  async function change(offline: boolean, requests: boolean) {
+    setSaving(true);
+    setError("");
+    try {
+      setValue(await api.setDiscordSocial(offline, requests));
+    } catch {
+      setError("Couldn’t confirm your friend settings. Reopen account settings to check.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!value && !error) return null;
+  return <div className="account-summary">
+    {value && <>
+      <label>
+        <input type="checkbox" checked={value.offline_invites}
+          disabled={disabled || saving || (!value.available && !value.offline_invites)}
+          onChange={e => void change(e.currentTarget.checked, value.friend_requests)} />
+        Allow offline invitations between Discord friends
+      </label>
+      <p>Receive invitations from your friends even when your online availability is off.
+        Both players must link Discord and belong to the Null Priority server.</p>
+      <label>
+        <input type="checkbox" checked={value.friend_requests}
+          disabled={disabled || saving || (!value.private_notices && !value.friend_requests)}
+          onChange={e => void change(value.offline_invites, e.currentTarget.checked)} />
+        Notify me about friend requests in a private Discord thread
+      </label>
+      <p>{value.private_notices
+        ? "Each enabled notice, including offline invitations, can open a private thread visible to you and Discord moderators."
+        : "Private Discord notices are unavailable. Check your inbox in the lobby."}</p>
+    </>}
+    {error && <p role="alert">{error}</p>}
+  </div>;
+}
+
+function DiscordInvites({ disabled }: { disabled: boolean }) {
+  const [setting, setSetting] = useState<{ enabled: boolean; available: boolean }>();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    api.discordInvites().then(value => { if (active) setSetting(value); })
+      .catch(() => { if (active) setError("Couldn’t load Discord invitation settings."); });
+    return () => { active = false; };
+  }, []);
+
+  async function update(enabled: boolean) {
+    setSaving(true);
+    setError("");
+    try {
+      setSetting(await api.setDiscordInvites(enabled));
+    } catch {
+      setError("Couldn’t confirm this change. Reopen account settings to check.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!setting?.available && !setting?.enabled && !error) return null;
+  return <div className="account-summary">
+    {setting && <label>
+      <input type="checkbox" disabled={disabled || saving} checked={setting.enabled}
+        onChange={event => void update(event.currentTarget.checked)} />
+      Mention me for game invitations in Discord
+    </label>}
+    {setting && <p>Everyone who can see Null Priority’s #looking-for-game channel can see your mention
+      and the lobby link. Only your account can accept. Turning this off won’t remove existing posts.</p>}
+    {setting && !setting.available && <p>Discord delivery is currently unavailable.</p>}
+    {error && <p role="alert">{error}</p>}
+  </div>;
+}
+
+export function AccountSettings({ methods, showDiscordShortcut, guest, returnSlot, dismissReturn,
+  meridian, disabled, signingOut, onSignOut }: Props) {
   const { edit } = useProfileEditor();
   const [open, setOpen] = useState(Boolean(methods.problem));
   const [warning, setWarning] = useState(false);
@@ -32,14 +121,18 @@ export function AccountSettings({ guest, meridian, disabled, signingOut, onSignO
     }
   }, [open, warning]);
 
+  function focusAccount() {
+    const menu = opener.current?.closest("details");
+    if (menu && !menu.open) menu.querySelector("summary")?.focus();
+    else opener.current?.focus();
+  }
+
   function close() {
     dialog.current?.close();
     setOpen(false);
     setWarning(false);
     methods.setProblem("");
-    const menu = opener.current?.closest("details");
-    if (menu && !menu.open) menu.querySelector("summary")?.focus();
-    else opener.current?.focus();
+    focusAccount();
   }
 
   function signOut() {
@@ -52,11 +145,29 @@ export function AccountSettings({ guest, meridian, disabled, signingOut, onSignO
     onSignOut();
   }
 
+  const canLink = Object.values(methods.available ?? {}).some(Boolean);
+  const expiry = new Date(guest.expires_at);
   return <>
+    {returnSlot && dismissReturn && !linked.length && !open && !methods.problem && methods.available &&
+      expiry.getTime() > Date.now() && createPortal(
+      <aside className="guest-return" aria-label="Returning guest" data-testid="guest-return">
+        <p><strong>Welcome back.</strong> Your guest session ends{" "}
+          <time dateTime={guest.expires_at}>{expiry.toLocaleString(undefined, {
+            year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
+          })}</time>.{canLink && " Link a sign-in method to keep access to your decks and games."}</p>
+        <div>
+          {canLink && <button type="button" disabled={busy} aria-haspopup="dialog"
+            onClick={() => { dismissReturn(); setOpen(true); }}>Link a sign-in method</button>}
+          <button type="button" className="secondary-button" disabled={busy}
+            onClick={() => { dismissReturn(); focusAccount(); }}>Not now</button>
+          <button type="button" className="quiet-button" disabled={busy} aria-haspopup="dialog"
+            onClick={() => { dismissReturn(); setWarning(true); setOpen(true); }}>Not you?</button>
+        </div>
+      </aside>, returnSlot)}
     {!open && methods.problem && <p role="alert" data-testid={isConflict(methods.problem) ? "account-conflict" : undefined}>{methods.problem}</p>}
     <button type="button" className="secondary-button" ref={opener} data-testid="account-settings"
       aria-haspopup="dialog" disabled={busy} onClick={() => setOpen(true)}>Account settings</button>
-    {!open && !linked.length && <DiscordSignIn methods={methods} disabled={busy} />}
+    {!open && showDiscordShortcut && !linked.length && <DiscordSignIn methods={methods} disabled={busy} />}
     {!open && linked.length > 0 && <button type="button" className="secondary-button"
       disabled={busy} onClick={signOut}>{signingOut ? "Signing out…" : "Sign out"}</button>}
     {open && createPortal(
@@ -91,6 +202,10 @@ export function AccountSettings({ guest, meridian, disabled, signingOut, onSignO
               : "Link a method to recover your decks and settings after signing out, clearing cookies or changing devices."}</p>
           </div>
           <SignInMethods methods={methods} guest={guest} disabled={disabled || signingOut} />
+          {linked.includes("discord") && <>
+            <DiscordInvites key={guest.guest_id} disabled={busy} />
+            <DiscordSocial key={"social-" + guest.guest_id} disabled={busy} />
+          </>}
           <footer>
             <p>To switch accounts, sign out first. Your saved decks stay with this account.
               Signing out clears local drafts on this browser.</p>

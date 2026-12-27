@@ -36,7 +36,7 @@ export function RolesPanel({ access, refreshAccess, onRoleChange }: {
           {directory.roles.map(item => <li key={item.role_id}>
             <button type="button" className="admin-row" disabled={busy} aria-pressed={item.role_id === role.role_id}
               onClick={() => selectRole(item)}>
-              <span className="admin-row-text"><strong>{item.name}</strong>
+              <span className="admin-row-text"><strong>{item.name}{item.implicit ? " · All players" : ""}</strong>
                 <span className="admin-muted">{item.permissions.length} {item.permissions.length === 1 ? "permission" : "permissions"}</span></span>
             </button>
           </li>)}
@@ -62,24 +62,26 @@ export function RolesPanel({ access, refreshAccess, onRoleChange }: {
         });
       }}>
         {!editable && <p className="admin-muted">This role includes permissions you can’t manage.</p>}
-        <label>Role name<input required maxLength={60} value={role.name} disabled={!editable || busy}
+        {role.implicit && <p className="admin-muted">Changes apply to all players, including current guests.
+          Other roles can grant these actions separately. Every eligible human can approve or decline a rewind.</p>}
+        <label>Role name<input required maxLength={60} value={role.name} disabled={role.implicit || !editable || busy}
           onChange={event => setRole({ ...role, name: event.target.value })} /></label>
         <fieldset>
           <legend>Permissions</legend>
-          {directory.permissions.map(permission => <label key={permission.key} className="admin-permission-check">
+          {directory.permissions.filter(permission => !role.implicit || permission.player).map(permission => <label key={permission.key} className="admin-permission-check">
             <input type="checkbox" disabled={busy || !editable || !can(permission.key)}
               checked={role.permissions.includes(permission.key)} onChange={event => setRole({
                 ...role, permissions: event.target.checked
                   ? [...role.permissions, permission.key] : role.permissions.filter(key => key !== permission.key),
               })} />
             <span>{permission.label}</span>
-            {permission.match_scope && <small>Match scope available</small>}
+            {permission.match_scope && !role.implicit && <small>Match scope available</small>}
           </label>)}
         </fieldset>
         <button type="submit" disabled={busy || confirmDelete || !editable || !role.name.trim() || !role.permissions.every(can)}>Save role</button>
         <Feedback notice={notice} />
       </form>
-      {stored && editable && <div className="admin-detail-section admin-role-delete">
+      {stored && !stored.implicit && editable && <div className="admin-detail-section admin-role-delete">
         {confirmDelete ? <Confirmation label="Confirm role deletion" danger busy={busy}
           onCancel={() => {
             setConfirmDelete(false);

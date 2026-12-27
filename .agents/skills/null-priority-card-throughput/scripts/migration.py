@@ -88,8 +88,12 @@ def skill_delta(target, old, new):
     guard.sha(new, 40, "new implementation")
     require(old != new, "unchanged implementation")
     _git(target, "merge-base", "--is-ancestor", old, new)
-    allowed = (b".agents/skills/null-priority-card-factory/",
-               b".agents/skills/null-priority-card-throughput/")
+    # The previous source may predate consolidation. Retired paths are
+    # permitted in reviewed history only, never in the destination tree.
+    retired = ".agents/skills/null-priority-card-factory"
+    require(not _git(target, "ls-tree", "-z", new, "--", retired),
+            "retired factory tree in upgrade")
+    allowed = ((retired + "/").encode(), b".agents/skills/null-priority-card-throughput/")
     family = b".agents/skills/null-priority-card-family-consolidation/"
     guides = {
         b"AGENTS.md", b"docs/development/agent-workflow.md", b"docs/development/code-health.md",

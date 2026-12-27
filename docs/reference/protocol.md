@@ -60,6 +60,28 @@ without the capability, HTTP projections, and replay keep ordinary text
 and the same packet format and checks.
 
 `GET /api/v1/me` reports whether the authenticated player has linked Discord.
+It includes the optional top-level flag `restored_guest: true` only when this
+request explicitly restored an unlinked guest into a new tab. A refresh or a
+linked sign-in omits the flag. It grants no authority and does not extend expiry.
+
+`GET /api/v1/me/discord-membership` returns only the authenticated player's
+`status`. The value is `unlinked`, `member`, `not_member` or `unknown`. The
+server resolves the linked identity and configured guild itself and sends
+`Cache-Control: private, no-store`. Only `not_member` confirms absence from
+the guild. A client must discard responses when the active account changes.
+
+`GET /api/v1/me/discord-invites` returns this player's `available` and `enabled`
+flags. Same-origin `PUT` accepts only a boolean `enabled` and uses the normal
+CSRF check. Enabling requires a linked Discord identity and configured bot.
+Disabling removes queued notifications. Neither endpoint exposes the Discord ID.
+A public `#/invitations/<id>` fragment selects an existing private inbox entry.
+The optional `target_invite_id` field on `POST /api/v1/me/presence` places that
+entry first within the 20-item response when it belongs to the caller and
+remains eligible. A foreign or expired ID leaves the normal inbox unchanged.
+Only its authenticated recipient may accept with `POST /api/v1/me/invites/{id}/accept`
+or decline with `DELETE /api/v1/me/invites/{id}`. Missing, expired, consumed and
+other players' IDs return 404. Room admission checks still apply.
+
 `POST /api/v1/auth/logout` revokes the credential presented by the request and
 clears its matching browser cookies. Cookie-authenticated callers submit the
 normal CSRF header. Logout preserves the player's identity and owned records.
@@ -266,6 +288,10 @@ newest first for ties. A room submission accepts exactly one source. Either
 `followed_deck_id` or `liked_deck_id` pins the current public revision and
 rechecks the relationship, visibility and revision in the room write.
 
+The administration dashboard reports nullable `first_login` for each player.
+It records the first usable server-issued session since tracking began for
+new accounts. Pre-existing accounts have no inferred timestamp.
+
 The administration dashboard links each human player to the account directory
 by public profile ID. `GET /api/v1/admin/analytics` requires both
 `admin.manage_roles` and `account.read`. It returns 90 UTC days of aggregate
@@ -280,8 +306,12 @@ boundaries, propose a target against a specific current revision, and vote on th
 proposal. The live game projection includes the proposal and a timeline ID
 after a successful rewind. Every human player still in the match must approve.
 An approved rewind preserves the original record and restores an exact verified
-command prefix. The game remains paused at the restored boundary, with the seats
-that were active at that point eligible to play again when it resumes.
+command prefix. Seats active at that point are eligible to play again. A vote
+that paused active play can resume it automatically through the ordinary actor
+handoff. Existing pauses, a site hold, a reconnect in progress, server recovery,
+or missing proposer authority require manual resume. The optional lifecycle
+flag `can_rewind` controls new proposals. Eligible human voters retain their
+right to approve or decline independently of that flag.
 
 Add `workspace=true` to public deck detail for card catalog summaries and, for
 a current follower, published revision references. The `/api/v1/me/deck-follows/{lineage_id}/revisions/{revision_id}` resource reads a revision, and its `copy`
@@ -1070,6 +1100,21 @@ The profile community response lists the caller's friends and pending
 requests. Public profile detail includes a relationship only for its viewer.
 An invite candidate can carry a `friend` marker for an accepted friendship.
 That marker affects ordering only after admission and availability checks.
+The optional `include_friends: true` on `POST /api/v1/me/presence` includes
+the caller's `friends` list, with `expires_at` on pending requests. The optional
+`target_friend_id` prioritizes only an incoming request for this account.
+The fragment `#/friend-requests/<id>` selects it without taking action.
+A request expires after seven days. A replacement receives a new ID.
+`DELETE /api/v1/me/profile/friends/{id}` accepts an optional `expected`
+state of `received`, `sent` or `accepted`. A stale state returns 404.
+
+`GET /api/v1/me/discord-social` returns the linked player's `offline_invites`
+and `friend_requests` preferences, plus `available` for offline invitations
+and `private_notices` for private thread configuration. Same-origin, CSRF-checked
+`PUT` takes both preferences as strict booleans. Both default to false.
+An eligible offline friend has `offline: true` and an opaque picker ID.
+The standard room invitation endpoint checks the relationship, consent,
+membership and room rules again. No Discord ID is returned.
 
 ## Lifecycle and public history
 

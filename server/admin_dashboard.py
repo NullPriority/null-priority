@@ -25,6 +25,22 @@ def initialize_dashboard(db):
     db.execute("""CREATE TABLE IF NOT EXISTS dashboard_activity (
         guest_id TEXT PRIMARY KEY REFERENCES guest_sessions(guest_id) ON DELETE CASCADE,
         last_login TEXT, last_seen TEXT NOT NULL)""")
+    # Missing row = pre-tracking account. Never infer its first session from later activity.
+    # Verified sign-ups start with an expired placeholder until issue_linked_session succeeds.
+    db.execute("""CREATE TABLE IF NOT EXISTS dashboard_first_session (
+        guest_id TEXT PRIMARY KEY REFERENCES guest_sessions(guest_id) ON DELETE CASCADE,
+        first_login TEXT)""")
+    db.execute("""CREATE TRIGGER IF NOT EXISTS dashboard_first_guest AFTER INSERT ON guest_sessions
+        WHEN NEW.is_system_account = 0 AND NEW.revoked_at IS NULL BEGIN
+        INSERT INTO dashboard_first_session(guest_id, first_login)
+        VALUES (NEW.guest_id, CASE WHEN NEW.expires_at > NEW.created_at
+            AND julianday(NEW.expires_at) > julianday('now') THEN NEW.created_at END);
+        END""")
+    db.execute("""CREATE TRIGGER IF NOT EXISTS dashboard_first_linked AFTER INSERT ON guest_extra_sessions
+        WHEN julianday(NEW.expires_at) > julianday('now') BEGIN
+        UPDATE dashboard_first_session SET first_login=strftime('%Y-%m-%dT%H:%M:%f+00:00','now')
+        WHERE guest_id=NEW.guest_id AND first_login IS NULL;
+        END""")
     db.execute("""CREATE TABLE IF NOT EXISTS pilot_context (
         thread_key TEXT PRIMARY KEY, context_tokens INTEGER NOT NULL)""")
     db.execute("""CREATE TABLE IF NOT EXISTS pilot_usage (
@@ -215,12 +231,13 @@ def dashboard(db, game_root):
     now = datetime.now(timezone.utc)
     threshold = (now - timedelta(seconds=ONLINE_SECONDS)).isoformat()
     users = [dict(row) for row in db.execute("""
-        SELECT g.guest_id, p.public_id AS profile, g.display_name AS name, a.last_login, a.last_seen,
+        SELECT g.guest_id, p.public_id AS profile, g.display_name AS name, f.first_login, a.last_login, a.last_seen,
                EXISTS(SELECT 1 FROM guest_discord_identities d WHERE d.guest_id=g.guest_id) AS discord_linked,
                COALESCE(a.last_seen >= ? AND (g.expires_at > ? OR EXISTS (
                    SELECT 1 FROM guest_extra_sessions e WHERE e.guest_id=g.guest_id AND e.expires_at > ?
                )),0) AS online
         FROM guest_sessions g LEFT JOIN dashboard_activity a USING(guest_id) LEFT JOIN profile_social p USING(guest_id)
+        LEFT JOIN dashboard_first_session f USING(guest_id)
         WHERE g.is_system_account=0 AND g.revoked_at IS NULL
         ORDER BY online DESC,last_seen DESC,name""", (threshold, now.isoformat(), now.isoformat()))]
     stats = player_statistics(db)

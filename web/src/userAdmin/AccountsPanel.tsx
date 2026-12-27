@@ -28,7 +28,7 @@ export function AccountsPanel({ guestId, access, refreshAccess, active, roleRevi
   const currentGrants = grants?.filter(grant => allRoles.some(role => role.role_id === grant.role_id));
   const matchPermission = (key: string) => directory?.permissions.some(item => item.key === key && item.match_scope);
   const manageable = (role: Role) => role.permissions.every(can);
-  const assignableRoles = allRoles.filter(role => manageable(role) &&
+  const assignableRoles = allRoles.filter(role => !role.implicit && manageable(role) &&
     (grantScope === "system" || role.permissions.some(matchPermission)));
   const selectedRole = assignableRoles.find(role => role.role_id === grantRole);
   const scope = grantScope === "match" ? gameId.trim() : null;
@@ -161,8 +161,9 @@ export function AccountsPanel({ guestId, access, refreshAccess, active, roleRevi
         </div>
         {manageRoles && <section className="admin-detail-section" aria-labelledby="grants-title">
           <h3 id="grants-title">Role grants</h3>
+          {allRoles.some(role => role.implicit) && <p className="admin-muted">Basic applies automatically to every player, including guests.</p>}
           {currentGrants === undefined ? busy && <p className="admin-muted" role="status">Loading grants…</p>
-            : currentGrants.length === 0 ? <p className="admin-muted">No roles assigned.</p>
+            : currentGrants.length === 0 ? <p className="admin-muted">No additional roles assigned.</p>
             : <ul className="admin-grants">
               {currentGrants.map(grant => {
                 const role = allRoles.find(item => item.role_id === grant.role_id);

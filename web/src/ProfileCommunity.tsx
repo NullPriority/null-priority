@@ -69,7 +69,7 @@ export function PrivateProfileCommunity() {
     setPending("friend");
     setProblem("");
     try {
-      const { friendship: next } = await (accept ? api.acceptFriend(friendship.id) : api.removeFriend(friendship.id));
+      const { friendship: next } = await (accept ? api.acceptFriend(friendship.id) : api.removeFriend(friendship.id, friendship.status));
       setCommunity((current) => current && {
         ...current,
         friends: current.friends?.flatMap((friend) => friend.id === friendship.id
@@ -222,7 +222,7 @@ export function PublicPlayerProfile({ id }: { id: string }) {
     try {
       const current = data.profile.friendship;
       const { friendship } = await (!current ? api.requestFriend(id)
-        : accept ? api.acceptFriend(current.id) : api.removeFriend(current.id));
+        : accept ? api.acceptFriend(current.id) : api.removeFriend(current.id, current.status));
       setData((prior) => prior?.profile.id === id ? { ...prior, profile: { ...prior.profile, friendship } } : prior);
     } catch (caught) {
       setProblem(errorMessage(caught, "Could not update this friendship."));

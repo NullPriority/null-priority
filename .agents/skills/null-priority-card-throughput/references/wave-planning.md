@@ -1,10 +1,10 @@
 # Ownership-first wave planning
 
-Mapper, coordinator and hub load this reference for wave mapping, dispatch and assembly. [Operations](operations.md) controls execution and delivery; [campaign state](campaign-state.md) controls sealed records; [acceptance](acceptance.md) controls verdicts. These rules apply across Codex, Gemini and Claude. Preparation authorizes planning and synthetic infrastructure checks, not card implementation, application imports, gameplay tests or index refreshes.
+Mapper, coordinator and hub load this reference for wave mapping, dispatch and assembly. [Operations](operations.md) controls execution and delivery; [campaign state](campaign-state.md) controls sealed records; [acceptance](acceptance.md) controls verdicts. These rules apply across providers. Preparation authorizes planning and synthetic infrastructure checks, not card implementation, application imports, gameplay tests or index refreshes.
 
 ## Wave size and priority
 
-Use the [card factory](../../null-priority-card-factory/SKILL.md) for dispatch and the [controller](controller.md) for existing ledger and seal requirements. Prepare about 30 eligible cards per compatible route and owner. Reserve portfolio IDs separately from mutation rights. Use the cost and queue measurements in [throughput tuning](throughput-tuning.md).
+Use the [card factory](../SKILL.md) for dispatch and the [controller](controller.md) for existing ledger and seal requirements. Maintain [two ready rounds](roles.md#scouts) grouped by compatible route and owner. Reserve portfolio IDs separately from mutation rights. Use the cost and queue measurements in [throughput tuning](throughput-tuning.md).
 
 Seal the full wave roster and batch membership before dispatch. Pending, blocked, interrupted and failed IDs remain in that roster. A revision preserves its predecessor, reason and authority; removing scope never counts as implementation. Map enough ready candidates and dependency alternatives to fill the intended wave without abandoning higher-priority work. Pause mapping when the ready-wave watermark is full; resume on replenishment, dependency changes or failures instead of spending model turns polling an unchanged map.
 
@@ -38,9 +38,9 @@ dynamic and native callers visible until direct checks resolve them.
 
 ## Assemble whole batches and verify together
 
-The hub retains one integration writer and one test scheduler. Testers execute only hub-reserved work on immutable inputs. Workers submit every assigned ID's disposition, exact patch identity, actual changed paths, dependencies, registry intent and required witnesses. Workers do not independently launch overlapping behavioral suites.
+The High-effort test consolidator is the single integration writer and test scheduler. Implementers self-review and write tests without running them. They submit every ID's disposition, exact patch identity, actual changed paths, dependencies, registry intent, selectors and required witnesses.
 
-Predeclare independently sealable checkpoints of 5–10 whole cards on proven routes. Hand off each finished batch and continue with the next authorized batch. For repeated writes to the same files use one continuing owner and successive predecessor-linked seals after acknowledged handoff. Keep a tightly coupled family intact when needed. Choose a cohort from actual generation, test and review costs and the current capacity estimate. Flush earlier for a first delivery, dependency release, aging work, repairs or a deadline. Preserve every interrupted and excluded ID. Never split an existing seal to improve counts.
+Predeclare independently sealable checkpoints of five whole cards on proven routes. Hand off each finished batch and continue with the next authorized batch. For repeated writes to the same files use one continuing owner and successive predecessor-linked seals after acknowledged handoff. Keep a tightly coupled family intact when needed. At about 30 distinct submitted cards, freeze the candidate and run the union of required tests. Flush earlier for a first delivery, dependency release, aging work, repairs or a deadline. Preserve every interrupted and excluded ID. Never split an existing seal to improve counts.
 
 Integrate ordered patches and hub-owned registry changes, then perform combined preflight and required generation. Derive the union of selectors and shared jobs from actual repository impact policy and applicable quick-gate output. Preserve required profiles, configuration variants and execution lanes. A common selector under two required configurations represents two obligations.
 
@@ -56,6 +56,6 @@ Group failures by cause and assign the narrow repair to its owner. Preserve the 
 
 The sealed records retain the full wave's cards and batches. A cohort's `included_ids` must equal the union of its selected whole batches, with its `cohort_id`, selected attempt identities and jobs sealed. Every assignment retains one disposition per ID. Partial cohort coverage cannot claim full-wave completion. Ambiguous attempts, foreign IDs or other global structural errors prohibit acceptance promotion. Deduplicate IDs across cohorts, retries and final revalidation.
 
-Apply [factory staffing](../../null-priority-card-factory/references/roles.md). The main coordinator dispatches. One consolidator/publisher owns integration mutations and authorized publication. Count only active work and report reserved slots separately. Reassess after 20–45 useful minutes, refill completed lanes without a wave barrier and follow the [measurement and admission guidance](throughput-tuning.md).
+Apply [campaign roles](roles.md). The coordinator refills completed lanes without a wave barrier. The consolidator extends coverage and routes failures to owners. A separate CI and publication agent handles hosted runs and authorized publication. Report reservations separately from active work.
 
 Use verification/review backlog and queue age for backpressure. Slow new admissions when completed work outruns the hub, and refill when it drains. Do not kill healthy workers after one busy sample. Keep independent review independent of every author and controller, even when support roles share time. Reuse existing process monitoring and the durable ledger rather than installing a second background framework. Before automatic production acceptance, the trusted real-report normalizer must be connected and verified as required by campaign state; this planning document does not establish runtime readiness.

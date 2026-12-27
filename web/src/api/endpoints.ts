@@ -38,6 +38,7 @@ import type {
   PreconDetail,
   PreconListResponse,
   ProfileActivity,
+  ProfileFriend,
   ProfileCommunity,
   ProfileSummary,
   ProfileVisibility,
@@ -91,7 +92,7 @@ export const api = {
       method: "POST", body: JSON.stringify({ proposal_id, approve }),
     }),
   system: () => request<SystemStatus>("/api/v1/system"),
-  me: (restore = false) => request<{ guest: Guest }>("/api/v1/me", {
+  me: (restore = false) => request<{ guest: Guest; restored_guest?: boolean }>("/api/v1/me", {
     cache: "no-store", headers: { "X-Commander-Restore": restore ? "1" : "0" },
   }),
   signOut: () => request<{ signed_out: boolean }>("/api/v1/auth/logout", { method: "POST" }),
@@ -264,8 +265,8 @@ export const api = {
   acceptFriend: (id: string) => request<{ friendship: Friendship }>(
     "/api/v1/me/profile/friends/" + encodeURIComponent(id) + "/accept", { method: "PUT" },
   ),
-  removeFriend: (id: string) => request<{ friendship: null }>(
-    "/api/v1/me/profile/friends/" + encodeURIComponent(id), { method: "DELETE" },
+  removeFriend: (id: string, expected?: Friendship["status"]) => request<{ friendship: null }>(
+    "/api/v1/me/profile/friends/" + encodeURIComponent(id) + (expected ? "?expected=" + expected : ""), { method: "DELETE" },
   ),
   publicGames: (gameId?: string, signal?: AbortSignal, availability: "summary" | "verified" = "verified") => request<{ games: PublicGame[] }>(
     "/api/v1/public/games" + (gameId ? "/" + encodeURIComponent(gameId) : "")
@@ -286,10 +287,23 @@ export const api = {
     request<{ rooms: PublicRoom[] }>("/api/v1/public/rooms", { cache: "no-store", signal }),
   joinPublicRoom: (roomId: string) =>
     requestJson<{ room: Room }>("/api/v1/public/rooms/" + encodeURIComponent(roomId) + "/join", "POST", {}),
-  playerPresence: (available: boolean, allowPrivateProfile: boolean, signal?: AbortSignal, podReady?: PodReadiness | null) =>
-    request<{ invites: PlayerInvitation[]; available: boolean; pod_ready?: PodReadiness | null }>("/api/v1/me/presence", {
+  discordMembership: (signal: AbortSignal) =>
+    request<{ status: "unlinked" | "member" | "not_member" | "unknown" }>(
+      "/api/v1/me/discord-membership", { cache: "no-store", signal }),
+  discordSocial: () => request<{ offline_invites: boolean; friend_requests: boolean; available: boolean; private_notices: boolean }>(
+    "/api/v1/me/discord-social"),
+  setDiscordSocial: (offline_invites: boolean, friend_requests: boolean) =>
+    requestJson<{ offline_invites: boolean; friend_requests: boolean; available: boolean; private_notices: boolean }>(
+      "/api/v1/me/discord-social", "PUT", { offline_invites, friend_requests }),
+  discordInvites: () => request<{ enabled: boolean; available: boolean }>("/api/v1/me/discord-invites"),
+  setDiscordInvites: (enabled: boolean) =>
+    requestJson<{ enabled: boolean; available: boolean }>("/api/v1/me/discord-invites", "PUT", { enabled }),
+  playerPresence: (available: boolean, allowPrivateProfile: boolean, signal?: AbortSignal, podReady?: PodReadiness | null,
+    targetInviteId?: string, targetFriendId?: string, includeFriends?: boolean) =>
+    request<{ invites: PlayerInvitation[]; friends?: ProfileFriend[]; available: boolean; pod_ready?: PodReadiness | null }>("/api/v1/me/presence", {
       method: "POST",
-      body: JSON.stringify({ available, allow_private_profile: allowPrivateProfile, pod_ready: podReady }),
+      body: JSON.stringify({ available, allow_private_profile: allowPrivateProfile, pod_ready: podReady, target_invite_id: targetInviteId,
+        target_friend_id: targetFriendId, include_friends: includeFriends }),
       signal,
     }),
   onlinePlayers: (roomId: string, signal?: AbortSignal, kind?: PlayerInvitation["kind"]) =>

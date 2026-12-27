@@ -183,6 +183,9 @@ the initial Game Record before returning the game to the browser.
 
 ## Identity and command boundary
 
+The web build flag `VITE_GUEST_RETURN=1` enables a notice after a guest restore.
+It is off by default and does not change authentication, session scope or expiry.
+
 Guest bearer tokens are random HttpOnly cookie values; SQLite retains hashes.
 A per-tab selector binds distinct top-level tabs without putting the bearer in
 JavaScript or URLs. Unsafe cookie-authenticated requests also require CSRF
@@ -263,7 +266,11 @@ database.
 
 The control-plane store owns role definitions and their grants. Each grant
 is system-wide or applies to one match. A match-scoped grant contributes only
-permissions marked for match scope. The configured bootstrap identity must
+permissions marked for match scope. The implicit Basic role applies to all
+non-revoked human accounts. Its independent player permissions govern pause,
+resume and rewind proposals within a match. A separate singleton stores
+these defaults so a legacy role named Basic keeps only its explicit grants.
+The configured bootstrap identity must
 be active, linked to Discord, and classified as a player. Ordinary users
 retain the actions allowed by account ownership, lobby membership, and seat
 capabilities. Administrative grants govern additional actions.
@@ -500,7 +507,13 @@ invite picker. It is set for Codex seat identities and managed otherwise
 by the configured linked account operator. It grants no game authority.
 Friendship records keep a pending request or an accepted relationship between
 two accounts. Only participants see the relationship. Available friends sort
-first in the invite picker under the same presence and privacy checks.
+first in the invite picker. A separate recipient opt-in allows confirmed,
+Discord-linked friends without active presence. Sending or accepting this
+kind of invitation requires a fresh guild check for both identities outside
+the write transaction, followed by a check of the same pair and current
+credential inside it. Removing the friendship or disabling the preference
+invalidates outstanding offline invitations. The private Discord notification
+queue uses the bot cooldown and a durable single thread creation reservation.
 
 Open public lobbies allow an authenticated player to claim a vacant
 seat in a transaction. A signed-in visible tab checks its private invitation
@@ -563,8 +576,8 @@ artwork revision selection.
   rendered at observation time. Actor hydration runs separately from the public
   warm-up response. The host and seated players use the current actor. A
   verified terminal release is recorded against the exact finished revision.
-- A recorded seated player or the room owner can resume a browser-resumable
-  administrative pause. The host controls stopping. Resume rotates saved
+- By default, the host or an active player can stop play. Any recorded seat
+  or the host can resume a browser-resumable pause. Resume rotates saved
   Codex chat bindings before scheduling the pending decision. Rules, fidelity,
   corruption, abort, and completion boundaries remain fail-closed.
 - Loss of authenticated game access terminates the stream instead of creating

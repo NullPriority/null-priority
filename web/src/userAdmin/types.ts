@@ -2,8 +2,8 @@ import { request } from "../api.ts";
 import { errorMessage } from "../browserUtils.ts";
 import { type AdministrationSection } from "../lobbyRoutes.ts";
 
-export type Permission = { key: string; label: string; match_scope: boolean };
-export type Role = { role_id: string; name: string; permissions: string[] };
+export type Permission = { key: string; label: string; match_scope: boolean; player?: boolean };
+export type Role = { role_id: string; name: string; permissions: string[]; implicit?: boolean };
 export type Account = { guest_id: string; display_name: string; discord_linked: boolean; bootstrap: boolean };
 export type Grant = { role_id: string; game_id: string | null };
 export type Access = { permissions: string[]; has_match_roles: boolean };

@@ -105,7 +105,6 @@ with a bounded external shortlist rather than a new registry or deletion quota.
 ## Integration checkout and source selection
 
 For card campaigns across any host or provider, start with the
-[card factory](.agents/skills/null-priority-card-factory/SKILL.md), then read the
 [card throughput skill](.agents/skills/null-priority-card-throughput/SKILL.md)
 and the [card family consolidation skill](.agents/skills/null-priority-card-family-consolidation/SKILL.md).
 The main chat coordinates. Keep the card-implementation route provider-neutral;

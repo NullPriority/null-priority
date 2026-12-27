@@ -31,7 +31,7 @@ export type ProfileActivity = DeckPerformance & {
 };
 
 export type Friendship = { id: string; status: "sent" | "received" | "accepted" };
-export type ProfileFriend = Friendship & { display_name: string; profile_id: string | null };
+export type ProfileFriend = Friendship & { expires_at?: string; display_name: string; profile_id: string | null };
 
 export type ProfileSummary = {
   id: string;

@@ -55,6 +55,7 @@ export interface GameLifecycle {
   owner: boolean;
   can_stop: boolean;
   can_resume: boolean;
+  can_rewind?: boolean;
   created_at: string;
   updated_at: string;
   turn_sequence: number;
