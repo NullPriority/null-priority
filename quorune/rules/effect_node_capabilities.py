@@ -295,6 +295,7 @@ def _load_lazy_resolvers() -> None:
     from .conditional_destroy import conditional_destroy_node_capabilities
     from .name_stickers import node_capabilities as name_sticker_node_capabilities
     from ..resolving_cast_budget_model import node_capabilities as budgeted_cast_node_capabilities
+    from .random_hand_exile_cast import node_capabilities as random_hand_exile_node_capabilities
     from ..semantic_runtime.random_hand_look import random_hand_look_node_capabilities
     from ..semantic_runtime.announced_unblockable_power import announced_unblockable_power2_node_capabilities
     from ..semantic_runtime.damage_and_controller_draw_x import damage_and_draw_x_node_capabilities
@@ -358,6 +359,7 @@ def _load_lazy_resolvers() -> None:
         conditional_destroy_node_capabilities,
         name_sticker_node_capabilities,
         budgeted_cast_node_capabilities,
+        random_hand_exile_node_capabilities,
         random_hand_look_node_capabilities,
         announced_unblockable_power2_node_capabilities,
         damage_and_draw_x_node_capabilities,

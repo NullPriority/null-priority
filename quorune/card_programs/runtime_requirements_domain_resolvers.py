@@ -434,6 +434,7 @@ def collect_battlefield_requirements(program: Any, required: set[str], blockers:
         (mods["_m2_rules_controller_damage_redirection"].redirection_program_dependencies, "controller_damage_redirection"),
         (mods["_m2_rules_grantor_damage_redirection"].grantor_redirect_activation_dependencies, "grantor_redirection"),
         (mods["_m2_rules_chosen_damage_redirection"].chosen_damage_redirection_runtime_dependencies, "chosen_damage_redirection"),
+        (mods["_m2_rules_random_hand_exile_cast"].runtime_dependencies, "random_hand_exile_cast"),
         (mods["_m2_semantic_runtime_random_hand_look"].random_hand_look_runtime_dependencies, "random_hand_look"),
         (mods["_m2_semantic_runtime_announced_unblockable_power"].announced_unblockable_power2_runtime_dependencies, "announced_unblockable_power2"),
         (mods["_m2_semantic_runtime_damage_and_controller_draw_x"].damage_and_draw_x_runtime_dependencies, "damage_and_draw_x"),

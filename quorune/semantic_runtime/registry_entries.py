@@ -183,7 +183,7 @@ def mechanic_runtime_entries() -> tuple[SemanticNodeHandler, ...]:
     from .mass_sacrifice_reanimate_prior import MassSacrificeReanimatePriorHandler
     from .multi_zone_artifact_copy import MultiZoneArtifactCopyHandler
     from .private_hand_collections import SelectedHandEntryHandler
-    from .random_hand_look import LookRandomHandCardHandler
+    from .random_hand_look import LookRandomHandCardHandler, RevealRandomHandCardHandler
     from .revealed_library_top import (
         EnterRevealedLibraryTopHandler,
         RevealEachLibraryTopHandler,
@@ -199,6 +199,7 @@ def mechanic_runtime_entries() -> tuple[SemanticNodeHandler, ...]:
     return (
         GraveyardRecyclingHandler(),
         LookRandomHandCardHandler(),
+        RevealRandomHandCardHandler(),
         AnnouncedUnblockablePower2Handler(),
         DamageTargetAndControllerDrawXHandler(),
         ScheduleTurnGraveyardLossHandler(),
