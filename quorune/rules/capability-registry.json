@@ -294,7 +294,7 @@
       "mechanic_id": "vanishing"
     }
   ],
-  "capability_count": 4421,
+  "capability_count": 4426,
   "effective_date": "2026-11-06",
   "format": "sharded-v1",
   "profiles": [
@@ -302,44 +302,44 @@
     "commander_duel",
     "commander_review"
   ],
-  "registry_version": 1493,
+  "registry_version": 1494,
   "schema_version": 1,
   "shard_count": 5,
   "shards": [
     {
-      "count": 885,
+      "count": 886,
       "first_id": "ability.grant.attack_double_source_counter_power_draw",
-      "last_id": "continuous.characteristics.query_power_toughness_definition",
+      "last_id": "continuous.characteristics.self_chosen_creature_type_addition",
       "path": "capability-registry-shards/shard-00.json",
-      "sha256": "6491604982d9180e3128654c2227460de180373d3b091449f7568fa7f43221a8"
+      "sha256": "6051706c13942c053d265db90c7e1a11656c5c9df1743dc90309ad4779d221ab"
     },
     {
-      "count": 884,
-      "first_id": "continuous.characteristics.self_chosen_creature_type_addition",
+      "count": 885,
+      "first_id": "continuous.characteristics.station_symbols",
       "last_id": "permanent.destroy.attached_set",
       "path": "capability-registry-shards/shard-01.json",
-      "sha256": "846ba6896297982c4068a5d8e3e1a00ac02eff31848f9165ac5feddbfef07fa6"
+      "sha256": "7a51ecf665eb46d71504ca3ea7e72486cb3c4dbc13523026767f98e31a7bd3a7"
     },
     {
-      "count": 884,
+      "count": 885,
       "first_id": "permanent.destroy.chosen_creature_type_set",
       "last_id": "spell.turn_face_up_then_power_damage_each_other_creature",
       "path": "capability-registry-shards/shard-02.json",
-      "sha256": "3ce8303be216dae9f1453bb1ffd448b3a1e2c7de60d40db50822129e5fb42456"
+      "sha256": "4f3352cd009448aca933c51e4fa8efcef5860f7849419213f7abfd0681b72ce2"
     },
     {
-      "count": 884,
+      "count": 885,
       "first_id": "spell.turn_order_choose_creature_you_dont_control_destroy",
-      "last_id": "trigger.etb.secret_opponent_reveal_exile_attacker",
+      "last_id": "trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens",
       "path": "capability-registry-shards/shard-03.json",
-      "sha256": "84cb082c0bd7a182fa0e10997b544a0933ae50554384d9961db88dc154cf3a9a"
+      "sha256": "dd31b1e1360502fef79cefef210993887bcd900c6e6c42f6e041a0c086663ee9"
     },
     {
-      "count": 884,
-      "first_id": "trigger.etb.sentry_bot_energy_per_attacker",
+      "count": 885,
+      "first_id": "trigger.etb.secret_opponent_reveal_exile_attacker",
       "last_id": "zone.turn_history.permanent_death",
       "path": "capability-registry-shards/shard-04.json",
-      "sha256": "e0e3f3f694e98c70930a7c3917cdf0bdac85ed08ab1b3a7a4e5a6aef2d34d98b"
+      "sha256": "b83a3726a4df52030bd8135a6e15e260c4254ed4a9a0f1c1fb5de7d6b52545fb"
     }
   ],
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829"

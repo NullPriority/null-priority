@@ -3,92 +3,6 @@
     {
       "applicability": {
         "exclusions": [
-          "Other recipients, subtype replacement, other zones, duplicate or unlinked choices, and unrepresented printed siblings"
-        ],
-        "inputs": [
-          "an intact same-face plain entry choice and exact self subtype addition",
-          "entering creature and its prospective current creature types",
-          "retained canonical subtype and current source incarnation"
-        ],
-        "outputs": [
-          "one controller-authorized designation through ordinary replacement processing",
-          "prospective creature subtype for subsequent entry replacements",
-          "one additive live subtype while the source applies and exact saved replay"
-        ],
-        "summary": "One linked creature-type entry designation adds the selected subtype to the prospective source creature, then applies the same retained subtype to that live source incarnation in layer four."
-      },
-      "blockers": [],
-      "dependencies": [
-        "zone.entry.public_designation"
-      ],
-      "dependency_fail_closed_rationale": "Both exact descriptors require the independent self subtype capability. Without a linked, complete source the old entry guard remains.",
-      "dependency_fail_closed_status": "passed",
-      "id": "continuous.characteristics.self_chosen_creature_type_addition",
-      "implementation_components": [
-        "quorune.compiler.entry_designation_templates._compose_self_chosen_subtype_entry",
-        "quorune.semantic_runtime.cross_zone_type_additions.SelfChosenCreatureSubtypeHandler",
-        "quorune.semantic_runtime.entry_designations.SelfChosenSubtypeEntryHandler",
-        "quorune.replacement.application._apply_sequence_operation",
-        "quorune.card_programs.reviewed_overlay.shadowed_reviewed_self_chosen_subtype_keys"
-      ],
-      "implementation_mutation_rationale": "Explicit omission and genuine withdrawal restore unsupported entry authority for both originals, while the ordinary Warrior result retains its original owner.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce",
-        "test_paid_throne_retains_printed_type_and_its_independent_trigger_envelope"
-      ],
-      "multiplayer_tests": [
-        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce",
-        "test_paid_throne_retains_printed_type_and_its_independent_trigger_envelope"
-      ],
-      "negative_tests": [
-        "test_unrepresented_sibling_and_unlinked_or_duplicate_choices_still_fail_closed",
-        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce"
-      ],
-      "official_rules": [
-        "205.1b",
-        "205.3d",
-        "205.3m",
-        "400.7",
-        "607.2d",
-        "611.3b",
-        "613.1d",
-        "614.12",
-        "614.12a",
-        "616.1"
-      ],
-      "positive_tests": [
-        "test_both_originals_bind_the_exact_prospective_and_live_type_owners",
-        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce",
-        "test_paid_throne_retains_printed_type_and_its_independent_trigger_envelope"
-      ],
-      "privacy_tests": [
-        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce",
-        "test_paid_throne_retains_printed_type_and_its_independent_trigger_envelope"
-      ],
-      "replay_tests": [
-        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce",
-        "test_paid_throne_retains_printed_type_and_its_independent_trigger_envelope"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
           "Ambiguous P/T placement or malformed symbols",
           "Unrepresented child abilities",
           "Unowned characteristic applicability cycles",
@@ -26077,6 +25991,124 @@
     {
       "applicability": {
         "exclusions": [
+          "Altered source clauses, stale identities, untrusted children, missing owners or unsupported profiles."
+        ],
+        "inputs": [
+          "Exact source-spanned program and typed runtime data for Gruff Triplets."
+        ],
+        "outputs": [
+          "Capture power at death and place that many counters independently on each eligible named permanent still controlled at resolution."
+        ],
+        "summary": "Capture power at death and place that many counters independently on each eligible named permanent still controlled at resolution."
+      },
+      "blockers": [],
+      "dependencies": [
+        "counter.placement.quantity_replacement",
+        "counter.producer.fixed_event_trigger",
+        "counter.producer.fixed_permanent_set_effect",
+        "quantity_expression.scalar_effect_amount",
+        "trigger.effect.fixed_event",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Withdraw each required owner independently, preserving the registry structure. Check denial before mutation and restore all dependent programs.",
+      "dependency_fail_closed_status": "passed",
+      "id": "counter.producer.source_death_named_counters",
+      "implementation_components": [
+        "quorune.counter_placement_sets.scalar_counter_set_program_dependencies",
+        "quorune.rules.nontoken_entry_copy.resolving_self_trigger",
+        "quorune.rules.source_death_named_counters.bind",
+        "quorune.rules.source_death_named_counters.effect",
+        "quorune.rules.source_death_named_counters.matches_line",
+        "quorune.rules.source_death_named_counters.node_dependencies",
+        "quorune.rules.source_death_named_counters.runtime_dependencies",
+        "quorune.semantic_choices.counter_intent_host.CounterIntentMixin.place_counters_on_set_intent"
+      ],
+      "implementation_mutation_rationale": "Require independent reached mutations of the declared implementation, failing controls and restoration on unchanged paired inputs.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_entrypair_blocked",
+        "test_entrypair_chain",
+        "test_entrypair_combat",
+        "test_entrypair_empty",
+        "test_entrypair_independent",
+        "test_entrypair_rollback",
+        "test_entrypair_scalar_counter_routing",
+        "test_entrypair_simultaneous",
+        "test_entrypair_stack",
+        "test_entrypair_untargeted",
+        "test_entrypair_whole_face",
+        "test_entrypair_zone"
+      ],
+      "multiplayer_tests": [
+        "test_entrypair_control",
+        "test_entrypair_opposing_death_copy",
+        "test_entrypair_responses"
+      ],
+      "negative_tests": [
+        "test_entrypair_near_misses",
+        "test_entrypair_nonpositive",
+        "test_entrypair_scalar_counter_denials",
+        "test_entrypair_withdraw"
+      ],
+      "official_rules": [
+        "101.4",
+        "107.1b",
+        "111.1",
+        "111.7",
+        "113.7a",
+        "117.5",
+        "122.1a",
+        "201.2",
+        "201.5",
+        "400.7",
+        "603.10",
+        "603.2",
+        "603.3",
+        "603.3b",
+        "603.4",
+        "603.6a",
+        "603.6c",
+        "608.2a",
+        "608.2h",
+        "614.1",
+        "616.1",
+        "700.4",
+        "702.19",
+        "704.5d",
+        "707.10",
+        "707.2",
+        "707.5"
+      ],
+      "positive_tests": [
+        "test_entrypair_boost",
+        "test_entrypair_names"
+      ],
+      "privacy_tests": [
+        "test_entrypair_authority"
+      ],
+      "replay_tests": [
+        "test_entrypair_replay"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "An unrelated creature's death, opponent-only targets, arbitrary source counter views and unsupported printed riders"
         ],
         "inputs": [
@@ -49020,6 +49052,120 @@
       "replay_tests": [
         "tests.test_loyalty_spell_results.WayOfThePyromancerTests.test_actual_entry_creates_once_and_stacked_red_loyalty_can_be_countered",
         "tests.test_loyalty_spell_results.WayOfThePyromancerTests.test_actual_doubled_token_chooses_one_before_sba_and_both_intrinsic_abilities_work"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Other amounts, entry-only grants, modal grants, arbitrary token definitions, inherited controller or unqualified cast counts"
+        ],
+        "inputs": [
+          "Ordered source-pinned loyalty children and canonical schema v2 amount one"
+        ],
+        "outputs": [
+          "One automatic or mandatory recipient decision after applicable replacements"
+        ],
+        "summary": "One loyalty counter on a controlled Jace planeswalker token, creating a zero-loyalty blue token with both source-bound intrinsic abilities when none qualifies."
+      },
+      "blockers": [],
+      "dependencies": [
+        "counter.placement.quantity_replacement",
+        "counter.producer.fixed_effect",
+        "token.creation.fixed_definition",
+        "token.creation.typed_ability_definition"
+      ],
+      "dependency_fail_closed_rationale": "Individually withdraw owner, history, amount, child and result authority. Verify failure through actual compilation and denied binding after stripping a required declaration.",
+      "dependency_fail_closed_status": "passed",
+      "id": "keyword_action.empower_jace.fixed_amount",
+      "implementation_components": [
+        "quorune.rules.token_creation_reflexive.empower_jace_instruction",
+        "quorune.rules.token_creation_reflexive.empower_jace_effect",
+        "quorune.rules.token_creation_reflexive._ordinal_empower_action",
+        "quorune.rules.token_creation_reflexive.validate_empower_jace_children",
+        "quorune.rules.token_creation_reflexive.bind_empower_jace",
+        "quorune.semantic_choices.token_creation_intents.prepare_empower_jace",
+        "quorune.semantic_choices.token_creation_intents.complete_empower_jace",
+        "quorune.semantic_choices.token_creation_intents._empower_jace_placements"
+      ],
+      "implementation_mutation_rationale": "Changing the decoded amount to two must deny the complete program. Restore the original decoder and verify closure again.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_loyalty_spell_results.FixedLoyaltySpellResultTests.test_ordinalempower_copied_or_changed_jace",
+        "tests.test_loyalty_spell_results.FixedLoyaltySpellResultTests.test_ordinalempower_creation_and_counter_replacements",
+        "tests.test_loyalty_spell_results.FixedLoyaltySpellResultTests.test_ordinalempower_one_existing_and_nontoken",
+        "tests.test_loyalty_spell_results.FixedLoyaltySpellResultTests.test_ordinalempower_replacement_order_recovery"
+      ],
+      "multiplayer_tests": [
+        "tests.test_loyalty_spell_results.FixedLoyaltySpellResultTests.test_ordinalempower_copied_or_changed_jace",
+        "tests.test_loyalty_spell_results.FixedLoyaltySpellResultTests.test_ordinalempower_multiple_mandatory_identity",
+        "tests.test_loyalty_spell_results.FixedLoyaltySpellResultTests.test_ordinalempower_one_existing_and_nontoken"
+      ],
+      "negative_tests": [
+        "tests.test_loyalty_spell_results.FixedLoyaltySpellResultTests.test_ordinalempower_child_withdrawal_and_siblings",
+        "tests.test_loyalty_spell_results.FixedLoyaltySpellResultTests.test_ordinalempower_empty_creation_control",
+        "tests.test_loyalty_spell_results.FixedLoyaltySpellResultTests.test_ordinalempower_loyalty_timing_and_zero",
+        "tests.test_loyalty_spell_results.FixedLoyaltySpellResultTests.test_ordinalempower_multiple_mandatory_identity",
+        "tests.test_loyalty_spell_results.FixedLoyaltySpellResultTests.test_ordinalempower_ordinal_and_amount_mutants",
+        "tests.test_loyalty_spell_results.FixedLoyaltySpellResultTests.test_ordinalempower_prevented_loyalty_and_state_actions",
+        "tests.test_loyalty_spell_results.FixedLoyaltySpellResultTests.test_ordinalempower_source_and_dependency_controls"
+      ],
+      "official_rules": [
+        "111.1",
+        "111.6",
+        "111.7",
+        "121.1",
+        "121.4",
+        "121.6",
+        "122.1",
+        "306.5",
+        "606.3",
+        "606.4",
+        "606.5",
+        "608.2c",
+        "608.2d",
+        "609.3",
+        "614.1",
+        "614.6",
+        "616.1",
+        "701.25a",
+        "701.71",
+        "701.71a",
+        "704.4",
+        "704.5i"
+      ],
+      "positive_tests": [
+        "tests.test_loyalty_spell_results.FixedLoyaltySpellResultTests.test_ordinalempower_create_jace_before_state_actions",
+        "tests.test_loyalty_spell_results.FixedLoyaltySpellResultTests.test_ordinalempower_exact_token_and_amount",
+        "tests.test_loyalty_spell_results.FixedLoyaltySpellResultTests.test_ordinalempower_minus_one_private_surveil",
+        "tests.test_loyalty_spell_results.FixedLoyaltySpellResultTests.test_ordinalempower_minus_three_private_draw"
+      ],
+      "privacy_tests": [
+        "tests.test_loyalty_spell_results.FixedLoyaltySpellResultTests.test_ordinalempower_minus_one_private_surveil",
+        "tests.test_loyalty_spell_results.FixedLoyaltySpellResultTests.test_ordinalempower_minus_three_private_draw"
+      ],
+      "replay_tests": [
+        "tests.test_loyalty_spell_results.FixedLoyaltySpellResultTests.test_ordinalempower_create_jace_before_state_actions",
+        "tests.test_loyalty_spell_results.FixedLoyaltySpellResultTests.test_ordinalempower_creation_and_counter_replacements",
+        "tests.test_loyalty_spell_results.FixedLoyaltySpellResultTests.test_ordinalempower_loyalty_timing_and_zero",
+        "tests.test_loyalty_spell_results.FixedLoyaltySpellResultTests.test_ordinalempower_minus_one_private_surveil",
+        "tests.test_loyalty_spell_results.FixedLoyaltySpellResultTests.test_ordinalempower_minus_three_private_draw",
+        "tests.test_loyalty_spell_results.FixedLoyaltySpellResultTests.test_ordinalempower_multiple_mandatory_identity",
+        "tests.test_loyalty_spell_results.FixedLoyaltySpellResultTests.test_ordinalempower_replacement_order_recovery"
       ],
       "required_evidence": [
         "positive",

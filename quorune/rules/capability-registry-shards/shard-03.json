@@ -6887,6 +6887,116 @@
     {
       "applicability": {
         "exclusions": [
+          "Altered source clauses, stale identities, untrusted children, missing owners or unsupported profiles."
+        ],
+        "inputs": [
+          "Exact source-spanned program and typed runtime data for Space Beleren."
+        ],
+        "outputs": [
+          "Coordinate persistent sector assignment for effective creatures and check the sector pairing of attacking and blocking objects."
+        ],
+        "summary": "Coordinate persistent sector assignment for effective creatures and check the sector pairing of attacking and blocking objects."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Withdraw each required owner independently, preserving the registry structure. Check denial before mutation and restore all dependent programs.",
+      "dependency_fail_closed_status": "passed",
+      "id": "state.sector.space_sculptor",
+      "implementation_components": [
+        "quorune.rules.current_face_keywords.current_printed_face_keywords",
+        "quorune.rules.sectors.complete_sector",
+        "quorune.rules.sectors.coordinate_sectors",
+        "quorune.rules.sectors.same_sector",
+        "quorune.rules.sectors.sculptor_departures",
+        "quorune.rules.sectors.sector_members",
+        "quorune.semantic_choices.sector_selection.sector_query",
+        "quorune.semantic_choices.sector_selection.validate_sector_decision"
+      ],
+      "implementation_mutation_rationale": "Require independent reached mutations of the declared implementation, failing controls and restoration on unchanged paired inputs.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_sector_generated_stack_routes",
+        "test_sectors_changed_membership",
+        "test_sectors_control_and_second_source",
+        "test_sectors_copies",
+        "test_sectors_copy_and_blink",
+        "test_sectors_disconnect",
+        "test_sectors_last_source",
+        "test_sectors_late_entry",
+        "test_sectors_live_types",
+        "test_sectors_native_parity",
+        "test_sectors_near_miss",
+        "test_sectors_neutral_binding",
+        "test_sectors_offers_and_commands",
+        "test_sectors_pair_matrix",
+        "test_sectors_pinned_face",
+        "test_sectors_resolution_only",
+        "test_sectors_rollback"
+      ],
+      "multiplayer_tests": [
+        "test_sectors_nonholders_first",
+        "test_sectors_turn_and_changes"
+      ],
+      "negative_tests": [
+        "test_sectors_reject_response",
+        "test_sectors_withdrawal"
+      ],
+      "official_rules": [
+        "101.4",
+        "115.10",
+        "117.5",
+        "122.1a",
+        "306.5b",
+        "400.7",
+        "509.1",
+        "509.1b",
+        "602.2",
+        "606.2",
+        "606.3",
+        "606.4",
+        "606.5",
+        "608.2c",
+        "608.2d",
+        "611.2c",
+        "702.158",
+        "702.158a",
+        "702.158b",
+        "702.158c",
+        "702.158d",
+        "702.158e",
+        "704.5i",
+        "704.5u",
+        "707.2"
+      ],
+      "positive_tests": [
+        "test_sectors_effective_keyword",
+        "test_sectors_one_per_creature"
+      ],
+      "privacy_tests": [
+        "test_sectors_privacy"
+      ],
+      "replay_tests": [
+        "test_sectors_replay"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "dynamic or variable maximum values",
           "maximums imposed on another object or player",
           "compound maximum-counter instructions",
@@ -26061,6 +26171,117 @@
     {
       "applicability": {
         "exclusions": [
+          "Altered source clauses, stale identities, untrusted children, missing owners or unsupported profiles."
+        ],
+        "inputs": [
+          "Exact source-spanned program and typed runtime data for Gruff Triplets."
+        ],
+        "outputs": [
+          "Create two copies of the original entering nontoken permanent with the intervening condition and ordinary copy and replacement rules."
+        ],
+        "summary": "Create two copies of the original entering nontoken permanent with the intervening condition and ordinary copy and replacement rules."
+      },
+      "blockers": [],
+      "dependencies": [
+        "token.creation.fixed_copy",
+        "token.creation.quantity_replacement",
+        "trigger.effect.fixed_event",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Withdraw each required owner independently, preserving the registry structure. Check denial before mutation and restore all dependent programs.",
+      "dependency_fail_closed_status": "passed",
+      "id": "token.creation.nontoken_entry_copy",
+      "implementation_components": [
+        "quorune.compiler.persistent_self_copy_trigger._nontoken_entry_pair_node",
+        "quorune.compiler.persistent_self_copy_trigger.copy_trigger_node",
+        "quorune.rules.nontoken_entry_copy.bind",
+        "quorune.rules.nontoken_entry_copy.effect",
+        "quorune.rules.nontoken_entry_copy.node_dependencies",
+        "quorune.rules.nontoken_entry_copy.recheck",
+        "quorune.rules.nontoken_entry_copy.resolving_self_trigger",
+        "quorune.rules.nontoken_entry_copy.runtime_dependencies"
+      ],
+      "implementation_mutation_rationale": "Require independent reached mutations of the declared implementation, failing controls and restoration on unchanged paired inputs.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_entrypair_blocked",
+        "test_entrypair_combat",
+        "test_entrypair_copy_survives_countered_parent_and_replacement_order",
+        "test_entrypair_depart",
+        "test_entrypair_intervening",
+        "test_entrypair_layers",
+        "test_entrypair_replacement",
+        "test_entrypair_rollback",
+        "test_entrypair_whole_face"
+      ],
+      "multiplayer_tests": [
+        "test_entrypair_control",
+        "test_entrypair_opposing_entry_copy"
+      ],
+      "negative_tests": [
+        "test_entrypair_near_misses",
+        "test_entrypair_token_entry",
+        "test_entrypair_withdraw"
+      ],
+      "official_rules": [
+        "101.4",
+        "107.1b",
+        "111.1",
+        "111.7",
+        "113.7a",
+        "117.5",
+        "122.1a",
+        "201.2",
+        "201.5",
+        "400.7",
+        "603.10",
+        "603.2",
+        "603.3",
+        "603.3b",
+        "603.4",
+        "603.6a",
+        "603.6c",
+        "608.2a",
+        "608.2h",
+        "614.1",
+        "616.1",
+        "700.4",
+        "702.19",
+        "704.5d",
+        "707.10",
+        "707.2",
+        "707.5"
+      ],
+      "positive_tests": [
+        "test_entrypair_cast_and_return",
+        "test_entrypair_count"
+      ],
+      "privacy_tests": [
+        "test_entrypair_authority"
+      ],
+      "replay_tests": [
+        "test_entrypair_replay"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Death of a token, unrelated creature, or different incarnation",
           "Exile or another replacement destination",
           "Additional, targeted, or delayed copying",
@@ -31488,66 +31709,152 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Altered source clauses, stale identities, untrusted children, missing owners or unsupported profiles."
         ],
         "inputs": [
-          "Compiled card program node gated by trigger.attack.exactly_two_first_strike_draw_delayed_combat_counter and its trusted dependencies."
+          "Exact source-spanned program and typed runtime data for Love on the Battlefield."
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_24_handlers_discovered, test_p2_wire_sa_24_all_cards_exact_with_caps, test_p2_wire_sa_24_fail_closed_missing_cap_and_none_registry, test_p2_wire_sa_24_love_on_the_battlefield_exact_two_attackers."
+          "Observe exactly two declared attackers, grant first strike, draw once and track each qualifying combat damage occurrence through the current combat."
         ],
-        "summary": "Hub-verified P2 wiring capability trigger.attack.exactly_two_first_strike_draw_delayed_combat_counter (P2_wire_sa_24_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "Observe exactly two declared attackers, grant first strike, draw once and track each qualifying combat damage occurrence through the current combat."
       },
       "blockers": [],
       "dependencies": [
+        "continuous.resolution.fixed_characteristics_until_end_of_turn",
         "counter.producer.fixed_effect",
+        "counter.producer.fixed_event_object",
+        "resolution.event_object.attack_characteristics",
+        "trigger.effect.fixed_event",
+        "trigger.event.normalized_damage",
         "trigger.event.normalized_public_action",
+        "trigger.event.qualified_attack_batch",
         "trigger.placement.apnap",
         "zone.draw.library_to_hand"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (counter.producer.fixed_effect, trigger.event.normalized_public_action, trigger.placement.apnap, zone.draw.library_to_hand) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_24_capabilities.json.",
+      "dependency_fail_closed_rationale": "Withdraw each required owner independently, preserving the registry structure. Check denial before mutation and restore all dependent programs.",
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.exactly_two_first_strike_draw_delayed_combat_counter",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_15_28",
-        "quorune.rules.p2_sa_24.resolve_love_on_the_battlefield_attack",
-        "quorune.rules.p2_sa_24.resolve_love_on_the_battlefield_combat_damage"
+        "quorune.compiler.qualified_attack_batches.qualified_attack_batch_binding_spec",
+        "quorune.rules.attack_batches.attack_pair_condition",
+        "quorune.rules.attack_batches.attack_pair_program_dependencies",
+        "quorune.rules.attack_batches.resolving_attack_pair",
+        "quorune.rules.delayed_counter_shapes.apply_declared_strike",
+        "quorune.rules.delayed_counter_shapes.attack_pair_capabilities",
+        "quorune.rules.delayed_counter_shapes.attack_pair_effects",
+        "quorune.rules.delayed_counter_shapes.collect_combat_counters",
+        "quorune.rules.delayed_counter_shapes.expire_combat_counters",
+        "quorune.rules.delayed_counter_shapes.schedule_combat_counters",
+        "quorune.rules.delayed_counter_shapes.validate_combat_counter_item",
+        "quorune.rules.delayed_counter_shapes.validate_combat_counter_trigger"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_24_fail_closed_missing_cap_and_none_registry) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "Require independent reached mutations of the declared implementation, failing controls and restoration on unchanged paired inputs.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_24_handlers_discovered",
+        "test_attackpair_amount",
+        "test_attackpair_before_install",
+        "test_attackpair_bypass",
+        "test_attackpair_cleanup",
+        "test_attackpair_combat_steps",
+        "test_attackpair_countered",
+        "test_attackpair_double_strike",
+        "test_attackpair_draw_replacement",
+        "test_attackpair_either",
+        "test_attackpair_empty_library",
+        "test_attackpair_end",
+        "test_attackpair_entries",
+        "test_attackpair_extra",
+        "test_attackpair_incarnation",
+        "test_attackpair_multiple",
+        "test_attackpair_no_target",
+        "test_attackpair_none",
+        "test_attackpair_on_stack",
+        "test_attackpair_order",
+        "test_attackpair_original_binding",
+        "test_attackpair_other",
+        "test_attackpair_partial",
+        "test_attackpair_prevention",
+        "test_attackpair_recipients",
+        "test_attackpair_renamed",
+        "test_attackpair_replacement",
+        "test_attackpair_rollback",
+        "test_attackpair_source_attacks",
+        "test_attackpair_source_loss",
+        "test_attackpair_source_removed",
+        "test_attackpair_strike_order",
         "test_p2_wire_sa_24_all_cards_exact_with_caps",
+        "test_p2_wire_sa_24_handlers_discovered",
         "test_p2_wire_sa_24_love_on_the_battlefield_exact_two_attackers"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_24_handlers_discovered",
+        "test_attackpair_controller_and_incarnation",
+        "test_attackpair_split_defenders",
         "test_p2_wire_sa_24_all_cards_exact_with_caps",
+        "test_p2_wire_sa_24_handlers_discovered",
         "test_p2_wire_sa_24_love_on_the_battlefield_exact_two_attackers"
       ],
       "negative_tests": [
+        "test_attackpair_dependency_withdrawal",
+        "test_attackpair_forgery",
+        "test_attackpair_grammar",
+        "test_attackpair_negative_boundary",
         "test_p2_wire_sa_24_fail_closed_missing_cap_and_none_registry"
       ],
       "official_rules": [
+        "101.3",
+        "101.4",
+        "113.7a",
+        "115.1",
+        "120.4",
+        "120.8",
         "121.1",
+        "122.1",
         "122.1a",
+        "122.2",
+        "400.7",
+        "506.4",
         "508.1",
+        "508.3",
+        "508.4",
         "510.1",
+        "510.2",
+        "510.3",
+        "510.4",
+        "511.3",
+        "514.2",
         "603.2",
+        "603.2c",
+        "603.3",
+        "603.3b",
         "603.7",
+        "603.7a",
+        "603.7b",
+        "603.7c",
+        "603.7e",
+        "608.2c",
+        "611.2a",
+        "611.2c",
+        "702.4",
         "702.7"
       ],
       "positive_tests": [
-        "test_p2_wire_sa_24_handlers_discovered",
+        "test_attackpair_draw_once",
+        "test_attackpair_positive_resolution",
         "test_p2_wire_sa_24_all_cards_exact_with_caps",
+        "test_p2_wire_sa_24_handlers_discovered",
         "test_p2_wire_sa_24_love_on_the_battlefield_exact_two_attackers"
       ],
       "privacy_tests": [
+        "test_attackpair_privacy_rollback_replay",
+        "test_attackpair_visibility",
         "test_p2_wire_sa_24_fail_closed_missing_cap_and_none_registry"
       ],
       "replay_tests": [
-        "test_p2_wire_sa_24_handlers_discovered",
+        "test_attackpair_history",
+        "test_attackpair_privacy_rollback_replay",
         "test_p2_wire_sa_24_all_cards_exact_with_caps",
+        "test_p2_wire_sa_24_handlers_discovered",
         "test_p2_wire_sa_24_love_on_the_battlefield_exact_two_attackers"
       ],
       "required_evidence": [
@@ -31564,7 +31871,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -37514,68 +37821,179 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Individual attacks, nondeclaration entrants, team adjacency shortcuts, swapping the entire table and direction chosen by the user."
         ],
         "inputs": [
-          "Compiled card program node gated by trigger.attack_three_flyers.directional_nonland_control_rotation and its trusted dependencies."
+          "A qualified declaration, an active physical seat ring and a fresh resolving snapshot of legal donors."
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_16_all_cards_exact_with_caps, test_p2_wire_sa_16_preserves_exact_nodes_untouched, test_p2_wire_sa_16_fail_closed_without_caps_or_none, test_p2_wire_sa_16_ruling_inniaz_rotation_and_leave."
+          "The controller chooses each available donation. Commit transfers from the right simultaneously without untapping or changing ownership."
         ],
-        "summary": "Hub-verified P2 wiring capability trigger.attack_three_flyers.directional_nonland_control_rotation (P2_wire_sa_16_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "A declaration of three or more flying attackers controlled by the source controller triggers one mandatory nonland control rotation."
       },
       "blockers": [],
       "dependencies": [
-        "activation.mana_cost.fixed_complex",
-        "combat.block.flying",
-        "continuous.control.directional_nonland_rotation",
-        "continuous.control.permanent_exchange",
+        "continuous.control.fixed_resolution",
+        "trigger.effect.fixed_event",
         "trigger.event.normalized_public_action",
+        "trigger.event.qualified_attack_batch",
         "trigger.placement.apnap"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (activation.mana_cost.fixed_complex, combat.block.flying, continuous.control.directional_nonland_rotation, continuous.control.permanent_exchange, trigger.event.normalized_public_action, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_16_capabilities.json.",
+      "dependency_fail_closed_rationale": "Withdrawal of the typed owner or a required runtime prerequisite must block binding before the first affected action.",
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack_three_flyers.directional_nonland_control_rotation",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_15_28",
-        "quorune.rules.p2_sa_16.inniaz_pump_bonus",
-        "quorune.rules.p2_sa_16.should_trigger_inniaz_attack",
-        "quorune.rules.p2_sa_16.resolve_inniaz_control_rotation",
-        "quorune.rules.p2_sa_16.apply_player_leave_cleanup"
+        "quorune.compiler.directional_control.flying_attack_rotation_binding",
+        "quorune.compiler.directional_control.flying_attack_rotation_result",
+        "quorune.rules.directional_control.donation_node_capabilities",
+        "quorune.rules.directional_control.donation_runtime_dependencies",
+        "quorune.rules.control_capability_shapes.resolution_control_node_capabilities",
+        "quorune.semantic_choices.control_recipient.DirectionalDonationChoiceHandler",
+        "quorune.semantic_runtime.control_intents.PermanentDonation",
+        "quorune.rules.directional_control.execute_directional_control"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_16_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "The controls must distinguish the original Inniaz, the Gale Force instruction and source scope from altered descriptors, forged state and missing owners.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_16_ruling_inniaz_rotation_and_leave"
+        "test_p2_wire_sa_16_ruling_inniaz_rotation_and_leave",
+        "test_flightrotation_ability_loss_and_restore",
+        "test_flightrotation_attacker_removed_tapped",
+        "test_flightrotation_attacking_set_both_sides",
+        "test_flightrotation_copy_and_controller_change",
+        "test_flightrotation_directional_owner_isolation",
+        "test_flightrotation_indefinite_through_cleanup",
+        "test_flightrotation_injected_batch_fault",
+        "test_flightrotation_multiple_sources_extra_combat",
+        "test_flightrotation_no_intermediate_action",
+        "test_flightrotation_preblock_priority_and_counter",
+        "test_flightrotation_pump_blink_and_stacking",
+        "test_flightrotation_pump_locked_cohort",
+        "test_flightrotation_resolves_after_response",
+        "test_flightrotation_single_timestamp_locked_targets",
+        "test_flightrotation_split_defenders",
+        "test_flightrotation_vigilance_and_blockers",
+        "test_declaration_uses_one_effective_read_for_stats_and_keywords"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_16_ruling_inniaz_rotation_and_leave"
+        "test_p2_wire_sa_16_ruling_inniaz_rotation_and_leave",
+        "test_flightrotation_all_donors_empty",
+        "test_flightrotation_copy_and_controller_change",
+        "test_flightrotation_donor_ownership_and_observers",
+        "test_flightrotation_duel_rotation",
+        "test_flightrotation_empty_donor_no_skip",
+        "test_flightrotation_multiplayer_departure",
+        "test_flightrotation_multiplayer_seat_oracle",
+        "test_flightrotation_multiple_sources_extra_combat",
+        "test_flightrotation_nonland_and_token_scope",
+        "test_flightrotation_seat_and_team_independence",
+        "test_flightrotation_selection_at_resolution",
+        "test_flightrotation_split_defenders",
+        "test_flightrotation_two_headed_giant",
+        "test_flightrotation_physical_order_is_independent_of_turn_direction"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_16_fail_closed_without_caps_or_none"
+        "test_p2_wire_sa_16_fail_closed_without_caps_or_none",
+        "test_flightrotation_ability_loss_and_restore",
+        "test_flightrotation_changed_text_and_sibling",
+        "test_flightrotation_controller_and_incarnation",
+        "test_flightrotation_denied_or_restricted_payment",
+        "test_flightrotation_dependency_withdrawal",
+        "test_flightrotation_directional_owner_isolation",
+        "test_flightrotation_excluded_attackers",
+        "test_flightrotation_forged_or_stale_choice",
+        "test_flightrotation_lost_flying_or_departed",
+        "test_flightrotation_malformed_activation_and_trigger",
+        "test_flightrotation_negative_boundary",
+        "test_flightrotation_no_attack_and_expiry",
+        "test_flightrotation_preblock_priority_and_counter",
+        "test_flightrotation_source_removal_and_blink",
+        "test_flightrotation_paid_snapshot_shape_denies_trigger_and_price_drift"
       ],
       "official_rules": [
+        "101.4",
+        "104.5",
+        "107.4e",
+        "110.2",
+        "113.7a",
+        "115.10",
+        "115.10a",
+        "117.1b",
+        "117.2e",
+        "117.5",
+        "400.7",
         "506.4",
+        "506.4a",
         "508.1",
         "508.2",
+        "508.3",
+        "508.4",
+        "509.1",
+        "602.1",
         "602.2",
+        "602.2a",
+        "602.2b",
         "603.2",
+        "603.2c",
+        "603.3",
+        "603.3a",
+        "603.3b",
+        "608.2c",
+        "608.2d",
+        "608.2h",
+        "611.2a",
+        "611.2c",
         "613.1b",
+        "613.1g",
+        "613.4c",
+        "613.7",
         "702.9",
-        "800.4a"
+        "702.9b",
+        "707.10",
+        "800.4a",
+        "800.4b",
+        "805.10",
+        "810.7",
+        "903.4"
       ],
       "positive_tests": [
         "test_p2_wire_sa_16_all_cards_exact_with_caps",
         "test_p2_wire_sa_16_preserves_exact_nodes_untouched",
-        "test_p2_wire_sa_16_ruling_inniaz_rotation_and_leave"
+        "test_p2_wire_sa_16_ruling_inniaz_rotation_and_leave",
+        "test_flightrotation_all_donors_empty",
+        "test_flightrotation_attacking_set_both_sides",
+        "test_flightrotation_cast_and_identity",
+        "test_flightrotation_directional_owner_isolation",
+        "test_flightrotation_duel_rotation",
+        "test_flightrotation_hybrid_white_blue",
+        "test_flightrotation_indefinite_through_cleanup",
+        "test_flightrotation_intrinsic_flying_blockers",
+        "test_flightrotation_multiplayer_seat_oracle",
+        "test_flightrotation_no_attack_and_expiry",
+        "test_flightrotation_nonland_and_token_scope",
+        "test_flightrotation_original_binding",
+        "test_flightrotation_positive_resolution",
+        "test_flightrotation_repeated_activation",
+        "test_flightrotation_selection_at_resolution",
+        "test_flightrotation_three_or_more_once",
+        "test_flightrotation_generated_activation_and_trigger_are_distinct"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_16_fail_closed_without_caps_or_none"
+        "test_p2_wire_sa_16_fail_closed_without_caps_or_none",
+        "test_flightrotation_donor_ownership_and_observers",
+        "test_flightrotation_forged_or_stale_choice",
+        "test_flightrotation_privacy_rollback_replay",
+        "test_flightrotation_private_views_and_reconnect"
       ],
       "replay_tests": [
         "test_p2_wire_sa_16_all_cards_exact_with_caps",
         "test_p2_wire_sa_16_preserves_exact_nodes_untouched",
-        "test_p2_wire_sa_16_ruling_inniaz_rotation_and_leave"
+        "test_p2_wire_sa_16_ruling_inniaz_rotation_and_leave",
+        "test_flightrotation_activation_and_trigger_replay",
+        "test_flightrotation_injected_batch_fault",
+        "test_flightrotation_privacy_rollback_replay",
+        "test_flightrotation_private_views_and_reconnect",
+        "test_jolene_uses_precombat_growth_and_preserves_version_one_replay",
+        "test_attack_fact_execution_marker_round_trips_and_absence_preserves_historical_state"
       ],
       "required_evidence": [
         "positive",
@@ -37591,7 +38009,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -45474,70 +45892,168 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Hidden information on decline, empty or noncreature top, another source incarnation, a fictitious entry or a permanent copy."
         ],
         "inputs": [
-          "Compiled card program node gated by trigger.combat_begin.reveal_top_copy_until_eot_with_flying and its trusted dependencies."
+          "A current combat boundary, the resolving controller, an authorized optional reveal and the original source incarnation."
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_17_handlers_discovered, test_p2_wire_sa_17_all_cards_exact_with_caps, test_p2_wire_sa_17_preserves_exact_nodes_untouched, test_p2_wire_sa_17_fail_closed_without_caps_or_none, test_p2_wire_sa_17_ruling_vesuvan_drifter_copy_and_peek."
+          "Keep the independent top-card permission and grant the revealed creature copy through end of turn. Publish only the actual reveal."
         ],
-        "summary": "Hub-verified P2 wiring capability trigger.combat_begin.reveal_top_copy_until_eot_with_flying (P2_wire_sa_17_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "At the beginning of each combat, the controller may reveal the current top card. A creature card supplies temporary copiable characteristics with flying."
       },
       "blockers": [],
       "dependencies": [
         "combat.block.flying",
+        "continuous.resolution.temporary_self_copy",
         "copy.card.retained_snapshot",
+        "effect.choice.optional_fixed",
+        "trigger.effect.fixed_event",
         "trigger.event.normalized_public_action",
         "trigger.placement.apnap"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (combat.block.flying, copy.card.retained_snapshot, trigger.event.normalized_public_action, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_17_capabilities.json.",
+      "dependency_fail_closed_rationale": "Withdrawal of the typed owner or a required runtime prerequisite must block binding before the first affected action.",
       "dependency_fail_closed_status": "passed",
       "id": "trigger.combat_begin.reveal_top_copy_until_eot_with_flying",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_15_28",
-        "quorune.rules.p2_sa_17.resolve_vesuvan_drifter_combat_trigger",
-        "quorune.rules.p2_sa_17.vesuvan_drifter_can_look_at_top"
+        "quorune.compiler.temporary_self_copy_templates.revealed_top_copy_result",
+        "quorune.rules.temporary_copy_subject.revealed_top_copy_effect",
+        "quorune.rules.temporary_copy_subject.temporary_copy_subject_node_capabilities",
+        "quorune.rules.temporary_copy_subject.temporary_copy_subject_runtime_dependencies",
+        "quorune.rules.temporary_copy_subject.bind_revealed_top_copy",
+        "quorune.rules.temporary_copy_subject.prepare_revealed_top_copy_commit",
+        "quorune.rules.temporary_self_copy.revealed_creature_copy_values",
+        "quorune.semantic_choices.temporary_copy_subject.RevealedTopCopyChoiceHandler"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_17_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "The controls must distinguish the original Vesuvan Drifter instruction and source scope from altered descriptors, forged state and missing owners.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_17_ruling_vesuvan_drifter_copy_and_peek"
+        "test_p2_wire_sa_17_ruling_vesuvan_drifter_copy_and_peek",
+        "test_driftercopy_apnap_multiple_sources_order_priority_countered",
+        "test_driftercopy_both_turns_extra_skipped_and_multiplayer_combat",
+        "test_driftercopy_changed_top_before_resolution_decline_and_accept",
+        "test_driftercopy_copied_trigger_uses_own_controller_and_same_receiver",
+        "test_driftercopy_independent_permission_and_control_transfer",
+        "test_driftercopy_play_land_and_activate_hold_new_top",
+        "test_driftercopy_spell_cost_holds_changed_top_until_complete",
+        "test_driftercopy_cleanup_restores_underlying_values_no_blink_carry",
+        "test_driftercopy_copied_flying_actual_block_legality",
+        "test_driftercopy_copy_timestamp_later_copy_and_ability_order",
+        "test_driftercopy_equipment_aura_counters_and_noncopy_effects",
+        "test_driftercopy_no_etb_cast_token_or_zone_change",
+        "test_driftercopy_preserve_w46_w54_and_temporary_copy_neighbors",
+        "test_driftercopy_same_model_own_abilities_and_new_trigger",
+        "test_driftercopy_single_face_retained_values_after_model_moves",
+        "test_driftercopy_suppressed_look_and_extra_combat_until_cleanup"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_17_ruling_vesuvan_drifter_copy_and_peek"
+        "test_p2_wire_sa_17_ruling_vesuvan_drifter_copy_and_peek",
+        "test_driftercopy_apnap_multiple_sources_order_priority_countered",
+        "test_driftercopy_both_turns_extra_skipped_and_multiplayer_combat",
+        "test_driftercopy_copied_trigger_uses_own_controller_and_same_receiver",
+        "test_driftercopy_independent_permission_and_control_transfer",
+        "test_driftercopy_outsider_teammate_spectator_and_reconnect",
+        "test_driftercopy_stolen_source_original_chooser_and_library"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_17_fail_closed_without_caps_or_none"
+        "test_p2_wire_sa_17_fail_closed_without_caps_or_none",
+        "test_driftercopy_blink_departure_and_phasing_no_new_receiver",
+        "test_driftercopy_empty_library_and_noncreature",
+        "test_driftercopy_forged_actor_receipt_parent_and_model_rejected",
+        "test_driftercopy_same_name_replaced_during_decision",
+        "test_driftercopy_exact_sentence_and_negative_neighbors",
+        "test_driftercopy_no_etb_cast_token_or_zone_change",
+        "test_driftercopy_preserve_w46_w54_and_temporary_copy_neighbors",
+        "test_driftercopy_reject_forged_program_shapes_and_runtime_bypass",
+        "test_driftercopy_withdraw_each_dependency_and_registry_none"
       ],
       "official_rules": [
+        "101.3",
+        "101.4",
         "107.3a",
+        "113.7a",
+        "202.3e",
+        "400.7",
+        "401.2",
+        "401.3",
+        "401.4",
+        "401.5",
+        "401.6",
+        "506.1",
         "507.1",
+        "514.2",
         "603.2",
+        "603.3",
+        "603.3a",
+        "603.3b",
+        "603.5",
         "603.7",
+        "608.2c",
+        "608.2d",
+        "608.2h",
+        "611.2a",
+        "611.2c",
+        "613.1a",
+        "613.1f",
+        "613.2a",
+        "613.7",
         "701.16",
+        "701.20a",
+        "701.20b",
+        "702.26",
         "702.9",
+        "702.9a",
+        "702.9b",
+        "702.9c",
+        "704.5j",
+        "707.10",
         "707.2",
         "707.5",
         "707.9",
         "707.9a",
         "707.9b",
-        "707.9d"
+        "707.9d",
+        "712.8a"
       ],
       "positive_tests": [
         "test_p2_wire_sa_17_handlers_discovered",
         "test_p2_wire_sa_17_all_cards_exact_with_caps",
         "test_p2_wire_sa_17_preserves_exact_nodes_untouched",
-        "test_p2_wire_sa_17_ruling_vesuvan_drifter_copy_and_peek"
+        "test_p2_wire_sa_17_ruling_vesuvan_drifter_copy_and_peek",
+        "test_driftercopy_changed_top_before_resolution_decline_and_accept",
+        "test_driftercopy_empty_library_and_noncreature",
+        "test_driftercopy_own_top_without_priority_no_stack",
+        "test_driftercopy_copied_flying_actual_block_legality",
+        "test_driftercopy_creature_front_transform_and_modal_noncreature_front",
+        "test_driftercopy_flying_exception_recopy_and_copiable_abilities",
+        "test_driftercopy_pinned_face_six_rulings_and_three_bindings",
+        "test_driftercopy_printed_flying_and_base_characteristics",
+        "test_driftercopy_printed_mana_cost_x_zero_and_color",
+        "test_driftercopy_same_model_own_abilities_and_new_trigger",
+        "test_driftercopy_single_face_retained_values_after_model_moves",
+        "test_driftercopy_split_adventure_artifact_and_land_creatures"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_17_fail_closed_without_caps_or_none"
+        "test_p2_wire_sa_17_fail_closed_without_caps_or_none",
+        "test_driftercopy_canceled_announcement_restores_visibility",
+        "test_driftercopy_decline_hidden_state_and_public_history",
+        "test_driftercopy_one_public_announcement_and_no_suffix",
+        "test_driftercopy_outsider_teammate_spectator_and_reconnect",
+        "test_driftercopy_own_top_without_priority_no_stack",
+        "test_driftercopy_reveal_visibility_ends_without_erasing_knowledge",
+        "test_driftercopy_same_name_replaced_during_decision",
+        "test_driftercopy_spell_cost_holds_changed_top_until_complete",
+        "test_driftercopy_stolen_source_original_chooser_and_library",
+        "test_driftercopy_suppressed_look_and_extra_combat_until_cleanup"
       ],
       "replay_tests": [
         "test_p2_wire_sa_17_handlers_discovered",
         "test_p2_wire_sa_17_all_cards_exact_with_caps",
         "test_p2_wire_sa_17_preserves_exact_nodes_untouched",
-        "test_p2_wire_sa_17_ruling_vesuvan_drifter_copy_and_peek"
+        "test_p2_wire_sa_17_ruling_vesuvan_drifter_copy_and_peek",
+        "test_driftercopy_canceled_announcement_restores_visibility",
+        "test_driftercopy_rollback_after_publication_and_copy_write",
+        "test_driftercopy_saved_choice_resume_replay_and_duplicate_rejected"
       ],
       "required_evidence": [
         "positive",
@@ -45553,7 +46069,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -48168,64 +48684,152 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Noncombat or prevented damage, nonplayer recipients, changed card identities, substituted responders and altered guessing thresholds."
         ],
         "inputs": [
-          "Compiled card program node gated by trigger.combat_damage.secret_hand_mv_guess_free_cast and its trusted dependencies."
+          "An authenticated positive source combat damage event, a private hand and current controller and damaged-player identities."
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_16_all_cards_exact_with_caps, test_p2_wire_sa_16_preserves_exact_nodes_untouched, test_p2_wire_sa_16_fail_closed_without_caps_or_none, test_p2_wire_sa_16_ruling_master_of_predicaments."
+          "Resolve the sealed choice and optional cast, checking legality, additional costs and timing restrictions. Keep a noncast hand identity hidden."
         ],
-        "summary": "Hub-verified P2 wiring capability trigger.combat_damage.secret_hand_mv_guess_free_cast (P2_wire_sa_16_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "Combat damage to a player creates a trigger. Its controller privately selects a card and only the damaged player guesses whether its mana value exceeds four. A wrong guess permits casting the same card without paying its mana cost."
       },
       "blockers": [],
       "dependencies": [
-        "casting.resolution.own_hand_after_source_combat_damage",
-        "combat.block.flying",
-        "trigger.event.normalized_public_action",
+        "casting.resolution.fixed_bounded_hand",
+        "trigger.effect.fixed_event",
+        "trigger.event.normalized_damage",
         "trigger.placement.apnap"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (casting.resolution.own_hand_after_source_combat_damage, combat.block.flying, trigger.event.normalized_public_action, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_16_capabilities.json.",
+      "dependency_fail_closed_rationale": "Withdraw the damage event, triggered effect, APNAP placement, or bounded hand cast permission. Binding must deny a missing dependency even with coverage removed.",
       "dependency_fail_closed_status": "passed",
       "id": "trigger.combat_damage.secret_hand_mv_guess_free_cast",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_15_28",
-        "quorune.rules.p2_sa_16.master_of_predicaments_mana_value",
-        "quorune.rules.p2_sa_16.resolve_master_of_predicaments"
+        "quorune.bounded_hand_cast_model.hidden_hand_guess_effect",
+        "quorune.compiler.bounded_hand_cast_templates.hidden_hand_guess_trigger_result",
+        "quorune.rules.hidden_hand_guess.hidden_hand_guess_runtime_dependencies",
+        "quorune.rules.hidden_hand_guess.hand_guess_options",
+        "quorune.rules.hidden_hand_guess.commit_hand_guess",
+        "quorune.rules.hidden_hand_guess.hand_mana_value",
+        "quorune.rules.bounded_hand_cast.execute_bounded_hand_cast",
+        "quorune.semantic_choices.hidden_hand_guess.HiddenHandGuessHandler",
+        "quorune.rules.hidden_hand_guess.validate_cast_response"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_16_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "Reject altered threshold, event, actor, stale identity, forged private receipt or unauthorized free cast. Preserve ordinary hand casting and the existing clash permission.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_16_ruling_master_of_predicaments"
+        "test_p2_wire_sa_16_ruling_master_of_predicaments",
+        "test_handguess_additional_payment_replacement_resume",
+        "test_handguess_apnap_counter_and_source_lki",
+        "test_handguess_cast_triggers_stack_and_responses",
+        "test_handguess_child_modes_targets_and_prices",
+        "test_handguess_combat_flying_and_blockers",
+        "test_handguess_independent_copies_and_controllers",
+        "test_handguess_kicker_taxes_and_mandatory_costs",
+        "test_handguess_legacy_migration_and_sibling_boundaries",
+        "test_handguess_rollback_before_and_after_child",
+        "test_handguess_split_halves_fuse_and_land_boundary",
+        "test_handguess_timing_vs_explicit_restrictions"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_16_ruling_master_of_predicaments"
+        "test_p2_wire_sa_16_ruling_master_of_predicaments",
+        "test_handguess_apnap_counter_and_source_lki",
+        "test_handguess_damage_recipient_and_repeat_hits",
+        "test_handguess_damaged_player_is_only_responder",
+        "test_handguess_independent_copies_and_controllers",
+        "test_handguess_multiplayer_departure"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_16_fail_closed_without_caps_or_none"
+        "test_p2_wire_sa_16_fail_closed_without_caps_or_none",
+        "test_handguess_authenticated_rounds_and_stale_capabilities",
+        "test_handguess_binding_withdrawals_and_version_controls",
+        "test_handguess_chosen_identity_and_zone_change",
+        "test_handguess_forged_receipt_and_unauthorized_cast",
+        "test_handguess_legacy_migration_and_sibling_boundaries",
+        "test_handguess_neighboring_grammar_rejected",
+        "test_handguess_no_alternate_cost_or_nonzero_x",
+        "test_handguess_prevention_and_nonplayer_exclusions",
+        "test_handguess_retry_and_tamper_controls",
+        "test_handguess_timing_vs_explicit_restrictions"
       ],
       "official_rules": [
+        "101.2",
+        "101.3",
+        "101.4",
         "107.3a",
+        "107.3b",
+        "115.1d",
+        "117.2e",
+        "118.8",
         "118.9",
         "202.3",
         "202.3e",
+        "400.7",
+        "402.3",
         "510.2",
+        "510.4",
         "601.2",
+        "601.2a",
+        "601.2b",
+        "601.2c",
+        "601.2e",
+        "601.2f",
+        "601.2h",
+        "601.2i",
         "603.2",
-        "709.4b"
+        "603.3",
+        "603.3b",
+        "608.2c",
+        "608.2d",
+        "608.2g",
+        "608.2h",
+        "702.102",
+        "702.103",
+        "702.9",
+        "707.10",
+        "709.3",
+        "709.4",
+        "709.4b",
+        "712",
+        "716",
+        "800.4"
       ],
       "positive_tests": [
         "test_p2_wire_sa_16_all_cards_exact_with_caps",
         "test_p2_wire_sa_16_preserves_exact_nodes_untouched",
-        "test_p2_wire_sa_16_ruling_master_of_predicaments"
+        "test_p2_wire_sa_16_ruling_master_of_predicaments",
+        "test_handguess_combat_flying_and_blockers",
+        "test_handguess_current_hand_at_resolution",
+        "test_handguess_empty_singleton_and_mandatory_selection",
+        "test_handguess_front_characteristics_outside_stack",
+        "test_handguess_guess_truth_table_and_threshold",
+        "test_handguess_hand_value_x_zero_and_split_sum",
+        "test_handguess_pinned_face_rulings_and_lowering",
+        "test_handguess_positive_damage_only",
+        "test_handguess_unblocked_damage_and_trigger",
+        "test_handguess_wrong_guess_cast_or_decline",
+        "test_hidden_hand_guess_binds_only_the_exact_player_damage_trigger"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_16_fail_closed_without_caps_or_none"
+        "test_p2_wire_sa_16_fail_closed_without_caps_or_none",
+        "test_handguess_authenticated_rounds_and_stale_capabilities",
+        "test_handguess_current_hand_at_resolution",
+        "test_handguess_damaged_player_is_only_responder",
+        "test_handguess_empty_singleton_and_mandatory_selection",
+        "test_handguess_indistinguishable_noncast_traces",
+        "test_handguess_no_reveal_until_committed_cast",
+        "test_handguess_observer_reconnect_and_public_history",
+        "test_handguess_private_separation_no_zone_change"
       ],
       "replay_tests": [
         "test_p2_wire_sa_16_all_cards_exact_with_caps",
         "test_p2_wire_sa_16_preserves_exact_nodes_untouched",
-        "test_p2_wire_sa_16_ruling_master_of_predicaments"
+        "test_p2_wire_sa_16_ruling_master_of_predicaments",
+        "test_handguess_additional_payment_replacement_resume",
+        "test_handguess_indistinguishable_noncast_traces",
+        "test_handguess_observer_reconnect_and_public_history",
+        "test_handguess_pending_rounds_save_load_replay",
+        "test_handguess_rollback_before_and_after_child"
       ],
       "required_evidence": [
         "positive",
@@ -48241,7 +48845,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -60527,53 +61131,108 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Altered source clauses, stale identities, untrusted children, missing owners or unsupported profiles."
         ],
         "inputs": [
-          "Compiled card program node gated by trigger.draw.put_plus1_counter_on_self and its trusted dependencies."
+          "Exact source-spanned program and typed runtime data for Shang-Chi and the Ten Rings."
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_27_all_cards_exact_with_caps, test_p2_wire_sa_27_fail_closed_without_caps_or_none, test_p2_wire_sa_27_ruling_shang_chi_counters."
+          "Trigger independently on every committed controller draw and place a counter on this source."
         ],
-        "summary": "Hub-verified P2 wiring capability trigger.draw.put_plus1_counter_on_self (P2_wire_sa_27_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "Trigger independently on every committed controller draw and place a counter on this source."
       },
       "blockers": [],
       "dependencies": [
-        "trigger.event.normalized_public_action",
+        "counter.placement.quantity_replacement",
+        "counter.producer.fixed_effect",
+        "counter.producer.fixed_event_trigger",
+        "trigger.effect.fixed_event",
+        "trigger.event.normalized_card_draw",
         "trigger.placement.apnap"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (trigger.event.normalized_public_action, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_27_capabilities.json.",
+      "dependency_fail_closed_rationale": "Withdraw each required owner independently, preserving the registry structure. Check denial before mutation and restore all dependent programs.",
       "dependency_fail_closed_status": "passed",
       "id": "trigger.draw.put_plus1_counter_on_self",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_15_28",
-        "quorune.rules.p2_sa_27.resolve_shang_chi_draw_trigger"
+        "quorune.compiler.counter_threshold_reset.counter_threshold_reset_node",
+        "quorune.rules.counter_threshold_reset.counter_threshold_runtime_dependencies",
+        "quorune.rules.event_counter_threshold.controller_draw_counter_effects"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_27_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "Require independent reached mutations of the declared implementation, failing controls and restoration on unchanged paired inputs.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
+        "test_ordinaldraw_blink",
+        "test_ordinaldraw_countered_reward",
+        "test_ordinaldraw_doubled_draw",
+        "test_ordinaldraw_doubled_placement",
+        "test_ordinaldraw_five_followups",
+        "test_ordinaldraw_multiple_draws",
+        "test_ordinaldraw_neutral_registration",
+        "test_ordinaldraw_new_crossing",
+        "test_ordinaldraw_original_binding",
+        "test_ordinaldraw_partial_followups",
+        "test_ordinaldraw_pending_source",
+        "test_ordinaldraw_prevented_draw",
+        "test_ordinaldraw_prevented_placement",
+        "test_ordinaldraw_redirected_draw",
+        "test_ordinaldraw_redirected_placement",
+        "test_ordinaldraw_rollback_after_draw",
+        "test_ordinaldraw_rollback_after_life",
         "test_p2_wire_sa_27_ruling_shang_chi_counters"
       ],
       "multiplayer_tests": [
+        "test_ordinaldraw_apnap",
+        "test_ordinaldraw_controller_and_incarnation",
+        "test_ordinaldraw_controller_snapshot",
         "test_p2_wire_sa_27_ruling_shang_chi_counters"
       ],
       "negative_tests": [
+        "test_ordinaldraw_dependency_withdrawal",
+        "test_ordinaldraw_forged_payload",
+        "test_ordinaldraw_near_misses",
+        "test_ordinaldraw_negative_boundary",
+        "test_ordinaldraw_wrong_principal",
         "test_p2_wire_sa_27_fail_closed_without_caps_or_none"
       ],
       "official_rules": [
+        "101.2",
+        "101.3",
+        "101.4",
+        "119.3",
+        "120.3",
         "121.1",
+        "121.2",
+        "121.4",
+        "121.5",
+        "122.1",
         "122.1a",
         "122.6",
-        "603.2"
+        "122.7",
+        "201.5",
+        "400.7",
+        "510.4",
+        "603.1",
+        "603.2",
+        "603.3",
+        "603.3a",
+        "603.3b",
+        "608.2c",
+        "609.3",
+        "614.6",
+        "702.7",
+        "704.5b"
       ],
       "positive_tests": [
+        "test_ordinaldraw_positive_resolution",
         "test_p2_wire_sa_27_all_cards_exact_with_caps",
         "test_p2_wire_sa_27_ruling_shang_chi_counters"
       ],
       "privacy_tests": [
+        "test_ordinaldraw_privacy_rollback_replay",
         "test_p2_wire_sa_27_fail_closed_without_caps_or_none"
       ],
       "replay_tests": [
+        "test_ordinaldraw_resume",
         "test_p2_wire_sa_27_all_cards_exact_with_caps",
         "test_p2_wire_sa_27_ruling_shang_chi_counters"
       ],
@@ -60591,7 +61250,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -67688,54 +68347,128 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Altered source clauses, stale identities, untrusted children, missing owners or unsupported profiles."
         ],
         "inputs": [
-          "Compiled card program node gated by trigger.etb.bounce_up_to_one_other_artifact_or_creature_counter_if_artifact and its trusted dependencies."
+          "Exact source-spanned program and typed runtime data for Rescue, Pepper Potts."
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_27_all_cards_exact_with_caps, test_p2_wire_sa_27_preserves_exact_nodes_and_cards, test_p2_wire_sa_27_fail_closed_without_caps_or_none, test_p2_wire_sa_27_ruling_rescue_etb_bounce."
+          "Return another eligible permanent to its owner and check artifact status on the committed return before placing a counter."
         ],
-        "summary": "Hub-verified P2 wiring capability trigger.etb.bounce_up_to_one_other_artifact_or_creature_counter_if_artifact (P2_wire_sa_27_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "Return another eligible permanent to its owner and check artifact status on the committed return before placing a counter."
       },
       "blockers": [],
       "dependencies": [
-        "trigger.event.normalized_public_action",
+        "counter.placement.quantity_replacement",
+        "counter.producer.fixed_effect",
+        "permanent.return.owner_hand",
+        "target.permanent.characteristic_predicate",
+        "target.revalidate_resolution",
+        "trigger.effect.fixed_event",
+        "trigger.event.normalized_zone_change",
         "trigger.placement.apnap"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (trigger.event.normalized_public_action, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_27_capabilities.json.",
+      "dependency_fail_closed_rationale": "Withdraw each required owner independently, preserving the registry structure. Check denial before mutation and restore all dependent programs.",
       "dependency_fail_closed_status": "passed",
       "id": "trigger.etb.bounce_up_to_one_other_artifact_or_creature_counter_if_artifact",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_15_28",
-        "quorune.rules.p2_sa_27.resolve_rescue_etb_trigger"
+        "quorune.compiler.fixed_entry_return_requirements.artifact_return_entry_body",
+        "quorune.compiler.fixed_entry_return_requirements.fixed_entry_return_effect_template",
+        "quorune.return_to_hand.commit_return_to_owner_hand",
+        "quorune.rules.artifact_return_counter.commit_artifact_return",
+        "quorune.rules.entry_return_capability_shapes.checked_entry_return_runtime_dependencies",
+        "quorune.semantic_runtime.return_to_hand_handlers.ReturnPermanentToOwnerHandHandler.lower"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_27_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "Require independent reached mutations of the declared implementation, failing controls and restoration on unchanged paired inputs.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
+        "test_bounceartifact_commander_replacement",
+        "test_bounceartifact_counter_modifiers",
+        "test_bounceartifact_counter_order",
+        "test_bounceartifact_event_suppression",
+        "test_bounceartifact_flash_response",
+        "test_bounceartifact_flying_attack",
+        "test_bounceartifact_flying_block",
+        "test_bounceartifact_gain_and_loss",
+        "test_bounceartifact_last_known_copy",
+        "test_bounceartifact_neutral_variants",
+        "test_bounceartifact_offer_and_commit",
+        "test_bounceartifact_original_binding",
+        "test_bounceartifact_owner_hand",
+        "test_bounceartifact_positive_resolution",
+        "test_bounceartifact_protective_effects",
+        "test_bounceartifact_reconnect",
+        "test_bounceartifact_retarget_and_copy",
+        "test_bounceartifact_rollback_after_counter",
+        "test_bounceartifact_source_blink",
+        "test_bounceartifact_source_changes",
+        "test_bounceartifact_target_blink",
+        "test_bounceartifact_token_return",
+        "test_bounceartifact_union_and_control",
+        "test_bounceartifact_zero_with_and_without_candidates",
         "test_p2_wire_sa_27_ruling_rescue_etb_bounce"
       ],
       "multiplayer_tests": [
+        "test_bounceartifact_apnap",
+        "test_bounceartifact_controller_and_incarnation",
         "test_p2_wire_sa_27_ruling_rescue_etb_bounce"
       ],
       "negative_tests": [
+        "test_bounceartifact_dependency_withdrawal",
+        "test_bounceartifact_flash_denial",
+        "test_bounceartifact_illegal_target",
+        "test_bounceartifact_malformed_contract",
+        "test_bounceartifact_negative_boundary",
         "test_p2_wire_sa_27_fail_closed_without_caps_or_none"
       ],
       "official_rules": [
+        "101.2",
+        "101.3",
+        "101.4",
+        "108.3",
+        "109.5",
+        "111.7",
+        "115.1d",
+        "115.3",
         "122.1a",
+        "201.5",
+        "400.3",
+        "400.7",
+        "601.2c",
         "603.2",
+        "603.3",
+        "603.3b",
+        "603.3d",
         "603.6a",
-        "608.2c"
+        "608.2b",
+        "608.2c",
+        "608.2h",
+        "609.3",
+        "614.6",
+        "616.1",
+        "702.8",
+        "702.8a",
+        "702.8b",
+        "702.9",
+        "702.9a",
+        "702.9b",
+        "702.9c",
+        "704.5d",
+        "903.9b"
       ],
       "positive_tests": [
+        "test_bounceartifact_artifact_matrix",
         "test_p2_wire_sa_27_all_cards_exact_with_caps",
         "test_p2_wire_sa_27_preserves_exact_nodes_and_cards",
         "test_p2_wire_sa_27_ruling_rescue_etb_bounce"
       ],
       "privacy_tests": [
+        "test_bounceartifact_privacy_rollback_replay",
         "test_p2_wire_sa_27_fail_closed_without_caps_or_none"
       ],
       "replay_tests": [
+        "test_bounceartifact_replacement_resume",
+        "test_bounceartifact_responder_and_replay",
         "test_p2_wire_sa_27_all_cards_exact_with_caps",
         "test_p2_wire_sa_27_preserves_exact_nodes_and_cards",
         "test_p2_wire_sa_27_ruling_rescue_etb_bounce"
@@ -67754,7 +68487,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -69012,55 +69745,210 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Incomplete target pairs, source departure before resolution, raw face disclosure, exchanging nontext characteristics and tracking a returned incarnation."
         ],
         "inputs": [
-          "Compiled card program node gated by trigger.etb.exchange_text_boxes_duration and its trusted dependencies."
+          "Two legal creature incarnations, an unchanged source identity and the recipient-specific text before exchange."
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_15_all_wired_cards_exact_with_caps, test_p2_wire_sa_15_fail_closed_without_caps_or_none, test_p2_wire_sa_15_ruling_exchange_of_words."
+          "Resolve both text changes together. Keep each surviving recipient independent, preserve other granted abilities and end the exchange on source departure."
         ],
-        "summary": "Hub-verified P2 wiring capability trigger.etb.exchange_text_boxes_duration (P2_wire_sa_15_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "An entering enchantment exchanges the rules text of two distinct creatures for the duration of that battlefield source."
       },
       "blockers": [],
       "dependencies": [
+        "target.revalidate_resolution",
+        "trigger.effect.fixed_event",
+        "trigger.event.normalized_zone_change",
         "trigger.placement.apnap"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_15_capabilities.json.",
+      "dependency_fail_closed_rationale": "Withdrawal of the typed owner or a required runtime prerequisite must block binding before the first affected action.",
       "dependency_fail_closed_status": "passed",
       "id": "trigger.etb.exchange_text_boxes_duration",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_15_28",
-        "quorune.rules.p2_sa_15.create_exchange_of_words_state",
-        "quorune.rules.p2_sa_15.effective_rules_text_after_exchange"
+        "quorune.compiler.text_box_exchange_nodes.entry_trigger_node",
+        "quorune.text_box_exchange_model.exchange_instruction",
+        "quorune.text_box_exchange_model.TextBoxExchangeIntent",
+        "quorune.rules.text_box_exchange.runtime_dependencies",
+        "quorune.rules.text_box_exchange.execute_text_box_exchange",
+        "quorune.semantic_choices.text_box_exchange.TextBoxExchangeHandler",
+        "quorune.continuous_effects.project_text_transfer",
+        "quorune.semantic_runtime.domain_intent.DomainEffectIntent",
+        "quorune.effect_runtime.objects_stack_and_tokens._apply_text_exchange"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_15_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "The controls must distinguish the original Exchange of Words instruction and source scope from altered descriptors, forged state and missing owners.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_15_ruling_exchange_of_words"
+        "test_p2_wire_sa_15_ruling_exchange_of_words",
+        "test_textbox_activation_rebind_cost_and_priority",
+        "test_textbox_blink_type_loss_and_protection",
+        "test_textbox_cast_pay_counter_and_entry",
+        "test_textbox_chained_exchanges_and_expiry_order",
+        "test_textbox_continuous_anthem_and_combat_eligibility",
+        "test_textbox_copied_trigger_intervening_source_exit",
+        "test_textbox_copied_trigger_retained_and_changed_targets",
+        "test_textbox_earlier_copy_and_later_clone",
+        "test_textbox_end_one_exchange_preserve_other_edits",
+        "test_textbox_future_event_and_no_retroactive_entry",
+        "test_textbox_grant_before_and_after_exchange",
+        "test_textbox_independent_sources_and_timestamps",
+        "test_textbox_later_layers_and_cda",
+        "test_textbox_later_text_edit_and_type_change",
+        "test_textbox_loss_and_keyword_counter_layer_six",
+        "test_textbox_native_and_python_parity",
+        "test_textbox_noncast_prevented_and_phased_entry",
+        "test_textbox_nontext_sticker_boundary",
+        "test_textbox_one_illegal_versus_both_illegal",
+        "test_textbox_ordinary_exchange_versus_full_text",
+        "test_textbox_preserve_nontext_identity_and_state",
+        "test_textbox_prior_text_and_dependency_order",
+        "test_textbox_retarget_or_counter_and_control_change",
+        "test_textbox_simultaneous_apnap_and_state_actions",
+        "test_textbox_source_absent_or_blinked_before_resolution",
+        "test_textbox_source_departure_and_new_incarnation",
+        "test_textbox_source_loses_text_and_changes_control",
+        "test_textbox_stacked_activation_independent_of_expiry",
+        "test_textbox_state_based_actions_after_text_change",
+        "test_textbox_static_self_reference_and_controller",
+        "test_textbox_subscription_controller_and_source_lki",
+        "test_textbox_summoning_sickness_and_stale_activation",
+        "test_textbox_survivor_after_either_partner_leaves",
+        "test_textbox_symmetric_boxes_and_empty_text",
+        "test_textbox_trigger_stack_and_copy_identity",
+        "test_textbox_turn_boundary_and_phasing",
+        "test_textbox_wire_and_neighbor_regression"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_15_ruling_exchange_of_words"
+        "test_p2_wire_sa_15_ruling_exchange_of_words",
+        "test_textbox_copied_trigger_intervening_source_exit",
+        "test_textbox_copied_trigger_retained_and_changed_targets",
+        "test_textbox_face_down_visibility_and_spectator_reconnect",
+        "test_textbox_mixed_controllers_tokens_and_names",
+        "test_textbox_protection_hexproof_and_phasing",
+        "test_textbox_retarget_or_counter_and_control_change",
+        "test_textbox_simultaneous_apnap_and_state_actions",
+        "test_textbox_subscription_controller_and_source_lki",
+        "test_textbox_trigger_stack_and_copy_identity",
+        "test_textbox_wrong_controller_and_departure"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_15_fail_closed_without_caps_or_none"
+        "test_p2_wire_sa_15_fail_closed_without_caps_or_none",
+        "test_textbox_blink_type_loss_and_protection",
+        "test_textbox_current_creature_type_and_count",
+        "test_textbox_forged_descriptor_and_stale_offer",
+        "test_textbox_malformed_mask_version_and_owner",
+        "test_textbox_neighboring_grammar_refused",
+        "test_textbox_noncast_prevented_and_phased_entry",
+        "test_textbox_one_illegal_versus_both_illegal",
+        "test_textbox_protection_hexproof_and_phasing",
+        "test_textbox_source_absent_or_blinked_before_resolution",
+        "test_textbox_summoning_sickness_and_stale_activation",
+        "test_textbox_wire_and_neighbor_regression",
+        "test_textbox_withdrawal_and_missing_registry",
+        "test_textbox_wrong_controller_and_departure",
+        "test_textbox_zero_one_and_two_legal_targets",
+        "test_textbox_domain_commit_requires_bound_resolving_pair"
       ],
       "official_rules": [
+        "101.4",
+        "109.2",
+        "109.5",
+        "113.10",
+        "113.7",
+        "113.7a",
+        "113.8",
+        "113.9",
+        "115.1d",
+        "115.3",
+        "115.7",
+        "117.5",
+        "201.5",
+        "201.5a",
+        "201.5b",
+        "201.5c",
+        "207.1",
+        "207.2",
+        "207.2a",
+        "208.3",
+        "400.7",
+        "601.2c",
+        "603.2",
+        "603.3",
+        "603.3a",
+        "603.3b",
+        "603.3d",
+        "603.6a",
+        "608.2b",
+        "608.2c",
+        "611.2",
+        "611.2a",
         "611.2b",
+        "611.2c",
         "612.1",
+        "612.10",
+        "612.2",
+        "612.3",
+        "612.4",
+        "612.5",
+        "612.6",
+        "612.7",
+        "612.8",
+        "612.9",
+        "613.1",
+        "613.1a",
+        "613.1b",
         "613.1c",
-        "701.12"
+        "613.1d",
+        "613.1e",
+        "613.1f",
+        "613.1g",
+        "613.5",
+        "613.7",
+        "613.8",
+        "701.12",
+        "701.12a",
+        "701.12h",
+        "702.11",
+        "702.16",
+        "702.26",
+        "704.3",
+        "707.10",
+        "707.2",
+        "708.2",
+        "708.5",
+        "800.4a"
       ],
       "positive_tests": [
         "test_p2_wire_sa_15_all_wired_cards_exact_with_caps",
-        "test_p2_wire_sa_15_ruling_exchange_of_words"
+        "test_p2_wire_sa_15_ruling_exchange_of_words",
+        "test_textbox_activation_rebind_cost_and_priority",
+        "test_textbox_cast_pay_counter_and_entry",
+        "test_textbox_closed_lowering_and_binding",
+        "test_textbox_continuous_anthem_and_combat_eligibility",
+        "test_textbox_current_creature_type_and_count",
+        "test_textbox_future_event_and_no_retroactive_entry",
+        "test_textbox_native_and_python_parity",
+        "test_textbox_ordinary_exchange_versus_full_text",
+        "test_textbox_preserve_nontext_identity_and_state",
+        "test_textbox_printed_face_and_rulings",
+        "test_textbox_static_self_reference_and_controller",
+        "test_textbox_symmetric_boxes_and_empty_text",
+        "test_textbox_zero_one_and_two_legal_targets"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_15_fail_closed_without_caps_or_none"
+        "test_p2_wire_sa_15_fail_closed_without_caps_or_none",
+        "test_textbox_face_down_visibility_and_spectator_reconnect",
+        "test_textbox_forged_descriptor_and_stale_offer",
+        "test_textbox_pending_choice_save_load_and_replay",
+        "test_textbox_wrong_controller_and_departure"
       ],
       "replay_tests": [
         "test_p2_wire_sa_15_all_wired_cards_exact_with_caps",
-        "test_p2_wire_sa_15_ruling_exchange_of_words"
+        "test_p2_wire_sa_15_ruling_exchange_of_words",
+        "test_textbox_active_survivor_and_expiry_replay",
+        "test_textbox_native_and_python_parity",
+        "test_textbox_pending_choice_save_load_and_replay",
+        "test_textbox_rollback_at_capture_and_commit"
       ],
       "required_evidence": [
         "positive",
@@ -69076,7 +69964,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -71029,59 +71917,160 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "The source entering by itself, opponents’ unrelated entrants, typeless substitutions, paying X, or following a blinked object."
         ],
         "inputs": [
-          "Compiled card program node gated by trigger.etb.other_hero_vigilance_haste_and_plus_one_counters and its trusted dependencies."
+          "An authenticated entry event for another Hero and the source and entrant zone-object identities."
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_19_all_cards_exact_with_caps, test_p2_wire_sa_19_fail_closed_without_caps_or_none, test_p2_wire_sa_19_captain_america_and_captain_marvel."
+          "Keep the temporary grants attached to the entrant and handle the paired counter requests with genuine replacement, quantity and prohibition controls."
         ],
-        "summary": "Hub-verified P2 wiring capability trigger.etb.other_hero_vigilance_haste_and_plus_one_counters (P2_wire_sa_19_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "When another Hero enters under the source controller, grant vigilance and haste to that entrant until end of turn and place one +1/+1 counter on each of the entrant and source."
       },
       "blockers": [],
       "dependencies": [
+        "activation.tap_untap_cost.haste",
+        "combat.attack.haste",
+        "combat.attack.vigilance",
         "continuous.resolution.fixed_characteristics_until_end_of_turn",
+        "counter.placement.prohibition.static",
+        "counter.placement.quantity_replacement",
+        "counter.producer.fixed_effect",
+        "counter.producer.fixed_event_object",
+        "counter.producer.fixed_event_trigger",
+        "counter.producer.fixed_public_source_event",
+        "resolution.event_object.fixed_result",
         "trigger.event.normalized_zone_change",
         "trigger.placement.apnap"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (continuous.resolution.fixed_characteristics_until_end_of_turn, trigger.event.normalized_zone_change, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_19_capabilities.json.",
+      "dependency_fail_closed_rationale": "Withdrawal of the typed owner or a required runtime prerequisite must block binding before the first affected action.",
       "dependency_fail_closed_status": "passed",
       "id": "trigger.etb.other_hero_vigilance_haste_and_plus_one_counters",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_15_28",
-        "quorune.rules.p2_sa_19.resolve_captain_america_hero_etb"
+        "quorune.compiler.entry_keyword_nodes.entrant_keyword_counter_result",
+        "quorune.rules.counter_placement_capability_shapes.entrant_reward_condition",
+        "quorune.rules.counter_placement_capability_shapes.entrant_source_counters",
+        "quorune.rules.counter_placement_capability_shapes.fixed_counter_placement_node_capabilities",
+        "quorune.rules.counter_placement_capability_shapes.entrant_source_runtime_dependencies",
+        "quorune.entry_keyword_grants.entrant_turn_keyword_effects",
+        "quorune.entry_keyword_grants.commit_entry_keyword_grants",
+        "quorune.counter_placement_sets.closed_entrant_counter_pair",
+        "quorune.counter_placement_sets.resolve_counter_placement_set"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_19_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "The controls must distinguish the original Captain America, Team Leader instruction and source scope from altered descriptors, forged state and missing owners.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
         "test_p2_wire_sa_19_all_cards_exact_with_caps",
-        "test_p2_wire_sa_19_captain_america_and_captain_marvel"
+        "test_p2_wire_sa_19_captain_america_and_captain_marvel",
+        "test_heroentry_attack_and_tap",
+        "test_heroentry_both_departed",
+        "test_heroentry_cleanup_and_blink",
+        "test_heroentry_controller_and_incarnation",
+        "test_heroentry_copy_control",
+        "test_heroentry_duplicate_sources",
+        "test_heroentry_entrant_departure",
+        "test_heroentry_extra_turn",
+        "test_heroentry_keyword_layers",
+        "test_heroentry_simultaneous_and_apnap",
+        "test_heroentry_source_departure",
+        "test_heroentry_stack_interaction",
+        "test_heroentry_subtype_and_changeling",
+        "test_heroentry_pair_doubling_and_denial",
+        "test_heroentry_pair_failure_restore",
+        "test_heroentry_pair_order_and_publication",
+        "test_heroentry_pair_order_and_resume",
+        "test_heroentry_pair_paid_x_isolation"
       ],
       "multiplayer_tests": [
         "test_p2_wire_sa_19_all_cards_exact_with_caps",
-        "test_p2_wire_sa_19_captain_america_and_captain_marvel"
+        "test_p2_wire_sa_19_captain_america_and_captain_marvel",
+        "test_heroentry_controller_and_incarnation",
+        "test_heroentry_copy_control",
+        "test_heroentry_duplicate_sources",
+        "test_heroentry_simultaneous_and_apnap",
+        "test_heroentry_stack_interaction",
+        "test_heroentry_pair_order_and_publication"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_19_fail_closed_without_caps_or_none"
+        "test_p2_wire_sa_19_fail_closed_without_caps_or_none",
+        "test_heroentry_syntax_clause_mutations",
+        "test_heroentry_syntax_signature_guards",
+        "test_heroentry_both_departed",
+        "test_heroentry_cast_payment_and_timing",
+        "test_heroentry_dependency_withdrawal",
+        "test_heroentry_entrant_departure",
+        "test_heroentry_forged_occurrences",
+        "test_heroentry_negative_boundary",
+        "test_heroentry_source_departure",
+        "test_heroentry_pair_failure_restore",
+        "test_heroentry_pair_paid_x_isolation"
       ],
       "official_rules": [
+        "101.2",
+        "101.3",
+        "109.5",
+        "113.7a",
+        "117.1",
+        "117.1a",
         "122.1a",
+        "122.6",
+        "201.5",
+        "205.3m",
+        "302.6",
+        "308.2",
+        "400.7",
+        "514.2",
+        "601.2",
+        "601.2h",
+        "603.1",
+        "603.10",
         "603.2",
+        "603.2c",
+        "603.3",
+        "603.3a",
+        "603.3b",
+        "603.4",
+        "603.6a",
+        "608.2c",
+        "608.2h",
+        "611.2a",
+        "611.2c",
         "613.1f",
+        "614.1",
+        "614.5",
+        "616.1",
         "702.10a",
-        "702.20a"
+        "702.10b",
+        "702.10c",
+        "702.20a",
+        "702.20b",
+        "702.73a",
+        "903.8"
       ],
       "positive_tests": [
         "test_p2_wire_sa_19_all_cards_exact_with_caps",
-        "test_p2_wire_sa_19_captain_america_and_captain_marvel"
+        "test_p2_wire_sa_19_captain_america_and_captain_marvel",
+        "test_heroentry_attack_and_tap",
+        "test_heroentry_cast_payment_and_timing",
+        "test_heroentry_duplicate_sources",
+        "test_heroentry_extra_turn",
+        "test_heroentry_keyword_layers",
+        "test_heroentry_original_binding",
+        "test_heroentry_positive_resolution",
+        "test_heroentry_subtype_and_changeling",
+        "test_heroentry_pair_doubling_and_denial",
+        "test_heroentry_pair_order_and_publication"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_19_fail_closed_without_caps_or_none"
+        "test_p2_wire_sa_19_fail_closed_without_caps_or_none",
+        "test_heroentry_privacy_rollback_replay"
       ],
       "replay_tests": [
         "test_p2_wire_sa_19_all_cards_exact_with_caps",
-        "test_p2_wire_sa_19_captain_america_and_captain_marvel"
+        "test_p2_wire_sa_19_captain_america_and_captain_marvel",
+        "test_heroentry_privacy_rollback_replay",
+        "test_heroentry_pair_failure_restore",
+        "test_heroentry_pair_order_and_resume"
       ],
       "required_evidence": [
         "positive",
@@ -71097,7 +72086,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -71958,78 +72947,6 @@
       "replay_tests": [
         "test_p2_wire_sa_63_all_cards_exact_with_caps",
         "test_p2_wire_sa_63_rulings_angelic_aberration"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by trigger.etb.secret_opponent_reveal_exile_attacker and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_b23_combat_util_stalking_leonin_exact_and_fail_closed, test_p2_wire_b23_combat_util_stalking_leonin_rulings."
-        ],
-        "summary": "Hub-verified P2 wiring capability trigger.etb.secret_opponent_reveal_exile_attacker (P2_wire_b23_combat_util_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "activation.usage.once_per_object",
-        "trigger.event.normalized_zone_change",
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (activation.usage.once_per_object, trigger.event.normalized_zone_change, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_b23_combat_util_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "trigger.etb.secret_opponent_reveal_exile_attacker",
-      "implementation_components": [
-        "quorune.rules.p2_b23_combat_util.StalkingLeoninState",
-        "quorune.rules.p2_b23_combat_util.record_stalking_leonin_entry_choice",
-        "quorune.rules.p2_b23_combat_util.stalking_leonin_public_view",
-        "quorune.rules.p2_b23_combat_util.can_activate_stalking_leonin",
-        "quorune.rules.p2_b23_combat_util.activate_and_resolve_stalking_leonin",
-        "quorune.compiler.p2_wire_specs.sb_1"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b23_combat_util_stalking_leonin_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_b23_combat_util_stalking_leonin_rulings"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_b23_combat_util_stalking_leonin_rulings"
-      ],
-      "negative_tests": [
-        "test_p2_wire_b23_combat_util_stalking_leonin_exact_and_fail_closed"
-      ],
-      "official_rules": [
-        "602.2",
-        "603.2",
-        "603.6a",
-        "701.1"
-      ],
-      "positive_tests": [
-        "test_p2_wire_b23_combat_util_stalking_leonin_rulings"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_b23_combat_util_stalking_leonin_exact_and_fail_closed"
-      ],
-      "replay_tests": [
-        "test_p2_wire_b23_combat_util_stalking_leonin_rulings"
       ],
       "required_evidence": [
         "positive",

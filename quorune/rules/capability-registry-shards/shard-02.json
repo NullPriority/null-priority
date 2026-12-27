@@ -6777,15 +6777,15 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Altered source clauses, stale identities, untrusted children, missing owners or unsupported profiles."
         ],
         "inputs": [
-          "Compiled card program node gated by planeswalker.space_sculptor.sector_abilities and its trusted dependencies."
+          "Exact source-spanned program and typed runtime data for Space Beleren."
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_17_handlers_discovered, test_p2_wire_sa_17_all_cards_exact_with_caps, test_p2_wire_sa_17_fail_closed_without_caps_or_none, test_p2_wire_sa_17_ruling_space_beleren_sectors."
+          "Bind the three loyalty prices and resolve a chosen sector against current membership for blocking, placement or destruction."
         ],
-        "summary": "Hub-verified P2 wiring capability planeswalker.space_sculptor.sector_abilities (P2_wire_sa_17_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "Bind the three loyalty prices and resolve a chosen sector against current membership for blocking, placement or destruction."
       },
       "blockers": [],
       "dependencies": [
@@ -6793,54 +6793,114 @@
         "activation.loyalty.positive_counter_cost",
         "combat.block.bounded_as_though",
         "counter.placement.mixed_controlled_recipients_plus_one",
-        "permanent.destroy.chosen_type_set"
+        "permanent.destroy.chosen_type_set",
+        "state.sector.space_sculptor"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (activation.loyalty.committed_usage, activation.loyalty.positive_counter_cost, combat.block.bounded_as_though, counter.placement.mixed_controlled_recipients_plus_one, permanent.destroy.chosen_type_set) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_17_capabilities.json.",
+      "dependency_fail_closed_rationale": "Withdraw each required owner independently, preserving the registry structure. Check denial before mutation and restore all dependent programs.",
       "dependency_fail_closed_status": "passed",
       "id": "planeswalker.space_sculptor.sector_abilities",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_15_28",
-        "quorune.rules.p2_sa_17.SpaceBelerenState",
-        "quorune.rules.p2_sa_17.assign_sectors_sba",
-        "quorune.rules.p2_sa_17.activate_space_beleren_plus_one",
-        "quorune.rules.p2_sa_17.space_beleren_can_block",
-        "quorune.rules.p2_sa_17.resolve_space_beleren_minus_one",
-        "quorune.rules.p2_sa_17.resolve_space_beleren_minus_five"
+        "quorune.compiler.sector_abilities.compile_sector_abilities",
+        "quorune.compiler.sector_abilities.sector_face_handler",
+        "quorune.rules.sectors.sector_choice",
+        "quorune.rules.sectors.sector_members",
+        "quorune.semantic_choices.sector_selection.SectorSelectionHandler",
+        "quorune.semantic_choices.sector_selection._sector_instruction",
+        "quorune.semantic_choices.sector_selection.resolve_sector_block",
+        "quorune.semantic_choices.sector_selection.sector_program_dependencies",
+        "quorune.semantic_choices.sector_selection.supports_sector_operation",
+        "quorune.semantic_runtime.stack_instruction_preparation._prepare_immediate_source_bound",
+        "quorune.semantics._is_supported_effect_operation"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_17_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "Require independent reached mutations of the declared implementation, failing controls and restoration on unchanged paired inputs.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_17_ruling_space_beleren_sectors"
+        "test_p2_wire_sa_17_ruling_space_beleren_sectors",
+        "test_sector_generated_stack_routes",
+        "test_sectors_changed_membership",
+        "test_sectors_copy_and_blink",
+        "test_sectors_cost_survives_counter",
+        "test_sectors_counter_replacements",
+        "test_sectors_countered_stack",
+        "test_sectors_destroy_replacement",
+        "test_sectors_disconnect",
+        "test_sectors_effective_keyword",
+        "test_sectors_last_source",
+        "test_sectors_late_entry",
+        "test_sectors_live_types",
+        "test_sectors_native_parity",
+        "test_sectors_nonholders_first",
+        "test_sectors_offers_and_commands",
+        "test_sectors_one_per_creature",
+        "test_sectors_pair_matrix",
+        "test_sectors_pinned_face",
+        "test_sectors_price_matrix",
+        "test_sectors_resolution_only",
+        "test_sectors_rollback",
+        "test_sectors_stack_lki",
+        "test_sectors_timing",
+        "test_sectors_turn_and_changes"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_17_ruling_space_beleren_sectors"
+        "test_p2_wire_sa_17_ruling_space_beleren_sectors",
+        "test_sectors_control_and_second_source",
+        "test_sectors_copies"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_17_fail_closed_without_caps_or_none"
+        "test_p2_wire_sa_17_fail_closed_without_caps_or_none",
+        "test_sector_entry_counter_withdrawal_across_profiles",
+        "test_sector_generated_program_boundary",
+        "test_sectors_near_miss",
+        "test_sectors_reject_response",
+        "test_sectors_withdrawal"
       ],
       "official_rules": [
+        "101.4",
+        "115.10",
+        "117.5",
         "122.1a",
+        "306.5b",
+        "400.7",
         "509.1",
         "509.1b",
+        "602.2",
         "606.2",
         "606.3",
         "606.4",
+        "606.5",
+        "608.2c",
+        "608.2d",
+        "611.2c",
         "701.7",
+        "702.158",
+        "702.158a",
+        "702.158b",
+        "702.158c",
+        "702.158d",
+        "702.158e",
         "704.5",
-        "704.7"
+        "704.5i",
+        "704.5u",
+        "704.7",
+        "707.2"
       ],
       "positive_tests": [
-        "test_p2_wire_sa_17_handlers_discovered",
         "test_p2_wire_sa_17_all_cards_exact_with_caps",
-        "test_p2_wire_sa_17_ruling_space_beleren_sectors"
+        "test_p2_wire_sa_17_handlers_discovered",
+        "test_p2_wire_sa_17_ruling_space_beleren_sectors",
+        "test_sectors_counter_set",
+        "test_sectors_destroy_set",
+        "test_sectors_neutral_binding"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_17_fail_closed_without_caps_or_none"
+        "test_p2_wire_sa_17_fail_closed_without_caps_or_none",
+        "test_sectors_privacy"
       ],
       "replay_tests": [
-        "test_p2_wire_sa_17_handlers_discovered",
         "test_p2_wire_sa_17_all_cards_exact_with_caps",
-        "test_p2_wire_sa_17_ruling_space_beleren_sectors"
+        "test_p2_wire_sa_17_handlers_discovered",
+        "test_p2_wire_sa_17_ruling_space_beleren_sectors",
+        "test_sectors_replay"
       ],
       "required_evidence": [
         "positive",
@@ -6856,7 +6916,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -38084,6 +38144,172 @@
     {
       "applicability": {
         "exclusions": [
+          "Altered source clauses, stale identities, untrusted children, missing owners or unsupported profiles."
+        ],
+        "inputs": [
+          "Exact source-spanned program and typed runtime data for Song of Freyalise."
+        ],
+        "outputs": [
+          "Bind saga chapters to the controlled creature set at resolution with a mana grant until the next turn or counters followed by a turn-limited keyword grant."
+        ],
+        "summary": "Bind saga chapters to the controlled creature set at resolution with a mana grant until the next turn or counters followed by a turn-limited keyword grant."
+      },
+      "blockers": [],
+      "dependencies": [
+        "combat.attack.vigilance",
+        "combat.damage.assignment.trample",
+        "continuous.resolution.fixed_characteristics_until_end_of_turn",
+        "continuous.resolution.until_controller_next_turn",
+        "counter.placement.quantity_replacement",
+        "counter.producer.fixed_permanent_set_effect",
+        "counter.producer.saga_lore",
+        "mana.activated.fixed_output",
+        "permanent.indestructible.ordinary",
+        "state_based.saga_final_chapter",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Withdraw each required owner independently, preserving the registry structure. Check denial before mutation and restore all dependent programs.",
+      "dependency_fail_closed_status": "passed",
+      "id": "saga.result.controlled_creature_grant",
+      "implementation_components": [
+        "quorune.compiler.saga_chapter_grants._cohort_plan",
+        "quorune.compiler.saga_chapter_grants.compile_early_material_nodes_with_saga_grants",
+        "quorune.compiler.saga_chapter_grants.saga_chapter_grant",
+        "quorune.rules.saga_chapter_grants.SagaCreatureCohortHandler",
+        "quorune.rules.saga_chapter_grants._cohort_program_dependencies",
+        "quorune.rules.saga_chapter_grants.apply_saga_cohort_grant",
+        "quorune.rules.saga_chapter_grants.saga_cohort_dependencies",
+        "quorune.rules.saga_chapter_grants.saga_cohort_instruction"
+      ],
+      "implementation_mutation_rationale": "Require independent reached mutations of the declared implementation, failing controls and restoration on unchanged paired inputs.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_sagacohort_cast_and_payment_boundaries",
+        "test_sagacohort_cleanup_different_lifetimes",
+        "test_sagacohort_copies_and_countered_chapters",
+        "test_sagacohort_counter_replacement_and_observers",
+        "test_sagacohort_entry_and_precombat_lore",
+        "test_sagacohort_final_empty_and_late_creatures",
+        "test_sagacohort_final_pending_chapters_and_lore",
+        "test_sagacohort_final_sacrifice_and_counters",
+        "test_sagacohort_haste_control_and_untap",
+        "test_sagacohort_independent_expiry_and_departure",
+        "test_sagacohort_independent_keyword_sources",
+        "test_sagacohort_indestructible_limits",
+        "test_sagacohort_next_turn_skip_and_extra",
+        "test_sagacohort_original_binding",
+        "test_sagacohort_overlapping_grants",
+        "test_sagacohort_payment_window_and_duplicates",
+        "test_sagacohort_positive_resolution",
+        "test_sagacohort_prevented_counter_still_grants",
+        "test_sagacohort_prevented_lore",
+        "test_sagacohort_printed_neighbors_and_spans",
+        "test_sagacohort_sibling_route_regressions",
+        "test_sagacohort_skipped_and_extra_phases",
+        "test_sagacohort_threshold_jump_and_retrigger",
+        "test_sagacohort_vigilance_and_trample"
+      ],
+      "multiplayer_tests": [
+        "test_sagacohort_apnap_and_duplicate_orders",
+        "test_sagacohort_controller_and_incarnation",
+        "test_sagacohort_source_departure_and_control"
+      ],
+      "negative_tests": [
+        "test_sagacohort_dependency_withdrawal",
+        "test_sagacohort_foreign_and_stale_commands",
+        "test_sagacohort_negative_boundary",
+        "test_sagacohort_order_permutations_and_priority",
+        "test_sagacohort_quoted_mana_withdrawal_preserves_source_denial"
+      ],
+      "official_rules": [
+        "101.2",
+        "101.4",
+        "106.1a",
+        "106.4",
+        "107.5",
+        "109.5",
+        "113.7a",
+        "122.1a",
+        "122.6",
+        "302.6",
+        "400.7",
+        "500.5",
+        "514.2",
+        "601.2",
+        "601.2e",
+        "601.2h",
+        "602.2",
+        "603.2",
+        "603.3",
+        "603.3a",
+        "603.3b",
+        "603.3d",
+        "605.1a",
+        "605.3a",
+        "605.3b",
+        "608.2c",
+        "609.3",
+        "611.2a",
+        "611.2c",
+        "613.1f",
+        "614.10",
+        "614.10a",
+        "614.6",
+        "616.1",
+        "701.17",
+        "702.10b",
+        "702.12b",
+        "702.19a",
+        "702.19b",
+        "702.20b",
+        "704.3",
+        "704.4",
+        "704.5f",
+        "704.5g",
+        "704.5s",
+        "707.10",
+        "715.1",
+        "715.2a",
+        "715.2b",
+        "715.2c",
+        "715.2d",
+        "715.2e",
+        "715.3",
+        "715.3a",
+        "715.3b",
+        "715.3c",
+        "715.4",
+        "800.4m"
+      ],
+      "positive_tests": [
+        "test_sagacohort_counter_then_keywords_one_cohort",
+        "test_sagacohort_mana_colors_and_pool"
+      ],
+      "privacy_tests": [
+        "test_sagacohort_privacy_rollback_replay"
+      ],
+      "replay_tests": [
+        "test_sagacohort_restored_order_and_replay"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -55695,59 +55921,150 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Targeted or optional selections, arbitrary counts, extra effects, exile links, graveyard origins and permanent-control assimilation.",
+          "Authority to inspect a hidden suffix, transfer a supplier receipt, mix prefixes, reorder manually or shuffle a library."
         ],
         "inputs": [
-          "Compiled card program node gated by spell.library.reveal_creature_assimilate_borg_bottom_random and its trusted dependencies."
+          "One complete untargeted resolving sorcery or its copy, with grouped reveal-until descriptor version 7.",
+          "A frozen per-supplier prefix with stack identity, resolving controller, card incarnations and eligible endpoints."
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_04_all_cards_exact_with_caps, test_p2_wire_sa_04_fail_closed_without_caps_or_none, test_p2_wire_sa_04_ruling_gift_of_perfection_assimilate."
+          "Public revealed cards, one current global selection when available, independent random-bottom operations and a resumable entry result."
         ],
-        "summary": "Hub-verified P2 wiring capability spell.library.reveal_creature_assimilate_borg_bottom_random (P2_wire_sa_04_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "Each active opponent reveals a separate library prefix through its first creature. The resolving controller chooses one revealed creature globally when possible. Only its current incarnation can enter directly with a +1/+1 counter and Borg artifact creature characteristics. The other revealed cards return in random order to the bottoms of their own libraries."
       },
       "blockers": [],
       "dependencies": [
-        "zone.change.destination_replacement"
+        "counter.placement.quantity_replacement",
+        "counter.producer.effect_entry",
+        "library.select.battlefield_controller",
+        "library.select.fixed_controller",
+        "library.select.reveal_until_controller",
+        "trigger.placement.apnap",
+        "zone.change.destination_replacement",
+        "zone.enter.creature_card_origin_prohibition"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (zone.change.destination_replacement) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_04_capabilities.json.",
+      "dependency_fail_closed_rationale": "The grouped reveal, selection, entry replacement, counter and trigger owners are jointly required. Missing, stale or altered authority must prevent binding or mutation.",
       "dependency_fail_closed_status": "passed",
       "id": "spell.library.reveal_creature_assimilate_borg_bottom_random",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_01_14",
-        "quorune.rules.p2_sa_04.assimilate_type_line",
-        "quorune.rules.p2_sa_04.resolve_gift_of_perfection"
+        "quorune.compiler.reveal_until_library_selection_templates.reveal_until_library_selection_effect_template",
+        "quorune.reveal_until_library_selection_model.grouped_assimilation_effect",
+        "quorune.reveal_until_library_selection_model.validate_grouped_assimilation_effect",
+        "quorune.reveal_until_library_selection_model.GroupedRevealPrefix",
+        "quorune.reveal_until_library_selection_model.GroupedRevealReceipt",
+        "quorune.rules.reveal_until_library_selection_shapes.reveal_until_library_selection_node_capabilities",
+        "quorune.rules.reveal_until_library_selection_shapes.grouped_assimilation_program_dependencies",
+        "quorune.card_programs.event_subscription_requirements.collect_bound_result_runtime_requirements",
+        "quorune.semantic_choices.reveal_until_library_selection.RevealUntilLibrarySelectionHandler",
+        "quorune.semantic_choices.reveal_until_library_selection.prepare_grouped_assimilation",
+        "quorune.semantic_choices.reveal_until_library_selection.validate_grouped_assimilation",
+        "quorune.semantic_choices.reveal_until_library_selection.finish_grouped_assimilation",
+        "quorune.semantic_runtime.borg_return_intent.LibraryAssimilationIntent",
+        "quorune.semantic_runtime.borg_return_intent.library_assimilation_intent",
+        "quorune.semantic_runtime.borg_return_intent.validate_library_assimilation_identity",
+        "quorune.rules.borg_assimilation.require_revealed_entry_card",
+        "quorune.rules.borg_entry_setting.LibraryBorgEntrySetting",
+        "quorune.rules.borg_entry_setting.plan_library_entry",
+        "quorune.rules.borg_entry_setting.commit_library_assimilation",
+        "quorune.rules.borg_entry_setting.commit_entry",
+        "quorune.rules.borg_entry_setting._borg_type_effect",
+        "quorune.rules.borg_entry_setting.borg_type_operations"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_04_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "The mutation witness must reject a changed grouped operation or result through the production owner, then recover exact behavior after restoration.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
+        "test_libraryborg_copy_and_control",
+        "test_libraryborg_counter_doubling_and_denial",
+        "test_libraryborg_counter_removal_and_sba",
+        "test_libraryborg_dryad_arbor_and_other_subtypes",
+        "test_libraryborg_old_readers_and_link_isolation",
+        "test_libraryborg_prohibition_and_redirection",
+        "test_libraryborg_prospective_entry_and_lifetime",
+        "test_libraryborg_replacement_order_and_resume",
         "test_p2_wire_sa_04_ruling_gift_of_perfection_assimilate"
       ],
       "multiplayer_tests": [
+        "test_libraryborg_first_and_multiple_hits",
+        "test_libraryborg_intervening_changes_and_departure",
+        "test_libraryborg_per_owner_partition",
+        "test_libraryborg_single_global_choice",
         "test_p2_wire_sa_04_ruling_gift_of_perfection_assimilate"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_04_fail_closed_without_caps_or_none"
+        "test_libraryborg_countered_and_no_target",
+        "test_libraryborg_empty_and_no_hits",
+        "test_libraryborg_forged_and_stale_selection",
+        "test_libraryborg_neighbors_and_wire_denial",
+        "test_libraryborg_no_candidate_and_singleton",
+        "test_libraryborg_receipt_and_principal_denial",
+        "test_libraryborg_source_and_dependency_controls",
+        "test_p2_wire_sa_04_fail_closed_without_caps_or_none",
+        "test_p2_wire_sa_04_handlers_discovered"
       ],
       "official_rules": [
+        "101.4",
+        "102.2",
+        "115.1a",
         "122.1a",
+        "122.2",
         "122.6",
         "205.1a",
         "205.3m",
+        "400.7",
         "401.2",
+        "401.4",
+        "401.7",
+        "601.2",
+        "601.2h",
+        "603.2",
+        "603.3",
+        "603.6a",
         "608.2",
         "608.2c",
+        "608.2d",
+        "609.3",
+        "611.2c",
         "613.1d",
+        "614.12",
+        "616.1",
         "701.20",
-        "701.20a"
+        "701.20a",
+        "701.20b",
+        "701.20c",
+        "701.20d",
+        "701.24a",
+        "701.72a",
+        "701.72b",
+        "701.72c",
+        "704.4",
+        "707.10",
+        "712.8a",
+        "800.4a",
+        "903.9b"
       ],
       "positive_tests": [
+        "test_libraryborg_cast_payment_and_timing",
+        "test_libraryborg_direct_library_and_observers",
+        "test_libraryborg_first_and_multiple_hits",
+        "test_libraryborg_single_global_choice",
+        "test_libraryborg_source_and_spans",
         "test_p2_wire_sa_04_all_cards_exact_with_caps",
         "test_p2_wire_sa_04_ruling_gift_of_perfection_assimilate"
       ],
       "privacy_tests": [
+        "test_libraryborg_authority_and_privacy",
+        "test_libraryborg_face_and_suffix",
+        "test_libraryborg_pending_choice_recovery",
+        "test_libraryborg_receipt_and_principal_denial",
         "test_p2_wire_sa_04_fail_closed_without_caps_or_none"
       ],
       "replay_tests": [
+        "test_libraryborg_no_hit_and_empty_bottom",
+        "test_libraryborg_pending_choice_recovery",
+        "test_libraryborg_random_order_and_history",
+        "test_libraryborg_replacement_order_and_resume",
+        "test_libraryborg_rollback_and_replay",
         "test_p2_wire_sa_04_all_cards_exact_with_caps",
         "test_p2_wire_sa_04_ruling_gift_of_perfection_assimilate"
       ],
@@ -55765,7 +56082,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
