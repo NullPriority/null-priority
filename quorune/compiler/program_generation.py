@@ -1409,6 +1409,42 @@ def register_generated_programs(
                 trusted_mechanics=trusted_mechanics, **generation_parameters,
             )
         provisional_programs = lower_programs(trust_level=trust_level)
+        # A named token is not necessarily in a deck. Admit its printed programs
+        # through exactly the same compiler and policy before retaining the parent.
+        from ..fixed_token_production import (
+            is_oracle_reference_token, oracle_reference_token_record, require_oracle_token_activations,
+        )
+
+        if any(is_oracle_reference_token(effect)
+               for program in provisional_programs for effect in program.effects):
+            child = oracle_reference_token_record(db)
+            if child.oracle_id == record.oracle_id:
+                raise ValueError("Recursive Oracle token reference")
+            if child.oracle_id not in cards_seen:
+                nested = register_generated_programs(
+                    db, registry, (child,), trust_level=trust_level, trusted_mechanics=trusted_mechanics,
+                    promote_exact_runtime_handlers=promote_exact_runtime_handlers,
+                    promote_exact_trigger_programs=promote_exact_trigger_programs,
+                    promote_exact_effect_programs=promote_exact_effect_programs,
+                    promote_exact_capability_declarations=promote_exact_capability_declarations,
+                    compiled_oracle_irs=compiled_oracle_irs, **generation_parameters,
+                )
+                cards_seen.add(child.oracle_id)
+                generated += nested["programs_generated"]
+                skipped_existing += nested["programs_skipped_existing"]
+                promoted_runtime_handlers += nested["runtime_handlers_promoted"]
+                promoted_exact_programs += nested["exact_programs_promoted"]
+                promoted_exact_effect_programs += nested["exact_effect_programs_promoted"]
+                promoted_exact_fixed_damage_programs += nested["exact_fixed_damage_programs_promoted"]
+                promoted_exact_fixed_draw_programs += nested["exact_fixed_draw_programs_promoted"]
+            if trust_level == "trusted" or promote_exact_trigger_programs:
+                from ..card_programs.validation import canonical_program_fingerprint, program_source_is_current
+
+                require_oracle_token_activations(
+                    registry.programs_for_oracle(child.oracle_id),
+                    lambda p: p.trust_level == "trusted" and program_source_is_current(db, p)
+                    and canonical_program_fingerprint(registry, p) is not None,
+                )
         if not named_records and any(is_closed_named_copy_program(program) for program in provisional_programs):
             named_records.extend(named_copy_records(db))
         existing_programs = registry.programs_for_oracle(record.oracle_id)
