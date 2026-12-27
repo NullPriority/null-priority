@@ -1341,6 +1341,7 @@ class HiddenHandGuessTests(InheritedNativeFixture, unittest.TestCase):
             ("combat-player-creature-damage", {"Fog"}),
             ("combat-surveil-land-return", {"Invasion of Zendikar // Awakened Skyclave"}),
             ("own-combat-entwine", {"Savage Beating"}),
+            ("any-number-target", {"Arc Lightning"}),
         ):
             source = json.loads((FIXTURE.parent / f"{filename}-cards.json").read_bytes())
             selected = [row for row in source["cards"] if row["name"] in wanted]
@@ -1959,10 +1960,13 @@ class HiddenHandGuessTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("hand", game.state.cards[card.object_id].zone)
 
     def test_handguess_child_modes_targets_and_prices(self):
+        from quorune.announced_damage import ANNOUNCED_DAMAGE_CONTEXT
+
         game, source, (card,) = self._table("Lightning Bolt")
         option, = self._offer(game, source, card)
         for illegal in ({"targets": []}, {"targets": ["Z"]}, {"targets": ["B", "D"]},
                         {"targets": ["B"], "modes": ["invented"]}, {"payment_id": "forged"},
+                        {"targets": ["B"], "damage_allocation": {"B": 3}},
                         {"targets": ["B"], "divisions": {"B": 8}},
                         {"targets": ["B"], "division": {"B": 8}},
                         {"targets": ["B"], "target_groups": {"forged": ["D"]}}):
@@ -1975,6 +1979,39 @@ class HiddenHandGuessTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(["C"], game.state.stack[-1].targets)
         self.resolve_top(game)
         self.assertEqual(37, game.state.players["C"].life)
+
+        game, source, (arc,) = self._table("Arc Lightning")
+        option, = self._offer(game, source, arc)
+        self.assertEqual(arc.ref, option["card"])
+        self.assertEqual({"schema_version": 1, "total": 3}, option["target_schema"]["damage_allocation"])
+        self.assertEqual(0, sum(option["requirements"].values()))
+        split = {"B": 2, "D": 1}
+        command = self._cast(option, targets=["B", "D"], damage_allocation=split)
+        self.reject_unchanged(game, command, "pilot:B")
+        self.reject_unchanged(game, self._cast(option, targets=["B", "D"]))
+        for invalid in ({"B": 3}, {"B": 1, "D": 1}, {"B": 2, "D": 2}, {"B": 3, "D": 0},
+                        {"B": 2, "D": True}, {"B": 2, "C": 1}, {"B": 1, "C": 1, "D": 1}, [2, 1]):
+            with self.subTest(allocation=invalid):
+                self.reject_unchanged(game, self._cast(option, targets=["B", "D"], damage_allocation=invalid))
+        for alias in ("division", "divisions", "damage_shares", "target_groups", ANNOUNCED_DAMAGE_CONTEXT):
+            with self.subTest(alias=alias):
+                self.reject_unchanged(game, self._cast(option, targets=["B", "D"], **{alias: split}))
+                self.reject_unchanged(game, self._cast(
+                    option, targets=["B", "D"], damage_allocation=split, **{alias: {"D": 3}},
+                ))
+        self.assertEqual("hand", game.state.cards[arc.object_id].zone)
+        self._observation(game)
+        self._ok(game, "A", command)
+        spell, = game.state.stack
+        self.assertEqual((arc.object_id, ["B", "D"]), (spell.card_object_id, spell.targets))
+        self.assertEqual({"schema_version": 1, "shares": [2, 1]}, spell.context[ANNOUNCED_DAMAGE_CONTEXT])
+        self.assertEqual((36, 40), tuple(game.state.players[s].life for s in "BD"))
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertEqual((34, 40, 39), tuple(game.state.players[s].life for s in "BCD"))
+        self.assertEqual("graveyard", game.state.cards[arc.object_id].zone)
+        self.replay(game)
+
         game, source, (modal,) = self._table("Savage Beating")
         offers = self._offer(game, source, modal, "not_greater")
         self.assertTrue(offers)

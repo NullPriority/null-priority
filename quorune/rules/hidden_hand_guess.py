@@ -178,12 +178,16 @@ def commit_hand_guess(host, item, intent):
 
 
 def validate_cast_response(response, receipt, pairs):
+    from ..announced_damage import DAMAGE_ALLOCATION_FIELD
+
+    # Forward only the canonical division. The ordinary cast proposal checks
+    # the selected spell's schema and targets, then revalidates before payment.
     if (response.get("card") != receipt.card or not response.get("cost_option")
             or type(response["cost_option"]) is not str
             or type(response.get("x", 0)) is not int or response.get("x", 0) != 0
             or set(response) - {
                 "card", "cost_option", "face", "cast_method", "from", "targets",
-                "modes", "x", "discard_cards", "return_cards",
+                "modes", "x", DAMAGE_ALLOCATION_FIELD, "discard_cards", "return_cards",
                 "sacrifice_cards", "exile_cards", "tap_cards", "sacrifice",
             }):
         raise GameRuleError(_INVALID)
