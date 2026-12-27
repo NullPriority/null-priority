@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from fixture_db_support import write_fixture_card_subset
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -45,6 +46,12 @@ class OwnerLibraryPositionChoiceTests(InheritedNativeFixture, unittest.TestCase)
             fixture / "source-counter-reflexive-cards.json",
             fixture / "source-optional-creature-unblockable-cards.json",
             fixture / "owner-library-position-cards.json",
+            write_fixture_card_subset(fixture, path.parent, "pinned-ci-backfill-part-01-cards.json", {cls.plan}),
+            write_fixture_card_subset(fixture, path.parent, "mandatory-single-stack-target-change-cards.json",
+                                      {"Tolarian Terror"}),
+            write_fixture_card_subset(fixture, path.parent, "apnap-composed-departures-cards.json",
+                                      {"Dreamtail Heron"}),
+            write_fixture_card_subset(fixture, path.parent, "ability-source-counter-cards.json", {"Sol Ring"}),
         ], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
@@ -52,6 +59,416 @@ class OwnerLibraryPositionChoiceTests(InheritedNativeFixture, unittest.TestCase)
         cls.deck = DeckDefinition("Owner library placement", [
             DeckEntry(name, 1, "commander"), DeckEntry(cls.basic, 30),
         ], [name])
+
+    plan = "Plan for All Outcomes"
+
+    def _plan_scene(self, seed, *, victim=None, source_zone="hand", include_spell=False):
+        game = self.session(seed)
+        source = self.add(game.engine, self.plan, zone=source_zone)
+        if victim == "commander":
+            oid, = game.state.players["C"].zones["command"]
+            target = game.engine.move_card(oid, "battlefield", controller="B", log=False)
+        else:
+            target = self.add(game.engine, victim or self.body, seat="C", ref="BORROWED")
+            game.engine.change_control(target.object_id, "B")
+        if victim == "Tolarian Terror":
+            self.assert_closed(game, target)
+        self.add(game.engine, self.basic, ref="LAND")
+        self.add(game.engine, self.body, seat="D", ref="ALTERNATE")
+        self.add(game.engine, self.bounce, seat="B", zone="hand", ref="SECRET")
+        if include_spell:
+            self.add(game.engine, "Sol Ring", zone="hand", ref="FOLLOWUP")
+        game.state.config.semantic_policy = "trusted_only"
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"C": 4, "U": 1})
+        game.state.players["B"].mana_pool["U"] = 1
+        self.checkpoint(game)
+        return game, source, target
+
+    def _plan_entry(self, game, source):
+        self.cast_for(game, "A", source)
+        spell, = game.state.stack
+        self.assertEqual([], spell.targets)
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.target", ["A"]), (pending.kind, pending.actors))
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+
+    def _plan_target(self, seed, **options):
+        game, source, target = self._plan_scene(seed, **options)
+        self._plan_entry(game, source)
+        self.target(game, "A", [target.ref])
+        entry = game.state.stack[0]
+        self.assertEqual((source.object_id, [target.ref]), (entry.source_object_id, entry.targets))
+        return game, source, target
+
+    def _position(self, game, seat="C", position="top"):
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", [seat]), (pending.kind, pending.actors))
+        scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": "choose", "choice": position})
+
+    def test_ordinalempower_source_and_spans(self):
+        record = self.db.lookup(self.plan)
+        self.assertEqual("7fd2cac5-cd29-4a47-9e89-9c6be39a0b67", record.oracle_id)
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        entry, cast, surveil, draw = ir.faces[0].nodes
+        for node, line in zip((entry, cast), record.oracle_text.splitlines(), strict=True):
+            self.assertEqual(line, record.oracle_text[node.span.start:node.span.end])
+            self.assertEqual(line, node.text)
+        self.assertEqual(("permanent.enter.self", "spell.cast", "activate", "activate"),
+                         (entry.event, cast.event, surveil.event, draw.event))
+        self.assertIsNone(cast.target_schema)
+        self.assertIn(OWNER_LIBRARY_POSITION_CAPABILITY, entry.capability_dependencies)
+        self.assertNotIn(OWNER_LIBRARY_POSITION_CAPABILITY, cast.capability_dependencies)
+        self.assertNotIn("keyword_action.empower_jace.fixed_amount", entry.capability_dependencies)
+        self.assertIn("keyword_action.empower_jace.fixed_amount", cast.capability_dependencies)
+
+    def test_ordinalempower_neighbors_and_wire_denial(self):
+        from quorune.compiler.owner_library_position_templates import owner_library_position_entry_node
+        from quorune.compiler.ir_model import SourceSpan
+
+        line = self.db.lookup(self.plan).oracle_text.splitlines()[0]
+        residuals = []
+
+        def lower(text, registry=None):
+            return owner_library_position_entry_node(
+                node_id="front:n1", line=text, material_line=text, span=SourceSpan(0, len(text), 1),
+                card_name=self.plan, capability_registry=registry, capability_profile="commander_review",
+                residuals=residuals,
+            )
+
+        for old, new in (("owner", "controller"), ("up to one", "two"), ("other ", ""),
+                         ("nonland ", ""), ("this enchantment", "another enchantment"),
+                         ("their library", "your library")):
+            with self.subTest(neighbor=new, original=old):
+                self.assertIsNone(lower(line.replace(old, new), self.registry))
+        self.assertIsNone(lower(line + " Draw a card.", self.registry))
+        self.assertFalse(lower(line).exact)
+        self.assertIn("capability:" + OWNER_LIBRARY_POSITION_CAPABILITY, residuals[-1].blockers)
+        self.assertTrue(lower(line, self.registry).exact)
+
+    def test_ordinalempower_malformed_descriptors(self):
+        from quorune.rules.owner_library_position_shapes import (
+            owner_library_position_entry, owner_library_position_node_capabilities,
+        )
+        effects, schema, coverage = owner_library_position_entry()
+        leaf, = effects
+
+        def required(effect=leaf, target=schema):
+            return owner_library_position_node_capabilities(
+                effects=(effect,), target_schema=target, mechanic_ids=coverage)
+
+        self.assertIn("resolution.target_owner_information", required())
+        self.assertEqual({"zones": ["battlefield"], "categories": ["permanent"], "types_none": ["land"],
+                          "up_to": 1, "source_exclusion": True}, schema)
+        for change in ({"up_to": True}, {"up_to": 2}, {"count": 1}, {"source_exclusion": 1},
+                       {"types_none": []}, {"zones": ["stack"]}):
+            with self.subTest(schema=change):
+                self.assertFalse(required(target={**schema, **change}))
+        for change in ({"player": "$controller"}, {"card": "$target.1"}, {"schema_version": True},
+                       {"player": {**leaf["player"], "index": False}}, {"amount": 1}):
+            with self.subTest(effect=change):
+                self.assertFalse(required(effect={**leaf, **change}))
+
+    def test_ordinalempower_cast_and_entry(self):
+        game, source, victim = self._plan_target(58101, include_spell=True)
+        self._position(game)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(victim.object_id, game.state.players["C"].zones["library"][-1])
+        self.assertFalse(any(c.is_token for c in game.state.cards.values()))
+        self.cast_for(game, "A", game.state.cards["fixture:FOLLOWUP"])
+        spell, trigger = game.state.stack
+        self.assertEqual(("spell.cast", [], source.object_id),
+                         (trigger.context["event"], trigger.targets, trigger.source_object_id))
+        self.assertEqual("fixture:FOLLOWUP", spell.card_object_id)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([("A", 1)], self._loyalty(game))
+        self.replay(game)
+
+    def test_ordinalempower_optional_zero_target(self):
+        game, source, victim = self._plan_scene(58102)
+        self._plan_entry(game, source)
+        self.target(game, "A", [])
+        trigger, = game.state.stack
+        self.assertEqual([], trigger.targets)
+        from quorune.rules.owner_library_position_shapes import owner_library_entry_declined
+
+        raw, = game.engine.semantics.get(trigger.semantic_key).effects
+        context = {**trigger.context, "currently_resolving": True, "targets_revalidated": True}
+        self.assertTrue(owner_library_entry_declined(game.engine, replace(trigger, context=context), raw))
+        for changed in ({"target_groups": {"target": [victim.ref]}},
+                        {"target_snapshots": {victim.ref: game.engine._target_snapshot(victim.ref)}},
+                        {"targets_revalidated": False}, {"copied_from_stack": trigger.ref}):
+            with self.subTest(forged=tuple(changed)):
+                forged = replace(trigger, context={**context, **changed})
+                self.assertFalse(owner_library_entry_declined(game.engine, forged, raw))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[victim.object_id].zone)
+        self.assertFalse(game.state.stack)
+        self.replay(game, load=True)
+
+    def test_ordinalempower_other_nonland_filter(self):
+        game, source, victim = self._plan_scene(58103)
+        self._plan_entry(game, source)
+        for refs in ([game.state.cards[source.object_id].ref], ["LAND"], ["SECRET"], [victim.ref, "ALTERNATE"]):
+            with self.subTest(targets=refs):
+                assert_rejected_action_preserves_state_hash(
+                    self, game, "pilot:A", {"action_id": "choose", "targets": refs})
+        self.target(game, "A", [victim.ref])
+        self._position(game)
+        self.assertIsNone(self.resolve(game))
+
+    def test_ordinalempower_owner_top_and_bottom(self):
+        for index, position in enumerate(("top", "bottom")):
+            with self.subTest(position=position):
+                game, _, victim = self._plan_target(58104 + index)
+                library = tuple(game.state.players["C"].zones["library"])
+                self._position(game, position=position)
+                self.assertIsNone(self.resolve(game))
+                expected = (*library, victim.object_id) if position == "top" else (victim.object_id, *library)
+                self.assertEqual(expected, tuple(game.state.players["C"].zones["library"]))
+                self.replay(game, load=True)
+
+    def test_ordinalempower_authority_and_privacy(self):
+        game, _, _ = self._plan_target(58106)
+        self.assertEqual(["C"], self.resolve(game).actors)
+        for seat in ("A", "B", "D"):
+            packet = game.packet("pilot:" + seat, full=True)
+            self.assertIsNone(packet["decision"])
+            assert_rejected_action_preserves_state_hash(
+                self, game, "pilot:" + seat, {"action_id": "choose", "choice": "top"})
+        packet = game.packet("pilot:C", full=True)
+        self.assertNotIn("SECRET", json.dumps(packet))
+        action, = packet["decision"]["legal_actions"]
+        self.assertEqual(["top", "bottom"], action["choice_schema"]["legal_values"])
+        self._position(game)
+        self.assertIsNone(self.resolve(game))
+
+    def test_ordinalempower_exchanged_control(self):
+        game, source, target = self._plan_target(58107)
+        game.engine.change_control(target.object_id, "D")
+        game.engine.change_control(source.object_id, "C")
+        self.checkpoint(game)
+        self.assertEqual("A", game.state.stack[-1].controller)
+        self._position(game)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(target.object_id, game.state.players["C"].zones["library"][-1])
+        self.replay(game)
+
+    def test_ordinalempower_stale_target_and_source(self):
+        for blink_target in (True, False):
+            with self.subTest(blink_target=blink_target):
+                game, source, victim = self._plan_target(58108 + blink_target)
+                oid = victim.object_id if blink_target else source.object_id
+                old = game.state.cards[oid].logical_object_id
+                game.engine.move_card(oid, "exile")
+                if blink_target:
+                    returned = game.engine.move_card(oid, "battlefield", controller="B")
+                    self.assertNotEqual(old, returned.logical_object_id)
+                self.checkpoint(game)
+                if not blink_target:
+                    self._position(game)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("battlefield" if blink_target else "library", game.state.cards[victim.object_id].zone)
+                self.replay(game)
+
+    def test_ordinalempower_target_illegalation_and_ward(self):
+        game, _, target = self._plan_target(58110)
+        self.cast_for(game, "B", game.state.cards["fixture:SECRET"], [target.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("hand", game.state.cards[target.object_id].zone)
+        self.replay(game)
+        game, _, ward = self._plan_target(58111, victim="Tolarian Terror")
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+        self.assertEqual("ward_counter_unless_pay", pending.payload_by_actor["A"]["operation"])
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": False})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[ward.object_id].zone)
+        self.replay(game)
+
+    def test_ordinalempower_noncast_entry_and_blink(self):
+        game, source, target = self._plan_scene(58112, source_zone="exile")
+        for targets in ([], [target.ref]):
+            with self.subTest(targets=targets):
+                old = game.state.cards[source.object_id].logical_object_id
+                game.engine.permissions.invalidate_current()
+                game.state.pending_decision = None
+                entered = game.engine.move_card(source.object_id, "battlefield", controller="A", semantic_events=True)
+                self.assertNotEqual(old, entered.logical_object_id)
+                self.prepare(game)
+                self.checkpoint(game)
+                self.target(game, "A", targets)
+                if targets:
+                    self._position(game)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("library" if targets else "battlefield", game.state.cards[target.object_id].zone)
+                self.assertFalse(self._loyalty(game))
+                self.replay(game)
+                if not targets:
+                    game.engine.move_card(source.object_id, "exile")
+
+    def test_ordinalempower_owner_stale_capability(self):
+        game, _, target = self._plan_target(58113)
+        self.assertEqual(["C"], self.resolve(game).actors)
+        original = game.state.cards[target.object_id].logical_object_id
+        game.engine.move_card(target.object_id, "exile")
+        returned = game.engine.move_card(target.object_id, "battlefield", controller="B")
+        self.assertNotEqual(original, returned.logical_object_id)
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:C", {"action_id": "choose", "choice": "top"})
+        self.assertEqual("battlefield", game.state.cards[target.object_id].zone)
+
+    def test_ordinalempower_rollback_and_replay(self):
+        game, _, target = self._plan_target(58114)
+        self.assertEqual(["C"], self.resolve(game).actors)
+        game = self.replay(game, load=True)
+        for invalid in ("hand", 1, None):
+            with self.subTest(invalid=invalid):
+                assert_rejected_action_preserves_state_hash(
+                    self, game, "pilot:C", {"action_id": "choose", "choice": invalid})
+        self.assertEqual("battlefield", game.state.cards[target.object_id].zone)
+        self._position(game, position="bottom")
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(target.object_id, game.state.players["C"].zones["library"][0])
+        self.replay(game)
+
+    def _commander_choice(self, *, decline):
+        game, _, target = self._plan_target(58115 + decline, victim="commander")
+        library = tuple(game.state.players["C"].zones["library"])
+        game = self.replay(game, load=True)
+        self._position(game, position="bottom")
+        pending = self.resolve(game)
+        self.assertEqual(("replacement.order", ["C"]), (pending.kind, pending.actors))
+        rows = game.packet("pilot:C", full=True)["decision"]["ctx"]["options"]
+        selected = next(row for row in rows if bool(row.get("decline")) is decline)
+        command = {"action_id": "choose", "replacement": selected["id"]}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+        game = self.replay(game, load=True)
+        scenario.accepted_action(self, game.act, "pilot:C", command)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("library" if decline else "command", game.state.cards[target.object_id].zone)
+        self.assertEqual((target.object_id, *library) if decline else library,
+                         tuple(game.state.players["C"].zones["library"]))
+        self.replay(game)
+
+    def test_ordinalempower_and_commander_replacement(self):
+        self._commander_choice(decline=False)
+
+    def test_ordinalempower_replacement_and_choice_replay(self):
+        self._commander_choice(decline=True)
+
+    @staticmethod
+    def _loyalty(game):
+        return sorted((c.controller, c.counters["loyalty"]) for c in game.state.cards.values()
+                      if c.zone == "battlefield" and c.is_token and "jace" in game.engine._effective_type_parts(c)[1])
+
+    def _copy_trigger(self, game, targets):
+        original = game.state.stack[-1]
+        copied = game.engine._copy_stack_item(controller="B", target=original, targets=targets,
+                                              target_groups={}, reason="Copy a triggered ability")
+        self.assertEqual(original.ref, copied.context["copied_from_stack"])
+        self.assertEqual(original.semantic_key, copied.semantic_key)
+        self.assertEqual(targets, copied.targets)
+        self.checkpoint(game)
+        return copied
+
+    def test_ordinalempower_entry_copy_and_retarget(self):
+        game, _, victim = self._plan_target(58117)
+        self._copy_trigger(game, ["ALTERNATE"])
+        self._position(game, seat="D", position="bottom")
+        self.assertEqual("fixture:ALTERNATE", game.state.players["D"].zones["library"][0])
+        self.assertEqual([victim.ref], game.state.stack[-1].targets)
+        self._position(game)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(victim.object_id, game.state.players["C"].zones["library"][-1])
+        self.replay(game)
+
+    def test_ordinalempower_copied_trigger_replay(self):
+        game, _, victim = self._plan_target(58118)
+        self._copy_trigger(game, [victim.ref])
+        self.assertEqual(["C"], self.resolve(game).actors)
+        game = self.replay(game, load=True)
+        self._position(game)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(victim.object_id, game.state.players["C"].zones["library"][-1])
+        self.assertFalse(game.state.stack)
+        self.replay(game)
+
+    def _copy_empower(self, seed):
+        game, _, _ = self._plan_scene(seed, source_zone="battlefield", include_spell=True)
+        self.cast_for(game, "A", game.state.cards["fixture:FOLLOWUP"])
+        trigger = self._copy_trigger(game, [])
+        self.assertEqual("spell.cast", trigger.context["event"])
+        return game, trigger
+
+    def test_ordinalempower_empower_copy_foreign_controller(self):
+        game, _ = self._copy_empower(58119)
+        self.resolve_top(game)
+        self.assertEqual([("B", 1)], self._loyalty(game))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([("A", 1), ("B", 1)], self._loyalty(game))
+        self.replay(game)
+
+    def test_ordinalempower_copy_parent_and_sibling_denial(self):
+        from quorune.rules.token_creation_reflexive import bind_empower_jace
+        from quorune.rules.owner_library_position_shapes import is_closed_owner_library_position_entry_program
+
+        game, copied = self._copy_empower(58120)
+        program = game.engine.semantics.get(copied.semantic_key)
+        entry, = [p for p in game.engine.semantics.programs_for_oracle(program.oracle_id)
+                  if p.event == "permanent.enter.self"]
+        self.assertTrue(is_closed_owner_library_position_entry_program(entry))
+        self.assertFalse(is_closed_owner_library_position_entry_program(replace(entry, event=program.event)))
+        ctx = {**copied.context, "currently_resolving": True}
+        effect, = program.effects
+        self.assertEqual(effect, bind_empower_jace(game.engine, replace(copied, context=ctx), effect))
+        before = authoritative_state_hash(game.state)
+        for forged in (replace(copied, context={**ctx, "copied_from_stack": copied.ref}),
+                       replace(copied, context=ctx, semantic_key=entry.key),
+                       replace(copied, context=ctx, targets=["ALTERNATE"])):
+            with self.assertRaises(ValueError):
+                bind_empower_jace(game.engine, forged, effect)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_ordinalempower_token_and_composite_movement(self):
+        from test_apnap_composed_departures import ApnapCompositionNativeTests
+
+        game, source, victim = self._plan_scene(58121)
+        token_ref, = game.engine.create_token("C", name="", copy_of=victim.ref)
+        library = tuple(game.state.players["C"].zones["library"])
+        self.checkpoint(game)
+        self._plan_entry(game, source)
+        self.target(game, "A", [token_ref])
+        self._position(game)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(library, tuple(game.state.players["C"].zones["library"]))
+        self.assertFalse(any(c.ref == token_ref and c.zone == "battlefield" for c in game.state.cards.values()))
+        self.replay(game)
+
+        game = self.session(58122)
+        bear = self.add(game.engine, "Grizzly Bears")
+        heron = self.add(game.engine, "Dreamtail Heron", zone="hand")
+        source = self.add(game.engine, self.plan, zone="hand")
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"C": 3, "U": 1})
+        ApnapCompositionNativeTests.mutate_bear(self, game, bear, heron)
+        self.prepare(game, mana={"C": 3, "U": 1})
+        self.checkpoint(game)
+        self._plan_entry(game, source)
+        self.target(game, "A", [bear.ref])
+        self._position(game, seat="A")
+        order = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (order.kind, order.actors))
+        self.assertEqual("composition_departure_order", game.packet("pilot:A", full=True)["decision"]["ctx"]["operation"])
+        game = self.replay(game, load=True)
+        command = {"action_id": "choose", "cards": [heron.ref, bear.ref]}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({bear.object_id, heron.object_id}, set(game.state.players["A"].zones["library"][-2:]))
+        self.replay(game)
 
     def scene(self, seed, *, spell_name=None):
         game = self.session(seed)
