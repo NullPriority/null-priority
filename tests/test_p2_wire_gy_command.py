@@ -49,7 +49,7 @@ TARGET_SPECS: tuple[tuple[str, str, str, int], ...] = (
     ("Profane Command", FACE_PROFANE_COMMAND, CAP_SHARED_X_MODAL, 0),
     ("Champion of Stray Souls", FACE_CHAMPION_OF_STRAY_SOULS, CAP_SACRIFICE_X_AND_SELF_TOP, 2),
     ("Nezumi Graverobber // Nighteyes the Desecrator", FACE_NEZUMI_GRAVEROBBER, CAP_GY_EXILE_CONDITIONAL_FLIP, 2),
-    ("Leadership Vacuum", FACE_LEADERSHIP_VACUUM, CAP_PLAYER_COMMANDER_RETURN, 0),
+    ("Leadership Vacuum", FACE_LEADERSHIP_VACUUM, CAP_PLAYER_COMMANDER_RETURN, 1),
     ("Mazemind Tome", FACE_MAZEMIND_TOME, CAP_COUNTER_COST_THRESHOLD_EXILE, 3),
     ("Unfinished Business", FACE_UNFINISHED_BUSINESS, CAP_ATTACHED_GY_REANIMATE, 0),
 )
@@ -100,9 +100,10 @@ class P2WireGyCommandTests(unittest.TestCase):
         handlers = discover_p2_face_handlers(refresh=True)
         discovered_faces = {name for h in handlers for name in h.face_names}
         expected_faces = {face_name for _, face_name, _, _ in TARGET_SPECS}
-        self.assertNotIn(FACE_MAZEMIND_TOME, discovered_faces)
-        self.assertTrue((expected_faces - {FACE_MAZEMIND_TOME}).issubset(discovered_faces))
-        self.assertEqual({face for h in P2_FACE_HANDLERS for face in h.face_names}, expected_faces - {FACE_MAZEMIND_TOME})
+        generic = {FACE_MAZEMIND_TOME, FACE_LEADERSHIP_VACUUM}
+        self.assertTrue(generic.isdisjoint(discovered_faces))
+        self.assertTrue((expected_faces - generic).issubset(discovered_faces))
+        self.assertEqual({face for h in P2_FACE_HANDLERS for face in h.face_names}, expected_faces - generic)
         for handler in P2_FACE_HANDLERS:
             self.assertEqual(1, len(handler.required_capabilities))
 
@@ -131,7 +132,7 @@ class P2WireGyCommandTests(unittest.TestCase):
                 self.assertEqual((), wired.residuals)
                 for node in wired.nodes:
                     if cap_id in node.capability_dependencies:
-                        self.assertEqual(lookup_name == FACE_MAZEMIND_TOME, node.lowerable)
+                        self.assertEqual(lookup_name in {FACE_MAZEMIND_TOME, FACE_LEADERSHIP_VACUUM}, node.lowerable)
                         self.assertEqual(
                             tuple(sorted(node.capability_dependencies)),
                             node.capability_dependencies,
@@ -161,7 +162,11 @@ class P2WireGyCommandTests(unittest.TestCase):
             capability_registry=self.reg_with_caps,
             capability_profile=PROFILE,
         )
-        draw_node = vacuum_ir.faces[0].nodes[1]
+        movement, draw_node = vacuum_ir.faces[0].nodes
+        self.assertIn(CAP_PLAYER_COMMANDER_RETURN, movement.capability_dependencies)
+        self.assertTrue(movement.lowerable)
+        self.assertEqual("move_public_zone_set", movement.effects[0]["op"])
+        self.assertEqual("command", movement.effects[0]["set"]["destination"])
         self.assertTrue(draw_node.exact)
         self.assertTrue(draw_node.lowerable)
         self.assertEqual("draw-controller-v1", draw_node.template_id)

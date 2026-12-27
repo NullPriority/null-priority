@@ -12,7 +12,7 @@ from ..public_zone_moves import (
     FixedMixedZoneExileSpec, MixedZoneExileScope,
     PUBLIC_AURA_ENTRY_VERSION,
     OPPONENT_GRAVEYARD_ASSIMILATION_VERSION, opponent_graveyard_assimilation_spec,
-    TARGET_PLAYER_GRAVEYARD_EXILE_VERSION,
+    TARGET_PLAYER_GRAVEYARD_EXILE_VERSION, target_player_commander_return_spec,
     public_graveyard_power_return_spec,
     own_graveyard_type_return_choice_effect,
     PublicBattlefieldController,
@@ -126,6 +126,8 @@ class PublicZoneMoveSetTemplate(EffectTemplate[Mapping[str, Any] | None]):
         mechanic = (
             "exile"
             if self.spec.destination is PublicZoneDestination.EXILE
+            else "return-to-command-zone"
+            if self.spec.destination is PublicZoneDestination.COMMAND
             else "return-to-owner-hand"
             if self.spec.destination is PublicZoneDestination.OWNER_HAND
             else "fixed-public-zone-move"
@@ -460,6 +462,11 @@ class IslandToughnessReturnTemplate(EffectTemplate[None]):
 def _battlefield_return_template(text: str) -> PublicZoneMoveSetTemplate | IslandToughnessReturnTemplate | None:
     from ..native_rules import native
 
+    if re.fullmatch(
+        r"Target player returns each commander they control from the battlefield to the command zone\.?",
+        " ".join(text.split()), re.IGNORECASE,
+    ):
+        return PublicZoneMoveSetTemplate(target_player_commander_return_spec(), target_schema=player_target_schema())
     if native.ZoneTransitionModel.island_toughness_return_text(text):
         return IslandToughnessReturnTemplate()
     if re.fullmatch(

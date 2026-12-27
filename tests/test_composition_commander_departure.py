@@ -16,22 +16,45 @@ from native_database_fixture import native_database_teardown
 from fixture_db_support import attach_fixture_db_deck
 
 
+def build_commander_departure_db(cls, folder):
+    from scripts.compact_ci_dependencies import read_card_fixture
+    from test_fixed_public_zone_moves import command_set_fixture
+    import json
+
+    fixtures = ROOT / "tests/fixtures"
+    path = folder / "composition-commanders.sqlite3"
+    support = {"schema_version": 1, "cards": [], "rulings": []}
+    for file, names in (
+        ("departure-counter-mutagen-cards.json", {"The Ooze"}),
+        ("attached-aura-destruction-cards.json", {"Holy Strength"}),
+        ("player-target-protection-cards.json", {"Aegis of the Gods", "True Believer"}),
+        ("hand-library-redraw-cards.json", {"Notion Thief", "Spirit of the Labyrinth"}),
+        ("opponent-draw-cards.json", {"Life from the Loam"}),
+        ("announced-x-source-discard-cards.json", {"Lightning Greaves"}),
+    ):
+        data = read_card_fixture(fixtures / file)
+        rows = [card for card in data["cards"] if card["name"] in names]
+        if {card["name"] for card in rows} != names:
+            raise ValueError(f"Missing commander departure control in {file}")
+        support["cards"].extend(rows)
+        ids = {card["oracle_id"] for card in rows}
+        support["rulings"].extend(row for row in data.get("rulings", ()) if row["oracle_id"] in ids)
+    controls = folder / "departure-controls.json"
+    controls.write_text(json.dumps(support), encoding="utf-8")
+    build_fixture_database([fixtures / name for name in (
+        "bound-effect-program-cards.json", "activation-view-equivalence-cards.json",
+        "announced-x-activation-cards.json", "composition-commander-cards.json", "hanweir-meld-cards.json",
+    )] + [controls, command_set_fixture(folder)], path)
+    attach_fixture_db_deck(cls, path, "Physical commander departure", commander="Isamaru, Hound of Konda")
+
+
 class CompositionCommanderDepartureTests(unittest.TestCase):
     register_fixture_cards_on_add=True
 
     @classmethod
     def setUpClass(cls):
-        cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'composition-commanders.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/activation-view-equivalence-cards.json',
-            ROOT/'tests/fixtures/announced-x-activation-cards.json',
-            ROOT/'tests/fixtures/composition-commander-cards.json'],path)
-        attach_fixture_db_deck(
-            cls,
-            path,
-            'Physical commander departure',
-            commander='Isamaru, Hound of Konda',
-        )
+        cls.temporary = tempfile.TemporaryDirectory()
+        build_commander_departure_db(cls, Path(cls.temporary.name))
 
     tearDownClass = native_database_teardown()
 
@@ -59,13 +82,16 @@ class CompositionCommanderDepartureTests(unittest.TestCase):
         result=session.act('pilot:'+seat,command)
         self.assertTrue(result.ok,result.summary)
 
-    def fixture(self,position,seed):
+    def fixture(self,position,seed,*,token=False):
         from test_bound_effect_programs import BoundEffectProgramRuntimeTests as H
         session=H.session(self,seed);engine=session.engine
         commander=next(card for card in engine.state.cards.values() if card.owner=='A' and card.is_commander)
         self.assert_closed(session,commander)
         root=H.add(self,engine,'Ornithopter',ref='COMMANDER_CARRIER')
         self.assert_closed(session,root)
+        if token:
+            ref, = engine.create_token("A", name="", copy_of=root.ref)
+            root = next(card for card in engine.state.cards.values() if card.ref == ref)
         self.priority(session,'A',{'W':1});self.cast(session,'A',commander)
         self.assertEqual(1,engine.state.players['A'].commander_casts[commander.oracle_id])
         reference=next(item.ref for item in engine.state.stack if item.card_object_id==commander.object_id)
@@ -113,6 +139,78 @@ class CompositionCommanderDepartureTests(unittest.TestCase):
             self.assertEqual(before,authoritative_state_hash(engine.state))
         return session
 
+    def _return_composition(self, game, root, commander, *, target="B", mixed=False):
+        from test_bound_effect_programs import BoundEffectProgramRuntimeTests as H
+        from test_fixed_public_zone_moves import COMMAND_NAME
+
+        engine = game.engine
+        spell = H.add(self, engine, COMMAND_NAME, seat="C", zone="hand")
+        self.assert_closed(game, spell)
+        group = [root, commander]
+        if mixed:
+            other = next(card for card in game.state.cards.values() if card.is_commander and card.owner == "D")
+            engine.move_card(other.object_id, "battlefield", controller=target, log=False)
+            group.append(other)
+        old = {card.object_id: card.logical_object_id for card in group}
+        game.state.turn_history.departure_history_version = 1
+        self.priority(game, "C", {"C": 2, "U": 1})
+        H.checkpoint(self, game)
+        self.cast(game, "C", spell, targets=[target])
+        before = len(game.state.players["C"].zones["hand"])
+        self.assertIsNone(H.resolve(self, game))
+        self.assertEqual(before + 1, len(game.state.players["C"].zones["hand"]))
+        for part in group:
+            if part.is_token:
+                token = game.state.cards[part.object_id]
+                self.assertEqual(("outside", True, False), (token.zone, token.is_token, token.is_commander))
+                self.assertNotEqual(old[part.object_id], token.logical_object_id)
+                for zone in ("battlefield", "command"):
+                    self.assertNotIn(part.object_id, game.state.players[part.owner].zones[zone])
+                continue
+            current = game.state.cards[part.object_id]
+            self.assertEqual(("command", part.owner, part.owner), (current.zone, current.owner, current.controller))
+            self.assertNotEqual(old[part.object_id], current.logical_object_id)
+            self.assertEqual(1, game.state.players[part.owner].zones["command"].count(part.object_id))
+            self.assertIsNone(current.permanent_composition)
+            self.assertEqual(part is not root, current.is_commander)
+        departures = [event.object_incarnation for event in game.state.turn_history.events
+                      if event.kind == "permanent_left" and event.object_incarnation in old.values()]
+        self.assertCountEqual([old[c.object_id] for c in group if c is not commander], departures)
+        H.replay(self, game, load=True)
+
+    def test_commandset_merged_commander_top_and_bottom(self):
+        for position in (MergePosition.TOP, MergePosition.BOTTOM):
+            with self.subTest(position=position):
+                game, root, commander, designation, control, *_ = self.fixture(position, 959331)
+                self._return_composition(game, root, commander)
+                self.assertEqual(designation, game.state.cards[commander.object_id].commander_designation_id)
+                self.assertEqual("graveyard", game.state.cards[control.object_id].zone)
+                self.assertEqual(1, game.state.players["A"].commander_casts[commander.oracle_id])
+
+    def test_commandset_token_carrier_and_mixed_batch(self):
+        game, root, commander, designation, *_ = self.fixture(MergePosition.BOTTOM, 959332, token=True)
+        self.assertTrue(root.is_token)
+        self._return_composition(game, root, commander, mixed=True)
+        self.assertEqual(designation, game.state.cards[commander.object_id].commander_designation_id)
+
+    def test_commandset_meld_and_legacy_redirects(self):
+        from quorune.commander import commander_designation_id
+        from quorune.meld_entry import prepare_meld_entry, commit_meld_entry
+        from test_bound_effect_programs import BoundEffectProgramRuntimeTests as H
+
+        game = H.session(self, 959333)
+        root = H.add(self, game.engine, "Hanweir Battlements", zone="exile")
+        part = H.add(self, game.engine, "Hanweir Garrison", zone="exile")
+        part.is_commander = True
+        part.commander_designation_id = commander_designation_id("A", 2)
+        game.state.commander_oracle_ids["A"] = [*game.state.commander_oracle_ids["A"], part.oracle_id]
+        entry = prepare_meld_entry(game.engine, root, part, self.db.lookup("Hanweir, the Writhing Township"), actor="A")
+        commit_meld_entry(ZoneTransitionOwner(game.engine), entry, reason="Direct command destination")
+        self.assertTrue(root.is_commander)
+        self._return_composition(game, root, part, target="A", mixed=True)
+        self.assertEqual(part.commander_designation_id, game.state.cards[part.object_id].commander_designation_id)
+        self._assert_redirects_before_departure()
+
     def test_actual_buried_commander_death_returns_only_its_card_and_preserves_real_tax(self):
         from test_bound_effect_programs import BoundEffectProgramRuntimeTests as H
         session,root,commander,designation,_control,shock,_exile=self.fixture(MergePosition.BOTTOM,959320)
@@ -149,6 +247,9 @@ class CompositionCommanderDepartureTests(unittest.TestCase):
         H.replay(self,session,load=True)
 
     def test_hand_library_commander_kernel_requires_selection_before_physical_movement(self):
+        self._assert_redirects_before_departure()
+
+    def _assert_redirects_before_departure(self):
         from quorune.replacement_effects import ReplacementChoiceRequired
         session,root,commander,_designation,_control,_shock,_exile=self.fixture(MergePosition.BOTTOM,959322)
         engine=session.engine;before=authoritative_state_hash(engine.state)

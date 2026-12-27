@@ -384,6 +384,10 @@ def resolve_public_zone_move_set(
     ):
         raise _pzm.PublicZoneMoveError("Aura entry selections require version-three battlefield entry")
     assimilation_source = None
+    if spec.schema_version == _pzm.TARGET_PLAYER_COMMANDER_RETURN_VERSION and (
+        actor != spec.target_seat or not source_ref or replacement_selections or followup is not None
+    ):
+        raise _pzm.PublicZoneMoveError("Only the target player returns the entire controlled commander set")
     if spec.schema_version == _pzm.OPPONENT_GRAVEYARD_ASSIMILATION_VERSION:
         if followup is not None or triggered_movement_cause is not None:
             raise _pzm.PublicZoneMoveError("Assimilation requires one direct resolving spell instruction")
@@ -409,6 +413,7 @@ def resolve_public_zone_move_set(
             or card.ref != value.ref
             or card.owner != value.owner
             or requested_controller(card) != value.controller
+            or (spec.destination is _pzm.PublicZoneDestination.COMMAND and not card.is_commander)
             or card.zone != spec.origin.value
             or card.phased_out
             or (
@@ -469,6 +474,8 @@ def resolve_public_zone_move_set(
             **({"triggered_movement_cause": triggered_movement_cause} if triggered_movement_cause is not None else {}),
             **({"aura_target_refs": aura_target_refs} if aura_target_refs is not None else {}),
             **({"entry_faces": front_faces} if front_faces else {}),
+            **({"command_return": snapshot}
+               if spec.schema_version == _pzm.TARGET_PLAYER_COMMANDER_RETURN_VERSION else {}),
             **entry_inputs,
             replacement_selections=replacement_selections,
         )

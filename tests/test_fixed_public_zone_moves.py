@@ -257,7 +257,150 @@ class FixedPublicZoneMoveModelTests(unittest.TestCase):
         )
 
 
+COMMAND_RETURN = "Target player returns each commander they control from the battlefield to the command zone."
+COMMAND_TEXT = COMMAND_RETURN + "\nDraw a card."
+COMMAND_NAME = "Leadership Vacuum"
+COMMAND_ORACLE = "5f9dd005-1648-451e-b888-69ef81331c95"
+
+
+def command_set_fixture(folder):
+    from fixture_db_support import write_fixture_card_subset
+
+    return write_fixture_card_subset(ROOT / "tests/fixtures", folder, "pinned-ci-backfill-part-01-cards.json",
+                                     {COMMAND_NAME})
+
+
+def command_set_record(**changes):
+    record = minimal_card_record(
+        oracle_id=COMMAND_ORACLE, name=COMMAND_NAME, mana_cost="{2}{U}", mana_value=3.0,
+        type_line="Instant", oracle_text=COMMAND_TEXT, colors=("U",), color_identity=("U",),
+    )
+    return replace(record, **changes)
+
+
 class FixedPublicZoneMoveCompilerTests(unittest.TestCase):
+    def test_commandset_source_and_dependency_controls(self):
+        from common import without_direct_resolution_compiler
+
+        def refused(registry):
+            ir = compile_oracle_card(command_set_record(), capability_registry=registry,
+                                     capability_profile="commander_review")
+            self.assertNotEqual("exact", ir.status)
+            self.assertTrue(ir.material_residuals)
+
+        with without_direct_resolution_compiler("public_zone_move_effect_template"):
+            refused(self.capabilities)
+        refused(None)
+        historical = compile_oracle_card(command_set_record(), capability_registry=self.capabilities,
+                                         capability_profile="traditional")
+        self.assertNotEqual("exact", historical.status)
+        self.assertIn("capability:profile:state_query.commander.permanent_designation:traditional",
+                      {b for r in historical.material_residuals for b in r.blockers})
+        for dep in ("zone.move.fixed_public_set", "zone.change.destination_replacement",
+                    public_zone_moves.TARGET_PLAYER_COMMANDER_RETURN_CAPABILITY,
+                    "state_query.commander.permanent_designation", "target.revalidate_resolution",
+                    "zone.draw.library_to_hand"):
+            with self.subTest(dependency=dep):
+                value = deepcopy(self.registry_value)
+                row = next(r for r in value["capabilities"] if r["id"] == dep)
+                row.update(status="blocked", blockers=["Withdrawn by direct command return control"])
+                refused(CapabilityRegistry(value))
+
+    def test_commandset_targeted_mutation_controls(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from test_controller_creature_keyword_absence import register_card
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "commander-return.sqlite3"
+            build_fixture_database([command_set_fixture(folder)], path)
+            db = CardDatabase(path)
+            try:
+                card = db.lookup(COMMAND_NAME, fuzzy=False)
+                self.assertEqual((COMMAND_ORACLE, COMMAND_TEXT, "{2}{U}", "Instant"),
+                                 (card.oracle_id, card.oracle_text, card.mana_cost, card.type_line))
+                self.assertEqual(3, len(db.rulings(card)))
+                for needle in ("commander tax", "targets the player", "controls no commanders"):
+                    self.assertTrue(any(needle in ruling.comment for ruling in db.rulings(card)))
+                report, semantics = register_card(db, self.capabilities, COMMAND_NAME)
+                self.assertTrue(report["strict_capability_ready"], report["blockers"])
+                program, = semantics.programs_for_oracle(COMMAND_ORACLE, event="resolve")
+            finally:
+                db.close()
+        movement, draw = program.effects
+        self.assertEqual("move_public_zone_set", movement["op"])
+        self.assertEqual("draw", draw["op"])
+        for changes in (
+            {"effects": [draw], "target_schema": None, "capability_dependencies": ["zone.draw.library_to_hand"],
+             "capability_closure": self.capabilities.closure(("zone.draw.library_to_hand",), profile="commander_review").to_dict()},
+            {"effects": [draw]}, {"effects": [movement]}, {"effects": [draw, movement]},
+            {"effects": [movement, draw, draw]}, {"effects": [movement, {**draw, "player": "$target.0"}]},
+            {"effects": [{**movement, "set": {**movement["set"], "relation_axis": "owner"}}, draw]},
+            {"target_schema": {**program.target_schema, "player_relation": "opponent"}},
+            {"target_schema": {**program.target_schema, "count": True}},
+            {"trust_level": "unresolved"},
+        ):
+            with self.subTest(changes=changes):
+                mutant = replace(program, coverage=[], **changes)
+                ready = bind_semantic_program_runtime(mutant, capability_registry=self.capabilities,
+                                                      profile="commander_review")
+                self.assertFalse(ready["strict"], ready)
+
+    def test_commandset_original_spans_and_binding(self):
+        ir = compile_oracle_card(command_set_record(), capability_registry=self.capabilities,
+                                 capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        movement, draw = ir.faces[0].nodes
+        self.assertEqual(COMMAND_TEXT.splitlines(), [COMMAND_TEXT[n.span.start:n.span.end] for n in (movement, draw)])
+        self.assertTrue(all(n.lowerable and n.exact for n in (movement, draw)))
+        self.assertEqual("draw-controller-v1", draw.template_id)
+        self.assertIsNone(draw.target_schema)
+        self.assertEqual({"zones": ["player"], "categories": ["player"], "player_relation": "any", "count": 1},
+                         movement.target_schema)
+        self.assertEqual(({"op": "move_public_zone_set", "source": "$source",
+                           "set": public_zone_moves.target_player_commander_return_spec().to_dict()},), movement.effects)
+        self.assertLessEqual({public_zone_moves.TARGET_PLAYER_COMMANDER_RETURN_CAPABILITY,
+                              "zone.move.fixed_public_set", "target.revalidate_resolution",
+                              "zone.change.destination_replacement", "state_query.commander.permanent_designation"},
+                             set(movement.capability_dependencies))
+        self.assertEqual(("zone.draw.library_to_hand",), draw.capability_dependencies)
+
+    def test_commandset_altered_grammar_and_group(self):
+        for old, new in (("each", "up to one"), ("battlefield", "graveyard"), ("command zone", "exile"),
+                         ("player", "opponent"), ("control", "own"), ("commander", "creature")):
+            with self.subTest(new=new):
+                template = public_zone_move_effect_template(COMMAND_RETURN.replace(old, new))
+                self.assertFalse(template and template.spec.destination is PublicZoneDestination.COMMAND)
+        for changes in (
+            {"oracle_text": COMMAND_RETURN},
+            {"oracle_text": COMMAND_TEXT.replace("Draw", "Target player draws")},
+            {"oracle_text": COMMAND_TEXT + "\nGain 1 life."},
+            {"oracle_text": "As an additional cost to cast this spell, discard a card.\n" + COMMAND_TEXT},
+            {"type_line": "Sorcery"}, {"mana_cost": "{1}{U}"},
+        ):
+            with self.subTest(changes=changes):
+                ir = compile_oracle_card(command_set_record(**changes), capability_registry=self.capabilities,
+                                         capability_profile="commander_review")
+                self.assertNotEqual("exact", ir.status)
+                self.assertTrue(ir.material_residuals)
+
+    def test_commandset_malformed_payload_and_old_versions(self):
+        spec = public_zone_moves.target_player_commander_return_spec()
+        raw = spec.to_dict()
+        self.assertEqual(spec, PublicZoneMoveSetSpec.from_dict(raw))
+        for changes in (
+            *({"schema_version": v} for v in (*range(1, 20), 999, True)),
+            {"destination": "hand"}, {"origin": "graveyard"}, {"relation_axis": "owner"},
+            {"seat_relation": "actor"}, {"exclude_source": True}, {"target_seat": "$target.1"},
+            {"query": {**raw["query"], "commander": False}},
+            {"query": {**raw["query"], "zones": ["battlefield", "graveyard"]}},
+            {"query": {**raw["query"], "types_all": ["creature"]}},
+            {"selected": ["C01"]}, {"battlefield_controller": None, "battlefield_tapped": False},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(PublicZoneMoveError):
+                PublicZoneMoveSetSpec.from_dict({**raw, **changes})
+        ordinary = public_zone_move_effect_template("Exile all creatures.").spec
+        self.assertEqual(ordinary, PublicZoneMoveSetSpec.from_dict(ordinary.to_dict()))
+
     def test_public_artifact_enchantment_and_qualified_permanent_sets_preserve_their_queries(self):
         registry = load_default_capability_registry()
         cases = (
@@ -2642,6 +2785,642 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
 
 
 class CommanderZoneMoveRuntimeTests(_RuntimeBase):
+    register_fixture_cards_on_add = True
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        from test_composition_commander_departure import build_commander_departure_db
+
+        # Keep the small, identical four-seat decks independent of the historical replay deck.
+        cls.legacy_db = cls.db
+        build_commander_departure_db(cls, Path(cls.temporary.name))
+        cls.command_db, cls.db = cls.db, cls.legacy_db
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.command_db.close()
+        super().tearDownClass()
+
+    def _table(self, *, owners="B", target="B", seed=903901):
+        from test_bound_effect_programs import BoundEffectProgramRuntimeTests as H
+
+        self.db = self.command_db
+        game = H.session(self, seed)
+        game.state.turn_history.departure_history_version = 1
+        game.state.turn_history.arrival_history_version = 1
+        spell = H.add(self, game.engine, COMMAND_NAME, zone="hand", ref="RETURN_SET")
+        for owner in owners:
+            commander = self.commander(game.engine, owner)
+            game.engine.move_card(commander.object_id, "battlefield", controller=target, log=False)
+            # All seats use the same legendary fixture. Avoid the legend rule on borrowed siblings.
+            if len(owners) > 1 and owner != target:
+                commander.face_down = True
+        return game, spell
+
+    def _offer(self, game, spell, *, mana=None, turn="A"):
+        from test_bound_effect_programs import BoundEffectProgramRuntimeTests as H
+
+        offer = H.ready(self, game, spell, {"C": 2, "U": 1} if mana is None else mana)
+        game.state.active_player = turn
+        H.checkpoint(self, game)
+        return offer
+
+    def _cast_set(self, game, spell, *, target="B", turn="A"):
+        offer = self._offer(game, spell, turn=turn)
+        payload = {"action_id": offer["id"], "pay": "auto", "targets": [target]}
+        scenario.accepted_action(self, game.act, "pilot:A", payload)
+        self.assertEqual([target], list(game.state.stack[-1].targets))
+        return payload
+
+    def _finish_set(self, game):
+        from test_bound_effect_programs import BoundEffectProgramRuntimeTests as H
+
+        self.assertIsNone(H.resolve(self, game))
+        self.assertFalse(game.state.stack)
+
+    def _deny(self, game, actor, payload):
+        before = authoritative_state_hash(game.state)
+        scenario.rejected_action(self, game.act, "pilot:" + actor, payload)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def _board(self, game, name, *, owner="B", ref=None, zone="battlefield"):
+        from test_bound_effect_programs import BoundEffectProgramRuntimeTests as H
+
+        return H.add(self, game.engine, name, seat=owner, ref=ref, zone=zone)
+
+    def _designate(self, game, card):
+        from quorune.commander import commander_designation_id
+
+        ids = list(game.state.commander_oracle_ids[card.owner])
+        ids.append(card.oracle_id)
+        game.state.commander_oracle_ids[card.owner] = ids
+        card.is_commander = True
+        card.commander_designation_id = commander_designation_id(card.owner, len(ids))
+
+    def _hand(self, game, seat="A"):
+        return tuple(game.state.players[seat].zones["hand"])
+
+    def test_commandset_priority_and_payment(self):
+        for turn in "AC":
+            with self.subTest(turn=turn):
+                game, spell = self._table()
+                if turn == "C":
+                    from test_composition_commander_departure import CompositionCommanderDepartureTests as M
+                    other = self._board(game, "Ornithopter", owner="C", zone="hand")
+                    M.priority(self, game, "C", {})
+                    M.cast(self, game, "C", other)
+                    self.assertEqual(1, len(game.state.stack))
+                self._cast_set(game, spell, turn=turn)
+                self.assertEqual(1 + int(turn == "C"), len(game.state.stack))
+                self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+                self.assertEqual("stack", spell.zone)
+                self._finish_set(game)
+                self.assertEqual("graveyard", spell.zone)
+                if turn == "C":
+                    self.assertEqual("battlefield", other.zone)
+
+    def test_commandset_wrong_mana_and_timing(self):
+        from test_composition_commander_departure import CompositionCommanderDepartureTests as M
+
+        game, spell = self._table()
+        for mana in ({"C": 3}, {"C": 1, "U": 1}):
+            M.priority(self, game, "A", mana)
+            actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+            self.assertFalse(any(a.get("card") == spell.ref for a in actions))
+        offer = self._offer(game, spell)
+        payload = {"action_id": offer["id"], "targets": ["B"], "pay": "auto"}
+        self._deny(game, "B", payload)
+        self._deny(game, "A", {**payload, "pay": "manual", "payment": {"C": 1}})
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "pass"})
+        self._deny(game, "A", payload)
+
+    def test_commandset_countered_spell(self):
+        game, spell = self._table()
+        self._cast_set(game, spell)
+        before = self._hand(game)
+        game.engine._counter_stack_item(game.state.stack[-1].ref, reason="Counter response")
+        self._finish_set(game)
+        self.assertEqual(before, self._hand(game))
+        self.assertEqual("graveyard", spell.zone)
+        self.assertEqual("battlefield", self.commander(game.engine, "B").zone)
+
+    def test_commandset_commander_shields_ignored(self):
+        game, spell = self._table()
+        commander = self.commander(game.engine, "B")
+        commander.temporary_keywords.extend(["Hexproof", "Protection from blue", "Shroud"])
+        self._cast_set(game, spell)
+        self._finish_set(game)
+        self.assertEqual("command", commander.zone)
+        self.assertFalse(commander.temporary_keywords)
+
+    def test_commandset_departed_or_illegal_target(self):
+        for eliminate in (False, True):
+            with self.subTest(eliminate=eliminate):
+                game, spell = self._table()
+                self._cast_set(game, spell)
+                before = self._hand(game)
+                if eliminate:
+                    game.engine._eliminate_players(["B"], reason="Departure during response")
+                else:
+                    self._board(game, "True Believer")
+                self._finish_set(game)
+                self.assertEqual(before, self._hand(game))
+                if not eliminate:
+                    self.assertEqual("battlefield", self.commander(game.engine, "B").zone)
+                self.assertEqual("graveyard", spell.zone)
+
+    def test_commandset_changing_control_and_arrivals(self):
+        game, spell = self._table()
+        b, c, d = (self.commander(game.engine, seat) for seat in "BCD")
+        game.engine.move_card(c.object_id, "battlefield", controller="C", log=False)
+        self._cast_set(game, spell)
+        game.engine.change_control(b.object_id, "C")
+        game.engine.change_control(c.object_id, "B")
+        game.engine.move_card(d.object_id, "battlefield", controller="B", log=False)
+        d.face_down = True
+        self._finish_set(game)
+        self.assertEqual(("battlefield", "C"), (b.zone, b.controller))
+        self.assertEqual(("command", "command"), (c.zone, d.zone))
+
+    def test_commandset_blink_or_departure(self):
+        game, spell = self._table(owners="BC")
+        b, c = (self.commander(game.engine, s) for s in "BC")
+        self._cast_set(game, spell)
+        old = b.logical_object_id
+        for card in (b, c):
+            game.engine.move_card(card.object_id, "exile", log=False)
+        game.engine.move_card(b.object_id, "battlefield", controller="B", log=False)
+        new = b.logical_object_id
+        self.assertNotEqual(old, new)
+        game.engine.move_card(c.object_id, "battlefield", controller="C", log=False)
+        self._finish_set(game)
+        self.assertNotEqual(new, b.logical_object_id)
+        self.assertEqual(("command", "battlefield"), (b.zone, c.zone))
+
+    def test_commandset_noncreature_and_facedown(self):
+        game, spell = self._table()
+        creature = self.commander(game.engine, "B")
+        creature.face_down = True
+        artifact = self._board(game, "Sol Ring")
+        self._designate(game, artifact)
+        self._cast_set(game, spell)
+        self._finish_set(game)
+        self.assertEqual(("command", "command"), (artifact.zone, creature.zone))
+        self.assertFalse(creature.face_down)
+
+    def test_commandset_designation_and_copies(self):
+        game, spell = self._table()
+        original = self.commander(game.engine, "B")
+        body = self._board(game, "Ornithopter")
+        token, = game.engine.create_token("B", name="", copy_of=original.ref)
+        original.annotations["copy_overrides"] = {"name": "Ornithopter", "type_line": "Artifact Creature — Thopter"}
+        ordinary = self._board(game, "Generic Bound Commander")
+        self._cast_set(game, spell)
+        self._finish_set(game)
+        self.assertEqual("command", original.zone)
+        self.assertTrue(original.is_commander)
+        copy_card = next(c for c in game.state.cards.values() if c.ref == token)
+        for card in (copy_card, body, ordinary):
+            self.assertEqual("battlefield", card.zone)
+            self.assertFalse(card.is_commander)
+
+    def test_commandset_phasing_and_other_zones(self):
+        game, spell = self._table()
+        phased = self.commander(game.engine, "B")
+        phased.phased_out = True
+        other = self.commander(game.engine, "C")
+        game.engine.move_card(other.object_id, "exile", log=False, semantic_events=False)
+        other.commander_zone_choice_logical_id = other.logical_object_id
+        identities = (phased.logical_object_id, other.logical_object_id)
+        self._cast_set(game, spell)
+        self._finish_set(game)
+        self.assertEqual(("battlefield", "exile"), (phased.zone, other.zone))
+        self.assertTrue(phased.phased_out)
+        self.assertEqual(identities, (phased.logical_object_id, other.logical_object_id))
+
+    def test_commandset_partners_and_mixed_owners(self):
+        game, spell = self._table(owners="BCD")
+        partner = self._board(game, "Ornithopter")
+        self._designate(game, partner)
+        ordinary = self._board(game, "Sol Ring")
+        group = [self.commander(game.engine, s) for s in "BCD"] + [partner]
+        originals = [(c.owner, c.commander_designation_id, c.logical_object_id) for c in group]
+        self._cast_set(game, spell)
+        self._finish_set(game)
+        for c, (owner, designation, incarnation) in zip(group, originals, strict=True):
+            self.assertEqual((owner, owner, designation, "command"), (c.owner, c.controller, c.commander_designation_id, c.zone))
+            self.assertNotEqual(incarnation, c.logical_object_id)
+            self.assertEqual(1, game.state.players[owner].zones["command"].count(c.object_id))
+        self.assertEqual("battlefield", ordinary.zone)
+
+    def test_commandset_simultaneous_observers_and_history(self):
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        game, spell = self._table(owners="BC")
+        originals = {self.commander(game.engine, s).logical_object_id for s in "BC"}
+        self._cast_set(game, spell)
+        batches = []
+        move = ZoneTransitionOwner.move_cards_simultaneously
+
+        def observe(owner, changes, **kwargs):
+            if kwargs.get("command_return") is not None:
+                batches.append({c.logical_object_id for c in kwargs["command_return"].objects})
+                self.assertEqual(originals, {game.state.cards[oid].logical_object_id for oid, _ in changes})
+            return move(owner, changes, **kwargs)
+
+        with patch.object(ZoneTransitionOwner, "move_cards_simultaneously", observe):
+            self._finish_set(game)
+        self.assertEqual([originals], batches)
+        facts = game.state.turn_history.events
+        self.assertCountEqual(originals, [e.object_incarnation for e in facts if e.kind == "permanent_left"])
+        self.assertFalse(any(e.kind == "card_arrived_graveyard" and e.object_incarnation in originals for e in facts))
+
+        from test_bound_effect_programs import BoundEffectProgramRuntimeTests as H
+
+        game, spell = self._table()
+        counted = self.commander(game.engine, "B")
+        observer = self._board(game, "The Ooze")
+        self._designate(game, observer)
+        counted.counters["+1/+1"] = 1
+        borrowed = self._board(game, "Ornithopter", owner="D")
+        self._designate(game, borrowed)
+        game.engine.change_control(borrowed.object_id, "B")
+        borrowed.counters["+1/+1"] = 2
+        self._cast_set(game, spell)
+        before = len(self._hand(game))
+        decision = self.pass_until_choice(game)
+        self.assertEqual(("trigger.order", ["B"]), (decision.kind, list(decision.actors)))
+        self.assertEqual(before + 1, len(self._hand(game)))
+        self.assertEqual(("command", "command", "command"), (counted.zone, borrowed.zone, observer.zone))
+        self.assertFalse(any(c.is_token for c in game.state.cards.values()))
+        game = H.replay(self, game, load=True)
+        triggers = game.state.pending_decision.payload_by_actor["B"]["triggers"]
+        order = [row["id"] if isinstance(row, dict) else row for row in triggers]
+        self.assertEqual(2, len(order))
+        scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "order", "order": order[::-1]})
+        self._finish_set(game)
+        tokens = [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"]
+        self.assertEqual(3, len(tokens))
+        self.assertTrue(all(c.controller == "B" and c.printed_name == "Mutagen Token" for c in tokens))
+        self.assert_replays(game, "commander-observer-order")
+
+    def test_commandset_identity_counters_and_attachments(self):
+        game, spell = self._table()
+        card = self.commander(game.engine, "B")
+        old = card.logical_object_id
+        card.counters["+1/+1"] = 2
+        equipment = self._board(game, "Lightning Greaves")
+        card.attachments.append(equipment.object_id)
+        equipment.attached_to = card.object_id
+        self._cast_set(game, spell)
+        self._finish_set(game)
+        self.assertNotEqual(old, card.logical_object_id)
+        self.assertFalse(card.counters or card.attachments)
+        self.assertEqual(("battlefield", None), (equipment.zone, equipment.attached_to))
+
+    def _copy_set(self, game, target, controller):
+        original = game.state.stack[-1]
+        before = dict(game.state.players[controller].mana_pool)
+        copied = game.engine._copy_stack_item(controller=controller, target=original, targets=[target],
+                                              target_groups={}, reason="Copy with a legal player target")
+        self.assertEqual("spell_copy", copied.kind)
+        self.assertEqual(before, game.state.players[controller].mana_pool)
+        return copied
+
+    def test_commandset_same_and_different_copy_targets(self):
+        for target in "BC":
+            with self.subTest(target=target):
+                game, spell = self._table()
+                other = self.commander(game.engine, "C")
+                game.engine.move_card(other.object_id, "battlefield", controller="C", log=False)
+                self._cast_set(game, spell)
+                before = len(self._hand(game))
+                self._copy_set(game, target, "A")
+                self._finish_set(game)
+                self.assertEqual(before + 2, len(self._hand(game)))
+                self.assertEqual("command" if target == "C" else "battlefield", other.zone)
+                self.assertEqual("command", self.commander(game.engine, "B").zone)
+                self.assertEqual(1 + int(target == "C"),
+                                 sum(e.kind == "permanent_left" for e in game.state.turn_history.events))
+
+    def test_commandset_copy_controller_and_later_illegality(self):
+        game, spell = self._table()
+        self._cast_set(game, spell)
+        before = self._hand(game)
+        copies = len(self._hand(game, "C"))
+        self._copy_set(game, "D", "C")
+        for _ in range(8):
+            if len(game.state.stack) == 1:
+                break
+            scenario.accepted_action(self, game.act, game.pending_principals()[0], {"action_id": "pass"})
+        self.assertEqual(copies + 1, len(self._hand(game, "C")))
+        self._board(game, "True Believer")
+        self._finish_set(game)
+        self.assertEqual(before, self._hand(game))
+        self.assertEqual("battlefield", self.commander(game.engine, "B").zone)
+
+    def test_commandset_capabilities_and_illegal_subsets(self):
+        from quorune.errors import GameRuleError
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        game, spell = self._table(owners="BC")
+        action = self._offer(game, spell)
+        payload = {"action_id": action["id"], "pay": "auto", "targets": ["B"]}
+        card = self.commander(game.engine, "B")
+        hidden = game.state.cards[game.state.players["C"].zones["library"][-1]]
+        self._deny(game, "C", payload)
+        for refs in ([hidden.ref], [card.ref], ["B", card.ref]):
+            self._deny(game, "A", {**payload, "targets": refs})
+        self._deny(game, "A", {"action_id": "choose", "choice": "command", "cards": [card.ref]})
+        scenario.accepted_action(self, game.act, "pilot:A", payload)
+        self._deny(game, "A", payload)
+        spec = replace(public_zone_moves.target_player_commander_return_spec(), target_seat="B")
+        snapshot = public_zone_moves.snapshot_public_zone_move_set(game.engine, actor="B", spec=spec)
+        owner = ZoneTransitionOwner(game.engine)
+        changes = [(row.object_id, "command") for row in snapshot.objects]
+        before = authoritative_state_hash(game.state)
+        with self.assertRaises((GameRuleError, ValueError)):
+            owner.move_cards_simultaneously(tuple(changes[:1]), reason="Forged subset", command_return=snapshot)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self._finish_set(game)
+        before = authoritative_state_hash(game.state)
+        with self.assertRaises((GameRuleError, ValueError)):
+            owner.move_cards_simultaneously(tuple(changes), reason="Stale subject", command_return=snapshot)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_commandset_visibility_and_private_draw(self):
+        game, spell = self._table()
+        top, suffix = [game.state.cards[k].ref for k in game.state.players["A"].zones["library"][-2:][::-1]]
+        commander = self.commander(game.engine, "B")
+        self._cast_set(game, spell)
+        self._finish_set(game)
+        self.assertIn(top, json.dumps(game.packet("pilot:A", full=True)))
+        for viewer in ("pilot:B", "pilot:C", "spectator"):
+            view = json.dumps(game.packet(viewer, full=True))
+            self.assertIn(commander.ref, view)
+            self.assertNotIn(top, view)
+            self.assertNotIn(suffix, view)
+
+    def _recast(self, game, commander, tax):
+        from test_composition_commander_departure import CompositionCommanderDepartureTests as M
+        from quorune.commander_cast_counts import command_zone_tax
+
+        owner = commander.owner
+        self.assertEqual(tax, command_zone_tax(game.state, owner, commander))
+        M.priority(self, game, owner, {"W": 1, "C": tax})
+        M.cast(self, game, owner, commander)
+        self.assertEqual(0, sum(game.state.players[owner].mana_pool.values()))
+        self._finish_set(game)
+        self.assertEqual("battlefield", commander.zone)
+
+    def test_commandset_tax_and_recast(self):
+        game, spell = self._table(owners="")
+        card = self.commander(game.engine, "B")
+        for prior in range(3):
+            self._recast(game, card, prior * 2)
+            if prior:
+                spell = self._board(game, COMMAND_NAME, owner="A", zone="hand", ref=f"RETURN_{prior}")
+            self._cast_set(game, spell)
+            self._finish_set(game)
+            self.assertEqual("command", card.zone)
+            self.assertEqual({card.oracle_id: prior + 1}, game.state.players["B"].commander_casts)
+
+    def test_commandset_physical_partner_ledgers(self):
+        from quorune.commander_cast_counts import command_zone_tax
+
+        game, spell = self._table(owners="")
+        first = self.commander(game.engine, "B")
+        second = self._board(game, first.printed_name, ref="second", zone="command")
+        self._designate(game, second)
+        self._recast(game, first, 0)
+        first.face_down = True
+        self._recast(game, second, 0)
+        self._cast_set(game, spell)
+        self._finish_set(game)
+        self.assertEqual({first.commander_designation_id: 1, second.commander_designation_id: 1},
+                         game.state.players["B"].commander_casts)
+        self._recast(game, second, 2)
+        self.assertEqual(2, command_zone_tax(game.state, "B", first))
+        self.assertEqual(2, game.state.players["B"].commander_casts[second.commander_designation_id])
+
+    def test_commandset_stolen_commander_owner_offer(self):
+        from test_composition_commander_departure import CompositionCommanderDepartureTests as M
+
+        game, spell = self._table(owners="C")
+        card = self.commander(game.engine, "C")
+        self._cast_set(game, spell)
+        self._finish_set(game)
+        self.assertEqual(("C", "command"), (card.controller, card.zone))
+        M.priority(self, game, "B", {"W": 1, "C": 2})
+        actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+        self.assertFalse(any(row.get("card") == card.ref for row in actions))
+        self.assertFalse(game.state.players["B"].commander_casts)
+        self._recast(game, card, 0)
+
+    def test_commandset_draw_replaced_or_prevented(self):
+        for name in ("Notion Thief", "Spirit of the Labyrinth"):
+            with self.subTest(name=name):
+                game, spell = self._table()
+                self._board(game, name, owner="C")
+                if name == "Spirit of the Labyrinth":
+                    game.engine._begin_draw_sequence("A", 1, reason="Consume the turn's draw")
+                self._cast_set(game, spell)
+                own, other = self._hand(game), len(self._hand(game, "C"))
+                self._finish_set(game)
+                self.assertEqual("command", self.commander(game.engine, "B").zone)
+                self.assertEqual(own, self._hand(game))
+                self.assertEqual(other + int(name == "Notion Thief"), len(self._hand(game, "C")))
+
+    def test_commandset_empty_library_and_trigger_order(self):
+        game, spell = self._table()
+        for oid in tuple(game.state.players["A"].zones["library"]):
+            game.engine.move_card(oid, "hand", log=False, semantic_events=False)
+        self._cast_set(game, spell)
+        self._finish_set(game)
+        self.assertEqual("command", self.commander(game.engine, "B").zone)
+        self.assertNotIn("A", game.engine.public_zone_move_active_seats())
+        self.assertNotIn("pilot:A", game.pending_principals())
+
+    def test_commandset_pending_recovery_and_replay(self):
+        from test_bound_effect_programs import BoundEffectProgramRuntimeTests as H
+
+        game, spell = self._table()
+        self._board(game, "Life from the Loam", owner="A", zone="graveyard")
+        self._cast_set(game, spell)
+        game = H.replay(self, game, load=True)
+        before = len(self._hand(game))
+        self.assertEqual("draw.replacement", self.pass_until_choice(game).kind)
+        self.assertEqual("command", self.commander(game.engine, "B").zone)
+        self.assertEqual(["pilot:A"], list(game.pending_principals()))
+        self.assertIsNone(StateProjector(self.db, game.state)._decision("pilot:B"))
+        game = H.replay(self, game, load=True)
+        self._deny(game, "B", {"action_id": "choose", "choice": "draw"})
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "draw"})
+        self._finish_set(game)
+        self.assertEqual(before + 1, len(self._hand(game)))
+        self.assert_replays(game, "draw-replacement")
+
+    def test_commandset_old_reader_round_trip(self):
+        from test_bound_effect_programs import BoundEffectProgramRuntimeTests as H
+
+        game, spell = self._table()
+        game.state.turn_history.departure_history_version = None
+        game.state.turn_history.graveyard_type_history_version = None
+        game.state.turn_history.arrival_history_version = None
+        self._cast_set(game, spell)
+        game = H.replay(self, game, load=True)
+        self._finish_set(game)
+        self.assertEqual("command", self.commander(game.engine, "B").zone)
+        self.assert_replays(game, "legacy-history-command")
+
+    def test_commandset_rollback_after_move_and_draw(self):
+        from quorune.errors import GameRuleError
+
+        for stage in ("effect.public_zone_move_set", "card.draw"):
+            with self.subTest(stage=stage):
+                game, spell = self._table(owners="BC")
+                self._cast_set(game, spell)
+                size = len(self._hand(game))
+                log = game.engine._log
+                injected = []
+
+                def interrupt(actor, code, *args, **kwargs):
+                    result = log(actor, code, *args, **kwargs)
+                    if code == stage:
+                        injected.append(code)
+                        raise GameRuleError("Injected command-return transaction failure")
+                    return result
+
+                with patch.object(game.engine, "_log", interrupt):
+                    for _ in range(8):
+                        before = authoritative_state_hash(game.state)
+                        result = game.act(game.pending_principals()[0], {"action_id": "pass"})
+                        if not result.ok:
+                            break
+                self.assertEqual([stage], injected)
+                self.assertFalse(result.ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                for owner in "BC":
+                    self.assertEqual("battlefield", self.commander(game.engine, owner).zone)
+                self._finish_set(game)
+                self.assertEqual(size + 1, len(self._hand(game)))
+                for owner in "BC":
+                    self.assertEqual("command", self.commander(game.engine, owner).zone)
+
+    def test_commandset_separate_replacement_and_sba_controls(self):
+        from quorune.replacement_effects import ReplacementChoiceRequired
+
+        game, spell = self._table()
+        self._cast_set(game, spell)
+        self._finish_set(game)
+        card = self.commander(game.engine, "B")
+        for zone in ("hand", "library"):
+            with self.subTest(destination=zone):
+                self.assertEqual("command", card.zone)
+                game.engine.permissions.invalidate_current()
+                game.state.pending_decision = None
+                game.engine.move_card(card.object_id, "battlefield", controller="C", log=False)
+                before = authoritative_state_hash(game.state)
+                with self.assertRaises(ReplacementChoiceRequired) as choice:
+                    game.engine.move_card(card.object_id, zone, log=False)
+                self.assertEqual("B", choice.exception.pending.choice.chooser)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                game.engine.move_card(card.object_id, "graveyard" if zone == "hand" else "exile", log=False)
+                self.assertTrue(game.engine._stabilize())
+                self.assertEqual("state.commander_zone", game.state.pending_decision.kind)
+                scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "command", "choice": "command"})
+                self.assertEqual("command", card.zone)
+
+    def test_commandset_aura_followup_and_owner_choice(self):
+        from test_bound_effect_programs import BoundEffectProgramRuntimeTests as H
+
+        for choice in ("command", "remain"):
+            with self.subTest(choice=choice):
+                game, spell = self._table()
+                target = self.commander(game.engine, "B")
+                aura = self._board(game, "Holy Strength", owner="C")
+                self._designate(game, aura)
+                target.attachments.append(aura.object_id)
+                aura.attached_to = target.object_id
+                self._cast_set(game, spell)
+                before = len(self._hand(game))
+                self.assertEqual("state.commander_zone", self.pass_until_choice(game).kind)
+                self.assertEqual(before + 1, len(self._hand(game)))
+                self.assertEqual(("command", "graveyard"), (target.zone, aura.zone))
+                self.assertEqual(["pilot:C"], list(game.pending_principals()))
+                game = H.replay(self, game, load=True)
+                scenario.accepted_action(self, game.act, "pilot:C", {"action_id": choice, "choice": choice})
+                self._finish_set(game)
+                self.assertEqual("command" if choice == "command" else "graveyard", game.state.cards[aura.object_id].zone)
+                self.assertFalse(game.engine._stabilize())
+                self.assert_replays(game, "aura-after-set")
+
+    def test_commandset_zero_and_many_exactly_one(self):
+        for owners in ("", "B", "BCD"):
+            with self.subTest(owners=owners):
+                game, spell = self._table(owners=owners)
+                self._cast_set(game, spell)
+                before = self._hand(game)
+                others = [self._hand(game, s) for s in "BCD"]
+                top = game.state.players["A"].zones["library"][-1]
+                self._finish_set(game)
+                self.assertEqual((*before, top), self._hand(game))
+                self.assertEqual(others, [self._hand(game, s) for s in "BCD"])
+                for seat in owners:
+                    self.assertEqual("command", self.commander(game.engine, seat).zone)
+
+    def test_commandset_direct_without_choice(self):
+        game, spell = self._table(owners="BC")
+        self._cast_set(game, spell)
+        self._finish_set(game)
+        self.assertEqual("graveyard", spell.zone)
+        for owner in "BC":
+            card = self.commander(game.engine, owner)
+            self.assertEqual("command", card.zone)
+            self.assertIsNone(card.commander_zone_choice_logical_id)
+        self.assert_replays(game, "direct-command")
+
+    def test_commandset_player_only_and_self(self):
+        game, spell = self._table(owners="A", target="A")
+        action = self._offer(game, spell)
+        self.assertEqual(set("ABCD"), set(action["target_schema"]["legal_refs"]))
+        commander = self.commander(game.engine, "A")
+        for refs in ([], ["A", "B"], ["A", "A"], [commander.ref], ["missing"]):
+            self._deny(game, "A", {"action_id": action["id"], "pay": "auto", "targets": refs})
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto", "targets": ["A"]})
+        self._finish_set(game)
+        self.assertEqual("command", game.state.cards[commander.object_id].zone)
+
+    def test_commandset_player_shields_and_permission(self):
+        for name in ("Aegis of the Gods", "True Believer"):
+            with self.subTest(shield=name):
+                game, spell = self._table()
+                self._board(game, name)
+                self._board(game, name, owner="A", ref="self-shield")
+                action = self._offer(game, spell)
+                legal = action["target_schema"]["legal_refs"]
+                self.assertNotIn("B", legal)
+                self.assertEqual(name == "Aegis of the Gods", "A" in legal)
+                self._deny(game, "A", {"action_id": action["id"], "pay": "auto", "targets": ["B"]})
+
+        from quorune.ability_fragments import parse_protection_line
+        from quorune.protection import protection_fragments_to_dicts
+        from quorune import target_protection_engine_adapter as protections
+
+        game, spell = self._table()
+        read = protections.current_player_protection_characteristics
+        fragments = protection_fragments_to_dicts(parse_protection_line("Protection from blue"))
+
+        def with_blue_shield(host, seat):
+            return {"ability_fragments": fragments} if seat == "C" else read(host, seat)
+
+        with patch.object(protections, "current_player_protection_characteristics", with_blue_shield):
+            action = self._offer(game, spell)
+            self.assertNotIn("C", action["target_schema"]["legal_refs"])
+            self.assertIn("B", action["target_schema"]["legal_refs"])
+            self._deny(game, "A", {"action_id": action["id"], "pay": "auto", "targets": ["C"]})
+
     def test_commander_hand_and_library_replacement_uses_owner_choice_and_replays(
         self,
     ):

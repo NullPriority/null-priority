@@ -167,6 +167,7 @@ class PublicZoneOrigin(str, Enum):
 class PublicZoneDestination(str, Enum):
     EXILE = "exile"
     OWNER_HAND = "hand"
+    COMMAND = "command"
     BATTLEFIELD = "battlefield"
 
 
@@ -211,6 +212,9 @@ PUBLIC_CHOSEN_GRAVEYARD_RETURN_VERSIONS = (
 )
 ARRIVAL_BATCH_VERSION = 17
 OPPONENT_GRAVEYARD_ASSIMILATION_VERSION = 19
+TARGET_PLAYER_COMMANDER_RETURN_VERSION = 20
+TARGET_PLAYER_COMMANDER_RETURN_CAPABILITY = "zone.command.player_return_controlled_commanders"
+CONTROLLED_COMMANDER_QUERY = ObjectQuerySpec(zones=("battlefield",), commander=True)
 TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSIONS = (
     TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSION, OPPONENT_GRAVEYARD_ASSIMILATION_VERSION,
 )
@@ -241,6 +245,15 @@ NONHISTORIC_NONLAND_QUERY = ObjectQuerySpec(
 
 
 _GRAVEYARD_CREATURE_CARD_QUERY = ObjectQuerySpec(zones=("graveyard",), types_all=("creature",), token=False)
+
+
+def target_player_commander_return_spec() -> PublicZoneMoveSetSpec:
+    return PublicZoneMoveSetSpec(
+        schema_version=TARGET_PLAYER_COMMANDER_RETURN_VERSION,
+        query=CONTROLLED_COMMANDER_QUERY, origin=PublicZoneOrigin.BATTLEFIELD,
+        destination=PublicZoneDestination.COMMAND, relation_axis=PublicZoneRelationAxis.CONTROLLER,
+        seat_relation=PublicZoneSeatRelation.TARGET_PLAYER, target_seat="$target.0",
+    )
 
 
 def artifact_haste_return_spec() -> PublicZoneMoveSetSpec:
@@ -412,6 +425,7 @@ class PublicZoneMoveSetSpec:
             1, 2, *PUBLIC_AURA_ENTRY_VERSIONS, PUBLIC_GRAVEYARD_POWER_RETURN_VERSION, PUBLIC_SAME_NAME_MOVE_VERSION,
             PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION, PUBLIC_LOYALTY_COLORED_EXILE_VERSION,
             TARGET_PLAYER_GRAVEYARD_EXILE_VERSION, PUBLIC_NEGATIVE_POWER_EXILE_VERSION,
+            TARGET_PLAYER_COMMANDER_RETURN_VERSION,
         }:
             raise PublicZoneMoveError(
                 "Unsupported public zone-move set schema version"
@@ -544,6 +558,15 @@ class PublicZoneMoveSetSpec:
         elif self.target_seats is not None:
             raise PublicZoneMoveError("Only selected-player sets accept multiple target seats")
 
+        if self.schema_version == TARGET_PLAYER_COMMANDER_RETURN_VERSION:
+            if (self.destination is not PublicZoneDestination.COMMAND or self.query != CONTROLLED_COMMANDER_QUERY
+                    or self.relation_axis is not PublicZoneRelationAxis.CONTROLLER or self.exclude_source
+                    or self.seat_relation is not PublicZoneSeatRelation.TARGET_PLAYER
+                    or type(self.target_seat) is not str
+                    or self.target_seat.startswith("$") and self.target_seat != "$target.0"):
+                raise PublicZoneMoveError("Command return requires every commander controlled by one target player")
+        elif self.destination is PublicZoneDestination.COMMAND:
+            raise PublicZoneMoveError("Direct command return requires its dedicated set version")
         if self.schema_version == TARGET_PLAYER_GRAVEYARD_EXILE_VERSION:
             self._validate_target_player_graveyard_exile()
         if self.schema_version == PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION:
@@ -823,7 +846,7 @@ class PublicZoneMoveSetSpec:
         ) or (
             value["schema_version"] in (
                 PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION,
-                TARGET_PLAYER_GRAVEYARD_EXILE_VERSION,
+                TARGET_PLAYER_GRAVEYARD_EXILE_VERSION, TARGET_PLAYER_COMMANDER_RETURN_VERSION,
                 PUBLIC_NEGATIVE_POWER_EXILE_VERSION,
             )
             and frozenset(value) != _SET_FIELDS_V1
