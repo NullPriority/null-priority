@@ -2,15 +2,22 @@
 
 from copy import deepcopy
 from dataclasses import replace
-import json
 from itertools import permutations
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
 import scenario_protocol_fixture as scenario
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import bound_native_database_setup
+from common import ROOT
+from native_database_fixture import finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+from scripts.build_test_database import build_fixture_database, export_fixture
+from scripts.compact_ci_dependencies import read_card_fixture
 import test_spell_history_transformations as history_fixtures
 from quorune.day_night import apply_untap_day_night_transition, _designation_after_casts
 from quorune.day_night_model import DAY_TOGGLE_EVENT, DayNightError, day_night_toggle_runtime_dependencies
@@ -18,6 +25,7 @@ from quorune.haste import normalized_effective_keywords
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.model import TurnHistory, TurnHistoryEvent
+from quorune.util import stable_json
 from quorune.turn_history import previous_turn_spell_cast_counts, roll_turn_history
 
 
@@ -165,13 +173,6 @@ class ActiveTurnIntegrationTests(unittest.TestCase):
 
 
 class DayNightToggleTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = bound_native_database_setup(
-        filename="day-night-results.sqlite3",
-        sources=("bound-effect-program-cards.json", "initial-day-toggle-cards.json",
-                 "attached-cast-restriction-cards.json", "activation-paid-creature-subtype-cards.json"),
-        deck_name="Day and night",
-    )
-
     OBSERVERS = (
         ("Sunrise Cavalier", {"C": 1, "R": 1, "W": 1}, {"trample", "haste"}),
         ("Firmament Sage", {"C": 3, "U": 1}, set()),
@@ -179,6 +180,111 @@ class DayNightToggleTests(InheritedNativeFixture, unittest.TestCase):
         ("Brimstone Vandal", {"C": 2, "R": 1}, {"menace"}),
         ("Obsessive Astronomer", {"C": 1, "R": 1}, set()),
     )
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        work = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        cards = fixtures / "initial-day-toggle-cards.json"
+        if pinned := os.environ.get("QUORUNE_PINNED_CARD_DB"):
+            names = [name for name, _, _ in cls.OBSERVERS]
+            expected = read_card_fixture(cards)
+            cards = work / "pinned-observers.json"
+            export_fixture(Path(pinned), cards, [], names)
+            actual = read_card_fixture(cards)
+            records = [row for row in expected["cards"] if row["name"] in names]
+            ids = {row["oracle_id"] for row in records}
+            rulings = [row for row in expected["rulings"] if row["oracle_id"] in ids]
+            for field, rows in (("cards", records), ("rulings", rulings)):
+                if sorted(actual[field], key=stable_json) != sorted(rows, key=stable_json):
+                    raise ValueError(f"Day/night {field} differ from the pinned catalog")
+        db = work / "day-night-results.sqlite3"
+        build_fixture_database([
+            fixtures / "bound-effect-program-cards.json", cards,
+            fixtures / "attached-cast-restriction-cards.json",
+            fixtures / "activation-paid-creature-subtype-cards.json",
+        ], db)
+        finish_bound_native_database(cls, db, deck_name="Day and night")
+
+    def test_observer_record_identities_and_rulings(self):
+        for name, oracle_id in (
+            ("Sunrise Cavalier", "0718ea67-ced3-46bc-9164-8841e6bd73ae"),
+            ("Firmament Sage", "57163ade-fe89-4ba0-98a9-daeeed5badb9"),
+            ("Component Collector", "6950ab0f-f448-4ed1-9dd4-868cc79a5982"),
+            ("Brimstone Vandal", "7af23925-6d32-407d-9a99-a57b2ebb63ac"),
+            ("Obsessive Astronomer", "fde06097-1cf1-4774-b6ca-7cf15dfe4837"),
+        ):
+            with self.subTest(name=name):
+                card = self.db.lookup(name, fuzzy=False)
+                self.assertEqual(oracle_id, card.oracle_id)
+                self.assertTrue(self.db.rulings(card))
+
+    def test_haste_allows_same_turn_attack_and_trample_requires_lethal_first(self):
+        game = self.session(732370)
+        cavalier = self.add(game.engine, "Sunrise Cavalier", zone="hand")
+        vandal = self.add(game.engine, "Brimstone Vandal", zone="hand")
+        blocker = self.add(game.engine, "Fugitive Wizard", seat="B")
+        scenario.prepare_checkpoint(self, game, cavalier, vandal, mana={"C": 3, "R": 2, "W": 1})
+        self.cast_for(game, "A", vandal, reserve={"C": 1, "R": 1, "W": 1})
+        self.resolve_top(game)
+        self.cast_for(game, "A", cavalier)
+        self.resolve_top(game)
+        self.until(game, lambda s: s.state.pending_decision.kind == "combat.attackers")
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {
+            "action_id": "attack", "attackers": {vandal.ref: "B"},
+        })
+        self.attack(game, [(cavalier, "B")])
+        self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
+        scenario.accepted_action(self, game.act, "pilot:B", {
+            "action_id": "block", "blocks": {blocker.ref: cavalier.ref},
+        })
+        self.until(game, lambda s: s.state.pending_decision.kind == "combat.damage")
+        life = game.state.players["B"].life
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {
+            "action_id": "assign_damage", "assignments": [
+                {"source": cavalier.ref, "target": "B", "amount": 3},
+            ],
+        })
+        scenario.accepted_action(self, game.act, "pilot:A", {
+            "action_id": "assign_damage", "assignments": [
+                {"source": cavalier.ref, "target": blocker.ref, "amount": 1},
+                {"source": cavalier.ref, "target": "B", "amount": 2},
+            ],
+        })
+        self.until(game, lambda s: s.state.step == "end_combat")
+        self.assertEqual(life - 2, game.state.players["B"].life)
+        self.assertEqual("graveyard", game.state.cards[blocker.object_id].zone)
+        self.assertEqual(1, game.state.cards[cavalier.object_id].marked_damage)
+        self.replay(game, load=True)
+
+    def test_menace_rejects_a_single_blocker_and_accepts_two(self):
+        game = self.session(732371)
+        vandal = self.add(game.engine, "Brimstone Vandal")
+        vandal.acquired_control_turn_count = -1
+        blockers = [self.add(game.engine, "Grizzly Bears", seat="B", ref=f"bear-{i}") for i in range(2)]
+        scenario.prepare_checkpoint(self, game, vandal)
+        self.attack(game, [(vandal, "B")])
+        self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
+        for blocker in blockers:
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:B", {
+                "action_id": "block", "blocks": {blocker.ref: vandal.ref},
+            })
+        scenario.accepted_action(self, game.act, "pilot:B", {
+            "action_id": "block", "blocks": {card.ref: vandal.ref for card in blockers},
+        })
+        self.until(game, lambda s: s.state.pending_decision.kind == "combat.damage")
+        life = game.state.players["B"].life
+        scenario.accepted_action(self, game.act, "pilot:A", {
+            "action_id": "assign_damage", "assignments": [
+                {"source": vandal.ref, "target": card.ref, "amount": 1} for card in blockers
+            ],
+        })
+        self.until(game, lambda s: s.state.step == "end_combat")
+        self.assertEqual(life, game.state.players["B"].life)
+        self.assertEqual("graveyard", game.state.cards[vandal.object_id].zone)
+        self.assertEqual([1, 1], [game.state.cards[card.object_id].marked_damage for card in blockers])
+        self.replay(game, load=True)
 
     def test_entry_establishes_day_without_trigger_and_preserves_existing_night(self):
         for index, (name, mana, keywords) in enumerate(self.OBSERVERS):

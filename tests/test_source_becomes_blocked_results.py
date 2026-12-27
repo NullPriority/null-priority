@@ -3,6 +3,7 @@ from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -19,7 +20,7 @@ from quorune.projection import StateProjector
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import thaw_value
 from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from scripts.build_test_database import build_fixture_database, export_fixture
 from scripts.compact_ci_dependencies import read_card_fixture
 from test_controller_creature_keyword_absence import register_card
 
@@ -35,38 +36,58 @@ ORIGINALS = ("Duskworker", "Corrupt Official")
 # block produces one trigger. Choose any creature now, then decide whether
 # to use the attacker's power on resolution instead of assigning this turn.
 BLOCKED_DAMAGE_CARDS = (
-    ('Laccolith Rig', '0b583980-1508-4247-8a28-7127241d8ec0', '{R}', 1, 'Enchantment — Aura', None),
-    ('Laccolith Titan', '0d9ac5e0-2b4e-4e7b-937e-9e9bfce7e96b', '{5}{R}{R}', 7, 'Creature — Beast', '6'),
-    ('Laccolith Whelp', 'b16b10ec-a6a3-4bda-a561-9b7bb8eee194', '{R}', 1, 'Creature — Beast', '1'),
-    ('Laccolith Warrior', 'bf957e0b-3070-4a85-a63d-3dadd7364d53', '{2}{R}{R}', 4, 'Creature — Beast Warrior', '3'),
-    ('Laccolith Grunt', 'f973daa7-241e-4eb7-9d98-9ea7557caa3a', '{2}{R}', 3, 'Creature — Beast', '2'),
+    ("Laccolith Rig", "0b583980-1508-4247-8a28-7127241d8ec0"),
+    ("Laccolith Titan", "0d9ac5e0-2b4e-4e7b-937e-9e9bfce7e96b"),
+    ("Laccolith Whelp", "b16b10ec-a6a3-4bda-a561-9b7bb8eee194"),
+    ("Laccolith Warrior", "bf957e0b-3070-4a85-a63d-3dadd7364d53"),
+    ("Laccolith Grunt", "f973daa7-241e-4eb7-9d98-9ea7557caa3a"),
+)
+
+
+BLOCKED_DAMAGE_RULINGS = (
+    ("2004-10-04",
+     "The ability allows you to deal damage during the declare blockers step of combat, which "
+     "is well before even first strike creatures deal damage."),
+    ("2004-10-04",
+     "The ability is optional. You can decide to allow it to deal combat damage as normal."),
+    ("2004-10-04",
+     "The ability triggers even if a spell or ability makes it blocked, instead of being "
+     "blocked by a creature."),
+    ("2004-10-04",
+     "It can target any creature on the battlefield, not just one of the ones blocking it."),
+)
+
+RIG_RULINGS = (
+    ("2004-10-04",
+     "If placed on a Laccolith creature, both this card’s ability and the Laccolith’s ability "
+     "will trigger and have their effect."),
+    ("2004-10-04",
+     "If this is on an opponent’s creature, the controller of this card (not the creature’s "
+     "controller) decides whether to use this card’s ability or not, and decides what the "
+     "target will be."),
+    ("2006-10-15",
+     "Moving the enchantment after the ability triggers will not affect which creatures are "
+     "affected."),
 )
 
 
 def blocked_damage_fixture(folder):
-    cards = []
-    for name, oid, cost, mv, types, power in BLOCKED_DAMAGE_CARDS:
-        aura = power is None
-        subject = "enchanted creature" if aura else "this creature"
-        affected = "the first creature" if aura else "this creature"
-        text = (("Enchant creature\n" if aura else "") +
-                f"Whenever {subject} becomes blocked, you may have it deal damage equal to its power "
-                f"to target creature. If you do, {affected} assigns no combat damage this turn.")
-        cards.append({
-            "name": name, "oracle_id": oid, "type_line": types, "oracle_text": text, "mana_cost": cost,
-            "cmc": mv, "power": power, "toughness": power, "loyalty": None, "defense": None,
-            "colors": ["R"], "color_identity": ["R"], "keywords": ["Enchant"] if aura else [],
-            "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2000-02-14",
-        })
+    part = folder / "blocked-damage.json"
+    pinned = os.environ.get("QUORUNE_PINNED_CARD_DB")
+    if pinned:
+        names = [*ORIGINALS, *(name for name, _ in BLOCKED_DAMAGE_CARDS)]
+        export_fixture(Path(pinned), part, deck_paths=[], extra_names=names)
+        payload = read_card_fixture(part)
+    else:
+        payload = read_card_fixture(FIXTURES / "source-becomes-blocked-result-cards.json")
     # Same instant-speed reassignment witness as test_batch_b_attachment_reassignment.
-    cards.append({
+    payload["cards"].append({
         "oracle_id": "00000000-0000-4000-8000-000000903191", "name": "Workshop Redistribution",
         "type_line": "Instant", "mana_cost": "{1}", "cmc": 1, "colors": [], "color_identity": [],
         "layout": "normal", "released_at": "2026-01-01", "legalities": {"commander": "legal"},
         "oracle_text": "Split second\nFor each Aura and Equipment you control, you may attach it to a creature you control.",
     })
-    part = folder / "blocked-damage.json"
-    part.write_text(json.dumps({"schema_version": 1, "cards": cards, "rulings": []}), encoding="utf-8")
+    part.write_text(json.dumps(payload), encoding="utf-8")
     return part
 
 
@@ -84,7 +105,7 @@ class SourceBecomesBlockedResultTests(InheritedNativeFixture, unittest.TestCase)
             "forced-block-status-cards.json": {"Curtain of Light"},
             "additional-continuous-carriers-cards.json": {"Ornithopter"},
         }
-        parts = [FIXTURES / "source-becomes-blocked-result-cards.json", blocked_damage_fixture(folder)]
+        parts = [blocked_damage_fixture(folder)]
         for filename, names in support.items():
             selected = read_card_fixture(FIXTURES / filename)
             selected["cards"] = [row for row in selected["cards"] if row["name"] in names]
@@ -150,9 +171,15 @@ class SourceBecomesBlockedResultTests(InheritedNativeFixture, unittest.TestCase)
                 self.assertFalse(result["strict"], result)
 
     def test_blocked_damage_originals_bind_only_their_exact_attacker_and_result(self):
-        for name, oid, *_ in BLOCKED_DAMAGE_CARDS:
+        for name, oid in BLOCKED_DAMAGE_CARDS:
             with self.subTest(name=name):
                 card = self.db.lookup(name, fuzzy=False)
+                self.assertEqual(oid, card.oracle_id)
+                expected = BLOCKED_DAMAGE_RULINGS + (RIG_RULINGS if name == "Laccolith Rig" else ())
+                self.assertCountEqual(
+                    [(date, "wotc", comment) for date, comment in expected],
+                    [(r.published_at, r.source, r.comment) for r in self.db.rulings(card)],
+                )
                 bound, semantics = register_card(self.db, self.registry, name)
                 self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
                 trigger, = (p for p in semantics.programs_for_oracle(oid) if p.event == "creature.becomes_blocked")
@@ -182,6 +209,48 @@ class SourceBecomesBlockedResultTests(InheritedNativeFixture, unittest.TestCase)
         scenario.accepted_action(self, game.act, "pilot:B", {
             "action_id": "block", "blocks": {card.ref: source.ref for card in blockers},
         })
+
+    def test_rig_cast_and_warrior_each_deal_power_before_combat_damage(self):
+        # CR 303.4a, 601.2c, 608.2b and 509.3. The Aura targets a creature on
+        # cast. Both versions then target an unrelated creature at trigger placement.
+        for index, (attacker, power) in enumerate((("Grizzly Bears", 2), ("Laccolith Warrior", 3))):
+            with self.subTest(source="Laccolith Rig" if index == 0 else attacker):
+                game = self.session(76155507 + index)
+                body = self.add(game.engine, attacker)
+                body.acquired_control_turn_count = -1
+                blocker = self.add(game.engine, "Laccolith Whelp", seat="B")
+                bystander = self.add(game.engine, "Laccolith Titan", seat="C")
+                if index == 0:
+                    source = self.add(game.engine, "Laccolith Rig", zone="hand")
+                    land = self.add(game.engine, "Forest")
+                    scenario.prepare_checkpoint(self, game, source, mana={"R": 1})
+                    before = authoritative_state_hash(game.state)
+                    self.assertFalse(game.act("pilot:A", {
+                        "action_id": "cast:" + source.ref, "targets": [land.ref], "pay": "auto",
+                    }).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                    self.cast(game, "A", source, [body.ref])
+                    self.assertIsNone(self.resolve(game))
+                    attached = game.state.cards[source.object_id]
+                    self.assertEqual(("battlefield", body.object_id), (attached.zone, attached.attached_to))
+                    self.assertIn(source.object_id, game.state.cards[body.object_id].attachments)
+                else:
+                    source = body
+                    scenario.prepare_checkpoint(self, game, source)
+                self.declare_power_block(game, body, [blocker])
+                self.target(game, "A", [bystander.ref])
+                trigger, = game.state.stack
+                self.assertEqual(source.object_id, trigger.source_object_id)
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                self.assertEqual("declare_blockers", game.state.step)
+                self.assertEqual(0, game.state.cards[bystander.object_id].marked_damage)
+                scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "apply"})
+                self.assertEqual(power, game.state.cards[bystander.object_id].marked_damage)
+                self.until(game, lambda s: s.state.phase == "postcombat_main")
+                self.assertEqual("battlefield", game.state.cards[blocker.object_id].zone)
+                self.assertEqual(0, game.state.cards[blocker.object_id].marked_damage)
+                self.assertEqual(1, game.state.cards[body.object_id].marked_damage)
+                self.replay(game, load=True)
 
     def test_blocked_power_damage_replaces_both_assignments_only_if_accepted(self):
         for accept in (True, False):
@@ -338,6 +407,102 @@ class SourceBecomesBlockedResultTests(InheritedNativeFixture, unittest.TestCase)
                     self.assertEqual(3, game.state.cards[blocker.object_id].marked_damage)
                     self.assertEqual(0, game.state.cards[other.object_id].marked_damage)
                 self.replay(game, load=True)
+
+    def test_blocked_power_owner_withdrawals_deny_compilation_and_stripped_bindings(self):
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.rules.evidence_storage import read_evidence_document
+        from scripts.update_capability_evidence import discover_tests
+
+        keys = ("trigger.event.normalized_public_action", "effect.choice.optional_fixed",
+                "resolution.event_object.fixed_result", "combat.damage.participation.strike_steps")
+        originals = []
+        for name, oid, *_ in BLOCKED_DAMAGE_CARDS:
+            card = self.db.by_oracle_id(oid)
+            compiled = compile_oracle_card(card, capability_registry=self.registry, capability_profile=PROFILE)
+            self.assertEqual("exact", compiled.status, compiled.material_residuals)
+            bound, semantics = register_card(self.db, self.registry, name)
+            self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+            trigger, = (p for p in semantics.programs_for_oracle(oid) if p.event == "creature.becomes_blocked")
+            self.assertTrue(set(keys) <= set(trigger.capability_dependencies))
+            originals.append((card, trigger))
+
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
+        known = set(discover_tests(ROOT).values())
+        for key in keys:
+            changed = deepcopy(raw)
+            next(row for row in changed["capabilities"] if row["id"] == key).update(
+                status="blocked", blockers=["Blocked power damage authority withdrawn"])
+            withdrawn = build_verified_capability_registry(
+                changed, declaration_source=declarations, discovered_test_ids=known)
+            reason = "status:" + key + ":blocked"
+            self.assertIn(reason, withdrawn.closure((key,), profile=PROFILE).blockers)
+            control, _ = register_card(self.db, withdrawn, "Grizzly Bears")
+            self.assertTrue(control["strict_capability_ready"], control["blockers"])
+            for card, trigger in originals:
+                with self.subTest(owner=key, card=card.name):
+                    denied = compile_oracle_card(card, capability_registry=withdrawn, capability_profile=PROFILE)
+                    self.assertNotEqual("exact", denied.status)
+                    failures = {b for r in denied.material_residuals for b in r.blockers}
+                    self.assertTrue({reason, "capability:" + reason} & failures, failures)
+                    self.assertFalse(any("unverified" in b for b in failures), failures)
+                    deps = tuple(k for k in trigger.capability_dependencies if k != key)
+                    altered = replace(trigger, capability_dependencies=deps,
+                                      capability_closure=self.registry.closure(deps, profile=PROFILE).to_dict())
+                    result = bind_semantic_program_runtime(altered, capability_registry=self.registry, profile=PROFILE)
+                    self.assertFalse(result["strict"], result)
+                    self.assertIn("capability:undeclared_runtime_dependency:" + key, result["blockers"])
+
+    def test_blocked_power_damage_choice_live_attacker_and_assignment_mutants_are_killed(self):
+        from quorune import creature_power_damage
+        from quorune.rules import source_blocked_combat
+        from quorune.semantic_choices.optional_effect import OptionalEffectHandler
+
+        def accept():
+            game = self.session(76155509)
+            body = self.add(game.engine, "Laccolith Grunt")
+            body.acquired_control_turn_count = -1
+            blocker = self.add(game.engine, "Grizzly Bears", seat="B")
+            victim = self.add(game.engine, "Laccolith Titan", seat="C")
+            growth = self.add(game.engine, "Giant Growth", zone="hand")
+            self.add(game.engine, "Forest")
+            scenario.prepare_checkpoint(self, game, body, growth)
+            self.declare_power_block(game, body, [blocker])
+            self.target(game, "A", [victim.ref])
+            self.cast(game, "A", growth, [body.ref])
+            self.resolve_top(game)
+            self.assertEqual(5, game.engine._numeric_stat(body.object_id, "power"))
+            self.assertEqual("semantic.choice", self.resolve(game).kind)
+            scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "apply"})
+            return (game.state.cards[victim.object_id].marked_damage,
+                    game.engine._assigns_combat_damage_this_step(game.state.cards[body.object_id]))
+
+        complete = OptionalEffectHandler.complete
+        source_value = creature_power_damage._source_value
+
+        def drop_choice(handler, continuation, response, query):
+            result = complete(handler, continuation, response, query)
+            return replace(result, prepend_effects=())
+
+        def freeze_power(host, *, ref, lki, public_only=False):
+            _, snapshot = source_value(host, ref=ref, lki=lki, public_only=public_only)
+            return 2, snapshot  # Ignore the +3/+3 response after the occurrence.
+
+        def verify(outcome):
+            self.assertEqual((5, False), outcome, "blocked attacker outcome")
+
+        verify(accept())
+        for owner, symbol, mutant, outcome in (
+            (OptionalEffectHandler, "complete", drop_choice, (0, True)),
+            (creature_power_damage, "_source_value", freeze_power, (2, False)),
+            (source_blocked_combat, "suppress_assignment", lambda state, snapshot: None, (5, True)),
+        ):
+            with self.subTest(mutant=symbol), patch.object(owner, symbol, autospec=True, side_effect=mutant) as changed:
+                observed = accept()
+                changed.assert_called()
+                self.assertEqual(outcome, observed)
+                with self.assertRaisesRegex(AssertionError, "blocked attacker outcome"):
+                    verify(observed)
 
     def blocked(self, name, seed, *, reply=None, seat="B"):
         game = self.session(seed)
