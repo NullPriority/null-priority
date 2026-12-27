@@ -366,7 +366,60 @@ def _modal_empower_jace(program):
     return action, required
 
 
+def ordinal_empower_subject():
+    from ..compiler.spell_cast_predicates import (
+        FixedSpellCastController, FixedSpellCastQuality, FixedSpellCastSubject,
+    )
+
+    return FixedSpellCastSubject(
+        controller=FixedSpellCastController.SOURCE,
+        quality=FixedSpellCastQuality.NONCREATURE,
+        qualified_spell_number=1,
+    )
+
+
+ORDINAL_EMPOWER_CAPABILITY = "trigger.etb_and_first_noncreature_empower_jace"
+
+
+def ordinal_empower_dependencies():
+    ordinal = ordinal_empower_subject().qualified_ordinal_spec
+    return tuple(sorted({
+        ORDINAL_EMPOWER_CAPABILITY, EMPOWER_JACE_AMOUNT_CAPABILITY,
+        *_EMPOWER_JACE_RESULTS, *ordinal.capability_dependencies,
+        "trigger.event.normalized_spell_cast", "trigger.placement.apnap", "trigger.effect.fixed_event",
+        "library.surveil.fixed_controller", "zone.draw.library_to_hand",
+    }))
+
+
+def _ordinal_empower_action(program):
+    from ..replacement.immutable import immutable_fingerprint
+
+    if ((program.event, program.active_zone) != ("spell.cast", "battlefield")
+            or program.handlers or program.cost_schema is not None or program.trigger_limit is not None
+            or program.target_schema is not None or len(program.effects) != 1
+            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+            or EMPOWER_JACE_CAPABILITY in program.capability_dependencies
+            or DRAW_EMPOWER_MODAL_CAPABILITY in program.capability_dependencies
+            or immutable_fingerprint(program.event_condition or {})
+            != immutable_fingerprint(ordinal_empower_subject().event_condition)):
+        raise ValueError("Empower requires the original first noncreature spell cast by this controller")
+    action = empower_jace_instruction(program.effects[0])
+    required = ordinal_empower_dependencies()
+    if action.amount != 1 or program.ability_id != "trigger:front:n2":
+        raise ValueError("The qualified spell trigger requires its own one-counter authority")
+    expected = [(f"ability:granted:front:n2:token:{slot}", price) for slot, price in enumerate((-1, -3), 1)]
+    from ..ability_fragments import ability_fragment_from_dict
+    from ..replacement.immutable import thaw_value
+
+    children = (ability_fragment_from_dict(raw) for raw in thaw_value(action.token["ability_fragments"]))
+    if [(child.ability_id, child.loyalty_delta) for child in children] != expected:
+        raise ValueError("The first-spell token must retain the printed loyalty slots and costs")
+    return action, required
+
+
 def _empower_jace_action(program):
+    if program.event == "spell.cast" or ORDINAL_EMPOWER_CAPABILITY in program.capability_dependencies:
+        return _ordinal_empower_action(program)
     if program.target_schema is not None:
         return _modal_empower_jace(program)
     action = empower_jace_instruction(program.effects[0])
@@ -374,16 +427,20 @@ def _empower_jace_action(program):
 
 
 def empower_jace_runtime_dependencies(program):
-    if (not {EMPOWER_JACE_CAPABILITY, EMPOWER_JACE_AMOUNT_CAPABILITY, DRAW_EMPOWER_MODAL_CAPABILITY}
+    if (not {EMPOWER_JACE_CAPABILITY, EMPOWER_JACE_AMOUNT_CAPABILITY, DRAW_EMPOWER_MODAL_CAPABILITY,
+             ORDINAL_EMPOWER_CAPABILITY}
             .intersection(program.capability_dependencies)
             and not contains_nested_key((program.effects, program.target_schema), EMPOWER_JACE_FIELD)):
         return ()
-    if program.target_schema is None and (
+    if program.target_schema is None and program.event != "spell.cast" and (
             len(program.effects) != 1 or (program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
             or program.handlers or program.event_condition is not None
             or program.cost_schema is not None or program.trigger_limit is not None):
         raise ValueError("Empower Jace requires one original untargeted entry trigger")
     action, required = _empower_jace_action(program)
+    if (program.event == "permanent.enter.self"
+            and EMPOWER_JACE_AMOUNT_CAPABILITY in program.capability_dependencies):
+        raise ValueError("The ordinal amount cannot authorize an entry trigger")
     if any(child.semantic_key != f"{program.oracle_id}:{child.ability_id}" for child in action.abilities):
         raise ValueError("Empower Jace token abilities must be owned by their compiled blueprint")
     return required
@@ -405,6 +462,36 @@ def bind_empower_jace(host, item, effect):
     action = empower_jace_instruction(effect, player=player, source=source, runtime=True)
     if program.target_schema is not None and tuple(item.modes) != ("mode_1",):
         raise ValueError("Only the selected draw mode may empower Jace")
+    if program.event == "spell.cast":
+        from ..errors import StateInvariantError
+        from ..stack_resolution import live_resolution_item
+        from .spell_history_ordinals import qualified_spell_cast_number
+
+        # A scoped resolution item may be a view. Its copy marker must agree with
+        # the live trigger even after the original spell or copy parent departs.
+        try:
+            live = live_resolution_item(host, item.ref)
+        except StateInvariantError as exc:
+            raise ValueError("Empower requires one live cast trigger") from exc
+        if (live.stack_id != item.stack_id or live.kind != item.kind
+                or live.semantic_key != item.semantic_key or live.controller != item.controller
+                or live.source_object_id != item.source_object_id
+                or any(live.context.get(field) != item.context.get(field) for field in (
+                    "copied_from_stack", "controller", "player", "logical_object_id", "stack",
+                ))):
+            raise ValueError("Empower lost the live trigger or copy identity")
+        ordinal = ordinal_empower_subject().qualified_ordinal_spec.to_condition()
+        context = item.context
+        caster = context.get("controller")
+        copied = context.get("copied_from_stack")
+        if (item.kind not in {"triggered_ability", "triggered_ability_copy"}
+                or item.targets or item.modes or context.get("event") != "spell.cast"
+                or caster != context.get("player")
+                or ("copied_from_stack" in context and (type(copied) is not str or not copied or copied == item.ref))
+                or (item.kind == "triggered_ability_copy" and not copied)
+                or (not copied and item.controller != caster)
+                or qualified_spell_cast_number(host.state, ordinal, context) != 1):
+            raise ValueError("Empower lost the original first qualifying committed cast")
     admitted, _ = _empower_jace_action(program)
     if action.token != admitted.token or action.amount != admitted.amount:
         raise ValueError("Empower Jace changed its original token definition or amount")
