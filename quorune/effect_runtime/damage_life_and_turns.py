@@ -786,6 +786,26 @@ def _apply_counter_stack(
 
 
 
+def _apply_turn_reversal(host, effect, *, actor, operation, reason):
+    from ..compiler.extra_turn_templates import TURN_REVERSAL_OPERATION
+    from ..semantic_runtime.turn_direction import commit_turn_reversal
+    from ..turn_direction import ReverseTurnOrderIntent
+
+    fields = {"op", "version", "stack_ref", "source_id", "source_logical_id"}
+    if (operation != TURN_REVERSAL_OPERATION or set(effect) != fields or effect["op"] != operation
+            or type(effect["version"]) is not int or effect["version"] != 1
+            or type(actor) is not str or not actor
+            or type(effect["stack_ref"]) is not str or not effect["stack_ref"]
+            or (effect["source_id"] is None) != (effect["source_logical_id"] is None)
+            or any(value is not None and (type(value) is not str or not value)
+                   for value in (effect["source_id"], effect["source_logical_id"]))):
+        raise GameRuleError("Invalid bound turn reversal")
+    intent = ReverseTurnOrderIntent(
+        actor, effect["stack_ref"], effect["source_id"], effect["source_logical_id"],
+    )
+    return commit_turn_reversal(host, intent)
+
+
 def _apply_extra_turn(
     host: Any,
     effect: Mapping[str, Any],
@@ -1361,6 +1381,7 @@ HANDLERS = {
     'suppress_source_combat_damage': _apply_suppress_source_combat_damage,
     'energy': _apply_energy,
     'extra_turn': _apply_extra_turn,
+    'reverse_turn_order': _apply_turn_reversal,
     'grant_ability_marker': _apply_grant_ability_marker,
     'grant_ability_fragment': _apply_grant_ability_fragment,
     'protection_from_everything_until_next_turn': _apply_protection_from_everything_until_next_turn,
