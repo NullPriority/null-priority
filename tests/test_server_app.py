@@ -584,7 +584,7 @@ class ServerApplicationTests(unittest.TestCase):
         with patch("server.account_routes.exchange_discord_identity",
                    return_value=DiscordIdentity("123456789012345678", "Discord nickname")) as exchange:
             malformed = self.client.get(provider + "/callback",
-                params={"code": "fake-code", "state": "Ã©" * len(first_state)}, follow_redirects=False)
+                params={"code": "fake-code", "state": "é" * len(first_state)}, follow_redirects=False)
             self.assertEqual(422, malformed.status_code)
             self.assertEqual("no-store", malformed.headers["Cache-Control"])
             self.assertEqual("no-referrer", malformed.headers["Referrer-Policy"])
@@ -1638,7 +1638,7 @@ class ServerApplicationTests(unittest.TestCase):
 
         self.assertEqual(503, upload().status_code)
         # A controlled reader returns the transcript of only the received sanitized pixels.
-        transcript = (title, "Mountain", "Basic Land â€” Mountain", "({T}: Add {R}.)")
+        transcript = (title, "Mountain", "Basic Land — Mountain", "({T}: Add {R}.)")
         reader = Mock(return_value=PortraitReading(digest, (50, 70), transcript))
         with patch("server.deck_artwork_routes.windows_portrait_reader", return_value=reader):
             self.restart_client()
@@ -1799,7 +1799,7 @@ class ServerApplicationTests(unittest.TestCase):
                          self.client.get(first_path + "/status", headers=auth).json())
         first_image = self.client.get(first_path + "/image", headers=auth).json()
         self.assertEqual(fitted_draft, base64.b64decode(first_image["png"]))
-        self.assertIn("63 Ã— 88 mm print trim", provider.edit_full_card.call_args.kwargs["prompt"])
+        self.assertIn("63 × 88 mm print trim", provider.edit_full_card.call_args.kwargs["prompt"])
         self.assertEqual(409, self.client.put(first_path + "/review", headers=auth, json={
             **revision, "approved": True, **review, "image_sha256": first_image["image_sha256"],
         }).status_code)
@@ -1902,7 +1902,7 @@ class ServerApplicationTests(unittest.TestCase):
 
         face = {
             "name": "Reaper King", "mana_cost": "{2/W}{2/U}{2/B}{2/R}{2/G}",
-            "type_line": "Legendary Artifact Creature â€” Scarecrow", "power": "6", "toughness": "6",
+            "type_line": "Legendary Artifact Creature — Scarecrow", "power": "6", "toughness": "6",
             "loyalty": None, "defense": None, "colors": [], "index": 0, "count": 1,
             "oracle_text": "({2/W} can be paid with any two mana or with {W}. This card's mana value is 10.)\n"
                            "Other Scarecrow creatures you control get +1/+1.\n"
@@ -1918,7 +1918,7 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertTrue(_transcript_matches(rows, PrintedCardFace.from_view(face), name))
         for position, replacement in (
             (0, "Sung Jinwoo, Shadow Monarch 3* 26 2' 29"), (1, "Reaper Queen"),
-            (2, "Legendary Artifact Creature â€” Wizard"),
+            (2, "Legendary Artifact Creature — Wizard"),
             (3, "( 2* can be paid with any ten mana or with * ."), (4, "This card's mana value is 11.)"),
             (5, "Other Scarecrow creatures you control get +1/+0."), (7, "destroy target land."), (8, "6/8"),
         ):
@@ -1966,7 +1966,7 @@ class ServerApplicationTests(unittest.TestCase):
         ):
             self.assertFalse(_transcript_matches((*header, *lower), expected, long_name))
 
-        sliver = PrintedCardFace.from_view({**vanilla, "type_line": "Legendary Creature â€” Sliver"})
+        sliver = PrintedCardFace.from_view({**vanilla, "type_line": "Legendary Creature — Sliver"})
         for printed in ("[Legendary Creature/Sliver]", "[LEGENDARY CREATURE / SLIVER]"):
             self.assertTrue(_transcript_matches((*alternate_lines, "Reaper King 3O", printed, "6/6"),
                                                 sliver, long_name))
@@ -1975,7 +1975,7 @@ class ServerApplicationTests(unittest.TestCase):
                                                  sliver, long_name))
 
         isolated = PrintedCardFace.from_view({**vanilla, "mana_cost": "{2}",
-                                             "type_line": "Artifact Creature â€” Shapeshifter"})
+                                             "type_line": "Artifact Creature — Shapeshifter"})
         scanned = ("Cyber Dragon", "Reaper King", "ARTIFACT CREATURE/SHAPESHIFTER]", "6/6")
         self.assertFalse(_transcript_matches(scanned, isolated, "Cyber Dragon"))
         self.assertTrue(_transcript_matches(scanned, isolated, "Cyber Dragon", review_isolated_mana=True))
@@ -1987,7 +1987,7 @@ class ServerApplicationTests(unittest.TestCase):
             self.assertFalse(_transcript_matches(altered, isolated, "Cyber Dragon", review_isolated_mana=True))
 
         colored = PrintedCardFace.from_view({**vanilla, "mana_cost": "{W}{U}{B}{R}{G}",
-                                            "type_line": "Legendary Creature â€” Sliver"})
+                                            "type_line": "Legendary Creature — Sliver"})
         self.assertTrue(_transcript_matches((*[line.upper() for line in alternate_lines], "OOOAOO", "REAPER KING",
                                             "[LEGENDARY CREATURE/SLIVER]", "6/6"), colored, long_name))
         self.assertFalse(_transcript_matches(("BLUE-EYES BLACK DRAGON,", "THE WHITE PHANTOM BEAST", "OOOAOO",
@@ -4008,8 +4008,8 @@ class ServerApplicationTests(unittest.TestCase):
             ("Persistent Petitioners", 2, "Island", "Azami, Lady of Scrolls", 200),
             ("Seven Dwarves", 7, "Mountain", "Krenko, Tin Street Kingpin", 200),
             ("Seven Dwarves", 8, "Mountain", "Krenko, Tin Street Kingpin", 409),
-            ("NazgÃ»l", 9, "Swamp", "Drana, Kalastria Bloodchief", 200),
-            ("NazgÃ»l", 10, "Swamp", "Drana, Kalastria Bloodchief", 409),
+            ("Nazgûl", 9, "Swamp", "Drana, Kalastria Bloodchief", 200),
+            ("Nazgûl", 10, "Swamp", "Drana, Kalastria Bloodchief", 409),
         )
         for name, copies, land, commander, status in cases:
             with self.subTest(card=name, copies=copies):
@@ -4242,7 +4242,7 @@ class ServerApplicationTests(unittest.TestCase):
                     ORDER BY published_at, source, comment LIMIT 1
                 )
                 """,
-                ("â€™", "'", rollick, "â€™"),
+                ("’", "'", rollick, "’"),
             ).rowcount
             self.assertEqual(1, changed)
             connection.execute(
@@ -4568,7 +4568,7 @@ class ServerApplicationTests(unittest.TestCase):
         wrong_printing = "7f9f2728-b8fc-4f26-a9cf-bd93213c5650"
         bird_oracle = "ee6f463c-5dd3-4a1d-8543-7f7cf7f27f48"
         producer_oracle = "1c9834c6-1f60-48ba-8e2f-f5188b862934"
-        token_type = "Token Creature â€” Bird"
+        token_type = "Token Creature — Bird"
         bulk = tmp_path / "oracle-cards.jsonl"
         bulk.write_text("\n".join(json.dumps(row) for row in [
             {"id": printing, "oracle_id": bird_oracle, "name": "Bird", "layout": "token", "type_line": token_type},
@@ -7886,7 +7886,7 @@ class WindowsOcrOutputTests(unittest.TestCase):
 
         if os.name != "nt":
             self.skipTest("Windows OCR worker process")
-        payload = {"width": 32, "height": 32, "lines": [{"text": "cafÃ©", "x": 0, "y": 0}]}
+        payload = {"width": 32, "height": 32, "lines": [{"text": "café", "x": 0, "y": 0}]}
         encoded = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         child_program = '''
 import os, sys, time

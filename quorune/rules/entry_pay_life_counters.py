@@ -107,7 +107,7 @@ def validate_child(effect: Mapping) -> None:
 
 
 def matches_clause(text: str) -> bool:
-    normalized = " ".join(text.replace("Ã¢â‚¬â„¢", "'").split())
+    normalized = " ".join(text.replace("’", "'").split())
     return (
         re.fullmatch(
             r"whenever another creature you control enters, you may pay life equal to its power\. "

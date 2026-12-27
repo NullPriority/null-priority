@@ -1457,6 +1457,13 @@ runpy.run_path(path, run_name='__main__')
         self.assertIn("build-ci --output local/pr-compact-db/test-ci.sqlite3", plan)
         self.assertIn("${{ steps.compact_db_artifact.outputs.artifact-id }}", plan)
         self.assertNotIn("\n  windows_full:", workflow)
+        certification = workflow.split("\n  windows_certification:\n", 1)[1].split("\n  browser:\n", 1)[0]
+        needs = certification.split("needs: [", 1)[1].split("]", 1)[0].split(", ")
+        payload = certification.split("CI_WINDOWS_NEEDS_JSON: >-", 1)[1].split("\n        run:", 1)[0]
+        self.assertEqual(
+            {job: {"result": "${{ needs." + job + ".result }}"} for job in needs},
+            json.loads(payload),
+        )
         for consumer in (windows, artifact_verification):
             self.assertIn("needs: plan", consumer)
         self.assertIn(

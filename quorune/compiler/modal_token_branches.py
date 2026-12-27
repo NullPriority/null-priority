@@ -12,7 +12,7 @@ def other_attacker_token_mode(header, body):
     from ..rules.other_attacker_token_modes import CREATURE_COUNT, MAXIMUM_POWER, MECHANIC, other_attacker_token_result
     from .token_templates import fixed_token_creation_effect_template
 
-    if header.casefold() != "whenever you attack, choose one â€”":
+    if header.casefold() != "whenever you attack, choose one —":
         return None
     normalized = " ".join(body.casefold().split())
     if normalized == (
