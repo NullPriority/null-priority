@@ -52,47 +52,6 @@
       "source": "p2_wire_sa_15"
     },
     {
-      "handler_id": "sa-16-planeswalkers-mischief",
-      "card_name": "Planeswalker's Mischief",
-      "face_name": "Planeswalker's Mischief",
-      "nodes": [
-        {
-          "match": {
-            "equals": "{3}{U}: Target opponent reveals a card at random from their hand. If it's an instant or sorcery card, exile it. You may cast it without paying its mana cost for as long as it remains exiled. At the beginning of the next end step, if you haven't cast it, return it to its owner's hand. Activate only as a sorcery."
-          },
-          "kind": "activated_ability",
-          "active_zone": "battlefield",
-          "event": null,
-          "template_id": "p2-sa-16-planeswalkers-mischief-v1",
-          "effects": [
-            {
-              "op": "p2_sa_16_planeswalkers_mischief",
-              "p2_sa_16_version": 1
-            }
-          ],
-          "mechanics": [
-            "sorcery-activation",
-            "random-hand-reveal",
-            "delayed-end-step-return"
-          ],
-          "capability_deps": [
-            "activated.sorcery.random_opponent_hand_exile_free_cast_return",
-            "activation.permission.public_battlefield",
-            "hand.look.random_target_player",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap"
-          ],
-          "lowerable": false,
-          "reason": "Planeswalker's Mischief requires a sorcery-speed random opponent hand reveal that exiles instants/sorceries for free casting with an end-step return.",
-          "node_id": "front:n1",
-          "preserve_fields": [
-            "event_condition"
-          ]
-        }
-      ],
-      "source": "p2_wire_sa_16"
-    },
-    {
       "handler_id": "sa-17-space-beleren",
       "card_name": "Space Beleren",
       "face_name": "Space Beleren",

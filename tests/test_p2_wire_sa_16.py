@@ -25,7 +25,14 @@ MASTER_OF_PREDICAMENTS_CAPS: tuple[str, ...] = (
     "trigger.effect.fixed_event", "trigger.event.normalized_damage", "trigger.placement.apnap",
 )
 PLANESWALKERS_MISCHIEF_CAPABILITY = 'activated.sorcery.random_opponent_hand_exile_free_cast_return'
-PLANESWALKERS_MISCHIEF_CAPS: tuple[str, ...] = ('activated.sorcery.random_opponent_hand_exile_free_cast_return', 'activation.permission.public_battlefield', 'hand.look.random_target_player', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+PLANESWALKERS_MISCHIEF_CAPS: tuple[str, ...] = (
+    'activated.sorcery.random_opponent_hand_exile_free_cast_return',
+    'target.revalidate_resolution',
+    'trigger.placement.apnap',
+    'zone.change.destination_replacement',
+    'zone.linked_exile_return.fixed',
+    'casting.permission.one_shot_exile_without_mana',
+)
 PSYCHIC_BATTLE_CAPABILITY = 'trigger.targets_chosen.clash_greatest_mv_change_targets'
 PSYCHIC_BATTLE_CAPS: tuple[str, ...] = (
     PSYCHIC_BATTLE_CAPABILITY, "trigger.effect.fixed_event", "trigger.placement.apnap",
@@ -88,7 +95,7 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] 
         "Planeswalker's Mischief",
         PLANESWALKERS_MISCHIEF_CAPABILITY,
         tuple(c for c in PLANESWALKERS_MISCHIEF_CAPS if c != PLANESWALKERS_MISCHIEF_CAPABILITY),
-        ("118.9", "406.5", "513.1", "602.2", "602.5d", "603.7", "701.16"),
+        ("118.9", "406.5", "513.1", "602.2", "602.5d", "603.7", "701.20a"),
     ),
     (
         "Psychic Battle",
@@ -132,10 +139,10 @@ class P2WireSA16CompilerTests(unittest.TestCase):
 
     def test_p2_wire_sa_16_handlers_discovered(self) -> None:
         assert_p2_handlers_discovered(
-            self, discover_p2_face_handlers, "p2_wire_sa_16", set(FAMILY_CARDS) - {"Shared Fate", "Fatespinner", "Master of Predicaments", "Psychic Battle", "Inniaz, the Gale Force"}
+            self, discover_p2_face_handlers, "p2_wire_sa_16", set(FAMILY_CARDS) - {"Shared Fate", "Fatespinner", "Master of Predicaments", "Psychic Battle", "Inniaz, the Gale Force", "Planeswalker's Mischief"}
         )
         registered = {name for handler in discover_p2_face_handlers() for name in handler.face_names}
-        self.assertFalse(registered.intersection({"Shared Fate", "Fatespinner", "Master of Predicaments", "Psychic Battle", "Inniaz, the Gale Force"}))
+        self.assertFalse(registered.intersection({"Shared Fate", "Fatespinner", "Master of Predicaments", "Psychic Battle", "Inniaz, the Gale Force", "Planeswalker's Mischief"}))
 
     def test_p2_wire_sa_16_all_cards_exact_with_caps(self) -> None:
         for card_name in FAMILY_CARDS:
@@ -335,6 +342,29 @@ class P2WireSA16CompilerTests(unittest.TestCase):
                 dependencies(replace(pump, **changed))
 
     def test_p2_wire_sa_16_preserves_exact_nodes_untouched(self) -> None:
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+
+        record = self.db.lookup("Planeswalker's Mischief")
+        options = dict(capability_registry=self.reg_with_caps, capability_profile="commander_review")
+        face, = compile_oracle_card(record, **options).faces
+        node, = face.nodes
+        self.assertEqual(("front:n1", "activated_ability", "battlefield", record.oracle_text),
+                         (node.node_id, node.kind, node.active_zone, node.text))
+        self.assertTrue(node.exact and node.lowerable)
+        self.assertEqual("random-hand-exile-free-cast-return-v1", node.template_id)
+        self.assertTrue(set(PLANESWALKERS_MISCHIEF_CAPS) <= set(node.capability_dependencies))
+        self.assertNotIn("hand.look.random_target_player", node.capability_dependencies)
+        instruction, = node.effects
+        self.assertEqual("reveal_random_hand_exile_cast", instruction["op"])
+        activation, = [program for program in generated_programs(self.db, record, **options)
+                       if program.event == "activate" and PLANESWALKERS_MISCHIEF_CAPABILITY in program.capability_dependencies]
+        self.assertEqual("battlefield", activation.active_zone)
+        self.assertFalse(activation.requires_arbiter)
+        self.assertEqual(node.template_id, activation.provenance["template_id"])
+        self.assertTrue(bind_semantic_program_runtime(
+            activation, capability_registry=self.reg_with_caps, profile="commander_review",
+        )["strict"])
+
         for card_name in ("Inniaz, the Gale Force", "Master of Predicaments"):
             record = self.db.lookup(card_name)
             ir = compile_oracle_card(

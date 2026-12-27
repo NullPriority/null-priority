@@ -985,6 +985,10 @@ def _activated_search_and_sequence_effect(
 
 
 def _compiled_activation_payload(ability, *, card_name, type_line, effect_template, public_timing, source_line):
+    from ..rules.random_hand_exile_cast import template as random_hand_exile_template
+
+    if (result := random_hand_exile_template(ability, source_line=source_line, public_timing=public_timing)) is not None:
+        return ability, *result, ()
     from .activation_paid_sacrifice_results import compile_activation_result
     from .hand_or_top_reveal_activation import hand_or_top_reveal_activation
     from .revealed_hand_land_entry import compiled_activated_self_zone_move
@@ -1177,8 +1181,10 @@ def activated_oracle_node(
         capability_profile=capability_profile,
     )
     from ..rules.opponents_only_activations import activation_gate as opponents_only_gate
+    from ..rules.random_hand_exile_cast import activation_gate as random_hand_exile_gate
     gate = (
-        opponents_only_gate(**effect_scope)
+        random_hand_exile_gate(**effect_scope)
+        or opponents_only_gate(**effect_scope)
         or activated_result_dependency_gate(**effect_scope)
         or _activated_effect_dependency_gate(**effect_scope, trusted_mechanics=trusted_mechanics)
     )
