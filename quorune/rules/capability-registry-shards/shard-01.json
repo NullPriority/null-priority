@@ -4545,7 +4545,8 @@
       "interaction_tests": [
         "test_resolution_cohort_and_incarnations",
         "test_stacked_grants_and_cleanup",
-        "test_flying_and_blockers"
+        "test_flying_and_blockers",
+        "test_copied_trigger_chooses_independently_and_both_grants_expire"
       ],
       "multiplayer_tests": [
         "test_own_opposing_and_extra_combat",

@@ -4569,60 +4569,107 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "The third ability has no execution authority in traditional or commander_duel. The two mana abilities have independent contracts.",
+          "An illegal or returned target produces no token. This ability does not require a successful exile and does not modify the source."
         ],
         "inputs": [
-          "Compiled card program node gated by activated.sorcery.exile_mv_x_creature_create_zombie_copy and its trusted dependencies."
+          "Announce a nonnegative integer X and target exactly one creature card with that mana value in your graveyard before paying costs.",
+          "Revalidate the same target incarnation at resolution. Use its copiable values before the move."
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_b36_all_cards_exact_with_caps, test_p2_wire_b36_fail_closed_without_caps_or_none, test_p2_wire_b36_ruling_lazotep_quarry_copiable_overrides."
+          "Create one token under your control, subject to token and entry replacements. Its copiable exceptions set power and toughness to 4/4, replace its colors with black and replace its creature types with Zombie. Other card types and applicable abilities remain."
         ],
-        "summary": "Hub-verified P2 wiring capability activated.sorcery.exile_mv_x_creature_create_zombie_copy (P2_wire_b36_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "In commander_review, activate only as a sorcery. Pay {X}{2}, tap the source and sacrifice a Desert you control, which may be that source. Target a creature card with mana value X in your graveyard. On resolution, if the target is still legal, attempt to exile it and create a copy token even if a replacement redirects the move."
       },
       "blockers": [],
       "dependencies": [
+        "activation.mana_cost.announced_x",
+        "activation.selected_zone_change.fixed",
         "card.exile.public_graveyard",
+        "card.exile.public_graveyard_fixed_creature_token",
+        "card.exile.public_graveyard_token_copy",
+        "target.revalidate_resolution",
         "token.creation.fixed_copy",
+        "token.creation.quantity_replacement",
         "zone.change.destination_replacement"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (card.exile.public_graveyard, token.creation.fixed_copy, zone.change.destination_replacement) are trusted and Hub-verified fail-closed gates passed in P2_wire_b36_capabilities.json.",
+      "dependency_fail_closed_rationale": "Withdrawal of the typed capability or any required dependency must block strict binding before the first game action.",
       "dependency_fail_closed_status": "passed",
       "id": "activated.sorcery.exile_mv_x_creature_create_zombie_copy",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sb_2",
-        "quorune.rules.p2_b36.lazotep_quarry_can_activate_eternalize",
-        "quorune.rules.p2_b36.build_lazotep_zombie_copy_token",
-        "quorune.rules.p2_b36.resolve_lazotep_quarry_eternalize"
+        "quorune.activation_x.validate_desert_copy_cost",
+        "quorune.compiler.graveyard_exile_token_templates.announced_desert_copy_template",
+        "quorune.rules.graveyard_exile_tokens.graveyard_exile_token_node_capabilities",
+        "quorune.rules.graveyard_exile_tokens.graveyard_exile_token_runtime_dependencies",
+        "quorune.compiler.activated_effect_gates._graveyard_activation_gate",
+        "quorune.rules.activation.graveyard_copy.bind_activation_targets",
+        "quorune.rules.activation.graveyard_copy.has_exact_announced_activation_target",
+        "quorune.rules.announced_graveyard_copy.is_announced_graveyard_token_copy_program"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b36_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "The sealed control must distinguish the original Lazotep Quarry source and typed instruction from altered descriptors or withdrawn prerequisites.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_b36_ruling_lazotep_quarry_copiable_overrides"
+        "test_p2_wire_b36_ruling_lazotep_quarry_copiable_overrides",
+        "test_desertcopy_copied_activation",
+        "test_desertcopy_revalidate_and_exile"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_b36_ruling_lazotep_quarry_copiable_overrides"
+        "test_p2_wire_b36_ruling_lazotep_quarry_copiable_overrides",
+        "test_desertcopy_exact_mana_value"
       ],
       "negative_tests": [
-        "test_p2_wire_b36_fail_closed_without_caps_or_none"
+        "test_p2_wire_b36_fail_closed_without_caps_or_none",
+        "test_desertcopy_binding_controls",
+        "test_desertcopy_desert_cost",
+        "test_desertcopy_sorcery_window",
+        "test_desertcopy_replaced_destination"
       ],
       "official_rules": [
+        "106.1",
+        "107.3",
         "107.3b",
+        "107.3g",
+        "111.1",
+        "111.3",
+        "115.1c",
+        "202.3",
+        "202.3e",
+        "205.3",
         "307.5",
+        "400.7",
         "602.2",
+        "602.5d",
+        "603.6a",
+        "605.1a",
+        "605.3",
+        "608.2b",
+        "608.2c",
+        "608.2h",
+        "609.3",
+        "614.12",
         "707.2",
+        "707.5",
+        "707.9",
+        "707.9a",
         "707.9b",
         "707.9d"
       ],
       "positive_tests": [
         "test_p2_wire_b36_all_cards_exact_with_caps",
-        "test_p2_wire_b36_ruling_lazotep_quarry_copiable_overrides"
+        "test_p2_wire_b36_ruling_lazotep_quarry_copiable_overrides",
+        "test_desertcopy_creature_mana",
+        "test_desertcopy_tap_colorless",
+        "test_desertcopy_copied_entry",
+        "test_desertcopy_copy_exceptions_and_recursion"
       ],
       "privacy_tests": [
-        "test_p2_wire_b36_fail_closed_without_caps_or_none"
+        "test_p2_wire_b36_fail_closed_without_caps_or_none",
+        "test_desertcopy_exact_mana_value"
       ],
       "replay_tests": [
         "test_p2_wire_b36_all_cards_exact_with_caps",
-        "test_p2_wire_b36_ruling_lazotep_quarry_copiable_overrides"
+        "test_p2_wire_b36_ruling_lazotep_quarry_copiable_overrides",
+        "test_desertcopy_rollback_and_replay"
       ],
       "required_evidence": [
         "positive",
@@ -4634,11 +4681,9 @@
       ],
       "status": "trusted",
       "supported_profiles": [
-        "traditional",
-        "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -23091,59 +23136,97 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Payments for other objects, other incarnations, unrelated changes in life and prohibited payments"
         ],
         "inputs": [
-          "Compiled card program node gated by artifact.etb_pay_any_life_linked_token_factory and its trusted dependencies."
+          "A legal payment by the entering controller and a paid four-mana tap activation"
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_18_all_cards_exact_with_caps, test_p2_wire_sa_18_fail_closed_without_caps_or_none, test_p2_wire_sa_18_ruling_phyrexian_processor."
+          "A source-incarnation payment used by the activation and by each copy of that activation"
         ],
-        "summary": "Hub-verified P2 wiring capability artifact.etb_pay_any_life_linked_token_factory (P2_wire_sa_18_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "As the artifact enters, record the amount of life actually paid. Its activated ability creates one black Phyrexian Minion with that power and toughness."
       },
       "blockers": [],
       "dependencies": [
-        "token.creation.fixed_definition",
-        "zone.change.destination_replacement"
+        "life.change.effect",
+        "token.creation.fixed_definition"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (token.creation.fixed_definition, zone.change.destination_replacement) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_18_capabilities.json.",
+      "dependency_fail_closed_rationale": "Withdrawal of the typed capability or any required dependency must block strict binding before the first game action.",
       "dependency_fail_closed_status": "passed",
       "id": "artifact.etb_pay_any_life_linked_token_factory",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_15_28",
-        "quorune.rules.p2_sa_18.record_phyrexian_processor_life_paid",
-        "quorune.rules.p2_sa_18.create_phyrexian_processor_token"
+        "quorune.compiler.entry_pay_life_counters.linked_life_nodes",
+        "quorune.compiler.entry_pay_life_counters.linked_life_face_nodes",
+        "quorune.rules.entry_pay_life_counters.linked_program_dependencies",
+        "quorune.effect_runtime.life_effects.prepare_linked_entry_payment",
+        "quorune.effect_runtime.life_effects.commit_linked_entry_payment",
+        "quorune.semantic_runtime.entry_designations.LinkedLifeEntryHandler",
+        "quorune.semantic_runtime.entry_designations.commit_linked_entry_life",
+        "quorune.rules.activation.commit._pay_and_publish_activation",
+        "quorune.semantic_runtime.stack_instruction_preparation._linked_life_token"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_18_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "The sealed control must distinguish the original Phyrexian Processor source and typed instruction from altered descriptors or withdrawn prerequisites.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_18_ruling_phyrexian_processor"
+        "test_p2_wire_sa_18_ruling_phyrexian_processor",
+        "test_processor_ability_copy_and_counter",
+        "test_processor_permanent_copy",
+        "test_processor_quantity_replacement",
+        "test_processor_removal_and_reentry",
+        "test_processor_two_sources_and_other_payments",
+        "test_processor_zero_toughness_and_boost"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_18_ruling_phyrexian_processor"
+        "test_p2_wire_sa_18_ruling_phyrexian_processor",
+        "test_processor_control_and_blink",
+        "test_processor_controller_and_replacement"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_18_fail_closed_without_caps_or_none"
+        "test_p2_wire_sa_18_fail_closed_without_caps_or_none",
+        "test_processor_changed_text_and_withdrawal",
+        "test_processor_countered_or_redirected",
+        "test_processor_cost_and_tap",
+        "test_processor_life_denial",
+        "test_processor_malformed_amounts"
       ],
       "official_rules": [
         "111.1",
         "111.3",
         "118.3",
         "119.4",
+        "400.7",
+        "602.2",
+        "603.1",
+        "603.2",
+        "603.3",
+        "603.3a",
+        "603.3b",
         "607.2d",
+        "608.2c",
+        "608.2d",
+        "614.12",
         "614.1c",
-        "614.12"
+        "704.4",
+        "704.5a",
+        "704.5f",
+        "707.10"
       ],
       "positive_tests": [
         "test_p2_wire_sa_18_all_cards_exact_with_caps",
-        "test_p2_wire_sa_18_ruling_phyrexian_processor"
+        "test_p2_wire_sa_18_ruling_phyrexian_processor",
+        "test_processor_original_and_spans",
+        "test_processor_cast_and_direct_entry",
+        "test_processor_size_color_and_types",
+        "test_processor_zero_and_full"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_18_fail_closed_without_caps_or_none"
+        "test_p2_wire_sa_18_fail_closed_without_caps_or_none",
+        "test_processor_authority_and_privacy"
       ],
       "replay_tests": [
         "test_p2_wire_sa_18_all_cards_exact_with_caps",
-        "test_p2_wire_sa_18_ruling_phyrexian_processor"
+        "test_p2_wire_sa_18_ruling_phyrexian_processor",
+        "test_processor_rollback_and_replay"
       ],
       "required_evidence": [
         "positive",
@@ -23159,7 +23242,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -64437,7 +64520,8 @@
         "test_manifestpile_replacement_and_observer_order",
         "test_manifestpile_same_object_and_attachment_lifetime",
         "test_manifestpile_morph_dfc_and_lost_abilities",
-        "test_manifestpile_reveal_return_and_player_exit"
+        "test_manifestpile_reveal_return_and_player_exit",
+        "test_manifestpile_competing_entry_orders"
       ],
       "multiplayer_tests": [
         "test_p2_wire_combat_decl_jeskai_rulings",

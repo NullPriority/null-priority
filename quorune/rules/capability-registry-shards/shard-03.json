@@ -13569,57 +13569,94 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Uncast copies, noncreature spells, spells cast by other players and token creation replacement effects"
         ],
         "inputs": [
-          "Compiled card program node gated by static.spell_grant.controlled_creatures_demonstrate and its trusted dependencies."
+          "A current static grant, a qualifying creature spell cast and a controller decision when the trigger resolves"
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_b42_all_cards_exact_with_caps, test_p2_wire_b42_fail_closed_without_caps_or_none, test_p2_wire_b42_ruling_lecturer_bogbonder_and_showdown."
+          "A controller copy followed by an opponent copy, preserving the original spell choices and legal retargeting"
         ],
-        "summary": "Hub-verified P2 wiring capability static.spell_grant.controlled_creatures_demonstrate (P2_wire_b42_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "Grant demonstrate to creature spells cast by the permanent’s controller. Each instance triggers independently and copies the original spell for its controller and a chosen opponent if accepted."
       },
       "blockers": [],
       "dependencies": [
         "keyword.demonstrate.intrinsic",
-        "token.creation.fixed_copy",
+        "stack.copy.cast_event_spell",
+        "trigger.effect.fixed_event",
+        "trigger.event.normalized_spell_cast",
         "trigger.placement.apnap"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (keyword.demonstrate.intrinsic, token.creation.fixed_copy, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_b42_capabilities.json.",
+      "dependency_fail_closed_rationale": "Withdrawal of the typed capability or any required dependency must block strict binding before the first game action.",
       "dependency_fail_closed_status": "passed",
       "id": "static.spell_grant.controlled_creatures_demonstrate",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sb_2",
-        "quorune.rules.p2_b42.grants_demonstrate",
-        "quorune.rules.p2_b42.resolve_demonstrate_trigger"
+        "quorune.compiler.demonstrate_nodes.battlefield_demonstrate_grant_nodes",
+        "quorune.rules.demonstrate.BattlefieldDemonstrateGrantHandler",
+        "quorune.rules.demonstrate.BattlefieldDemonstrateGrantSpec",
+        "quorune.rules.demonstrate.stack_demonstrate_grant_effects"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b42_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "The sealed control must distinguish the original Silverquill Lecturer source and typed instruction from altered descriptors or withdrawn prerequisites.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_b42_ruling_lecturer_bogbonder_and_showdown"
+        "test_p2_wire_b42_ruling_lecturer_bogbonder_and_showdown",
+        "test_lecturer_copy_effects_and_legend",
+        "test_lecturer_kicked_and_alternative_costs",
+        "test_lecturer_multiple_and_intrinsic",
+        "test_lecturer_responses_and_counter",
+        "test_lecturer_trigger_copy"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_b42_ruling_lecturer_bogbonder_and_showdown"
+        "test_p2_wire_b42_ruling_lecturer_bogbonder_and_showdown",
+        "test_lecturer_control_and_ability_loss",
+        "test_lecturer_departing_players",
+        "test_lecturer_opponent_and_team",
+        "test_lecturer_stack_order_and_controllers"
       ],
       "negative_tests": [
-        "test_p2_wire_b42_fail_closed_without_caps_or_none"
+        "test_p2_wire_b42_fail_closed_without_caps_or_none",
+        "test_lecturer_changed_text_and_withdrawal",
+        "test_lecturer_noncreature_and_uncast",
+        "test_lecturer_no_recast_and_targets",
+        "test_lecturer_zone_and_face_filters",
+        "test_lecturer_departure_and_counter"
       ],
       "official_rules": [
+        "400.7",
+        "601.2",
+        "603.1",
+        "603.2",
+        "603.3",
+        "603.3a",
+        "603.3b",
         "604.2",
+        "608.2c",
+        "608.2d",
         "613.1f",
         "702.144a",
-        "707.10"
+        "704.4",
+        "707.10",
+        "707.10a",
+        "707.10b",
+        "707.10c",
+        "707.10d"
       ],
       "positive_tests": [
         "test_p2_wire_b42_all_cards_exact_with_caps",
-        "test_p2_wire_b42_ruling_lecturer_bogbonder_and_showdown"
+        "test_p2_wire_b42_ruling_lecturer_bogbonder_and_showdown",
+        "test_lecturer_original_and_spans",
+        "test_lecturer_decline_and_accept",
+        "test_lecturer_entry_without_creation",
+        "test_lecturer_announced_x"
       ],
       "privacy_tests": [
-        "test_p2_wire_b42_fail_closed_without_caps_or_none"
+        "test_p2_wire_b42_fail_closed_without_caps_or_none",
+        "test_lecturer_authority_and_privacy"
       ],
       "replay_tests": [
         "test_p2_wire_b42_all_cards_exact_with_caps",
-        "test_p2_wire_b42_ruling_lecturer_bogbonder_and_showdown"
+        "test_p2_wire_b42_ruling_lecturer_bogbonder_and_showdown",
+        "test_lecturer_rollback_and_replay"
       ],
       "required_evidence": [
         "positive",
@@ -13635,7 +13672,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -53514,63 +53551,115 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Unrelated observers, replacement effects, missing trigger occurrences and invalid target allocations"
         ],
         "inputs": [
-          "Compiled card program node gated by trigger.copy.opponent_entering_creature_etb and its trusted dependencies."
+          "One matched entry occurrence, the actual ability on the stack and the observer controller’s decision"
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_flash_tricks_handlers_discovered, test_p2_wire_flash_tricks_all_cards_exact_with_caps, test_p2_wire_flash_tricks_fail_closed_without_cap_or_none, test_p2_wire_flash_tricks_generated_programs_safe, test_p2_wire_flash_tricks_aboleth_spawn_rulings."
+          "An optional independent copy preserving the original choices and allowing legal retargeting"
         ],
-        "summary": "Hub-verified P2 wiring capability trigger.copy.opponent_entering_creature_etb (P2_wire_flash_tricks_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "Observe the triggered ability of a creature entering under an opponent’s control and optionally copy that specific ability, allowing new legal targets."
       },
       "blockers": [],
       "dependencies": [
+        "effect.choice.optional_fixed",
+        "stack.copy.fixed_qualified_target",
+        "trigger.effect.fixed_event",
         "trigger.event.normalized_zone_change",
-        "trigger.placement.apnap",
-        "trigger.effect.fixed_event"
+        "trigger.placement.apnap"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (trigger.event.normalized_zone_change, trigger.placement.apnap, trigger.effect.fixed_event) are trusted and Hub-verified fail-closed gates passed in P2_wire_flash_tricks_capabilities.json.",
+      "dependency_fail_closed_rationale": "Withdrawal of the typed capability or any required dependency must block strict binding before the first game action.",
       "dependency_fail_closed_status": "passed",
       "id": "trigger.copy.opponent_entering_creature_etb",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sb_3",
-        "quorune.rules.p2_flash_tricks.AbolethSpawnTriggerSpec",
-        "quorune.rules.p2_flash_tricks.AbolethSpawnCopyPlan",
-        "quorune.rules.p2_flash_tricks.should_trigger_aboleth_spawn",
-        "quorune.rules.p2_flash_tricks.build_aboleth_spawn_copy_plan"
+        "quorune.compiler.attack_trigger_copy_nodes.attack_trigger_copy_node",
+        "quorune.rules.attack_trigger_copy.program_dependencies",
+        "quorune.rules.attack_trigger_copy.append_entry_trigger_observers",
+        "quorune.rules.attack_trigger_copy.resolved_entry_copy",
+        "quorune.selection.copy_targets.prepare_copy_targets",
+        "quorune.selection.copy_targets.stack_copy_context"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_flash_tricks_fail_closed_without_cap_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "The sealed control must distinguish the original Aboleth Spawn source and typed instruction from altered descriptors or withdrawn prerequisites.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_flash_tricks_aboleth_spawn_rulings"
+        "test_p2_wire_flash_tricks_aboleth_spawn_rulings",
+        "test_aboleth_allocation_and_group_identity",
+        "test_aboleth_keep_partial_and_full_retarget",
+        "test_aboleth_locked_modes_and_x",
+        "test_aboleth_original_below_observer",
+        "test_aboleth_removed_original_and_source",
+        "test_aboleth_simultaneous_occurrences",
+        "test_aboleth_ward_pay_decline"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_flash_tricks_aboleth_spawn_rulings"
+        "test_p2_wire_flash_tricks_aboleth_spawn_rulings",
+        "test_aboleth_apnap_and_multiple_sources",
+        "test_aboleth_distinct_controllers_and_lki",
+        "test_aboleth_unrelated_observers_and_teams"
       ],
       "negative_tests": [
-        "test_p2_wire_flash_tricks_fail_closed_without_cap_or_none"
+        "test_p2_wire_flash_tricks_fail_closed_without_cap_or_none",
+        "test_aboleth_countered_observer",
+        "test_aboleth_flash_cast_denials",
+        "test_aboleth_malformed_and_withdrawal",
+        "test_aboleth_replacement_is_not_trigger",
+        "test_aboleth_stale_unchanged_and_new_illegal",
+        "test_aboleth_target_recheck_at_resolution",
+        "test_aboleth_ward_exclusions_and_uncounterable"
       ],
       "official_rules": [
-        "702.8",
-        "702.21",
+        "115.7",
+        "115.7a",
+        "115.7d",
+        "400.7",
+        "601.2",
+        "603.1",
         "603.2",
-        "707.10"
+        "603.3",
+        "603.3a",
+        "603.3b",
+        "603.3c",
+        "603.3d",
+        "603.6",
+        "603.6a",
+        "603.6b",
+        "608.2b",
+        "608.2c",
+        "608.2d",
+        "614.12",
+        "702.21",
+        "702.21a",
+        "702.8",
+        "702.8a",
+        "704.4",
+        "707.10",
+        "707.10a",
+        "707.10b",
+        "707.10c",
+        "707.10d"
       ],
       "positive_tests": [
         "test_p2_wire_flash_tricks_handlers_discovered",
         "test_p2_wire_flash_tricks_all_cards_exact_with_caps",
         "test_p2_wire_flash_tricks_generated_programs_safe",
-        "test_p2_wire_flash_tricks_aboleth_spawn_rulings"
+        "test_p2_wire_flash_tricks_aboleth_spawn_rulings",
+        "test_aboleth_source_binding_and_stats",
+        "test_aboleth_flash_on_opponent_turn",
+        "test_aboleth_entrant_own_trigger",
+        "test_aboleth_decline_and_copy",
+        "test_aboleth_copied_entrant_actual_trigger"
       ],
       "privacy_tests": [
-        "test_p2_wire_flash_tricks_fail_closed_without_cap_or_none"
+        "test_p2_wire_flash_tricks_fail_closed_without_cap_or_none",
+        "test_aboleth_authority_and_privacy"
       ],
       "replay_tests": [
         "test_p2_wire_flash_tricks_handlers_discovered",
         "test_p2_wire_flash_tricks_all_cards_exact_with_caps",
         "test_p2_wire_flash_tricks_generated_programs_safe",
-        "test_p2_wire_flash_tricks_aboleth_spawn_rulings"
+        "test_p2_wire_flash_tricks_aboleth_spawn_rulings",
+        "test_aboleth_rollback_and_replay"
       ],
       "required_evidence": [
         "positive",
@@ -53584,7 +53673,7 @@
       "supported_profiles": [
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -64560,60 +64649,106 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Net life changes, the source as recipient, unannounced recipients and redistribution of invalid shares"
         ],
         "inputs": [
-          "Compiled card program node gated by trigger.end_step.intervening_if_life_gained_distribute_counters and its trusted dependencies."
+          "The controller’s life gain total, eligible creatures and announced counter shares"
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_18_all_cards_exact_with_caps, test_p2_wire_sa_18_preserves_exact_nodes_untouched, test_p2_wire_sa_18_fail_closed_without_caps_or_none, test_p2_wire_sa_18_ruling_lathiel_end_step."
+          "Place the locked shares on remaining legal targets with applicable counter replacements"
         ],
-        "summary": "Hub-verified P2 wiring capability trigger.end_step.intervening_if_life_gained_distribute_counters (P2_wire_sa_18_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "At each end step, check life gained by the controller this turn. Announce an optional allocation of up to that amount among other target creatures and recheck the condition at resolution."
       },
       "blockers": [],
       "dependencies": [
+        "condition.history.fixed_public_query",
+        "counter.placement.quantity_replacement",
+        "counter.producer.fixed_effect",
+        "counter.producer.fixed_permanent_target_set_effect",
+        "counter.producer.quantified_target_set",
         "damage.result.lifelink",
         "life.gain.fixed_public_scope",
+        "target.revalidate_resolution",
+        "trigger.condition.fixed_public_state",
+        "trigger.effect.fixed_event",
         "trigger.event.normalized_public_action",
         "trigger.placement.apnap"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (damage.result.lifelink, life.gain.fixed_public_scope, trigger.event.normalized_public_action, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_18_capabilities.json.",
+      "dependency_fail_closed_rationale": "Withdrawal of the typed capability or any required dependency must block strict binding before the first game action.",
       "dependency_fail_closed_status": "passed",
       "id": "trigger.end_step.intervening_if_life_gained_distribute_counters",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_15_28",
-        "quorune.rules.p2_sa_18.resolve_lathiel_end_step"
+        "quorune.compiler.counter_movement_templates.life_gained_counter_trigger_result",
+        "quorune.rules.source_counter_distribution.life_gained_counter_program_dependencies",
+        "quorune.rules.source_counter_distribution.life_gained_counter_node_capabilities",
+        "quorune.announced_counter_allocation.bind_announced_counter_allocation"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_18_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "The sealed control must distinguish the original Lathiel, the Bounteous Dawn source and typed instruction from altered descriptors or withdrawn prerequisites.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_18_ruling_lathiel_end_step"
+        "test_p2_wire_sa_18_ruling_lathiel_end_step",
+        "test_lifeshares_prevention_and_observers",
+        "test_lifeshares_replacement_order",
+        "test_lifeshares_gain_replacements",
+        "test_lifeshares_copy_and_retarget",
+        "test_lifeshares_mixed_and_all_illegal",
+        "test_lifeshares_responding_gain"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_18_ruling_lathiel_end_step"
+        "test_p2_wire_sa_18_ruling_lathiel_end_step",
+        "test_lifeshares_foreign_creatures"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_18_fail_closed_without_caps_or_none"
+        "test_p2_wire_sa_18_fail_closed_without_caps_or_none",
+        "test_lifeshares_malformed_shares",
+        "test_lifeshares_no_donor_cost",
+        "test_lifeshares_unsupported_neighbors",
+        "test_lifeshares_target_rejections",
+        "test_lifeshares_intervening_if_and_reset"
       ],
       "official_rules": [
+        "115.1d",
+        "119.7",
+        "119.9",
+        "122.1",
         "122.1a",
+        "400.7",
+        "601.2c",
         "601.2d",
         "603.2",
+        "603.3",
+        "603.3a",
+        "603.3b",
+        "603.3d",
         "603.4",
-        "608.2b"
+        "608.2a",
+        "608.2b",
+        "608.2c",
+        "614.1",
+        "616.1",
+        "702.15a",
+        "702.15b",
+        "707.10"
       ],
       "positive_tests": [
         "test_p2_wire_sa_18_all_cards_exact_with_caps",
         "test_p2_wire_sa_18_preserves_exact_nodes_untouched",
-        "test_p2_wire_sa_18_ruling_lathiel_end_step"
+        "test_p2_wire_sa_18_ruling_lathiel_end_step",
+        "test_lifeshares_each_end_step",
+        "test_lifeshares_gain_not_net",
+        "test_lifeshares_lifelink_history",
+        "test_lifeshares_partial_and_large_shares",
+        "test_lifeshares_zero_targets"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_18_fail_closed_without_caps_or_none"
+        "test_p2_wire_sa_18_fail_closed_without_caps_or_none",
+        "test_lifeshares_authority_and_privacy"
       ],
       "replay_tests": [
         "test_p2_wire_sa_18_all_cards_exact_with_caps",
         "test_p2_wire_sa_18_preserves_exact_nodes_untouched",
-        "test_p2_wire_sa_18_ruling_lathiel_end_step"
+        "test_p2_wire_sa_18_ruling_lathiel_end_step",
+        "test_lifeshares_rollback_and_replay"
       ],
       "required_evidence": [
         "positive",
@@ -64629,7 +64764,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {

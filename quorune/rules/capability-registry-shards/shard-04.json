@@ -1406,7 +1406,8 @@
         "test_p2_wire_sa_09_all_cards_compile_exact",
         "test_p2_wire_sa_09_borg_queen_exile_and_dryad_arbor_ruling",
         "test_assimilation_random_bottom_and_replay",
-        "test_assimilation_authority_privacy_and_rollback"
+        "test_assimilation_authority_privacy_and_rollback",
+        "test_assimilation_commander_bottom_replacement_and_resume"
       ],
       "required_evidence": [
         "positive",
@@ -31637,65 +31638,108 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Colorless spells, copies that were not cast, another player’s spell, or an exhausted source"
         ],
         "inputs": [
-          "Compiled card program node gated by trigger.spell_cast.colored_gain_life_per_color_once_each_turn and its trusted dependencies."
+          "A qualifying cast, its current or last known colors, and an authenticated optional decision"
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_17_handlers_discovered, test_p2_wire_sa_17_all_cards_exact_with_caps, test_p2_wire_sa_17_preserves_exact_nodes_untouched, test_p2_wire_sa_17_fail_closed_without_caps_or_none, test_p2_wire_sa_17_ruling_ancient_cornucopia_colors_and_once."
+          "One accepted gain instruction per source per turn, preserving normal life gain replacement effects"
         ],
-        "summary": "Hub-verified P2 wiring capability trigger.spell_cast.colored_gain_life_per_color_once_each_turn (P2_wire_sa_17_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "When the controller casts a colored spell, offer life equal to its color count. Once accepted, the optional result cannot be performed again for the same source that turn."
       },
       "blockers": [],
       "dependencies": [
-        "life.gain.fixed_public_scope",
-        "trigger.event.normalized_public_action",
-        "trigger.placement.apnap"
+        "effect.choice.optional_fixed",
+        "life.change.effect",
+        "trigger.effect.fixed_event",
+        "trigger.event.normalized_spell_cast",
+        "trigger.placement.apnap",
+        "trigger.usage.once_per_turn_optional_result"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (life.gain.fixed_public_scope, trigger.event.normalized_public_action, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_17_capabilities.json.",
+      "dependency_fail_closed_rationale": "Withdrawal of the typed capability or any required dependency must block strict binding before the first game action.",
       "dependency_fail_closed_status": "passed",
       "id": "trigger.spell_cast.colored_gain_life_per_color_once_each_turn",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_15_28",
-        "quorune.rules.p2_sa_17.spell_color_count",
-        "quorune.rules.p2_sa_17.resolve_ancient_cornucopia_cast"
+        "quorune.compiler.cast_spell_color_counter_nodes.cast_spell_color_life_node",
+        "quorune.rules.cast_spell_color_counters.runtime_dependencies",
+        "quorune.rules.cast_spell_color_counters.is_cast_color_life_program",
+        "quorune.rules.cast_spell_color_counters.bind_cast_spell_color_life",
+        "quorune.rules.cast_spell_color_counters.departure_color_updates",
+        "quorune.rules.trigger_limits.trigger_limit_capabilities"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_17_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "The sealed control must distinguish the original Ancient Cornucopia source and typed instruction from altered descriptors or withdrawn prerequisites.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_17_ruling_ancient_cornucopia_colors_and_once"
+        "test_p2_wire_sa_17_ruling_ancient_cornucopia_colors_and_once",
+        "test_colorlife_life_results_and_observers",
+        "test_colorlife_replacement_order",
+        "test_colorlife_changed_or_countered",
+        "test_colorlife_copies_and_turn_reset",
+        "test_colorlife_live_and_last_known",
+        "test_colorlife_nested_cast_and_pending_choices",
+        "test_colorlife_replaced_gain"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_17_ruling_ancient_cornucopia_colors_and_once"
+        "test_p2_wire_sa_17_ruling_ancient_cornucopia_colors_and_once",
+        "test_colorlife_independent_sources"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_17_fail_closed_without_caps_or_none"
+        "test_p2_wire_sa_17_fail_closed_without_caps_or_none",
+        "test_colorlife_mana_legality",
+        "test_colorlife_countered_trigger",
+        "test_colorlife_unsupported_neighbors",
+        "test_colorlife_copies_and_costs"
       ],
       "official_rules": [
         "105.1",
         "105.2",
+        "105.2a",
+        "105.2b",
+        "105.2c",
+        "106.1",
+        "107.4e",
         "119.3",
+        "119.7",
+        "119.9",
         "202.2",
+        "400.7",
         "601.2",
         "603.2",
+        "603.3",
+        "603.3b",
         "603.4",
-        "608.2h"
+        "603.5",
+        "605.1a",
+        "605.3b",
+        "608.2c",
+        "608.2d",
+        "608.2h",
+        "614.1",
+        "616.1",
+        "707.10"
       ],
       "positive_tests": [
         "test_p2_wire_sa_17_handlers_discovered",
         "test_p2_wire_sa_17_all_cards_exact_with_caps",
         "test_p2_wire_sa_17_preserves_exact_nodes_untouched",
-        "test_p2_wire_sa_17_ruling_ancient_cornucopia_colors_and_once"
+        "test_p2_wire_sa_17_ruling_ancient_cornucopia_colors_and_once",
+        "test_colorlife_mana_colors",
+        "test_colorlife_cast_filter",
+        "test_colorlife_hybrid_and_colorless",
+        "test_colorlife_one_through_five",
+        "test_colorlife_decline_then_accept"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_17_fail_closed_without_caps_or_none"
+        "test_p2_wire_sa_17_fail_closed_without_caps_or_none",
+        "test_colorlife_authority_and_privacy"
       ],
       "replay_tests": [
         "test_p2_wire_sa_17_handlers_discovered",
         "test_p2_wire_sa_17_all_cards_exact_with_caps",
         "test_p2_wire_sa_17_preserves_exact_nodes_untouched",
-        "test_p2_wire_sa_17_ruling_ancient_cornucopia_colors_and_once"
+        "test_p2_wire_sa_17_ruling_ancient_cornucopia_colors_and_once",
+        "test_colorlife_rollback_and_replay"
       ],
       "required_evidence": [
         "positive",
@@ -31711,7 +31755,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -38171,61 +38215,104 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Other turn identities, a teammate’s upkeep and draws outside the draw step"
         ],
         "inputs": [
-          "Compiled card program node gated by trigger.upkeep.opponent_choose_skip_phase_or_step and its trusted dependencies."
+          "A current opponent upkeep trigger and a choice by the affected player"
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_16_all_cards_exact_with_caps, test_p2_wire_sa_16_fail_closed_without_caps_or_none, test_p2_wire_sa_16_ruling_fatespinner_skips_all_instances_and_duplicates."
+          "A turn-bound replacement for all occurrences of the chosen step or phase, including extra occurrences"
         ],
-        "summary": "Hub-verified P2 wiring capability trigger.upkeep.opponent_choose_skip_phase_or_step (P2_wire_sa_16_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "At the beginning of an opponent’s upkeep, that player chooses a draw step, main phase or combat phase to skip each time it would occur this turn."
       },
       "blockers": [],
       "dependencies": [
+        "trigger.effect.fixed_event",
         "trigger.event.normalized_public_action",
         "trigger.placement.apnap",
         "turn.boundary.scheduled_skip",
         "turn.step.static_skip"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (trigger.event.normalized_public_action, trigger.placement.apnap, turn.boundary.scheduled_skip, turn.step.static_skip) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_16_capabilities.json.",
+      "dependency_fail_closed_rationale": "Withdrawal of the typed capability or any required dependency must block strict binding before the first game action.",
       "dependency_fail_closed_status": "passed",
       "id": "trigger.upkeep.opponent_choose_skip_phase_or_step",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_15_28",
-        "quorune.rules.p2_sa_16.FatespinnerChoice",
-        "quorune.rules.p2_sa_16.record_fatespinner_choice",
-        "quorune.rules.p2_sa_16.should_skip_step_or_phase"
+        "quorune.compiler.scheduled_turn_skip_templates.opponent_upkeep_skip_result",
+        "quorune.rules.scheduled_turn_skip_shapes.scheduled_turn_skip_event_dependencies",
+        "quorune.semantic_runtime.scheduled_turn_skip.prepare_upkeep_skip",
+        "quorune.turn_skip_model.TurnSkipSpec",
+        "quorune.turn_step_owner.TurnStepOwner.schedule_skip",
+        "quorune.turn_skip_replacements.apply_step_skip_replacement"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_16_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "The sealed control must distinguish the original Fatespinner source and typed instruction from altered descriptors or withdrawn prerequisites.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_16_ruling_fatespinner_skips_all_instances_and_duplicates"
+        "test_p2_wire_sa_16_ruling_fatespinner_skips_all_instances_and_duplicates",
+        "test_fatespinner_extra_combat_preserves_main",
+        "test_fatespinner_inserted_draw_and_static_skip",
+        "test_fatespinner_inserted_main_and_priority",
+        "test_fatespinner_chooser_resumes_once",
+        "test_fatespinner_replacement_order_and_resume",
+        "test_fatespinner_same_and_different_grants",
+        "test_fatespinner_skipped_and_extra_upkeeps"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_16_ruling_fatespinner_skips_all_instances_and_duplicates"
+        "test_p2_wire_sa_16_ruling_fatespinner_skips_all_instances_and_duplicates",
+        "test_fatespinner_affected_player_only",
+        "test_fatespinner_opponent_and_team"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_16_fail_closed_without_caps_or_none"
+        "test_p2_wire_sa_16_fail_closed_without_caps_or_none",
+        "test_fatespinner_altered_text_and_withdrawal",
+        "test_fatespinner_codec_and_stale_turn",
+        "test_fatespinner_malformed_and_departed",
+        "test_fatespinner_turn_and_extra_turn_expiry",
+        "test_fatespinner_source_lifetime_and_counter"
       ],
       "official_rules": [
+        "400.7",
         "500.1",
+        "500.10",
         "500.11",
+        "500.6",
+        "500.7",
+        "500.8",
+        "500.9",
         "503.1",
+        "504.1",
+        "505.1",
+        "506.1",
+        "603.1",
         "603.2",
+        "603.3",
+        "603.3a",
+        "603.3b",
+        "608.2c",
+        "608.2d",
         "614.1",
-        "614.10"
+        "614.10",
+        "614.10a",
+        "614.10b",
+        "616.1",
+        "704.4"
       ],
       "positive_tests": [
         "test_p2_wire_sa_16_all_cards_exact_with_caps",
-        "test_p2_wire_sa_16_ruling_fatespinner_skips_all_instances_and_duplicates"
+        "test_p2_wire_sa_16_ruling_fatespinner_skips_all_instances_and_duplicates",
+        "test_fatespinner_source_and_cast",
+        "test_fatespinner_all_combat_boundaries",
+        "test_fatespinner_both_mains_keep_combat",
+        "test_fatespinner_draw_step_not_effect_draw",
+        "test_neutral_draw_and_skip_programs_bind_printed_nodes"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_16_fail_closed_without_caps_or_none"
+        "test_p2_wire_sa_16_fail_closed_without_caps_or_none",
+        "test_fatespinner_authority_and_privacy"
       ],
       "replay_tests": [
         "test_p2_wire_sa_16_all_cards_exact_with_caps",
-        "test_p2_wire_sa_16_ruling_fatespinner_skips_all_instances_and_duplicates"
+        "test_p2_wire_sa_16_ruling_fatespinner_skips_all_instances_and_duplicates",
+        "test_fatespinner_rollback_and_replay"
       ],
       "required_evidence": [
         "positive",
@@ -38241,7 +38328,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {

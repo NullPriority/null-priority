@@ -18468,60 +18468,98 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Access to other linked sets, free casting, extra land plays and treatment of the card as being in hand"
         ],
         "inputs": [
-          "Compiled card program node gated by replacement.draw.exile_opponent_top_face_down_linked_play and its trusted dependencies."
+          "A replaceable draw, an eligible opponent and a live paired permission"
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_16_all_cards_exact_with_caps, test_p2_wire_sa_16_fail_closed_without_caps_or_none, test_p2_wire_sa_16_ruling_shared_fate."
+          "One committed linked exile when a card is available, with player-specific visibility and ordinary paid play"
         ],
-        "summary": "Hub-verified P2 wiring capability replacement.draw.exile_opponent_top_face_down_linked_play (P2_wire_sa_16_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "Replace one draw with face-down exile of the top card of a chosen opponent’s library. Bind look and ordinary play permissions to the original player and source."
       },
       "blockers": [],
       "dependencies": [
-        "zone.draw.replacement.linked_exile_turn_play",
-        "zone.exile.linked_library_face_down"
+        "zone.change.destination_replacement",
+        "zone.draw.result_generated_ordering",
+        "zone.exile.linked_ability_pair",
+        "zone.exile.linked_landfall_play"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (zone.draw.replacement.linked_exile_turn_play, zone.exile.linked_library_face_down) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_16_capabilities.json.",
+      "dependency_fail_closed_rationale": "Withdrawal of the typed capability or any required dependency must block strict binding before the first game action.",
       "dependency_fail_closed_status": "passed",
       "id": "replacement.draw.exile_opponent_top_face_down_linked_play",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_15_28",
-        "quorune.rules.p2_sa_16.resolve_shared_fate_draw_replacement",
-        "quorune.rules.p2_sa_16.shared_fate_can_look_or_play",
-        "quorune.rules.p2_sa_16.shared_fate_can_discard_or_cycle"
+        "quorune.compiler.draw_exile_play_templates.opposing_draw_pair",
+        "quorune.compiler.linked_exile_play_templates._lower_draw_exile_pair",
+        "quorune.semantic_runtime.draw_exile_play.OpposingDrawReplacementHandler",
+        "quorune.rules.linked_exile_play.LinkedExilePlaySpec",
+        "quorune.semantic_runtime.linked_exile_play.controller_linked_exile_play_permissions",
+        "quorune.drawing.transaction._commit_opposing_draw",
+        "quorune.linked_ability_exile_state.can_play_opposing_draw_card",
+        "quorune.linked_ability_exile_state.exile_opposing_draw_top"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_16_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "The sealed control must distinguish the original Shared Fate source and typed instruction from altered descriptors or withdrawn prerequisites.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_16_ruling_shared_fate"
+        "test_p2_wire_sa_16_ruling_shared_fate",
+        "test_opposingdraw_draw_step_and_batch",
+        "test_opposingdraw_multiple_sources_and_multiplier",
+        "test_opposingdraw_paid_spell_and_hand_boundaries"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_16_ruling_shared_fate"
+        "test_p2_wire_sa_16_ruling_shared_fate",
+        "test_opposingdraw_opponent_choice"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_16_fail_closed_without_caps_or_none"
+        "test_p2_wire_sa_16_fail_closed_without_caps_or_none",
+        "test_opposingdraw_binding_denial",
+        "test_opposingdraw_empty_libraries",
+        "test_opposingdraw_source_identity"
       ],
       "official_rules": [
+        "121.1",
+        "121.2",
+        "121.4",
+        "121.6",
         "305.1",
+        "305.2",
+        "400.7",
+        "406.2",
+        "406.3",
         "406.3a",
+        "406.3b",
         "406.5",
+        "601.2",
         "601.2f",
+        "607.1",
+        "607.2a",
+        "611.3b",
         "614.1",
+        "614.11",
+        "614.11a",
+        "614.11b",
+        "614.16",
         "614.1a",
-        "614.16"
+        "614.5",
+        "614.6",
+        "616.1",
+        "702.29a"
       ],
       "positive_tests": [
         "test_p2_wire_sa_16_all_cards_exact_with_caps",
-        "test_p2_wire_sa_16_ruling_shared_fate"
+        "test_p2_wire_sa_16_ruling_shared_fate",
+        "test_opposingdraw_committed_link",
+        "test_opposingdraw_normal_land_play",
+        "test_neutral_draw_and_skip_programs_bind_printed_nodes"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_16_fail_closed_without_caps_or_none"
+        "test_p2_wire_sa_16_fail_closed_without_caps_or_none",
+        "test_opposingdraw_persistent_visibility"
       ],
       "replay_tests": [
         "test_p2_wire_sa_16_all_cards_exact_with_caps",
-        "test_p2_wire_sa_16_ruling_shared_fate"
+        "test_p2_wire_sa_16_ruling_shared_fate",
+        "test_opposingdraw_rollback_and_record"
       ],
       "required_evidence": [
         "positive",
@@ -18537,7 +18575,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -40177,8 +40215,12 @@
         "quorune.public_zone_moves.opponent_graveyard_assimilation_spec",
         "quorune.rules.opponent_graveyard_trigger_return.is_opponent_arrival_schema",
         "quorune.rules.public_zone_move_capability_shapes.fixed_public_zone_move_set_node_capabilities",
-        "quorune.rules.borg_entry_setting.plan_entry",
-        "quorune.rules.borg_entry_setting.commit_entry"
+        "quorune.public_zone_moves_resolution.resolve_public_zone_move_set",
+        "quorune.rules.borg_entry_setting.graveyard_entry_inputs",
+        "quorune.rules.borg_entry_setting.characteristics",
+        "quorune.rules.borg_entry_setting.commit_graveyard_entries",
+        "quorune.rules.borg_entry_setting._borg_type_effect",
+        "quorune.rules.borg_entry_setting.borg_type_operations"
       ],
       "implementation_mutation_rationale": "The source and dependency controls must reject an altered typed program and missing runtime dependencies.",
       "implementation_mutation_status": "killed",
@@ -47386,7 +47428,8 @@
         "test_discard_types_countering_and_copy",
         "test_discard_types_draw_replacement_and_short_library",
         "test_discard_types_short_hand_and_replacements",
-        "test_discard_types_token_replacement"
+        "test_discard_types_token_replacement",
+        "test_discard_types_skipped_draw_response_and_replay"
       ],
       "multiplayer_tests": [
         "test_p2_wire_b38_replay_hash_determinism",
@@ -47418,7 +47461,8 @@
       ],
       "privacy_tests": [
         "test_p2_wire_b38_replay_hash_determinism",
-        "test_discard_types_privacy_rollback_and_replay"
+        "test_discard_types_privacy_rollback_and_replay",
+        "test_discard_types_hidden_replacement_and_public_control"
       ],
       "replay_tests": [
         "test_p2_wire_b38_replay_hash_determinism",
