@@ -402,6 +402,52 @@ class SectorLoyaltyTests(TestCase):
         self.assertFalse(self.host._stabilize())
         self.assertIsNone(designation(self.a))
 
+    def test_registered_sector_group_retains_only_the_current_loyalty_form(self):
+        from common import register_current_fixture_programs
+        from quorune.card_programs.adapters import compile_card_program, retain_card_form_programs
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.capabilities import load_default_capability_registry
+        from quorune.semantics import SemanticRegistry
+        from quorune.util import stable_json
+        from stub_state_support import NoRulingsDatabase
+
+        record = minimal_card_record(
+            oracle_id="sector-retention-witness", name="Space Beleren", mana_cost="{2}{W}{U}",
+            mana_value=4, type_line="Legendary Planeswalker — Jace", loyalty="3",
+            oracle_text="\n".join(_LINES),
+        )
+        db = NoRulingsDatabase()
+        caps = load_default_capability_registry()
+        args = dict(capability_registry=caps, capability_profile="commander_review")
+        ir = compile_oracle_card(record, **args)
+        direct = compile_card_program(db, record, trust_level="trusted", **args)
+        form, = (p for p in direct.abilities if p.event == "intrinsic_entry")
+        self.assertEqual(form.ability_id, "static:front:intrinsic-entry-loyalty")
+        self.assertEqual(form.provenance["card_form_descriptor"]["amount"], 3)
+        ordinary = tuple(p for p in direct.abilities if p is not form)
+        self.assertEqual(len(ordinary), 4)
+
+        def wire(programs):
+            return stable_json({p.key: p.to_dict() for p in programs})
+
+        registry = SemanticRegistry(include_builtin_packs=False)
+        for _ in range(2):
+            register_current_fixture_programs(db, registry, (record,), capability_registry=caps)
+            self.assertEqual(wire(direct.abilities), wire(registry.programs_for_oracle(record.oracle_id)))
+        stale = replace(ordinary[0], provenance={**ordinary[0].provenance, "source_rulings_hash": "0" * 64})
+        for case, lowered, stored, prior in (
+            ("partial lowering", ordinary[:-1], ordinary, ()),
+            ("partial registration", ordinary, ordinary[:-1], ()),
+            ("partial prior", ordinary, ordinary, ordinary[:-1]),
+            ("stale prior", ordinary, ordinary, (stale, *ordinary[1:])),
+        ):
+            with self.subTest(case=case):
+                candidate = SemanticRegistry(include_builtin_packs=False)
+                for program in stored:
+                    candidate.put(program)
+                retain_card_form_programs(db, record, ir, candidate, lowered, existing_programs=prior, **args)
+                self.assertEqual(wire(stored), wire(candidate.programs_for_oracle(record.oracle_id)))
+
     def test_sectors_pinned_face(self):
         _, face = self._compile()
         self.assertEqual(tuple(n.text.replace(face.face_name, "Space Beleren") for n in face.nodes), _LINES)

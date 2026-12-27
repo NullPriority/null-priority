@@ -532,11 +532,31 @@ def _mixed_saga_chapters_are_represented(ir, programs: tuple[SemanticProgram, ..
     return chapter
 
 
+def _mixed_sector_loyalty_is_represented(ir, programs: tuple[SemanticProgram, ...]) -> bool:
+    """The printed keyword and all three loyalty activations share one face."""
+    if len(ir.faces) != 1 or len(programs) != 4:
+        return False
+    face = ir.faces[0]
+    if len(face.nodes) != 4 or face.nodes[0].template_id != "space-sculptor-v1":
+        return False
+    from ..rules.sectors import SectorInstruction
+
+    if tuple(n.effects for n in face.nodes[1:]) != tuple((op.effect(),) for op in SectorInstruction):
+        return False
+    return all(node.exact and node.lowerable and any(
+        p.trust_level == "trusted" and p.event == node.event
+        and p.provenance.get("face_id") == face.face_id
+        and p.provenance.get("template_id") == node.template_id
+        and p.provenance.get("source_span") == asdict(node.span)
+        for p in programs
+    ) for node in face.nodes)
+
+
 def retain_card_form_programs(
     db, record, ir, registry, runtime_programs: tuple[SemanticProgram, ...], *,
     capability_registry, capability_profile, existing_programs=None,
 ):
-    """Retain rules-only cards and complete mixed land or Saga entry programs."""
+    """Retain rules-only cards and complete mixed land, Saga or sector loyalty forms."""
     # Registration supplies the group from before reviewed-program retirement.
     # A direct call must likewise preserve existing forms, including partial sets.
     if existing_programs is None:
@@ -546,7 +566,8 @@ def retain_card_form_programs(
     ):
         return
     saga = _mixed_saga_chapters_are_represented(ir, runtime_programs)
-    if runtime_programs and not saga and not _mixed_land_entry_is_represented(ir, runtime_programs):
+    loyalty = _mixed_sector_loyalty_is_represented(ir, runtime_programs)
+    if runtime_programs and not saga and not loyalty and not _mixed_land_entry_is_represented(ir, runtime_programs):
         return
     if ir.status != "exact" or ir.material_residuals:
         return
@@ -568,6 +589,14 @@ def retain_card_form_programs(
         # Only the compiler's inert CR 714.3a form. Read Ahead owns its own entry.
         if len(forms) != 1 or "saga_entry_counter" not in forms[0].coverage:
             return
+    elif loyalty:
+        # CR 306.5b belongs to the separately compiled type-line declaration.
+        if len(forms) != 1 or forms[0].event != "intrinsic_entry":
+            return
+        descriptor = forms[0].provenance.get("card_form_descriptor", {})
+        if (descriptor.get("rule_id") != "306.5b" or descriptor.get("required_type") != "planeswalker"
+                or descriptor.get("counter_name") != "loyalty"):
+            return
     elif runtime_programs and any(a.provenance.get("template_id") != "intrinsic_basic_land_mana" for a in forms):
         return
     # Order differs between lowering and CardProgram. Include structural
@@ -577,7 +606,7 @@ def retain_card_form_programs(
     if len(ordinary) + len(forms) != len(compiled.abilities) or None in ordinary.values():
         return
     groups = [runtime_programs, registry.programs_for_oracle(record.oracle_id)]
-    if saga and existing_programs:
+    if (saga or loyalty) and existing_programs:
         # Filling missing keys during registration cannot certify a partial prior group.
         groups.append(existing_programs)
     for programs in groups:
