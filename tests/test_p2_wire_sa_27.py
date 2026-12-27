@@ -102,9 +102,10 @@ class P2WireSA27CompilerTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_p2_wire_sa_27_handlers_discovered(self) -> None:
+        migrated = ("Puppet Master, String Puller", "Shang-Chi and the Ten Rings")
         assert_p2_wire_handlers_discovered(
-            self, "p2_wire_sa_27", tuple(name for name in FAMILY_CARDS if name != "Puppet Master, String Puller"),
-            (*ALREADY_EXACT_CARDS, "Puppet Master, String Puller"), discover_fn=discover_p2_face_handlers,
+            self, "p2_wire_sa_27", tuple(name for name in FAMILY_CARDS if name not in migrated),
+            (*ALREADY_EXACT_CARDS, *migrated), discover_fn=discover_p2_face_handlers,
         )
 
     def test_p2_wire_sa_27_all_cards_exact_with_caps(self) -> None:
@@ -162,6 +163,34 @@ class P2WireSA27CompilerTests(unittest.TestCase):
             "continuous-fixed-query-keyword-grant-v2",
         )
         self.assertTrue(she_hulk_ir.faces[0].nodes[1].lowerable)
+
+    def test_controller_draw_counter_and_ordinal_reward(self) -> None:
+        record = self.db.lookup("Shang-Chi and the Ten Rings")
+        registry = load_default_capability_registry()
+        options = dict(capability_registry=registry, capability_profile="commander_review")
+        ir = compile_oracle_card(record, **options)
+        self.assertEqual(ir.material_residuals, ())
+        keyword, placement, reward = ir.faces[0].nodes
+        self.assertTrue(all(node.exact and node.lowerable for node in (keyword, placement, reward)))
+        self.assertIn(SHANG_CHI_DRAW_COUNTER_CAPABILITY, placement.capability_dependencies)
+        self.assertIn(SHANG_CHI_TENTH_COUNTER_CAPABILITY, reward.capability_dependencies)
+        programs = generated_programs(self.db, record, **options)
+        draw, = [p for p in programs if p.event == "card.drawn"]
+        crossing, = [p for p in programs if p.event == "counter.committed_transition.v1"]
+        self.assertEqual(tuple(draw.effects), (
+            {"op": "place_counters", "card": "$source.zone_object", "counter": "+1/+1",
+             "amount": 1, "source": "$source"},
+        ))
+        self.assertEqual(tuple(crossing.effects), (
+            {"op": "draw", "player": "$controller", "count": 5, "private": True},
+            {"op": "life", "player": "$controller", "delta": 5},
+        ))
+        self.assertIs(crossing.effects[0]["private"], True)
+        self.assertEqual(
+            tuple((row["field"], row["op"], row["value"]) for row in crossing.event_condition["all"]),
+            (("card", "eq", "$source.ref"), ("card_object_identity", "eq", "$source.logical_object_id"),
+             ("counter", "eq", "+1/+1"), ("before", "lt", 10), ("after", "gte", 10)),
+        )
 
     def test_p2_wire_sa_27_fail_closed_without_caps_or_none(self) -> None:
         assert_p2_wire_fail_closed_without_caps(
