@@ -20,6 +20,36 @@ CLASH_WIN_CONDITION = {"field": "player", "op": "eq", "value": "$source.controll
 CLASH_ATTACK_CONDITION = {"field": "card", "op": "eq", "value": "$source.ref"}
 
 
+ENTRY_CLASH_CAPABILITY = "trigger.entry.opponent_clash_self_counter"
+ENTRY_CLASH_DEPENDENCIES = (
+    ENTRY_CLASH_CAPABILITY, "counter.producer.fixed_effect", "trigger.event.normalized_zone_change",
+    "trigger.effect.fixed_event", "trigger.placement.apnap",
+)
+
+
+def entry_clash_effect():
+    return {"op": "choose_cards_apnap", "entry_clash": 1, "player": "$controller",
+            "if_win": "source_counter"}
+
+
+def entry_clash_instructions():
+    # The second instruction is dispatched only by the resolving round's winner check.
+    return (entry_clash_effect(),
+            {"op": "place_counters", "card": "$source.zone_object", "counter": "+1/+1",
+             "amount": 1, "source": "$source"})
+
+
+def validate_entry_clash(effect, *, actor=None):
+    expected = entry_clash_effect()
+    if actor is not None:
+        if type(actor) is not str or not actor.strip() or actor.startswith("$"):
+            raise ValueError("Expected a resolved clash controller")
+        expected["player"] = actor
+    if (not isinstance(effect, Mapping) or type(effect.get("entry_clash")) is not int
+            or dict(effect) != expected):
+        raise ValueError("Expected one opponent clash with a conditional source counter")
+
+
 def defender_clash_effect():
     return {"op": "choose_cards_apnap", "defender_clash": 1, "player": "$controller",
             "defender": "$context.defending_player"}
@@ -57,14 +87,16 @@ def clash_win_instructions():
 
 
 def clash_runtime_dependencies(program):
-    """Identify both routes independently of claimed coverage or capability tags."""
+    """Infer clash obligations from the event, instruction or declared ownership."""
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..bounded_hand_cast_model import BOUNDED_HAND_CAST_CAPABILITY, BOUNDED_HAND_CAST_MECHANIC
     from ..replacement.immutable import immutable_fingerprint
     from .effect_shape_walkers import nested_effects
 
     if (program.event != "clash.won" and CLASH_MECHANIC not in program.coverage
-            and not any("defender_clash" in effect for effect in nested_effects(program.effects))):
+            and ENTRY_CLASH_CAPABILITY not in program.capability_dependencies
+            and not any("defender_clash" in effect or "entry_clash" in effect
+                        for effect in nested_effects(program.effects))):
         return ()
     if (program.active_zone != "battlefield" or program.target_schema is not None
             or program.cost_schema is not None or program.handlers or program.trigger_limit is not None
@@ -72,7 +104,11 @@ def clash_runtime_dependencies(program):
         raise ValueError("Expected an unconditional untargeted battlefield clash trigger")
     common = (CLASH_CAPABILITY, "trigger.event.normalized_public_action",
               "trigger.effect.fixed_event", "trigger.placement.apnap")
-    if program.event == "creature.attacks":
+    if program.event == "permanent.enter.self":
+        expected = entry_clash_instructions()
+        condition = {}
+        required = ENTRY_CLASH_DEPENDENCIES
+    elif program.event == "creature.attacks":
         expected = (defender_clash_effect(),)
         condition = CLASH_ATTACK_CONDITION
         required = common

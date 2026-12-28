@@ -3,74 +3,6 @@
     {
       "applicability": {
         "exclusions": [
-          "other card types",
-          "target announcements",
-          "exile effects"
-        ],
-        "inputs": [
-          "the resolving controller's chosen represented permanent type"
-        ],
-        "outputs": [
-          "one current battlefield query and simultaneous destruction"
-        ],
-        "summary": "Choose artifact or enchantment during resolution and destroy all matching current permanents through the ordinary simultaneous destruction owner."
-      },
-      "blockers": [],
-      "dependencies": [
-        "permanent.destroy.fixed_set"
-      ],
-      "dependency_fail_closed_rationale": "The compiler and stored payload validator require the complete typed choice and result.",
-      "dependency_fail_closed_status": "passed",
-      "id": "permanent.destroy.chosen_type_set",
-      "implementation_components": [
-        "quorune.rules.permanent_resolution_choices.permanent_type_destruction_choice",
-        "quorune.rules.permanent_resolution_choices.permanent_type_destruction_result",
-        "quorune.semantic_choices.scalar.ChooseOptionHandler"
-      ],
-      "implementation_mutation_rationale": "Using the artifact filter for the second actual choice leaves the selected enchantment in play.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_repeated_type_choices_use_separate_destructions_and_keep_indestructible"
-      ],
-      "multiplayer_tests": [
-        "test_repeated_type_choices_use_separate_destructions_and_keep_indestructible"
-      ],
-      "negative_tests": [
-        "test_original_and_separate_choices_have_exact_owned_shapes",
-        "test_repeated_type_choices_use_separate_destructions_and_keep_indestructible"
-      ],
-      "official_rules": [
-        "205.2a",
-        "608.2c",
-        "608.2d",
-        "701.8a"
-      ],
-      "positive_tests": [
-        "test_original_and_separate_choices_have_exact_owned_shapes",
-        "test_repeated_type_choices_use_separate_destructions_and_keep_indestructible"
-      ],
-      "privacy_tests": [],
-      "replay_tests": [
-        "test_repeated_type_choices_use_separate_destructions_and_keep_indestructible"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
           "Noncombat, prevented or permanent damage, other source incarnations, and mismatched current control or mana value"
         ],
         "inputs": [
@@ -71336,6 +71268,130 @@
       "replay_tests": [
         "test_p2_wire_b45_all_cards_exact_with_caps",
         "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for spell.turtle_tracks.any_number_players_search_basic_land"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for spell.turtle_tracks.any_number_players_search_basic_land"
+        ],
+        "summary": "Stage B verified capability spell.turtle_tracks.any_number_players_search_basic_land (p2_sb_222)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_222.TestP2Sb222.test_turtle_tracks_apnap_search_and_decline_p2_sb_222.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.turtle_tracks.any_number_players_search_basic_land",
+      "implementation_components": [
+        "quorune.semantic_runtime.damage_removal_08_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_222.TestP2Sb222.test_turtle_tracks_apnap_search_and_decline_p2_sb_222.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_turtle_tracks_apnap_search_and_decline_p2_sb_222"
+      ],
+      "multiplayer_tests": [
+        "test_turtle_tracks_apnap_search_and_decline_p2_sb_222"
+      ],
+      "negative_tests": [
+        "test_turtle_tracks_apnap_search_and_decline_p2_sb_222"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_turtle_tracks_apnap_search_and_decline_p2_sb_222"
+      ],
+      "privacy_tests": [
+        "test_turtle_tracks_apnap_search_and_decline_p2_sb_222"
+      ],
+      "replay_tests": [
+        "test_turtle_tracks_apnap_search_and_decline_p2_sb_222"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for spell.unlicensed_disintegration.destroy_and_conditional_damage"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for spell.unlicensed_disintegration.destroy_and_conditional_damage"
+        ],
+        "summary": "Destroy target creature. If you control an artifact, Unlicensed Disintegration deals 3 damage to that creature's controller."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_89.TestUnlicensedDisintegrationP2Sb89.test_destroy_without_artifact_deals_no_damage.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.unlicensed_disintegration.destroy_and_conditional_damage",
+      "implementation_components": [
+        "quorune.semantic_runtime.static_control_03_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_89.TestUnlicensedDisintegrationP2Sb89.test_destroy_with_artifact_deals_3_damage.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_destroy_with_artifact_deals_3_damage",
+        "test_destroy_without_artifact_deals_no_damage",
+        "test_illegal_target_fizzles"
+      ],
+      "multiplayer_tests": [
+        "test_destroy_with_artifact_deals_3_damage"
+      ],
+      "negative_tests": [
+        "test_destroy_without_artifact_deals_no_damage"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_destroy_with_artifact_deals_3_damage"
+      ],
+      "privacy_tests": [
+        "test_destroy_with_artifact_deals_3_damage"
+      ],
+      "replay_tests": [
+        "test_destroy_with_artifact_deals_3_damage"
       ],
       "required_evidence": [
         "positive",

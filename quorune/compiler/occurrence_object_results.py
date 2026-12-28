@@ -318,6 +318,8 @@ def occurrence_object_result(binding,body,*,effect_template,card_name):
         DestructionCompiler = native.DestructionCompiler
         from ..rules.damage_permanent_recipients import (
             DAMAGED_CREATURE_DESTROY_TEMPLATE, DAMAGED_CREATURE_EXILE_TEMPLATE,
+            FILTERED_DAMAGE_DESTROY_TEMPLATE, FILTERED_DAMAGE_MECHANIC,
+            enchanted_damage_condition, is_filtered_damage_to_creature,
             damaged_creature_destroy_effect, damaged_creature_exile_effect,
             is_combat_damage_to_creature_by_subtype, is_source_combat_damage_to_creature,
         )
@@ -325,6 +327,16 @@ def occurrence_object_result(binding,body,*,effect_template,card_name):
         from ..native_rules import native
         from ..rules.damage_permanent_recipients import damaged_creature_counter_effect
 
+        if is_filtered_damage_to_creature(binding.event_condition):
+            enchanted = binding.event_condition == enchanted_damage_condition()
+            expected = "destroy the other creature." if enchanted else "destroy that creature."
+            if (binding.event.value != "damage.dealt" or binding.active_zone != "battlefield"
+                    or body != binding.body or body.casefold() != expected):
+                return None
+            return (
+                FILTERED_DAMAGE_DESTROY_TEMPLATE, (damaged_creature_destroy_effect(),), None,
+                ("destroy", FILTERED_DAMAGE_MECHANIC),
+            ), True
         if (body == binding.body and is_source_combat_damage_to_creature(binding.event_condition)
                 and (counter := native.DamageEventBindings.damaged_creature_counter(body))):
             return ("combat-damaged-creature-counter-v1", (damaged_creature_counter_effect(counter),),

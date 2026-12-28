@@ -788,6 +788,10 @@ def _owned_operation_payload_dependencies(value: Mapping[str, Any]) -> tuple[str
         return _m_mana_value_filter.ManaValueFilter.from_dict(value['mana_value_filter']).capability_dependencies
     if impulse := _m_rules_impulse_access_capability_shapes.declared_impulse_access_dependencies(value) or _m_rules_impulse_access_capability_shapes.next_end_step_impulse_dependencies(value):
         return impulse
+    if "entry_clash" in value:
+        from ..rules.clash import ENTRY_CLASH_CAPABILITY, validate_entry_clash
+        validate_entry_clash(value)
+        return (ENTRY_CLASH_CAPABILITY,)
     if "defender_clash" in value:
         from ..rules.clash import CLASH_CAPABILITY, validate_defender_clash
         validate_defender_clash(value)

@@ -6,7 +6,7 @@ import json
 import unittest
 import scenario_protocol_fixture as scenario
 from inherited_composition_fixture import InheritedNativeFixture
-from common import resolve_pinned_card_db
+from common import DB_PATH
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -42,7 +42,7 @@ class ClashTests(InheritedNativeFixture, unittest.TestCase):
         cls.assets = load_assets()
         cls.addClassCleanup(cls.assets[0].close)
         cls.prepared = {}
-        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.db = CardDatabase(DB_PATH)
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition("Clash", [
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
@@ -548,6 +548,370 @@ class ClashTests(InheritedNativeFixture, unittest.TestCase):
         return {"action_id": "choose", "choice": "cast", "cast": {
             "card": option["card"], "cost_option": option["id"], **fields,
         }}
+
+    _entry_sources = (
+        ("Adder-Staff Boggart", "c95e75fb-2bf2-431c-b7ca-d84236bffe5c", {"C": 1, "R": 1}),
+        ("Oaken Brawler", "819351c6-b0d6-42dc-9bd9-d1a3851aad7c", {"C": 3, "W": 1}),
+        ("Paperfin Rascal", "bdec1d22-2f89-424b-b48f-46c9158943af", {"C": 2, "U": 1}),
+        ("Bog Hoodlums", "c48ce36d-46c3-4432-8711-1b10f12efc90", {"C": 5, "B": 1}),
+        ("Nath's Elite", "2445fb97-a9c9-4078-8a8e-64b8c3951c4a", {"C": 4, "G": 1}),
+    )
+
+    def _entry(self, index=0, *, own="Serra Angel", rival="Grizzly Bears", active="A",
+               blink=False, scales=False):
+        name, oracle, mana = self._entry_sources[index]
+        game = self.session(731150 + index)
+        source = self.add(game.engine, name, zone="hand")
+        self.assertEqual(oracle, source.oracle_id)
+        for seat, card in (("A", own), ("C", rival)):
+            if card is None:
+                self.empty(game.engine, seat)
+            else:
+                self.add(game.engine, card, seat=seat, zone="library", ref="entry-top-" + seat)
+        if active != "A":
+            self.add(game.engine, "Vedalken Orrery")
+        if blink:
+            self.add(game.engine, "Flicker of Fate", zone="hand", ref="entry-blink")
+            self.add(game.engine, "Plains")
+            self.add(game.engine, "Wastes")
+        if scales:
+            self.add(game.engine, "Hardened Scales")
+        scenario.prepare_checkpoint(self, game, source, mana=dict(mana), active=active)
+        self.cast(game, "A", source)
+        self.resolve_top(game)
+        self.assertEqual(1, self.trigger_count(game, source))
+        item = game.state.stack[-1]
+        self.assertEqual("permanent.enter.self", game.engine.semantics.get(item.semantic_key).event)
+        self.assertEqual(("permanent.enter", "A", []),
+                         (item.context["event"], item.controller, item.targets))
+        self.assertFalse(any(e.code == "clash.preview" for e in game.state.events))
+        return game, source
+
+    def _entry_counter(self, game, source):
+        return game.state.cards[source.object_id].counters.get("+1/+1", 0)
+
+    def test_entry_clash_server_choices_and_restore(self):
+        import asyncio
+        from quorune import CommandEnvelope, PROTOCOL_VERSION
+        from quorune.runtime import GameActor
+        from server.app import _BrowserGameService
+
+        async def exercise(index):
+            game, source = self._entry(index)
+            self.resolve(game)
+            previous = None
+            for step, (seat, answer, options) in enumerate((
+                ("A", "C", ["B", "C", "D"]),
+                ("A", "bottom", ["top", "bottom"]),
+                ("C", "top", ["top", "bottom"]),
+            )):
+                if step == 2:
+                    game = self.replay(game, load=True)
+                actor = GameActor(_BrowserGameService(game))
+                try:
+                    principal = "pilot:" + seat
+                    packet = await actor.observe(principal, full=True)
+                    decision = packet["decision"]
+                    self.assertEqual(("choice.apnap", seat), (decision["kind"], decision["actor"]))
+                    self.assertIn("choose", decision["allow"])
+                    self.assertEqual(options, decision["ctx"]["options"])
+                    if step == 2:
+                        self.assertEqual({"A": "bottom"}, decision["ctx"]["prior_public_choices"])
+                    for viewer in ("pilot:A", "pilot:B", "pilot:C", "pilot:D", "spectator"):
+                        if viewer == principal:
+                            continue
+                        other = await actor.observe(viewer, full=True)
+                        self.assertFalse(decision["cap"] in json.dumps(other))
+                        self.assertNotIn("choose", (other.get("decision") or {}).get("allow", []))
+                        if not step and viewer in ("pilot:D", "spectator"):
+                            for ref in ("entry-top-A", "entry-top-C"):
+                                self.assertNotIn(ref, json.dumps(other))
+                    command = CommandEnvelope.from_mapping({
+                        "protocol_version": PROTOCOL_VERSION, "game_id": game.state.game_id,
+                        "command_id": f"clash-{step}", "decision_id": decision["id"],
+                        "capability": decision["cap"], "expected_view_revision": packet["view_revision"],
+                        "action_id": "choose", "choices": {"cards": [answer]},
+                    })
+                    rejects = [
+                        ("pilot:D", replace(command, command_id=f"foreign-{step}"), "unauthorized_capability"),
+                        (principal, replace(command, command_id=f"old-{step}",
+                                            expected_view_revision=packet["view_revision"] - 1), "stale_view"),
+                    ]
+                    if previous is not None:
+                        rejects.append(("pilot:A", replace(previous, command_id=f"spent-{step}"), "stale_decision"))
+                    before = authoritative_state_hash(game.state), len(game.commands)
+                    for sender, invalid, expected in rejects:
+                        receipt = await actor.command(sender, invalid)
+                        self.assertEqual((False, expected), (receipt.ok, receipt.code))
+                        self.assertEqual(before, (authoritative_state_hash(game.state), len(game.commands)))
+                    self.assertEqual(0, self._entry_counter(game, source))
+                    receipt = await actor.command(principal, command)
+                    self.assertTrue(receipt.ok, receipt.code)
+                    self.assertEqual(before[1] + 1, len(game.commands))
+                    previous = command
+                finally:
+                    await actor.close()
+            self.assertEqual("A", self._clash_outcome(game).winner)
+            self.assertEqual(1, self._entry_counter(game, source))
+            self.assertEqual(1, sum(e.code == "clash.result" for e in game.state.events))
+            self.replay(game, load=True)
+
+        for index, (_, oracle, _) in enumerate(self._entry_sources):
+            with self.subTest(oracle_id=oracle):
+                asyncio.run(exercise(index))
+
+    def test_entry_clash_whole_faces_win_only_for_this_source(self):
+        for index, (name, oracle, _) in enumerate(self._entry_sources):
+            with self.subTest(oracle_id=oracle):
+                record = self.db.by_oracle_id(oracle)
+                self.assertEqual(name, record.name)
+                self.assertFalse(record.faces)
+                self.assertFalse(self.db.rulings(record))
+                game, source = self._entry(index)
+                self.resolve(game)
+                self._answer(game, "A", "C")
+                self._answer(game, "A", "bottom")
+                self.assertEqual(0, self._entry_counter(game, source))
+                self._answer(game, "C", "top")
+                self.assertEqual("A", self._clash_outcome(game).winner)
+                self.assertEqual(1, self._entry_counter(game, source))
+                self.assertFalse(game.state.stack)
+                self.assertEqual(1, sum(e.code == "clash.result" for e in game.state.events))
+                self.replay(game, load=True)
+
+    def test_entry_clash_live_opponent_and_reverse_apnap_replay(self):
+        game, source = self._entry(active="C")
+        self.priority(game, "B")
+        self._accept(game, "B", {"action_id": "concede", "choices": {"confirm_concede": True}})
+        self.resolve(game)
+        game = self.replay(game, load=True)
+        prompt = game.packet("pilot:A", full=True)["decision"]["ctx"]
+        self.assertEqual(["C", "D"], prompt["options"])
+        self.assertNotIn("revealed", prompt)
+        before = {seat: list(self.library(game.engine, seat)) for seat in "ACD"}
+        for seat, private in (("A", "entry-top-C"), ("C", "entry-top-A"),
+                              ("D", "entry-top-A"), ("D", "entry-top-C")):
+            self.assertNotIn(private, json.dumps(game.packet("pilot:" + seat, full=True)))
+        for seat, choice in (("A", "A"), ("A", "B"), ("A", "top"), ("D", "C")):
+            self._deny(game, seat, self._placement(choice))
+        self._deny(game, "A", {"action_id": "choose", "cards": ["C", "D"]})
+        self._answer(game, "A", "C")
+        preview, = (e for e in game.state.events if e.code == "clash.preview")
+        for viewer in ("pilot:A", "pilot:C", "pilot:D", "spectator"):
+            page = StateProjector(game.engine.card_db, game.state).event_page(viewer, after=preview.event_id - 1)
+            self.assertIn("Grizzly Bears", str(page))
+            self.assertIn("Serra Angel", str(page))
+            self.assertNotIn(game.state.cards[before["D"][-1]].ref, str(page))
+        self._deny(game, "A", self._placement("bottom"))
+        self._answer(game, "C", "bottom")
+        game = self.replay(game, load=True)
+        self.assertEqual(before["C"], self.library(game.engine, "C"))
+        self.assertEqual({"C": "bottom"}, game.packet("pilot:A", full=True)["decision"]["ctx"]["prior_public_choices"])
+        self._answer(game, "A", "top")
+        self._deny(game, "A", self._placement("top"))
+        self.assertEqual((("C", True), ("A", False)), self._clash_outcome(game).placements)
+        self.assertEqual(before["C"][-1:] + before["C"][:-1], self.library(game.engine, "C"))
+        for seat in "AD":
+            self.assertEqual(before[seat], self.library(game.engine, seat))
+        self.assertEqual(1, self._entry_counter(game, source))
+        self.replay(game, load=True)
+
+    def test_entry_clash_loss_tie_and_absent_cards(self):
+        for own, rival, winner in (
+            ("Grizzly Bears", "Serra Angel", "C"),
+            ("Grizzly Bears", "Grizzly Bears", None),
+            (None, "Plains", "C"), ("Plains", None, "A"), (None, None, None),
+        ):
+            with self.subTest(own=own, rival=rival):
+                game, source = self._entry(own=own, rival=rival)
+                self.resolve(game)
+                self._answer(game, "A", "C")
+                if own:
+                    self._answer(game, "A", "top")
+                if rival:
+                    self._answer(game, "C", "bottom")
+                result = self._clash_outcome(game)
+                self.assertEqual(("A", "C"), result.participants)
+                self.assertEqual(winner, result.winner)
+                self.assertEqual(int(winner == "A"), self._entry_counter(game, source))
+                self.assertFalse(game.state.stack)
+                self.replay(game, load=True)
+
+    def test_entry_clash_blink_preserves_two_rounds_but_only_one_recipient(self):
+        game, source = self._entry(blink=True)
+        old = game.state.cards[source.object_id].logical_object_id
+        spell = game.state.cards["fixture:entry-blink"]
+        self.cast(game, "A", spell, [game.state.cards[source.object_id].ref])
+        self.resolve_top(game)
+        self.assertNotEqual(old, game.state.cards[source.object_id].logical_object_id)
+        self.assertEqual(2, self.trigger_count(game, source))
+        for left in (1, 0):
+            self.resolve(game)
+            self._answer(game, "A", "C")
+            self._answer(game, "A", "top")
+            self._answer(game, "C", "top")
+            self.assertEqual(left, self.trigger_count(game, source))
+            self.assertEqual("A", self._clash_outcome(game).winner)
+            self.assertEqual(1, self._entry_counter(game, source))
+        self.assertEqual(2, sum(e.code == "clash.result" for e in game.state.events))
+        self.replay(game, load=True)
+
+    def test_entry_clash_counter_replacement_and_fault_rollback(self):
+        game, source = self._entry(scales=True)
+        self.resolve(game)
+        self._answer(game, "A", "C")
+        self._answer(game, "A", "bottom")
+        with patch.object(game.engine, "place_counters_intent", side_effect=GameRuleError("counter fault")) as fault:
+            self._deny(game, "C", self._placement("bottom"))
+            fault.assert_called_once()
+        self.assertFalse(any(e.code == "clash.result" for e in game.state.events))
+        self.assertEqual(0, self._entry_counter(game, source))
+        self._answer(game, "C", "bottom")
+        self.assertEqual(2, self._entry_counter(game, source))
+        self.replay(game, load=True)
+
+    def test_entry_clash_committed_counter_fault_and_omitted_win(self):
+        from record_event_assertions import assert_standard_event_pages
+        from quorune.rules import clash
+
+        game, source = self._entry(index=2, scales=True)
+        program = game.engine.semantics.get(game.state.stack[-1].semantic_key)
+        owner = "counter.producer.fixed_effect"
+        required = clash_runtime_dependencies(program)
+
+        def check_minimum():
+            self.assertCountEqual(program.capability_dependencies, clash_runtime_dependencies(program),
+                                  "counter supplier missing")
+
+        check_minimum()
+        self.assertIn(owner, required)
+        reduced = tuple(key for key in required if key != owner)
+        with patch.object(clash, "ENTRY_CLASH_DEPENDENCIES", reduced):
+            self.assertEqual(reduced, clash_runtime_dependencies(program))
+            with self.assertRaisesRegex(AssertionError, "counter supplier missing"):
+                check_minimum()
+        self.assertEqual(required, clash_runtime_dependencies(program))
+
+        self.resolve(game)
+        self._answer(game, "A", "C")
+        self._answer(game, "A", "bottom")
+        before = {seat: list(self.library(game.engine, seat)) for seat in "AC"}
+        tail_refs = [game.state.cards[order[-2]].ref for order in before.values()]
+
+        def public(current):
+            projector = StateProjector(current.engine.card_db, current.state)
+            prompt = current.packet("pilot:C", full=True)["decision"]["ctx"]
+            self.assertEqual({"A": "bottom"}, prompt["prior_public_choices"])
+            pages = {}
+            for viewer in ("pilot:A", "pilot:B", "pilot:C", "pilot:D", "spectator"):
+                page = projector.event_page(viewer, newest=True)
+                for ref in tail_refs:
+                    self.assertNotIn(json.dumps(ref), json.dumps(page))
+                    self.assertNotIn(json.dumps(ref), json.dumps(current.packet(viewer, full=True)))
+                pages[viewer] = page
+            return pages
+
+        pages = public(game)
+        place = game.engine.place_counters_intent
+        partial = []
+
+        def interrupt(*args, **kwargs):
+            place(*args, **kwargs)
+            partial.append((self._entry_counter(game, source), self._clash_outcome(game).winner))
+            raise GameRuleError("Fault after replaced clash counter")
+
+        with patch.object(game.engine, "place_counters_intent", side_effect=interrupt):
+            self._deny(game, "C", self._placement("bottom"))
+        self.assertEqual([(2, "A")], partial)
+        self.assertEqual(pages, public(game))
+        self.assertEqual(0, self._entry_counter(game, source))
+        self.assertEqual(before, {seat: list(self.library(game.engine, seat)) for seat in "AC"})
+        self.assertFalse(any(e.code == "clash.result" for e in game.state.events))
+        mutant = self.replay(game, load=True)
+        recorded = public(mutant)
+        assert_standard_event_pages(self, game, mutant, recorded)
+        # The response is live bookkeeping. The public reveal must survive.
+        response = game.state.events[-1]
+        self.assertEqual(("decision.response", "A"), (response.code, response.actor))
+        self.assertNotIn(response.event_id, {event.event_id for event in mutant.state.events})
+        preview, = (event for event in game.state.events if event.code == "clash.preview")
+        damaged = deepcopy(recorded)
+        reveal, = (row for row in damaged["spectator"]["events"] if row["id"] == preview.event_id)
+        damaged["spectator"]["events"].remove(reveal)
+        with self.assertRaisesRegex(AssertionError, "record page spectator"):
+            assert_standard_event_pages(self, game, mutant, damaged)
+
+        def check(current):
+            self.assertEqual("A", self._clash_outcome(current).winner)
+            self.assertEqual(1, sum(e.code == "clash.result" for e in current.state.events))
+            for seat, order in before.items():
+                self.assertEqual(order[-1:] + order[:-1], self.library(current.engine, seat))
+            self.assertEqual(2, self._entry_counter(current, source), "missing win counter")
+
+        self._answer(game, "C", "bottom")
+        check(game)
+        check(self.replay(game, load=True))
+        resume = mutant.engine._continue_resolution
+
+        def omit(**kwargs):
+            effect, = kwargs["effects"]
+            self.assertEqual("place_counters", effect["op"])
+            return resume(**{**kwargs, "effects": []})
+
+        with patch.object(mutant.engine, "_continue_resolution", side_effect=omit) as omitted:
+            self._answer(mutant, "C", "bottom")
+            omitted.assert_called_once()
+        self.assertEqual(0, self._entry_counter(mutant, source))
+        with self.assertRaisesRegex(AssertionError, "missing win counter"):
+            check(mutant)
+
+    def test_entry_clash_requires_unmodified_trigger_and_counter(self):
+        from quorune.rules.clash import ENTRY_CLASH_DEPENDENCIES
+
+        game, source = self._entry()
+        program = game.engine.semantics.get(game.state.stack[-1].semantic_key)
+        self.assertEqual(ENTRY_CLASH_DEPENDENCIES, clash_runtime_dependencies(program))
+        first, counter = program.effects
+        for changes in ({"effects": (first,)}, {"effects": (counter, first)},
+                        {"effects": ({**first, "entry_clash": True}, counter)},
+                        {"effects": (first, {**counter, "amount": True})},
+                        {"effects": (first, {**counter, "card": "$source"})},
+                        {"event": "clash.won"}, {"active_zone": "graveyard"},
+                        {"target_schema": {"count": 1}}, {"event_condition": {"field": "player"}}):
+            with self.assertRaises(ValueError):
+                clash_runtime_dependencies(replace(program, **changes))
+        self.resolve(game)
+        from quorune.selection.clash import _trigger
+
+        item = game.state.stack[-1]
+        payload = game.state.pending_decision.continuation["selection"]["payload"]
+        for wrong_event in ("permanent.enter.self", "creature.attacks"):
+            with patch.dict(item.context, event=wrong_event):
+                with self.assertRaisesRegex(GameRuleError, "Clash requires the original trusted trigger"):
+                    _trigger(game.engine, payload["effect"], payload["resume"], entry=True)
+        self._answer(game, "A", "C")
+        self._answer(game, "A", "top")
+        order = self.library(game.engine, "C")
+        order[-1], order[-2] = order[-2], order[-1]
+        self._deny(game, "C", self._placement("top"))
+        self.assertEqual(0, self._entry_counter(game, source))
+
+    def test_entry_clash_preserves_mandatory_and_prohibited_blockers(self):
+        game = self.session(731160)
+        attacker = self.add(game.engine, "Nath's Elite")
+        attacker.acquired_control_turn_count = -1
+        excluded = self.add(game.engine, "Bog Hoodlums", seat="B")
+        first = self.add(game.engine, "Grizzly Bears", seat="B", ref="first-blocker")
+        second = self.add(game.engine, "Grizzly Bears", seat="B", ref="second-blocker")
+        scenario.prepare_checkpoint(self, game, attacker, excluded)
+        self.attack(game, [(attacker, "B")])
+        self.until(game, lambda g: g.state.pending_decision.kind == "combat.blockers")
+        required = {first.ref: attacker.ref, second.ref: attacker.ref}
+        self._deny(game, "B", {"action_id": "block", "blocks": {first.ref: attacker.ref}})
+        self._deny(game, "B", {"action_id": "block", "blocks": {**required, excluded.ref: attacker.ref}})
+        self._accept(game, "B", {"action_id": "block", "blocks": required})
+        self.assertEqual({first.object_id, second.object_id}, set(game.state.combat.blockers[attacker.object_id]))
+        self.replay(game, load=True)
 
     def test_marvo_default_binding_complete_face(self):
         card = self.db.by_oracle_id(self.oracle)
@@ -1102,7 +1466,7 @@ class ClashTests(InheritedNativeFixture, unittest.TestCase):
         common = {CLASH_CAPABILITY, "trigger.event.normalized_public_action",
                   "trigger.effect.fixed_event", "trigger.placement.apnap"}
         self.assertIn(CLASH_MECHANIC, capability_covered_mechanics(common))
-        for missing in common:
+        for missing in sorted(common):
             with self.subTest(missing=missing):
                 self.assertNotIn(CLASH_MECHANIC, capability_covered_mechanics(common - {missing}))
         # A mechanic label alone must never authorize a clash.

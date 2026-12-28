@@ -83,6 +83,10 @@ _FIXED_COUNTER_CONTROLLER_SEQUENCE_MECHANIC = (
 )
 
 CLOSED_CARD_MECHANIC_DEPENDENCIES = {
+    "filtered-damage-recipient": (
+        "trigger.effect.destroy_filtered_damage_recipient", "trigger.event.damage_permanent_recipient",
+        "trigger.event.normalized_damage", "permanent.destroy.effect",
+    ),
     "cr-701-30-clash": (
         "trigger.attack.marvo_clash_and_win_free_cast", "trigger.event.normalized_public_action",
         "trigger.effect.fixed_event", "trigger.placement.apnap",

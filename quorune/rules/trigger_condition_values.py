@@ -284,10 +284,14 @@ def _source_attachment_condition_actual(
     condition: Mapping[str, Any],
     source: CardInstance,
 ) -> str | None:
-    if field == "source_attachment_target_ref":
+    if field in ("source_attachment_target_ref", "source_attachment_target_logical_id"):
         from ..attachments import current_attached_object_ref
 
-        return current_attached_object_ref(host.state.cards, source, players=host.state.players)
+        reference = current_attached_object_ref(host.state.cards, source, players=host.state.players)
+        if field == "source_attachment_target_ref" or reference is None:
+            return reference
+        target = host.state.cards[source.attached_to]
+        return target.logical_object_id if target.zone == "battlefield" else None
     if field == "source_attached_player":
         from ..attachments import current_attached_player_seat
 

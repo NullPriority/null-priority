@@ -35,7 +35,11 @@ def fixed_source_entry_or_step_trigger_node(**kwargs: Any) -> OracleNode | None:
         name: value for name, value in kwargs.items()
         if name not in {"effect_template", "trusted_mechanics"}
     }
+    from .clash import entry_clash_node
     from .owner_library_position_templates import owner_library_position_entry_node
+
+    if (entry_clash := entry_clash_node(**fixed_args)) is not None:
+        return entry_clash
 
     if (owner_position := owner_library_position_entry_node(**fixed_args)) is not None:
         return owner_position

@@ -164,6 +164,15 @@ def is_closed_fixed_instruction_program(program):
 
 
 def _declared_instruction_closure(program) -> bool | None:
+    from ..rules.crew_capability_shapes import CONTRIBUTOR_BONUS_CAPABILITY, contributor_bonus_runtime_dependencies
+
+    if CONTRIBUTOR_BONUS_CAPABILITY in program.capability_dependencies:
+        try:
+            required = contributor_bonus_runtime_dependencies(program)
+        except (TypeError, ValueError, KeyError):
+            return False
+        return bool(required) and set(required).issubset(program.capability_dependencies)
+
     from ..rules.random_hand_exile_cast import CAPABILITY as RANDOM_HAND_EXILE, runtime_dependencies as random_hand_exile_dependencies
     from ..rules.sacrifice_lesser_return import CAPABILITY as SACRIFICE_RETURN, original_sacrifice_return_program
     from ..rules.opponent_land_prefix import CAPABILITY as OPPONENT_PREFIX, opponent_land_prefix_dependencies

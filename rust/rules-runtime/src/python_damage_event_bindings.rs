@@ -21,15 +21,15 @@ fn damage_binding<'py>(
     body: Value<'py>,
     template: Value<'py>,
     condition: Value<'py>,
-    capabilities: Option<Value<'py>>,
+    capabilities: Option<Bound<'py, PyTuple>>,
 ) -> Binding<'py> {
     let binding = py
         .import("quorune.compiler.fixed_public_event_trigger_bindings")?
         .getattr("_spec")?;
     let kwargs = PyDict::new(py);
     kwargs.set_item("condition", condition)?;
-    if let Some(capability) = capabilities {
-        kwargs.set_item("capabilities", PyTuple::new(py, [capability])?)?
+    if let Some(capabilities) = capabilities {
+        kwargs.set_item("capabilities", capabilities)?
     }
     Ok(Some(binding.call(
         ("damage.dealt", variant, body, template, DAMAGE_MECHANIC),
@@ -300,6 +300,76 @@ impl<'py> Grammar<'py> {
         )
     }
 
+    fn filtered_destroy(&self, text: &str, card_name: Option<&str>) -> Binding<'py> {
+        let Some((head, body)) = text.rsplit_once(", ") else {
+            return Ok(None);
+        };
+        let enchanted = body.eq_ignore_ascii_case("destroy the other creature.");
+        if !enchanted && !body.eq_ignore_ascii_case("destroy that creature.") {
+            return Ok(None);
+        }
+        let rules = self
+            .py
+            .import("quorune.rules.damage_permanent_recipients")?;
+        let recipient = self.py.import("quorune.damage_recipient_model")?;
+        let mut caps = vec![recipient.getattr("DAMAGE_PERMANENT_CAPABILITY")?];
+        let predicate = if enchanted {
+            if !head.eq_ignore_ascii_case("Whenever enchanted creature deals damage to a creature")
+            {
+                return Ok(None);
+            }
+            caps.push(PyString::new(self.py, "attachment.reference.current_or_lki").into_any());
+            rules.call_method0("enchanted_damage_condition")?
+        } else {
+            let Some(found) = self.exact(
+                head,
+                concat!(
+                    r"Whenever (?P<subject>.+?) deals damage to an? ",
+                    r"(?P<first>[a-z]+)(?: or (?P<second>[a-z]+))?"
+                ),
+            )?
+            else {
+                return Ok(None);
+            };
+            let subject = found.get_item("subject")?;
+            if fold(&subject)? != "this creature"
+                && !reference_matches(self.py, &subject, card_name)?
+            {
+                return Ok(None);
+            }
+            let canonical = self
+                .py
+                .import("quorune.creature_subtypes")?
+                .getattr("canonical_creature_subtype")?;
+            let mut subtypes = Vec::new();
+            for field in ["first", "second"] {
+                let token = found.get_item(field)?;
+                if token.is_none() {
+                    continue;
+                }
+                let Some(subtype) = canonical.call1((token,))?.extract::<Option<String>>()? else {
+                    return Ok(None);
+                };
+                if subtypes.contains(&subtype) {
+                    return Ok(None);
+                }
+                subtypes.push(subtype);
+            }
+            rules.call_method1(
+                "damage_to_subtype_condition",
+                (PyTuple::new(self.py, subtypes)?,),
+            )?
+        };
+        damage_binding(
+            self.py,
+            recipient.getattr("DAMAGE_PERMANENT_VARIANT")?,
+            PyString::new(self.py, body).into_any(),
+            PyString::new(self.py, PUBLIC_DAMAGE_TEMPLATE).into_any(),
+            predicate,
+            Some(PyTuple::new(self.py, caps)?),
+        )
+    }
+
     fn creature(&self, text: &str, card_name: Option<&str>) -> Binding<'py> {
         let Some(matched) = self.exact(text, r"(?:When|Whenever) (?P<subject>.+?) deals (?P<combat>combat )?damage to a creature, (?P<body>.+)")? else {
             return Ok(None);
@@ -382,7 +452,10 @@ impl<'py> Grammar<'py> {
             matched.get_item("body")?,
             PyString::new(self.py, PUBLIC_DAMAGE_TEMPLATE).into_any(),
             all_conditions(self.py, conditions)?,
-            Some(owner.getattr("DAMAGE_PERMANENT_CAPABILITY")?),
+            Some(PyTuple::new(
+                self.py,
+                [owner.getattr("DAMAGE_PERMANENT_CAPABILITY")?],
+            )?),
         )
     }
 }
@@ -653,6 +726,9 @@ impl DamageEventBindings {
             return Ok(Some(binding));
         }
         if let Some(binding) = grammar.controlled_source_threshold(text)? {
+            return Ok(Some(binding));
+        }
+        if let Some(binding) = grammar.filtered_destroy(text, card_name)? {
             return Ok(Some(binding));
         }
         grammar.creature(text, card_name)

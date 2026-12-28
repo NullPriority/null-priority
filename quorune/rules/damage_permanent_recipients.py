@@ -12,6 +12,78 @@ DAMAGED_CREATURE_DESTROY_CAPABILITY = "trigger.effect.destroy_damaged_creature"
 DAMAGED_CREATURE_DESTROY_TEMPLATE = "destroy-combat-damaged-creature-v1"
 
 
+FILTERED_DAMAGE_DESTROY_TEMPLATE = "destroy-filtered-damaged-creature-v1"
+FILTERED_DAMAGE_DESTROY_CAPABILITY = "trigger.effect.destroy_filtered_damage_recipient"
+FILTERED_DAMAGE_MECHANIC = "filtered-damage-recipient"
+FILTERED_DAMAGE_DEPENDENCIES = (
+    FILTERED_DAMAGE_DESTROY_CAPABILITY, DAMAGE_PERMANENT_CAPABILITY,
+    "trigger.event.normalized_damage", "permanent.destroy.effect",
+)
+
+
+# The descriptor owns the result. The live triggered program must also own
+# its fixed event and APNAP placement, even if reachable through another row.
+FILTERED_DAMAGE_TRIGGER_DEPENDENCIES = (
+    *FILTERED_DAMAGE_DEPENDENCIES, "trigger.effect.fixed_event", "trigger.placement.apnap",
+)
+
+
+def _positive_creature_damage():
+    return [
+        {"field": "target_kind", "op": "eq", "value": "permanent"},
+        {"field": "target_types", "op": "contains_any", "value": ["creature"]},
+        {"field": "amount", "op": "gt", "value": 0},
+    ]
+
+
+def damage_to_subtype_condition(subtypes):
+    """Match the committed recipient's public characteristics, never its later state."""
+    if (not isinstance(subtypes, (list, tuple)) or len(subtypes) not in (1, 2)
+            or any(type(kind) is not str or canonical_creature_subtype(kind) != kind for kind in subtypes)
+            or len(set(subtypes)) != len(subtypes)):
+        raise ValueError("Expected one creature subtype or two distinct canonical alternatives")
+    return {"all": [
+        {"field": "source", "op": "eq", "value": "$source.ref"},
+        {"field": "source_logical_object_id", "op": "eq", "value": "$source.logical_object_id"},
+        *_positive_creature_damage(),
+        {"field": "target_subtypes", "op": "contains_any", "value": list(subtypes)},
+    ]}
+
+
+def enchanted_damage_condition():
+    return {"all": [
+        {"field": "source_attachment_target_ref", "op": "eq", "value": "$context.source"},
+        {"field": "source_attachment_target_logical_id", "op": "eq", "value": "$context.source_logical_object_id"},
+        {"field": "source_types", "op": "contains_any", "value": ["creature"]},
+        *_positive_creature_damage(),
+        {"field": "target", "op": "ne", "value": "$context.source"},
+    ]}
+
+
+def _filtered_damage_dependencies(condition):
+    from ..replacement.immutable import immutable_fingerprint
+
+    if not isinstance(condition, Mapping):
+        return ()
+    terms = condition.get("all")
+    if not isinstance(terms, (list, tuple)) or not terms or not isinstance(terms[-1], Mapping):
+        return ()
+    if terms[-1].get("field") == "target_subtypes":
+        try:
+            expected = damage_to_subtype_condition(terms[-1].get("value"))
+        except ValueError:
+            return ()
+        required = FILTERED_DAMAGE_TRIGGER_DEPENDENCIES
+    else:
+        expected = enchanted_damage_condition()
+        required = (*FILTERED_DAMAGE_TRIGGER_DEPENDENCIES, "attachment.reference.current_or_lki")
+    return required if immutable_fingerprint(condition) == immutable_fingerprint(expected) else ()
+
+
+def is_filtered_damage_to_creature(condition):
+    return bool(_filtered_damage_dependencies(condition))
+
+
 def damaged_creature_counter_effect(counter):
     return {"op": "place_counters", "card": DAMAGE_PERMANENT_OBJECT, "source": "$source",
             "amount": 1, "counter": counter}
@@ -52,6 +124,10 @@ def damaged_creature_destroy_effect(*, regeneration_prohibited: bool = False):
 def damaged_creature_destroy_node_capabilities(*, effects, target_schema, mechanic_ids):
     if target_schema is not None or "destroy" not in mechanic_ids or "cr-115-targets" in mechanic_ids:
         return ()
+    if FILTERED_DAMAGE_MECHANIC in mechanic_ids:
+        if "regeneration-prohibition" in mechanic_ids or tuple(effects) != (damaged_creature_destroy_effect(),):
+            return ()
+        return FILTERED_DAMAGE_DEPENDENCIES
     if tuple(effects) == (damaged_creature_destroy_effect(),):
         return (DAMAGED_CREATURE_DESTROY_CAPABILITY, DAMAGE_PERMANENT_CAPABILITY,
                 "trigger.event.normalized_damage", "permanent.destroy.effect")
@@ -117,8 +193,28 @@ def is_combat_damage_to_creature_by_subtype(condition):
 
 
 def damage_permanent_runtime_dependencies(program):
-    if not uses_damaged_permanent(program.effects):return ()
-    condition=program.event_condition
+    filtered = FILTERED_DAMAGE_MECHANIC in program.coverage
+    if not uses_damaged_permanent(program.effects) and not filtered:
+        return ()
+    condition = program.event_condition
+    if filtered or is_filtered_damage_to_creature(condition):
+        from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from .dependency_validators import is_plain_battlefield_trigger
+
+        required = _filtered_damage_dependencies(condition)
+        if (not filtered or not required or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+                or not is_plain_battlefield_trigger(program, "damage.dealt")
+                or program.destination is not None
+                # Generated provisional triggers require an arbiter by construction.
+                # Report their full minimum before binding rejects an untrusted closure.
+                or (program.requires_arbiter and program.trust_level != "provisional")
+                or "fixed-typed-event-effect-trigger" not in program.coverage
+                or {"intervening_condition", "one_or_more_event_batch"}.intersection(program.coverage)
+                or damaged_creature_destroy_node_capabilities(
+                    effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+                ) != FILTERED_DAMAGE_DEPENDENCIES):
+            raise ValueError("Filtered damage requires the original positive event and its untargeted destruction")
+        return required
     own_source = _own_damage_source(condition)
     controlled_source=_guarantees(condition,{'field':'source_controller','op':'eq','value':'$source.controller'})
     controlled_source=controlled_source and (_guarantees(condition,{'field':'source_types','op':'contains_any','value':['creature']}) or _has_source_subtype(condition))

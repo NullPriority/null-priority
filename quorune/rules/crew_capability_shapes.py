@@ -155,7 +155,85 @@ def validate_first_crew_draw_child(program, lookup):
         raise ValueError("First Crew requires one fixed private controller draw")
 
 
+CONTRIBUTOR_BONUS_EVENT = "permanent.tap"
+CONTRIBUTOR_BONUS_CAPABILITY = "trigger.result.crew_saddle_contributor_bonus"
+CONTRIBUTOR_BONUS_MECHANIC = "crew-saddle-contributor-bonus"
+CONTRIBUTOR_BONUS_TEMPLATE = "crew-saddle-contributor-bonus-v1"
+
+
+def contributor_bonus_condition(*, include_saddle: bool):
+    if type(include_saddle) is not bool:
+        raise ValueError("Expected a closed contributor scope")
+    terms = [{"field": "card", "op": "eq", "value": "$source.ref"}]
+    if include_saddle:
+        terms.extend((
+            {"field": "power_cost_kind", "op": "in", "value": ["crew", "saddle"]},
+            {"field": "main_phase_power_cost", "op": "eq", "value": True},
+        ))
+    else:
+        terms.append({"field": "power_cost_kind", "op": "eq", "value": "crew"})
+    return {"all": terms}
+
+
+def contributor_bonus_effect(*, power, toughness, keywords):
+    from ..compiler.fixed_target_effect_sequences import FixedSourceCharacteristicsTemplate
+    from ..event_counter_reference import POWER_COST_PERMANENT
+
+    template = FixedSourceCharacteristicsTemplate(
+        "permanent", power=power, toughness=toughness, keywords=tuple(name.title() for name in keywords),
+    )
+    return {**template.effects[0], "card": POWER_COST_PERMANENT}
+
+
+def contributor_bonus_dependencies(*, condition, effects):
+    """Admit only the represented pairing of cost scope and fixed layer components."""
+    from ..keyword_capability_model import FIXED_KEYWORD_CAPABILITIES
+    from ..replacement.immutable import immutable_fingerprint
+
+    if len(effects) != 1:
+        raise ValueError("A contributor grants one temporary characteristic effect")
+    main = immutable_fingerprint(condition) == immutable_fingerprint(contributor_bonus_condition(include_saddle=True))
+    if not main and immutable_fingerprint(condition) != immutable_fingerprint(
+        contributor_bonus_condition(include_saddle=False)
+    ):
+        raise ValueError("Expected a source-bound Crew or main-phase contributor")
+    shapes = ((0, 0, ("flying",)), (2, 0, ("trample",))) if main else (
+        (0, 0, ("first strike",)), (0, 0, ("haste",)), (1, 1, ()),
+    )
+    for power, toughness, keywords in shapes:
+        candidate = contributor_bonus_effect(power=power, toughness=toughness, keywords=keywords)
+        if immutable_fingerprint(effects[0]) == immutable_fingerprint(candidate):
+            return (
+                CONTRIBUTOR_BONUS_CAPABILITY, CREW_CAPABILITY_ID, *((SADDLE_CAPABILITY,) if main else ()),
+                "trigger.event.normalized_public_action", "trigger.effect.fixed_event", "trigger.placement.apnap",
+                "resolution.event_object.fixed_result", "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                "continuous.resolution.fixed_source_characteristics_until_end_of_turn",
+                *(owner for keyword in candidate["keywords"] for owner in FIXED_KEYWORD_CAPABILITIES[keyword]),
+            )
+    raise ValueError("Contributor result or paid permanent changed")
+
+
+def contributor_bonus_runtime_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..event_counter_reference import POWER_COST_PERMANENT
+    from .effect_shape_walkers import nested_effects
+
+    if (CONTRIBUTOR_BONUS_CAPABILITY not in program.capability_dependencies
+            and CONTRIBUTOR_BONUS_MECHANIC not in program.coverage
+            and program.provenance.get("template_id") != CONTRIBUTOR_BONUS_TEMPLATE
+            and not any(row.get("card") == POWER_COST_PERMANENT for row in nested_effects(program.effects))):
+        return ()
+    if (program.event != CONTRIBUTOR_BONUS_EVENT or program.active_zone != "battlefield"
+            or program.handlers or program.target_schema is not None or program.cost_schema is not None
+            or program.trigger_limit is not None or program.provenance.get("template_id") != CONTRIBUTOR_BONUS_TEMPLATE
+            or not {CURRENT_ABILITY_FRAGMENT_COVERAGE, CONTRIBUTOR_BONUS_MECHANIC} <= set(program.coverage)):
+        raise ValueError("Expected the original untargeted battlefield contributor trigger")
+    return contributor_bonus_dependencies(condition=program.event_condition, effects=program.effects)
+
+
 def resolved_crew_runtime_dependencies(program):
+    if owned := contributor_bonus_runtime_dependencies(program):
+        return owned
     if owned := first_crew_draw_runtime_dependencies(program):
         return owned
     from .temporary_self_copy import is_versioned_self_copy, temporary_self_copy_runtime_dependencies

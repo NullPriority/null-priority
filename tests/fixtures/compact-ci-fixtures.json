@@ -998,6 +998,43 @@
     {
       "card_names": [],
       "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [
+        "2445fb97-a9c9-4078-8a8e-64b8c3951c4a",
+        "819351c6-b0d6-42dc-9bd9-d1a3851aad7c",
+        "bdec1d22-2f89-424b-b48f-46c9158943af",
+        "c48ce36d-46c3-4432-8711-1b10f12efc90",
+        "c95e75fb-2bf2-431c-b7ca-d84236bffe5c"
+      ],
+      "rationale": "The five entering creatures are looked up by the original Oracle IDs in the source table.",
+      "source": "tests/test_clash.py",
+      "symbol": "ClashTests.test_entry_clash_whole_faces_win_only_for_this_source"
+    },
+    {
+      "card_names": [],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [
+        "317ab0b3-1163-4893-a881-4c397feb213d"
+      ],
+      "rationale": "The unchanged Marvo control reads the class Oracle ID from the selected catalog.",
+      "source": "tests/test_clash.py",
+      "symbol": "ClashTests.test_marvo_default_binding_complete_face"
+    },
+    {
+      "card_names": [],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [
+        "317ab0b3-1163-4893-a881-4c397feb213d"
+      ],
+      "rationale": "The unchanged Marvo control reads the class Oracle ID from the selected catalog.",
+      "source": "tests/test_clash.py",
+      "symbol": "ClashTests.test_marvo_malformed_sibling_and_dependency_controls"
+    },
+    {
+      "card_names": [],
+      "deck_files": [],
       "fixture_files": [
         "tests/fixtures/closed-effect-program-cards.json"
       ],
@@ -1922,6 +1959,21 @@
       "rationale": "The context-managed local database supplies the single pinned Moraug original to lookup and strict registration.",
       "source": "tests/test_damage_triggered_extra_combat.py",
       "symbol": "MoraugCompilerTests.test_strict_descriptor_records_both_sides_and_rejects_off_event"
+    },
+    {
+      "card_names": [
+        "Dinosaur Hunter",
+        "East-Mark Cavalier",
+        "Spider-Slayer, Hatred Honed",
+        "Vampire Slayer",
+        "Venomous Fangs"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The withdrawal matrix registers the five original damage triggers by exact name.",
+      "source": "tests/test_dealt_damage_recipient_native.py",
+      "symbol": "FilteredDamageRecipientTests.test_filtered_damage_closed_supplier_withdrawal"
     },
     {
       "card_names": [
@@ -4985,6 +5037,50 @@
       "rationale": "The independent owner withdrawal matrix checks all five original land triggers by name from the selected catalog.",
       "source": "tests/test_ordinary_land_mana_tap_damage.py",
       "symbol": "QualifiedLandManaTapTests.test_land_mana_triggers_require_verified_owners_and_direct_declarations"
+    },
+    {
+      "card_names": [
+        "Brightfield Glider",
+        "Burst of Strength",
+        "Canyon Vaulter",
+        "Cloudshift",
+        "Cultivator's Caravan",
+        "Gearshift Ace",
+        "Grizzly Bears",
+        "Lithoform Engine",
+        "Reckless Velocitaur",
+        "Speedway Fanatic",
+        "Stifle",
+        "Unsummon",
+        "Veteran Motorist"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The crew and saddle scenarios add five contributors, two paid permanents and six support cards, including Grizzly Bears and Burst of Strength for the generic fixtures.",
+      "source": "tests/test_ordinary_saddle.py",
+      "symbol": "ContributorCatalogTests.add"
+    },
+    {
+      "card_names": [
+        "Canyon Vaulter",
+        "Gearshift Ace",
+        "Reckless Velocitaur",
+        "Speedway Fanatic",
+        "Veteran Motorist"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [
+        "367420cb-e77b-4d0c-9a83-0deee28f6d36",
+        "3e6f51ae-7239-4fcc-919f-aa2437e8ef15",
+        "5e7e1b23-ac4b-4f95-9388-feb099d6779f",
+        "829e121f-d2fa-40ef-afc7-9b2072a949d7",
+        "dde61c4c-1815-45b3-9e68-3097c28c363c"
+      ],
+      "rationale": "The contributor table checks each printed name against its Oracle ID in both directions before running the payment scenarios.",
+      "source": "tests/test_ordinary_saddle.py",
+      "symbol": "ContributorCatalogTests.test_contributor_payments_in_selected_catalog"
     },
     {
       "card_names": [
@@ -10114,6 +10210,7 @@
     "tests/fixtures/cipher-cards.json",
     "tests/fixtures/city-of-traitors-cards.json",
     "tests/fixtures/claim-jumper-cards.json",
+    "tests/fixtures/clash-entry-cards.json",
     "tests/fixtures/classic-flash-cards.json",
     "tests/fixtures/classified-interaction-assurance-cards.json",
     "tests/fixtures/cloak-library-entry-cards.json",
@@ -10309,6 +10406,7 @@
     "tests/fixtures/creature-subtype-library-top-search-cards.json",
     "tests/fixtures/creature-subtype-set-results-cards.json",
     "tests/fixtures/creature-target-controller-controls-island-cards.json",
+    "tests/fixtures/crew-contributor-cards.json",
     "tests/fixtures/crew-power-bonus-cards.json",
     "tests/fixtures/crime-cards.json",
     "tests/fixtures/cumulative-alternative-mana-upkeep-cards.json",
@@ -10329,6 +10427,7 @@
     "tests/fixtures/damage-death-exile-cards.json",
     "tests/fixtures/damage-linked-graveyard-outcome-cards.json",
     "tests/fixtures/damage-planeswalker-exile-cards.json",
+    "tests/fixtures/damage-recipient-destroy-cards.json",
     "tests/fixtures/damage-result-cards.json",
     "tests/fixtures/damage-source-identity-cards.json",
     "tests/fixtures/damage-then-keyword-removal-cards.json",

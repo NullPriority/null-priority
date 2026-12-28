@@ -389,7 +389,8 @@ def _semantic_condition_actual(
         if record is not None and record.faces:
             return str(record.faces[0].get("name") or "")
         return host._effective_card_data(source).get("name")
-    if field in ("source_attachment_target_ref", "source_attached_player", "source_attachment_controller"):
+    if field in ("source_attachment_target_ref", "source_attachment_target_logical_id",
+                 "source_attached_player", "source_attachment_controller"):
         return _source_attachment_condition_actual(host, field, condition, source)
     from .rules.named_artifact_echo import CONDITION as NAMED_ARTIFACT_ECHO, condition_holds as named_echo_holds
 

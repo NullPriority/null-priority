@@ -110,7 +110,7 @@ def activation_availability(
 
     if land_play_mana_output(ability) is not None and land_played_this_turn(host.state, seat) is None:
         return "unavailable", "complete_land_play_history_required"
-    if (ability.sorcery_speed and not _main_phase_timing(host, seat)
+    if (ability.sorcery_speed and not _activation_main_phase_timing(host, seat, ability)
             and not equip_instant_timing(host, seat, card, ability)):
         return "unavailable", "sorcery_timing"
     ability = priced_ability or ability
@@ -238,6 +238,17 @@ def _activation_mana_availability(host, seat, card, ability):
         ):
             return "unpayable", "insufficient_mana"
     return "payable", None
+
+
+def _activation_main_phase_timing(host: ActivationAvailabilityHost, seat: str, ability: ActivatedAbility) -> bool:
+    if getattr(ability, "saddle_threshold", None) is None:
+        return _main_phase_timing(host, seat)
+    # Match the Saddle proposal and commit guard. Shared priority alone is
+    # insufficient on the other team's turn or while the stack is occupied.
+    from ...turn_priority_model import priority_members
+
+    anchor = host.state.active_player
+    return seat in priority_members(host.state, anchor) and _main_phase_timing(host, anchor)
 
 
 def _main_phase_timing(host: ActivationAvailabilityHost, seat: str) -> bool:

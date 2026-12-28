@@ -11023,8 +11023,8 @@
       ]
     },
     "semantic_transition_declaration": {
-      "transition_id": "oracle-ir-v1289-commander-source-registration",
-      "compiler_version": "oracle-ir-v1289",
+      "transition_id": "oracle-ir-v1290-commander-source-registration",
+      "compiler_version": "oracle-ir-v1290",
       "bundle_id": "bundle:commander-source-registration",
       "candidate_ids": [
         "bundle:commander-source-registration"
@@ -11142,6 +11142,7 @@
         "activation.mana_cost.static_generic",
         "activation.sacrifice.lki_chosen_color_target_protection",
         "activation.sacrifice_nontoken.delayed_end_step_return",
+        "activation.saddle.fixed_power",
         "activation.selected_zone_change.fixed",
         "activation.source_counter_removal.announced_named",
         "activation.source_counter_removal.fixed",
@@ -11364,11 +11365,13 @@
         "trigger.dies.opponent_creature_damaged_by_source_this_turn_draw",
         "trigger.dies.optional_exile_self_reflexive_return_creature",
         "trigger.discard.may_exile_from_graveyard_play_until_next_turn",
+        "trigger.effect.destroy_filtered_damage_recipient",
         "trigger.effect.fixed_event",
         "trigger.end_step.token_per_opponent_with_more_lands",
         "trigger.enter.reveal_nonland_mana_value_three_suspend",
         "trigger.enter_or_attack.exile_until_nonland_suspend_two",
         "trigger.enter_or_attack.reveal_top_free_cast_by_unique_lands",
+        "trigger.entry.opponent_clash_self_counter",
         "trigger.etb.draw_three_optional_put_up_to_three_lands_tapped",
         "trigger.etb.optional_fight_delayed_die_draw",
         "trigger.etb.phase_out_self_and_up_to_one_creature",
@@ -11376,6 +11379,7 @@
         "trigger.etb_or_attack.search_basic_land_or_named_card_to_hand",
         "trigger.etb_or_main.grant_undaunted_next_artifact_creature_and_spacecraft",
         "trigger.event.block_pair_counterpart",
+        "trigger.event.damage_permanent_recipient",
         "trigger.event.eminence_source_present",
         "trigger.event.first_x_cost_spell_cast",
         "trigger.event.normalized_anywhere_graveyard",
@@ -11404,6 +11408,7 @@
         "trigger.placement.apnap",
         "trigger.reflexive.discard_defender_artifact_stat_result",
         "trigger.reflexive.fixed_action_result",
+        "trigger.result.crew_saddle_contributor_bonus",
         "trigger.saga.chapter_1_vanishing_prevent_damage_token",
         "trigger.saga.chapter_2_horse_doctors_horsemanship_token",
         "trigger.saga.chapter_3_delayed_combat_damage_time_travel",

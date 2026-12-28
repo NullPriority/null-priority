@@ -6,80 +6,6 @@
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
-          "Compiled card program node gated by trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_63_all_cards_exact_with_caps, test_p2_wire_sa_63_fail_closed_without_caps_or_none, test_p2_wire_sa_63_rulings_angelic_aberration."
-        ],
-        "summary": "Hub-verified P2 wiring capability trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens (P2_wire_sa_63_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "combat.attack.vigilance",
-        "combat.block.flying",
-        "token.creation.fixed_definition",
-        "trigger.event.normalized_zone_change",
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (combat.attack.vigilance, combat.block.flying, token.creation.fixed_definition, trigger.event.normalized_zone_change, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_63_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_57_70",
-        "quorune.rules.p2_sa_63.is_angelic_aberration_sacrifice_eligible",
-        "quorune.rules.p2_sa_63.resolve_angelic_aberration_etb"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_63_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_sa_63_rulings_angelic_aberration"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_sa_63_rulings_angelic_aberration"
-      ],
-      "negative_tests": [
-        "test_p2_wire_sa_63_fail_closed_without_caps_or_none"
-      ],
-      "official_rules": [
-        "603.2",
-        "701.21a",
-        "111.1",
-        "208.4",
-        "208.4b"
-      ],
-      "positive_tests": [
-        "test_p2_wire_sa_63_all_cards_exact_with_caps",
-        "test_p2_wire_sa_63_rulings_angelic_aberration"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_sa_63_fail_closed_without_caps_or_none"
-      ],
-      "replay_tests": [
-        "test_p2_wire_sa_63_all_cards_exact_with_caps",
-        "test_p2_wire_sa_63_rulings_angelic_aberration"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
           "Compiled card program node gated by trigger.etb.secret_opponent_reveal_exile_attacker and its trusted dependencies."
         ],
         "outputs": [
@@ -27619,6 +27545,130 @@
       "supported_profiles": [
         "traditional",
         "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Taps outside payment, copied activation without new payment, substituted paid objects, unrepresented bonuses and main-phase forms outside the original controller's main phase."
+        ],
+        "inputs": [
+          "The committed group tap, original actor, contributor and paid permanent incarnations. The main-phase form requires the original controller on the active team and the appropriate Crew or Saddle payment."
+        ],
+        "outputs": [
+          "The paid object gets the printed fixed statistic or keyword grant until end of turn using the applicable keyword and payment suppliers."
+        ],
+        "summary": "A creature tapped for a Vehicle's Crew cost grants the paid permanent the printed temporary bonus. The two main-phase forms also recognize a Mount's Saddle cost."
+      },
+      "blockers": [],
+      "dependencies": [
+        "activation.crew.fixed_power",
+        "trigger.event.normalized_public_action",
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap",
+        "resolution.event_object.fixed_result",
+        "continuous.resolution.fixed_characteristics_until_end_of_turn",
+        "continuous.resolution.fixed_source_characteristics_until_end_of_turn"
+      ],
+      "dependency_fail_closed_rationale": "Require each direct supplier on the five original triggers. Verify the named refusal after a single supplier withdrawal, a fresh omission, an unverified index and a stale specialist version.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.result.crew_saddle_contributor_bonus",
+      "implementation_components": [
+        "quorune.compiler.crew_nodes.contributor_bonus_node",
+        "quorune.rules.crew_capability_shapes.contributor_bonus_condition",
+        "quorune.rules.crew_capability_shapes.contributor_bonus_effect",
+        "quorune.rules.crew_capability_shapes.contributor_bonus_dependencies",
+        "quorune.rules.crew_capability_shapes.contributor_bonus_runtime_dependencies",
+        "quorune.crew._power_cost_main_phase_members",
+        "quorune.crew._power_tap_occurrence",
+        "quorune.crew._contribution_digest",
+        "quorune.crew.validated_power_cost_recipient",
+        "quorune.rules.activation.availability._activation_main_phase_timing",
+        "quorune.tap_state.dispatch_tap_state_members"
+      ],
+      "implementation_mutation_rationale": "Omit the cost-specific supplier and divert the validated contribution to an unpaid twin. Detect the wrong flying recipient independently for Crew and Saddle.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_copying_crew_is_not_payment_but_copying_the_contribution_repeats_the_grant",
+        "test_paid_trigger_and_opposing_tap_observer_resolve_in_apnap_order",
+        "test_paid_vehicle_keeps_its_grant_when_the_contributor_leaves",
+        "test_power_cost_group_grants_only_the_paid_permanent_before_animation_and_expires",
+        "test_untapped_contributor_can_pay_again_without_redirecting_the_first_grant"
+      ],
+      "multiplayer_tests": [
+        "test_contributor_crew_uses_original_shared_main_phase_and_paid_identity",
+        "test_paid_trigger_and_opposing_tap_observer_resolve_in_apnap_order",
+        "test_shared_saddle_partner_first_main_offer_payment_and_occupied_stack"
+      ],
+      "negative_tests": [
+        "test_contributor_authority_and_paid_reference_cannot_be_omitted_or_retargeted",
+        "test_contributor_payment_ignores_an_ordinary_tap_and_wrong_cost_subtype",
+        "test_contributor_payment_rejects_changed_event_recipient_duration_and_result",
+        "test_contributor_payment_supplier_withdrawal_and_no_registry",
+        "test_copying_crew_is_not_payment_but_copying_the_contribution_repeats_the_grant",
+        "test_main_phase_contributors_exclude_opposing_turn_and_own_combat",
+        "test_power_cost_reference_rejects_swapped_permanent_payer_and_unrelated_taps",
+        "test_saddle_grant_cannot_follow_a_returned_mount",
+        "test_shared_power_cost_snapshot_uses_current_controller_and_rejects_false_windows",
+        "test_shared_saddle_partner_refuses_opponent_and_premature_windows"
+      ],
+      "official_rules": [
+        "113.7a",
+        "115.10a",
+        "307.5",
+        "400.7",
+        "505.1",
+        "505.6",
+        "514.2",
+        "601.2h",
+        "602.2b",
+        "603.2",
+        "603.2c",
+        "603.3",
+        "603.3a",
+        "603.3b",
+        "603.10",
+        "608.2c",
+        "611.2a",
+        "611.2c",
+        "613.1f",
+        "613.4c",
+        "702.122a",
+        "702.122b",
+        "702.122c",
+        "702.171a",
+        "702.171c",
+        "707.10",
+        "707.10b",
+        "805.4",
+        "805.4a",
+        "805.5a",
+        "805.7"
+      ],
+      "positive_tests": [
+        "test_countered_crew_retains_only_its_actual_payment_grant",
+        "test_power_cost_group_grants_only_the_paid_permanent_before_animation_and_expires",
+        "test_shared_saddle_partner_first_main_offer_payment_and_occupied_stack"
+      ],
+      "privacy_tests": [
+        "test_power_cost_receipts_and_hidden_contributors_stay_out_of_public_views"
+      ],
+      "replay_tests": [
+        "test_power_cost_group_grants_only_the_paid_permanent_before_animation_and_expires",
+        "test_untapped_contributor_can_pay_again_without_redirecting_the_first_grant"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
         "commander_review"
       ],
       "version": 1

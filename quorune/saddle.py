@@ -39,7 +39,8 @@ class SaddlePayment:
         details = event.details
         if not isinstance(details, Mapping):
             raise GameRuleError("Missing saddle payment details")
-        if set(details) != {"source", "objects", "threshold", "total_power"}:
+        fields = {"source", "objects", "threshold", "total_power"}
+        if set(details) not in (fields, fields | {"contributor_receipts"}):
             raise GameRuleError("Unexpected saddle payment details")
         # Older journals omit changed_players. When present it identifies
         # the same seat as the cost actor, never the Mount's later controller.
@@ -63,6 +64,13 @@ class SaddlePayment:
                 or any(type(key) is not str or not key for key in event.changed_objects)
                 or len(set(event.changed_objects)) != len(refs)):
             raise GameRuleError("Invalid saddle payment event")
+        if "contributor_receipts" in details:
+            receipts = details["contributor_receipts"]
+            if (not isinstance(receipts, (list, tuple)) or len(receipts) != len(refs)
+                    or any(type(row) is not str or len(row) != 64
+                           or any(ch not in "0123456789abcdef" for ch in row) for row in receipts)
+                    or len(set(receipts)) != len(receipts)):
+                raise GameRuleError("Invalid contributor payment receipts")
         return tuple(cls(event.event_id, event.actor, source, ref) for ref in refs)
 
 

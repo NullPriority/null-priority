@@ -14,6 +14,7 @@ EVENT_ENTRY_OBJECT='$event.entry_object'
 EVENT_COUNTER_CONTEXT='event_counter_recipient'
 DAMAGE_DEALER_PERMANENT = "$event.damage_dealer_permanent"
 DAMAGE_DEALER_PERMANENT_CONTEXT = "damage_dealer_permanent"
+POWER_COST_PERMANENT = "$event.power_cost_permanent"
 BLOCK_COUNTERPART_OBJECT = '$event.block_counterpart'
 BLOCK_COUNTERPART_CONTEXT = 'block_counterpart_recipient'
 
@@ -162,6 +163,10 @@ def resolve_sealed_event_object_value(host, item, value):
         return True, count(host, item)
     if value==DAMAGE_PERMANENT_OBJECT:
         return True,_resolve_public_incarnation(host,item.context.get(DAMAGE_PERMANENT_CONTEXT))
+    if value == POWER_COST_PERMANENT:
+        from .crew import validated_power_cost_recipient
+
+        return True, _resolve_public_incarnation(host, validated_power_cost_recipient(host, item))
     if value == BLOCK_COUNTERPART_OBJECT:
         return True, resolve_block_counterpart_recipient(host, item)
     if value == DAMAGE_DEALER_PERMANENT:

@@ -507,6 +507,7 @@ def _publish_tap_batch(
 def dispatch_tap_state_occurrence(
     host: TapStateHost, card: Any, *, tapped: bool, reason: str,
     declared_attacker: bool = False, trigger_batch: list[Any] | None = None,
+    power_context=None,
 ) -> dict[str, Any] | None:
     """Publish an actual committed transition through the shared trigger owner.
 
@@ -525,6 +526,12 @@ def dispatch_tap_state_occurrence(
     if tapped:
         from .rules.first_tap_untap import capture_first_tap
         context.update(capture_first_tap(host, card))
+        if power_context is not None:
+            from .crew import PowerTapOccurrence
+
+            if type(power_context) is not PowerTapOccurrence or declared_attacker:
+                raise TapStateError("Expected a contribution to a power tap cost")
+            context.update(power_context.context_for(card, host.state))
     from .trigger_processing import collect_trigger_items
     pending = collect_trigger_items(
         host, "permanent.tap" if tapped else "permanent.untap", context,
@@ -564,31 +571,36 @@ def tap_state_occurrence_context(
     }
 def dispatch_tapped_cost_group(
     host: TapStateHost, cards: Iterable[Any], *, reason: str,
+    power_cost=None,
 ) -> None:
     """Discover a simultaneous tap cost only after its full group commits."""
 
-    dispatch_tap_state_group(host, cards, tapped=True, reason=reason)
+    dispatch_tap_state_group(host, cards, tapped=True, reason=reason, power_cost=power_cost)
 
 
 def dispatch_tap_state_group(
     host: TapStateHost, cards: Iterable[Any], *, tapped: bool, reason: str,
+    power_cost=None,
 ) -> None:
     """Announce an explicitly simultaneous instruction's committed members."""
 
     synchronize_control_effects(host, reason="simultaneous source tap states changed")
     dispatch_tap_state_members(
         host, sorted(cards, key=lambda value: value.object_id), tapped=tapped, reason=reason,
+        power_cost=power_cost,
     )
 
 
 def dispatch_tap_state_members(
     host: TapStateHost, cards: Iterable[Any], *, tapped: bool, reason: str,
     declared_attacker: bool = False,
+    power_cost=None,
 ) -> None:
     """Collect member and group triggers before the shared APNAP placement."""
     # Validate the entire committed set before first-tap history or trigger
     # discovery can observe a prefix. Callers supply only changed members.
     members = tuple(cards)
+    power_context = None
     if _tap_events_enabled(host):
         if type(tapped) is not bool:
             raise TapStateError("Committed tap direction must be boolean")
@@ -597,6 +609,15 @@ def dispatch_tap_state_members(
                     or member.zone != "battlefield" or member.phased_out
                     or member.tapped is not tapped):
                 raise TapStateError("Tap occurrence requires a current committed permanent")
+        if power_cost is not None:
+            from .crew import PowerTapOccurrence
+
+            if (type(power_cost) is not PowerTapOccurrence or not tapped or declared_attacker
+                    or len(members) != len(power_cost.plan.selected)
+                    or {(m.object_id, m.ref, m.logical_object_id) for m in members}
+                    != {(c.object_id, c.object_ref, c.logical_object_id) for c in power_cost.plan.selected}):
+                raise TapStateError("Expected the complete committed Crew or Saddle group")
+            power_context = power_cost.publish(host)
     pending: list[Any] = []
     contexts = []
     # A simultaneous instruction may name the same permanent through several
@@ -608,7 +629,7 @@ def dispatch_tap_state_members(
         seen.add(card.object_id)
         context = dispatch_tap_state_occurrence(
             host, card, tapped=tapped, reason=reason, declared_attacker=declared_attacker,
-            trigger_batch=pending,
+            trigger_batch=pending, power_context=power_context,
         )
         if context is not None:
             contexts.append(context)

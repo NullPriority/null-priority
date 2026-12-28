@@ -428,6 +428,7 @@ def _ordered_typed_event_builders():
     from .scheduled_player_triggers import end_step_greater_land_tokens_node
     from .source_sacrifice_templates import death_source_sacrifice_token_node
 
+    from .crew_nodes import contributor_bonus_node
     from .command_source_triggers import command_source_upkeep_node
     from .convoke_cast_triggers import trigger_node as convoke_cast_trigger_node
 
@@ -443,6 +444,7 @@ def _ordered_typed_event_builders():
         (one_or_more_combat_proliferate_node, False),
         (noncombat_damage_impulse_node, False),
         (combat_hit_node, False),
+        (contributor_bonus_node, False),
         (grouped_tap_node, False),
         (greatest_reveal_target_change_node, True),
         (target_announcing_player_damage_node, False),

@@ -253,6 +253,142 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         self.assertTrue(bind_card_program_runtime(program, capability_registry=self.capabilities,
             profile='commander_review')['strict_capability_ready'])
 
+    _entry_clash = (
+        "When this creature enters, clash with an opponent. "
+        "If you win, put a +1/+1 counter on this creature."
+    )
+
+    def test_entry_clash_preserves_order_source_and_declaration_siblings(self):
+        from quorune.rules.clash import CLASH_CAPABILITY, CLASH_MECHANIC, ENTRY_CLASH_CAPABILITY
+
+        for sibling, template in (
+            ("", None),
+            ("This creature can't block.", "intrinsic-block-prohibition-v1"),
+            ("All creatures able to block this creature do so.", "intrinsic-all-able-blockers-v1"),
+        ):
+            with self.subTest(sibling=sibling):
+                text = (sibling + "\n" if sibling else "") + self._entry_clash
+                ir = self.compile(text, type_line="Creature")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                face, = ir.faces
+                *others, entry = face.nodes
+                self.assertEqual(int(bool(sibling)), len(others))
+                if sibling:
+                    static, = others
+                    self.assertEqual(("combat.declaration", template), (static.event, static.template_id))
+                    self.assertEqual(sibling, text[static.span.start:static.span.end])
+                    self.assertIn("combat.declaration.typed_components", static.capability_closure)
+                    self.assertTrue(static.handlers)
+                    self.assertLessEqual(static.span.end, entry.span.start)
+                self.assertEqual(self._entry_clash, text[entry.span.start:entry.span.end])
+                self.assertEqual(("permanent.enter.self", "battlefield", "entry-clash-self-counter-v1"),
+                                 (entry.event, entry.active_zone, entry.template_id))
+                self.assertIsNone(entry.event_condition)
+                self.assertIsNone(entry.target_schema)
+                self.assertIsNone(entry.trigger_limit)
+                self.assertFalse(entry.handlers)
+                self.assertEqual((
+                    {"op": "choose_cards_apnap", "entry_clash": 1, "player": "$controller", "if_win": "source_counter"},
+                    {"op": "place_counters", "card": "$source.zone_object", "source": "$source",
+                     "counter": "+1/+1", "amount": 1},
+                ), entry.effects)
+                self.assertIn(CLASH_MECHANIC, entry.runtime_coverage)
+                self.assertIn(CURRENT_ABILITY_FRAGMENT_COVERAGE, entry.runtime_coverage)
+                self.assertLessEqual({
+                    ENTRY_CLASH_CAPABILITY, "trigger.event.normalized_zone_change", "trigger.effect.fixed_event",
+                    "trigger.placement.apnap", "counter.producer.fixed_effect",
+                }, set(entry.capability_dependencies))
+                self.assertNotIn(CLASH_CAPABILITY, entry.capability_closure)
+
+    def test_entry_clash_rejects_other_rounds_targets_and_extra_results(self):
+        for original, changed in (
+            ("this creature enters", "another creature enters"),
+            ("enters", "attacks"),
+            ("with an opponent", "with defending player"),
+            ("an opponent", "target opponent"),
+            ("clash with an opponent.", "clash."),
+            ("If you win", "If an opponent wins"),
+            ("If you win", "Whenever you win a clash"),
+            ("a +1/+1 counter", "two +1/+1 counters"),
+            ("on this creature.", "on target creature."),
+            ("on this creature.", "on this creature. Draw a card."),
+        ):
+            with self.subTest(changed=changed):
+                ir = self.compile(self._entry_clash.replace(original, changed), type_line="Creature")
+                self.assertTrue(ir.material_residuals)
+                self.assertFalse(any(n.template_id == "entry-clash-self-counter-v1"
+                                     for face in ir.faces for n in face.nodes))
+
+    def test_entry_clash_requires_registry_and_each_trigger_and_counter_owner(self):
+        from quorune.rules.clash import ENTRY_CLASH_CAPABILITY
+
+        card = minimal_card_record(
+            oracle_id="00000000-0000-4000-8000-000000000001", name="Compiler Fixture",
+            mana_cost="{2}", mana_value=2.0, type_line="Creature", power="2", toughness="2",
+            oracle_text=self._entry_clash,
+        )
+        missing = compile_oracle_card(card, capability_registry=None, capability_profile="commander_review")
+        self.assertIn("capability:" + ENTRY_CLASH_CAPABILITY,
+                      {b for residual in missing.material_residuals for b in residual.blockers})
+        from types import SimpleNamespace
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.compiler.program_generation import register_generated_programs
+        from quorune.rules.evidence_storage import read_evidence_document
+        from quorune.semantics import SemanticRegistry
+        from scripts.update_capability_evidence import discover_tests
+
+        profile = "commander_review"
+        authorities = (ENTRY_CLASH_CAPABILITY, "trigger.event.normalized_zone_change",
+                       "trigger.effect.fixed_event", "trigger.placement.apnap", "counter.producer.fixed_effect")
+        registry = self.capabilities
+        options = dict(capability_registry=registry, capability_profile=profile)
+        original = compile_oracle_card(card, **options)
+        self.assertEqual("exact", original.status, original.material_residuals)
+        entry, = original.faces[0].nodes
+        self.assertEqual("permanent.enter.self", entry.event)
+        self.assertCountEqual(authorities, entry.capability_dependencies)
+        semantics = SemanticRegistry()
+        register_generated_programs(SimpleNamespace(rulings=lambda _record: ()), semantics, [card],
+                                    **options, promote_exact_trigger_programs=True)
+        program, = (p for p in semantics.programs_for_oracle(card.oracle_id) if p.event == entry.event)
+        self.assertCountEqual(authorities, program.capability_dependencies)
+        live = bind_semantic_program_runtime(program, capability_registry=registry, profile=profile)
+        self.assertTrue(live["strict"], live["blockers"])
+        document = read_capability_registry_document(REGISTRY_PATH)
+        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
+        known = set(discover_tests(ROOT).values())
+        for capability in authorities:
+            with self.subTest(capability=capability):
+                raw = deepcopy(document)
+                row, = [r for r in raw["capabilities"] if r["id"] == capability]
+                self.assertEqual(registry.capability(capability), row)
+                self.assertEqual("trusted", row["status"])
+                row.update(status="blocked", blockers=["Withheld for entry clash"])
+                withdrawn = build_verified_capability_registry(
+                    raw, declaration_source=declarations, discovered_test_ids=known,
+                )
+                self.assertNotEqual(withdrawn.evidence_fingerprint, registry.evidence_fingerprint)
+                denied = compile_oracle_card(card, capability_registry=withdrawn, capability_profile=profile)
+                node, = denied.faces[0].nodes
+                self.assertFalse(node.exact)
+                self.assertEqual((entry.span, entry.template_id), (node.span, node.template_id))
+                blockers = {b for r in denied.material_residuals if r.residual_id in node.residual_ids
+                            for b in r.blockers}
+                self.assertEqual({f"capability:status:{capability}:blocked"},
+                                 {b for b in blockers if b.startswith("capability:status:")})
+                self.assertFalse(any("unverified" in b for b in blockers))
+                kept = tuple(c for c in program.capability_dependencies if c != capability)
+                closure = registry.closure(kept, profile=profile).to_dict()
+                self.assertTrue(closure["trusted"], closure)
+                stripped = replace(program, capability_dependencies=kept, capability_closure=closure)
+                bound = bind_semantic_program_runtime(stripped, capability_registry=registry, profile=profile)
+                self.assertFalse(bound["strict"])
+                self.assertIn("capability:undeclared_runtime_dependency:" + capability, bound["blockers"])
+                self.assertNotIn("capability:closure_binding_mismatch", bound["blockers"])
+                self.assertNotIn("capability:closure_untrusted", bound["blockers"])
+        self.assertEqual(original.semantic_hash, compile_oracle_card(card, **options).semantic_hash)
+
     def test_public_event_source_counter_dependency_omission_and_open_result_fail_closed(self):
         from test_bound_effect_programs import record
         from quorune.rules.capabilities import CapabilityRegistry

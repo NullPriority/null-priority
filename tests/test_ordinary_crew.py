@@ -372,6 +372,139 @@ class OrdinaryCrewCompilerTests(unittest.TestCase):
                 assert_exact()
 
 
+class CrewContributorCompilerTests(unittest.TestCase):
+    # CR 702.122 and 702.171. Complete Oracle lines, including independent abilities.
+    crew = "Whenever this creature crews a Vehicle, that Vehicle "
+    both = ("Whenever this creature saddles a Mount or crews a Vehicle during your main phase, "
+            "that Mount or Vehicle ")
+    examples = (
+        ("Gearshift Ace", "First strike\n" + crew + "gains first strike until end of turn.",
+         ("First strike",), False, 0, 0, ["First Strike"], ("combat.damage.participation.strike_steps",)),
+        ("Speedway Fanatic", "Haste\n" + crew + "gains haste until end of turn.",
+         ("Haste",), False, 0, 0, ["Haste"], ("combat.attack.haste", "activation.tap_untap_cost.haste")),
+        ("Veteran Motorist", "When this creature enters, scry 2.\n" + crew + "gets +1/+1 until end of turn.",
+         ("Scry",), False, 1, 1, [], ()),
+        ("Canyon Vaulter", both + "gains flying until end of turn.",
+         (), True, 0, 0, ["Flying"], ("combat.block.flying",)),
+        ("Reckless Velocitaur", both + "gets +2/+0 and gains trample until end of turn.",
+         (), True, 2, 0, ["Trample"], ("combat.damage.assignment.trample",)),
+    )
+    registry_inputs = None
+
+    @classmethod
+    def setUpClass(cls):
+        cls.registry = load_default_capability_registry()
+
+    def test_contributor_payment_binds_only_the_paid_permanent(self):
+        from quorune.rules.crew_capability_shapes import CONTRIBUTOR_BONUS_CAPABILITY
+
+        for name, text, printed, saddle, power, toughness, keywords, suppliers in self.examples:
+            with self.subTest(card=name):
+                record = replace(query_record(text), name=name, keywords=printed)
+                ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertEqual(text.splitlines(), [n.text for n in ir.faces[0].nodes])
+                node = ir.faces[0].nodes[-1]
+                self.assertEqual(node.text, text[node.span.start:node.span.end])
+                self.assertEqual(("triggered_ability", "battlefield", "permanent.tap"),
+                                 (node.kind, node.active_zone, node.event))
+                self.assertEqual((None, None, None), (node.target_schema, node.cost, node.trigger_limit))
+                cost = [
+                    {"field": "power_cost_kind", "op": "in", "value": ["crew", "saddle"]},
+                    {"field": "main_phase_power_cost", "op": "eq", "value": True},
+                ] if saddle else [{"field": "power_cost_kind", "op": "eq", "value": "crew"}]
+                self.assertEqual({"all": [
+                    {"field": "card", "op": "eq", "value": "$source.ref"}, *cost,
+                ]}, node.event_condition)
+                self.assertEqual(({
+                    "op": "apply_source_characteristics_until_end_of_turn", "card": "$event.power_cost_permanent",
+                    "power": power, "toughness": toughness, "keywords": keywords,
+                    "set_card_types": None, "set_subtypes": None, "set_colors": None,
+                    "base_power": None, "base_toughness": None,
+                },), node.effects)
+                self.assertLessEqual({
+                    CONTRIBUTOR_BONUS_CAPABILITY, "activation.crew.fixed_power", "trigger.effect.fixed_event",
+                    "trigger.event.normalized_public_action", "trigger.placement.apnap", "resolution.event_object.fixed_result",
+                    "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                    "continuous.resolution.fixed_source_characteristics_until_end_of_turn", *suppliers,
+                }, set(node.capability_dependencies))
+                self.assertEqual(saddle, "activation.saddle.fixed_power" in node.capability_dependencies)
+
+    def test_contributor_payment_rejects_changed_event_recipient_duration_and_result(self):
+        from quorune.rules.crew_capability_shapes import CONTRIBUTOR_BONUS_CAPABILITY
+
+        crew = self.examples[0][1].splitlines()[-1]
+        combined = self.examples[-1][1]
+        for text in (
+            crew.replace("this creature", "a creature you control"),
+            crew.replace("crews a Vehicle", "becomes tapped"),
+            crew.replace("crews a Vehicle", "attacks"),
+            crew.replace("that Vehicle", "target Vehicle"),
+            crew.replace("that Vehicle", "this creature"),
+            crew.replace("gains", "may gain"),
+            crew.replace("end of turn", "your next turn"),
+            crew + " Draw a card.",
+            crew.replace("first strike", "vigilance"),
+            self.crew + "gains flying until end of turn.",
+            self.both + "gains first strike until end of turn.",
+            combined.replace(" during your main phase", ""),
+            combined.replace("your main phase", "your turn"),
+            combined.replace("your main phase", "an opponent's main phase"),
+            combined.replace("saddles a Mount or ", ""),
+            combined.replace("Mount or Vehicle gets", "Vehicle gets"),
+            combined.replace("+2/+0", "+X/+0"),
+            combined.replace("+2/+0", "+1/+0"),
+            combined.replace("gains trample", "gains trample and flying"),
+        ):
+            with self.subTest(text=text):
+                ir = compile_oracle_card(query_record(text), capability_registry=self.registry,
+                                         capability_profile="commander_review")
+                self.assertFalse(any(CONTRIBUTOR_BONUS_CAPABILITY in n.capability_dependencies
+                                     for n in ir.faces[0].nodes))
+
+    def test_contributor_payment_supplier_withdrawal_and_no_registry(self):
+        from copy import deepcopy
+        from capability_evidence_support import build_verified_capability_registry
+        from scripts.update_capability_evidence import discover_tests
+
+        raw, declarations = self.registry_inputs or (
+            read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json"), None)
+        discovered = set(discover_tests(ROOT).values())
+
+        def verified(data):
+            return build_verified_capability_registry(
+                data, declaration_source=declarations, discovered_test_ids=discovered,
+            )
+
+        current = verified(raw)
+        self.assertEqual((self.registry.fingerprint, self.registry.evidence_fingerprint),
+                         (current.fingerprint, current.evidence_fingerprint))
+        witnesses = {}
+        for name, text, printed, *_ in self.examples:
+            card = replace(query_record(text), name=name, keywords=printed)
+            exact = compile_oracle_card(card, capability_registry=current, capability_profile="commander_review")
+            self.assertEqual("exact", exact.status, exact.material_residuals)
+            self.assertFalse(compile_oracle_card(card, capability_registry=None).faces[0].nodes[-1].exact)
+            for cap in exact.faces[0].nodes[-1].capability_dependencies:
+                witnesses.setdefault(cap, []).append(card)
+        for cap, cards in sorted(witnesses.items()):
+            data = deepcopy(raw)
+            owner, = (row for row in data["capabilities"] if row["id"] == cap)
+            self.assertEqual("trusted", owner["status"])
+            owner.update(status="blocked", blockers=["Withdrawn contribution supplier"])
+            withdrawn = verified(data)
+            for card in cards:
+                with self.subTest(card=card.name, withdrawn=cap):
+                    ir = compile_oracle_card(card, capability_registry=withdrawn, capability_profile="commander_review")
+                    self.assertFalse(ir.faces[0].nodes[-1].exact)
+                    self.assertIn("capability:status:" + cap + ":blocked",
+                                  {b for residual in ir.material_residuals for b in residual.blockers})
+            if cap == "activation.saddle.fixed_power":
+                control = compile_oracle_card(query_record(self.examples[2][1]),
+                                              capability_registry=withdrawn, capability_profile="commander_review")
+                self.assertEqual("exact", control.status, control.material_residuals)
+
+
 @bind_witness_methods(bound.BoundEffectProgramRuntimeTests, "add", "checkpoint", "resolve", "replay")
 class OrdinaryCrewRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True

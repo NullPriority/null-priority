@@ -111,6 +111,51 @@ def targeted_vehicle_animation_template(text):
             (VEHICLE_ANIMATION_MECHANIC, "cr-115-targets", "cr-611-continuous-effects"))
 
 
+def contributor_bonus_node(*, node_id, line, material_line, span,
+                           capability_registry, capability_profile, residuals):
+    """Crew and saddle refer to the cost contributor, before the ability resolves."""
+    crew = "Whenever this creature crews a Vehicle, that Vehicle "
+    both = ("Whenever this creature saddles a Mount or crews a Vehicle during your main phase, "
+            "that Mount or Vehicle ")
+    include_saddle = material_line.startswith(both)
+    if not include_saddle and not material_line.startswith(crew):
+        return None
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..rules import crew_capability_shapes as rules
+    from .fixed_target_effect_sequences import fixed_source_characteristics_effect_template
+    from .gated_node import build_gated_triggered_node
+
+    result = material_line.removeprefix(both if include_saddle else crew)
+    if not result.startswith(("gets ", "gains ")) or not result.endswith(" until end of turn."):
+        return None
+    # Parse only the characteristic change. Its subject comes from the paid event.
+    bonus = fixed_source_characteristics_effect_template(
+        "this creature " + result, source_is_permanent=True, source_card_types=("creature",),
+    )
+    if bonus is None or len(bonus.keywords) > 1:
+        return None
+    condition = rules.contributor_bonus_condition(include_saddle=include_saddle)
+    try:
+        effect = rules.contributor_bonus_effect(
+            power=bonus.power, toughness=bonus.toughness,
+            keywords=tuple(keyword.casefold() for keyword in bonus.keywords),
+        )
+        dependencies = rules.contributor_bonus_dependencies(condition=condition, effects=(effect,))
+    except ValueError:
+        return None
+    if not dependencies:
+        return None
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, residuals=residuals,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        dependencies=dependencies, template_id=rules.CONTRIBUTOR_BONUS_TEMPLATE,
+        event=rules.CONTRIBUTOR_BONUS_EVENT, event_condition=condition, effects=(effect,),
+        mechanics=("cr-603-handling-triggered-abilities", "cr-611-continuous-effects"),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, rules.CONTRIBUTOR_BONUS_MECHANIC),
+        reason="This contribution needs the actual crew or saddle payment and the original paid permanent",
+    )
+
+
 _FIRST_CREW_COPY = re.compile(
     r"Whenever this Vehicle becomes crewed for the first time each turn, "
     r"(?P<body>until end of turn, this Vehicle becomes a copy of target nonlegendary creature that crewed it "

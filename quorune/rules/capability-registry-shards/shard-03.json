@@ -6,130 +6,6 @@
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
-          "Stage B verified inputs for spell.turtle_tracks.any_number_players_search_basic_land"
-        ],
-        "outputs": [
-          "Canonical CommanderEngine execution for spell.turtle_tracks.any_number_players_search_basic_land"
-        ],
-        "summary": "Stage B verified capability spell.turtle_tracks.any_number_players_search_basic_land (p2_sb_222)."
-      },
-      "blockers": [],
-      "dependencies": [],
-      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_222.TestP2Sb222.test_turtle_tracks_apnap_search_and_decline_p2_sb_222.",
-      "dependency_fail_closed_status": "passed",
-      "id": "spell.turtle_tracks.any_number_players_search_basic_land",
-      "implementation_components": [
-        "quorune.semantic_runtime.damage_removal_08_runtime"
-      ],
-      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_222.TestP2Sb222.test_turtle_tracks_apnap_search_and_decline_p2_sb_222.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_turtle_tracks_apnap_search_and_decline_p2_sb_222"
-      ],
-      "multiplayer_tests": [
-        "test_turtle_tracks_apnap_search_and_decline_p2_sb_222"
-      ],
-      "negative_tests": [
-        "test_turtle_tracks_apnap_search_and_decline_p2_sb_222"
-      ],
-      "official_rules": [
-        "603.2",
-        "608.2"
-      ],
-      "positive_tests": [
-        "test_turtle_tracks_apnap_search_and_decline_p2_sb_222"
-      ],
-      "privacy_tests": [
-        "test_turtle_tracks_apnap_search_and_decline_p2_sb_222"
-      ],
-      "replay_tests": [
-        "test_turtle_tracks_apnap_search_and_decline_p2_sb_222"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Illegal targets, invalid costs, or phased-out/absent sources."
-        ],
-        "inputs": [
-          "Stage B verified inputs for spell.unlicensed_disintegration.destroy_and_conditional_damage"
-        ],
-        "outputs": [
-          "Canonical CommanderEngine execution for spell.unlicensed_disintegration.destroy_and_conditional_damage"
-        ],
-        "summary": "Destroy target creature. If you control an artifact, Unlicensed Disintegration deals 3 damage to that creature's controller."
-      },
-      "blockers": [],
-      "dependencies": [],
-      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_89.TestUnlicensedDisintegrationP2Sb89.test_destroy_without_artifact_deals_no_damage.",
-      "dependency_fail_closed_status": "passed",
-      "id": "spell.unlicensed_disintegration.destroy_and_conditional_damage",
-      "implementation_components": [
-        "quorune.semantic_runtime.static_control_03_runtime"
-      ],
-      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_89.TestUnlicensedDisintegrationP2Sb89.test_destroy_with_artifact_deals_3_damage.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_destroy_with_artifact_deals_3_damage",
-        "test_destroy_without_artifact_deals_no_damage",
-        "test_illegal_target_fizzles"
-      ],
-      "multiplayer_tests": [
-        "test_destroy_with_artifact_deals_3_damage"
-      ],
-      "negative_tests": [
-        "test_destroy_without_artifact_deals_no_damage"
-      ],
-      "official_rules": [
-        "603.2",
-        "608.2"
-      ],
-      "positive_tests": [
-        "test_destroy_with_artifact_deals_3_damage"
-      ],
-      "privacy_tests": [
-        "test_destroy_with_artifact_deals_3_damage"
-      ],
-      "replay_tests": [
-        "test_destroy_with_artifact_deals_3_damage"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Illegal targets, invalid costs, or phased-out/absent sources."
-        ],
-        "inputs": [
           "Stage B verified inputs for spell.unseal_the_necropolis.each_player_mills_three_return_up_to_two_creatures"
         ],
         "outputs": [
@@ -62061,6 +61937,113 @@
     {
       "applicability": {
         "exclusions": [
+          "Prevented damage, noncreatures, a later incarnation, targeting, other event predicates and regeneration prohibition."
+        ],
+        "inputs": [
+          "Positive dealt damage and a sealed creature recipient with the printed subtype predicate, or a distinct victim of the attached creature with attachment.reference.current_or_lki."
+        ],
+        "outputs": [
+          "An untargeted destruction instruction against that same damaged permanent through the existing destruction transaction."
+        ],
+        "summary": "Self damage to a creature of one or either of two canonical creature subtypes at the occurrence, or damage by the attached creature to another creature. Only the original positively damaged permanent can be destroyed. No target or regeneration prohibition."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.event.damage_permanent_recipient",
+        "trigger.event.normalized_damage",
+        "permanent.destroy.effect"
+      ],
+      "dependency_fail_closed_rationale": "Require each direct supplier on the five original triggers. Verify the named refusal after a single supplier withdrawal, a fresh omission, an unverified index and a stale specialist version.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.effect.destroy_filtered_damage_recipient",
+      "implementation_components": [
+        "quorune.compiler.occurrence_object_results.occurrence_object_result",
+        "quorune.rules.damage_permanent_recipients._filtered_damage_dependencies",
+        "quorune.rules.damage_permanent_recipients.damage_permanent_runtime_dependencies",
+        "quorune.rules.damage_permanent_recipients.damage_to_subtype_condition",
+        "quorune.rules.damage_permanent_recipients.damaged_creature_destroy_node_capabilities",
+        "quorune.rules.damage_permanent_recipients.enchanted_damage_condition",
+        "quorune.rules.damage_permanent_recipients.is_filtered_damage_to_creature",
+        "quorune.rules.trigger_condition_values._source_attachment_condition_actual",
+        "quorune.trigger_discovery._semantic_condition_actual"
+      ],
+      "implementation_mutation_rationale": "Omit APNAP placement and redirect the sealed recipient after validation. Detect the wrong creature destroyed after a qualifying noncombat hit.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_cavalier_splits_combat_damage_and_orders_two_destroy_triggers",
+        "test_filtered_damage_subtype_captured_at_damage_and_identity_checked_at_resolution",
+        "test_venomous_fangs_indestructible_recipient_retains_damage",
+        "test_venomous_fangs_separates_lethal_damage_and_effect_destruction"
+      ],
+      "multiplayer_tests": [
+        "test_cavalier_splits_combat_damage_and_orders_two_destroy_triggers",
+        "test_dinosaur_hunter_enrage_apnap_survives_the_recipient",
+        "test_venomous_fangs_uses_enchanted_dealer_and_keeps_aura_controller"
+      ],
+      "negative_tests": [
+        "test_damage_recipient_filtered_authority_cannot_be_replaced_by_mechanics",
+        "test_damage_recipient_filtered_near_misses_do_not_gain_authority",
+        "test_filtered_damage_closed_authority_and_runtime_mutations",
+        "test_filtered_damage_closed_supplier_withdrawal",
+        "test_filtered_damage_fully_prevented_never_creates_a_recipient",
+        "test_filtered_damage_noncombat_subtypes_union_and_wrong_recipient",
+        "test_filtered_damage_subtype_captured_at_damage_and_identity_checked_at_resolution",
+        "test_venomous_fangs_requires_another_creature_and_the_current_attachment"
+      ],
+      "official_rules": [
+        "113.7a",
+        "115.10a",
+        "120.4",
+        "120.4b",
+        "120.5",
+        "120.8",
+        "303.4e",
+        "400.7",
+        "603.2",
+        "603.2c",
+        "603.2g",
+        "603.3",
+        "603.3a",
+        "603.3b",
+        "603.10",
+        "608.2c",
+        "609.3",
+        "615.6",
+        "701.8a",
+        "701.8b",
+        "701.8c",
+        "702.12b",
+        "704.5g"
+      ],
+      "positive_tests": [
+        "test_filtered_damage_noncombat_subtypes_union_and_wrong_recipient",
+        "test_venomous_fangs_uses_enchanted_dealer_and_keeps_aura_controller"
+      ],
+      "privacy_tests": [
+        "test_dinosaur_hunter_enrage_apnap_survives_the_recipient"
+      ],
+      "replay_tests": [
+        "test_cavalier_splits_combat_damage_and_orders_two_destroy_triggers",
+        "test_dinosaur_hunter_enrage_apnap_survives_the_recipient",
+        "test_filtered_damage_noncombat_subtypes_union_and_wrong_recipient"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "planeswalker attack",
           "duplicate draw if the attacker controls the resolving trigger",
           "attacker with no live creature still attacking the original defender"
@@ -67848,6 +67831,104 @@
     {
       "applicability": {
         "exclusions": [
+          "Targeted opponent, repeated clash, different result, new source incarnation and attack-clash permission."
+        ],
+        "inputs": [
+          "Original battlefield entry, current controller and one legal opponent chosen on resolution."
+        ],
+        "outputs": [
+          "One clash, then one +1/+1 counter only on a win and only for the original source."
+        ],
+        "summary": "Mandatory nontarget opponent choice at self-entry trigger resolution, one APNAP clash, conditional fixed counter for the same battlefield incarnation only."
+      },
+      "blockers": [],
+      "dependencies": [
+        "counter.producer.fixed_effect",
+        "trigger.event.normalized_zone_change",
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Require each direct supplier on the five original triggers. Verify the named refusal after a single supplier withdrawal, a fresh omission, an unverified index and a stale specialist version.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.entry.opponent_clash_self_counter",
+      "implementation_components": [
+        "quorune.compiler.clash.entry_clash_node",
+        "quorune.card_programs.descriptor_requirements._owned_operation_payload_dependencies",
+        "quorune.rules.clash.ClashRound",
+        "quorune.rules.clash.clash_opponents",
+        "quorune.rules.clash.clash_runtime_dependencies",
+        "quorune.rules.clash.entry_clash_instructions",
+        "quorune.rules.clash.validate_entry_clash",
+        "quorune.selection.apnap.ApnapChoiceOwnerMixin._complete_delegated_apnap_choice",
+        "quorune.selection.apnap.ApnapChoiceOwnerMixin._issue_apnap_choice",
+        "quorune.selection.clash._advance",
+        "quorune.selection.clash._trigger",
+        "quorune.selection.clash.begin_entry_clash",
+        "quorune.selection.clash.complete_clash_placement"
+      ],
+      "implementation_mutation_rationale": "Omit the counter producer and suppress the winning effect after a real clash. Detect the missing counters despite the correct winner and simultaneous library moves.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_entry_clash_blink_preserves_two_rounds_but_only_one_recipient",
+        "test_entry_clash_counter_replacement_and_fault_rollback",
+        "test_entry_clash_live_opponent_and_reverse_apnap_replay"
+      ],
+      "multiplayer_tests": [
+        "test_entry_clash_live_opponent_and_reverse_apnap_replay"
+      ],
+      "negative_tests": [
+        "test_entry_clash_blink_preserves_two_rounds_but_only_one_recipient",
+        "test_entry_clash_loss_tie_and_absent_cards",
+        "test_entry_clash_rejects_other_rounds_targets_and_extra_results",
+        "test_entry_clash_requires_registry_and_each_trigger_and_counter_owner",
+        "test_entry_clash_requires_unmodified_trigger_and_counter"
+      ],
+      "official_rules": [
+        "101.4",
+        "113.7a",
+        "115.10a",
+        "122.1a",
+        "202.3",
+        "400.7",
+        "603.2",
+        "603.3a",
+        "603.3b",
+        "603.6a",
+        "608.2c",
+        "608.2d",
+        "609.3",
+        "701.30a",
+        "701.30b",
+        "701.30c",
+        "701.30d"
+      ],
+      "positive_tests": [
+        "test_entry_clash_whole_faces_win_only_for_this_source"
+      ],
+      "privacy_tests": [
+        "test_entry_clash_live_opponent_and_reverse_apnap_replay"
+      ],
+      "replay_tests": [
+        "test_entry_clash_live_opponent_and_reverse_apnap_replay",
+        "test_entry_clash_whole_faces_win_only_for_this_source"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "illegal target, own source for destruction, mana abilities"
         ],
         "inputs": [
@@ -73314,6 +73395,80 @@
         "test_p2_wire_b45_all_cards_exact_with_caps",
         "test_p2_wire_b45_preserves_already_exact_nodes",
         "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_63_all_cards_exact_with_caps, test_p2_wire_sa_63_fail_closed_without_caps_or_none, test_p2_wire_sa_63_rulings_angelic_aberration."
+        ],
+        "summary": "Hub-verified P2 wiring capability trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens (P2_wire_sa_63_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "combat.attack.vigilance",
+        "combat.block.flying",
+        "token.creation.fixed_definition",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (combat.attack.vigilance, combat.block.flying, token.creation.fixed_definition, trigger.event.normalized_zone_change, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_63_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.sa_57_70",
+        "quorune.rules.p2_sa_63.is_angelic_aberration_sacrifice_eligible",
+        "quorune.rules.p2_sa_63.resolve_angelic_aberration_etb"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_63_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_sa_63_rulings_angelic_aberration"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_sa_63_rulings_angelic_aberration"
+      ],
+      "negative_tests": [
+        "test_p2_wire_sa_63_fail_closed_without_caps_or_none"
+      ],
+      "official_rules": [
+        "603.2",
+        "701.21a",
+        "111.1",
+        "208.4",
+        "208.4b"
+      ],
+      "positive_tests": [
+        "test_p2_wire_sa_63_all_cards_exact_with_caps",
+        "test_p2_wire_sa_63_rulings_angelic_aberration"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_sa_63_fail_closed_without_caps_or_none"
+      ],
+      "replay_tests": [
+        "test_p2_wire_sa_63_all_cards_exact_with_caps",
+        "test_p2_wire_sa_63_rulings_angelic_aberration"
       ],
       "required_evidence": [
         "positive",
