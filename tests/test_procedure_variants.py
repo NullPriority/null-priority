@@ -272,6 +272,24 @@ class NonhandLibrarySelectionTests(SelectedCatalogFixture, unittest.TestCase):
                              {"remainder_order": "random"}, {"maximum": True}):
                 with self.subTest(key=key, mutation=mutation), self.assertRaises(ValueError):
                     validate_cast_origin_replacement({**wrapper, key: [{**branch, **mutation}]})
+        for bound in (False, True):
+            player = "A" if bound else "$controller"
+            normal, = wrapper["otherwise_effects"]
+            alternate, = wrapper["effects"]
+            query = alternate["predicate_groups"][0][0]
+            self.assertIs(query["include_phased_out"], False)
+            original = {
+                **wrapper, "player": player, "cast_fact": True if bound else "$context.cast_origin",
+                "otherwise_effects": [{**normal, "player": player}],
+                "effects": [{**alternate, "player": player}],
+            }
+            with self.subTest(bound=bound, flag=False):
+                _, results = validate_cast_origin_replacement(original, bound=bound)
+                self.assertIs(results[0]["predicate_groups"][0][0]["include_phased_out"], False)
+            for invalid in (0, 0.0):
+                malformed = {**original["effects"][0], "predicate_groups": [[{**query, "include_phased_out": invalid}]]}
+                with self.subTest(bound=bound, invalid=invalid), self.assertRaises(ValueError):
+                    validate_cast_origin_replacement({**original, "effects": [malformed]}, bound=bound)
         for replacement in ("your hand", "a graveyard", "anywhere other than your library"):
             changed = replace(card, oracle_text=card.oracle_text.replace("anywhere other than your hand", replacement))
             denied = compile_oracle_card(changed, capability_registry=self.registry, capability_profile="commander_review")

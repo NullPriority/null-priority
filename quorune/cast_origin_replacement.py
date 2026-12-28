@@ -152,11 +152,15 @@ def validate_nonhand_selection(normal, alternate, player):
         "remainder_destination": "library_bottom", "remainder_order": "chosen",
     }
     one = dict(common, selection_policy="fixed_any", minimum=1, maximum=1, predicate_groups=[])
+    library = ObjectQuerySpec(zones=("library",))
     all_cards = dict(common, selection_policy="all_matching", minimum=0, maximum=3,
-                     predicate_groups=[[ObjectQuerySpec(zones=("library",)).to_dict()]])
+                     predicate_groups=[[library.to_dict()]])
     for actual, expected in ((normal, one), (alternate, all_cards)):
         if actual != expected or any(type(actual[key]) is not type(value) for key, value in expected.items()):
             raise ValueError("Nonhand casting requires the exact private one-card and all-card procedures")
+    # Mapping equality alone treats numeric zero as False in the nested query.
+    if ObjectQuerySpec.from_dict(alternate["predicate_groups"][0][0]) != library:
+        raise ValueError("Nonhand selection requires an unrestricted library query")
 
 
 def validate_main_phase_cast_replacement(effect, *, bound=False):
