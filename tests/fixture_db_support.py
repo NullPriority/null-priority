@@ -337,7 +337,11 @@ def assert_effect_profile_boundary(test_case, *, name, owner, marker, prior_name
     def check_binding(program, profile, *, strip_owner=False):
         dependencies = tuple(key for key in program.capability_dependencies if not strip_owner or key != owner)
         closure = registry.closure(dependencies, profile=profile).to_dict()
-        metadata = {} if strip_owner else dict(program.provenance)
+        # Preserve the trusted source and review metadata when withdrawing the owner.
+        metadata = dict(program.provenance)
+        if strip_owner:
+            test_case.assertIn(owner, program.capability_dependencies)
+            test_case.assertNotIn(owner, dependencies)
         metadata["capability_closure_fingerprint"] = closure["fingerprint"]
         scoped = replace(program, capability_dependencies=dependencies, capability_closure=closure,
                          provenance=metadata)

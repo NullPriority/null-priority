@@ -899,11 +899,23 @@ class AttackCountEvasionTests(InheritedNativeFixture, unittest.TestCase):
             ATTACK_COUNT_EVASION_CAPABILITY, BOUND_ENERGY_ATTACK_ANGEL_CAPABILITY,
         )
 
-        with CardDatabase(resolve_pinned_card_db()) as selected:
-            assert_effect_profile_boundary(
-                self, name=self.NAME, owner=ATTACK_COUNT_EVASION_CAPABILITY, marker="attack_count_evasion",
-                prior_name="Guide of Souls", prior_owner=BOUND_ENERGY_ATTACK_ANGEL_CAPABILITY, prior_db=selected,
-            )
+        import os
+
+        # The global compact catalog omits Guide. Its existing focused fixture has all eleven rulings.
+        with TemporaryDirectory() as folder:
+            if os.environ.get("QUORUNE_PINNED_CARD_DB"):
+                path = resolve_pinned_card_db()
+            else:
+                path = Path(folder) / "guide.sqlite3"
+                build_fixture_database([FIXTURES / "guide-of-souls-cards.json"], path)
+            with CardDatabase(path) as selected:
+                prior = selected.lookup("Guide of Souls", fuzzy=False)
+                self.assertEqual("b304ac72-7f40-40de-b8d6-6392909b6029", prior.oracle_id)
+                self.assertEqual(11, len(list(selected.rulings(prior))))
+                assert_effect_profile_boundary(
+                    self, name=self.NAME, owner=ATTACK_COUNT_EVASION_CAPABILITY, marker="attack_count_evasion",
+                    prior_name="Guide of Souls", prior_owner=BOUND_ENERGY_ATTACK_ANGEL_CAPABILITY, prior_db=selected,
+                )
 
     def test_attack_evasion_each_result_requires_independent_authority(self):
         from quorune.rules.reflexive_payment_shapes import ATTACK_COUNT_EVASION_CAPABILITY
