@@ -118,6 +118,14 @@ def fixed_public_tap_state_set_effect_template(
     text: str,
 ) -> FixedPublicTapStateSetTemplate | None:
     normalized = " ".join(text.strip().split())
+    if normalized.casefold() == "untap all tokens you control.":
+        return FixedPublicTapStateSetTemplate(
+            AffectedPermanentSetSpec(
+                query=ObjectQuerySpec(zones=("battlefield",), token=True),
+                controller_relation=PermanentControllerRelation.ACTOR,
+            ),
+            False,
+        )
     if normalized.casefold() == "target player untaps all basic lands they control.":
         return FixedPublicTapStateSetTemplate(
             AffectedPermanentSetSpec(
