@@ -43,7 +43,17 @@ export function MeridianOfferRail({ groups, command, view, enabled, selectedRef,
   const [lowering, setLowering] = useState<OfferLift>();
   const [overflow, setOverflow] = useState(false);
   const [picker, setPicker] = useState(false);
-  const active = raised && groups.flatMap(group => group.entries).find(entry => entry.id === raised.entry.id);
+  const current = (lift?: OfferLift) => lift && groups.flatMap(group => group.entries).find(entry =>
+    entry.id === lift.entry.id && entry.zone === lift.entry.zone && entry.seat === lift.entry.seat && entry.area === lift.entry.area);
+  const active = current(raised);
+  const leaving = current(lowering);
+  useLayoutEffect(() => {
+    if (raised && !active) {
+      window.clearTimeout(leaveTimer.current);
+      onInspect(null, raised.anchor);
+      setRaised(undefined);
+    }
+  }, [raised, active, onInspect]);
   useEffect(() => () => window.clearTimeout(leaveTimer.current), []);
   useLayoutEffect(() => {
     if (raised?.entry.id === selectedRef) window.clearTimeout(leaveTimer.current);
@@ -116,10 +126,10 @@ export function MeridianOfferRail({ groups, command, view, enabled, selectedRef,
     {overflow && <button type="button" ref={launcher} className={styles.expand} aria-haspopup="dialog"
       aria-label={command ? "Expand commander offers" : "Expand playable cards"}
       onClick={() => { if (raised) lower(raised.anchor); setPicker(true); }}>Expand</button>}
-    {picker && <MeridianOfferPicker groups={groups} view={view} onActivate={onActivate} onDrop={onDrop}
+    {picker && <MeridianOfferPicker enabled={enabled} groups={groups} view={view} onActivate={onActivate} onDrop={onDrop}
       close={() => { setPicker(false); launcher.current?.focus({ preventScroll: true }); }} />}
-    {lowering?.anchor.isConnected && lowering.entry.id !== active?.id &&
-      createPortal(<LiftedOffer key={lowering.entry.id} lift={lowering} view={view} enabled={enabled}
+    {leaving && lowering?.anchor.isConnected && lowering.entry.id !== active?.id &&
+      createPortal(<LiftedOffer key={lowering.entry.id} lift={{ ...lowering, entry: leaving }} view={view} enabled={enabled}
         onLowered={() => setLowering(current => current === lowering ? undefined : current)} />, lowering.root)}
     {raised && active && createPortal(<LiftedOffer key={active.id} lift={{ ...raised, entry: active }}
       view={view} enabled={enabled} onEnter={() => window.clearTimeout(leaveTimer.current)}
@@ -175,7 +185,7 @@ function LiftedOffer({ lift, view, enabled, onEnter, onLeave, onActivate, onLowe
   return <div className={styles.lifted} style={lift.style} aria-hidden="true" data-fan-occluder
     data-offer-lift={onLowered ? "lowering" : "raised"}
     data-fan-face={onLowered ? undefined : lift.entry.id}
-    data-castable={enabled && lift.entry.castable || undefined}
+    data-castable={enabled && lift.entry.castable || undefined} data-playable={enabled && lift.entry.playable || undefined}
     onMouseEnter={onEnter} onMouseLeave={onLeave} onClick={onActivate}
     onMouseDown={event => event.preventDefault()} onAnimationEnd={onLowered}>
     <div className={styles.liftedContent}>
@@ -201,7 +211,10 @@ function OfferButton({ entry, view, enabled, raised, selected, onActivate, onDro
   const suppressClick = useRef(false);
   const armed = useRef(false);
   const [drag, setDrag] = useState<{ x: number; y: number; ready: boolean }>();
-  useLayoutEffect(() => { if (!raised) armed.current = false; }, [raised]);
+  useLayoutEffect(() => {
+    if (!raised || !enabled || !entry.playable) armed.current = false;
+    if (!enabled || !entry.playable) cancel();
+  }, [raised, enabled, entry.playable]);
 
   function cancel() {
     gesture.current = undefined;
@@ -213,10 +226,11 @@ function OfferButton({ entry, view, enabled, raised, selected, onActivate, onDro
     data-playable={enabled && entry.playable || undefined}
     data-raised={raised || undefined}
     aria-pressed={selected}
+    aria-description={!enabled || !entry.playable ? "Inspect only. No action available." : undefined}
     aria-label={[entry.name, entry.origin, entry.offeredCost && spokenMana(entry.offeredCost)].filter(Boolean).join(", ")}
     data-dragging={Boolean(drag) || undefined}
     onPointerDown={event => {
-      if (!command || !enabled || !event.isPrimary || event.button !== 0) return;
+      if (!command || !enabled || !entry.playable || !event.isPrimary || event.button !== 0) return;
       const anchor = event.currentTarget;
       suppressClick.current = false;
       lift(entry, anchor);
@@ -238,7 +252,7 @@ function OfferButton({ entry, view, enabled, raised, selected, onActivate, onDro
       const press = gesture.current;
       if (!press || event.pointerId !== press.pointer) return;
       cancel();
-      if (press.moved && enabled) press.drop(entry, event.clientX, event.clientY);
+      if (press.moved && enabled && entry.playable) press.drop(entry, event.clientX, event.clientY);
     }}
     onPointerCancel={cancel} onLostPointerCapture={cancel}
     onKeyDown={event => {

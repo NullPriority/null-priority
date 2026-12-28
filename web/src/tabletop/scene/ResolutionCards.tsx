@@ -19,10 +19,14 @@ import { pitch, sceneArtworkKey } from "./boardLayout";
 import { publicSpellTitle } from "../motion/publicSpellTitle";
 import { pacing } from "../motion/effectLibrary";
 import { usePrintOcclusion } from "./usePrintOcclusion";
+import { gatherPoint } from "../motion/wipePaths";
+import { SlabStats } from "./SlabStats";
+import { Pucks, type usePuckKit } from "./PermanentBody";
 import type { Act } from "../motion/useResolution";
 
 type Leases = Map<string, { texture?: Texture; failed?: boolean }>;
 export type { Leases };
+export type FaceDetails = { kit: ReturnType<typeof usePuckKit>; shadow: Texture };
 const skip = () => {};
 const soft = (x: number) => {
   const t = Math.min(1, Math.max(0, x));
@@ -107,15 +111,15 @@ function geometry() {
   sheet.setAttribute("fragmentRandom", new Float32BufferAttribute(entropy, 1));
   return sheet;
 }
-export function ResolutionCards({ act, textures, elapsed }: { act: Act; textures: Leases; elapsed: () => number }) {
+export function ResolutionCards({ act, textures, elapsed, kit, shadow }: FaceDetails & { act: Act; textures: Leases; elapsed: () => number }) {
   const sheet = useMemo(geometry, []);
   useEffect(() => () => sheet.dispose(), [sheet]);
   return (
     <>
-      {act.hero && <Piece act={act} sheet={sheet} textures={textures} elapsed={elapsed} />}
+      {act.hero && <Piece act={act} sheet={sheet} textures={textures} elapsed={elapsed} kit={kit} shadow={shadow} />}
       {act.marks.map((m, i) =>
         m.picture ? (
-          <Piece key={m.ref} index={i} act={act} sheet={sheet} textures={textures} elapsed={elapsed} />
+          <Piece key={m.ref} index={i} act={act} sheet={sheet} textures={textures} elapsed={elapsed} kit={kit} shadow={shadow} />
         ) : null,
       )}
     </>
@@ -127,7 +131,9 @@ function Piece({
   textures,
   index,
   elapsed,
-}: {
+  kit,
+  shadow,
+}: FaceDetails & {
   act: Act;
   sheet: PlaneGeometry | ReturnType<typeof geometry>;
   textures: Leases;
@@ -136,6 +142,13 @@ function Piece({
 }) {
   const { palette, plan, scale: unit, focus, source, nonce } = act;
   const mark = index == null ? undefined : act.marks[index];
+  const route = mark && act.routes.byRef.get(mark.ref);
+  const old = mark?.origin;
+  const flatWidth = old?.width ?? 0;
+  const flatDepth = (old?.height ?? 0) / Math.cos(pitch);
+  const badges = useRef<Group>(null);
+  const shade = useRef<Mesh>(null);
+  const turn = old?.card?.landscape ? -Math.PI / 2 : mark?.tapped ? Math.PI / 2 : 0;
   const picture = (mark ? mark.picture : act.hero)!;
   const group = useRef<Group>(null),
     front = useRef<ShaderMaterial>(null),
@@ -180,6 +193,7 @@ function Piece({
     const texture = title ?? (print ? textures.get(print)?.texture : null);
     if (!texture) {
       g.visible = false;
+      if (shade.current) shade.current.visible = false;
       return;
     }
     face.image.value = texture ?? null;
@@ -190,11 +204,18 @@ function Piece({
     const suspended = !mark && act.sourceWidth !== undefined;
     const approach = !mark ? spellApproach(act, age)
       : entry ? soft((age - 74) / pacing.takeoff) : 1;
-    const isBroken = interrupted || kind === "destroy";
+    const isBroken = interrupted || (kind === "destroy" && !plan.combat);
     const released = mark || interrupted || kind === "fizzle";
-    const retreat = soft((released ? hit - 244 : age - pacing.release) / (released ? 459 : 409));
+    const retreat = route ? 0 : plan.combat ? soft((hit - 54) / 505)
+      : soft((released ? hit - 244 : age - pacing.release) / (released ? 459 : 409));
     const top = picture.pileDepth !== undefined;
-    const landing = pileLanding(retreat, top);
+    if (!route && top && retreat >= 1 && picture.to) {
+      act.reveal(picture.to.ref);
+      g.visible = false;
+      if (shade.current) shade.current.visible = false;
+      return;
+    }
+    const landing = pileLanding(retreat, top && !route);
     const burst = isBroken ? Math.min(1, Math.max(0, hit / pacing.crumble)) : 0;
     const rift = kind === "exile" && act.wave;
     const phase = dissolving ? soft(hit / 414) : 0;
@@ -202,32 +223,41 @@ function Piece({
     const spark = soft((age - 295) / 255) * (1 - soft((age - 1003) / 245));
     const a = mark ? mark.width : unit;
     const fromWidth = suspended ? act.sourceWidth! / unit : mark ? .095 : .18;
-    const w = (fromWidth + (1 - fromWidth) * approach) * (1 - retreat) * a + picture.width * retreat;
-    const initialHeight = w * (mark && mark.kind === "card" ? mark.depth / mark.width : 1.4);
-    const h = initialHeight + ((picture.pileDepth ?? initialHeight) - initialHeight) * retreat;
+    const w = (fromWidth + (1 - fromWidth) * approach) * (1 - retreat) * (old ? a - 3 : a)
+      + (picture.width - 3) * retreat;
+    const initialHeight = old && mark ? mark.depth - 3 : w * 1.4;
+    const h = initialHeight + ((picture.pileDepth ? picture.pileDepth - 3 : w * 1.4) - initialHeight) * retreat;
     const angular = Math.sin(Math.PI * approach);
     const bob = entry ? Math.sin(Math.max(0, age - 390) * 0.006) * unit * 0.022 : 0;
-    g.visible = age >= 0 && (!entry || suspended || approach > 0.005) && (top || retreat < 1);
+    g.visible = age >= 0 && (!entry || suspended || approach > 0.005) && (top || retreat < 1)
+      && (!route || age < route.merge);
+    if (shade.current) shade.current.visible = g.visible;
     if (!g.visible) return;
     g.position.copy(source).lerp(origin, approach).lerp(picture.end, retreat);
     if (kind === "resolve") g.position.x += unit * 0.19 * Math.sin(Math.PI * retreat);
     g.position.y += unit * (0.53 * angular + 0.4 * Math.sin(Math.PI * retreat)) + bob * (1 - retreat);
-    if (!entry) {
+    if (!entry && !plan.combat && !route) {
       // Lead the impact with a small lift, then drop and rebound on the strike.
       const lift = soft((hit + 180) / 180) * (1 - soft(hit / 130));
       g.position.y += a * ((rift ? .48 * phase : lift * .19) + .02) * (1 - retreat);
     }
-    const jolt = hit > 0 && !rift ? Math.sin(hit * 0.057) * Math.exp(-hit / 83) : 0;
+    const jolt = hit > 0 && !rift && !plan.combat && !route ? Math.sin(hit * 0.057) * Math.exp(-hit / 83) : 0;
     if (mark) g.position.x += jolt * unit * 0.022;
     if (entry && !mark && !dying) g.position.z += Math.sin(Math.PI * soft((age - 505) / 290)) * unit * 0.081;
     const yaw = (nonce % 2 ? 1 : -1) * angular * 0.41 - 0.055 * spark + retreat * 0.4;
     const tip = suspended ? approach : 1;
     const tilt = entry ? pitch - Math.PI / 2 - 0.18 * (1 - retreat) * tip : -Math.PI / 2 + soft((hit + 176) / 225) * 0.24;
-    const roll = entry ? -0.045 * tip - 0.095 * angular : mark?.tapped ? (Math.PI / 2) * (1 - retreat) : 0;
+    const roll = entry ? -0.045 * tip - 0.095 * angular : turn * (1 - retreat);
     const settle = top ? soft((retreat - .42) / .58) : 0;
     g.rotation.set(tilt + (-Math.PI / 2 - tilt) * settle, yaw * (1 - settle),
       (roll + retreat * .19 + (mark ? jolt * .16 : 0)) * (1 - settle));
     g.scale.set(w, h, Math.max(2, w * 0.018));
+    const meld = route ? gatherPoint(g.position, origin, route, impact, age) : 0;
+    if (mark?.orientation) g.quaternion.slerp(mark.orientation, 1 - (route ? meld : plan.combat ? retreat : soft((hit + 155) / 225)));
+    if (route) {
+      g.rotateZ((rift ? 1.85 : .53) * meld);
+      g.scale.multiplyScalar(Math.max(.001, 1 - meld));
+    }
     // A lethal attacker uses the departing face. The rules have already
     // removed its interactive slab, so never reinsert a pickable creature.
     if (act.clash && mark?.ref === act.clash.attacker && age < contactLength) {
@@ -237,21 +267,31 @@ function Piece({
       g.scale.set(act.clash.width * pose.compression, act.clash.length * pose.compression, 2);
     }
     if (act.clash && mark?.ref === act.clash.blocker && age < contactLength) {
-      const force = contactRecoil(age), kick = clashKick(act.clash, force);
+      const force = contactRecoil(age) * (1 - retreat), kick = clashKick(act.clash, force);
       g.position.x += kick.x;
       g.position.z += kick.z;
       g.rotation.x += force * .125;
       g.rotation.z += kick.roll;
     }
-    const alpha = landing.alpha;
+    const alpha = route ? 1 - soft((meld - .72) / .28) : landing.alpha;
     face.alpha.value = alpha;
-    face.fracture.value = burst * landing.fracture;
+    face.fracture.value = route && !rift ? .46 * meld : burst * landing.fracture;
     face.rift.value = rift ? 1 : 0;
-    face.erase.value = phase * landing.erase + (!top && kind === "resolve" ? 0.064 * soft((age - 1200) / 240) : 0);
-    face.charge.value = entry ? spark + angular * 0.44 : Math.max(0, 1 - Math.abs(hit) / 120);
+    face.erase.value = route && rift ? .86 * meld
+      : phase * landing.erase + (!top && kind === "resolve" ? 0.064 * soft((age - 1200) / 240) : 0);
+    face.charge.value = entry ? spark + angular * 0.44 : plan.combat ? 0 : Math.max(0, 1 - Math.abs(hit) / 120);
     back.current.visible = phase < 0.01 && burst < 0.002 && alpha > 0.99;
     // The face breaks or dissolves first. A shrinking ember carries its trajectory to the pile.
-    if (isBroken || dissolving) {
+    if (badges.current) {
+      const scale = 1 - (route ? soft(meld / .75) : plan.combat ? soft(retreat / .84) : soft(hit / 275));
+      badges.current.visible = scale > .01;
+      badges.current.scale.setScalar(scale);
+    }
+    if (shade.current) {
+      shade.current.position.set(g.position.x + 2, -.2, g.position.z + 3);
+      shade.current.scale.setScalar(Math.max(.001, 1 - (route ? meld : retreat)));
+    }
+    if (!route && (isBroken || dissolving)) {
       if (!top) {
         g.scale.x *= landing.shrink;
         g.scale.y *= landing.shrink;
@@ -261,7 +301,21 @@ function Piece({
   const airborne = !mark || interrupted;
   usePrintOcclusion(group, airborne);
   return (
+    <>
+    {old && <mesh ref={shade} visible={false} rotation={[-Math.PI/2,0,0]} raycast={skip}>
+      <planeGeometry args={[flatWidth + 16, flatDepth + 17]} />
+      <meshBasicMaterial map={shadow} transparent depthWrite={false} opacity={.52} />
+    </mesh>}
     <group ref={group} visible={false}>
+      {old?.card && mark &&
+        <group scale={[1 / (mark.width - 3), 1 / (mark.depth - 3), .5]}>
+          <group rotation={[0, 0, -turn]}>
+            <group ref={badges} rotation={[Math.PI / 2, 0, 0]}>
+              {old.card.stats && <SlabStats card={old.card} width={flatWidth} depth={flatDepth} />}
+              <Pucks row={old} kit={kit} width={flatWidth} depth={flatDepth} />
+            </group>
+          </group>
+        </group>}
       <mesh ref={back} position={[0, 0, -0.58]} raycast={skip}>
         <boxGeometry args={[0.994, 0.992, 1]} />
         <meshStandardMaterial
@@ -295,5 +349,6 @@ function Piece({
         />
       </mesh>
     </group>
+    </>
   );
 }

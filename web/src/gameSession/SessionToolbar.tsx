@@ -132,6 +132,7 @@ export function SessionDetachBoardsControl({
 }
 
 export function SessionToolbar({
+  offline,
   connection,
   setReconnectNonce,
   onExit,
@@ -198,6 +199,7 @@ export function SessionToolbar({
   changeCodexSpeed,
   setNotice,
 }: {
+  offline?: boolean;
   connection: string;
   setReconnectNonce: Dispatch<SetStateAction<number>>;
   onExit: () => void;
@@ -287,12 +289,12 @@ export function SessionToolbar({
 
   const talkTools = <>
     {tabletop && priorityTools}
-    <TableEmotes key={gameId} gameId={gameId} viewerId={guest.guest_id} meridian={tabletop}
+    {!offline && <TableEmotes key={gameId} gameId={gameId} viewerId={guest.guest_id} meridian={tabletop}
       avatarMenu={showEmotes} compact={foldTools} onPreviewLayout={setPreviewCompact}
       deckFigure={tabletop ? deckLook?.figure : undefined}
       active={connection === "LIVE" && (lifecycle?.status === "active" || lifecycle?.status === "paused")}
       seat={isSpectator ? undefined : lifecycle?.seat ?? undefined} seats={orderedPlayers.map(([seat]) => seat)}
-      onFigures={tabletop ? setFigures : undefined} onSeatEmotes={tabletop ? setSeatEmotes : undefined} />
+      onFigures={tabletop ? setFigures : undefined} onSeatEmotes={tabletop ? setSeatEmotes : undefined} />}
   </>;
 
   return (
@@ -309,7 +311,10 @@ export function SessionToolbar({
         <TableCommandPalette getCommands={tableCommands} open={paletteOpen} onOpenChange={setPaletteOpen}
           blocked={paletteBlocked} hideTrigger={tabletop} shortcutsEnabled={!tabletop || deviceOptions.globalShortcuts} />
         {!foldTools && talkTools}
-        <GameMenu system={system} lifecycle={lifecycle} decision={view.decision?.kind} move={lastMove} priority={priorityAutomation} gameId={gameId}
+        {offline ? <>
+          {foldTools && <div data-mobile-match-tools>{playTools}{talkTools}</div>}
+          <button type="button" className="secondary-button" onClick={() => setActivityFullscreen(true)}>Activity</button>
+        </> : <GameMenu system={system} lifecycle={lifecycle} decision={view.decision?.kind} move={lastMove} priority={priorityAutomation} gameId={gameId}
           summaryId={tabletop ? "meridian-game-menu" : undefined}
           disabled={actionDisabled} onConcede={concedeAction ? () => chooseAction(concedeAction) : undefined}
           quick={<>
@@ -384,7 +389,7 @@ export function SessionToolbar({
               onClick={resumeMatch}
             >{codexPause ? "Resume with fresh Codex chats" : "Resume match"}</button>
           )}
-        </GameMenu>
+        </GameMenu>}
       </div>
     </div>
   );

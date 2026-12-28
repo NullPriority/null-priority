@@ -47,6 +47,7 @@ export const zoneNames = { ex: "Exile", cmd: "Command", lib: "Library", gy: "Gra
 export type SceneZone = Readonly<{ count: number; representative?: SceneCard; partner?: SceneCard; taxes?: readonly number[]; playable?: boolean }>;
 export type SceneSeat = Readonly<{
   retiring?: boolean;
+  dungeon?: import("../../dungeonVisit").DungeonVisit;
   id: string;
   name: string;
   life: number;
@@ -99,6 +100,7 @@ export type SeatPlacement = Rect & Readonly<{
   avatar: Rect;
   header: Rect;
   zoneDock?: OpponentZoneDock;
+  dungeonCard?: Rect;
 }>;
 export type BoardGuide = Readonly<{ river?: number; from: Point; to: Point; tone: "brass" | "muted" }>;
 
@@ -160,6 +162,7 @@ export function layoutBoard(
   const rect = <T extends Rect>(r: T): T => ({ ...r, ...point(r), width: r.width * scale, height: r.height * scale });
   return {
     seats: layout.seats.map(row => ({ ...rect(row), avatar: rect(row.avatar), header: rect(row.header),
+      dungeonCard: row.dungeonCard && rect(row.dungeonCard),
       zoneDock: row.zoneDock && { ...rect(row.zoneDock), compact: row.zoneDock.compact.map(rect) } })),
     lanes: layout.lanes.map(rect),
     cards: layout.cards.map(rect),
@@ -281,7 +284,6 @@ function arrangeBoard(
     const compact = opponentZones.map((zone, index) => placeZone(seat, zone,
       index === 3 ? x + graveStep : x, opponentTop + Math.min(2, index) * (wellHeight + space), well, wellHeight));
     const zoneDock = square ? undefined : { x, y: opponentTop, width: well, height: 3 * wellHeight + 2 * space, compact };
-    result.seats.push({ ...seatRect, avatar, header, seat, local: own, zoneDock });
     result.cards.push(...(square ? ownWells : compact));
     result.guides.push({
       from: { x: header.x, y: header.y + header.height }, to: { x: x + width, y: header.y + header.height }, tone: "muted",
@@ -298,7 +300,7 @@ function arrangeBoard(
     const spaciousHeight = own ? Math.min(184, Math.max(154, size.height * .177))
       : Math.min(158, Math.max(110, size.height * .154));
     const permanentHeight = wellHeight + Math.max(0, spaciousHeight - wellHeight) * spareRoom;
-    const available = Math.max(0, x + width - right);
+    const fieldWidth = Math.max(0, x + width - right);
     const start = header.y + headerHeight;
     const contentHeight = y + height - start;
     // A short, single-seat spectator view has no hand to clear. Use that
@@ -313,12 +315,22 @@ function arrangeBoard(
     // table can borrow a little room without dropping lands under the fan.
     const shortfall = desktopPilot ? Math.max(0, 152 + clearance + landHeight - contentHeight) : 0;
     let landTrim = Math.min(shortfall, Math.max(0, landHeight - 64));
+    // Reserve a separate map beside the command zone. It is not a
+    // permanent, a targeting surface or a member of any paged lane.
+    const mapHeight = Math.floor(Math.min(contentHeight - landHeight - clearance + landTrim - 12, own ? 162 : 135));
+    const mapWidth = Math.floor(Math.min(own ? 99 : 82, (mapHeight - 23) / 1.394, fieldWidth * .28));
+    const dungeonCard = seat.dungeon && mapWidth >= 40 && fieldWidth - mapWidth - space >= 100
+      ? { x: right, y: start + 6, width: mapWidth, height: Math.min(mapHeight, Math.round(mapWidth * 1.394) + 27) }
+      : undefined;
+    result.seats.push({ ...seatRect, avatar, header, seat, local: own, zoneDock, dungeonCard });
+    const mapSpace = dungeonCard ? dungeonCard.width + space : 0;
+    const available = fieldWidth - mapSpace;
     const shallow = player && height < 170 && available > 100;
     const sideBySide = lanes.length > 0 && (focused && height < 300 && available >= 300 || shallow);
     const noLandRow = sideBySide && shallow && !seat.lanes.lands.length;
     const sideWidth = sideBySide && !noLandRow ? Math.round(available * (lanes.length > 1 ? .34 : .42)) : 0;
     let laneHeight = sideBySide ? contentHeight : contentHeight - landHeight - clearance + landTrim;
-    let cursor = right;
+    let cursor = right + mapSpace;
     const weights = own ? localWeights : opponentWeights;
     const picker = player && lanes.length > 1 && (available-sideWidth) < 77 * lanes.length
       ? chooseLane(seat, pages, choice) : undefined;

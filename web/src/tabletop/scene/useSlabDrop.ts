@@ -113,9 +113,11 @@ export function useSlabDrop(layout:BoardLayout,size:Size,perspective:boolean,nod
       const h=Math.min(size.height*.19,Math.max(src.height*.35,length*.56));
       const start=screenToWorld(perspective?unprojectPoint({x:sx,y:sy},size,h):{x:sx,y:sy},size,h);
       const perspectiveScale=perspective?1-(h*Math.cos(pitch)+start[2]*Math.sin(pitch))/perspectiveDistance(size.height):1;
-      const tapped=Boolean(row.card?.tapped);
-      const w=perspectiveScale*(tapped?src.height:src.width)/(row.width-3);
-      const d=perspectiveScale*(tapped?src.width:src.height)/(length-3);
+      // Undo the resting slab's face turn at launch. Battles rotate the
+      // other way from tapped permanents, then settle in landscape.
+      const turn=row.card?.landscape?Math.PI*.5:row.card?.tapped?-Math.PI*.5:0;
+      const w=perspectiveScale*(turn?src.height:src.width)/(row.width-3);
+      const d=perspectiveScale*(turn?src.width:src.height)/(length-3);
       const move=ease(clamp(t/.753)),from=1-move;
       const side=Math.sign(start[0]-base[0])||1;
       const fall=job.commander?clamp((t-.74)/.26):clamp((t-.70)/.30);
@@ -127,7 +129,7 @@ export function useSlabDrop(layout:BoardLayout,size:Size,perspective:boolean,nod
       // The last approach is vertical. Every transform is the identity at
       // first contact, including for a tapped card with a rotated face.
       node.position.set((start[0]-base[0])*from,rise,(start[2]-base[2])*from);
-      node.rotation.set(pitch*tip-.18*float+.05*rebound,(tapped?-Math.PI*.5:0)*tip+side*.17*float,
+      node.rotation.set(pitch*tip-.18*float+.05*rebound,turn*tip+side*.17*float,
         side*(.114*float-.026*rebound),"ZXY");
       node.scale.set(1+(w-1)*from+.13*float+brace,1,1+(d-1)*from+.13*float+brace);
       if (!track.hit && t < 1) {

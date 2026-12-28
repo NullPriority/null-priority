@@ -1,4 +1,5 @@
-import { Quaternion } from "three";
+import { Quaternion, Vector3 } from "three";
+import { ease } from "../atlas/ease.ts";
 import type { Arm } from "./body";
 import type { Rig } from "./motion";
 
@@ -52,7 +53,7 @@ function wingbeat(arm:Arm,p:Timing) {
   }
   // Fold the wing root closer to the sides between gestures.
   const drag=(late-a)*.24;
-  const fold=1-Math.max(a,late,hit);
+  const fold=1-(name==="hit"?.36*hit:Math.max(a,late));
   arm.upper.rotation.set(-.683+.379*lift,0,s*(1.192+1.081*lift+bank-.032*prep-(s>0?.492:.369)*fold),"ZXY");
   arm.lower.rotation.set(-.32+.191*lift,s*.065,s*(-.482+.174*open+drag+.103*fold));
   arm.palm.rotation.set(.138-.165*lift,s*.071,s*(-.683+.414*open+drag-.063*bank-.35*fold));
@@ -63,7 +64,7 @@ function wingbeat(arm:Arm,p:Timing) {
 
 // Long forelegs have a carpus and fetlock. Weight shifts on the planted side,
 // while the free hoof draws an arc or stamps down after a short suspension.
-function foreleg(arm:Arm,p:Timing) {
+function foreleg(arm:Arm,p:Timing,rig:Rig) {
   const {name,a,late,prep,time,hit,nod,swing,giggle}=p;
   const stag=arm.id==="hart", free=arm.s===p.lead;
   const weight=stag?.91:1.11;
@@ -96,7 +97,9 @@ function foreleg(arm:Arm,p:Timing) {
   }
   arm.socket.position.y=arm.anchor+.031*paw+.013*nod;
   arm.mantle.rotation.z=arm.s*.146*paw;
-  const rest=1-Math.max(a,late,hit);
+  // Compress into the existing stance on impact. Unfolding fully on the
+  // short recoil swept both hooves out and back before the head settled.
+  const rest=1-(name==="hit"?.28*hit:Math.max(a,late));
   // One foreleg bends under the chest. Its partner carries the weight,
   // slightly wider and closer to the viewer, with the hoof under the knee.
   // The elbow comes up first. Keep the hoof beyond the cheek silhouette,
@@ -121,6 +124,44 @@ function foreleg(arm:Arm,p:Timing) {
     (stag?-1.579:-1.675)+(stag?1.077:1.276)*paw-clearHorn+(free?-.212:.154)*rest,
     .108-.931*paw+(free?.394:-.343)*rest,.119-.522*paw*weight-(free?.264:.049)*rest);
   arm.curl.rotation.x=.132+.294*paw;
+  if(name==="challenge")plantHoof(rig,arm,time,free);
+}
+
+// The head and chest continue to turn over the planted hoof. Solve in
+// chest space for a fixed toe in bust space, using the actual link lengths
+// and a lateral pole to keep the carpus outside the breastplate.
+const toe = new Vector3(), knee = new Vector3(), cannon = new Vector3();
+const down = new Vector3(0,-1,0), across = new Vector3(1,0,0);
+const upperTurn = new Quaternion(), lowerTurn = new Quaternion(), hoofTurn = new Quaternion();
+function plantHoof({torso}:Rig,arm:Arm,time:number,free:boolean) {
+  const hold=(a:number,b:number,c:number,d:number)=>ease((time-a)/(b-a))*ease((d-time)/(d-c));
+  const weight=free ? hold(.31,.44,.477,.575)+hold(.621,.734,.797,.995) : hold(0,.17,.805,1);
+  if(!weight)return;
+  const {upper,lower,palm,curl,id,s,socket}=arm;
+  const stag=id==="hart";
+  const width=free?(stag?.355:.423):(stag?.174:.201);
+  const depth=free?(stag?.427:.505):(stag?.49:.566);
+  const toeCurl=.14;
+  hoofTurn.setFromAxisAngle(across,-.42);
+  toe.set(0,-.104,.05).applyAxisAngle(across,toeCurl).add(curl.position).applyQuaternion(hoofTurn);
+  const frame=inverse.copy(torso.quaternion).invert();
+  toe.negate().add(cannon.set(s*width,-.803,depth)).sub(torso.position)
+    .applyQuaternion(frame).sub(socket.parent!.position).sub(socket.position);
+  hoofTurn.premultiply(frame);
+  const a=lower.position.length(), b=palm.position.length();
+  const d=Math.min(toe.length(),a+b-.002);
+  const along=(a*a-b*b+d*d)/(2*d);
+  toe.normalize();
+  knee.set(.78*s,-.49,0);
+  knee.addScaledVector(toe,-knee.dot(toe)).normalize()
+    .multiplyScalar(Math.sqrt(Math.max(0,a*a-along*along))).addScaledVector(toe,along);
+  cannon.copy(toe).multiplyScalar(d).sub(knee).normalize();
+  upperTurn.setFromUnitVectors(down,knee.normalize());
+  lowerTurn.setFromUnitVectors(down,cannon);
+  upper.quaternion.slerp(upperTurn,weight);
+  lower.quaternion.slerp(local.copy(upperTurn).invert().multiply(lowerTurn),weight);
+  palm.quaternion.slerp(lowerTurn.invert().multiply(hoofTurn),weight);
+  curl.rotation.x+=(toeCurl-curl.rotation.x)*weight;
 }
 
 function claws(arm:Arm,p:Timing){
@@ -140,7 +181,7 @@ function claws(arm:Arm,p:Timing){
     case "challenge":snatch=.941*nod+.376*late;fan=.36*late;break;
     case "hit":snatch=.34*hit;fan=.124*hit;break;
   }
-  const fold=1-Math.max(a,late,hit);
+  const fold=1-(name==="hit"?.32*hit:Math.max(a,late));
   if(name==="hello" && main){
     const wave=Math.cos((p.time-.35)*Math.PI*7.22);
     pointLimbs(arm,-.721-.998*a+.158*fold,.121+.093*a-.17*fold,
@@ -159,9 +200,9 @@ function claws(arm:Arm,p:Timing){
   arm.socket.position.y=arm.anchor+.037*snatch;
 }
 
-export function creatureArm(arm:Arm,p:Timing){
+export function creatureArm(arm:Arm,p:Timing,rig:Rig){
   if(arm.id==="owl")wingbeat(arm,p);
-  else if(arm.id==="hart"||arm.id==="ram")foreleg(arm,p);
+  else if(arm.id==="hart"||arm.id==="ram")foreleg(arm,p,rig);
   else if(arm.id==="drake")claws(arm,p);
   else return false;
   return true;

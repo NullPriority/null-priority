@@ -125,7 +125,7 @@ function listen(field: HTMLElement | null) {
     }
   }
   function unlock(event: Event) {
-    if (!event.isTrusted || !(event.target instanceof Element) || !event.target.closest(".game-shell")) return;
+    if (!event.isTrusted || !(event.target instanceof Element) || !event.target.closest(".game-shell, [data-animation-audio]")) return;
     if (event instanceof KeyboardEvent && (event.repeat || event.metaKey || event.ctrlKey || event.altKey)) return;
     if (consent && context?.state === "running") return;
     consent = true;

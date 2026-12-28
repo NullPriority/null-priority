@@ -2,6 +2,7 @@ import { useId, useRef } from "react";
 import type { ProjectedView } from "./protocol";
 import { asList, asRecord } from "./CardSurface";
 import { SeatLabel, tableSeat } from "./SeatLabel";
+import { dungeonVisit } from "./dungeonVisit";
 import "./table-facts.css";
 
 const dungeons = [
@@ -42,10 +43,9 @@ export function TableFacts({ view }: { view: ProjectedView }) {
     if (!tableSeat(seat)) return [];
     const player = asRecord(raw);
     const journey = asRecord(player.dungeon_journey);
-    const room = asRecord(player.dungeon_room_v1);
-    const paths = asList(room.exits).filter((exit): exit is string => typeof exit === "string" && !!exit);
-    const active = typeof room.dungeon === "string" && typeof room.room === "string"
-      ? room.dungeon + " · " + room.room : null;
+    const room = dungeonVisit(player);
+    const paths = room?.exits ?? [];
+    const active = room ? room.dungeon + " · " + room.room : null;
     const completed = typeof journey.completed === "number" && Number.isSafeInteger(journey.completed)
       && journey.completed > 0 ? journey.completed : 0;
     const counts = asRecord(journey.completed_by_dungeon);

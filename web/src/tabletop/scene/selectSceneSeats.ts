@@ -1,5 +1,6 @@
 import type { JsonValue } from "../../generated/protocol";
 import type { ProjectedView } from "../../protocol";
+import { dungeonVisit } from "../../dungeonVisit.ts";
 import type { attachedBattlefieldCards } from "../../PlayerBoard";
 import type { HandZoneOffer } from "../../handZoneOffers";
 import type { meridianGroupMana } from "../groupMana";
@@ -163,6 +164,7 @@ function selectSceneSeats(
       counterSummary: playerCounters.map(({kind, amount}) =>
         `${amount} ${kind} ${amount === 1 ? "counter" : "counters"}`).join(", "),
       active: turn.active === id, priority: turn.priority === id, lanes, zones,
+      dungeon: dungeonVisit(row),
       damage: list(row.cmd_dmg).map((value, index) => {
         const damage = record(value);
         return { ref: String(damage.cid ?? index), name: String(damage.n ?? "Commander"),

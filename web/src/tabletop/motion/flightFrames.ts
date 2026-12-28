@@ -8,13 +8,13 @@ function pose(x: number, y: number, w: number, h: number, pitch = 0, bank = 0, r
 
 function between(a: number, b: number, t: number) { return a + (b - a) * t; }
 
-export function flightFrames(from: DOMRect, to: DOMRect, tapped: boolean, kind: "cast" | "land" | "resolve" | "turn") {
+export function flightFrames(from: DOMRect, to: DOMRect, tapped: boolean, kind: "cast" | "land" | "resolve" | "turn", landscape = false) {
   const x = from.left + from.width / 2 - to.left - to.width / 2;
   const y = from.top + from.height / 2 - to.top - to.height / 2;
-  const w = tapped ? to.height : to.width, h = tapped ? to.width : to.height;
+  const w = tapped || landscape ? to.height : to.width, h = tapped || landscape ? to.width : to.height;
   const start = from.width / w;
   const lift = Math.min(185, Math.max(h * .53, from.height * .27));
-  const sign = x > 0 ? 1 : -1, aim = tapped ? -90 : 0;
+  const sign = x > 0 ? 1 : -1, aim = landscape ? 90 : tapped ? -90 : 0;
   const frame = (offset: number, p: ReturnType<typeof pose>, elevation: number, easing = "linear"): Keyframe => ({
     offset, easing,
     transform: "translate3d(" + p.x + "px," + p.y + "px,0) perspective(" + Math.round(h * 6)

@@ -28,8 +28,11 @@ text and controls for reviewing details. If a receipt lacks a natural face,
 only the reported result is known.
 
 When a designation or dungeon is active, open **Table status** to see the
-holder, current room, paths and completed journeys. This panel is read-only.
-Select a destination in the separate choice presented when you venture.
+holder, current room, paths and completed journeys. The dungeon card beside
+each adventurer’s battlefield marks the current room. On a small board,
+select its compact map beside the player’s name. Open the card for a larger
+map and a list of exits. Only the separate venture prompt can select a room.
+The map closes when the visit ends.
 
 Generic decisions use the smallest measured dock that fits the controls.
 Dense selections expand within the viewport. The fields scroll independently
@@ -50,6 +53,20 @@ For development, start Vite with `npm run dev` in `web` and open
 views and an in-memory submission adapter. Choose a fixture, viewport,
 perspective, motion preference and lifecycle to inspect a form or result.
 The production build omits this route.
+
+To review an interaction in its game context, add `&audit=1`. The local
+explorer reuses the game screen and accepts synthetic decisions without
+sending commands to a live game. Captured examples preserve the issued
+choices. Surrounding seats and the hand can include cards from public
+precons for layout review. Diagnostics also includes representative forms
+and artificial test cards. Review the narrow and crowded views using the
+same case link. **Issue notes** stores feedback in this browser and exports
+it by category or for all cases.
+
+For individual movement and sound checks, use the local animation viewer
+described in [the interaction coverage guide](../testing/interaction-coverage.md).
+Select a card movement, effect or figure action and choose **Play**.
+Switching examples keeps the table loaded. For legal gameplay checks, use an isolated game with the rules engine.
 
 For a priced cast that fixes every mode, the form shows each mode once
 with its repeat count. Choose targets separately for each use, then confirm.
@@ -469,9 +486,13 @@ clipboard, or a portable Null Priority JSON copy with quantities, sections,
 tags, printings, and public import provenance. Use **Open text or JSON file** to
 reopen the JSON copy.
 
-**Export PDF** fits nine 63 × 88 mm cards on US Letter with 2 mm white gaps.
-Trim marks in the page margins identify both edges of each gap. The PDF
-requests Actual Size in viewers that honor its print settings. Selected full-card artwork
+**Export PDF** defaults to nine upright 63 × 88 mm cards on US Letter
+with 2 mm gaps and no bleed. For two columns of four rotated cards, select
+**2 × 4 sideways**. Choose Letter or A4. Set **Bleed per edge** in 0.1 mm
+steps, up to 2 mm on nine-up Letter sheets or 3 mm on the other layouts.
+Choose mirrored artwork or black for the bleed. The gaps widen automatically
+when adjacent bleeds need more room. Trim using the marks on the front.
+The PDF requests Actual Size in viewers that honor its print settings. Selected full-card artwork
 uses its original PNG. Entries with illustration-only artwork use the
 chosen card printing. Choose fronts only, a playtest card back, or a PNG
 or JPEG from your computer. Fit the whole back to the card or crop to fill.
@@ -488,7 +509,7 @@ localhost to use **Direct print with manual flip**. Allow the app to print
 this deck, then submit the test front and back individually. Wait for ink
 to dry, flip on the long edge, and reload the same sheet with its unprinted
 side up and the same short edge first. Confirm the alignment to unlock the
-remaining sheets. The app requests US Letter, Actual Size, color and
+remaining sheets. The app requests the chosen paper size, Actual Size, color and
 single-sided jobs. Epson media type, quality, and color management use the
 Windows printing preferences for that queue.
 The **Tokens** section keeps listed token printings for reference outside the
@@ -974,6 +995,13 @@ Use **All figures** to compare the roster. Previewing a gesture sends
 nothing to other players. Choose **Use figure** to apply your selection.
 On a narrow screen, open the game menu to find the chat controls.
 
+Use **Account settings → System colors** to preview the main and accent
+colors, active and inactive buttons, hover and keyboard focus before saving.
+The saved palette follows your account. **Game audio** changes this device’s
+master volume, mute and six channel levels. The game and account controls
+share the same mix. On a phone, scroll to the audio section and expand
+**Music and effects** for individual channels.
+
 The speaker control adjusts master volume and mute. Open **Audio** in
 the game settings for individual channels. To suppress movement, use
 reduced motion. The current turn, priority and results remain visible
@@ -1146,9 +1174,13 @@ Public top-card reveals show the card to every seat. Private looks show its
 identity to the permitted viewer. Exile uses a card back for concealed cards
 and marks a visible face-down card with its status.
 
-When your offered actions include a card in another zone, the hand area shows
-a shortcut marked with its source zone. The acting player sees the offered mana
-cost on the shortcut. Select the card to choose an action or inspect its full text. The mana symbols
+On the tabletop, **Commander** shows your commanders while they are in the
+command zone. A graveyard or exile card stays beside your hand while its zone
+permission or ability still applies, even without priority or enough mana.
+These shortcuts do not count toward hand size. Hover or focus one to inspect
+it. The blue glow and offered cost reflect only the current playable actions.
+A shortcut disappears when its permission expires or the card changes zones.
+Other zones show a shortcut when the server offers an action. The mana symbols
 are bundled with the browser. [Mana by Andrew Gioia](https://mana.andrewgioia.com/icons.html)
 
 The hand shows complete printed faces when tall and art crops when short.

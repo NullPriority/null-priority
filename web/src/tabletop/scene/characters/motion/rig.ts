@@ -69,8 +69,8 @@ export function reach(arm: Arm, lift: number, swing: number, bend: number, sprea
   const [ux, uz, fx, fz] = stances[arm.id as Sleeve][s > 0 ? 1 : 0];
   // Palm toward the thigh, fingers loose. The wrist turns as the elbow rises.
   const px = -fx * .85, py = 1.41, pz = Math.PI + fz, c = .39;
-  const rest = 1 - Math.min(1, Math.max(0, lift / .87));
-  const wrist = 1 - Math.min(1, Math.max(0, lift / .91));
+  const rest = 1 - settle(lift / .87);
+  const wrist = 1 - settle(lift / .91);
   arm.socket.position.y = arm.anchor + .027 * Math.min(1, lift);
   arm.mantle.rotation.set(-.105 * lift, 0, s * .128 * lift);
   const long = arm.id === "keeper" || arm.id === "orrery" || arm.id === "rook" || arm.id === "golem" || arm.id === "goblin" || arm.id === "elf";
@@ -99,8 +99,8 @@ export function applaud(arm: Arm, t: number, contact: number) {
   const { socket, upper, lower, palm, s, id } = arm;
   const stone = id === "golem";
   // Half-thickness at the facing edge of the glove, palm or stone.
-  const contactWidth = stone ? .096 : id === "moth" ? .065 : id === "goblin" ? .059 :
-    id === "elf" ? .0545 : .0565;
+  const contactWidth = stone ? .125 : id === "moth" ? .0625 : id === "goblin" ? .060 :
+    id === "elf" ? .0575 : id === "keeper" ? .0625 : .064;
   const gap = contactWidth * upper.scale.x * palm.scale.x;
   const open = 1 - contact;
   socket.position.y = arm.anchor + ready * (.014 + .015 * contact);
@@ -108,10 +108,14 @@ export function applaud(arm: Arm, t: number, contact: number) {
   const a = lower.position.length() * upper.scale.y;
   const b = palm.position.length() * upper.scale.y * lower.scale.y;
   const dx = s * (gap + open * (stone ? .235 : .197)) - socket.position.x;
-  const level = id === "goblin" ? -.511 : stone ? -.483 : -.435;
+  const level = id === "goblin" ? -.511 : stone ? -.429 :
+    id === "sprout" || id === "moth" ? -.384 : -.419;
   const dy = level + .033 * contact + s * .009 - socket.position.y;
-  const zLimit = Math.sqrt(Math.max(.001, (a + b - .004) ** 2 - dx * dx - dy * dy));
-  reachVector.set(dx, dy, Math.min(zLimit, .349 + .026 * contact - socket.position.z));
+  const zLimit = Math.sqrt(Math.max(.001, (a + b - .012) ** 2 - dx * dx - dy * dy));
+  const depth = .349 + .026 * contact - socket.position.z;
+  // Slow down before full extension, especially on Veilwing's short arms.
+  const z = depth < zLimit - .05 ? depth : zLimit - .05 * Math.exp((zLimit - depth) / .05 - 1);
+  reachVector.set(dx, dy, z);
   const d = reachVector.length();
   const along = (a * a - b * b + d * d) / (2 * d);
   reachVector.normalize();
@@ -126,6 +130,36 @@ export function applaud(arm: Arm, t: number, contact: number) {
   lower.quaternion.slerp(inverse.copy(shoulderTurn).invert().multiply(elbowTurn), ready);
   palm.quaternion.slerp(inverse.copy(elbowTurn).invert().multiply(palmTurn), ready);
   arm.curl.rotation.x += (.025 - arm.curl.rotation.x) * ready;
+}
+
+// Round off the raise so the elbow and wrist don't stop suddenly as
+// the shoulder passes its old linear clamp.
+function settle(value: number) {
+  if (value < .8) return Math.max(0, value);
+  if (value >= 1.2) return 1;
+  return 1 - 1.25 * (1.2 - value) ** 2;
+}
+
+// Fingers extend up the palm's Y axis, hooves and talons down it. Measure
+// bending in the forearm frame independently of pronation. Ease into each
+// stop so the wrist still follows through near the apex of the wave.
+const tip = new Vector3(), correction = new Quaternion(), identity = new Quaternion();
+const up = new Vector3(0, 1, 0);
+export function guideWrist(arm: Arm) {
+  const {id, palm} = arm;
+  if (id === "owl") return; // The folded primaries have a carpal hinge.
+  const hoof = id === "hart" || id === "ram";
+  const axis = hoof || id === "drake" ? up : down;
+  const limit = hoof ? 1.48 : id === "drake" ? 1.53 :
+    id === "golem" ? 1.52 : id === "rook" || id === "orrery" || id === "keeper" ? 1.27 :
+    id === "lynx" || id === "fox" || id === "sprout" ? 1.42 : 1.36;
+  tip.copy(up).applyQuaternion(palm.quaternion);
+  const bend = axis.angleTo(tip);
+  const start = limit - .24;
+  if (bend <= start) return;
+  const target = start + .24 * Math.tanh((bend - start) / .24);
+  correction.setFromUnitVectors(tip, axis).slerp(identity, target / bend);
+  palm.quaternion.premultiply(correction);
 }
 
 export function look(eye: Group, blink: number, yaw = 0) {

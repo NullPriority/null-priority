@@ -24,6 +24,8 @@ export type Effect = {
 };
 
 export const transferNames = {
+  lib: "the library",
+  hand: "hand",
   bf: "the battlefield",
   gy: "the graveyard",
   ex: "exile",
@@ -47,6 +49,10 @@ export function wellsInView(root: HTMLElement) {
     const seat = node.closest<HTMLElement>("[data-seat]")?.dataset.seat;
     const rect = node.getBoundingClientRect();
     if (seat && rect.width && rect.height) wells.set(seat + ":" + node.dataset.zoneWell, rect);
+  }
+  for (const seat of root.querySelectorAll<HTMLElement>("[data-seat]")) {
+    const hand = seat.querySelector<HTMLElement>("[data-opponent-hand], [data-meridian-plinth] small");
+    if (hand?.offsetWidth) wells.set(seat.dataset.seat + ":hand", hand.getBoundingClientRect());
   }
   return wells;
 }

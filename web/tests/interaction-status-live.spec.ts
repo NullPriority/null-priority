@@ -61,7 +61,21 @@ test.describe("@interaction-live persistent table status", () => {
   }
 
   test("issued dungeon route updates the map without making the map an action", async ({ browser }, info) => {
-    await withGame(browser, "dungeon", async ({ pages: { A }, spectator, gameId }) => {
+    await withGame(browser, "dungeon", async ({ pages: { A, B }, spectator, gameId }) => {
+      for (const page of [A, B, spectator]) {
+        const map = page.getByTestId("player-A").locator('[data-dungeon-seat="A"]');
+        await expect(map).toBeVisible();
+        await expect(map).toHaveAttribute("data-current-room", "Secret Entrance");
+        await expect(page.locator("[data-dungeon-seat]")).toHaveCount(1);
+      }
+      const map = spectator.locator('[data-dungeon-seat="A"]');
+      await map.click();
+      const inspect = spectator.getByRole("dialog", { name: /Seat A.*Undercity.*Secret Entrance/ });
+      await expect(inspect).toBeVisible();
+      await expect(inspect.getByRole("button")).toHaveCount(1);
+      await expect(inspect).toContainText("Paths to Forge · Lost Well");
+      await spectator.keyboard.press("Escape");
+      await expect(inspect).toBeHidden();
       const panel = await status(spectator);
       await expect(panel).toContainText("Secret Entrance");
       await expect(panel.getByRole("button")).toHaveCount(1);
@@ -69,9 +83,12 @@ test.describe("@interaction-live persistent table status", () => {
       const answer = await submitOnce(A, () => A.getByTestId("submit-choice").press("Enter"), true);
       expect(answer.choices).toEqual({ choice: "undercity:2" });
       await expect(panel).toContainText("Undercity · Lost Well");
+      await expect(map).toHaveAttribute("data-current-room", "Lost Well");
+      await expect(B.locator('[data-dungeon-seat="A"]')).toHaveAttribute("data-current-room", "Lost Well");
       await expect(panel).not.toContainText("Secret Entrance");
       await spectator.reload();
       await expect(spectator.locator(".game-shell")).toHaveAttribute("data-game-id", gameId);
+      await expect(map).toHaveAttribute("data-current-room", "Lost Well");
       const again = await status(spectator);
       await expect(again).toContainText("Lost Well");
       if (process.env.NP_LAB_CAPTURE && info.project.name === "chromium")

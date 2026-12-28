@@ -79,7 +79,7 @@ export default function TabletopHand({ entries, count, seat, selectedRef, select
         <CardArtworkThumbnail value={entry.card} view={view} size="png" previewWidth={976} className={styles.image} />
       </span>} />
     </div>
-    <MeridianOfferRail groups={command} command {...rail} />
-    <MeridianOfferRail groups={zones} {...rail} />
+    <MeridianOfferRail key={JSON.stringify(["command", epoch.game, epoch.principal, epoch.timeline])} groups={command} command {...rail} />
+    <MeridianOfferRail key={JSON.stringify(["outside", epoch.game, epoch.principal, epoch.timeline])} groups={zones} {...rail} />
   </div>;
 }

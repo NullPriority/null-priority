@@ -60,8 +60,8 @@ function recorded(r: Instruments, cue: Exclude<Cue, { bus: "voices" }>, at: numb
       const mass = Math.max(.5, Math.min(1.55, cue.weight ?? .8));
       r.recorded("cards", at, cue.commander ? "commander" : cue.action, .5 + .15 * mass, pan, 1.065 - mass * .075);
       if (cue.mana && cue.action === "enter") r.recorded("cards", at, element[cue.mana], .27, pan, rate);
-    } else if (cue.action !== "leave") {
-      r.recorded("cards", at, cue.action, cue.action === "draw" ? .46 : .56, pan,
+    } else {
+      r.recorded("cards", at, cue.action === "leave" ? "transfer" : cue.action, cue.action === "draw" || cue.action === "leave" ? .46 : .56, pan,
         cue.action === "tap" || cue.action === "untap" ? 1 : rate);
     }
     return true;
@@ -85,7 +85,7 @@ export function sound(r: Instruments, cue: Cue, start: number, variation: number
   if (cue.bus === "voices") return speak(r, start + cue.delay / 1000, cue.figure, cue.word, cue.pan, variation);
   const bus = cue.bus, random = dice(137867 * variation + 7335);
   const t = start + cue.delay / 1000, pan = cue.pan;
-  if (cue.bus === "cards" && cue.action === "leave" || cue.bus === "spells" && cue.family === "leave") return;
+  if (cue.bus === "spells" && cue.family === "leave") return;
   if (recorded(r, cue, t, variation)) return;
   const tuning = .945 + random() * .11;
   const contact = (name: Surface, gain: number, rate = 1, delay = 0, position = pan) =>
@@ -106,7 +106,7 @@ export function sound(r: Instruments, cue: Cue, start: number, variation: number
   }
   if (cue.bus === "cards") {
     const action = cue.action;
-    if (action === "draw" || action === "mill" || action === "transfer") {
+    if (action === "draw" || action === "mill" || action === "transfer" || action === "leave") {
       const count = action === "mill" ? 3 : action === "draw" && (cue.weight ?? 1) > 1 ? 2 : 1;
       for (let i = 0; i < count; i++) {
         contact("slide", .243 / Math.sqrt(count), (action === "transfer" ? 1.18 : .97) + i * .087, i * .054, pan + i * .043);

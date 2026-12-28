@@ -1,6 +1,6 @@
 import { ease } from "../../atlas/ease.ts";
 import { creatureArm, secondary } from "../species.ts";
-import { applaud, beat, look, reach, repose, rise, tau, temper, type Rig } from "./rig.ts";
+import { applaud, beat, guideWrist, look, reach, repose, rise, tau, temper, type Rig } from "./rig.ts";
 
 export function perform(rig: Rig, name: string, t: number, side = 1) {
   if (rig.cameo) rig.cameo.visible = false;
@@ -322,7 +322,7 @@ export function perform(rig: Rig, name: string, t: number, side = 1) {
   torso.rotation.set(lean * weight, turn * weight * facing + bodyAngle * quiet, bank * weight * facing + .24 * slant * quiet);
   head.rotation.set(pitch * weight + chin * quiet, yaw * facing + lookAngle * quiet, roll * tilt * facing + slant * quiet);
   for (const arm of rig.arms) {
-    if (creatureArm(arm, timing)) continue;
+    if (creatureArm(arm, timing, rig)) continue;
     if (name === "nice_play") { applaud(arm, time, claps); continue; }
     const off = arm.s !== lead && both && expression;
     const offset = off ? .075 * late * (id === "moth" ? 2.06 : 1) : 0;
@@ -330,7 +330,10 @@ export function perform(rig: Rig, name: string, t: number, side = 1) {
     else if (name === "celebrate") reach(arm, .236 * a, .521 * a, .259 * a, .095 * a, .392 * a, -.26 * a, .081 * a, .021 * a);
     else reach(arm, .107 * a, .091 * a, .157 * a, .128 * a, .073 * a, -.08 * a, -.125 * a, .1 * a);
   }
-  for (const arm of rig.arms) arm.flex?.(arm.curl.rotation.x);
+  for (const arm of rig.arms) {
+    guideWrist(arm);
+    arm.flex?.(arm.curl.rotation.x);
+  }
   secondary(rig, timing);
   if (glyph) {
     glyph.rotation.z = .079 * ear - .09 * roll;
@@ -342,7 +345,7 @@ export function perform(rig: Rig, name: string, t: number, side = 1) {
     const focus = name === "think" ? .245 * beat(time, .143, .581) - .206 * beat(time, .511, .892) :
       name === "taunt" ? -.147 * late : name === "challenge" ? .122 * late : 0;
     look(eye, blink + wink, focus * lead);
-    if (name === "laugh") eye.userData.smile?.(blink);
+    if (name === "laugh") eye.userData.smile?.(Math.min(1,Math.max(0,(blink-.34)/.57)));
   }
   for (const earNode of rig.ears) earNode.rotation.set(0, 0, ear * Math.sign(earNode.position.x));
   for (const wing of rig.wings) {

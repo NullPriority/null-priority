@@ -15,9 +15,11 @@ export const defaults: Mix = {
   master: 60, music: 52, ambience: 46, voices: 75, spells: 80, combat: 80, cards: 66, muted: false,
 };
 const key = "np:meridian-audio:v1";
+const localReview = () => typeof document !== "undefined" && document.documentElement.hasAttribute("data-local-review");
 
 function read(): Mix {
   const clean = { ...defaults };
+  if (localReview()) return clean;
   const input = readStorageJson<Record<string, unknown>>(key, {});
   for (const k of ["master", ...channels] as const) {
     const n = input?.[k];
@@ -32,7 +34,7 @@ let mix: Mix;
 export const getMix = () => mix ??= read();
 function broadcast() { for (const update of listeners) update(); }
 function sync(event: StorageEvent) {
-  if (event.key === null || event.key === key) {
+  if (!localReview() && (event.key === null || event.key === key)) {
     mix = read();
     broadcast();
   }
@@ -50,7 +52,7 @@ export function subscribeMix(update: () => void) {
 }
 export function setMix(patch: Partial<Mix>) {
   mix = { ...getMix(), ...patch };
-  writeStorageJson(key, mix);
+  if (!localReview()) writeStorageJson(key, mix);
   broadcast();
 }
 export function audible(m: Mix) {

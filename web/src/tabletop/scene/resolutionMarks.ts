@@ -99,6 +99,7 @@ export function drawMarkEffects(
   const { a, b, tmp, trace } = parts;
   const { beam, glow, fragment, line, ring } = draw;
   const { focus, marks, plan, nonce, palette, scale: u, impact, wave: wide } = act;
+  if (plan.combat) return; // The contact rig supplies impact. The intact face travels to its well.
   const { hot, light, haze, form } = palette;
 
   for (const [j, m] of marks.entries()) {
@@ -246,7 +247,8 @@ export function drawMarkEffects(
         );
       }
     }
-    const k = clamp((age - hit) / 650),
+    const gathering = act.routes.byRef.has(m.ref);
+    const k = clamp((age - hit) / (gathering ? 244 : 650)),
       pulse = Math.sin(Math.PI * Math.sqrt(k)),
       fade = (1 - k) ** 1.4;
     const portal = effect === "exile";
@@ -261,8 +263,9 @@ export function drawMarkEffects(
         glow(a, size * (1.16 + 0.74 * pulse), haze, 0.78 * fade);
       } else {
         const gain = wide ? portal ? 0.28 : isDamage ? 0.72 : 0.47 : 1;
-        glow(target, size * (1.16 + 0.89 * pulse), haze, 0.79 * gain * fade);
-        glow(target, size * (0.41 + 0.8 * pulse), light, 0.56 * gain * fade);
+        const footprint = gathering ? size * (1 - soft(k)) : size;
+        glow(target, footprint * (1.16 + 0.89 * pulse), haze, 0.79 * gain * fade);
+        glow(target, footprint * (0.41 + 0.8 * pulse), light, 0.56 * gain * fade);
       }
       // Each outcome has a silhouette as well as a tint. All line work
       // shares the existing bounded batch, including during a large wipe.
@@ -384,7 +387,7 @@ export function drawMarkEffects(
         }
       }
     }
-    if (m.picture && age >= hit + 244 && age < hit + 703) {
+    if (m.picture && !gathering && age >= hit + 244 && age < hit + 703) {
       const q = soft((age - hit - 244) / 459);
       a.copy(target).lerp(m.picture.end, q);
       a.y += u * 0.4 * Math.sin(Math.PI * q);

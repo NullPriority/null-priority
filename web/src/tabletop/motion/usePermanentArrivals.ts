@@ -7,7 +7,7 @@ import { styleLanding, type ArrivalStyle } from "../arrivalAppearance";
 import type { BoardLayout } from "../scene/boardLayout";
 import { consecutiveMotion, type BoardMotion } from "./planCues";
 import {
-  arrivalContact, arrivalLifetime, placementContainsArrival, planPermanentArrivals, type PermanentArrival,
+  arrivalContact, arrivalLifetime, placementContainsArrival, planPermanentArrivals, tokenContact, type PermanentArrival,
 } from "./planPermanentArrivals";
 import { prefersReducedMotion, reducedMotionQuery } from "../../reducedMotion";
 
@@ -22,7 +22,7 @@ export type ActiveArrival = PermanentArrival & Readonly<{
 
 export function usePermanentArrivals(field: RefObject<HTMLDivElement | null>, motion: BoardMotion | undefined,
   layout: BoardLayout, style: ArrivalStyle, renderer: "scene" | "flat", paused: boolean,
-  prints: ReadonlyMap<string, BoardPrint>) {
+  prints: ReadonlyMap<string, BoardPrint>, spawning: ReadonlyMap<string, number>, landed: ReadonlySet<string>) {
   const [active, setActive] = useState<ActiveArrival[]>(emptyArrivals);
   const presented = useRef<BoardMotion | undefined>(undefined);
   const enabled = import.meta.env.VITE_TABLETOP_ARRIVALS_ENABLED !== "0";
@@ -86,8 +86,9 @@ export function usePermanentArrivals(field: RefObject<HTMLDivElement | null>, mo
       const flying = field.current?.querySelector('[data-landing-destination="' + CSS.escape(cue.ref) + '"]');
       const drop = cue.delay === landContact - arrivalContact || cue.delay === spellContact - arrivalContact;
       const awaitingContact = !still && Boolean(flying || (drop && prints.get(cue.ref)?.pending));
-      const started = now + (still ? 0 : awaitingContact ? landArtWait + 1400 : cue.delay);
-      return { ...cue, landing: cue.landing && styleLanding(cue.landing, style), style, still, started, awaitingContact };
+      const delay = cue.token ? tokenContact - arrivalContact : cue.delay;
+      const started = now + (still ? 0 : awaitingContact ? landArtWait + 1400 : delay);
+      return { ...cue, delay, landing: cue.landing && styleLanding(cue.landing, style), style, still, started, awaitingContact };
     }) : [];
     setActive(current => {
       const carry = current.filter(item => {
@@ -99,6 +100,23 @@ export function usePermanentArrivals(field: RefObject<HTMLDivElement | null>, mo
       return !added.length && carry.length === current.length ? current : [...added, ...carry].slice(0, 2);
     });
   }, [enabled, field, layout, motion, paused, renderer, style, prints]);
+
+  // The scene and the accessible labels share reflow geometry. Use its
+  // actual contact frame for sound and sparks, even after a slow upload.
+  useLayoutEffect(() => {
+    if (!spawning.size) return;
+    let waiting = false;
+    for (const cue of active) {
+      if (cue.still || !cue.token || !spawning.has(cue.row.key)) continue;
+      if (!cue.awaitingContact && cue.delay > 0) waiting = true;
+      if (cue.awaitingContact && landed.has(cue.row.key)) {
+        field.current?.dispatchEvent(new CustomEvent("meridian-touchdown", { detail: cue.ref }));
+      }
+    }
+    if (waiting) setActive(current => current.map(cue =>
+      cue.token && !cue.still && !cue.awaitingContact && cue.delay > 0 && spawning.has(cue.row.key)
+        ? { ...cue, awaitingContact: true, started: performance.now() + 6400 } : cue));
+  }, [active, field, spawning, landed]);
 
   useLayoutEffect(() => {
     if (!active.length) return;

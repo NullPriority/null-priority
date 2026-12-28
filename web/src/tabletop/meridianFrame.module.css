@@ -601,7 +601,8 @@
 /* The measured well can be narrower than a five-letter label in portrait. */
 [data-zone-well] { container-type: inline-size; }
 @container (width < 47px) {
-  .zoneLabel[data-short] {
+  /* Desktop type scaling must not restore the long label beside its abbreviation. */
+  [data-meridian-frame] [data-zone-well] .zoneLabel[data-short] {
     font-size: 0;
     line-height: 0;
     padding: 1px 0;
@@ -1024,6 +1025,18 @@
   --meridian-actions: clamp(165px, 24dvh, 220px);
   background: #08141e;
   padding-inline: 0;
+}
+
+:global(.game-shell[data-tabletop]) .rail :global(:is(.card-inspector-panel,.activity-panel,.stack-panel)) {
+  background-color: var(--surface);
+}
+:global(.game-shell[data-tabletop]) .rail :global(:is(.inspector-text,select,textarea)) {
+  background-color: var(--surface-raised);
+  color: var(--ink);
+}
+:global(.game-shell[data-tabletop]) .rail :global(.stack-row.resolves-next) {
+  background-color: #223942;
+  border-color: var(--accent);
 }
 
 :global(.game-shell[data-tabletop]) .rail {

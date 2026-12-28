@@ -5,6 +5,9 @@ import { consecutiveMotion, departedRef, recentPublicEvents, type BoardMotion } 
 
 type Change = { name: string; delta: number };
 type Pile = "gy" | "ex" | "cmd";
+type PileZone = Pile | "lib" | "hand";
+type PileFlight = { kind: "pile"; seat: string; from: PileZone; to: PileZone; count: number };
+type Tuck = { kind: "tuck"; seat: string; ref: string; from: "bf"; to: "lib"; count: 1 };
 export type TransferEndpoint = { seat: string; zone: Pile | "bf" };
 type TransferCue = { kind: "transfer"; ref: string; from: TransferEndpoint; to: TransferEndpoint };
 
@@ -47,6 +50,8 @@ export function publicBottomMove(previous: BoardMotion, current: BoardMotion): B
 }
 
 export type OutcomeCue =
+  | PileFlight
+  | Tuck
   | BottomMove
   | { kind: "return"; ref: string; seat: string; known: boolean }
   | { kind: "values"; seat: string; ref?: string; commander?: string; damage?: number; changes: Change[] }
@@ -195,7 +200,7 @@ function planPublicTransfers(events: ReadonlyArray<Record<string, JsonValue>>,
       continue;
     }
     if (motion.v !== 1 || motion.kind !== "transfer" || typeof motion.ref !== "string"
-      || (event.c !== "zone.move" && event.c !== "state.commander_zone")) continue;
+      || (event.c !== "zone.move" && event.c !== "state.commander_zone" && event.c !== "control.change")) continue;
     const { ref } = motion;
     if (candidates.has(ref)) {
       candidates.set(ref, null);
@@ -203,13 +208,61 @@ function planPublicTransfers(events: ReadonlyArray<Record<string, JsonValue>>,
     }
     const from = transferEndpoint(motion.from), to = transferEndpoint(motion.to);
     const commanderMove = event.c === "state.commander_zone";
-    if (!from || !to || from.zone === "bf" || from.zone === to.zone
+    if (!from || !to || (event.c === "control.change"
+      ? from.zone !== "bf" || to.zone !== "bf" || from.seat === to.seat
+      : from.zone === "bf" || from.zone === to.zone)
       || (commanderMove && (from.zone === "cmd" || to.zone !== "cmd" || from.seat !== to.seat || event.a !== to.seat))
       || !zoneShowsTransferCard(before, from, ref) || !zoneShowsTransferCard(after, to, ref)
       || zoneShowsTransferCard(before, to, ref) || zoneShowsTransferCard(after, from, ref)) continue;
     candidates.set(ref, { kind: "transfer", ref, from, to });
   }
   return [...candidates.values()].filter((cue): cue is TransferCue => cue !== null);
+}
+
+// A sleeve has no identity, even for the pilot. Counts corroborate public
+// receipts, never infer a path (or a hidden deck order) from deltas alone.
+function pileFlights(events: BoardMotion["view"]["events"], before: Record<string, JsonValue>,
+  after: Record<string, JsonValue>, bottom?: BottomMove): PileFlight[] {
+  const moves = new Map<string, PileFlight>();
+  const add = (seat: string, from: PileZone, to: PileZone, amount: number) => {
+    const key = [seat, from, to].join(":");
+    moves.set(key, { kind: "pile", seat, from, to, count: (moves.get(key)?.count ?? 0) + amount });
+  };
+  for (const event of events) {
+    const m = record(event.motion);
+    if (m.v === 1 && m.kind === "library_exile" && (event.c === "library.opponents_exile_top" || event.c === "library.search")) {
+      for (const [seat, amount] of Object.entries(record(m.counts))) {
+        if (typeof amount === "number" && Number.isSafeInteger(amount) && amount > 0 && amount <= 128) add(seat, "lib", "ex", amount);
+      }
+      continue;
+    }
+    if (m.v !== 1 || typeof m.seat !== "string") continue;
+    const seat = m.seat;
+    let pair: [PileZone, PileZone];
+    let amount = 1;
+    if (event.c === "library.search" && m.kind === "pile_move" && m.from === "lib" && m.to === "hand"
+      && event.a === seat && typeof m.count === "number" && Number.isSafeInteger(m.count) && m.count > 0 && m.count <= 128) {
+      pair = ["lib", "hand"];
+      amount = m.count;
+    } else if (event.c !== "zone.move" && event.c !== "card.discard") continue;
+    else if (m.kind === "library_graveyard" && m.to === "gy" && typeof m.ref === "string" && m.ref !== bottom?.ref
+      && zoneShowsTransferCard(after, { seat, zone: "gy" }, m.ref)
+      && !zoneShowsTransferCard(before, { seat, zone: "gy" }, m.ref)
+      && !events.some(e => e.c === "card.mill" && record(e.motion).seat === seat)) pair = ["lib", "gy"];
+    else if (m.kind !== "pile_move") continue;
+    else if (m.from === "hand" && m.to === "lib") pair = ["hand", "lib"];
+    else if ((m.from === "lib" || m.from === "hand") && (m.to === "gy" || m.to === "ex")) pair = [m.from, m.to];
+    else if ((m.from === "gy" || m.from === "ex" || m.from === "cmd") && (m.to === "hand" || m.to === "lib")) pair = [m.from, m.to];
+    else continue;
+    add(seat, ...pair, amount);
+  }
+  const size = (row: Record<string, JsonValue>, zone: PileZone) =>
+    numberOf(row[zone + "_n"]) ?? (zone === "lib" || zone === "hand" ? NaN : list(row[zone]).length);
+  return [...moves.values()].filter(({ seat, from, to, count }) => {
+    const a = record(before[seat]), b = record(after[seat]);
+    return before[seat] && after[seat] && a.in !== 0 && a.in !== false && b.in !== 0 && b.in !== false
+      && size(a, from) - size(b, from) === count && size(b, to) - size(a, to) === count;
+  });
 }
 
 export function planOutcomeCues(previous: BoardMotion, current: BoardMotion): OutcomeCue[] {
@@ -275,6 +328,15 @@ export function planOutcomeCues(previous: BoardMotion, current: BoardMotion): Ou
   for (const event of events) {
     const facts = record(event.motion);
     if (facts.v !== 1) continue;
+    if (facts.kind === "tuck" && event.c === "zone.move" && typeof facts.ref === "string" && typeof facts.seat === "string") {
+      const { seat, ref } = facts;
+      const old = oldBoard.get(ref)?.card, owner = record(after[seat]);
+      if (!old || old.tok || (old.owner && old.owner !== seat) || stillOnBoard.has(ref)
+        || !after[seat] || owner.in === 0 || owner.in === false) continue;
+      if (departures.has(ref)) reversed.add(ref);
+      departures.set(ref, { kind: "tuck", ref, seat, from: "bf", to: "lib", count: 1 });
+      continue;
+    }
     if (facts.kind === "mill" && event.c === "card.mill" && typeof facts.seat === "string"
       && typeof facts.count === "number" && Number.isSafeInteger(facts.count) && facts.count > 0) {
       const total = (milled.get(facts.seat) ?? 0) + facts.count;
@@ -338,6 +400,7 @@ export function planOutcomeCues(previous: BoardMotion, current: BoardMotion): Ou
   for (const [ref, cue] of departures) if (!reversed.has(ref)) cues.push(cue);
   const bottom = publicBottomMove(previous, current);
   if (bottom) cues.push(bottom);
+  cues.push(...pileFlights(events, before, after, bottom));
   cues.push(...planPublicTransfers(events, before, after));
   for (const [seat, count] of milled) {
     const old = record(before[seat]), live = record(after[seat]);

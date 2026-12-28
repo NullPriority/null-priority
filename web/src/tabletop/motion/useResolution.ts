@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useReducer, useRef, useState } from "react";
 import { useThree } from "@react-three/fiber";
-import { Vector3 } from "three";
+import { Matrix4, Quaternion, Vector3 } from "three";
+import { wipeGroups } from "./wipePaths";
 import { attackerBreak, blockerBreak, clashGeometry, publicClashes, type Clash } from "./combatClash";
 import { combatContactEnabled } from "../renderingOptions";
 import { list, record } from "../../choices";
@@ -39,6 +40,7 @@ type Prints=ReadonlyMap<string,import("../../MatchArtwork").BoardPrint>;
 type State = { matches?:Prints; motion: BoardMotion; layout: BoardLayout; size: Size; slots: Map<string, Slot> };
 type Picture = {
   image: CardPlacement;
+  previousPile?: CardPlacement;
   pileDepth?: number;
   to?: Destination;
   end: Vector3;
@@ -48,6 +50,8 @@ type Picture = {
   width: number;
 };
 type Mark = Target & {
+  origin?: CardPlacement;
+  orientation?: Quaternion;
   position: Vector3;
   width: number;
   depth: number;
@@ -57,6 +61,9 @@ type Mark = Target & {
 };
 export type Act = {
   plan: Sequence;
+  routes: ReturnType<typeof wipeGroups>;
+  landed: Set<string>;
+  reveal: (key: string) => void;
   clash?: Clash;
   impact: number;
   wave: boolean;
@@ -74,6 +81,12 @@ export type Act = {
   size: Size;
   nonce: number;
 };
+
+// A spell may arrive at the same graveyard as the creatures it removed.
+// Never let one flight unmask the other's image or counter.
+export function pileFlightKey(act: Act, picture: Picture) {
+  return act.routes.byRef.get(picture.to!.ref)?.key ?? picture.to!.ref;
+}
 
 // Spend the face budget on actual physical slots. A stack, attachment or
 // another page must not crowd out an on-screen departure from another seat.
@@ -134,6 +147,10 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
   const media = useReducedMotionQuery(owner);
   const previous = useRef<State | undefined>(undefined);
   const [acts, set] = useState<Act[]>(none);
+  const [, refresh] = useReducer((n: number) => n + 1, 0);
+  // Keep transforms only for the actual painted slot. A previous incarnation
+  // of a reused reference cannot lend its pose to another visible card.
+  const poses = useRef(new WeakMap<CardPlacement, Matrix4>()).current;
   useLayoutEffect(() => {
     const stop = () => {
       previous.current = undefined;
@@ -224,6 +241,7 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
       const destination = layout.cards.find((row) => row.seat === to.seat && row.zone === to.zone);
       if (!destination) return;
       const previousPrint=priorRef?old?.matches?.get(priorRef):undefined;
+      const previousPile = old?.layout.cards.find(row => row.seat === to.seat && row.zone === to.zone);
       const destinationPrint = matches?.get(to.ref);
       const custom = destinationPrint ?? previousPrint;
       if (custom?.pending) return;
@@ -241,6 +259,7 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
       };
       return {
         image,
+        previousPile,
         to,
         name: String(card.n),
         cid: card.cid,
@@ -305,9 +324,13 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
                 ? new Vector3(...screenToWorld(rectCenter(row), size, placementFace(row)))
                 : undefined;
         if (!position || (target.card && !dest)) continue;
-        const tapped = Boolean(row?.card?.tapped);
+        const origin = target.kind === "card" && dest ? priorRow : undefined;
+        const pose = origin && poses.get(origin);
+        const orientation = pose ? new Quaternion().setFromRotationMatrix(pose) : undefined;
+        if (pose) position.setFromMatrixPosition(pose);
+        const tapped = Boolean(row?.card?.tapped || row?.card?.landscape);
         const width =
-          target.kind === "stack" ? scale * 0.94 : row ? (tapped ? row.height : row.width) : seat.avatar.width;
+          target.kind === "stack" ? scale * 0.94 : row ? (tapped ? row.height / Math.cos(pitch) : row.width) : seat.avatar.width;
         const radius = waveDistance(plan.family, position.x - focus.x, position.z - focus.z);
         const reach = waveReach(size);
         const delay = opponents ? 0 : clash ? (target.ref === clash.attacker ? attackerBreak - impact : 0) : wide
@@ -315,17 +338,28 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
           : marks.length * pacing.spacing;
         marks.push({
           ...target,
+          origin,
+          orientation,
           position,
           width,
           tapped,
-          depth: row ? (tapped ? row.width : row.height) / Math.cos(pitch) : width * 1.4,
+          depth: row ? (tapped ? row.width : row.height / Math.cos(pitch)) : width * 1.4,
           picture: dest,
           delay,
         });
       }
       if (!hero && !marks.length) continue;
+      const routes = wipeGroups(wide ? marks : [], impact);
+      const landed = new Set<string>();
       batch.push({
         plan,
+        routes,
+        landed,
+        reveal: key => {
+          if (landed.has(key)) return;
+          landed.add(key);
+          refresh();
+        },
         clash,
         impact,
         wave: wide,
@@ -339,7 +373,8 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
         focus,
         nonce: motion.view.viewRevision,
         palette: themes[styleFor(plan.family, setting)],
-        duration: Math.max(hero ? pacing.settled : 0, impact + 733 + Math.max(0, ...marks.map((m) => m.delay))),
+        duration: Math.max(hero ? pacing.settled : 0, impact + 733 + Math.max(0, ...marks.map((m) => m.delay)),
+          ...routes.groups.map(g => g.land + 130)),
         deadline: now + 6500,
         finish: () => set((playing) => playing.filter((a) => a.plan !== plan)),
       });
@@ -353,7 +388,7 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
       if (!batch.length && keep.length === current.length) return current;
       return [...batch, ...keep].slice(0, 3);
     });
-  }, [motion, layout, size, canvas, camera, owner, media, setting, matches, contacts]);
+  }, [motion, layout, size, canvas, camera, owner, media, setting, matches, contacts, poses]);
   useLayoutEffect(() => {
     if (!acts.length) return;
     // Cleanup still runs after a lost rendering surface or a suspended tab.
@@ -371,6 +406,19 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
   const additional = valid.flatMap((a) =>
     [a.hero, ...a.marks.map((m) => m.picture)].flatMap((p) => (p?.image ? [p.image] : [])),
   );
+  const heldPiles = new Map<string, CardPlacement | undefined>();
+  for (const act of valid) {
+    for (const p of [act.hero, ...act.marks.map(m => m.picture)]) {
+      if (!p?.to || p.pileDepth === undefined || act.landed.has(pileFlightKey(act, p))) continue;
+      const prior = p.previousPile;
+      const priorFace = prior?.card;
+      const confirmed = priorFace && motion && faceIn(motion.view, { ...p.to, ref: priorFace.id });
+      const held = confirmed && confirmed.n === priorFace?.name && !priorFace?.faceDown && !priorFace?.artKey
+        ? prior : undefined;
+      heldPiles.set(p.to.ref, held);
+      if (held) additional.push(held);
+    }
+  }
   const keys = new Set(layout.cards.map((c) => sceneArtworkKey(c.card)));
   // Retain a loaded print across the commit that removed it. Only a
   // still-visible, matching destination can borrow the old texture.
@@ -428,5 +476,5 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
       return true;
     })
     .slice(0, pacing.maxFaces + 2);
-  return { acts: valid, extras };
+  return { acts: valid, extras, poses, heldPiles };
 }

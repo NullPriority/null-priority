@@ -71,9 +71,9 @@ function position(box: Box) {
 function landingBox(root: HTMLElement, origin: DOMRect, arrival: NonNullable<StackCue["arrival"]>): Landing | undefined {
   const field = root.querySelector<HTMLElement>("#meridian-battlefield");
   const seat = field?.querySelector("[data-seat='" + CSS.escape(arrival.seat) + "']");
-  const anchor = seat?.querySelector<HTMLElement>(arrival.zone === "bf"
-    ? "[data-scene-key][data-card-ref='" + CSS.escape(arrival.ref) + "']:not([data-zone-well]):not([data-outcome-grouped])"
-    : "[data-zone-well='" + arrival.zone + "']");
+  const anchor = arrival.zone === "bf"
+    ? field?.querySelector<HTMLElement>("[data-scene-key][data-card-ref='" + CSS.escape(arrival.ref) + "']:not([data-zone-well]):not([data-outcome-grouped])")
+    : seat?.querySelector<HTMLElement>("[data-zone-well='" + arrival.zone + "']");
   const box = anchor && field && localBox(anchor.getBoundingClientRect(), origin, field.getBoundingClientRect());
   return box && anchor ? { anchor, box } : undefined;
 }

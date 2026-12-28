@@ -217,6 +217,47 @@ again when owners change. The source review identifies the checkout before
 local edits. Scenario boundaries are proposed adversarial checks, including
 design-only mechanics. Neither a fixture nor a handler certifies a playable card.
 
+### Reusable animation and decision reviews
+
+Open the prepared `animations.html` to play one movement on the game table.
+Choose **Highlights** for common paths or **Cards**, **Effects** or **Players**
+to filter the full catalog. Selecting a row replays it. Use **Play** or Space
+to replay it again, or enable **Loop**. Choose a table to hear that map’s score.
+Click inside the viewer to enable game audio. The mixer affects this preview
+only. Keep hardware acceleration on for 3D and turn off reduced motion when
+reviewing the full movement. The viewer uses consecutive fixture projections
+and the client’s normal motion planners. It does not issue gameplay commands.
+
+Use `preview-3d.html` for the decision controls. Copy a link to keep the
+selected case, phase, viewport and board density. **Issue notes** records
+feedback locally by interaction and category. Export a category or the
+whole review for a teammate. Folder sync is optional and needs an explicit
+folder selection on browsers that support it.
+
+For a new source revision, run the following once at the repository root
+using a local CPython 3.12 environment with the matching native extension
+and installed web dependencies. Use an absolute path to a new, untracked
+output directory for `$preview`. Set `$db` to a full pinned SQLite catalog,
+`$precons` to the local MTGJSON precon directory, and `MTG_CARD_DB` to the
+compact test database. The image adapter caches the approved visible scans.
+Only public deck lists and isolated synthetic test games are used.
+
+~~~powershell
+$py = (Resolve-Path .venv/Scripts/python.exe).Path
+New-Item -ItemType Directory -Path $preview
+& $py -B scripts/ui_interactions.py --json > "$preview/report.json"
+& $py -B web/tests/support/export_interaction_audit.py
+& $py -B web/tests/support/interaction_art.py --db $db --output $preview
+& $py -B web/tests/support/interaction_table.py --db $db --precons $precons --cache local/interaction-audit/images --output $preview
+node web/scripts/build-interaction-audit.mjs "$preview/preview-3d.html" "$preview/report.json" --with-art
+node web/scripts/build-interaction-audit.mjs "$preview/animations.html" "$preview/report.json" --with-art --animations
+~~~
+
+Keep the generated files in their original directory alongside `card-art`
+and `sound`. The viewer loads the selected soundtrack on demand. Browsing
+or replaying a case needs no rebuild, server or internet connection.
+Keep the generated assets out of Git and release packages.
+
 ### Checking changes from the integration branch
 
 Compare the currently registered handler names with each maintained family

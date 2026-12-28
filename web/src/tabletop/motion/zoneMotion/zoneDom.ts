@@ -4,7 +4,7 @@ import type { Fan } from "./../fanTravel.ts";
 import type { LiftedFace } from "./../landFlights.ts";
 import type { HandLift, PendingCast } from "./../tableau.ts";
 
-export type ZonePrint = { src: string; slot: string; tapped: boolean; mask: boolean };
+export type ZonePrint = { src: string; slot: string; tapped: boolean; landscape: boolean; mask: boolean };
 export type Frame = {
   casts?: Map<string, PendingCast>;
   hovering?: HandLift;

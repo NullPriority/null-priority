@@ -3,6 +3,7 @@ import { CommanderDamage, SeatManaPool } from "../TableStatus";
 import { list, record } from "../choices";
 import type { TableObjectSelection } from "../PublicActionDraft";
 import { OpponentZones } from "./OpponentZones";
+import { DungeonCard } from "../DungeonCard";
 import { LanePager } from "./LanePager";
 import type { ChoiceNavigation } from "./scene/choiceNavigation";
 import { defaultFigure, isFigure } from "./motion/figureCatalog";
@@ -81,7 +82,7 @@ export function MeridianSeatSection({
   openEmotes?: (anchor: HTMLElement) => void;
   onKnownHand?: (seat: string) => void;
 }) {
-  const { seat, avatar, header, local, zoneDock, ...rect } = entry;
+  const { seat, avatar, header, local, zoneDock, dungeonCard, ...rect } = entry;
   const visibleAvatar = projectRect(avatar, 2);
   const visibleHeader = projectRect(header);
   const choosingHand = openingSeats?.includes("pilot:" + seat.id);
@@ -168,6 +169,7 @@ export function MeridianSeatSection({
       {seat.mana && Object.keys(seat.mana).length > 0 && (
         <SeatManaPool seat={seat.id} pool={seat.mana} detail={seat.manaDetail} compact />
       )}
+      {seat.dungeon && !dungeonCard && <DungeonCard seat={seat.id} visit={seat.dungeon} />}
       <CommanderDamage seat={seat.id} value={(seat.damage ?? []).map(entry =>
         ({ cid: entry.ref, owner: entry.seat, n: entry.name, amount: entry.amount }))} />
     </div>
@@ -178,6 +180,8 @@ export function MeridianSeatSection({
       }} />
     <div className={styles.battlefield} data-testid={local ? "own-battlefield" : "battlefield-" + seat.id}
       data-own-battlefield={local && Boolean(ownSeat) || undefined} data-permanent-count={permanentCount}>
+      {seat.dungeon && dungeonCard && <DungeonCard seat={seat.id} visit={seat.dungeon}
+        style={position(projectRect(dungeonCard, 2), rect)} />}
       {lanes.filter(lane => lane.seat === seat.id).map(lane => {
         const caption = projectRect({ ...lane, height: laneLabelHeight(local, lane.width) });
         const compactLane = Boolean(lane.stackedHeader);

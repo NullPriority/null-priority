@@ -9,7 +9,7 @@ import { pacing, styleFor, type Family, type Loadout } from "../motion/effectLib
 import { landContact } from "../motion/cardTravel.ts";
 import { combatCueEntities, consecutiveMotion, planCombatCues, recentPublicEvents, type BoardMotion } from "../motion/planCues.ts";
 import { planOutcomeCues } from "../motion/planOutcomeMotion.ts";
-import { planPermanentArrivals, arrivalContact } from "../motion/planPermanentArrivals.ts";
+import { planPermanentArrivals, arrivalContact, tokenContact } from "../motion/planPermanentArrivals.ts";
 import { planStackCues } from "../motion/planStackMotion.ts";
 import { changedBattlefieldTaps } from "../motion/planTapMotion.ts";
 import { resolutionPlan } from "../motion/resolutionPlan.ts";
@@ -134,7 +134,7 @@ export function planAudio(before: Hearing, next: Hearing, now: number): Cue[] {
       }
     }
     // Only public sacrifice records justify a sacrifice cue. An ordinary
-    // battlefield-to-graveyard departure is silent in the mixer.
+    // battlefield-to-graveyard departure uses neutral paper movement.
     const sacrificed = new Set<string>();
     for (const event of events) {
       if (event.c !== "cost.sacrifice" && event.c !== "choice.sacrifice") continue;
@@ -147,7 +147,8 @@ export function planAudio(before: Hearing, next: Hearing, now: number): Cue[] {
     }
     const arrivals = planPermanentArrivals(previous, current, layout);
     const damage: { ref: string; amount: number; seat: boolean }[] = [];
-    const crushed: string[] = [], exiled: string[] = [], left: string[] = [];
+    const crushed: string[] = [], left: string[] = [];
+    let exileCount = 0, exileOrigin = "";
     for (const item of outcomes) {
       if (item.kind === "values" && item.damage && !covered.has(item.ref ?? item.seat)) {
         damage.push({ ref: item.ref ?? item.seat, amount: item.damage, seat: !item.ref });
@@ -155,8 +156,18 @@ export function planAudio(before: Hearing, next: Hearing, now: number): Cue[] {
         crushed.push(item.ref);
       } else if (item.kind === "leave" && item.pile === "gy") {
         left.push(item.ref);
+      } else if (item.kind === "leave" && item.pile === "ex" && !covered.has(item.ref)) {
+        exileOrigin ||= item.ref;
+        exileCount++;
+      } else if (item.kind === "pile" && item.to === "ex") {
+        exileOrigin ||= item.seat;
+        exileCount += item.count;
+      } else if (item.kind === "bottom" || item.kind === "return" || item.kind === "pile" || item.kind === "tuck"
+          || (item.kind === "leave" && (item.pile === "cmd" || item.stateDeath))) {
+        out.push({ bus: "cards", action: "transfer", pan: pan(item.seat ?? ""), delay: 0 });
       } else if (item.kind === "transfer" && item.to.zone === "ex") {
-        exiled.push(item.ref);
+        exileOrigin ||= item.ref;
+        exileCount++;
       } else if (item.kind === "mill" || (item.kind === "transfer" && !arrivals.some(a => a.ref === item.ref))) {
         out.push({ bus: "cards", action: item.kind, pan: pan(item.kind === "mill" ? item.seat : item.to.seat), delay: 0 });
       }
@@ -184,12 +195,12 @@ export function planAudio(before: Hearing, next: Hearing, now: number): Cue[] {
         if (hit.seat) react(hit.ref, hit.amount, animated ? 74 : 0);
       }
       if (crushed.length) spell(crushed.length > 1 ? "sweep" : "destroy", 142, crushed[0], crushed.length);
-      if (exiled.length) spell(exiled.length > 1 ? "banish" : "exile", 142, exiled[0], exiled.length);
+      if (exileCount) spell(exileCount > 1 ? "banish" : "exile", 142, exileOrigin, exileCount);
     }
     for (const item of arrivals) {
       out.push({ bus: "cards", action: item.landing?.kind === "land" ? "land" : "enter", pan: pan(item.ref),
         contact: animated ? "drop:" + item.ref : undefined,
-        delay: animated ? item.delay + arrivalContact : 0, weight: item.landing?.power,
+        delay: animated ? (item.token ? tokenContact : item.delay + arrivalContact) : 0, weight: item.landing?.power,
         mana: item.landing?.mana[0], commander: item.landing?.commander });
     }
     for (const e of events) {
@@ -206,6 +217,13 @@ export function planAudio(before: Hearing, next: Hearing, now: number): Cue[] {
           contact: animated ? "drop:" + motion.ref : undefined, delay: animated ? landContact : 0 });
       }
     }
+  }
+  if (!out.some(c => c.bus === "cards")) {
+    const old = new Map(before.layout.cards.filter(c => c.card && !c.zone && !c.card.faceDown)
+      .map(c => [c.card!.id, c.relation?.placement === "side" ? c.relation.host : undefined]));
+    const moved = layout.cards.find(c => c.card && !c.zone && !c.card.faceDown && old.has(c.card.id) &&
+      old.get(c.card.id) !== (c.relation?.placement === "side" ? c.relation.host : undefined));
+    if (moved) out.push({ bus: "cards", action: "transfer", pan: pan(moved.seat), delay: 0 });
   }
   if (!out.some(c => c.bus === "cards")) {
     for (const [ref, tap] of changedBattlefieldTaps(previous, current)) {

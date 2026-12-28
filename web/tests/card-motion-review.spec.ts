@@ -1,0 +1,133 @@
+import { expect, test } from "@playwright/test";
+import { pathToFileURL } from "node:url";
+import { resolve } from "node:path";
+import { cardMotionCases } from "../src/tabletop/dev/cardMotionCases";
+
+const explorer = process.env.NP_ANIMATION_EXPLORER;
+const selection = new Set(process.env.NP_CARD_CASES?.split(",").filter(Boolean));
+const examples = cardMotionCases.filter(({ id }) => !selection.size || selection.has(id));
+
+type Proof = {
+  marks: Record<string, number>;
+  sounds: number[];
+  pixels: number[];
+  frames: number;
+  longestFrame: number;
+};
+type Observed = Window & { activity?: Proof };
+
+function expectedEffect(id: string) {
+  if (["battle", "land", "land-top", "land-remote", "commander", "search", "quick", "siege-return"].includes(id)) return "physical-drop:";
+  if (id === "bottom" || id === "bottom-rise") return "outcome:bottom";
+  if (id === "tokens") return "token-arrival:true";
+  if (id === "equip") return "attachment-placement:side";
+  if (id === "tap" || id === "untap") return "turning:";
+  if (id === "draw") return "zone-cue:draw";
+  if (id === "ability") return "stack-cue:enter";
+  if (id === "copy") return "tableau-ref:S971";
+  if (id.startsWith("cast") || id === "siege-cast") return "flight-ref:";
+  if (id === "bounce" || id === "remote-bounce") return "outcome:return";
+  if (id === "death") return "state-death:";
+  if (id === "grave-exile") return "exile-series:";
+  if (id === "siege-exile") return "resolution:exile";
+  if (["enhance", "restore", "resolve", "counter", "fizzle", "destroy", "sweep", "exile", "banish"].includes(id)) return "resolution:" + id;
+  return "outcome-travel:true";
+}
+
+test("offline card review plays the selected table transitions", async ({ page }, info) => {
+  test.skip(!explorer, "Requires the locally assembled animation viewer and its artwork");
+  test.setTimeout(60_000 + examples.length * 30_000);
+  expect(examples.length).toBeGreaterThan(0);
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("request", request => {
+    const url = new URL(request.url());
+    if (url.protocol === "http:" || url.protocol === "https:") errors.push("Network request " + url.pathname);
+  });
+  await page.addInitScript(() => {
+    const host = window as Observed;
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (host.activity && this.buffer && this.context.state === "running") {
+        host.activity.sounds.push(Math.round(this.buffer.duration * 1000));
+      }
+      return start.apply(this, args);
+    };
+    const markers = ["zone-cue", "outcome", "outcome-travel", "exile-series", "stack-cue", "turning", "arrival-mode",
+      "resolution", "physical-drop", "attachment-placement", "flight-ref", "tableau-ref", "landing", "state-death", "token-arrival"];
+    const attrs = markers.map(key => "data-" + key);
+    const selector = attrs.map(key => "[" + key + "]").join(",");
+    const note = (element: Element, proof: Proof) => {
+      for (const attribute of attrs) {
+        const value = element.getAttribute(attribute);
+        if (value) proof.marks[attribute.slice(5) + ":" + value] ??= Math.round(performance.now());
+      }
+    };
+    new MutationObserver(records => {
+      const proof = host.activity;
+      if (!proof) return;
+      for (const record of records) {
+        if (record.type === "attributes" && record.target instanceof Element) note(record.target, proof);
+        for (const node of record.addedNodes) if (node instanceof Element) {
+          note(node, proof);
+          for (const el of node.querySelectorAll(selector)) note(el, proof);
+        }
+      }
+    }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: attrs });
+    let previous = 0;
+    function sample(time: number) {
+      const proof = host.activity;
+      if (proof) {
+        if (proof.frames++) proof.longestFrame = Math.max(proof.longestFrame, Math.round(time - previous));
+        for (const img of document.querySelectorAll<HTMLImageElement>("[data-slam-ref], [data-zone-cue], [data-tableau-ref] img, [data-draw-face] img")) {
+          if (!img.naturalWidth || img.hidden) continue;
+          const width = img.getBoundingClientRect().width;
+          if (width > 0) proof.pixels.push(Math.round(100 * img.naturalWidth / width) / 100);
+        }
+      }
+      previous = time;
+      requestAnimationFrame(sample);
+    }
+    requestAnimationFrame(sample);
+  });
+  const root = pathToFileURL(resolve(explorer!)).href;
+  const ready = page.locator('[data-animation-state="ready"]');
+  const play = page.getByTestId("play-animation");
+  for (const { id } of examples) await test.step(id, async () => {
+    await page.goto(root + "#" + new URLSearchParams({ id: "card/" + id }));
+    await expect(page.locator("[data-animation-id]")).toHaveAttribute("data-animation-id", "card/" + id);
+    await expect(ready).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("meridian-field")).toHaveAttribute("data-field-renderer", "webgl");
+    await expect(play).toBeEnabled();
+    await page.evaluate(() => {
+      (window as Observed).activity = { marks: {}, frames: 0, longestFrame: 0, sounds: [], pixels: [] };
+    });
+    await play.click();
+    const expected = expectedEffect(id);
+    await page.waitForFunction(marker => Object.keys((window as Observed).activity?.marks ?? {}).some(key => key.startsWith(marker))
+      || document.querySelector('[data-animation-state="ended"]') !== null, expected);
+    await info.attach(id + "-table", { body: await page.screenshot({ type: "jpeg", quality: 88 }), contentType: "image/jpeg" });
+    await expect(page.locator('[data-animation-state="ended"]')).toBeVisible();
+    const proof = await page.evaluate(() => {
+      const host = window as Observed;
+      const { marks, frames, longestFrame, sounds, pixels } = host.activity!;
+      delete host.activity;
+      const canvas = document.querySelector<HTMLCanvasElement>("canvas[data-environment]");
+      const doubled = [...document.querySelectorAll("[data-zone-well] span[data-short]")].filter(node =>
+        !["none", "normal"].includes(getComputedStyle(node, "::after").content) && parseFloat(getComputedStyle(node).fontSize) > 0);
+      return { marks, frames, longestFrame, sounds, minPixels: pixels.length ? Math.min(...pixels) : null,
+        doubled: doubled.length, protector: document.querySelector("[data-scene-key='A980']")?.closest<HTMLElement>("[data-seat]")?.dataset.seat,
+        canvasScale: canvas && canvas.width / canvas.getBoundingClientRect().width };
+    });
+    await info.attach(id + "-proof", { body: JSON.stringify(proof), contentType: "application/json" });
+    console.log(id, JSON.stringify(proof));
+    expect.soft(Object.keys(proof.marks).some(key => key.startsWith(expected)), id + " " + expected).toBeTruthy();
+    expect.soft(proof.sounds.some(duration => duration < 2000), id + " sound effect").toBeTruthy();
+    expect.soft(proof.doubled, id + " zone captions").toBe(0);
+    if (id === "battle") expect.soft(proof.protector).toBe("B");
+    expect.soft(proof.frames, id + " rendering").toBeGreaterThan(1);
+  });
+  expect(errors).toEqual([]);
+});

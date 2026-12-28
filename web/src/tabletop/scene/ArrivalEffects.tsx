@@ -127,11 +127,11 @@ function ArrivalBurst({ cue, size, texture, geometry, slabs }: {
   }), [cue.style, land, cue.seed, cue.landing?.tint]);
   const center = screenToWorld(rectCenter(row), size, placementFace(row));
   const width = row.width, depth = row.height / Math.cos(pitch);
-  const count = cue.style === "shatter" ? 16 : cue.style === "frost" ? 11 : cue.landing?.kind === "permanent" ? 0 : 13;
+  const count = cue.style === "shatter" ? 16 : cue.style === "frost" ? 11 : cue.token ? 14 : cue.landing?.kind === "permanent" ? 0 : 13;
   // Placement dimensions already include the tapped orientation.
 
   useLayoutEffect(() => {
-    const target = cue.delay === 0 && cue.count === 1 && (row.stack?.length ?? 1) === 1
+    const target = cue.token || (cue.delay === 0 && cue.count === 1 && (row.stack?.length ?? 1) === 1)
       ? slabs.get(row.key) : undefined;
     slab.current = target;
     const owner = gl.domElement.ownerDocument.defaultView;
@@ -143,7 +143,7 @@ function ArrivalBurst({ cue, size, texture, geometry, slabs }: {
       if (target) target.position.y = 0;
       slab.current = undefined;
     };
-  }, [cue.delay, cue.count, cue.started, row.key, row.stack?.length, slabs, gl, invalidate]);
+  }, [cue.delay, cue.count, cue.token, cue.started, row.key, row.stack?.length, slabs, gl, invalidate]);
 
   useLayoutEffect(() => {
     const material = shader.current;
@@ -163,7 +163,7 @@ function ArrivalBurst({ cue, size, texture, geometry, slabs }: {
       shader.current.uniforms.fade.value = age < 0 ? 0 : pose.glow;
       shader.current.uniforms.spread.value = .60 + .40 * pose.reveal;
     }
-    if (slab.current) slab.current.position.y = age < 0 ? 0 : depth * pose.lift;
+    if (slab.current) slab.current.position.y = age < 0 ? 0 : depth * (cue.token ? pose.arc * .038 : pose.lift);
 
     const mesh = shards.current, material = shardMaterial.current;
     if (mesh && material) {
@@ -198,8 +198,9 @@ function ArrivalBurst({ cue, size, texture, geometry, slabs }: {
     </mesh>
     {geometry && count > 0 && <instancedMesh ref={shards} args={[geometry, undefined, count]} visible={false} frustumCulled={false} raycast={neverHit}>
       <meshStandardMaterial ref={shardMaterial} transparent depthWrite={false} roughness={cue.style === "frost" ? .34 : .72}
-        metalness={.18} color={cue.style === "frost" ? "#c5efff" : "#77624c"} emissive={entries[cue.style].tint}
-        emissiveIntensity={cue.style === "frost" ? .38 : .23} />
+        metalness={.18} color={cue.style === "frost" ? "#c5efff" : cue.token ? "#ffeb98" : "#77624c"}
+        emissive={cue.token ? cue.landing?.tint : entries[cue.style].tint}
+        emissiveIntensity={cue.token ? .86 : cue.style === "frost" ? .38 : .23} />
     </instancedMesh>}
   </group>;
 }

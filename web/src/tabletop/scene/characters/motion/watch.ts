@@ -7,6 +7,23 @@ const glanceSpan: Record<Figure, number> = {
   moth: .287, drake: .24, ram: .223, owl: .545, lynx: .367, fox: .41, sprout: .365,
 };
 
+// Target offsets are in avatar widths. Share the turn between the neck
+// and chest, letting the owl track farther than a plate-bound sentinel.
+export function followVisitor(rig: Rig, x: number, y: number, amount: number) {
+  perform(rig, "idle", 0);
+  const yaw = Math.max(-1, Math.min(1, x)) * amount;
+  const span = glanceSpan[rig.id];
+  const lift = Math.max(-.38, Math.min(.38, Math.atan2(y, Math.hypot(x, 1)) * .58));
+  rig.head.rotation.x += lift * amount;
+  rig.head.rotation.y += (span + .1) * yaw;
+  rig.head.rotation.z -= .26 * span * yaw;
+  rig.torso.rotation.x += .045 * amount;
+  rig.torso.rotation.y += (.24 - .28 * span) * yaw;
+  rig.torso.rotation.z -= .046 * yaw;
+  for (const eye of rig.eyes) look(eye, 0, .14 * yaw);
+  for (const ear of rig.ears) ear.rotation.z = .235 * Math.sign(ear.position.x) * amount;
+}
+
 // The eyes lead. The neck catches up, then the heavier torso. Keeping both
 // arms in chest space avoids swinging the forearms on every inhale.
 export function watchTable(rig: Rig, t: number, side: number, brief = false, routine = 0) {

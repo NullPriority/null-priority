@@ -25,6 +25,16 @@
 }
 .note[data-arrival-style="frost"] .contact { color: #aef6ff; }
 .note[data-arrival-style="shatter"] .contact { color: #ff9147; }
+@media (prefers-reduced-motion: no-preference) {
+  .note[data-token-arrival][data-arrival-mode="scene"] span {
+    animation: tokenCount 510ms ease-out both;
+  }
+}
+@keyframes tokenCount {
+  from { opacity: 0; transform: translateY(5px) scale(.88); }
+  34% { opacity: 1; transform: translateY(-2px) scale(1.035); }
+  to { opacity: 1; transform: none; }
+}
 .contact::before, .contact::after {
   content: "";
   position: absolute;

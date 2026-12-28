@@ -2,6 +2,8 @@ import { useLayoutEffect, useRef } from "react";
 import { consecutiveMotion, departedRef, recentPublicEvents, type BoardMotion } from "./planCues";
 import { bottomArrivalMs, publicTransferMs, departureNotice, planOutcomeCues, zoneShowsTransferCard, type OutcomeCue } from "./planOutcomeMotion";
 import { captureFans } from "./fanTravel";
+import { planZoneCues } from "./planZoneMotion";
+import { resolutionPlan } from "./resolutionPlan";
 import { meridianCardBackImage } from "../cardBack";
 import { list, record } from "../../choices";
 import { visibleCardImageUrl } from "../../CardSurface";
@@ -100,9 +102,9 @@ function playTransfer(layer: DocumentFragment, root: HTMLElement, table: DOMRect
   cue: Transfer, reduced: boolean, prints: PublicPrints): Array<[string, Effect]> {
   const from = cue.from.zone === "bf" ? previous.cards.get(cue.ref)
     : previous.wells.get(cue.from.seat + ":" + cue.from.zone);
-  const anchor = seatAnchor(root, cue.to.seat, cue.to.zone === "bf"
-    ? cardAnchor + "[data-card-ref='" + CSS.escape(cue.ref) + "']"
-    : "[data-zone-well='" + cue.to.zone + "']");
+  const anchor = cue.to.zone === "bf"
+    ? root.querySelector<HTMLElement>(cardAnchor + "[data-card-ref='" + CSS.escape(cue.ref) + "']")
+    : seatAnchor(root, cue.to.seat, "[data-zone-well='" + cue.to.zone + "']");
   const rect = anchor?.getBoundingClientRect();
   if (!anchor || !rect?.width || !rect.height) return [];
 
@@ -125,14 +127,74 @@ function playTransfer(layer: DocumentFragment, root: HTMLElement, table: DOMRect
   return [["transfer:" + cue.ref, { node, animation, anchor, rect, transfer: cue }]];
 }
 
-function play(layer: DocumentFragment, root: HTMLElement, previous: Previous, cue: OutcomeCue, reduced: boolean,
+// Hidden endpoints travel under sleeves. The public wells retain their
+// projected order, and a large batch costs at most four simultaneous backs.
+function playPile(layer: DocumentFragment, root: HTMLElement, previous: Previous, current: BoardMotion,
+  cue: Extract<OutcomeCue, { kind: "pile" | "mill" | "tuck" }>, reduced: boolean, sleeve?: string): Array<[string, Effect]> {
+  const { seat } = cue;
+  const from = cue.kind === "mill" ? "lib" : cue.from, to = cue.kind === "mill" ? "gy" : cue.to;
+  const library = (motion: BoardMotion) => Number(record(record(motion.view.state.players)[seat]).lib_n);
+  const count = cue.kind === "mill" ? library(previous.motion) - library(current) : cue.count;
+  const anchor = to === "hand" ? seatAnchor(root, seat, "[data-opponent-hand]") ?? seatAnchor(root, seat, "[data-meridian-plinth] small")
+    : seatAnchor(root, seat, "[data-zone-well='" + to + "']");
+  const rect = anchor?.getBoundingClientRect();
+  if (!anchor || !rect?.width) return [];
+  const table = root.getBoundingClientRect();
+  const local = current.view.principal === "pilot:" + seat;
+  const hand = (box?: DOMRect) => {
+    const width = Math.min(104, table.height * .11);
+    if (local && root.querySelector("[data-fan-face]")) {
+      return new DOMRect(table.left + (table.width - width) / 2, table.bottom - width, width, width * 1.396);
+    }
+    return box && new DOMRect(box.left + (box.width - width * .5) / 2, box.top, width * .5, width * .698);
+  };
+  const old = cue.kind === "tuck" ? previous.cards.get(cue.ref) : previous.wells.get(seat + ":" + from) ??
+    seatAnchor(root, seat, "[data-zone-well='" + from + "']")?.getBoundingClientRect();
+  const origin = from === "hand" ? hand(old) : old, end = to === "hand" ? hand(rect)! : rect;
+  // Neighbouring piles may overlap by several pixels in a compact dock.
+  const travel = !reduced && origin?.width && Math.hypot(origin.x - end.x, origin.y - end.y) > 3;
+  const key = [cue.kind, seat, from, to, cue.kind === "tuck" ? cue.ref : ""].join(":");
+  const node = shell(layer, travel ? "" : styles.pile, cue);
+  node.dataset.outcomeFrom = from;
+  node.dataset.outcomeTo = to;
+  node.dataset.outcomeTravel = String(Boolean(travel));
+  node.dataset.outcomeCount = String(count);
+  if (!travel || !origin) {
+    Object.assign(node.style, box(rect, table));
+    const animation = node.animate([{ opacity: 1 }, { opacity: reduced ? 1 : 0 }], { duration: 290, fill: "both" });
+    return [[key, { node, animation, anchor, rect }]];
+  }
+  const total = Math.min(4, count);
+  const dx = end.left + end.width / 2 - origin.left - origin.width / 2;
+  const dy = end.top + end.height / 2 - origin.top - origin.height / 2;
+  const sign = Math.sign(dx) || 1;
+  const animations = Array.from({ length: total }, (_, i) => {
+    const back = root.ownerDocument.createElement("div");
+    back.className = styles.bottomCard;
+    Object.assign(back.style, box(origin, table));
+    back.style.backgroundImage = "url(" + JSON.stringify(sleeve ?? meridianCardBackImage()) + ")";
+    node.append(back);
+    const lift = (origin.top - table.top > origin.height ? -1 : 1) * (origin.height * .38 + 6 * i);
+    return back.animate([
+      { transform: "translate(0,0) rotate(0deg)", opacity: 0 },
+      { opacity: 1, offset: .09 },
+      { transform: `translate(${dx * .5}px,${dy * .5 + lift}px) rotate(${sign * (8 + i * 3)}deg) scale(1.17)`, offset: .48 },
+      { opacity: 1, offset: .86 },
+      { transform: `translate(${dx}px,${dy}px) rotate(0deg) scale(${end.width / origin.width},${end.height / origin.height})`, opacity: 0 },
+    ], { delay: i * 85, duration: 470, easing: "ease-in-out", fill: "both" });
+  });
+  return [[key, { node, animation: animations[total - 1], anchor, rect,
+    release: () => animations.forEach(animation => animation.cancel()) }]];
+}
+
+function play(layer: DocumentFragment, root: HTMLElement, previous: Previous, current: BoardMotion, cue: OutcomeCue, reduced: boolean,
   occupied: readonly DOMRect[], prints: PublicPrints, sleeves: ReadonlyMap<string, { image: string }>): Array<[string, Effect]> {
   const origin = root.getBoundingClientRect();
   if (cue.kind === "bottom") {
     const lib = previous.wells.get(cue.seat + ":lib");
     const grave = seatAnchor(root, cue.seat, "[data-zone-well='gy']")?.getBoundingClientRect();
-    const anchor = seatAnchor(root, cue.seat, cue.destination === "gy" ? "[data-zone-well='gy']"
-      : cardAnchor + "[data-card-ref='" + CSS.escape(cue.ref) + "']");
+    const anchor = cue.destination === "gy" ? seatAnchor(root, cue.seat, "[data-zone-well='gy']")
+      : root.querySelector<HTMLElement>(cardAnchor + "[data-card-ref='" + CSS.escape(cue.ref) + "']");
     const rect = anchor?.getBoundingClientRect();
     if (!lib || !grave?.width || !anchor || !rect?.width) return [];
     const base = box(lib, origin), via = box(grave, origin), end = box(rect, origin);
@@ -191,15 +253,7 @@ function play(layer: DocumentFragment, root: HTMLElement, previous: Previous, cu
     return [["values:" + (cue.ref ?? cue.seat + ":" + (cue.commander ?? "player")), { node, animation, anchor, rect }]];
   }
   if (cue.kind === "transfer") return playTransfer(layer, root, origin, previous, cue, reduced, prints);
-  if (cue.kind === "mill") {
-    const anchor = seatAnchor(root, cue.seat, "[data-zone-well='gy']");
-    const rect = anchor?.getBoundingClientRect();
-    if (!anchor || !rect?.width || !rect.height) return [];
-    const node = shell(layer, styles.pile, cue);
-    Object.assign(node.style, box(rect, origin));
-    const animation = node.animate([{ opacity: 1 }, { opacity: reduced ? 1 : 0 }], { duration: 290, fill: "both" });
-    return [["mill:" + cue.seat, { node, animation, anchor, rect }]];
-  }
+  if (cue.kind === "mill" || cue.kind === "pile" || cue.kind === "tuck") return playPile(layer, root, previous, current, cue, reduced, sleeves.get(cue.seat)?.image);
 
   const priorRect = previous.cards.get(cue.ref);
   if (!priorRect) return [];
@@ -386,6 +440,17 @@ export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, pr
     const notices: string[] = [];
     let rendered = 0;
     const cues = planOutcomeCues(previous.motion, motion);
+    // Exact owner draws already travel face-up in ZoneMotionLayer. An
+    // opponent's public draw, or a batch without individual draw receipts,
+    // only warrants sleeves moving toward the aggregate hand position.
+    if (!reduced && motion.view.events.some(event => event.c === "card.draw")) {
+      const own = motion.view.principal.startsWith("pilot:") ? motion.view.principal.slice(6) : "";
+      for (const draw of planZoneCues(previous.motion, motion, own)) {
+        if (draw.kind === "draw" && !draw.refs.length) {
+          cues.push({ kind: "pile", seat: draw.seat, from: "lib", to: "hand", count: draw.count });
+        }
+      }
+    }
     const aggregate = departureNotice(cues);
     if (reduced) for (const cue of cues) if (cue.kind === "return") notices.push("Card returned to Seat " + cue.seat + "’s hand.");
     const occupied = cues.some(cue => cue.kind === "destroy" || cue.kind === "leave")
@@ -394,6 +459,13 @@ export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, pr
     // effect at a time forces another style and layout pass for the next
     // graveyard, which can stall the first frame of a board wipe.
     const batch = layer.ownerDocument.createDocumentFragment();
+    // A physical wave already carries every public departing face. A second
+    // HTML transfer would reach the destination well before the wave did.
+    const carried = renderer === "scene" && !reduced && occupied.length
+      ? new Set(resolutionPlan(previous.motion, motion)
+        .filter(plan => plan.combat || ["blast", "sweep", "banish", "exile"].includes(plan.family))
+        .flatMap(plan => plan.targets.filter(t => t.kind === "card" && t.to).map(t => t.ref)))
+      : undefined;
     const exiles = new Map<string, Transfer[]>();
     for (const cue of cues) if (cue.kind === "transfer" && cue.from.zone === "gy" && cue.to.zone === "ex"
       && cue.from.seat === cue.to.seat) {
@@ -403,13 +475,14 @@ export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, pr
     }
     for (const cue of cues) {
       if (rendered >= 12) break;
+      if ((cue.kind === "destroy" || cue.kind === "leave") && carried?.has(cue.ref)) continue;
       const group = cue.kind === "transfer" && exiles.get(cue.to.seat);
       let started: Array<[string, Effect]>;
       if (group && cue.kind === "transfer" && group.includes(cue)) {
         if (group[0] !== cue) continue;
         const series = !reduced && exileSeries(batch, root, previous, motion, group, prints);
         started = series ? [["exile:" + group[0].to.seat, series]] : playTransfer(batch, root, root.getBoundingClientRect(), previous, group[0], reduced, prints);
-      } else started = play(batch, root, previous, cue, reduced, occupied, prints, sleeves);
+      } else started = play(batch, root, previous, motion, cue, reduced, occupied, prints, sleeves);
       for (const [key, effect] of started) {
         const old = effects.current.get(key);
         if (old) discard(old);
@@ -454,6 +527,7 @@ export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, pr
         else if (cue.kind === "bottom") notices.push(cue.destination === "bf"
           ? "Bottom card moved to the graveyard, then the battlefield." : "Bottom card moved to the graveyard.");
         else if (cue.kind === "mill") notices.push("Cards milled.");
+        else if (cue.kind === "pile" || cue.kind === "tuck") notices.push(cue.count + (cue.count === 1 ? " card" : " cards") + " moved to " + transferNames[cue.to] + ".");
         else if (cue.kind === "transfer") notices.push("Card moved to " + transferNames[cue.to.zone] + ".");
       }
     }

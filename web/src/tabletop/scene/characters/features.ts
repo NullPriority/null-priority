@@ -44,13 +44,14 @@ export function eye(head:Sculpt,s:number,center:V,w:number,h:number,hue:string,a
   mesh.updateMorphTargets();
   eye.bone.userData.closeLid=(amount:number)=>{
     eye.bone.userData.blink=amount;
+    eye.bone.userData.smileWeight=0;
     const close=Math.max(0,5*amount-4);
     mesh.morphTargetInfluences![0]=Math.min(amount/.8,1)-close;
     mesh.morphTargetInfluences![1]=close;
     mesh.morphTargetInfluences![2]=0;
   };
-  eye.bone.userData.smile=(amount:number)=>{
-    const weight=Math.min(1,Math.max(0,(amount-.34)/.57));
+  eye.bone.userData.smile=(weight:number)=>{
+    eye.bone.userData.smileWeight=weight;
     const influences=mesh.morphTargetInfluences!;
     influences[0]*=1-weight;
     influences[1]*=1-weight;

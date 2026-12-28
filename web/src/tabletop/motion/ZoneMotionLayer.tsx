@@ -16,7 +16,7 @@ import {visibleCardImageUrl} from "../../CardSurface";
 import type { BoardPrint } from "../../MatchArtwork";
 import { list, record } from "../../choices";
 import { flightFrames } from "./flightFrames";
-import { clearPickups, dismiss, presentSpells, type HandLift, type Held, type PendingCast } from "./tableau";
+import { clearPickups, dismiss, presentSpells, retireResolved, type HandLift, type Held, type PendingCast } from "./tableau";
 import { directPermanentDrops, libraryArrivals } from "./planPermanentArrivals";
 import { planStackCues } from "./planStackMotion";
 import { changedBattlefieldTaps, tapDuration } from "./planTapMotion";
@@ -25,7 +25,7 @@ import { prefersReducedMotion, reducedMotionQuery } from "../../reducedMotion";
 import { battlefieldSlots, fanFaces, positionSources, pulse, seatPart, type Flight, type Frame, type ZonePrint } from "./zoneMotion/zoneDom.ts";
 
 function animateCard(root: HTMLElement, layer: HTMLElement, from: DOMRect, to: DOMRect, src: string,
-  cue: Extract<ZoneCue, {kind:"land"}> | { kind: "resolve" | "turn"; ref: string }, tapped: boolean): Flight {
+  cue: Extract<ZoneCue, {kind:"land"}> | { kind: "resolve" | "turn"; ref: string }, tapped: boolean, landscape = false): Flight {
   const image = root.ownerDocument.createElement("img");
   image.alt = "";
   image.decoding = "sync";
@@ -39,11 +39,11 @@ function animateCard(root: HTMLElement, layer: HTMLElement, from: DOMRect, to: D
   else if (cue.kind === "turn") image.dataset.turnRef = cue.ref;
   const bounds = root.getBoundingClientRect();
   layer.append(image);
-  const width = tapped ? to.height : to.width, height = tapped ? to.width : to.height;
+  const width = tapped || landscape ? to.height : to.width, height = tapped || landscape ? to.width : to.height;
   Object.assign(image.style, { left: to.x - bounds.x + (to.width - width) / 2 + "px",
     top: to.y - bounds.y + (to.height - height) / 2 + "px", width: width + "px", height: height + "px" });
   const contact = cue.kind === "land" ? landContact : spellContact;
-  const animation = image.animate(flightFrames(from, to, tapped, cue.kind),
+  const animation = image.animate(flightFrames(from, to, tapped, cue.kind, landscape),
     { duration: cue.kind === "turn" ? tapDuration : contact + releaseDuration, fill: "both" });
   return { image, animation, bounds, hand: [] };
 }
@@ -196,7 +196,12 @@ export function ZoneMotionLayer({ motion, ownSeat, followed, viewpoint, renderer
     const resize = new ResizeObserver(() => {
       if (root.clientWidth === width && root.clientHeight === height) return;
       width = root.clientWidth; height = root.clientHeight;
+      const baseline = awaiting.current ?? before.current;
       clear();
+      if (baseline && owner.document.visibilityState === "visible") {
+        before.current = { motion: baseline.motion, edition: baseline.edition, prints: baseline.prints,
+          sources: positionSources(root), fans: captureFans(root), slots: battlefieldSlots(root) };
+      }
     });
     resize.observe(root);
     root.addEventListener("pointerdown", refresh, true);
@@ -250,7 +255,7 @@ export function ZoneMotionLayer({ motion, ownSeat, followed, viewpoint, renderer
       return;
     }
     const fresh = previous && motion && previous.motion.view !== motion.view;
-    if (fresh) clearPickups(layer);
+    if (fresh && waiting?.motion.view !== motion?.view) clearPickups(layer);
     if (!motion || !previous || owner.document.visibilityState !== "visible"
       || previous.motion.scope !== motion.scope || fresh && !consecutiveMotion(previous.motion, motion)) {
       landingQueue.current.clear();
@@ -312,7 +317,10 @@ export function ZoneMotionLayer({ motion, ownSeat, followed, viewpoint, renderer
       for (const cue of zoneCues) if (cue.kind === "land") {
         const check = matched?.get(cue.ref);
         const lifted = check?.pending && !check.withheld && previous.edition === edition ? previous.lifted : undefined;
-        landingQueue.current.play(layer, cue, previous, motion, edition, now, lifted);
+        const well = cue.origin === "known_top" ? "lib" : cue.origin;
+        const source = ["lib", "ex", "gy", "cmd"].includes(well)
+          ? seatPart(root, cue.seat, "[data-zone-well='" + well + "']")?.getBoundingClientRect() : undefined;
+        landingQueue.current.play(layer, cue, previous, motion, edition, now, lifted, source);
       }
       for (const cue of cues) if (cue.kind === "resolve" && cue.arrival?.zone === "bf") {
         // Retire the live stack row immediately, retaining the screen
@@ -325,9 +333,14 @@ export function ZoneMotionLayer({ motion, ownSeat, followed, viewpoint, renderer
     let maskedLanding = false;
     for (const {cue, source, fan} of landingQueue.current.ready(motion, edition, matched, now)) {
       const print = prints.get(cue.ref);
-      const target = print && seatPart(root, cue.seat, "[data-scene-key='" + CSS.escape(print.slot) + "']:not([data-zone-well])")?.getBoundingClientRect();
+      // A Battle is displayed beside its protector. The public controller
+      // remains authoritative for its receipt, but not for its screen slot.
+      const target = print && root.querySelector<HTMLElement>("[data-scene-key='" + CSS.escape(print.slot) + "']:not([data-zone-well])")?.getBoundingClientRect();
       if (!target?.width || !print || active.current.size >= 4) continue;
-      const h = (print.tapped ? target.width : target.height) * 1.65;
+      const face = list(record(record(motion.view.state.players)[cue.seat]).bf)
+        .map(record).find(card => card.id === cue.ref);
+      const { landscape } = print;
+      const h = (print.tapped || landscape ? target.width : target.height) * 1.65;
       const w = h / 1.396;
       const origin = cue.kind === "library" ? (source?.width ? source :
         new DOMRect(target.x + (target.width - w) / 2, target.y - h * .57, w, h)) : cue.kind === "resolve"
@@ -339,19 +352,21 @@ export function ZoneMotionLayer({ motion, ownSeat, followed, viewpoint, renderer
       const travel = cue.kind === "library" ? (cue.land ? { ...cue, kind: "land" as const, origin: "lib" } :
         { kind: "resolve" as const, ref: cue.ref }) :
         cue.kind === "resolve" ? { kind: "resolve" as const, ref: cue.stackRef } : cue;
-      const flight: Flight = { ...animateCard(root, layer, origin, target, print.src, travel, print.tapped), land: cue.ref, target: print };
+      const flight: Flight = { ...animateCard(root, layer, origin, target, print.src, travel, print.tapped, landscape), land: cue.ref, target: print };
       if (cue.kind === "library") flight.image.dataset.libraryArrival = cue.ref;
       flight.image.onerror = () => forget(flight);
       active.current.add(flight);
-      const face = list(record(record(motion.view.state.players)[cue.seat]).bf)
-        .map(record).find(card => card.id === cue.ref);
       land(flight, root, origin, target, landingFor(motion.view, face || {}, isLand), fan);
       maskedLanding ||= print.mask;
     }
     if (maskedLanding) onLands(masks());
     if(!fresh){
       // No enter cues on a view change. A spell must not cast a second time.
-      if (switched && !reduced) presentSpells(held.current, layer, previous, motion, [], matched, followed);
+      // The initial public stack may already contain the resolving spell.
+      // Give it a resting pose without replaying a cast animation.
+      if (!reduced && (switched || (!held.current.size && list(motion.view.state.stack).length))) {
+        presentSpells(held.current, layer, previous, motion, [], matched, followed);
+      }
       for(const [ref,item] of held.current){
         if (matched?.get(ref)?.pending) {
           dismiss(item);
@@ -399,6 +414,7 @@ export function ZoneMotionLayer({ motion, ownSeat, followed, viewpoint, renderer
       // Retain only the motion baseline until this exact exposure decodes.
       // A newer packet, resync, resize or visibility change discards it.
       const spells = tableauSpells(motion);
+      if (previous.edition === edition) retireResolved(held.current, root, motion, cues, matched);
       for (const [ref, item] of held.current) {
         if (!pending(ref) && spells.some(s => s.ref === ref && s.card.cid === item.spell.card.cid
           && s.card.face === item.spell.card.face && s.seat === item.spell.seat)) continue;
@@ -483,14 +499,14 @@ export function ZoneMotionLayer({ motion, ownSeat, followed, viewpoint, renderer
       for (const entry of drops) {
         const print = prints.get(entry.ref);
         if (!print?.mask || active.current.size >= 4 || [...active.current].some(f => f.land === entry.ref)) continue;
-        const slot = seatPart(root, entry.seat, "[data-scene-key='" + CSS.escape(print.slot) + "']:not([data-zone-well])");
+        const slot = root.querySelector<HTMLElement>("[data-scene-key='" + CSS.escape(print.slot) + "']:not([data-zone-well])");
         const target = slot?.getBoundingClientRect();
         if (!target?.width) continue;
         const fromHand = entry.fromHand ? previous.sources.get(entry.ref) : undefined;
         // A public reveal alone only authorizes a lift over the destination.
         const from = fromHand ?? new DOMRect(target.x - target.width * .32, target.y - target.height * .95,
           target.width * 1.64, target.height * 1.64);
-        const flight = { ...animateCard(root, layer, from, target, print.src, { kind: "resolve", ref: entry.stack }, print.tapped),
+        const flight = { ...animateCard(root, layer, from, target, print.src, { kind: "resolve", ref: entry.stack }, print.tapped, print.landscape),
           land: entry.ref, target: print };
         flight.image.dataset.directArrival = entry.ref;
         flight.image.onerror = () => forget(flight);

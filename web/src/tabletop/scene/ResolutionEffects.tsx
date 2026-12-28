@@ -4,11 +4,12 @@ import { AdditiveBlending, InstancedMesh, Object3D } from "three";
 import { contactArrival, contactLength, contactRecoil } from "../motion/contactPose";
 import { clashKick, clashPose } from "../motion/combatClash";
 import { pacing } from "../motion/effectLibrary";
-import type { Act } from "../motion/useResolution";
+import { pileFlightKey, type Act } from "../motion/useResolution";
 import { fracturePaths } from "./fracturePaths";
 import { ease as soft } from "./atlas/motionMath";
 import { SweepFront } from "./SweepFront";
-import { ResolutionCards, type Leases } from "./ResolutionCards";
+import { ResolutionCards, type Leases, type FaceDetails } from "./ResolutionCards";
+import { drawWipeTrails } from "./WipeTrails";
 import { sceneArtworkKey } from "./boardLayout";
 import { streakFragment, streakVertex } from "./arrivalShaders";
 import { RESOLUTION_BUDGET, createResolutionDrawer, createResolutionParts } from "./resolutionDraw.ts";
@@ -16,17 +17,17 @@ import { drawFallbackOutcome, drawMarkEffects, drawPulseAndBlast, drawSpellCharg
 
 const inert = () => {};
 
-export function ResolutionEffects({ acts, textures, cards }: { acts: Act[]; textures: Leases; cards: Map<string, Object3D> }) {
+export function ResolutionEffects({ acts, textures, cards, kit, shadow }: FaceDetails & { acts: Act[]; textures: Leases; cards: Map<string, Object3D> }) {
   return (
     <>
       {acts.map((a) => (
-        <Choreography key={a.plan.key} act={a} textures={textures} cards={cards} />
+        <Choreography key={a.plan.key} act={a} textures={textures} cards={cards} kit={kit} shadow={shadow} />
       ))}
     </>
   );
 }
 
-function Choreography({ act, textures, cards }: { act: Act; textures: Leases; cards: Map<string, Object3D> }) {
+function Choreography({ act, textures, cards, kit, shadow }: FaceDetails & { act: Act; textures: Leases; cards: Map<string, Object3D> }) {
   const { gl, invalidate } = useThree();
   const canvas = gl.domElement;
   const world = canvas.ownerDocument.defaultView!;
@@ -80,12 +81,13 @@ function Choreography({ act, textures, cards }: { act: Act; textures: Leases; ca
     const print = sceneArtworkKey(act.hero?.image.card);
     const lease = print ? textures.get(print) : undefined;
     if (print && !lease?.texture && !lease?.failed && step.time === 0 && now < act.deadline - 5750) {
-      step.previous = now;
+      step.previous = -1;
       invalidate();
       return;
     }
     const before = step.time;
-    if (step.previous >= 0) step.time += Math.min(58, Math.max(0, now - step.previous)) * (act.plan.copy ? pacing.copySpeed : 1);
+    const limit = act.sourceWidth && step.time < 220 ? 20 : 58;
+    if (step.previous >= 0) step.time += Math.min(limit, Math.max(0, now - step.previous) * (act.plan.copy ? pacing.copySpeed : 1));
     step.previous = now;
     if (clash && before < contactArrival && step.time >= contactArrival) {
       step.time = contactArrival;
@@ -112,6 +114,28 @@ function Choreography({ act, textures, cards }: { act: Act; textures: Leases; ca
   const parts = useMemo(() => createResolutionParts(), []);
   const touched = useRef(new Set<string>());
   const jolt = useRef<Animation | undefined>(undefined);
+  const heldCounts = useRef(new Map<string, AbortController>());
+
+  useLayoutEffect(() => {
+    const root = canvas.closest("[data-meridian-frame]");
+    const holds = heldCounts.current;
+    for (const picture of [act.hero, ...marks.map(m => m.picture)]) {
+      if (!picture?.to || picture.pileDepth === undefined || !picture.previousPile) continue;
+      const { zone, ref } = picture.to;
+      if (zone !== "ex" && zone !== "gy") continue;
+      const badge = root?.querySelector('[data-zone-well="' + zone + '"][data-card-ref="' + CSS.escape(ref) + '"] [data-pile-count]');
+      if (!badge) continue;
+      const controller = new AbortController();
+      holds.set(pileFlightKey(act, picture), controller);
+      badge.dispatchEvent(new CustomEvent("meridian-pile-flight", {
+        detail: { from: picture.previousPile.count ?? 0, signal: controller.signal },
+      }));
+    }
+    return () => {
+      for (const controller of holds.values()) controller.abort();
+      holds.clear();
+    };
+  }, [act, canvas, marks]);
 
   useLayoutEffect(() => {
     marker("start");
@@ -124,6 +148,7 @@ function Choreography({ act, textures, cards }: { act: Act; textures: Leases; ca
     if (act.wave) {
       canvas.dataset.sweepSize = String(plan.total);
       canvas.dataset.sweepSlots = String(marks.length);
+      canvas.dataset.wipePiles = String(act.routes.groups.length);
     }
     invalidate();
     return () => {
@@ -140,6 +165,8 @@ function Choreography({ act, textures, cards }: { act: Act; textures: Leases; ca
         delete canvas.dataset.spellStrike;
         delete canvas.dataset.sweepSize;
         delete canvas.dataset.sweepSlots;
+        delete canvas.dataset.wipePiles;
+        delete canvas.dataset.wipePhase;
       }
       invalidate();
     };
@@ -195,6 +222,8 @@ function Choreography({ act, textures, cards }: { act: Act; textures: Leases; ca
     }
 
     drawPulseAndBlast(act, age, parts, draw);
+    drawWipeTrails(act, age, parts, draw, canvas);
+    for (const key of act.landed) heldCounts.current.get(key)?.abort();
     drawMarkEffects(act, age, parts, draw, touched.current, canvas);
     drawFallbackOutcome(act, age, parts, draw);
     draw.commit();
@@ -205,7 +234,7 @@ function Choreography({ act, textures, cards }: { act: Act; textures: Leases; ca
   return (
     <>
       {act.wave && <SweepFront act={act} elapsed={elapsed} />}
-      <ResolutionCards act={act} textures={textures} elapsed={elapsed} />
+      <ResolutionCards act={act} textures={textures} elapsed={elapsed} kit={kit} shadow={shadow} />
       <instancedMesh
         ref={tubes}
         args={[undefined, undefined, RESOLUTION_BUDGET]}
@@ -228,6 +257,10 @@ function Choreography({ act, textures, cards }: { act: Act; textures: Leases; ca
           uniforms={parts.fade}
           vertexShader={streakVertex}
           fragmentShader={streakFragment}
+          // A camera-facing halo crosses the tabletop at its center. Let the
+          // additive wash cover both halves for card waves. Seat afterglows
+          // still need the figure's depth silhouette to protect the face.
+          depthTest={!act.wave || marks.some(mark => mark.kind === "seat")}
           transparent
           depthWrite={false}
           toneMapped={false}

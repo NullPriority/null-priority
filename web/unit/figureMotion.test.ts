@@ -3,7 +3,8 @@ import test from "node:test";
 import {appointment,cameoLength,nextIdle} from "../src/tabletop/scene/characters/cameoClock.ts";
 import { Group, type Object3D } from "three";
 import { figures, presets, type Figure } from "../src/tabletop/motion/figureCatalog.ts";
-import { advanceCue, beginCue } from "../src/tabletop/scene/characters/poseTransition.ts";
+import { advanceCue, beginCue, holdPose } from "../src/tabletop/scene/characters/poseTransition.ts";
+import { followVisitor } from "../src/tabletop/scene/characters/motion/watch.ts";
 import { perform, watchTable, type Rig } from "../src/tabletop/scene/characters/motion.ts";
 
 // Run the production pose code with the joint hierarchy alone. No canvas or
@@ -110,8 +111,8 @@ test("contact starts at the displayed pose, even during a second hit or a blink"
 test("a wrist never flips when applause or recoil interrupts a raised hand",()=>{
   for(const id of figures){
     const {rig}=figureRig(id);
-    for(const name of ["laugh","celebrate","hello","challenge"] as const){
-      for(const next of ["nice_play","hit","challenge"] as const){
+    for(const name of ["laugh","celebrate","hello","challenge","good_game"] as const){
+      for(const next of ["nice_play","hit","challenge","surprise"] as const){
         for(const t of [.2,.4,.8]){
           const current=beginCue(rig,undefined,name,0,false);
           perform(rig,name,t);
@@ -120,14 +121,66 @@ test("a wrist never flips when applause or recoil interrupts a raised hand",()=>
           for(let ms=0;ms<=260;ms+=10){
             advanceCue(rig,cue,500+ms);
             rig.arms.forEach(({palm},i)=>{
-              // Even an emphatic beckon stays well below a half turn in 10 ms.
-              assert.ok(last[i].angleTo(palm.quaternion)<.6,id+" "+name+" to "+next+" at "+ms);
+              // Catch a long roll via neutral between two raised hands.
+              assert.ok(last[i].angleTo(palm.quaternion)<.38,id+" "+name+" to "+next+" at "+ms);
               last[i].copy(palm.quaternion);
             });
           }
         }
       }
     }
+  }
+});
+
+test("wrist swing stays in range while roll crosses between gestures",()=>{
+  for(const id of figures){
+    const {rig}=figureRig(id);
+    const forward=["hart","ram","drake","owl"].includes(id)?1:-1;
+    const limit=id==="owl"?1.1:id==="ram"||id==="hart"?1.48:id==="drake"?1.53:
+      id==="golem"?1.52:["rook","keeper","orrery"].includes(id)?1.27:
+      ["fox","lynx","sprout"].includes(id)?1.42:1.36;
+    const check=(label:string)=>{
+      for(const {palm} of rig.arms){
+        const {x,z}=palm.quaternion;
+        assert.ok(forward*(1-2*(x*x+z*z))>=Math.cos(limit)-1e-6,id+" "+label);
+      }
+    };
+    for(const from of [...presets,"hit","nod"] as const){
+      for(let i=0;i<=60;i++){
+        perform(rig,from,i/60);
+        check(from);
+      }
+      for(const to of [...presets,"hit"] as const){
+        perform(rig,from,.44);
+        const cue=beginCue(rig,undefined,to,0,true);
+        for(let ms=0;ms<=260;ms+=10){
+          advanceCue(rig,cue,ms);
+          check(from+" to "+to);
+        }
+      }
+    }
+  }
+});
+
+test("a visitor can interrupt a stretch and leave without snapping back to rest",()=>{
+  for(const id of figures){
+    const {rig,pose}=figureRig(id);
+    const rest=pose();
+    watchTable(rig,.41,1,true,3);
+    const stretch=pose(), arrive=holdPose(rig,false);
+    followVisitor(rig,1,-3,1);
+    arrive(0);
+    assert.deepEqual(pose(),stretch,id);
+    followVisitor(rig,1,-3,1);
+    assert.equal(arrive(260),false);
+    const looking=pose(), leave=holdPose(rig,false);
+    assert.notDeepEqual(looking,rest);
+    perform(rig,"idle",0);
+    leave(0);
+    assert.deepEqual(pose(),looking,id);
+    perform(rig,"idle",0);
+    leave(260);
+    assert.deepEqual(pose(),rest,id);
   }
 });
 

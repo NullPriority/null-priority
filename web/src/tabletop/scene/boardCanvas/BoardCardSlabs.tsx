@@ -1,5 +1,6 @@
 import type { RefObject } from "react";
 import type { ThreeEvent } from "@react-three/fiber";
+import { Matrix4, type Mesh } from "three";
 import type { CanvasTexture, Group, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry } from "three";
 import type { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import type { TableObjectSelection } from "../../../PublicActionDraft";
@@ -112,15 +113,18 @@ export function BoardCardSlabs({
   activate,
 }: BoardCardSlabsProps) {
   return <>
-    {layout.cards.map(row => {
+    {layout.cards.map(live => {
+      // The current count and controls remain authoritative. Visually keep
+      // the last public top (or an empty well) until the arrival lands.
+      const incoming = live.zone && live.card && resolved.heldPiles.has(live.card.id);
+      const prior = incoming && live.card ? resolved.heldPiles.get(live.card.id) : undefined;
+      const row = incoming ? { ...live, card: prior?.card, count: prior?.count ?? 0 } : live;
       const width = row.width;
       const length = row.height / Math.cos(pitch);
       const firstKey = sceneArtworkKey(row.card), secondKey = sceneArtworkKey(row.partner);
       // Do not draw a second copy on the pile while the visible source
       // or its departing target is still travelling across the table.
-      const inFlight = Boolean(row.zone && row.card && resolved.acts.some(act =>
-        act.hero?.to?.ref === row.card?.id || act.marks.some(mark => mark.picture?.to?.ref === row.card?.id)));
-      const face = firstKey && !inFlight ? textures.get(firstKey)?.texture : undefined;
+      const face = firstKey ? textures.get(firstKey)?.texture : undefined;
       const second = secondKey ? textures.get(secondKey)?.texture : undefined;
       const awaitingPrint = !printSettled(row.card) || !printSettled(row.partner);
       const measure = import.meta.env.DEV || import.meta.env.VITE_TABLETOP_METRICS === "1";
@@ -134,7 +138,7 @@ export function BoardCardSlabs({
       const split = Boolean(row.partner);
       const partnerWidth = (width - 3) / 2;
       const back = row.card?.faceDown || Boolean(row.zone && row.count && !row.card);
-      const empty = row.zone && (!row.count || inFlight && row.count === 1);
+      const empty = row.zone && !row.count;
       const show = row.key === highlighted;
       const source = row.key === stackSource;
       const ref = row.card?.id;
@@ -206,7 +210,13 @@ export function BoardCardSlabs({
                 position={[(index - layers + 1) * 2, thickness / 2 + index + lift, (layers - index - 1) * 1.8]}
                 scale={[width, empty ? 1.3 : thickness, length]} raycast={noPicking} castShadow receiveShadow />)}
               <group position={[0, elevation + lift, 0]}>
-                <mesh rotation={faceRotation} raycast={noPicking} onAfterRender={split ? noReceipt : paintedFirst}>
+                <mesh rotation={faceRotation} raycast={noPicking} onAfterRender={split ? noReceipt : paintedFirst}
+                  onBeforeRender={function(this: Mesh) {
+                    if (row.zone || row.relation || !row.card || row.card.faceDown) return;
+                    const last = resolved.poses.get(row);
+                    if (last) last.copy(this.matrixWorld);
+                    else resolved.poses.set(row, new Matrix4().copy(this.matrixWorld));
+                  }}>
                   <planeGeometry args={faceSize} />
                   <meshBasicMaterial key={face?.uuid ?? (back ? "card-back" : "plain")} map={!split ? face ?? (back ? sleeve : null) : null}
                     toneMapped={false} onBeforeCompile={samplePrintedFace}

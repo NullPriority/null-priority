@@ -19,6 +19,7 @@ export type Target = {
   card?: PublicCard;
 };
 export type Sequence = {
+  combat?: boolean;
   key: string;
   family: Family;
   seat: string;
@@ -307,13 +308,28 @@ export function resolutionPlan(previous: BoardMotion, current: BoardMotion, slot
   // Effects without an attributed source start at the affected objects only.
   // Never animate a card move as a kill solely because it went to a graveyard.
   const groups = new Map<Family, Target[]>();
+  // Simultaneous lethal combat damage is still combat, not a destruction
+  // spell. Only an actual public combat receipt can take this branch.
+  const combatants = new Set(publicRows.filter(row => row.c === "combat.damage")
+    .flatMap(row => list(row.cards).map(card => record(card).id)));
+  const combat: Target[] = [];
   for (const t of objects.values()) {
+    if (!used.has(t.ref) && t.to?.zone === "gy" && combatants.has(t.ref) &&
+        (t.effect === "destroy" || (t.effect === "leave" && changes.some(cue =>
+          cue.kind === "leave" && cue.ref === t.ref && cue.stateDeath)))) {
+      combat.push(t);
+      continue;
+    }
     if (used.has(t.ref) || t.effect === "leave" || (!t.to && t.effect !== "restore" && t.effect !== "enhance"))
       continue;
     const group = groups.get(t.effect) ?? [];
     group.push(t);
     groups.set(t.effect, group);
   }
+  if (combat.length) result.push({
+    key: key("combat"), sourceRef: "", targets: sample(combat, slots), total: combat.length,
+    seat: combat[0].seat, family: "leave", combat: true,
+  });
   for (const [effect, targets] of groups) {
     result.push({
       key: key(effect),

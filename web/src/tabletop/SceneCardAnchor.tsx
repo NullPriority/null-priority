@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties, type MouseEvent } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import { placementHasAction, sceneArtworkKey, zoneNames, type CardPlacement, type SceneCard } from "./scene/boardLayout";
 import { meridianCardBackImage } from "./cardBack";
 import { faceTransform, LibraryWitness, visibleTop, type Witness } from "./LibraryWitness";
@@ -26,6 +26,31 @@ function CardNameFace({ name, className }: { name: string; className?: string })
 
 function compactCount(count: number) {
   return count >= 10_000 ? String(Math.floor(count / 1000)) + "k+" : String(count);
+}
+
+// Only the painted counter follows the arriving face. The button's accessible
+// name, inspection and all actions always use the current projection.
+function PileCount({ count }: { count: number }) {
+  const node = useRef<HTMLElement>(null);
+  const [held, hold] = useState<number>();
+  useLayoutEffect(() => {
+    const badge = node.current!;
+    let release: (() => void) | undefined;
+    function wait(event: Event) {
+      const { from, signal } = (event as CustomEvent<{ from: number; signal: AbortSignal }>).detail;
+      release?.();
+      hold(from);
+      const landed = () => hold(undefined);
+      signal.addEventListener("abort", landed, { once: true });
+      release = () => signal.removeEventListener("abort", landed);
+    }
+    badge.addEventListener("meridian-pile-flight", wait);
+    return () => {
+      release?.();
+      badge.removeEventListener("meridian-pile-flight", wait);
+    };
+  }, []);
+  return <b ref={node} className={styles.count} aria-hidden="true" data-pile-count>{held ?? count}</b>;
 }
 
 const loreNumerals = ["0", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
@@ -187,7 +212,9 @@ export function SceneCardAnchor({ row, sleeve, library, style, tabIndex, flat, m
     {library && <LibraryWitness row={row} witness={library} sleeve={sleeve ?? meridianCardBackImage()} />}
     {zoneLabel && <span className={styles.zoneLabel} aria-hidden="true" data-short={shortZone}>{zoneLabel}</span>}
     {row.relation?.placement === "under" && <span className={styles.linkedExileLabel} aria-hidden="true">Exile</span>}
-    {showCount && <b className={styles.count} aria-hidden="true">{row.count ?? 0}</b>}
+    {showCount && (!flat && (zone === "ex" || zone === "gy")
+      ? <PileCount key={row.card?.id} count={row.count ?? 0} />
+      : <b className={styles.count} aria-hidden="true">{row.count ?? 0}</b>)}
     {row.taxes && row.taxes.length > 0 && <span className={styles.taxes} aria-hidden="true">
       {row.taxes.map((tax, index) => (tax > 0 || row.count !== 1) && <b key={index}>+{tax}</b>)}
     </span>}

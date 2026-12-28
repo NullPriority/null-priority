@@ -36,7 +36,13 @@ export type { BoardPrint };
 export { warmLobbyPrints };
 export { MatchArtworkMenu } from "./matchArtwork/MatchArtworkMenu";
 
-export function MatchArtworkProvider({ gameId, view, children, tabletop = false }: {
+export function MatchArtworkProvider({ offline, ...props }: {
+  gameId: string; view: ProjectedView; children: ReactNode; tabletop?: boolean; offline?: boolean;
+}) {
+  return offline ? <>{props.children}</> : <ConnectedArtwork {...props} />;
+}
+
+function ConnectedArtwork({ gameId, view, children, tabletop = false }: {
   gameId: string; view: ProjectedView; children: ReactNode; tabletop?: boolean;
 }) {
   const path = "/api/v1/games/" + encodeURIComponent(gameId) + "/artwork";

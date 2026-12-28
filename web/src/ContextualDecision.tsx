@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DecisionPresentation } from "./AdaptiveDecisionSurface";
 import { asList, asRecord, cardName, CardTile } from "./CardSurface";
 import { projectedChoiceCards } from "./CardChoiceGrid";
@@ -25,6 +25,7 @@ function searchNoun(selector: Record<string, JsonValue>) {
 }
 
 const TRIGGER_RESPONSE_PREFIX = "quorune:trigger-response:";
+export const ManualChoices = createContext(false);
 const forcedModalAttempts = new Set<string>();
 const REQUIRED_MODAL_KINDS = new Set([
   "semantic.choice", "semantic.target", "state.legend", "battle.enter_protector", "state.battle_protector",
@@ -180,6 +181,7 @@ function StandardDecision({
   const [minimized, setMinimized] = useState(false);
   const [remember, setRemember] = useState(false);
   const [reviewLandEntry, setReviewLandEntry] = useState(false);
+  const manualOnly = useContext(ManualChoices);
   const automated = useRef(false);
   const compatibilityErrors = choiceCompatibilityErrors(form, values);
   const displayedErrors = compatibilityErrors.length ? compatibilityErrors : errors;
@@ -298,15 +300,15 @@ function StandardDecision({
     }
   }
   useEffect(() => {
-    if (disabled || submitting || minimized || selectionChanged || lostSelection) return;
+    if (manualOnly || disabled || submitting || minimized || selectionChanged || lostSelection) return;
     const modal = forcedModalKey(view, action);
     if (!modal) return;
     const next = forcedModalChoices(form);
     if (!next || !recordAutomaticAttempt(modal)) return;
     onSubmit(action, next, true);
-  }, [action, disabled, form, lostSelection, minimized, onSubmit, selectionChanged, submitting, view]);
+  }, [action, disabled, form, lostSelection, manualOnly, minimized, onSubmit, selectionChanged, submitting, view]);
   useEffect(() => {
-    if (!autoPass || disabled || submitting || minimized || automated.current || selectionChanged || lostSelection) return;
+    if (manualOnly || !autoPass || disabled || submitting || minimized || automated.current || selectionChanged || lostSelection) return;
     let next: ChoiceValues;
     if (triggerOrder) {
       const saved = sessionStorage.getItem(triggerOrder.key);
@@ -328,7 +330,7 @@ function StandardDecision({
     if (triggerOrder && !recordAutomaticAttempt(JSON.stringify([gameId, view.principal, decision.id]))) return;
     automated.current = true;
     onSubmit(action, executableChoices(form, next), true);
-  }, [action, autoPass, decision.id, disabled, field, form, gameId, minimized, onSubmit, optionalDraw, optionalPayment, rememberAbility,
+  }, [action, autoPass, manualOnly, decision.id, disabled, field, form, gameId, minimized, onSubmit, optionalDraw, optionalPayment, rememberAbility,
     optionalValues, preferenceKey, submitting, triggerOrder, unableToPay, view.principal, selectionChanged, lostSelection]);
   const save = (next: ChoiceValues) => {
     setValues(next);
@@ -462,11 +464,11 @@ function StandardDecision({
         {minimized ? "Show choice" : "Minimize choice"}
       </button>}
       {submitting && isOptional && <small role="status">Submitting…</small>}
-      {!minimized && preferenceKey && optionalValues.length > 1 && <label className="remember-choice">
+      {!manualOnly && !minimized && preferenceKey && optionalValues.length > 1 && <label className="remember-choice">
         <input type="checkbox" checked={remember} disabled={submitting} onChange={(event) => setRemember(event.target.checked)} />
         <span>{rememberAbility ? "Remember for this ability" : "Remember for this trigger this game"}{!autoPass && <small>Applies with Auto-pass</small>}</span>
       </label>}
-      {!minimized && triggerOrder && <label className="remember-choice">
+      {!manualOnly && !minimized && triggerOrder && <label className="remember-choice">
         <input type="checkbox" checked={remember} disabled={commitDisabled || submitting} onChange={(event) => setRemember(event.target.checked)} />
         <span>Remember this order for these triggers{!autoPass && <small>Applies with Auto-pass</small>}</span>
       </label>}

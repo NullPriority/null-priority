@@ -248,7 +248,9 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
         creatures: row.seat.lanes.creatures.filter(c => !c.pendingAttack) } } } : row),
   } : packedLayout, [packedLayout, enteringAttackers, present.local]);
   const survivors = useSeatReflow(settledLayout,animatedMotion,size,!flat && !captured && !preview && !compact);
-  const stableLayout = useRemovalLayout(survivors, animatedMotion, !flat && !captured && !preview);
+  const { layout: stableLayout, spawning, landed } = useRemovalLayout(survivors, animatedMotion, !flat && !captured && !preview);
+  const hiddenFlights = spawning.size ? new Set([...zoneFlights, ...survivors.cards.flatMap(row =>
+    row.card && (spawning.get(row.key) ?? 1) * row.width < 6 ? [row.card.id] : [])]) : zoneFlights;
   const layout = useAttachmentPeek(stableLayout,field,hovered,choiceFocus,cardTargets,motionEnabled && !captured);
   useTapLabels(anchors.current, flat || preview ? undefined : animatedMotion, layout, size, perspective);
   useMeridianAudio({ field, board: preview ? undefined : boardMotion, observation: seatObservation, world, effects,
@@ -298,8 +300,8 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
   const currentPrints = usePrintContinuity(selectedPrints, boardMotion);
   // The arrival observer also supplies the still, accessible entry count
   // when the OS requests reduced motion. Only its moving meshes opt out.
-  const arrivals = usePermanentArrivals(field, allowMotion ? boardMotion : undefined, layout, arrivalStyle,
-    renderer, Boolean(preview || choiceFocus || combatSelection), currentPrints);
+  const arrivals = usePermanentArrivals(field, allowMotion ? boardMotion : undefined, survivors, arrivalStyle,
+    renderer, Boolean(preview || choiceFocus || combatSelection), currentPrints, spawning, landed);
   // Terminal state can retire the losing boards before playback. Reuse
   // only previously visible public slabs in the same stream and perspective.
   const priorPrints = useRef<{ scope: string; edition: string; art: Map<string, BoardPrint> } | null>(null);
@@ -339,7 +341,7 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
     return members.flatMap(member => {
       const card = !member.faceDown ? usePrint(member) : undefined;
       return card?.art ? [[card.id, {
-        src: card.art, slot: row.key, tapped: Boolean(card.tapped), mask: members.length === 1,
+        src: card.art, slot: row.key, tapped: Boolean(card.tapped), landscape: Boolean(card.landscape), mask: members.length === 1,
       }]] as const : [];
     });
   }));
@@ -518,6 +520,8 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
 
   function cardAnchor(row: CardPlacement, style: CSSProperties, interactive = false) {
     const ref = row.card?.id;
+    const forming = spawning.get(row.key);
+    if (forming !== undefined) style = { ...style, opacity: Math.max(0, Math.min(1, (forming - .57) * 3)) };
     const combat = ref && combatSelection?.selected.includes(ref) ? "selected"
       : ref && combatSelection?.refs.includes(ref) ? "available" : undefined;
     return <SceneCardAnchor key={row.key} row={printRow(row)} sleeve={sleeves.get(row.seat)?.image} style={style} flat={flat} missingArtwork={missingArtwork}
@@ -588,7 +592,7 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
               activate={(row, detail) => choose(row, undefined, false, detail)} perspective={perspective} unavailable={unsupported} ready={ready}
               onArtworkFallbacks={setMissingArtwork}
               contactDriver={combatMotion === "amount" ? undefined : contactDriver} seatObservation={motionEnabled ? seatObservation : seatObservation && { ...seatObservation, online: false, emotes: [] }}
-              boardMotion={animatedMotion} zoneFlights={motionEnabled ? zoneFlights : undefined} traveling={motionEnabled ? traveling : undefined}
+              boardMotion={animatedMotion} zoneFlights={motionEnabled ? hiddenFlights : undefined} traveling={motionEnabled ? traveling : undefined}
               arrivals={arrivals} arrivalStyle={import.meta.env.VITE_TABLETOP_ARRIVALS_ENABLED === "0" ? "neutral" : arrivalStyle} />
           </Suspense>
         </SceneBoundary>}

@@ -110,7 +110,8 @@ function Field({ size, candidates, payment, volley, sleeves, world, effects, mat
   const textures = useBoardTextures(layout.cards, resolved.extras, Math.max(1, Math.min(8, gl.capabilities.getMaxAnisotropy())),
     mainBoardTextureBudget - sceneTextureBytes, gl.capabilities.maxTextureSize, unavailable, onArtworkFallbacks, candidates ?? payment?.eligible ?? combatSelection?.refs);
   const rig = useMemo(() => ({ avatars: new Map<string, AvatarPose>(), cards: new Map<string, Group>() }), []);
-  const kit = usePuckKit(layout.cards);
+  const departing = resolved.acts.flatMap(act => act.marks.flatMap(m => m.origin ? [m.origin] : []));
+  const kit = usePuckKit(departing.length ? [...layout.cards, ...departing] : layout.cards);
   const clock = usePermanentClock(Boolean(boardMotion) && layout.cards.some(row =>
     !row.zone && !row.relation && (row.card?.summoningSick || row.card?.abilities?.some(a => ["flying", "shroud", "hexproof"].includes(a.keyword)))));
   const contacts = useCombatContacts({ layout, size, rig, driver: contactDriver, artFor: row => {
@@ -273,7 +274,7 @@ function Field({ size, candidates, payment, volley, sleeves, world, effects, mat
         }} />;
     })}
     {contacts}
-    <ResolutionEffects acts={resolved.acts} textures={textures} cards={rig.cards} />
+    <ResolutionEffects acts={resolved.acts} textures={textures} cards={rig.cards} kit={kit} shadow={materials.shadow} />
     <FaceClearance />
     <ArrivalEffects active={arrivals} size={size} style={arrivalStyle} slabs={arrivalSlabs} />
     <BoardCardSlabs

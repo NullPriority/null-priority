@@ -1,6 +1,8 @@
 import { type CSSProperties, type DragEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { asList, asRecord, cardName, CardTile } from "./CardSurface";
 import { CardPages } from "./CardPages";
+import { DungeonCard } from "./DungeonCard";
+import { dungeonVisit } from "./dungeonVisit";
 import { BattlefieldCardPages, sharedBattlefieldPacking } from "./BattlefieldCardPages";
 import { type TableZone, ZonePiles } from "./TableZones";
 import { CommanderDamage, PlayerCounters, SeatManaPool } from "./TableStatus";
@@ -384,6 +386,7 @@ export function PlayerBoard({
       style={style} trackClassName={trackClass} focusKey={combatFocus} render={render} />;
   }
   const lands = lane("lands", "Lands");
+  const dungeon = dungeonVisit(player);
   return (
     <article className={`player-board${active ? " active-player" : ""}${priority ? " has-priority" : ""}${mine ? " own-board" : ""}`}
       hidden={hidden} data-seat={seat} data-testid={`player-${seat}`}
@@ -400,6 +403,7 @@ export function PlayerBoard({
             aria-label={`View revealed cards in Seat ${seat}'s hand`} onClick={() => onOpenZone(seat, "known_hand")}>
             Revealed hand
           </button>}
+          {dungeon && <DungeonCard seat={seat} visit={dungeon} />}
           {windowLinks}
         </div>
         {attack?.canChooseTarget(seat) ? <button type="button" className="life player-selection" data-player-ref={seat}

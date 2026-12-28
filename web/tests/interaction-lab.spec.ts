@@ -125,7 +125,7 @@ test("@interaction-lab search the catalogue and open only a related family examp
   const search = catalogue.getByRole("searchbox");
   await search.fill("p2_b2_41_lunar_hatchling_basic_landcycling");
   await catalogue.locator("summary").first().press("Enter");
-  await expect(catalogue.getByText("Contract review", { exact: true })).toBeVisible();
+  await expect(catalogue.locator("small").filter({ hasText: /^Contract review$/ })).toBeVisible();
   await expect(catalogue.getByText(/With an eligible basic land/)).toBeVisible();
   await expect(catalogue.getByRole("button", { name: /Open example/ })).toHaveCount(0);
   await search.fill("does not match a reviewed operation");

@@ -8,6 +8,7 @@ import { landContact, spellContact } from "./cardTravel.ts";
 
 export const arrivalDuration = 420;
 export const arrivalContact = 90;
+export const tokenContact = 540;
 export const arrivalLifetime=(cue:{landing?:Landing;still?:boolean})=>
   cue.still || !cue.landing || cue.landing.kind==="land" ? arrivalDuration :
   cue.landing.commander?1560:cue.landing.mana.includes("G")?1480:1030;
@@ -17,6 +18,7 @@ export type PermanentArrival = Readonly<{
   ref: string;
   row: CardPlacement;
   count: number;
+  token?: boolean;
   landing?: Landing;
   delay: number;
   seed: number;
@@ -87,6 +89,11 @@ export function directPermanentDrops(previous: BoardMotion, current: BoardMotion
   const events = recentPublicEvents(previous, current);
   if (!events.some(e => e.c === "stack.resolve")) return [];
   const bottom = publicBottomMove(previous, current);
+  const transfers = new Set(events.flatMap(event => {
+    const motion = record(event.motion);
+    return event.c === "zone.move" && motion.v === 1 && motion.kind === "transfer" && record(motion.to).zone === "bf"
+      ? [motion.ref] : [];
+  }));
   const occupied = new Set([previous, current].flatMap(m => list(m.view.state.stack).map(s => record(s).id)));
   const before = battlefield(previous.view), after = battlefield(current.view);
   const drops: { ref: string; stack: string; seat: string; card: Record<string, JsonValue>; fromHand: boolean }[] = [];
@@ -99,7 +106,7 @@ export function directPermanentDrops(previous: BoardMotion, current: BoardMotion
         || !/^S[0-9]{1,23}$/.test(motion.ref) || occupied.has(motion.ref)
         || motion.did_not_resolve || seen.has(motion.ref)) continue;
     const { ref, seat } = record(cards[0]);
-    if (typeof ref !== "string" || typeof seat !== "string" || before.has(ref) || bottom?.ref === ref) continue;
+    if (typeof ref !== "string" || typeof seat !== "string" || before.has(ref) || bottom?.ref === ref || transfers.has(ref)) continue;
     const arrived = after.get(ref), card = arrived?.card;
     if (!card || arrived?.seat !== seat || card.fd || card.phased_out || card.tok
         || typeof card.n !== "string" || card.n === "?" || !card.n) continue;
@@ -121,6 +128,41 @@ export function directPermanentDrops(previous: BoardMotion, current: BoardMotion
 
 export function placementContainsArrival(row: CardPlacement, ref: string) {
   return !row.zone && !row.relation && (row.card?.id === ref || Boolean(row.stack?.some(card => card.id === ref)));
+}
+
+// Only newly reported public permanents can materialise. A token joining
+// an existing group must never hide the already visible stack beneath it.
+export function newEntrySlots(previous: BoardMotion, current: BoardMotion, layout: BoardLayout) {
+  const slots = new Set<string>();
+  if (!consecutiveMotion(previous, current)) return slots;
+  const events = recentPublicEvents(previous, current);
+  if (!events.some(event => event.entry_cues)) return slots;
+  const prior = battlefield(previous.view), live = battlefield(current.view);
+  const entrants = new Set<string>();
+  const traveling = new Set<string>();
+  for (const event of events) {
+    const motion = record(event.motion), endpoint = record(motion.arrival);
+    if (motion.v === 1) {
+      if (typeof endpoint.ref === "string") traveling.add(endpoint.ref);
+      if (typeof motion.ref === "string" && ["land", "transfer", "library_graveyard"].includes(String(motion.kind))) {
+        traveling.add(motion.ref);
+      }
+    }
+    const receipt = record(event.entry_cues), cards = list(receipt.cards);
+    if (receipt.v !== 1 || cards.length > 64) continue;
+    for (const { ref, seat, from } of cards.map(record)) {
+      if (typeof ref !== "string" || typeof seat !== "string" || prior.has(ref) || from === "lib") continue;
+      const entry = live.get(ref);
+      if (!entry || entry.seat !== seat || entry.card.fd || entry.card.phased_out || !entry.card.n || entry.card.n === "?") continue;
+      if (entry.card.tok || cards.length > 1) entrants.add(ref);
+    }
+  }
+  for (const row of layout.cards) {
+    if (row.zone || row.relation || !row.card) continue;
+    const members = row.stack ?? [row.card];
+    if (members.length && members.every(card => entrants.has(card.id) && !traveling.has(card.id))) slots.add(row.key);
+  }
+  return slots;
 }
 
 export function planPermanentArrivals(previous: BoardMotion, current: BoardMotion, layout: BoardLayout): PermanentArrival[] {
@@ -168,7 +210,8 @@ export function planPermanentArrivals(previous: BoardMotion, current: BoardMotio
       const definition=typeof entry.card.cid==="string"?current.view.definitions?.[entry.card.cid]:undefined;
       const land=/\bLand\b/.test(String(entry.card.t??definition?.t??""));
       const landing=landingFor(current.view,entry.card,land);
-      group.representative = { ref, row, landing, key: id + ":" + ref, seed, delay: delays.get(ref) ?? 0, count: 1 };
+      group.representative = { ref, row, landing, key: id + ":" + ref, seed, delay: delays.get(ref) ?? 0, count: 1,
+        ...(entry.card.tok ? { token: true } : {}) };
     }
     groups.set(groupKey, group);
   }

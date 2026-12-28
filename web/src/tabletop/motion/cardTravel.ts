@@ -1,6 +1,6 @@
 import { list, record } from "../../choices.ts";
 import type { JsonValue } from "../../generated/protocol.ts";
-import type { BoardMotion } from "./planCues.ts";
+import { consecutiveMotion, type BoardMotion } from "./planCues.ts";
 import type { StackCue } from "./planStackMotion.ts";
 
 export const landContact = 620;
@@ -23,6 +23,30 @@ export function tableauSpells(motion: BoardMotion): Spell[] {
       && typeof card.id === "string" && /^S[0-9]{1,23}$/.test(card.id) && typeof card.ctl === "string"
       ? [{ ref: card.id, seat: card.ctl, card, depth }] : [];
   });
+}
+
+// A public pile may belong to a different seat than the caster. Only use
+// a unique visible departure corroborated by the public spell trace. A
+// transforming Siege keeps its printed id, even if its face has changed.
+export function pileCastOrigin(previous: BoardMotion, current: BoardMotion, spell: Spell) {
+  const origin = record(spell.card.trace).origin;
+  const zone = origin === "command" ? "cmd" : origin === "exile" ? "ex" : origin === "graveyard" ? "gy"
+    : origin === "library" ? "known_top" : undefined;
+  if (!zone || !consecutiveMotion(previous, current) || spell.card.kind !== "spell" || !spell.card.cid
+    || spell.card.fd || spell.card.phased_out || !spell.card.n || spell.card.n === "?") return;
+  const after = record(current.view.state.players);
+  const lost = Object.entries(record(previous.view.state.players)).flatMap(([seat, value]) => {
+    const old = record(value), live = record(after[seat]);
+    if (!after[seat] || old.in === 0 || old.in === false || live.in === 0 || live.in === false) return [];
+    if (zone === "known_top" && (old.public_top !== true || typeof old.lib_n !== "number" || live.lib_n !== old.lib_n - 1)) return [];
+    const kept = new Set(list(live[zone]).map(item => record(item).id));
+    const source = zone === "known_top" ? list(old[zone]).slice(0, 1) : list(old[zone]);
+    return source.map(record).flatMap(card =>
+      typeof card.id === "string" && card.cid === spell.card.cid && card.n && card.n !== "?"
+        && !card.fd && !card.phased_out && !kept.has(card.id)
+        ? [{ seat, zone: zone === "known_top" ? "lib" : zone }] : []);
+  });
+  return lost.length === 1 ? lost[0] : undefined;
 }
 
 function sameFace(a: Row, b: Row) {

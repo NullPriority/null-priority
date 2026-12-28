@@ -71,7 +71,8 @@ export class LandingFlights {
     this.add(layer, cue, motion, edition, now, source);
   }
 
-  play(layer: HTMLElement, cue: Land, previous: Origin, motion: BoardMotion, edition: string, now: number, lifted?: LiftedFace) {
+  play(layer: HTMLElement, cue: Land, previous: Origin, motion: BoardMotion, edition: string, now: number,
+    lifted?: LiftedFace, well?: DOMRect) {
     const count = (m: BoardMotion) => record(record(m.view.state.players)[cue.seat]).hand_n;
     const before = count(previous.motion);
     const remote = motion.view.principal !== "pilot:" + cue.seat && (cue.origin === "hand"
@@ -85,7 +86,11 @@ export class LandingFlights {
       if (old && next && old.cid && old.cid === next.cid && old.n === next.n &&
         Number(old.face ?? 0) === Number(next.face ?? 0)) departed = lifted.src;
     }
-    this.add(layer, cue, motion, edition, now, previous.sources.get(cue.ref),
+    const bounds = layer.getBoundingClientRect();
+    const width = Math.min(126, bounds.height * .125);
+    const hand = cue.origin === "hand" && motion.view.principal === "pilot:" + cue.seat && bounds.width
+      ? new DOMRect(bounds.left + (bounds.width - width) / 2, bounds.bottom - width, width, width * 1.396) : undefined;
+    this.add(layer, cue, motion, edition, now, previous.sources.get(cue.ref) ?? well ?? hand,
       remote ? previous.fans.get(cue.seat) : undefined, departed);
   }
 
@@ -95,7 +100,8 @@ export class LandingFlights {
     const arrival = spell && spellLanding(spell, motion, cue);
     if (!arrival || !spell) return;
     const fan = !held && record(spell.card.trace).origin === "hand" ? previous.fans.get(spell.seat) : undefined;
-    if (!held && !fan) return;
+    // A spell already on the stack at first paint has no held tableau
+    // node. Lift above its confirmed destination instead of skipping it.
     const image = held?.node.querySelector("img");
     this.add(layer, {kind:"resolve", ref:arrival.ref, seat:arrival.seat, stackRef:cue.ref}, motion, edition, now,
       held?.node.getBoundingClientRect(), fan, pending && image?.naturalWidth && !held?.node.dataset.fallbackTitle ? image.currentSrc : undefined);

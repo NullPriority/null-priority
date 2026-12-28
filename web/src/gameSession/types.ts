@@ -42,7 +42,24 @@ import type { JsonValue, LegalAction } from "../generated/protocol.ts";
 
 export type AccountTableSettings = ReturnType<typeof useAccountTableSettings>;
 
+// A review has its own complete transport. It cannot fall through to a live
+// stream or use an account's command endpoint.
+export type SessionReview = {
+  view: import("../protocol").ProjectedView;
+  lifecycle: GameLifecycle;
+  command: NonNullable<Parameters<typeof useDecisionInteraction>[0]["command"]>;
+  scene: boolean;
+  motion: boolean;
+  world?: import("../tabletop/scene/worlds").World;
+  figure?: import("../tabletop/motion/figureCatalog").Figure;
+  effects?: import("../tabletop/motion/effectLibrary").Loadout;
+  emotes?: readonly import("../tabletop/motion/seatAvatarMotion").SeatEmote[];
+  resetKey: string;
+  actionId?: string;
+};
+
 export type GameSessionHostProps = {
+  review?: SessionReview;
   gameId: string;
   guest: Guest;
   system: SystemStatus | null;

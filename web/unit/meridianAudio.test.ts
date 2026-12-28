@@ -336,7 +336,7 @@ test("cards, spell styles and combat use brief contacts without swept noise", ()
   } as unknown as Instruments;
   const point = {pan: 0, delay: 400};
   const cues: Cue[] = [{bus: "combat", amount: 10, firstStrike: true, from: -.5, ...point}];
-  for (const action of ["tap", "untap", "draw", "mill", "transfer", "land", "enter"] as const) {
+  for (const action of ["tap", "untap", "draw", "mill", "transfer", "leave", "land", "enter"] as const) {
     cues.push({bus: "cards", action, weight: 2, ...point});
   }
   for (const skin of ["arc", "flame", "gold", "grove", "stone", "ice", "void", "star"] as const) {
@@ -344,7 +344,11 @@ test("cards, spell styles and combat use brief contacts without swept noise", ()
       cues.push({bus: "spells", family, skin, ...point});
     }
   }
-  for (const cue of cues) sound(rack, cue, 0, 12);
+  for (const cue of cues) {
+    const before = textures;
+    sound(rack, cue, 0, 12);
+    if (cue.bus === "cards") assert.ok(textures > before, cue.action);
+  }
   assert.ok(textures > 0);
 });
 test("priority, drawing, taps, speech and stale rows cannot trigger music", () => {

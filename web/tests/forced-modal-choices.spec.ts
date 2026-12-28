@@ -221,10 +221,11 @@ async function table(page: Page, preferences: Record<string, JsonValue> = {}, ac
       stack: Record<string, JsonValue>[] = [], battlefield: Record<string, JsonValue>[] = [],
       opponentBattlefield?: Record<string, JsonValue>[], hand: Record<string, JsonValue>[] = [],
       opponentZones?: { life?: number; lib_n: number; gy: Record<string, JsonValue>[]; ex?: Record<string, JsonValue>[];
-        known_hand?: Record<string, JsonValue>[]; counters?: Record<string, number> }, waitForView = true) {
+        known_hand?: Record<string, JsonValue>[]; counters?: Record<string, number> }, waitForView = true,
+      explanations?: Record<string, JsonValue>) {
       status = nextStatus;
       revision++;
-      const state = { game: { id: gameId }, players: {
+      const state = { game: { id: gameId }, ...(explanations ? { action_explanations: explanations } : {}), players: {
         A: { life: 40, in: watching ? 0 : 1, bf: battlefield, ...localZones, ...(watching ? {} : { hand }) },
         B: { life: 40, in: opponentEliminated ? 0 : 1, bf: opponentBattlefield ?? [], ...opponentZones },
         ...(opponentBattlefield ? { C: { life: 40, in: 1 }, D: { life: 40, in: 1 } } : {}),
@@ -5072,6 +5073,80 @@ test("Meridian shows active priority, your turn and your own avatar emotes", asy
   expect(fixture.commands).toHaveLength(0);
 });
 
+for (const width of [1366, 390]) {
+  test("@browser-rules stable hand shortcuts follow current permissions at " + width + "px", async ({ page }) => {
+    await page.setViewportSize({width, height:width === 390 ? 844 : 768});
+    await page.addInitScript(id => localStorage.setItem("np:tabletop:v1:" + id, JSON.stringify({scene:false})), guestId);
+    const fixture = await table(page, {autoPass:false}, "A", "/tabletop");
+    const first = {id:"Captain", n:"First commander", cmd:1, t:"Legendary Creature"};
+    const partner = {id:"Partner", n:"Second commander", cmd:1, t:"Legendary Creature"};
+    const grave = {id:"Return", n:"Graveyard spell"};
+    const exile = {id:"Exiled", n:"Exile spell"};
+    const zones = {cmd:[first,partner,{id:"Map",n:"Dungeon"}], gy:[grave,{id:"Other",n:"Ordinary spell"}],
+      ex:[exile,{id:"Secret",n:"?",fd:1}]};
+    const hints = {Return:{hand_area:"graveyard"}, Exiled:{hand_area:"exile"}};
+    const physical = [{id:"Hand",n:"Physical card"}];
+    function update(decision:Decision|null, visible:Record<string,JsonValue> = hints) {
+      return fixture.publish(decision, "active", [], [], [], physical, undefined, true, visible);
+    }
+    fixture.setLocalZones(zones);
+    fixture.showTurn("A","beginning","upkeep",0);
+    await update(null);
+    const hand = page.getByTestId("tabletop-hand");
+    const outside = hand.locator("[data-zone-offer]");
+    const commander = hand.locator('[data-card-ref="Captain"][data-zone-offer]');
+    await expect(hand).toHaveAttribute("data-hand-count","1");
+    await expect(hand.getByText("Commander",{exact:true})).toBeVisible();
+    await expect(outside).toHaveCount(4);
+    await expect(hand.locator("[data-zone-offer][data-playable]")).toHaveCount(0);
+    await commander.focus();
+    await expect(commander).toHaveAttribute("data-raised","true");
+    await commander.press("Enter");
+    expect(fixture.commands).toHaveLength(0);
+    await commander.press("Escape");
+    await captureChoiceDock(page,"stable-hand-resting-" + width);
+    const initial = await commander.elementHandle();
+    const handSlot = hand.locator("[data-fan-entry=Hand]");
+    const before = await handSlot.boundingBox();
+    fixture.showTurn("A","precombat_main","main",1);
+    const decision: Decision = { id:"live",kind:"priority",actor:"A",sim:0,allow:["cast","pass"],cap:"live",
+      ctx:{},legal_actions:[{id:"pass",action:"pass"},...[first,grave,exile].map(card=>({
+        id:"cast:"+card.id,action:"cast",card:card.id,cost_options:[{id:"normal",requirements:{GENERIC:2}}]
+      }))]};
+    await update(decision);
+    await expect(hand.locator("[data-zone-offer][data-playable]")).toHaveCount(3);
+    await expect(commander).toHaveAttribute("data-castable","true");
+    await expect(commander.getByTestId("card-offer-cost")).toBeAttached();
+    expect(await initial!.evaluate(el => el.isConnected)).toBe(true);
+    if (before) await expect.poll(async () => Math.abs((await handSlot.boundingBox())!.x - before.x)).toBeLessThan(1);
+    await captureChoiceDock(page,"stable-hand-playable-" + width);
+    if (width === 390) {
+      await hand.getByRole("button", {name:"Expand commander offers"}).click();
+      const picker = page.getByRole("dialog", {name:"Playable cards"});
+      await expect(picker.getByRole("button", {name:"First commander"})).toHaveAttribute("data-playable","true");
+      await expect(picker.getByRole("button", {name:"Second commander"})).not.toHaveAttribute("data-playable","true");
+      await picker.getByRole("button", {name:"Close"}).click();
+    }
+    await update({...decision,id:"no-mana",legal_actions:[{id:"pass",action:"pass"}]});
+    await expect(outside).toHaveCount(4);
+    await expect(hand.locator("[data-zone-offer][data-playable]")).toHaveCount(0);
+    await expect(hand.getByTestId("card-offer-cost")).toHaveCount(0);
+    fixture.showPriority("B");
+    await update(null);
+    await expect(outside).toHaveCount(4);
+    await update(null,{});
+    await expect(outside).toHaveCount(2);
+    fixture.setLocalZones({...zones,cmd:[partner]});
+    await update(null,{});
+    await expect(commander).toHaveCount(0);
+    await expect(outside).toHaveCount(1);
+    fixture.watchAsConceded(true);
+    await update(null,{});
+    await expect(hand).toHaveCount(0);
+    expect(fixture.commands).toHaveLength(0);
+  });
+}
+
 test("Meridian separates the castable offer trays from a 100-card hand and puts emotes inside Chat", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
@@ -5103,7 +5178,7 @@ test("Meridian separates the castable offer trays from a 100-card hand and puts 
   const outside = privateHand.getByRole("region", { name: "Playable cards outside your hand" });
   await expect(privateHand).toHaveAttribute("data-hand-count", "100");
   await expect(privateHand.getByText(/100 in hand \+/)).toHaveCount(0);
-  await expect(command.getByText("Command", { exact: true })).toBeVisible();
+  await expect(command.getByText("Commander", { exact: true })).toBeVisible();
   for (const label of ["Adventure", "Foretell", "Graveyard"]) await expect(outside.getByText(label, { exact: true })).toBeVisible();
   const graveyardCards = outside.getByRole("group", { name: "Graveyard" }).getByRole("button");
   await expect(graveyardCards).toHaveCount(2);
@@ -6774,6 +6849,45 @@ test("@browser-rules @T34 avoids deprecated rendering APIs and unsupported paral
   expect(warnings).toEqual([]);
 });
 
+test("@browser-rules @T34 a crowded row makes room before its tokens materialize", async ({ page }, info) => {
+  await page.clock.install();
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
+  const field = page.getByTestId("meridian-field");
+  const previous = [1, 2, 3, 4].map(i => ({ id: "A" + i, n: "Unit " + i, t: "Creature", p: i, q: 2 }));
+  const lands = Array.from({ length: 6 }, (_, i) => ({ id: "L" + i, n: "Plains", t: "Basic Land", tap: 1 }));
+  const tokens = [1, 2, 3].map(i => ({ id: "T" + i, n: "Soldier " + i, t: "Creature", tok: 1, p: 2, q: 2 }));
+  await fixture.publish(null, "active", [], [...previous, ...lands], []);
+  await expect(field).toHaveAttribute("data-field-renderer", "webgl");
+  await expect(field.locator("canvas[data-environment]")).toBeVisible();
+  await field.evaluate(root => {
+    const rows: number[][] = [];
+    (window as Window & { entryRows?: number[][] }).entryRows = rows;
+    function sample() {
+      const cell = (ref: string) => root.querySelector<HTMLElement>('[data-scene-key="' + ref + '"]');
+      const old = cell("A4"), first = cell("T1");
+      if (!old || !first) return;
+      const source = old.getBoundingClientRect(), next = first.getBoundingClientRect();
+      rows.push([Math.round(source.left), Math.round(source.width), Math.round(next.left), Math.round(next.width),
+        Number(first.style.opacity || 1), Number(cell("T3")?.style.opacity || 1)]);
+    }
+    new MutationObserver(sample).observe(root, { childList: true, attributes: true, attributeFilter: ["style"], subtree: true });
+  });
+  fixture.showMotionEvents([{ id: 5, c: "token.create", a: "A", s: "Created three tokens.", pub: true,
+    entry_cues: { v: 1, cards: tokens.map(card => ({ ref: card.id, seat: "A" })) } }]);
+  await publishOnFreshFrames(page, () => fixture.publish(null, "active", [], [...previous, ...tokens, ...lands], []));
+  const read = () => page.evaluate(() => (window as Window & { entryRows?: number[][] }).entryRows!);
+  await expect.poll(async () => (await read()).some(([, , , , first, last]) => first > 0 && last === 0)).toBe(true);
+  await expect.poll(async () => (await read()).at(-1)?.[5]).toBe(1);
+  const rows = await read();
+  expect(new Set(rows.map(([x, width]) => x + "/" + width)).size).toBeGreaterThan(3);
+  expect(rows.some(([, , , , opacity]) => opacity === 0)).toBe(true);
+  expect(rows.filter(([x, width, left, , opacity]) => opacity > 0 && x + width > left + 7)).toEqual([]);
+  await info.attach("crowded-row", { contentType: "application/json", body: JSON.stringify(rows) });
+  expect(fixture.commands).toHaveLength(0);
+});
+
 for (const [style, reducedMotion] of [["neutral", "no-preference"], ["shatter", "no-preference"],
   ["frost", "no-preference"], ["frost", "reduce"]] as const) {
   test("@browser-rules @T34 presents confirmed arrivals with " + style + " and " + reducedMotion, async ({ page }, info) => {
@@ -7001,6 +7115,61 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     await info.attach("public-transfers", { contentType: "application/json", body: JSON.stringify(await samples()) });
   });
 }
+
+test("@browser-rules @T15 public library flights and Battle entry use the live table", async ({ page }, info) => {
+  await page.clock.install();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
+  const field = page.getByTestId("meridian-field");
+  const cards = [1, 2, 3, 4].map(i => ({ id: "A" + i, n: "Relic " + i, t: "Artifact" }));
+  const battle = { id: "A7", n: "Invasion of Zendikar", t: "Battle — Siege", cid: "4b1874af", ctr: { defense: 3 }, protect: "B" };
+  await page.route("**/api/v1/cards/*/image?**", route => route.fulfill({ contentType: "image/svg+xml",
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="976" height="1362"><rect width="976" height="1362" fill="#295549"/></svg>' }));
+  fixture.setLocalZones({ lib_n: 80, ex: [], gy: [] });
+  await fixture.publish(null, "active", [{ ...battle, id: "S1", kind: "spell", ctl: "A" }]);
+  await expect(field).toHaveAttribute("data-field-renderer", "webgl");
+  await expect(field.locator("canvas[data-environment]")).toBeVisible();
+  await field.evaluate(root => {
+    const log = new Set<string>();
+    new MutationObserver(() => {
+      for (const node of root.querySelectorAll<HTMLElement>("[data-outcome-travel], [data-arrival-ref], [data-physical-drop]")) {
+        const d = node.dataset;
+        if (d.physicalDrop) log.add(d.physicalDrop + "/mesh");
+        else if (d.arrivalRef) log.add([d.arrivalRef, d.arrivalMode].join("/"));
+        else log.add([d.outcomeFrom, d.outcomeTo, d.outcomeTravel, node.getAnimations({ subtree: true }).length,
+          node.hasAttribute("data-outcome-ref")].join("/"));
+      }
+      root.setAttribute("data-observed-flights", JSON.stringify([...log]));
+    }).observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-physical-drop"] });
+  });
+  fixture.showMotionEvents([{ id: 1, pub: true, c: "stack.resolve", a: "A", s: "Battle entered.",
+    motion: { v: 1, kind: "stack", ref: "S1", arrival: { ref: battle.id, zone: "bf", seat: "A" } },
+    entry_cues: { v: 1, cards: [{ ref: battle.id, seat: "A" }] } }]);
+  await publishOnFreshFrames(page, () => fixture.publish(null, "active", [], [battle]));
+  await expect(field).toHaveAttribute("data-observed-flights", /A7\/scene/);
+  await expect(field).toHaveAttribute("data-observed-flights", /A7\/mesh/);
+  await expect(field.locator('[data-seat="B"] [data-scene-key="A7"]')).toBeVisible();
+  fixture.setLocalZones({ lib_n: 76, ex: cards, gy: [] });
+  fixture.showMotionEvents(cards.map((_, i) => ({ id: i + 2, pub: true, c: "zone.move", s: "Exiled.",
+    motion: { v: 1, kind: "pile_move", seat: "A", from: "lib", to: "ex" } })));
+  await publishOnFreshFrames(page, () => fixture.publish(null, "active", [], [battle]));
+  await expect(field).toHaveAttribute("data-observed-flights", /lib\/ex\/true\/4\/false/);
+  await expect(field.locator("[data-outcome=pile]")).toHaveCount(0);
+  fixture.setLocalZones({ lib_n: 73, ex: cards, gy: cards.slice(0, 3).map(c => ({ ...c, id: c.id + "0" })) });
+  fixture.showMotionEvents([{ id: 6, pub: true, c: "card.mill", s: "Milled.",
+    motion: { v: 1, kind: "mill", seat: "A", count: 3 } }]);
+  await publishOnFreshFrames(page, () => fixture.publish(null, "active", [], [battle]));
+  await expect(field).toHaveAttribute("data-observed-flights", /lib\/gy\/true\/3\/false/);
+  const opponent = { lib_n: 70, hand_n: 2, gy: [] };
+  await fixture.publish(null, "active", [], [battle], [], [], opponent);
+  fixture.showMotionEvents([{ id: 7, pub: true, a: "B", c: "card.draw", s: "Drew.",
+    motion: { v: 1, kind: "draw", count: 2 } }]);
+  await publishOnFreshFrames(page, () => fixture.publish(null, "active", [], [battle], [], [], { ...opponent, lib_n: 68, hand_n: 4 }));
+  await expect(field).toHaveAttribute("data-observed-flights", /lib\/hand\/true\/2\/false/);
+  await info.attach("library-flights", { contentType: "application/json", body: (await field.getAttribute("data-observed-flights"))! });
+  expect(fixture.commands).toHaveLength(0);
+});
 
 test("@browser-rules @T15 graveyard exiles keep both wells and land one card at a time", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
