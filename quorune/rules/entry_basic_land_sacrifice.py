@@ -21,7 +21,9 @@ ENTRY_LAND_SACRIFICE_DEPENDENCIES = (
 BASIC_LAND_SUBTYPES = frozenset({"plains", "island", "swamp", "mountain", "forest"})
 
 
-def entry_basic_land_sacrifice_descriptor(subtype: str) -> dict[str, object]:
+def entry_basic_land_sacrifice_descriptor(subtype: str, *, requires_untapped: bool = False) -> dict[str, object]:
+    if type(requires_untapped) is not bool:
+        raise ValueError("Entry sacrifice tap restriction must be boolean")
     if type(subtype) is not str or subtype not in BASIC_LAND_SUBTYPES:
         raise ValueError("Entry land sacrifice requires one canonical basic land subtype")
     return {
@@ -29,7 +31,16 @@ def entry_basic_land_sacrifice_descriptor(subtype: str) -> dict[str, object]:
         "schema_version": 1,
         "event": "zone.change",
         "subtype": subtype,
+        **({"requires_untapped": True} if requires_untapped else {}),
     }
+
+
+def _eligible_land(host, card, actor, subtype, requires_untapped):
+    if (card.zone != "battlefield" or card.controller != actor or card.phased_out
+            or (requires_untapped and card.tapped)):
+        return False
+    types, subtypes, _ = host._type_parts(str(host._effective_card_data(card).get("type_line") or ""))
+    return "land" in types and subtype in subtypes
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,8 +50,11 @@ class EntryBasicLandSacrificeChoice:
     incarnation: str
     actor: str
     subtype: str
+    requires_untapped: bool = False
 
     def __post_init__(self) -> None:
+        if type(self.requires_untapped) is not bool:
+            raise ValueError("Entry sacrifice tap restriction must be boolean")
         if any(
             type(value) is not str or not value
             for value in (self.object_id, self.ref, self.incarnation, self.actor, self.subtype)
@@ -49,12 +63,18 @@ class EntryBasicLandSacrificeChoice:
         if self.subtype not in BASIC_LAND_SUBTYPES:
             raise ValueError("Entry land sacrifice choice requires a canonical basic land subtype")
 
-    def to_dict(self) -> dict[str, str]:
-        return _value_record_to_dict(self, __class__)
+    def to_dict(self) -> dict[str, object]:
+        result = _value_record_to_dict(self, __class__)
+        if not self.requires_untapped:
+            del result["requires_untapped"]
+        return result
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, object]) -> "EntryBasicLandSacrificeChoice":
-        if not isinstance(raw, Mapping) or set(raw) != {"object_id", "ref", "incarnation", "actor", "subtype"}:
+        fields = {"object_id", "ref", "incarnation", "actor", "subtype"}
+        if isinstance(raw, Mapping) and raw.get("requires_untapped") is True:
+            fields.add("requires_untapped")
+        if not isinstance(raw, Mapping) or set(raw) != fields:
             raise ValueError("Entry land sacrifice choice fields are closed")
         return cls(**raw)
 
@@ -62,16 +82,14 @@ class EntryBasicLandSacrificeChoice:
         card = host.state.cards.get(self.object_id)
         if (
             card is None
-            or card.phased_out
-            or card.controller != self.actor
+            or card.object_id != self.object_id
             or card.zone != "battlefield"
             or card.ref != self.ref
             or card.logical_object_id != self.incarnation
         ):
             raise ValueError("The selected land sacrifice has left its captured battlefield incarnation")
-        data = host._effective_card_data(card)
-        if self.subtype not in host._type_parts(str(data.get("type_line") or ""))[1]:
-            raise ValueError(f"The selected permanent must still be a {self.subtype.capitalize()}")
+        if not _eligible_land(host, card, self.actor, self.subtype, self.requires_untapped):
+            raise ValueError("The selected permanent no longer meets the entry sacrifice requirements")
         return card
 
 
@@ -112,11 +130,11 @@ class EntryBasicLandSacrificeHandler:
         from ..semantic_runtime.component_registry import exact_fields
         from ..semantic_runtime.context import SemanticNodeError
 
-        exact_fields(
-            descriptor,
-            {"handler_id", "schema_version", "event", "subtype"},
-            field="entry basic land sacrifice replacement",
-        )
+        fields = {"handler_id", "schema_version", "event", "subtype"}
+        untapped = descriptor.get("requires_untapped") is True
+        if untapped:
+            fields.add("requires_untapped")
+        exact_fields(descriptor, fields, field="entry basic land sacrifice replacement")
         subtype = descriptor["subtype"]
         if (
             descriptor["handler_id"] != self.handler_id
@@ -125,7 +143,7 @@ class EntryBasicLandSacrificeHandler:
             or descriptor["event"] != self.event
             or type(subtype) is not str
             or subtype not in BASIC_LAND_SUBTYPES
-            or thaw_value(descriptor) != entry_basic_land_sacrifice_descriptor(subtype)
+            or thaw_value(descriptor) != entry_basic_land_sacrifice_descriptor(subtype, requires_untapped=untapped)
         ):
             raise SemanticNodeError("Entry basic land sacrifice replacement identity changed")
         return subtype
@@ -139,7 +157,9 @@ class EntryBasicLandSacrificeHandler:
         return ()
 
 
-def entry_basic_land_sacrifice_options(host, subject, *, subtype: str, component_id: str) -> tuple[ReplacementEffect, ...]:
+def entry_basic_land_sacrifice_options(
+    host, subject, *, subtype: str, component_id: str, requires_untapped: bool = False,
+) -> tuple[ReplacementEffect, ...]:
     actor = subject.destination_controller
     if actor not in host.state.players:
         return ()
@@ -148,30 +168,30 @@ def entry_basic_land_sacrifice_options(host, subject, *, subtype: str, component
         if object_id == subject.object_id:
             continue
         card = host.state.cards.get(object_id)
-        if card is None or card.phased_out or card.controller != actor:
-            continue
-        data = host._effective_card_data(card)
-        type_parts = host._type_parts(str(data.get("type_line") or ""))
-        if subtype in type_parts[1]:
+        if card is not None and _eligible_land(host, card, actor, subtype, requires_untapped):
             candidates.append(card)
     conditions = {
         "destination": {"eq": "battlefield"},
         "object_ref": {"eq": subject.object_ref},
         ENTRY_LAND_SACRIFICE_FIELD: {"eq": None},
     }
+    # A tap can remove an offer and move a different land into its index.
+    # Bind the new restriction to a public battlefield ref and zone timestamp.
     choices = [
         (
             EntryBasicLandSacrificeChoice(
-                card.object_id, card.ref, card.logical_object_id, actor, subtype,
+                card.object_id, card.ref, card.logical_object_id, actor, subtype, requires_untapped,
             ).to_dict(),
             f"Sacrifice {card.printed_name} ({card.ref})",
+            f"{card.ref}:{card.zone_timestamp}" if requires_untapped else None,
         )
         for card in sorted(candidates, key=lambda item: item.ref)
     ]
-    choices.append(("decline", "Decline and put this land into its owner's graveyard"))
+    choices.append(("decline", "Decline and put this land into its owner's graveyard",
+                    "decline" if requires_untapped else None))
     return tuple(
         ReplacementEffect(
-            effect_id=f"{ENTRY_LAND_SACRIFICE_HANDLER}:{subject.object_ref}:{component_id}:{index}",
+            effect_id=f"{ENTRY_LAND_SACRIFICE_HANDLER}:{subject.object_ref}:{component_id}:{key or index}",
             source_id=subject.object_ref,
             event_kind="zone.change",
             replacement_class=ReplacementClass.OTHER,
@@ -186,7 +206,7 @@ def entry_basic_land_sacrifice_options(host, subject, *, subtype: str, component
                 ),
             ),
         )
-        for index, (selection, label) in enumerate(choices)
+        for index, (selection, label, key) in enumerate(choices)
     )
 
 
@@ -222,5 +242,6 @@ def collect_entry_basic_land_sacrifice_effects(host, subjects, *, prospective_ob
                 subtype = handler.validate(descriptor)
                 effects.extend(entry_basic_land_sacrifice_options(
                     host, subject, subtype=subtype, component_id=f"{program.key}:{index}",
+                    requires_untapped=descriptor.get("requires_untapped", False),
                 ))
     return tuple(effects)

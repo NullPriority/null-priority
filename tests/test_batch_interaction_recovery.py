@@ -185,6 +185,8 @@ class BatchInteractionRecoveryTests(unittest.TestCase):
     def test_original_promoted_leaves_keep_unrepresented_siblings_closed_at_admission(self):
         data = json.loads((ROOT / 'tests/fixtures/batch-interaction-recovery-cards.json').read_text(encoding='utf-8'))
         promoted_boundaries = {
+            'Balduvian Trading Post': ('fixture:multiple-untapped-mountain-entry',
+                                       'an untapped Mountain', 'two untapped Mountains'),
             'Roadside Assistance': ('fixture:roadside-variable-pilot-power', '2 greater.',
                                     'X greater, where X is the number of Vehicles you control.'),
             "Crater's Claws": ('fixture:changed-subject-in-x-damage', 'instead', 'to each opponent instead'),
