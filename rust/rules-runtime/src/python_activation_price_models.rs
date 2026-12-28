@@ -315,8 +315,20 @@ fn serialized_modifier<'py>(value: &Value<'py>, family: &str) -> PyResult<Value<
     Ok(wire.into_any())
 }
 
+fn distinct_land_names(quantity: &Value<'_>) -> PyResult<bool> {
+    Ok(quantity.getattr("schema_version")?.eq(2)?
+        && enum_is(
+            &quantity.getattr("reduction")?,
+            CHAR,
+            "CharacteristicQuantityReduction",
+            "DISTINCT_PUBLIC_NAMES",
+        )?
+        && quantity
+            .getattr("query")?
+            .eq(attr(quantity.py(), CHAR, "DISTINCT_LAND_NAMES_QUERY")?)?)
+}
+
 fn local_authority(quantity: &Value<'_>) -> PyResult<()> {
-    let py = quantity.py();
     for class in [
         "ConditionalActivationReduction",
         "AbilityLocalPublicManaAdjustment",
@@ -356,15 +368,17 @@ fn local_authority(quantity: &Value<'_>) -> PyResult<()> {
     let filter = quantity.getattr("query")?;
     if scope(quantity, "CONTROLLER_ZONE")? && !filter.is_none() {
         let zones = filter.getattr("zones")?;
-        if (version.eq(1)? && (zones.eq(("battlefield",))? || zones.eq(("graveyard",))?))
-            || (version.eq(2)?
-                && !truth(&quantity.getattr("exclude_source")?)?
-                && quantity.getattr("reduction")?.is(&attr(
-                    py,
-                    CHAR,
-                    "CharacteristicQuantityReduction",
-                )?
-                .getattr("DISTINCT_BASIC_LAND_TYPES")?))
+        if version.eq(1)? && (zones.eq(("battlefield",))? || zones.eq(("graveyard",))?) {
+            return Ok(());
+        }
+        if version.eq(2)?
+            && !truth(&quantity.getattr("exclude_source")?)?
+            && (enum_is(
+                &quantity.getattr("reduction")?,
+                CHAR,
+                "CharacteristicQuantityReduction",
+                "DISTINCT_BASIC_LAND_TYPES",
+            )? || distinct_land_names(quantity)?)
         {
             return Ok(());
         }
@@ -680,10 +694,14 @@ fn local_dependencies<'py>(reduction: &Value<'py>, zone: &Value<'py>) -> PyResul
         );
     }
     if obj_is(reduction, CHAR, "CharacteristicQuantitySpec")? && zone.eq("battlefield")? {
-        return tuple(
-            py,
-            &[attr(py, MODEL, "ABILITY_LOCAL_MANA_REDUCTION_CAPABILITY")?],
-        );
+        let local = attr(py, MODEL, "ABILITY_LOCAL_MANA_REDUCTION_CAPABILITY")?;
+        if distinct_land_names(reduction)? {
+            return tuple(
+                py,
+                &[local, attr(py, CHAR, "DISTINCT_PUBLIC_NAMES_CAPABILITY")?],
+            );
+        }
+        return tuple(py, &[local]);
     }
     let mut caps = vec![basic];
     let raw = reduction.call_method0("to_dict")?;

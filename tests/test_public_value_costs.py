@@ -12,6 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from inherited_composition_fixture import SelectedCatalogFixture
 import test_job_select as actions
 import test_public_target_spell_costs as cast_actions
 import test_boast_restrictions as boast_actions
@@ -622,6 +623,149 @@ class PublicValueCostNativeTests(unittest.TestCase):
                     self.assertIn('capability:undeclared_runtime_dependency:' + cap, binding['blockers'])
         self.assertEqual({PUBLIC_SOURCE_POWER_COST_CAPABILITY, PUBLIC_QUANTITY_ACTIVATION_COST_CAPABILITY,
             'activation.boast.fixed_restrictions'}, checked)
+
+
+class DistinctLandActivationTests(SelectedCatalogFixture, unittest.TestCase):
+    activation = PublicValueCostNativeTests.activation
+
+    def setUp(self):
+        self.use_selected_catalog()
+
+    def test_named_land_discount_is_typed_bounded_and_rechecked_at_binding(self):
+        from quorune.activation_cost_modifiers import ability_local_mana_reduction_from_dict
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.characteristic_fragments import (
+            DISTINCT_DEMON_NAMES_QUERY, DISTINCT_LAND_NAMES_QUERY, DISTINCT_PUBLIC_NAMES_CAPABILITY,
+        )
+        from quorune.replacement.immutable import thaw_value
+
+        card = self.db.lookup("Astute Terraformer", fuzzy=False)
+        self.assertEqual("c5a7a82e-3c13-4fa1-8bf5-bb85b2890f75", card.oracle_id)
+        self.assertEqual(("{1}{G}", "2", "2"), (card.mana_cost, card.power, card.toughness))
+        self.assertTrue(any("count each land you control once" in r.comment for r in self.db.rulings(card)))
+        self.assertEqual(
+            "Strange new worlds — {6}: This creature gets +2/+2 until end of turn. "
+            "This ability costs {X} less to activate, where X is the number of differently named lands "
+            "you control. Activate only once each turn.", card.oracle_text,
+        )
+        opts = dict(capability_registry=self.registry, capability_profile="commander_review")
+        ir = compile_oracle_card(card, **opts)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(card.oracle_text, card.oracle_text[node.span.start:node.span.end])
+        self.assertEqual("once_per_turn", node.cost["activation_limit"])
+        self.assertIn("activation.usage.once_per_turn", node.capability_dependencies)
+        raw = thaw_value(node.cost[ABILITY_LOCAL_MANA_REDUCTION_FIELD])
+        self.assertEqual((2, "distinct_public_names"), (raw["schema_version"], raw["reduction"]))
+        self.assertEqual(DISTINCT_LAND_NAMES_QUERY.to_dict(), raw["query"])
+        self.assertEqual(raw, ability_local_mana_reduction_from_dict(raw).to_dict())
+        for changes in ({"query": DISTINCT_DEMON_NAMES_QUERY.to_dict()}, {"multiplier": 2},
+                        {"exclude_source": True}, {"schema_version": 1}, {"offset": 1}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                ability_local_mana_reduction_from_dict({**raw, **changes})
+        for old, new in (("lands you control", "lands your opponents control"),
+                         ("differently named lands", "differently named creatures"),
+                         ("{X} less", "{X} more")):
+            changed = replace(card, oracle_text=card.oracle_text.replace(old, new))
+            self.assertNotEqual("exact", compile_oracle_card(changed, **opts).status)
+
+        game = self.session(118_861_020)
+        source = self.add(game.engine, card.name)
+        self.assert_closed(game, source)
+        program, = (p for p in game.engine.semantics.programs_for_oracle(card.oracle_id) if p.event == "activate")
+        self.assertTrue(game.engine.semantic_program_is_current_trusted(program))
+        for cap in (ABILITY_LOCAL_MANA_REDUCTION_CAPABILITY, DISTINCT_PUBLIC_NAMES_CAPABILITY):
+            self.assertIn(cap, node.capability_dependencies)
+            self.assertIn(cap, program.capability_dependencies)
+            deps = tuple(value for value in program.capability_dependencies if value != cap)
+            changed = replace(program, capability_dependencies=deps,
+                              capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+            result = bind_semantic_program_runtime(
+                changed, capability_registry=self.registry, profile="commander_review",
+            )
+            self.assertFalse(result["strict"])
+            self.assertIn("capability:undeclared_runtime_dependency:" + cap, result["blockers"])
+
+    def test_named_land_price_changes_on_land_play_and_once_per_turn_is_per_source(self):
+        from optional_result_followup_fixture import OptionalResultFollowupFixture
+
+        game = self.session(118_861_021)
+        source = self.add(game.engine, "Astute Terraformer", zone="hand")
+        other = self.add(game.engine, "Astute Terraformer", ref="second-terraformer")
+        self.add(game.engine, "Forest", ref="forest-one")
+        self.add(game.engine, "Forest", ref="forest-two")
+        self.add(game.engine, "Island")
+        self.add(game.engine, "Swamp", seat="C")
+        land = self.add(game.engine, "Mountain", zone="hand")
+        private = self.add(game.engine, "Unsummon", seat="D", zone="hand", ref="concealed-response")
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 7, "G": 1})
+        scenario.accepted_action(self, game.act, "pilot:A", {
+            "action_id": self.action(game, "A", source)["id"], "pay": "manual", "payment": {"C": 1, "G": 1},
+        })
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({"GENERIC": 4}, self.activation(game, source)["cost_summary"]["m"])
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        play = next(row for row in actions if row.get("card") == land.ref and row.get("kind") != "cast")
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": play["id"]})
+        self.priority(game, "A")
+        offer = self.activation(game, source)
+        self.assertEqual({"GENERIC": 3}, offer["cost_summary"]["m"])
+        command = {"action_id": offer["id"], "pay": "manual", "payment": {"C": 3}}
+        before = authoritative_state_hash(game.state)
+        for pilot, invalid in (("B", command), ("A", {**command, "payment": {"C": 2}})):
+            scenario.rejected_action(self, game.act, "pilot:" + pilot, invalid)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        balance = game.state.players["A"].mana_pool["C"]
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertEqual(balance - 3, game.state.players["A"].mana_pool["C"])
+        self.assertEqual(source.object_id, game.state.stack[-1].source_object_id)
+
+        def stats(card):
+            return tuple(game.engine._numeric_stat(card.object_id, stat) for stat in ("power", "toughness"))
+
+        self.assertEqual((2, 2), stats(source))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((4, 4), stats(source))
+        self.assertEqual((2, 2), stats(other))
+        self.assertIsNotNone(self.activation(game, other))
+        self.assertIsNone(self.activation(game, source))
+        before = authoritative_state_hash(game.state)
+        scenario.rejected_action(self, game.act, "pilot:A", command)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        for seat in "ABC":
+            self.assertNotIn(private.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+        OptionalResultFollowupFixture.finish_turn(self, game)
+        self.assertEqual("B", game.state.active_player)
+        self.assertEqual((2, 2), stats(source))
+        self.priority(game, "A")
+        next_offer = self.activation(game, source)
+        self.assertEqual({"GENERIC": 3}, next_offer["cost_summary"]["m"])
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": next_offer["id"], "pay": "auto"})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((4, 4), stats(source))
+        self.replay(game, load=True)
+
+    def test_named_land_discount_floors_at_zero_and_lost_source_cannot_pump_another(self):
+        game = self.session(118_861_022)
+        source = self.add(game.engine, "Astute Terraformer")
+        other = self.add(game.engine, "Astute Terraformer", ref="other-object")
+        for name in ("Plains", "Island", "Swamp", "Mountain", "Forest", "Wastes", "Terramorphic Expanse"):
+            self.add(game.engine, name)
+        bounce = self.add(game.engine, "Unsummon", zone="hand", seat="B")
+        self.add(game.engine, "Island", seat="B", ref="response-island")
+        scenario.prepare_checkpoint(self, game, source)
+        offer = self.activation(game, source)
+        self.assertEqual({}, offer["cost_summary"]["m"])
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
+        self.assertFalse(any(game.state.cards[oid].tapped for oid in game.state.players["A"].zones["battlefield"]))
+        self.cast_for(game, "B", bounce, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((2, 2), tuple(game.engine._numeric_stat(other.object_id, stat)
+                                      for stat in ("power", "toughness")))
+        self.replay(game, load=True)
 
 
 if __name__ == '__main__': unittest.main()

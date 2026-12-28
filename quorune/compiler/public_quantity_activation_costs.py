@@ -10,6 +10,7 @@ from ..activation_cost_modifiers import (FixedActivationCostModifierSpec, ACTIVA
     ConditionalActivationReduction, OpponentControlledActivationReduction,
     AbilityLocalPublicManaAdjustment, AbilityLocalRadReduction, ability_local_reduction_origin_is_supported,
     validate_ability_local_mana_reduction)
+from ..activation_usage import ActivationLimit
 from ..characteristic_fragments import CharacteristicQuantityScope, CharacteristicQuantitySpec
 from ..continuous_conditions import FixedPublicStateConditionKind, FixedPublicStateConditionSpec
 from ..rules.public_value_costs import public_value_cost_dependencies
@@ -20,7 +21,7 @@ from .public_value_costs import source_power_cost_metric
 from .public_state_queries import fixed_battlefield_query_subject, fixed_public_state_condition
 from .activation_cost_modifier_templates import _modifier_subject
 from .public_characteristic_aggregates import public_characteristic_aggregate
-from .query_characteristic_templates import query_characteristic_quantity
+from .query_characteristic_templates import query_characteristic_quantity, query_characteristic_value
 from ..util import mana_cost_to_vector
 from ..replacement.immutable import FrozenMap
 from ..activation_target_values import TargetActivationReduction
@@ -45,7 +46,7 @@ def _activation_discount_quantity(text, *, source_name):
     return CharacteristicQuantitySpec(scope=CharacteristicQuantityScope.CONTROLLER_ZONE, query=query)
 
 
-def _activation_discount_operand(match, *, source_name):
+def _activation_discount_operand(match, *, source_name, activation_limit):
     printed = match['mana'].upper()
     amount = printed[1:-1] if re.fullmatch(r'\{(?:[1-9][0-9]*|X)\}', printed) else None
     if match['direction'].casefold() == 'less':
@@ -66,6 +67,9 @@ def _activation_discount_operand(match, *, source_name):
     if match['count'] is not None and amount == '1':
         return _activation_discount_quantity(match['count'], source_name=source_name)
     if match['aggregate'] is not None and amount == 'X':
+        if (activation_limit is ActivationLimit.ONCE_PER_TURN
+                and match['aggregate'].casefold() == 'the number of differently named lands you control'):
+            return query_characteristic_value(match['aggregate'], source_name=source_name)
         scalar = public_characteristic_aggregate(match['aggregate'])
         return scalar.aggregate if scalar is not None else None
     text = match['condition'] or match['turn']
@@ -103,7 +107,9 @@ def compile_ability_local_mana_reduction(ability, *, source_name):
         return ability
     match, = matches
     try:
-        reduction = _activation_discount_operand(match, source_name=source_name)
+        reduction = _activation_discount_operand(
+            match, source_name=source_name, activation_limit=ability.activation_limit,
+        )
         validate_ability_local_mana_reduction(reduction)
     except ValueError:
         return ability
