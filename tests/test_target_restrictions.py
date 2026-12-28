@@ -236,6 +236,81 @@ class ExclusiveAuraTests(SelectedCatalogFixture, unittest.TestCase):
                                          capability_profile="commander_review")
             self.assertNotEqual("exact", denied.status)
 
+    def test_live_attachment_authority_is_required_by_the_bound_program(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.target_restrictions import (
+            OTHER_AURA_EXCLUSION_CAPABILITY, TARGET_RESTRICTION_CAPABILITY, TARGET_RESTRICTION_HANDLER,
+        )
+        from test_controller_creature_keyword_absence import register_card
+
+        for name, exclusive in (("Anti-Magic Aura", True), ("Spectral Shield", False)):
+            with self.subTest(name=name):
+                registered, semantics = register_card(self.db, self.registry, name)
+                self.assertTrue(registered["strict_capability_ready"], registered["blockers"])
+                self.assertEqual("capability_closed", registered["trust_basis"])
+                record = self.db.lookup(name, fuzzy=False)
+                program, = (p for p in semantics.programs_for_oracle(record.oracle_id)
+                            if any(h["handler_id"] == TARGET_RESTRICTION_HANDLER for h in p.handlers))
+                bound = bind_semantic_program_runtime(
+                    program, capability_registry=self.registry, profile="commander_review",
+                )
+                self.assertTrue(bound["strict"], bound["blockers"])
+                self.assertFalse(bound["compatibility_path"])
+                self.assertIn(TARGET_RESTRICTION_CAPABILITY, program.capability_dependencies)
+                self.assertEqual(exclusive, OTHER_AURA_EXCLUSION_CAPABILITY in program.capability_dependencies)
+                self.assertEqual(exclusive, OTHER_AURA_EXCLUSION_CAPABILITY in bound["required_registered_capabilities"])
+                if not exclusive:
+                    continue
+                remaining = tuple(c for c in program.capability_dependencies if c != OTHER_AURA_EXCLUSION_CAPABILITY)
+                closure = self.registry.closure(remaining, profile="commander_review")
+                self.assertTrue(closure.to_dict()["trusted"])
+                stripped = replace(program, capability_dependencies=remaining, capability_closure=closure.to_dict())
+                denied = bind_semantic_program_runtime(
+                    stripped, capability_registry=self.registry, profile="commander_review",
+                )
+                self.assertFalse(denied["strict"])
+                self.assertIn("capability:undeclared_runtime_dependency:" + OTHER_AURA_EXCLUSION_CAPABILITY,
+                              denied["blockers"])
+
+    def test_verified_live_attachment_withdrawal_preserves_ordinary_auras(self):
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.target_restrictions import OTHER_AURA_EXCLUSION_CAPABILITY
+        from test_controller_creature_keyword_absence import register_card
+
+        baseline, semantics = register_card(self.db, self.registry, "Anti-Magic Aura")
+        self.assertTrue(baseline["strict_capability_ready"], baseline["blockers"])
+        record = self.db.lookup("Anti-Magic Aura", fuzzy=False)
+        program, = (p for p in semantics.programs_for_oracle(record.oracle_id)
+                    if OTHER_AURA_EXCLUSION_CAPABILITY in p.capability_dependencies)
+        rows = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        next(row for row in rows["capabilities"] if row["id"] == OTHER_AURA_EXCLUSION_CAPABILITY).update(
+            status="blocked", blockers=["Independent live Aura exclusion withdrawal"],
+        )
+        withdrawn = build_verified_capability_registry(rows)
+        closure = withdrawn.closure((OTHER_AURA_EXCLUSION_CAPABILITY,), profile="commander_review")
+        self.assertIn("status:" + OTHER_AURA_EXCLUSION_CAPABILITY + ":blocked", closure.blockers)
+        self.assertFalse(any("unverified" in reason for reason in closure.blockers))
+        denied = bind_semantic_program_runtime(
+            program, capability_registry=withdrawn, profile="commander_review",
+        )
+        self.assertFalse(denied["strict"])
+        self.assertIn("capability:closure_untrusted", denied["blockers"])
+        card, _ = register_card(self.db, withdrawn, record.name)
+        self.assertFalse(card["strict_capability_ready"])
+        for name in ("Spectral Shield", "Pacifism"):
+            control, _ = register_card(self.db, withdrawn, name)
+            self.assertTrue(control["strict_capability_ready"], control["blockers"])
+
+    def test_omitted_live_attachment_check_is_detected_by_an_existing_aura(self):
+        from unittest.mock import patch
+
+        with patch("quorune.aura.runtime.other_aura_prohibited", return_value=False) as omitted:
+            with self.assertRaisesRegex(AssertionError, "graveyard.*battlefield"):
+                self.test_other_aura_falls_off_both_players_spells_fail_and_abilities_remain_legal()
+            self.assertTrue(omitted.called)
+
     def test_other_aura_falls_off_both_players_spells_fail_and_abilities_remain_legal(self):
         game, source, body, private = self.board(303441)
         prior = self.add(game.engine, "Pacifism", zone="hand")

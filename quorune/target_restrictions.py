@@ -12,6 +12,7 @@ from .turn_creature_target_prohibition_model import current_turn_creature_target
 
 
 TARGET_RESTRICTION_CAPABILITY='target.prohibition.fixed_source_quality'
+OTHER_AURA_EXCLUSION_CAPABILITY = 'attachment.aura.excludes_other_auras'
 TARGET_RESTRICTION_HANDLER='ability.static.target-prohibition.v1'
 
 

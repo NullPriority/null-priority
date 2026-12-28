@@ -3,7 +3,10 @@ from __future__ import annotations
 """Source-spanned fixed spell/ability targeting prohibitions."""
 
 from . import regex_working_set as re
-from ..target_restrictions import TargetRestrictionSpec,TARGET_RESTRICTION_HANDLER,TARGET_RESTRICTION_CAPABILITY
+from ..target_restrictions import (
+    OTHER_AURA_EXCLUSION_CAPABILITY, TARGET_RESTRICTION_CAPABILITY,
+    TARGET_RESTRICTION_HANDLER, TargetRestrictionSpec,
+)
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.source_references import SourceReferenceSpec
 from .static_runtime_nodes import runtime_handler_node
@@ -62,7 +65,7 @@ def target_restriction_node(*,node_id,line,material_line,span,source_name,card_t
     if any(spec.excludes_other_auras for spec in specs):
         if 'enchantment' not in card_types:
             return None
-        capabilities += ('attachment.aura.simple_object',)
+        capabilities += ('attachment.aura.simple_object', OTHER_AURA_EXCLUSION_CAPABILITY)
     descriptor=descriptor_envelope(
         TARGET_RESTRICTION_HANDLER,
         'characteristics.evaluate',

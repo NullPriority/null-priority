@@ -3,7 +3,10 @@ from __future__ import annotations
 """Fixed targeting prohibitions in the existing static component registry."""
 
 from dataclasses import dataclass
-from ..target_restrictions import TargetRestrictionSpec,TARGET_RESTRICTION_HANDLER,TARGET_RESTRICTION_CAPABILITY
+from ..target_restrictions import (
+    OTHER_AURA_EXCLUSION_CAPABILITY, TARGET_RESTRICTION_CAPABILITY,
+    TARGET_RESTRICTION_HANDLER, TargetRestrictionSpec,
+)
 from .component_registry import exact_fields
 from .context import SemanticNodeError
 
@@ -28,5 +31,12 @@ class TargetRestrictionHandler:
                 raise ValueError('The attached spell and Aura restriction requires one complete predicate')
             return specs
         except (ValueError,TypeError) as exc:raise SemanticNodeError(str(exc)) from exc
+
+    def required_capabilities(self, descriptor):
+        """Recover live Aura authority from the validated static predicate at binding."""
+        specs = self.validate(descriptor)
+        if any(spec.excludes_other_auras for spec in specs):
+            return (*self.capability_dependencies, OTHER_AURA_EXCLUSION_CAPABILITY)
+        return self.capability_dependencies
 
     def lower(self,value,context):self.validate(value);return ()
