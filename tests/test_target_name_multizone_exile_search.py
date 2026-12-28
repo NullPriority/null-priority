@@ -436,3 +436,9 @@ class TargetNameMultizoneExileSearchTests(SelectedCatalogFixture, unittest.TestC
                 changed = replace(card, oracle_text=card.oracle_text.replace(needle, substitute))
                 result = compile_oracle_card(changed, capability_registry=self.registry, capability_profile=PROFILE)
                 self.assertNotEqual("exact", result.status)
+
+        self.use_selected_catalog()
+        selected = self.session(61599036)
+        crumble = self.add(selected.engine, "Crumble to Dust", zone="hand")
+        with self.subTest(card=crumble.printed_name):
+            self.assert_name_search_authority(selected, crumble, "nonbasic land", any_number=True)
