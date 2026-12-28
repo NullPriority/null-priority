@@ -166,6 +166,13 @@ def target_controller_search_prefix_matches(effect: Mapping[str, Any]) -> bool:
 
 
 def target_controller_zone_result_prefix_matches(effect: Mapping[str, Any]) -> bool:
+    # A creature can remain on the battlefield for the controller result.
+    # Only the ordinary single-target damage instruction establishes that link.
+    if isinstance(effect, Mapping) and effect.get("op") == "damage":
+        amount = effect.get("amount")
+        return type(amount) is int and amount > 0 and effect == {
+            "op": "damage", "source": "$source", "target": "$target.0", "amount": amount,
+        }
     return (
         isinstance(effect, Mapping)
         and effect.get("card") == "$target.0"
@@ -272,6 +279,8 @@ def _target_controller_search_program(
 def _target_controller_fixed_result_program(
     clauses: tuple[str, ...] | None,
     compile_component: ComponentCompiler,
+    *,
+    damage_prefix: bool = False,
 ) -> BoundEffectProgramTemplate | None:
     if clauses is None or (match := _TARGET_CONTROLLER_FIXED_RESULT.fullmatch(clauses[1])) is None:
         return None
@@ -281,6 +290,7 @@ def _target_controller_fixed_result_program(
         first[0] is None or not _public_single_target(schema)
         or schema["categories"] != ["permanent"] or schema.get("up_to")
         or len(first[1]) != 1 or not target_controller_zone_result_prefix_matches(first[1][0])
+        or (first[1][0]["op"] == "damage") != damage_prefix
         or (match["opponent"] is not None and schema.get("controller_relation") != "opponent")
         or (match["kind"] and not _target_type_is_guaranteed(schema, match["kind"].casefold()))
     ):
@@ -325,6 +335,15 @@ def _returned_creature_copy_tail(first, clause, compile_component):
 
 
 def _shared_damage_controller_program(text: str, compile_component: ComponentCompiler):
+    life_loss = re.fullmatch(
+        r"(?P<first>.+? deals [1-9][0-9]* damage to target creature) and "
+        r"(?P<result>that creature['’]s controller loses [1-9][0-9]* life\.)",
+        text.strip(), re.IGNORECASE,
+    )
+    if life_loss is not None:
+        return _target_controller_fixed_result_program(
+            (life_loss["first"] + ".", life_loss["result"]), compile_component, damage_prefix=True,
+        )
     match = re.fullmatch(
         r"(?P<source>.+?) deals (?P<first>[1-9][0-9]*) damage to (?P<target>target [^.]+?) "
         r"and (?P<second>[1-9][0-9]*) damage to that "
