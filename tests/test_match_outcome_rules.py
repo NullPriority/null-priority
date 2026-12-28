@@ -13,7 +13,7 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture, SelectedCatalogFixture
 from public_state_action_support import PublicStateActionFixture
-from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+from runtime_assertion_support import advance_journey_until, assert_rejected_action_preserves_state_hash
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.engine import TURN_STEPS
 from quorune.oracle_ir import compile_oracle_card
@@ -512,6 +512,10 @@ class EmptyResourceUpkeepWinTests(SelectedCatalogFixture, unittest.TestCase):
         permission = self.add(game.engine, "Vedalken Orrery")
         removal = self.add(game.engine, "Disenchant", seat="B", zone="hand")
         game.state.players["B"].mana_pool.update({"W": 1, "C": 1})
+        # The turn scheduler uses the normal-turn anchor, not just active_player.
+        game.state.last_normal_turn_player = "D"
+        if game.state.current_turn is not None:
+            game.state.current_turn = replace(game.state.current_turn, player="D")
         scenario.prepare_checkpoint(self, game, source, permission, removal, active="D", actor="A",
                                     mana={"W": 2, "C": 4})
         command = {"action_id": "cast:" + source.ref, "pay": "auto"}
@@ -524,7 +528,8 @@ class EmptyResourceUpkeepWinTests(SelectedCatalogFixture, unittest.TestCase):
         self.resolve_top(game)
         self.assertFalse(game.state.game_over)
         self.assertFalse(game.state.stack)
-        self.until(game, lambda s: s.state.active_player == "A" and s.state.step == "upkeep")
+        advance_journey_until(self, game, lambda s: s.state.step == "upkeep")
+        self.assertEqual("A", game.state.active_player)
         trigger, = game.state.stack
         self.assertEqual(("A", source.object_id), (trigger.controller, trigger.source_object_id))
         game = self.replay(game, load=True)
