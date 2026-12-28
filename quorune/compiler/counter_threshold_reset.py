@@ -49,12 +49,14 @@ def _source_reward(text, card_name):
         full = ref.full_name.casefold()
         leading, join, title = full.partition(" and the ")
         if join and leading and title:
+            # Only the coordinated short name needs special handling. Ordinary
+            # self references belong to the fixed counter event compiler.
+            if text == _DRAW.format(leading):
+                return _draw_placement(text, leading)
             names.extend((full, leading))
         else:
             names.extend(name.casefold() for name in ref.display_names)
     for name in names:
-        if text == _DRAW.format(name):
-            return _draw_placement(text, name)
         if text == _CROSSING.format(name):
             return (DRAW_GAIN_TEMPLATE, COUNTER_TRANSITION_EVENT, source_counter_ordinal_condition("+1/+1", 10),
                     threshold_draw_gain_effects(), DRAW_GAIN_DEPENDENCIES)

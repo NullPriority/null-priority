@@ -46,6 +46,101 @@ Use failures and their zero-based indexes in cards to contact affected writers. 
 
 ## First-pass checks
 
+### Check the submitted bytes and actual data source
+
+Before scheduling a class, parse each changed Python file from raw bytes in
+the receiving checkout. Record the path and first bad byte on failure. Two
+independent submissions passed whitespace checks but carried a Windows em
+dash in otherwise UTF-8 source. Preserve the original diff, correct the text
+and check the assembled bytes before collection.
+
+Trace each class through setup to the database opened by the engine. Record
+the catalog digest, fixture inputs and the identities of the loaded cards,
+faces and rulings. Use the repository fixture reader for compact records
+and check the schema before building SQLite. For a pinned run supply
+`QUORUNE_PINNED_CARD_DB` and the matching `QUORUNE_PINNED_ORACLE_SHA256`
+from the verified snapshot together. Fail a requested pinned witness if its
+source is missing or falls back to constructed rows. An export from the
+verified source can populate an isolated test database. Record the separate
+compact check against the compact payload.
+
+In separate five-card and ten-card trials, both environment labels passed
+while class setup still selected a private fixture. Keep those results as
+fixture evidence. Check the actual records and the default registry's binding
+and server preflight before seeking whole-card approval. Compare each changed
+clause with the declared capability inputs and exclusions. A strict binding
+flag alone missed exclusions in both trials.
+
+For each gameplay method in each lane, follow inherited setup and instance
+overrides to the effective database. Where the ownership check requires a
+direct class assignment, make it explicit in setup. Assert the selected file
+with `samefile` and check that registration, the live engine and the reloaded
+session use that database. For a verified export or a reopened connection,
+verify the source mapping and loaded records. Match the original Oracle ID,
+face, rulings and bound program through replay. A preflight can read the
+selected catalog while the game still uses private rows.
+
+Direct checks found unresolved dynamic lookups in two submissions. Run
+`scripts/quick_gate.py --validate-compact-lookups` for the changed test
+modules before scheduling expensive paired runs. Trace helper arguments
+through callers, class constants and inherited setup. Check the exact
+source and symbol, the union of card names or Oracle IDs, and the fixtures
+that supply those records. Repeat that check after repairs. The full
+dependency check covers a wider set of modules.
+
+Use the [controller's input records](controller.md#applying-a-decision)
+to select the catalog. Set `MTG_CARD_DB` for every lane and clear inherited
+pinned settings for compact runs. For pinned runs, direct both database
+selectors to the same file. Otherwise, `common.DB_PATH` and
+`resolve_pinned_card_db()` can lead two classes to different catalogs.
+Recheck both catalog digests when joining resumed receipts. If SQLite
+has pending journal data, verify a consistent snapshot before using a
+file digest to identify the data tested.
+
+Separate receipts for stock binding or refusal, gameplay, replay and fixture
+or synthetic controls. Mark any registry substitutions even on real data.
+A diagnostic game cannot establish stock admission. Attribute coverage only
+to the methods and ordered cases observed in each lane.
+
+Keep worker, supervisor and postcheck outcomes separate. If a reader fails,
+preserve the failed check and original receipts. Verify the reader change
+against the task schema and reconcile unchanged evidence by task identity,
+including ordered cases, under the same source and input pins. Record the
+correction separately. Missing evidence or changed execution inputs require
+a fresh affected run.
+
+### Compare compiler and production evidence
+
+Keep the direct compiler artifact and the registered CardProgram with
+their own versions, provenance and fingerprints. The ten-card review found
+different fingerprints on every original because the server adapted
+registered semantic groups. The compiler and server still agreed on all
+18 abilities. Compare source spans, Oracle and ruling hashes, ordered
+effects, dependency closures and actual bindings. Recompute each fingerprint
+through its own serializer. Reject any unexplained difference.
+
+For a shared dependency withdrawal, keep the graph valid by blocking just
+the selected owner in a verified test fixture. Require an exact positive
+first, the named blocker after withdrawal and an unaffected control. Two
+cohorts exposed setup errors when removal left aggregate references dangling.
+A fixture exception cannot prove the engine refused an action.
+
+Recompute the closure from the declared dependencies and registry for each
+profile. Confirm the named denial. Assert separately that the constructor
+rejects trusted semantics with a blocked closure. Then bind the original
+trusted program under the denied profile and require both
+`capability:closure_binding_mismatch` and `capability:closure_untrusted`.
+Bind a valid provisional program with the recomputed denied closure under
+that same profile. Require the untrusted blocker without a mismatch.
+
+Record a test's exit code separately from any log viewer's exit. A pause
+can leave some tasks complete and others in setup. Keep the original attempt
+and its terminal status. Use only an explicitly supported same-input
+checkpoint for resumption. When that is unavailable, seal a fresh attempt
+and retain earlier timings for scheduling.
+
+### Screen the integrated revision
+
 The test lead joins the weighted checklist and the executable test inventory before running anything. Report uncovered clauses immediately. One smoke per card is insufficient. A method covering several cards runs once per catalog and environment with all owners recorded. Match full parameter identities as well as counts. Pass a digest of the reviewed environment in `identity.inputs_sha256`, covering interpreter, native module, catalog, fixtures, selector domains and runner. Preserve the exact source and attempt in every receipt.
 
 1. Add `"screen": true` to a high-signal exact selector in a card's tests. Choose a production binding and a restrictive or privacy-sensitive case for each new shared mechanic. Put failed exact names in `history.failed_selectors`. History only changes scheduling. A compact witness goes first where both catalogs run that method. Exclusive modules stay together. If setup dominates, compare the same inventory with `verification.screen_first` set to false.

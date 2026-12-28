@@ -93,14 +93,16 @@ class ManaContributionDrawNativeTests(InheritedNativeFixture, unittest.TestCase)
         return {seat: tuple(player.zones["hand"]) for seat, player in session.state.players.items()}
 
     def draws_since(self, session, start):
-        return [event.actor for event in session.state.events[start:] if event.code == "card.draw"]
+        # Loading a record can omit pass and response rows while retaining event IDs.
+        return [event.actor for event in session.state.events
+                if event.event_id > start and event.code == "card.draw"]
 
     def test_minds_aglow_reverses_contributions_with_separate_active_and_controller(self):
         session, _, lands = self.start(
             121_608_299, active="B", controller="C", pools={"C": {"U": 1}},
             mana_sources=("B",), reversals=1,
         )
-        start = len(session.state.events)
+        start = session.state.event_sequence
         self.assertEqual(list("ABCD"), session.state.turn_order)
         self.assertEqual(list("BADC"), session.engine.apnap_order())
         self.begin_resolution(session, "C")
@@ -123,7 +125,7 @@ class ManaContributionDrawNativeTests(InheritedNativeFixture, unittest.TestCase)
             "A": {"G": 1}, "B": {"R": 2}, "C": {"U": 1, "C": 2}, "D": {"W": 1},
         })
         hands = self.hands(session)
-        first_event = len(session.state.events)
+        first_event = session.state.event_sequence
         self.begin_resolution(session, "C")
         observed = []
         for seat, amount in (("C", 2), ("D", 0), ("A", 1), ("B", 1)):
@@ -200,7 +202,7 @@ class ManaContributionDrawNativeTests(InheritedNativeFixture, unittest.TestCase)
             "A": {"U": 1, "G": 1}, "B": {"R": 1}, "C": {"C": 1}, "D": {"W": 1},
         }, mana_sources=("C",))
         hands = self.hands(session)
-        first_event = len(session.state.events)
+        first_event = session.state.event_sequence
         self.begin_resolution(session, "A")
         self.contribute(session, "A", 0)
         self.contribute(session, "B", 0)

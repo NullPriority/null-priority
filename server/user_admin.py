@@ -57,13 +57,17 @@ class GrantEdit(StrictModel):
 
 def _require(
     connection: sqlite3.Connection, store: ServerStore, guest_id: str, permission: str, request: Request,
-) -> None:
+    *, also: tuple[str, ...] = (),
+) -> set[str]:
     try:
         require_session(connection, guest_id, _bearer(request) or "")
     except StoreForbidden as exc:
         raise HTTPException(401, str(exc)) from exc
-    if permission not in effective_permissions(connection, store, guest_id):
-        raise HTTPException(403, f"Permission required: {permission}")
+    permissions = effective_permissions(connection, store, guest_id)
+    for key in (permission, *also):
+        if key not in permissions:
+            raise HTTPException(403, f"Permission required: {key}")
+    return permissions
 
 
 def _revoke_credentials(connection: sqlite3.Connection, target: str, now: str) -> None:
@@ -173,14 +177,16 @@ def admin_dashboard(request: Request, guest: dict = Depends(_guest), runtime: Re
 
     store = runtime.store
     with store._connection() as db:
-        for permission in ("admin.manage_roles", "account.read"):
-            _require(db, store, guest["guest_id"], permission, request)
+        # Authorize the read and project action availability from one snapshot.
+        db.execute("BEGIN")
+        permissions = _require(db, store, guest["guest_id"], "admin.manage_roles", request, also=("account.read",))
         data = dashboard(db, request.app.state.runtime.settings.game_root)
-        permissions = effective_permissions(db, store, guest["guest_id"])
         limit = match_limit(db)
         allowed = all(key in permissions for key in MATCH_LIMIT_PERMISSIONS)
         data["controls"] = {
             **controls(db), "match_limit": limit or MATCH_LIMIT, "slots_used": occupied_slots(db),
+            "can_pause_matches": "match.pause" in permissions,
+            "can_resume_matches": "match.resume" in permissions,
             "can_edit_match_limit": allowed and limit is not None,
         }
         if allowed and limit is None:

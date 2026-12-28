@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { errorMessage, request } from "./api";
+import { ApiError, errorMessage, request } from "./api";
 import "./adminDashboard.css";
 import { useAdminSnapshot } from "./useAdminSnapshot";
 import { AdminPlayers, type PlayerView, type Player } from "./AdminPlayers";
@@ -17,6 +17,7 @@ type Activity = Omit<Usage, "tokens_per_turn"> & Settings & {
 };
 type Controls = {
   closed: boolean; frozen: boolean; match_limit: number; slots_used: number; can_edit_match_limit: boolean;
+  can_pause_matches: boolean; can_resume_matches: boolean;
   match_limit_upgrade_required?: boolean;
 };
 type Dashboard = {
@@ -237,7 +238,9 @@ function TokenHistory({ data }: { data: Dashboard }) {
   </section>;
 }
 
-function SiteControls({state, refresh}: {state: Controls; refresh: () => void}) {
+function SiteControls({state, refresh, invalidate}: {
+  state: Controls; refresh: () => void; invalidate: () => void;
+}) {
   const [pending, setPending] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [message, setMessage] = useState("");
@@ -245,8 +248,14 @@ function SiteControls({state, refresh}: {state: Controls; refresh: () => void}) 
   const [saved, setSaved] = useState<number>();
   const limit = Number(draft ?? state.match_limit);
   const valid = Number.isInteger(limit) && limit > 0 && limit <= 2147483647;
+  // The server checks the direction of the change, including a retry of an existing hold.
+  const allowed = (enabled: boolean) => (enabled ? state.can_pause_matches : state.can_resume_matches) === true;
+  const canChangeStarts = allowed(!state.closed);
+  const canChangeHold = allowed(!state.frozen);
+  const canRetry = state.frozen && allowed(true);
+  const canManage = canChangeStarts || canChangeHold || canRetry || state.can_edit_match_limit;
   async function saveLimit() {
-    if (pending || !valid || limit === state.match_limit) return;
+    if (pending || !state.can_edit_match_limit || !valid || limit === state.match_limit) return;
     setPending(true);
     setMessage("");
     try {
@@ -257,10 +266,12 @@ function SiteControls({state, refresh}: {state: Controls; refresh: () => void}) 
       setDraft(undefined);
       refresh();
     } catch (e) {
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) return invalidate();
       setMessage(errorMessage(e, "Could not save the game limit."));
     } finally { setPending(false); }
   }
   async function change(control: "closed" | "frozen", enabled: boolean) {
+    if (pending || !allowed(enabled)) return;
     if (control === "frozen" && enabled && !window.confirm("Pause all active matches and block starts and resumes?")) return;
     setPending(true);
     setMessage("");
@@ -271,6 +282,7 @@ function SiteControls({state, refresh}: {state: Controls; refresh: () => void}) 
       if (result.failed.length) setMessage(`Hold enabled. Could not pause ${result.failed.length} matches. Retry the pause.`);
       refresh();
     } catch (e) {
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) return invalidate();
       setMessage(errorMessage(e, "Could not update match controls."));
     } finally { setPending(false); }
   }
@@ -278,8 +290,8 @@ function SiteControls({state, refresh}: {state: Controls; refresh: () => void}) 
   return <section className="admin-panel admin-site-controls" aria-label="Match controls" data-restricted={state.closed || state.frozen || full}>
     <div className="monitor-heading">
       <h3>Match controls</h3>
-      <button type="button" className="secondary-button" aria-expanded={expanded} aria-controls="site-control-actions"
-        onClick={() => setExpanded(value => !value)}>{expanded ? "Hide controls" : "Manage all matches"}</button>
+      {canManage && <button type="button" className="secondary-button" aria-expanded={expanded} aria-controls="site-control-actions"
+        onClick={() => setExpanded(value => !value)}>{expanded ? "Hide controls" : "Manage all matches"}</button>}
     </div>
     <p role="status">{state.frozen ? "Emergency hold. Starts and resumes are blocked. Releasing the hold lets players resume manually."
       : state.closed ? "New lobbies and starts are disabled. Existing matches can continue."
@@ -287,8 +299,8 @@ function SiteControls({state, refresh}: {state: Controls; refresh: () => void}) 
     <p>{state.slots_used > state.match_limit
       ? `${state.slots_used} games exceed the current limit of ${state.match_limit}.`
       : `${state.slots_used} of ${state.match_limit} game slots in use.`} Active and paused games count, including practice games.</p>
-    <div hidden={!expanded} id="site-control-actions">
-      {state.match_limit_upgrade_required && <p>Upgrade the server database to change the game limit.</p>}
+    {state.match_limit_upgrade_required && <p>Upgrade the server database to change the game limit.</p>}
+    {canManage && <div hidden={!expanded} id="site-control-actions">
       {state.can_edit_match_limit && <form className="admin-match-limit" onSubmit={event => {
         event.preventDefault();
         void saveLimit();
@@ -309,19 +321,31 @@ function SiteControls({state, refresh}: {state: Controls; refresh: () => void}) 
       </form>}
       <p>These controls affect every table on this server.</p>
       <div className="admin-actions">
-        <button type="button" className="secondary-button" disabled={pending} onClick={() => void change("closed", !state.closed)}>
-          {state.closed ? "Lift start restriction" : "Disable new matches"}</button>
-        <button type="button" className="admin-danger" disabled={pending} onClick={() => void change("frozen", !state.frozen)}>
-          {state.frozen ? "Release pause" : "Pause all matches"}</button>
-        {state.frozen && <button type="button" className="admin-danger" disabled={pending} onClick={() => void change("frozen", true)}>Retry pause</button>}
+        {canChangeStarts && <button type="button" className="secondary-button" disabled={pending} onClick={() => void change("closed", !state.closed)}>
+          {state.closed ? "Lift start restriction" : "Disable new matches"}</button>}
+        {canChangeHold && <button type="button" className="admin-danger" disabled={pending} onClick={() => void change("frozen", !state.frozen)}>
+          {state.frozen ? "Release pause" : "Pause all matches"}</button>}
+        {canRetry && <button type="button" className="admin-danger" disabled={pending} onClick={() => void change("frozen", true)}>Retry pause</button>}
       </div>
-    </div>
-    {message && <p role="alert">{message}</p>}
+    </div>}
+    {canManage && message && <p role="alert">{message}</p>}
   </section>;
 }
 
-export default function AdminDashboard({tokens, playerView}: {
-  tokens: boolean; playerView: {current: PlayerView | undefined};
+type DashboardProps = {tokens: boolean; playerView: {current: PlayerView | undefined}};
+
+export default function AdminDashboard(props: DashboardProps) {
+  const [generation, setGeneration] = useState(0);
+  // A denied write invalidates the entire snapshot, including an in-flight poll.
+  function invalidate() {
+    props.playerView.current = undefined;
+    setGeneration(value => value + 1);
+  }
+  return <DashboardSnapshot key={generation} {...props} invalidate={invalidate} rechecking={generation > 0}/>;
+}
+
+function DashboardSnapshot({tokens, playerView, invalidate, rechecking}: DashboardProps & {
+  invalidate: () => void; rechecking: boolean;
 }) {
   const { data, error, busy, refresh } = useAdminSnapshot<Dashboard>("/api/v1/admin/dashboard");
   const totals = data?.totals;
@@ -331,6 +355,7 @@ export default function AdminDashboard({tokens, playerView}: {
       <span role="status">{busy ? "Refreshing…" : data && <>Updated {time(data.as_of)} · Every 30 seconds</>}</span>
       <button type="button" className="secondary-button" disabled={busy} onClick={refresh}>Refresh</button>
     </div>
+    {rechecking && busy && !data && <p role="alert">The change was denied. Checking your access…</p>}
     {error && <p role="alert">Couldn’t load site activity. Check your access and try refreshing.</p>}
     {data && tokens && <TokenUsage data={data}/> }
     {data && !tokens && totals && <>
@@ -340,7 +365,9 @@ export default function AdminDashboard({tokens, playerView}: {
         <div><span>Open lobbies</span><strong>{number(totals.lobbies)}</strong>Waiting for players</div>
         <div><span>Completed · 24h</span><strong>{number(totals.completed_24h)}</strong>{number(totals.aborted_24h)} abandoned</div>
       </div>
-      {data.controls && <SiteControls state={data.controls} refresh={refresh}/>}
+      {/* Discard drafts, messages and expansion state when a poll changes permissions. */}
+      {data.controls && <SiteControls state={data.controls} refresh={refresh} invalidate={invalidate}
+        key={[data.controls.can_pause_matches, data.controls.can_resume_matches, data.controls.can_edit_match_limit].join("/")}/>}
       <AdminPlayers players={data.users} view={playerView} seconds={data.online_window_seconds} />
       <section className="admin-panel">
         <h3>Games in progress</h3>

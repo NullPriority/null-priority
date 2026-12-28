@@ -148,6 +148,7 @@ def dependency_gate(
             return DependencyGate(blockers=(*blockers, *missing.blockers), capabilities=missing.capabilities)
 
         from ..rules.clash import CLASH_CAPABILITY
+        from ..rules.entry_return_capability_shapes import ARTIFACT_RETURN_CAPABILITY
         from ..rules.damage_permanent_recipients import FILTERED_DAMAGE_DESTROY_CAPABILITY
         from ..rules.source_counter_distribution import LIFE_GAINED_COUNTER_CAPABILITY
         from ..rules.monarch_capability_shapes import CONTROLLER_MONARCH_UPKEEP_TOKEN_CAPABILITY
@@ -156,6 +157,7 @@ def dependency_gate(
         from ..turn_skip_model import UPKEEP_SKIP_CAPABILITY
 
         if (CLASH_CAPABILITY in capabilities or LIFE_GAINED_COUNTER_CAPABILITY in capabilities
+                or ARTIFACT_RETURN_CAPABILITY in capabilities
                 or FILTERED_DAMAGE_DESTROY_CAPABILITY in capabilities
                 or UPKEEP_SKIP_CAPABILITY in capabilities
                 or PAID_RELATIVE_CAST_CAPABILITY in capabilities

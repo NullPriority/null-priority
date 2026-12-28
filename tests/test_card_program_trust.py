@@ -1208,8 +1208,35 @@ class CardProgramTrustTests(unittest.TestCase):
                 for row in status["runtime_components"]
             },
         )
+        reviewed_components = {
+            "replacement.zone.entry-linked-life.v1": (
+                "replacement.zone.entry_linked_life",
+                ("artifact.etb_pay_any_life_linked_token_factory", "life.change.effect",
+                 "token.creation.fixed_definition"),
+            ),
+            "replacement.draw.result.opponent_top_face_down_linked_play.v1": (
+                "replacement.draw.opponent_top_face_down_linked_play",
+                ("replacement.draw.exile_opponent_top_face_down_linked_play",
+                 "zone.draw.result_generated_ordering", "zone.exile.linked_ability_pair",
+                 "zone.exile.linked_landfall_play", "zone.change.destination_replacement"),
+            ),
+            "rule.spell.demonstrate.battlefield-grant.v1": (
+                "static.spell_grant.controlled_creatures_demonstrate",
+                ("static.spell_grant.controlled_creatures_demonstrate", "keyword.demonstrate.intrinsic",
+                 "stack.copy.cast_event_spell", "trigger.event.normalized_spell_cast",
+                 "trigger.effect.fixed_event", "trigger.placement.apnap"),
+            ),
+        }
+        by_handler = {row["handler_id"]: row for row in status["runtime_components"]}
+        for handler, (family, dependencies) in reviewed_components.items():
+            with self.subTest(handler=handler):
+                row = by_handler[handler]
+                self.assertEqual(family, row["family"])
+                self.assertCountEqual(dependencies, row["capability_dependencies"])
+                self.assertTrue(row["capability_closure"]["trusted"])
         self.assertEqual(
             {
+                *(family for family, _ in reviewed_components.values()),
                 "ability.static.controlled_creature_damaged_trigger_multiplier",
                 "ability.static.face_down_cost_reduction",
                 "ability.static.turn_face_up_trigger_multiplier",

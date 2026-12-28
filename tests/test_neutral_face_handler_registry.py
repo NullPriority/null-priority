@@ -36,6 +36,7 @@ EXPECTED_BUILTIN_FACE_NAMES = frozenset({
 
 
 # The Python owners are stable. JSON handlers follow the reviewed wire declarations.
+_SECTOR_FACE = ("quorune.compiler.sector_abilities", ("Space Beleren",))
 _BUILTIN_FACES = (
     ("ashling_the_limitless", "Ashling, the Limitless"),
     ("balor", "Balor"),
@@ -391,7 +392,8 @@ class NeutralFaceHandlerRegistryTests(unittest.TestCase):
         sources = [h.source for h in ordered]
         builtin_indices = [i for i, s in enumerate(sources) if s.startswith("builtin:")]
         self.assertTrue(builtin_indices, "Expected builtin:* handlers in default discovery")
-        self.assertEqual(list(range(len(builtin_indices))), builtin_indices)
+        self.assertEqual(_SECTOR_FACE, _handler_snapshot(ordered)[0][:2])
+        self.assertEqual(list(range(1, 1 + len(_BUILTIN_FACES))), builtin_indices)
         self.assertEqual("manual_tail_test", sources[-1])
 
     def test_fail_closed_capability_gate_blocks_missing_and_partial(self) -> None:
@@ -480,6 +482,7 @@ class NeutralFaceHandlerRegistryTests(unittest.TestCase):
         declared = _declared_wire_capabilities()
         self.assertTrue(declared)
         expected = [
+            _SECTOR_FACE,
             *(("builtin:" + source, (name,)) for source, name in _BUILTIN_FACES),
             *(("p2_wire_" + source, tuple(sorted(names))) for source, names in _DECORATOR_FACES),
             *_EXPLICIT_FACES,
@@ -488,6 +491,14 @@ class NeutralFaceHandlerRegistryTests(unittest.TestCase):
 
         def check_inventory(handlers):
             actual = _handler_snapshot(handlers)
+            self.assertEqual(_SECTOR_FACE, actual[0][:2])
+            self.assertCountEqual(
+                ("state.sector.space_sculptor", "planeswalker.space_sculptor.sector_abilities",
+                 "activation.loyalty.committed_usage", "activation.loyalty.positive_counter_cost",
+                 "combat.block.bounded_as_though", "counter.placement.mixed_controlled_recipients_plus_one",
+                 "permanent.destroy.chosen_type_set", "counter.producer.intrinsic_entry"),
+                actual[0][2],
+            )
             self.assertCountEqual(expected, [record[:2] for record in actual])
             for record in actual:
                 key = record[:2]

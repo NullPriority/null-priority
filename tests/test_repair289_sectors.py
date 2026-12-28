@@ -126,6 +126,13 @@ class RoutedTests(unittest.TestCase):
             ir = self.compile(text, "Enchantment — Case", "Solved")
             self.assertTrue(ir.material_residuals)
             self.assertFalse(parse_activated_abilities(card_name="Case", oracle_text=text))
-        for keyword, text, kind in (("Space sculptor", "Space sculptor", "Planeswalker"),
+        # The bare keyword is supported. An added cost isn't part of CR 702.158.
+        sculptor = self.compile("Space sculptor", "Planeswalker", "Space sculptor")
+        self.assertEqual("exact", sculptor.status, sculptor.material_residuals)
+        node, = sculptor.faces[0].nodes
+        self.assertTrue(node.lowerable)
+        self.assertEqual(("space sculptor",), node.mechanics)
+        self.assertIn("state.sector.space_sculptor", node.capability_dependencies)
+        for keyword, text, kind in (("Space sculptor", "Space sculptor {1}", "Planeswalker"),
                                     ("Transfigure", "Transfigure {1}{B}{B}", "Creature — Horror")):
             self.assertTrue(self.compile(text, kind, keyword).material_residuals)

@@ -540,11 +540,41 @@ class ServerApplicationTests(unittest.TestCase):
                 db.execute("UPDATE access_roles SET permissions_json=? WHERE role_id='limits'",
                            (json.dumps(permissions),))
 
+        from server.permissions import effective_permissions
+
+        # Reuse the same login as global grants change. A dashboard read
+        # alone must never authorize either direction of a site-wide write.
+        for pause, resume in ((False, False), (True, False), (False, True), (True, True), (False, False)):
+            with self.subTest(pause=pause, resume=resume):
+                grant(["admin.manage_roles", "account.read"]
+                      + (["match.pause"] if pause else []) + (["match.resume"] if resume else []))
+                with patch("server.user_admin.effective_permissions", wraps=effective_permissions) as lookup:
+                    controls = self.client.get(dashboard, headers=headers).json()["controls"]
+                    lookup.assert_called_once()
+                    self.assertEqual(actor, lookup.call_args.args[2])
+                self.assertIs(controls["can_pause_matches"], pause)
+                self.assertIs(controls["can_resume_matches"], resume)
+                self.assertIs(controls["can_edit_match_limit"], pause and resume)
+                for control in ("closed", "frozen"):
+                    for enabled in (True, False):
+                        allowed = pause if enabled else resume
+                        result = self.client.put("/api/v1/admin/site-controls", headers=headers,
+                                                 json={"control": control, "enabled": enabled})
+                        self.assertEqual(200 if allowed else 403, result.status_code)
+                        if allowed:
+                            controls[control] = enabled
+                self.assertEqual(controls, self.client.get(dashboard, headers=headers).json()["controls"])
+
         for missing in required:
             with self.subTest(missing=missing):
                 grant([key for key in required if key != missing])
                 self.assertEqual(403, self.client.put(endpoint, headers=headers, json=body).status_code)
-                if missing.startswith("match."):
+                if missing in ("admin.manage_roles", "account.read"):
+                    denied = self.client.get(dashboard, headers=headers)
+                    self.assertEqual(403, denied.status_code)
+                    self.assertEqual(f"Permission required: {missing}", denied.json()["detail"])
+                    self.assertNotIn("controls", denied.json())
+                else:
                     controls = self.client.get(dashboard, headers=headers).json()["controls"]
                     self.assertFalse(controls["can_edit_match_limit"])
                     self.assertEqual(20, controls["match_limit"])
@@ -581,6 +611,8 @@ class ServerApplicationTests(unittest.TestCase):
             db.execute("INSERT INTO access_grants(guest_id,role_id) VALUES (?,?)", (actor, "limits"))
         state = self.client.get("/api/v1/admin/dashboard", headers=headers).json()["controls"]
         self.assertTrue(state["match_limit_upgrade_required"])
+        self.assertTrue(state["can_pause_matches"])
+        self.assertTrue(state["can_resume_matches"])
         self.assertFalse(state["can_edit_match_limit"])
         self.assertEqual(20, state["match_limit"])
         self.assertEqual(201, self.client.post("/api/v1/rooms", headers=headers, json={}).status_code)
@@ -643,7 +675,7 @@ class ServerApplicationTests(unittest.TestCase):
             db.execute("UPDATE site_controls SET closed=1, frozen=1")
         save(25)
         self.assertEqual({"closed": True, "frozen": True, "match_limit": 25, "slots_used": 2,
-                          "can_edit_match_limit": True}, controls())
+                          "can_pause_matches": True, "can_resume_matches": True, "can_edit_match_limit": True}, controls())
         self.assertEqual(409, self.client.post("/api/v1/rooms", headers=headers, json={}).status_code)
 
     def restart_client(self) -> None:

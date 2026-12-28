@@ -356,7 +356,7 @@ class P2WireSA16CompilerTests(unittest.TestCase):
         self.assertNotIn("hand.look.random_target_player", node.capability_dependencies)
         instruction, = node.effects
         self.assertEqual("reveal_random_hand_exile_cast", instruction["op"])
-        activation, = [program for program in generated_programs(self.db, record, **options)
+        activation, = [program for program in generated_programs(self.db, record, trust_level="trusted", **options)
                        if program.event == "activate" and PLANESWALKERS_MISCHIEF_CAPABILITY in program.capability_dependencies]
         self.assertEqual("battlefield", activation.active_zone)
         self.assertFalse(activation.requires_arbiter)

@@ -396,7 +396,7 @@ class TokenEntryHistoryOwnerTests(unittest.TestCase):
             host = SimpleNamespace(state=SimpleNamespace(timestamp_sequence=0, revision=1,
                 event_sequence=0, cards={"created": SimpleNamespace(ref="T1")}))
             replacements = (
-                patch.object(owner, "_preflight_aura_token_specs", return_value=()),
+                patch.object(owner, "_preflight_aura_token_specs", return_value=({"name": "Generic"},)),
                 patch.object(owner, "_prepare_token_objects", return_value=()),
                 patch.object(owner, "_prepare_token_entry_counters", return_value=((), object(), {})),
                 patch.object(owner, "_commit_token_specs", return_value=(["created"], [], [])),
@@ -417,6 +417,7 @@ class TokenEntryHistoryOwnerTests(unittest.TestCase):
                 resolve(host, "A", resolved=owner.ResolvedTokenSpecs((), (), ()),
                         base_name="Generic", base_quantity=1, reason="isolated timing contract")
             if expected:
+                self.assertEqual(["aftercare", "entry"], calls)
                 with self.assertRaises(AssertionError):
                     self.assertEqual(["entry", "aftercare"], calls)
             else:

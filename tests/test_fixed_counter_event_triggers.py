@@ -2301,6 +2301,23 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         with self.assertRaises(PlayerResultEventError):
             LifeGainEvent("life:test:zero", "B", 0)
 
+    def test_draw_counter_ownership_by_source_reference(self):
+        from quorune.compiler.counter_threshold_reset import _source_reward
+        from quorune.rules.counter_threshold_reset import DRAW_COUNTER_TEMPLATE
+
+        clause = "Whenever you draw a card, put a +1/+1 counter on {}."
+        title = "Pilot and the Crew"
+        for name, reference in (
+            (title, "this creature"), (title, title), (title, "Crew"),
+            ("Pilot, Crew Captain", "Pilot"), ("Pilot, Crew Captain", "Pilot, Crew Captain"),
+        ):
+            with self.subTest(name=name, reference=reference):
+                self.assertIsNone(_source_reward(clause.format(reference), name))
+        reward = _source_reward(clause.format("Pilot"), title)
+        self.assertIsNotNone(reward)
+        self.assertEqual(DRAW_COUNTER_TEMPLATE, reward[0])
+        self.assertEqual("$source.zone_object", reward[3][0]["card"])
+
     def test_closed_event_bindings_compile_exact_counter_effect_bodies(self):
         expected = (
             (
@@ -4303,7 +4320,8 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         from types import SimpleNamespace
         from quorune.rules.entry_return_capability_shapes import checked_entry_return_runtime_dependencies
         program = dict(effects=node.effects, target_schema=node.target_schema, event=node.event,
-                       active_zone=node.active_zone, event_condition=node.event_condition)
+                       active_zone=node.active_zone, event_condition=node.event_condition,
+                       handlers=node.handlers, cost_schema=node.cost, trigger_limit=node.trigger_limit)
         self.assertEqual(
             ("choice.controller.fixed_return_owner_hand",),
             checked_entry_return_runtime_dependencies(SimpleNamespace(**program)),
