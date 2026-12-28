@@ -29,6 +29,7 @@ from .direct_target import (
 class CounterTarget(str, Enum):
     SPELL = "spell"
     SPELL_FROM_OUTSIDE_HAND = "spell that wasn't cast from its owner's hand"
+    SPELL_FROM_GRAVEYARD = "spell cast from a graveyard"
     NONCREATURE_SPELL = "noncreature spell"
     NONARTIFACT_SPELL = "nonartifact spell"
     NON_FAERIE_SPELL = "non-faerie spell"

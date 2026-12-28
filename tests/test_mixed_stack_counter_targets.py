@@ -17,21 +17,40 @@ from quorune.rules.node_capability_shapes import targeted_counter_node_capabilit
 from quorune.targets import TargetGroup
 import quorune.target_predicates as predicates
 from common import ROOT
+from fixture_db_support import assert_selected_card_matches_fixture
+from inherited_composition_fixture import SelectedCatalogFixture
 from scripts.build_test_database import build_fixture_database
 import test_life_gain_prohibitions as native
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class MixedStackCounterTargetTests(unittest.TestCase):
-    def matches(self, text, *, kind='spell', types=('instant',), colors=('U',), supertypes=()):
+    def matches(self, text, *, kind='spell', types=('instant',), colors=('U',), supertypes=(), origin=None):
         template = targeted_counter_effect_template(text)
         self.assertIsNotNone(template)
         group = TargetGroup.from_mapping(template.target_schema)
-        item = StackItem(stack_id='test',ref='test',kind=kind,controller='B',label='Stack target')
+        item = StackItem(stack_id='test',ref='test',kind=kind,controller='B',label='Stack target',
+                         context={} if origin is None else {'cast_origin': origin})
         row = dict(ref=item.ref,zone='stack',category='spell' if kind in {'spell','spell_copy'} else 'ability',
             stack_item=item,card=None,stack_source_types={'artifact','creature'})
         return predicates.target_predicate_matches(SimpleNamespace(),group,row,types=set(types),
             supertypes=set(supertypes),colors=set(colors),derived={})
+
+    def test_graveyard_origin_requires_an_actual_cast_not_a_stack_copy(self):
+        text = "Counter target spell cast from a graveyard."
+        template = targeted_counter_effect_template(text)
+        self.assertEqual({"zones": ["stack"], "categories": ["spell"], "source_exclusion": True,
+                          "count": 1, "predicate": "spell_from_graveyard"}, template.target_schema)
+        for kind in ("spell", "spell_copy", "triggered_ability", "activated_ability"):
+            for origin in (None, "graveyard", "hand", "exile", "command"):
+                with self.subTest(kind=kind, origin=origin):
+                    self.assertEqual((kind, origin) == ("spell", "graveyard"),
+                                     self.matches(text, kind=kind, origin=origin))
+        for variant in ("your graveyard", "a graveyard this turn", "a graveyard without paying its mana cost"):
+            self.assertIsNone(targeted_counter_effect_template(text.replace("a graveyard", variant)))
+        forged = {**template.target_schema, "predicate": "spell_from_unknown_zone"}
+        self.assertFalse(targeted_counter_node_capabilities(
+            effects=template.effects, target_schema=forged, mechanic_ids=template.mechanics))
 
     def test_mixed_counter_predicates_keep_each_restriction_on_its_own_branch(self):
         consign='Counter target triggered ability or colorless spell.'
@@ -163,7 +182,7 @@ class MixedStackCounterTargetTests(unittest.TestCase):
             with self.assertRaises(AssertionError):getattr(type(self)(method),method)()
 
 
-class MixedStackCounterRuntimeTests(unittest.TestCase):
+class MixedStackCounterRuntimeTests(SelectedCatalogFixture, unittest.TestCase):
     register_fixture_cards_on_add=True
     session=native.LifeGainProhibitionRuntimeTests.session
     add=native.LifeGainProhibitionRuntimeTests.add
@@ -193,9 +212,15 @@ class MixedStackCounterRuntimeTests(unittest.TestCase):
 
     tearDownClass = native_database_teardown(temporary_attribute='temp')
 
-    def fixture(self,seed,name):
+    def setUp(self):
+        if self._testMethodName.startswith("test_graveyard_counter_"):
+            assert_selected_card_matches_fixture(self, "Laquatus's Disdain")
+            self.use_selected_catalog()
+
+    def fixture(self,seed,name,*,private_name="Generic Bound Growth"):
         s=self.session(seed);counter=self.add(s.engine,name,zone='hand')
-        private=self.add(s.engine,'Generic Bound Growth',seat='C',zone='hand')
+        self.assertIs(s.engine.card_db, self.db)
+        private=self.add(s.engine,private_name,seat='C',zone='hand')
         self.add(s.engine,'Vedalken Orrery',seat='B')
         s.state.players['B'].mana_pool.update({'C':12,'U':8,'R':4,'G':4})
         return s,counter,private
@@ -265,6 +290,84 @@ class MixedStackCounterRuntimeTests(unittest.TestCase):
                 self.assertEqual("battlefield", s.state.cards[other.object_id].zone)
                 self.assertEqual("D", s.state.cards[victim.object_id].controller)
                 self.private_replay(s, private)
+
+    def test_graveyard_counter_draws_only_when_its_target_remains_legal(self):
+        from quorune.oracle_ir import compile_oracle_card
+
+        name = "Laquatus's Disdain"
+        source = self.db.lookup(name, fuzzy=False)
+        self.assertEqual("68f330ca-8279-46c5-900d-a9b443676104", source.oracle_id)
+        ir = compile_oracle_card(source, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertEqual(["counter_stack_target", "draw"],
+                         [effect["op"] for node in ir.faces[0].nodes for effect in node.effects])
+        for i, case in enumerate(("countered", "absent", "uncounterable", "ordinary permission")):
+            with self.subTest(case=case):
+                s, counter, private = self.fixture(115100810 + i, name, private_name="Forest")
+                protected = case == "uncounterable"
+                ordinary = case == "ordinary permission"
+                target_name = "Supreme Verdict" if protected else "Gravecrawler" if ordinary else "Think Twice"
+                target = self.add(s.engine, target_name, seat="B", zone="graveyard")
+                if ordinary:
+                    self.add(s.engine, "Walking Corpse", seat="B")
+                    s.state.players["B"].mana_pool.update(B=1)
+                if protected:
+                    grant = self.add(s.engine, "Flashback", seat="B", zone="hand")
+                    s.state.players["B"].mana_pool.update(W=2)
+                    witness = self.add(s.engine, "Grizzly Bears", seat="C")
+                if case == "absent":
+                    response = self.add(s.engine, "Counterspell", seat="C", zone="hand")
+                    s.state.players["C"].mana_pool.update(U=2)
+                price = {"C": 1, "U": 1}
+                scenario.prepare_checkpoint(self, s, mana=price)
+                command = {"action_id": "cast:" + counter.ref, "targets": [], "pay": "auto"}
+                self.reject(s, command)
+                if protected:
+                    self.cast(s, grant, [target.ref], seat="B", payment={"R": 1})
+                    self.assertIsNone(self.settle(s))
+                self.cast(s, target, seat="B")
+                original = s.state.stack[-1]
+                self.assertEqual("graveyard", original.context["cast_origin"])
+                libraries = {seat: len(s.state.players[seat].zones["library"]) for seat in "ABCD"}
+                self.priority(s, "A")
+                self.reject(s, {**command, "targets": [target.ref]})
+                self.counter(s, counter, original.ref, payment=price)
+                self.assertEqual(libraries["A"], len(s.state.players["A"].zones["library"]))
+                hand = set(s.state.players["A"].zones["hand"])
+                if case == "absent":
+                    self.cast(s, response, [original.ref], seat="C", payment={"U": 2})
+                s = self.resume(s)
+                self.assertIs(s.engine.card_db, self.db)
+                self.assertIsNone(self.settle(s))
+                self.assertEqual("graveyard" if ordinary else "exile", s.state.cards[target.object_id].zone)
+                self.assertEqual("graveyard", s.state.cards[counter.object_id].zone)
+                if protected:
+                    self.assertEqual("graveyard", s.state.cards[witness.object_id].zone)
+                drawn = set(s.state.players["A"].zones["hand"]) - hand
+                self.assertEqual(0 if case == "absent" else 1, len(drawn))
+                libraries["A"] -= int(case != "absent")
+                self.assertEqual(libraries, {seat: len(s.state.players[seat].zones["library"]) for seat in "ABCD"})
+                for object_id in drawn:
+                    for seat in "BCD":
+                        self.assertNotIn(s.state.cards[object_id].ref, json.dumps(s.packet("pilot:" + seat, full=True)))
+                self.private_replay(s, private)
+
+    def test_graveyard_counter_rejects_a_flashback_spell_cast_from_hand(self):
+        s, counter, private = self.fixture(115100814, "Laquatus's Disdain", private_name="Forest")
+        target = self.add(s.engine, "Think Twice", seat="B", zone="hand")
+        scenario.prepare_checkpoint(self, s, mana={"C": 1, "U": 1})
+        self.cast(s, target, seat="B", payment={"C": 1, "U": 1})
+        original = s.state.stack[-1]
+        self.assertEqual("hand", original.context["cast_origin"])
+        self.priority(s, "A")
+        self.reject(s, {"action_id": "cast:" + counter.ref, "targets": [original.ref], "pay": "auto"})
+        before = {seat: len(s.state.players[seat].zones["library"]) for seat in "AB"}
+        self.assertIsNone(self.settle(s))
+        self.assertEqual("hand", s.state.cards[counter.object_id].zone)
+        self.assertEqual("graveyard", s.state.cards[target.object_id].zone)
+        before["B"] -= 1
+        self.assertEqual(before, {seat: len(s.state.players[seat].zones["library"]) for seat in "AB"})
+        self.private_replay(s, private)
 
     def test_psychic_strike_mills_after_ordinary_and_protected_counter_attempts(self):
         for i, (name, payment, zone) in enumerate((
