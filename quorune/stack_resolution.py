@@ -295,14 +295,15 @@ def _record_ability_resolution_ordinal(host, item):
 def _finish_pending_ordinal(host, item):
     if _PENDING_ORDINAL not in item.context:
         return
+    from .rules.landfall_resolution_ordinal import pending_landfall_ordinal
     from .rules.magecraft_rummage_ordinal import FIELD as magecraft
     from .rules.token_entry_resolution_ordinal import FIELD as token_entry
 
     program = host.semantics.get(item.semantic_key)
     if (item.kind not in {"activated_ability", "activated_ability_copy", "triggered_ability", "triggered_ability_copy"}
             or program is None or not host.semantic_program_is_current_trusted(program)
-            or not any(is_ability_resolution_ordinal(e) or magecraft in e or token_entry in e
-                       for e in program.effects)):
+            or not (any(is_ability_resolution_ordinal(e) or magecraft in e or token_entry in e
+                        for e in program.effects) or pending_landfall_ordinal(item, program))):
         raise GameRuleError("A pending ability count requires its trusted ordinal program")
     _preview_ability_resolution_ordinal(host, item)
     _record_ability_resolution_ordinal(host, item)

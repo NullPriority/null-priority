@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from inherited_composition_fixture import InheritedNativeFixture
+from inherited_composition_fixture import InheritedNativeFixture, SelectedCatalogFixture
 from optional_result_followup_fixture import OptionalResultFollowupFixture
 from quorune.ability_resolution_ordinal import (
     ABILITY_RESOLVED_HISTORY, is_second_ability_draw, validate_second_ability_draw,
@@ -342,6 +342,205 @@ class SecondAbilityResolutionDrawTests(InheritedNativeFixture, unittest.TestCase
                     self.assertFalse(result["strict_capability_ready"], result)
                 control, _ = register_card(self.db, registry, "Sol Ring")
                 self.assertTrue(control["strict_capability_ready"], control["blockers"])
+
+
+@bind_witness_methods(SecondAbilityResolutionDrawTests, "_events", "_activate", "_fetch", "_hand",
+                      "_assert_private_draw", "finish_turn")
+class LandfallResolutionTests(SelectedCatalogFixture, unittest.TestCase):
+    name = "Jake Sisko, War Correspondent"
+
+    def setUp(self):
+        self.use_selected_catalog()
+
+    def clues(self, game):
+        return [card for card in game.state.cards.values() if card.zone == "battlefield" and card.is_token
+                and "Clue" in game.engine._effective_card_data(card)["type_line"]]
+
+    def test_landfall_investigation_requires_its_exact_source_and_both_results(self):
+        from quorune.rules import landfall_resolution_ordinal as landfall
+        from capability_registry_support import registry_downgrading
+
+        card = self.db.lookup(self.name, fuzzy=False)
+        self.assertEqual("f0c1c97f-b8e1-49ec-b369-3d2694c33f29", card.oracle_id)
+        options = dict(capability_registry=self.registry, capability_profile=PROFILE)
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        trigger, = ir.faces[0].nodes
+        self.assertEqual(card.oracle_text, card.oracle_text[trigger.span.start:trigger.span.end])
+        self.assertEqual("land.enter", trigger.event)
+        self.assertEqual((landfall.life_investigate_instruction(),), tuple(trigger.effects))
+        self.assertEqual(landfall.CONDITION, trigger.event_condition)
+        admitted, semantics = register_card(self.db, self.registry, self.name)
+        self.assertTrue(admitted["strict_capability_ready"], admitted["blockers"])
+        program, = semantics.programs_for_oracle(card.oracle_id)
+        for key in (HISTORY, "life.change.effect", "keyword_action.investigate.fixed"):
+            with self.subTest(key=key):
+                self.assertIn(key, program.capability_dependencies)
+                registry = registry_downgrading(key, verified_fingerprint=self.registry.evidence_fingerprint)
+                unavailable = compile_oracle_card(card, capability_registry=registry, capability_profile=PROFILE)
+                self.assertNotEqual("exact", unavailable.status)
+                remaining = tuple(c for c in program.capability_dependencies if c != key)
+                altered = replace(program, capability_dependencies=remaining,
+                                  capability_closure=self.registry.closure(remaining, profile=PROFILE).to_dict())
+                self.assertFalse(bind_semantic_program_runtime(
+                    altered, capability_registry=self.registry, profile=PROFILE,
+                )["strict"])
+        for change in ({"event": "creature.enter"}, {"target_schema": {"count": 1}},
+                       {"effects": ({"op": "choose_objects", landfall.FIELD: True},)},
+                       {"effects": ({"op": "choose_objects", landfall.FIELD: 3},)}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                landfall.program_dependencies(replace(program, **change))
+        for old, new in (("second time", "third time"), ("a land you control", "a land an opponent controls"),
+                         ("investigate.", "investigate twice.")):
+            with self.subTest(new=new):
+                other = replace(card, oracle_text=card.oracle_text.replace(old, new))
+                self.assertNotEqual("exact", compile_oracle_card(other, **options).status)
+
+    def test_copy_and_play_count_on_resolution_only_then_third_land_and_next_turn(self):
+        from quorune.record import authoritative_state_hash
+
+        game = self.session(77152401)
+        source = self.add(game.engine, self.name, zone="hand")
+        resonator = self.add(game.engine, RESONATOR)
+        land = self.add(game.engine, "Evolving Wilds", zone="hand")
+        spare = self.add(game.engine, "Evolving Wilds", ref="next-turn-fetch")
+        first = self.add(game.engine, "Forest", zone="library", ref="first-search-land")
+        later = [self.add(game.engine, "Forest", zone="library", ref=f"later-search-land-{i}")
+                 for i in range(2)]
+        foreign = self.add(game.engine, "Island", seat="B", zone="hand")
+        scenario.prepare_checkpoint(self, game, source, land, resonator, mana={"C": 5, "G": 1})
+        self.cast(game, "A", source)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(40, game.state.players["A"].life)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "play-land:" + land.ref})
+        original, = game.state.stack
+        self._activate(game, resonator, [original.ref])
+        self.resolve_top(game)
+        self.assertEqual(2, self.trigger_count(game, source))
+        self.assertEqual([], self._events(game))
+        self.assertEqual(40, game.state.players["A"].life)
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertEqual(41, game.state.players["A"].life)
+        self.assertEqual(1, len(self._events(game, source)))
+        self.assertFalse(self.clues(game))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(42, game.state.players["A"].life)
+        self.assertEqual([original.semantic_key] * 2, [e.target for e in self._events(game, source)])
+        clue, = self.clues(game)
+        self.assertEqual(("A", "A"), (clue.owner, clue.controller))
+        self._fetch(game, land, first)
+        self.assertEqual(43, game.state.players["A"].life)
+        self.assertEqual(3, len(self._events(game, source)))
+        self.assertEqual([clue.object_id], [card.object_id for card in self.clues(game)])
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = [r for r in actions if r["id"].startswith("activate:" + clue.ref + ":")]
+        command = {"action_id": offer["id"], "pay": "auto"}
+        before = authoritative_state_hash(game.state)
+        scenario.rejected_action(self, game.act, "pilot:B", command)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        hand = self._hand(game)
+        mana = sum(game.state.players["A"].mana_pool.values())
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertEqual(mana - 2, sum(game.state.players["A"].mana_pool.values()))
+        self.assertFalse(self.clues(game))
+        self.assertEqual(hand, self._hand(game))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self._assert_private_draw(game, hand, 1)
+        self.finish_turn(game)
+        self.until(game, lambda s: s.state.active_player == "B" and s.state.phase == "precombat_main")
+        scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "play-land:" + foreign.ref})
+        self.assertFalse(self.trigger_count(game, source))
+        self.assertFalse(self._events(game, source))
+        # The Clue could have drawn one of the shuffled Forests.
+        remaining = next(card for card in later if game.state.cards[card.object_id].zone == "library")
+        self._fetch(game, spare, remaining)
+        self.assertEqual(44, game.state.players["A"].life)
+        self.assertEqual(1, len(self._events(game, source)))
+        self.assertFalse(self.clues(game))
+        self.assertEqual([40, 40, 40], [game.state.players[seat].life for seat in "BCD"])
+        self.replay(game, load=True)
+
+    def test_denied_landfall_does_not_count_and_departed_source_keeps_pending_resolution(self):
+        from quorune.rules.landfall_resolution_ordinal import pending_landfall_ordinal
+
+        game = self.session(77152402)
+        source = self.add(game.engine, self.name)
+        incarnation = source.logical_object_id
+        land = self.add(game.engine, "Evolving Wilds", zone="hand")
+        spare = self.add(game.engine, "Evolving Wilds", ref="last-fetch")
+        first = self.add(game.engine, "Forest", zone="library", ref="first-land")
+        second = self.add(game.engine, "Forest", zone="library", ref="second-land")
+        deny = self.add(game.engine, "Stifle", zone="hand", seat="B")
+        bounce = self.add(game.engine, "Unsummon", zone="hand", seat="B")
+        self.assert_closed(game, source)
+        self.prepare(game)
+        game.state.players["B"].mana_pool.update({"U": 2})
+        self.checkpoint(game)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "play-land:" + land.ref})
+        pending, = game.state.stack
+        program = game.engine.semantics.get(pending.semantic_key)
+        self.assertTrue(pending_landfall_ordinal(pending, program))
+        altered = deepcopy(pending)
+        altered.context["event"] = "permanent.enter"
+        self.assertFalse(pending_landfall_ordinal(altered, program))
+        self.assertFalse(pending_landfall_ordinal(pending, replace(program, capability_dependencies=())))
+        self.cast_for(game, "B", deny, [pending.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([], self._events(game))
+        self.assertEqual(40, game.state.players["A"].life)
+        self._fetch(game, land, first)
+        self.assertEqual(41, game.state.players["A"].life)
+        self.assertFalse(self.clues(game))
+        self._activate(game, spare)
+        self.assertEqual("search.fetch", self.resolve(game).kind)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "search_card": second.ref})
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.cast_for(game, "B", bounce, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        self.assertEqual(1, len(self._events(game)))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(42, game.state.players["A"].life)
+        self.assertEqual([incarnation, incarnation], [e.object_incarnation for e in self._events(game)])
+        self.assertEqual(1, len(self.clues(game)))
+        self.replay(game, load=True)
+
+    def test_type_change_is_not_entry_and_ordered_landfall_sources_keep_separate_counts(self):
+        game = self.session(77152403)
+        source = self.add(game.engine, self.name)
+        sibling = self.add(game.engine, "Omnath, Locus of Creation")
+        body = self.add(game.engine, "Grizzly Bears")
+        song = self.add(game.engine, "Song of the Dryads", zone="hand")
+        land = self.add(game.engine, "Forest", zone="hand")
+        scenario.prepare_checkpoint(self, game, source, sibling, song, mana={"C": 2, "G": 1})
+        self.cast_for(game, "A", song, [body.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertIn("land", game.engine._effective_type_parts(game.state.cards[body.object_id])[0])
+        self.assertEqual([], self._events(game))
+        self.assertEqual(40, game.state.players["A"].life)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "play-land:" + land.ref})
+        self.assertEqual("trigger.order", game.state.pending_decision.kind)
+        triggers = [item for batch in game.state.pending_trigger_batches for item in batch.items]
+        self.assertEqual({source.object_id, sibling.object_id}, {item.source_object_id for item in triggers})
+        by_source = {item.source_object_id: item.ref for item in triggers}
+        scenario.accepted_action(self, game.act, "pilot:A", {
+            "action_id": "order", "order": [by_source[sibling.object_id], by_source[source.object_id]],
+        })
+        self.assertEqual(source.object_id, game.state.stack[-1].source_object_id)
+        self.assertFalse(self._events(game))
+        self.resolve_top(game)
+        self.assertEqual(41, game.state.players["A"].life)
+        self.assertEqual(1, len(self._events(game)))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(45, game.state.players["A"].life)
+        self.assertEqual(1, len(self._events(game, source)))
+        self.assertEqual(1, len(self._events(game, sibling)))
+        self.assertFalse(self.clues(game))
+        self.replay(game, load=True)
 
 
 if __name__ == "__main__":
