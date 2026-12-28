@@ -3,12 +3,14 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
+import json
 from pathlib import Path
 import tempfile
 import unittest
 from unittest import mock
 
-from common import ROOT, keep_all
+from common import ROOT, keep_all, packet_without_decision_capability
+from inherited_composition_fixture import SelectedCatalogFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import CardInstance, GameConfig
@@ -16,7 +18,7 @@ from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.session import CommanderSession
-from scripts.build_test_database import build_fixture_database
+from scripts.build_test_database import _card_payload, build_fixture_database
 
 from quorune.compiler.kicked_spell_conditions import kicked_spell_condition_template
 from quorune.oracle_ir import _reviewed_effect_template
@@ -86,6 +88,142 @@ class KickedSpellConditionTests(unittest.TestCase):
             cap.update(status='blocked', blockers=['Independent cast-fact mutation'])
             with self.subTest(id=id):
                 self.assertNotEqual('exact', compile_oracle_card(record, capability_registry=CapabilityRegistry(value)).status)
+
+
+class KickedCreatureSetTests(SelectedCatalogFixture, unittest.TestCase):
+    def setUp(self):
+        self.use_selected_catalog()
+
+    def test_printed_pairs_bind_one_closed_no_target_set_per_cast_choice(self):
+        fixture = json.loads((ROOT / "tests/fixtures/kicked-spell-conditions.json").read_bytes())
+        for name, count in (("Heroic Charge", 6), ("Savage Offensive", 7)):
+            with self.subTest(name=name):
+                card = self.db.lookup(name, fuzzy=False)
+                expected, = (row for row in fixture["cards"] if row.get("name") == name)
+                self.assertEqual(expected, _card_payload(card))
+                rulings = [row for row in fixture["rulings"] if row["oracle_id"] == card.oracle_id]
+                self.assertEqual(count, len(rulings))
+                self.assertCountEqual(rulings, [
+                    dict(oracle_id=r.oracle_id, published_at=r.published_at, source=r.source, comment=r.comment)
+                    for r in self.db.rulings(card)
+                ])
+                ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertFalse(ir.material_residuals)
+                self.assertEqual(card.oracle_text.splitlines(), [node.text for node in ir.faces[0].nodes])
+                result, = (node for node in ir.faces[0].nodes if node.effects)
+                self.assertIsNone(result.target_schema)
+                self.assertIn("resolution.effect.fixed_cast_fact", result.capability_dependencies)
+                wrapper, = result.effects
+                self.assertEqual((4, "$context.kicked"), (wrapper["schema_version"], wrapper["cast_fact"]))
+                normal, = wrapper["otherwise_effects"]
+                paid, = wrapper["effects"]
+                self.assertEqual(normal["predicate"], paid["predicate"])
+                self.assertEqual("$controller", paid["predicate"]["controller"])
+
+    def test_unrelated_recipients_and_durations_cannot_bind_the_rider(self):
+        for body in (
+            "a different creature gains trample until end of turn.",
+            "those creatures also gain trample until your next turn.",
+            "those creatures also gain trample until end of turn instead.",
+            "they gain trample until end of turn. Draw a card.",
+        ):
+            with self.subTest(body=body):
+                text = "Creatures you control get +2/+1 until end of turn. If this spell was kicked, " + body
+                self.assertIsNone(kicked_spell_condition_template(
+                    text, compile_component=lambda line: _reviewed_effect_template(line, card_name="Witness"),
+                ))
+
+    def reject(self, game, seat, command):
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:" + seat, command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_kicker_requires_its_own_colored_mana(self):
+        for name, mana in (("Heroic Charge", {"W": 2, "C": 4}), ("Savage Offensive", {"R": 1, "C": 2})):
+            with self.subTest(name=name):
+                game = self.session(7023361)
+                spell = self.add(game.engine, name, zone="hand")
+                self.prepare(game, mana=mana)
+                self.checkpoint(game)
+                action = self.action(game, "A", spell)
+                self.reject(game, "A", {"action_id": action["id"], "cost_option": "kicked", "pay": "auto"})
+                result = game.act("pilot:A", {"action_id": action["id"], "cost_option": "normal", "pay": "auto"})
+                self.assertTrue(result.ok, result.summary)
+                self.assertIs(False, game.state.stack[-1].context["kicked"])
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+                self.replay(game, load=True)
+
+    def assert_bear(self, game, card, power=2, toughness=2, *, strike=False, trample=False):
+        self.assertEqual((power, toughness), tuple(
+            game.engine._numeric_stat(card.object_id, stat) for stat in ("power", "toughness")
+        ))
+        keywords = game.engine._combat_keywords(game.state.cards[card.object_id])
+        self.assertEqual(strike, "first strike" in keywords)
+        self.assertEqual(trample, "trample" in keywords)
+
+    def test_opposite_kicker_facts_on_stack_lock_their_own_sets_until_cleanup(self):
+        for charge_paid in (False, True):
+            with self.subTest(charge_paid=charge_paid):
+                game = self.session(7023362 + charge_paid)
+                engine = game.engine
+                offensive = self.add(engine, "Savage Offensive", zone="hand")
+                charge = self.add(engine, "Heroic Charge", zone="hand")
+                own = self.add(engine, "Grizzly Bears")
+                enemy = self.add(engine, "Grizzly Bears", seat="B", ref="enemy-bear")
+                response = self.add(engine, "Ashcoat Bear", zone="hand")
+                later = self.add(engine, "Runeclaw Bear", zone="hand")
+                private = self.add(engine, "Counterspell", seat="C", zone="hand", ref="private-kicker-control")
+                self.prepare(game, mana={"C": 10, "W": 2, "R": 3, "G": 4})
+                self.checkpoint(game)
+                for spell, paid, cost in (
+                    (offensive, not charge_paid, 2 if charge_paid else 3),
+                    (charge, charge_paid, 6 if charge_paid else 4),
+                ):
+                    self.assert_closed(game, spell)
+                    programs = engine.semantics.programs_for_oracle(spell.oracle_id)
+                    self.assertTrue(programs)
+                    self.assertTrue(all(engine.semantic_program_is_current_trusted(p) for p in programs))
+                    self.priority(game, "A")
+                    action = self.action(game, "A", spell)
+                    option = "kicked" if paid else "normal"
+                    self.assertIn(option, [row["id"] for row in action["cost_options"]])
+                    command = {"action_id": action["id"], "cost_option": option, "pay": "auto"}
+                    self.reject(game, "B", command)
+                    before = sum(game.state.players["A"].mana_pool.values())
+                    result = game.act("pilot:A", command)
+                    self.assertTrue(result.ok, result.summary)
+                    self.assertEqual(before - cost, sum(game.state.players["A"].mana_pool.values()))
+                    self.assertIs(paid, game.state.stack[-1].context["kicked"])
+                    self.assertFalse(game.state.stack[-1].targets)
+                    self.assert_bear(game, own)
+                game = self.replay(game, load=True)
+                self.resolve_top(game)
+                self.assertEqual("graveyard", game.state.cards[charge.object_id].zone)
+                self.assertIs(not charge_paid, game.state.stack[-1].context["kicked"])
+                self.assert_bear(game, own, 4, 3, trample=charge_paid)
+                self.assert_bear(game, enemy)
+                self.cast(game, "A", response)
+                self.resolve_top(game)
+                self.assert_bear(game, response)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("graveyard", game.state.cards[offensive.object_id].zone)
+                bonus = int(not charge_paid)
+                self.assert_bear(game, own, 4 + bonus, 3 + bonus, strike=True, trample=charge_paid)
+                self.assert_bear(game, response, 2 + bonus, 2 + bonus, strike=True)
+                self.assert_bear(game, enemy)
+                self.cast(game, "A", later)
+                self.assertIsNone(self.resolve(game))
+                self.assert_bear(game, later)
+                turn = game.state.turn_sequence
+                self.until(game, lambda s: s.state.turn_sequence > turn)
+                for bear in (own, enemy, response, later):
+                    self.assert_bear(game, bear)
+                for seat in "ABCD":
+                    packet = packet_without_decision_capability(game.packet("pilot:" + seat, full=True))
+                    self.assertEqual(seat == "C", private.ref in json.dumps(packet))
+                self.replay(game, load=True)
 
 
 class KickedSpellActionTests(unittest.TestCase):
