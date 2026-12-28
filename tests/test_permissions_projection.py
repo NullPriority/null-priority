@@ -643,6 +643,58 @@ class ProjectionCollectionTests(unittest.TestCase):
                 self.assertNotIn("motion", json.dumps(projector.event_page("spectator")))
         self.assertEqual(before, authoritative_state_hash(state))
 
+    def test_life_motion_only_reports_resolved_public_amounts(self):
+        players = {seat: PlayerState(seat, seat) for seat in "ABC"}
+        gain = {"player": "A", "requested_gain": 3, "resolved_gain": 6, "resolved_loss": 0}
+        loss = {"player": "B", "requested_loss": 7, "resolved_loss": 2, "resolved_gain": 0}
+        prevented = {"player": "C", "requested_loss": 3, "resolved_gain": 0, "resolved_loss": 0}
+
+        def life(index, rows, changed="AB", private=False, code="effect.life"):
+            return Event(index, 6, 2, "A", "precombat_main", "main", "A", code, "Life changed.",
+                         {"life_players": rows, "private": "hidden-origin"}, importance=2,
+                         changed_players=list(changed), visibility=["A"] if private else [*players, "spectator"])
+
+        events = [life(1, [gain, loss, prevented]), life(2, [prevented]), life(3, [gain, gain]),
+                  life(4, [gain], private=True), life(5, [gain], changed="B"),
+                  life(6, [dict(gain, resolved_gain=True)]), life(7, [dict(loss, resolved_loss=-1)]),
+                  life(8, [gain], code="life.pay"), life(9, [dict(gain, player="unknown")])]
+        state = GameState("life", GameConfig(), players, {}, {}, {}, list(players), None, None,
+                          turn_sequence=2, revision=6, events=events, event_sequence=len(events))
+        projector = StateProjector(None, state)
+        for principal in ("pilot:A", "pilot:B", "spectator", "analyst"):
+            with self.subTest(principal=principal):
+                live = projector._events(principal, 0)
+                self.assertEqual({1: {"v": 1, "gains": {"A": 6}, "losses": {"B": 2}}},
+                                 {row["id"]: row["life_cues"] for row in live if "life_cues" in row})
+                self.assertNotIn("hidden-origin", json.dumps(live))
+
+    def test_public_shuffle_motion_names_only_the_confirmed_library(self):
+        players = {seat: PlayerState(seat, seat) for seat in "AB"}
+
+        def shuffle(index, changed, visibility=("A", "B", "spectator")):
+            return Event(index, 6, 2, "A", "precombat_main", "main", "A", "library.shuffle",
+                         "hidden-summary", {"reason": "hidden-input", "count": 994},
+                         importance=0, changed_players=changed, visibility=list(visibility))
+
+        events = [shuffle(1, ["B"]), shuffle(2, ["A"]), shuffle(3, ["B"], ("A",)),
+                  shuffle(4, []), shuffle(5, ["A", "B"]), shuffle(6, ["unknown"])]
+        state = GameState("shuffle", GameConfig(), players, {}, {}, {}, list(players), None, None,
+                          turn_sequence=2, revision=6, events=events, event_sequence=len(events))
+        before = authoritative_state_hash(state)
+        projector = StateProjector(None, state)
+        for principal in ("pilot:A", "pilot:B", "spectator", "analyst"):
+            with self.subTest(principal=principal):
+                live = projector._events(principal, 0)
+                self.assertEqual([1, 2], [row["id"] for row in live])
+                self.assertEqual([{"v": 1, "kind": "shuffle", "seat": seat} for seat in "BA"],
+                                 [row["motion"] for row in live])
+                self.assertEqual(["A", "A"], [row["a"] for row in live])
+                self.assertTrue(all(row["pub"] for row in live))
+                self.assertNotIn("hidden", json.dumps(live))
+                self.assertNotIn("994", json.dumps(live))
+                self.assertEqual(live[1:], projector._events(principal, 1))
+        self.assertEqual(before, authoritative_state_hash(state))
+
     def test_library_exile_motion_hides_order_and_requires_a_public_destination(self):
         from quorune.event_motion_projection import PublicZonePosition, attach_public_zone_transfers
 

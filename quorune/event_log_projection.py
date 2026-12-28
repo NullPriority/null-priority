@@ -91,6 +91,7 @@ from .event_motion_projection import (
     project_land_motion as project_land_motion,
     public_combat_motion as public_combat_motion,
     public_effect_damage_motion as public_effect_damage_motion,
+    public_life_cues,
     public_opponent_loss_motion,
     public_spell_positions as public_spell_positions,
     public_stack_motion as public_stack_motion,
@@ -140,6 +141,23 @@ def live_event_tail(
             break
         if event.event_id in replaced_moves or not visible_to_viewer(event):
             continue
+        if event.code == "library.shuffle":
+            # Shuffles are quiet journal entries. Animate the affected library,
+            # which need not belong to the actor, without projecting the reason,
+            # the shuffle counter, any card identities, or a private event.
+            if not is_public(event) or len(event.changed_players) != 1:
+                continue
+            owner = event.changed_players[0]
+            if not isinstance(owner, str) or owner not in state.players or event.actor not in state.players:
+                continue
+            result.append({
+                "id": event.event_id, "pub": True, "c": event.code, "a": event.actor,
+                "s": f"{owner} shuffled." if owner == event.actor else f"{event.actor} shuffled {owner}'s library.",
+                "motion": {"v": 1, "kind": "shuffle", "seat": owner},
+            })
+            if len(result) == 24:
+                break
+            continue
         if event.importance <= 0 and event.code not in {"decision.response", "action.rejected"}:
             continue
         public = is_public(event)
@@ -183,6 +201,7 @@ def live_event_tail(
         result.append({
             "id": event.event_id,
             **(public_outcome(event, row.code) if public else {}),
+            **(public_life_cues(state, event) if public and row.code == "effect.life" else {}),
             "c": row.code,
             "a": row.actor,
             "s": row.summary,

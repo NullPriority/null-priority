@@ -117,6 +117,36 @@ def public_effect_damage_motion(
     return motion
 
 
+def public_life_cues(state: GameState, event: Event) -> dict[str, Any]:
+    """Return only the amounts that happened, separated from payments and damage."""
+    if event.code != "effect.life" or not is_public_visibility(event.visibility, state.players):
+        return {}
+    results = event.details.get("life_players")
+    if not isinstance(results, (list, tuple)) or not 1 <= len(results) <= len(state.players):
+        return {}
+    seen: set[str] = set()
+    gains: dict[str, int] = {}
+    losses: dict[str, int] = {}
+    for row in results:
+        if not isinstance(row, Mapping):
+            return {}
+        player = row.get("player")
+        if not isinstance(player, str) or player not in state.players or player in seen:
+            return {}
+        seen.add(player)
+        for key, changes in (("resolved_gain", gains), ("resolved_loss", losses)):
+            amount = row.get(key)
+            if type(amount) is not int or not 0 <= amount <= (1 << 53) - 1:
+                return {}
+            if amount:
+                if player not in event.changed_players:
+                    return {}
+                changes[player] = amount
+    if not gains and not losses:
+        return {}
+    return {"life_cues": {"v": 1, "gains": gains, "losses": losses}}
+
+
 def public_opponent_loss_motion(state: GameState, event: Event) -> OpponentLossMotion | None:
     """Expose actual losses only. An accompanying gain can be replaced or prevented independently."""
     if (event.code != "effect.life" or event.actor not in state.players
