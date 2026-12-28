@@ -23,6 +23,7 @@ test("@browser-lifecycle only a returning guest gets a dismissible recovery offe
     expect(await principal(next)).toBe(id);
     const offer = next.getByRole("complementary", { name: "Returning guest" });
     await expect(offer).toBeVisible();
+    await expect(offer).toContainText("Link Discord to keep playing on any device.");
     await expect(offer).not.toContainText("Returning player");
     await expect(next.getByTestId("account-dialog")).toHaveCount(0);
     return { next, offer };
@@ -62,6 +63,7 @@ test("@browser-lifecycle isolated guest profiles retain private decks and revoke
       await page.context().clearCookies();
       await page.reload();
       await expect(page.getByTestId("create-guest")).toBeVisible();
+      await expect(page.getByTestId("display-name")).toHaveAccessibleDescription(/we can’t recover your guest account/);
       await expect(page.getByText("Unsent deck edit")).toHaveCount(0);
       expect(await page.evaluate(() => sessionStorage.getItem("np:active-profile"))).toBeNull();
     };

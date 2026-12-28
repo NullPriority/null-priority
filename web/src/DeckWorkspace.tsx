@@ -15,7 +15,7 @@ import { readLocalDraft, writeLocalDraft } from "./deckWorkspace/deckWorkspaceDr
 import { DeckActivity, InlineDeckStyle } from "./deckWorkspace/DeckWorkspaceBits";
 import { DeckExport } from "./DeckExport";
 import { DeckAppearance } from "./tabletop/DeckStyleStudio";
-import { readLook, saveLook } from "./tabletop/deckAppearance";
+import { readLook, saveLook, useKeeperAccess } from "./tabletop/deckAppearance";
 import { DeckWorkspaceOverview, DeckCheckResults } from "./DeckWorkspaceOverview";
 import { useDeckAdviceAccess } from "./useDeckAdviceAccess";
 import { DeckRevisionSummary } from "./DeckWorkspaceComparison";
@@ -82,6 +82,7 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
   const restoredArtwork = useRef<string | undefined>(undefined);
   const [revision, setRevision] = useState(initial?.summary ?? null);
   const archived = Boolean(revision?.archived);
+  const canUseKeeper = useKeeperAccess(guestId);
   const localKey = "quorune:deck-draft:v1:" + guestId + ":" + (initial?.summary.id ?? "new");
   const [restored] = useState(() => archived ? undefined : readLocalDraft(localKey));
   const defaultPublic = !initial;
@@ -291,9 +292,9 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
     const message = artwork_carry ? savedMessage + " · " + carryResult(artwork_carry) : savedMessage;
     onSaved({ summary: deck, deck: definition, card_details: details, primer: committedPrimer }, revision, message);
     writeLocalDraft(localKey);
-    if (revision && revision.id !== deck.id && !Object.values(readLook(guestId, deck.id)).some(Boolean)) {
-      const previous = readLook(guestId, revision.id);
-      if (Object.values(previous).some(Boolean)) saveLook(guestId, deck.id, previous);
+    if (revision && revision.id !== deck.id && !Object.values(readLook(guestId, deck.id, canUseKeeper)).some(Boolean)) {
+      const previous = readLook(guestId, revision.id, canUseKeeper);
+      if (Object.values(previous).some(Boolean)) saveLook(guestId, deck.id, previous, canUseKeeper);
     }
     setRevision(deck);
     setName(definition.name);

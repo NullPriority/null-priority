@@ -66,11 +66,13 @@ export function SignInMethods({ methods, guest, disabled = false }: {
   return <section className={guest ? "account-methods" : "account-methods discord-entry"}
     aria-label={guest ? "Sign-in methods" : "Sign in"}>
     {!guest && <><h2>{discordOnly ? "Discord account" : "Sign in"}</h2>
-      <p>Use a linked method to recover your decks and settings.</p></>}
+      {available?.discord
+        ? <p>Sign in with Discord to get started or pick up where you left off on any device.</p>
+        : enabled.length > 0 && <p>Use a linked method to return to your decks and settings.</p>}</>}
     {problem && <p className="account-problem" role="alert"
       data-testid={isConflict(problem) ? "account-conflict" : undefined}>{problem}</p>}
     {!available ? <p role="status">Checking sign-in methods…</p>
-      : !guest && !enabled.length ? <p>No sign-in methods are available right now. You can still join as a guest.</p>
+      : !guest && !enabled.length ? <p>You can play as a guest while sign-in is unavailable.</p>
         : <div className="account-options">
           {providers.map(key => {
             const name = names[key];

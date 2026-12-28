@@ -165,7 +165,10 @@ dialog.np-figure-dialog::backdrop{background:#02080ddb}
 @media(max-width:760px){
  .np-shelf{grid-template-columns:repeat(10,minmax(0,1fr));grid-template-rows:repeat(3,clamp(47px,7.25dvh,72px))}
  .np-atelier button.np-bust{grid-column:span 2;font-size:clamp(9px,2.32vw,12px)}
- .np-shelf button.np-bust:nth-child(11){grid-column:2/span 2}
+ /* Center the short row first so the last two rows stay aligned for either roster. */
+ .np-shelf button.np-bust:first-child:nth-last-child(5n + 4){grid-column:2/span 2}
+ .np-shelf button.np-bust:first-child:nth-last-child(5n + 3){grid-column:3/span 2}
+ .np-shelf button.np-bust:nth-last-child(5n){grid-column:1/span 2}
  .np-turntable{height:clamp(178px,28dvh,336px)}
  .np-workbench{gap:8px;padding-block-end:7px}
  .np-atelier button.np-hurt{min-height:44px;margin-top:6px}

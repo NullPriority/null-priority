@@ -11,14 +11,13 @@ import { PlayerProfileView, PublicTables } from "./CommunityLobby";
 import { SignInMethods, useSignInMethods } from "./DiscordSignIn";
 import { AccountSettings } from "./account/AccountSettings";
 import { accountLabel, linkedMethods } from "./account/auth";
-import { guestReturnEnabled } from "./account/session";
 import { ProfileDirectory, PublicPlayerProfile } from "./ProfileCommunity";
 import { InvitationInbox } from "./RoomSocial";
 import { PublicRooms } from "./RoomSocialViews";
 import { BuildIdentity } from "./GameMenu";
 import { ARTWORK_GALLERY_PATH, isDeckRoute, parseLobbyRoute, readInviteCode, type LobbyNavigationGuard, type LobbyRoute } from "./lobbyRoutes";
 import { usePersonalModel } from "./PersonalModels";
-import { RecentGames, type SavedDeckSelection } from "./PlayLibrary";
+import { ResumeGame, type SavedDeckSelection } from "./PlayLibrary";
 import { ReplayChapterPage } from "./ReplayClipPanel";
 import { ReplayPlaylists, SharedReplayPlaylist } from "./ReplayPlaylists";
 import { PostgameRecapPage } from "./PostgameRecap";
@@ -417,12 +416,12 @@ export function Lobby({ guest, dismissReturn, system, onRoom, onGame, onSignOut,
       {browsing && !tableDirectory && <PublicTables
         key={route.kind === "watch" ? route.gameId : ""}
         gameId={route.kind === "watch" ? route.gameId : undefined} onGame={onGame} />}
-      {tableDirectory ? <RecentGames onRoom={onRoom} onGame={onGame}
+      {tableDirectory ? <ResumeGame onRoom={onRoom} onGame={onGame}
         tableEntry={tableEntry} /> : tableEntry}
       {opening && <p role="status">Opening table…</p>}
       {!meridian && route.kind === "lobby" && <>
         <InvitationInbox />
-        <RecentGames onRoom={onRoom} onGame={onGame} />
+        <ResumeGame onRoom={onRoom} onGame={onGame} />
       </>}
       <details className="lobby-build"><summary>Build details</summary><BuildIdentity system={system} /></details>
       <ServiceNotices />
@@ -481,15 +480,15 @@ export function Welcome({ onReady, meridian = false }: { onReady: (guest: Guest)
           <SignInMethods methods={methods} disabled={joining} />
           <form onSubmit={submit} className="stack-form" aria-labelledby="guest-entry-title">
             <div>
-              <h2 id="guest-entry-title">Join as a guest</h2>
-              {guestReturnEnabled && <p>This browser can remember your guest for up to 7 days.
-                Anyone using this browser profile could play as you. On a shared device, use a private window and sign out when done.</p>}
-              <p>Other players see this name. Link a sign-in method in Account settings to recover your guest account.</p>
+              <h2 id="guest-entry-title">Play as a guest</h2>
+              <p id="guest-entry-help">This browser remembers you between visits. If you lose access
+                before linking a sign-in method, we can’t recover your guest account.</p>
             </div>
             <label>
               Display name
               <input
                 data-testid="display-name"
+                aria-describedby="guest-entry-help"
                 value={name}
                 onChange={(event) => setName(event.target.value)}
                 maxLength={40}

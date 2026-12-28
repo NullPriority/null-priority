@@ -25,7 +25,9 @@ from .request_auth import (
     NO_STORE, TAB_ID_RE, RequestRuntime, StrictModel, _COOKIE_SUFFIX,
     _bearer, _csrf, _guest, _request_tab_id, _runtime, _translate_store_error, no_store,
 )
-from .store import DiscordAttemptExpired, StoreConflict, StoreForbidden, discord_browser_proof
+from .store import (
+    GUEST_BROWSER_TTL, SESSION_TTL, DiscordAttemptExpired, StoreConflict, StoreForbidden, discord_browser_proof,
+)
 from .table_settings import TableSettingsPatch
 
 _DISCORD_CALLBACK_HEADERS = {"Cache-Control": NO_STORE, "Referrer-Policy": "no-referrer"}
@@ -240,7 +242,9 @@ def register_account_routes(app: FastAPI, resolved: AccountRouteSettings) -> Non
                     pass
                 else:
                     raise HTTPException(409, "Sign out before creating a new player")
-        guest, token = runtime.store.create_guest(body.display_name, discord_tab_id=tab_id)
+        guest, token = runtime.store.create_guest(
+            body.display_name, ttl=GUEST_BROWSER_TTL if tab_id else SESSION_TTL, discord_tab_id=tab_id,
+        )
         csrf = issue_session(response, tab_id, token, secure=secure_session(request, resolved), guest=True)
         guest = {**guest, "avatar_url": None, "banner_url": None}
         payload: dict[str, Any] = {"guest": guest, "csrf_token": csrf}

@@ -19,7 +19,7 @@
 .creature-type-tools .choice-filter { flex: 1 1 13rem; }
 .creature-type-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(9rem, 100%), 1fr)); gap: .4rem; }
 .creature-type-options .choice-option { min-width: 0; overflow-wrap: anywhere; }
-.game-shell .card-choice-button:hover:not(:disabled) > small { color: var(--accent-ink); }
+.game-shell .card-choice-button:hover:not(:disabled) > small { color: inherit; }
 
 .inspected-library-cards { display: flex; flex-wrap: wrap; gap: .45rem; margin-block-end: .5rem; }
 .inspected-library-cards .card-tile { width: min(100%, clamp(4.3rem, 13dvh, 8rem)); }

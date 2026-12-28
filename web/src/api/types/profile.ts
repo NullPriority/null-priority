@@ -79,6 +79,7 @@ export type PlayerProfile = {
 };
 
 export interface Guest {
+  can_use_keeper?: boolean;
   guest_id: string;
   display_name: string;
   expires_at: string;

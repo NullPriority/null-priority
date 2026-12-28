@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { readDeckArtworkRows } from "./deckArtworkWorkspace";
-import { readLook, saveLook } from "./tabletop/deckAppearance";
+import { readLook, saveLook, useKeeperAccess } from "./tabletop/deckAppearance";
 import "./deck-import-match.css";
 import { api, deckProviderHint, deckProviderNames, errorMessage, type DeckImportPreview, type SavedDeckWorkspace, type EditableDeckEntry, type WorkspaceDeck, type WorkspaceDeckOrigin } from "./api";
 import { printingLabel } from "./CardSurface";
@@ -256,6 +256,7 @@ export function ExistingDeckImport({ incoming, guestId, onCancel, onMatched, onC
   match?: boolean;
   copyVisibility?: "public" | "private" | "session";
 }) {
+  const canUseKeeper = useKeeperAccess(guestId);
   const choices = incoming.matches!;
   const [id, setId] = useState(choices[0].id);
   const [saved, setSaved] = useState<SavedDeckWorkspace>();
@@ -314,8 +315,8 @@ export function ExistingDeckImport({ incoming, guestId, onCancel, onMatched, onC
         ...(selection ? {carry_artwork: {deck_revision:selection.deck_revision, artwork_revision:selection.artwork_revision}} : {}),
       });
       if (original && result.deck.id !== id) {
-        const look = readLook(guestId, id);
-        if (Object.values(look).some(Boolean)) saveLook(guestId, result.deck.id, look);
+        const look = readLook(guestId, id, canUseKeeper);
+        if (Object.values(look).some(Boolean)) saveLook(guestId, result.deck.id, look, canUseKeeper);
       }
       onMatched({summary:result.deck,deck:result.definition,primer:original?.primer ?? null,card_details:incoming.card_details}, original?.summary.id ?? "");
     } catch (error) {

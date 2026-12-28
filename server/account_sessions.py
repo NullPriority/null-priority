@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import re
 import secrets
 from typing import Protocol
@@ -18,9 +18,10 @@ from .request_auth import (
     _bearer, _request_tab_id, _tab_cookie_name, no_store, same_http_origin,
 )
 from .room_presence import has_pending_notice
-from .store import StoreForbidden
+from .store import GUEST_BROWSER_TTL, SESSION_TTL, ServerStore, StoreForbidden
 
-SESSION_AGE = 7 * 24 * 60 * 60
+SESSION_AGE = int(SESSION_TTL.total_seconds())
+GUEST_BROWSER_AGE = int(GUEST_BROWSER_TTL.total_seconds())
 RESTORE_HEADER = "X-Commander-Restore"
 _PROFILE_SIGNOUT = f"{COOKIE_NAME}_profile_signed_out"
 
@@ -84,7 +85,8 @@ def issue_session(
 ) -> str:
     """Install a newly issued credential. Never overwrite any other tab's cookie."""
     no_store(response)
-    options = {"secure": secure, "samesite": "strict", "path": "/", "max_age": SESSION_AGE}
+    age = GUEST_BROWSER_AGE if guest and tab_id else SESSION_AGE
+    options = {"secure": secure, "samesite": "strict", "path": "/", "max_age": age}
     if guest:
         response.set_cookie(COOKIE_NAME, token, httponly=True, **options)
     if tab_id:
@@ -106,7 +108,8 @@ def clear_session(request: Request, response: Response, tab_id: str | None, toke
             response.delete_cookie(name, path="/", secure=secure, httponly=True, samesite="strict")
     if tab_id is None:
         return
-    options = {"path": "/", "secure": secure, "httponly": True, "samesite": "strict", "max_age": SESSION_AGE}
+    # A sign-out marker must outlast any older guest alias left by another tab.
+    options = {"path": "/", "secure": secure, "httponly": True, "samesite": "strict", "max_age": GUEST_BROWSER_AGE}
     response.set_cookie(_signed_out_name(tab_id), "1", **options)
     if request.cookies.get(remembered, token) == token:
         # Do not resurrect a different legacy guest when the selected credential is gone.
@@ -139,6 +142,16 @@ def _remembered_boot(request: Request, remembered: str | None) -> tuple[str | No
     return None, None, False
 
 
+def can_use_keeper(store: ServerStore, guest_id: str) -> bool:
+    """Only the configured, linked owner can equip the Null Keeper, regardless of roles."""
+    from .permissions import bootstrap_admin
+
+    if guest_id != store.admin_guest_id:
+        return False
+    with store._connection() as connection:
+        return bootstrap_admin(connection, store, guest_id)
+
+
 def current_player(request: Request, response: Response, runtime: RequestRuntime, settings: AccountRouteSettings):
     request.state.private_response = True
     no_store(response)
@@ -164,18 +177,35 @@ def current_player(request: Request, response: Response, runtime: RequestRuntime
         raise HTTPException(401, "This tab has no active session")
     if tab and token:
         expires = datetime.fromisoformat(guest["expires_at"])
+        browser_guest = not methods and request.headers.get("sec-fetch-site") == "same-origin"
+        # A still-active seven-day browser session upgrades on its first visit.
+        # Bound writes for returning players while resyncing this tab's cookies
+        # even when another tab already renewed the same credential.
+        if browser_guest and expires - datetime.now(timezone.utc) <= GUEST_BROWSER_TTL - timedelta(days=1):
+            try:
+                guest["expires_at"] = runtime.store.renew_browser_guest(token)
+            except StoreForbidden as exc:
+                raise HTTPException(401, "Sign in or choose guest play") from exc
+            expires = datetime.fromisoformat(guest["expires_at"])
         remaining = max(0, int((expires - datetime.now(timezone.utc)).total_seconds()))
         options = {"secure": secure, "samesite": "strict", "path": "/", "max_age": remaining}
-        if restoring:
+        if restoring or browser_guest:
             response.set_cookie(_tab_cookie_name(tab), token, httponly=True, **options)
-        if not remembered and not request.cookies.get(_PROFILE_SIGNOUT):
+        if (not remembered or (browser_guest and remembered == token)) and not request.cookies.get(_PROFILE_SIGNOUT):
             response.set_cookie(name, token, httponly=True, **options)
-        if not request.cookies.get(CSRF_COOKIE_NAME):
+        if browser_guest and request.cookies.get(COOKIE_NAME) == token:
+            response.set_cookie(COOKIE_NAME, token, httponly=True, **options)
+        csrf = request.cookies.get(CSRF_COOKIE_NAME)
+        if not csrf:
             response.set_cookie(CSRF_COOKIE_NAME, secrets.token_urlsafe(24), **options)
+        elif browser_guest and re.fullmatch(r"[a-zA-Z0-9_-]{32}", csrf):
+            response.set_cookie(CSRF_COOKIE_NAME, csrf, **options)
     from .account_appearance import guest_fields
     # This response describes one boot, never a durable property of a player.
     profile = {**guest, **guest_fields(runtime.store, guest["guest_id"]),
                "discord_linked": "discord" in methods, "linked_methods": methods}
+    if can_use_keeper(runtime.store, guest["guest_id"]):
+        profile["can_use_keeper"] = True
     if restoring and not legacy and not methods:
         return {"guest": profile, "restored_guest": True}
     return {"guest": profile}

@@ -19,8 +19,12 @@ export type Figure = keyof typeof roster;
 export const figures = Object.keys(roster) as Figure[];
 export const isFigure = (id: unknown): id is Figure =>
   typeof id === "string" && Object.hasOwn(roster, id);
+// Keep the full catalog for rendering other players' server-approved figures.
+const publicFigures = figures.filter(id => id !== "keeper");
+export const availableFigures = (canUseKeeper = false): readonly Figure[] =>
+  canUseKeeper === true ? figures : publicFigures;
 export const defaultFigure = (seat: string): Figure =>
-  seat === "B" ? "golem" : seat === "C" ? "sprout" : seat === "D" ? "drake" : "keeper";
+  seat === "B" ? "golem" : seat === "C" ? "sprout" : seat === "D" ? "drake" : "rook";
 export const gestures = {
   hello: "Hello", nice_play: "Nice play", thanks: "Thanks", good_game: "Good game", think: "Think",
   taunt: "Taunt", laugh: "Laugh", surprise: "Surprise", celebrate: "Celebrate", challenge: "Challenge",

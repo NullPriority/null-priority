@@ -65,6 +65,8 @@ from .table_settings import TableSettingsPatch, read_table_settings, write_table
 
 SEATS = ("A", "B", "C", "D")
 GAME_STATUSES = {"active", "paused", "complete", "aborted"}
+GUEST_BROWSER_TTL = timedelta(days=365)
+SESSION_TTL = timedelta(days=7)
 _DISCORD_TAB_PROOF_PREFIX = "tab-proof-v1:"
 
 
@@ -234,7 +236,7 @@ class ServerStore(DeckLibraryStore, AccountIdentityStore):
             connection.close()
 
     def create_guest(
-        self, display_name: str, *, ttl: timedelta = timedelta(days=7), discord_tab_id: str | None = None,
+        self, display_name: str, *, ttl: timedelta = SESSION_TTL, discord_tab_id: str | None = None,
     ) -> tuple[dict[str, Any], str]:
         guest_id = uuid.uuid4().hex
         token = secrets.token_urlsafe(32)
@@ -274,6 +276,23 @@ class ServerStore(DeckLibraryStore, AccountIdentityStore):
             "display_name": str(row["display_name"]),
             "expires_at": str(row["expires_at"]),
         }
+
+    def renew_browser_guest(self, token: str) -> str:
+        """Recheck expiry, revocation and linking after acquiring the write lock."""
+        credential = token_hash(token)
+        with self._connection(write=True) as connection:
+            guest = _active_session(connection, credential)
+            # Keep the primary credential stable across tabs and pending provider proofs.
+            # Linked credentials live separately and can never extend the primary.
+            row = connection.execute(
+                """UPDATE guest_sessions SET expires_at = MAX(expires_at, ?)
+                   WHERE guest_id = ? AND token_hash = ? AND is_system_account = 0
+                   RETURNING expires_at""",
+                ((datetime.now(timezone.utc) + GUEST_BROWSER_TTL).isoformat(), guest["guest_id"], credential),
+            ).fetchone()
+            if row is None:
+                raise StoreForbidden("Invalid guest session")
+            return row["expires_at"]
 
     def revoke_session(self, token: str, *, discord_tab_id: str | None = None) -> None:
         if not token and discord_tab_id is None:

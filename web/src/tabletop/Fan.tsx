@@ -251,11 +251,11 @@ export function Fan<Entry extends FanEntry>({
       }
       return;
     }
-    // A rotating card can cover a neighbouring slot's invisible hit strip.
+    // Even at rest a rotated print can cover a neighbouring slot's hit strip.
     // The painted face under the pointer owns that overlap, including while
     // cards are spreading. Only the overflow hand uses proportional scrubbing.
     const face = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-fan-face]") : null;
-    if (face?.dataset.fanFace && field.contains(face) && (spread || now.y - rect.top < stripTop
+    if (face?.dataset.fanFace && field.contains(face) && (!showSummary || now.y - rect.top < stripTop
       || face.parentElement?.getAnimations().some(animation => animation.id === "hand-reflow"))) {
       setHovered(face.dataset.fanFace);
       return;

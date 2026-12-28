@@ -36,16 +36,24 @@ export function layoutFan(bounds: FanBounds, total: number, cursor: number, star
   const narrow = width < 600;
   const height = Math.min(narrow && !bounds.desktop ? 158 : Math.max(282, bounds.referenceHeight * .262), bounds.referenceHeight * (bounds.pageWidth ? .36 : .279), bottom * 0.58, width * 0.58);
   const cardWidth = height * 0.715;
-  const span = Math.max(0, (narrow ? 0.94 : 0.71) * width - cardWidth - (narrow ? 16 : 40));
-  // Before measurement there is no fan, including no virtual sweep
-  // window. Its first non-empty layout is the opening transition.
-  const capacity = cardWidth <= 0 ? 0 : Math.min(total, Math.max(1, 1 + Math.floor(span / (narrow ? 36 : 48))), narrow ? 7 : total,
-    bounds.maximumSlots ?? total);
-  const normalPitch = Math.min(cardWidth * 0.56, span / Math.max(1, capacity - 1));
   // The top edge pivots about its centre. Only that edge and the
   // first quarter are visible while a desktop card is resting.
   const overhang = bounds.desktop ? 0 : height * .44 * Math.sin(14 * Math.PI / 180);
   const cornerWidth = cardWidth / 2 + overhang;
+  // In paired landscape the commander and action rails already consume
+  // both margins. Budget the tilted corners once and keep a tappable
+  // strip per card before surrendering more space to the page arrows.
+  const maximumPitch = cardWidth * 0.56;
+  const pairedPitch = 28;
+  const paired = narrow && Boolean(bounds.pageWidth) && maximumPitch >= pairedPitch;
+  const span = Math.max(0, paired ? width - 2 * cornerWidth
+    : (narrow ? 0.94 : 0.71) * width - cardWidth - (narrow ? 16 : 40));
+  const minimumPitch = paired ? pairedPitch : narrow ? 36 : 48;
+  // Before measurement there is no fan, including no virtual sweep
+  // window. Its first non-empty layout is the opening transition.
+  const capacity = cardWidth <= 0 ? 0 : Math.min(total, Math.max(1, 1 + Math.floor(span / minimumPitch)), narrow ? 7 : total,
+    bounds.maximumSlots ?? total);
+  const normalPitch = Math.min(maximumPitch, span / Math.max(1, capacity - 1));
   // Spend spare overlap before shifting the hand away from screen centre.
   // Keep a useful strip of each card even with offers on both sides.
   const room = bounds.desktop && bounds.preferredCenter !== undefined

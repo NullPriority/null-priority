@@ -1,11 +1,18 @@
-import { useLayoutEffect, useMemo, useState } from "react";
+import { createContext, useContext, useLayoutEffect, useMemo, useState } from "react";
 import type { GameLifecycle, Room } from "../api";
 import { arrivalStyles, type ArrivalStyle } from "./arrivalAppearance";
-import { isFigure, type Figure } from "./motion/figureCatalog";
+import { availableFigures, isFigure, type Figure } from "./motion/figureCatalog";
 import { readEffects, type Loadout } from "./motion/effectLibrary";
 import { evolves, localPrint, sleeveStyles, stockSleeve, type Sleeve, type SleeveStyle } from "./sleeveArt";
 import { worldSetting, type Setting } from "./scene/worlds";
 import { readStorageJson, removeStorageKey, writeStorageJson } from "../storageUtils.ts";
+
+// Session-only. Never derive permission from saved preferences or display names.
+export const KeeperOwner = createContext<string | undefined>(undefined);
+export function useKeeperAccess(guest: string) {
+  const owner = useContext(KeeperOwner);
+  return Boolean(owner) && owner === guest;
+}
 
 export type DeckLook = {
   figure?: Figure;
@@ -29,11 +36,11 @@ function write(guest: string, type: string, id: string, value: unknown) {
 
 // Deck and profile values are deliberately stored separately. A revision copies
 // only its own overrides, so later profile changes still reach inherited fields.
-export function readLook(guest: string, deck?: string): DeckLook {
+export function readLook(guest: string, deck?: string, canUseKeeper = false): DeckLook {
   const data = deck ? read(guest, "look", deck) : read(guest, "defaults", "");
   if (!data || typeof data !== "object") return {};
   const result: DeckLook = {
-    figure: isFigure(data.figure) ? data.figure : undefined,
+    figure: isFigure(data.figure) && availableFigures(canUseKeeper).includes(data.figure) ? data.figure : undefined,
     sleeve: sleeveStyles.find(name => data.sleeve === name),
     entry: arrivalStyles.find(name => data.entry === name),
     environment: data.environment && worldSetting(data.environment) === data.environment ? data.environment : undefined,
@@ -43,11 +50,14 @@ export function readLook(guest: string, deck?: string): DeckLook {
   return Object.fromEntries(Object.entries(result).filter(([, value]) => value !== undefined));
 }
 
-export function resolveLook(guest: string, deck?: string): DeckLook {
-  return { ...readLook(guest), ...(deck ? readLook(guest, deck) : {}) };
+export function resolveLook(guest: string, deck?: string, canUseKeeper = false): DeckLook {
+  return { ...readLook(guest, undefined, canUseKeeper), ...(deck ? readLook(guest, deck, canUseKeeper) : {}) };
 }
 
-export function saveLook(guest: string, deck: string | undefined, look: DeckLook) {
+export function saveLook(guest: string, deck: string | undefined, look: DeckLook, canUseKeeper = false) {
+  if (look.figure && !availableFigures(canUseKeeper).includes(look.figure)) {
+    look = { ...look, figure: undefined };
+  }
   return write(guest, deck ? "look" : "defaults", deck ?? "", Object.values(look).some(Boolean) ? look : null);
 }
 
@@ -120,14 +130,15 @@ export function useBoardSeed(guest: string, game: string): string {
   }, [guest, game]);
 }
 
-export function matchLook(guest: string, game: string) {
+export function matchLook(guest: string, game: string, canUseKeeper = false) {
   const rows = read(guest, "matches", "");
   const deck = Array.isArray(rows) && rows.find(v => Array.isArray(v) && v[0] === game)?.[1];
-  return resolveLook(guest, typeof deck === "string" ? deck : undefined);
+  return resolveLook(guest, typeof deck === "string" ? deck : undefined, canUseKeeper);
 }
 
 export function useDeckLook(guest: string, game: string) {
-  return useMemo(() => matchLook(guest, game), [game, guest]);
+  const canUseKeeper = useKeeperAccess(guest);
+  return useMemo(() => matchLook(guest, game, canUseKeeper), [game, guest, canUseKeeper]);
 }
 
 export const tableSleeveKey = (guest: string) => "np:meridian:sleeve:1:" + guest;

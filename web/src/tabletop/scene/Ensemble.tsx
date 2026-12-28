@@ -1,14 +1,14 @@
 import {Canvas,useThree} from "@react-three/fiber";
 import {useLayoutEffect,useMemo} from "react";
 import type {OrthographicCamera} from "three";
-import {figures,roster} from "../motion/figureCatalog";
+import {type Figure,roster} from "../motion/figureCatalog";
 import type {SeatEmote} from "../motion/seatAvatarMotion";
 import {pitch,type SeatPlacement} from "./boardLayout";
 import {RosterAvatar} from "./characters/RosterAvatar";
 const board={width:400,height:380};
 const idle=()=>{};
-type Props={emote?:SeatEmote;motion:boolean;columns:number;sample?:{name:string;progress:number}};
-function Cast({emote,motion,columns,sample}:Props){
+type Props={figures:readonly Figure[];emote?:SeatEmote;motion:boolean;columns:number;sample?:{name:string;progress:number}};
+function Cast({figures,emote,motion,columns,sample}:Props){
   const camera=useThree(state=>state.camera) as OrthographicCamera;
   const {width,height}=useThree(state=>state.size);
   const invalidate=useThree(state=>state.invalidate);
@@ -18,7 +18,7 @@ function Cast({emote,motion,columns,sample}:Props){
   const actors=useMemo(()=>figures.map(model=>({
     local:true,seat:{id:"A",accent:roster[model].accent,life:40,hand:6},
     avatar:{x:46,y:model==="keeper"?16:32,width:308,height:308}
-  }) as SeatPlacement),[]);
+  }) as SeatPlacement),[figures]);
   useLayoutEffect(()=>{
     camera.zoom=zoom;
     camera.position.set(0,740*Math.cos(pitch),740*Math.sin(pitch));

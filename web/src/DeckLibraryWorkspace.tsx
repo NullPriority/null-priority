@@ -14,6 +14,7 @@ import { usePersonalModel } from "./PersonalModels";
 import type { DeckArtworkRows } from "./deckArtworkWorkspace";
 import { PublicDeckDetail } from "./DeckDiscovery";
 import { PreconBrowser, PreconDetail } from "./PreconLibrary";
+import { EMPTY_PRECON_FILTERS } from "./preconFilters";
 import { DeckWorkspace } from "./DeckWorkspace";
 import { artworkPath, preconsPath, savedDeckPath, shareDeckPath, type DeckRoute, type LobbyNavigationGuard } from "./lobbyRoutes";
 import type { SavedDeckSelection } from "./PlayLibrary";
@@ -52,6 +53,8 @@ function DeckLibraryContent({ meridian = false, guest, route, tableSize, navigat
     route.kind === "precons" || route.kind === "precon" ? "Precons"
       : meridian && route.kind === "discover-decks" ? "Discover" : "Saved",
   );
+  const [collection, setCollection] = useState<"Saved" | "Followed" | "Liked">("Saved");
+  const [preconFilters, setPreconFilters] = useState(EMPTY_PRECON_FILTERS);
   const [focused, setFocused] = useState(false);
   const [paneChoice, setPaneChoice] = useState<{ route: DeckRoute; pane: Pane }>();
   const [loaded, setLoaded] = useState<{ id: string; error?: string; deck?: SavedDeckWorkspace; publicOnly?: boolean }>();
@@ -128,11 +131,13 @@ function DeckLibraryContent({ meridian = false, guest, route, tableSize, navigat
       return;
     }
     if (!meridian) return;
+    if (route.kind === "decks") setSection(collection);
+    if (route.kind === "owned-decks" || route.kind === "new-deck") setCollection("Saved");
     if (route.kind === "discover-decks" || route.kind === "owned-decks" || route.kind === "new-deck") {
       setSection(route.kind === "discover-decks" ? "Discover" : "Saved");
       setFocused(false);
     }
-  }, [meridian, route.kind]);
+  }, [collection, meridian, route.kind]);
 
   useEffect(() => {
     if (route.kind === "deck-artwork") {
@@ -173,6 +178,7 @@ function DeckLibraryContent({ meridian = false, guest, route, tableSize, navigat
   const activeFollow = followed?.find((entry) => entry.deck?.id === activePublic || entry.id === activePublic);
 
   function addSaved(deck: SavedDeck, previous?: SavedDeck | null) {
+    if (meridian) setCollection("Saved");
     setDecks((current) => [deck, ...(current ?? []).filter((row) => row.id !== deck.id && row.id !== previous?.id)]);
   }
 
@@ -220,17 +226,33 @@ function DeckLibraryContent({ meridian = false, guest, route, tableSize, navigat
   const isPrecons = route.kind === "precons";
   const isPreconDetail = route.kind === "precon";
   const sharing = route.kind === "deck" && route.share === true;
-  const browsing = meridian && (openingLibrary || route.kind === "decks" || route.kind === "discover-decks");
+  const browsing = meridian && (openingLibrary || route.kind === "decks" || route.kind === "discover-decks" || isPrecons);
+  // Keep the personal list when Back returns from a directory or a selected deck.
+  const activeSection = !browsing ? section : isPrecons ? "Precons"
+    : route.kind === "discover-decks" ? "Discover" : collection;
+  function chooseSection(next: LibrarySection) {
+    if (!browsing) {
+      setSection(next);
+      if (!meridian && next === "Precons") navigate(preconsPath());
+    } else if (next === "Precons") {
+      navigate(preconsPath());
+    } else if (next === "Discover") {
+      navigate("#/decks/discover");
+    } else {
+      setCollection(next);
+      if (route.kind !== "decks") navigate("#/decks");
+    }
+  }
+  const precons = <PreconBrowser filters={preconFilters} setFilters={setPreconFilters} onSelect={showWorkspace} />;
   const discovery = <PublicRail selected={activeOwned} refresh={refresh} showWorkspace={showWorkspace} />;
-  const library = <LibraryRail browsing={browsing} section={section} onSection={(next) => {
-        setSection(next);
-        if (next === "Precons") navigate(preconsPath());
-      }} discover={meridian ? discovery : undefined} decks={decks} followed={followed} liked={liked} likedProblem={likedProblem} deckProblem={deckProblem} followedProblem={followedProblem}
+  const library = <LibraryRail browsing={browsing} section={activeSection} onSection={chooseSection}
+      precons={browsing ? precons : undefined} discover={meridian ? discovery : undefined}
+      decks={decks} followed={followed} liked={liked} likedProblem={likedProblem} deckProblem={deckProblem} followedProblem={followedProblem}
       selected={activeOwned ?? activePublic} heading={libraryTitle} showWorkspace={showWorkspace}
       showFollowedDecks={() => setFollowRefresh((value) => value + 1)}
       preload={(id) => { void loadWorkspace(id).catch(() => {}); }}
       unfollow={async (id) => {
-        if (section === "Liked") {
+        if (activeSection === "Liked") {
           await api.setPublicDeckLike(id, false);
           setLiked(rows => rows?.filter(entry => entry.id !== id));
           return;
@@ -267,7 +289,7 @@ function DeckLibraryContent({ meridian = false, guest, route, tableSize, navigat
           onClick={() => setFocused(!focused)}>{focused ? "Exit focus" : "Focus mode"}</button>
       </div>}
       {status && route.kind === "owned-decks" && <p role="status" className="deck-workspace-status">{status}</p>}
-      {isPrecons ? <PreconBrowser onSelect={() => showWorkspace()} />
+      {isPrecons ? precons
         : isPreconDetail ? <PreconDetail key={route.preconId} preconId={route.preconId}
           onCopy={(deck) => {
             addSaved(deck);

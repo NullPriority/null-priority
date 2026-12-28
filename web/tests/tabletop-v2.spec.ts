@@ -576,9 +576,16 @@ test("@browser-rules @T03 @T05 drops a physical land and stages a targeted spell
     if (action.startsWith("cast:")) casts.push(action);
   });
   async function drag(entry: Locator, destination: Locator, keyboardStart = false) {
-    const slot = (await entry.boundingBox())!;
     if (keyboardStart) await entry.focus();
-    else await caster.mouse.move(slot.x + slot.width / 2, slot.y + slot.height * .74);
+    else {
+      // During departure the moving print owns the hit, even over another card's resting slot.
+      await entry.evaluate(async node => {
+        await Promise.allSettled(node.getAnimations({ subtree: true })
+          .filter(animation => animation.id === "hand-reflow").map(animation => animation.finished));
+      });
+      const slot = (await entry.boundingBox())!;
+      await caster.mouse.move(slot.x + slot.width / 2, slot.y + slot.height * .74);
+    }
     await expect(entry).toHaveAttribute("data-raised", "true");
     const face = entry.locator("[data-fan-face]");
     await face.evaluate(async node => {
@@ -1514,7 +1521,11 @@ test("@browser-rules @T03 plays a physical land and an issued exile land without
     await expect(dock.getByTestId("stack-panel")).toHaveCount(0);
     await expect(dock.getByRole("region", { name: "Card viewer", exact: true })).toBeVisible();
     const exiled = fan.getByRole("button", { name: /Mountain, A · Exile/ });
-    await driveTo(pages, exiled.first(), info, "Reach the next issued exile land");
+    // The permission survives between priority windows and after using the turn's land play.
+    const playableExile = exiled.and(fan.locator("button[data-playable]"));
+    await expect(exiled).toHaveCount(2);
+    await expect(playableExile).toHaveCount(0);
+    await driveTo(pages, playableExile.first(), info, "Reach the next issued exile land");
     await expect(exiled).toHaveCount(2);
     const [firstOffer, secondOffer] = await Promise.all([exiled.first().boundingBox(), exiled.last().boundingBox()]);
     expect(firstOffer!.y).toBe(secondOffer!.y);
@@ -1530,7 +1541,9 @@ test("@browser-rules @T03 plays a physical land and an issued exile land without
     await expect(exile).toHaveAttribute("aria-label", "Exile 1");
     await expect(hostBoard).toHaveAttribute("data-permanent-count", String(permanentCount + 1));
     await expect(peerBoard).toHaveAttribute("data-permanent-count", String(permanentCount + 1));
-    await expect(exiled).toHaveCount(0);
+    await expect(exiled).toHaveCount(1);
+    await expect(exiled).toHaveAccessibleDescription("Inspect only. No action available.");
+    await expect(playableExile).toHaveCount(0);
     await expect(exile).not.toHaveAttribute("data-playable", "true");
     await expect(fan).toHaveAttribute("data-hand-count", handSize!);
     expect(hostCount.posts).toBe(prior + 1);
@@ -1568,7 +1581,7 @@ test("@browser-rules @T05 shows private Flashback and Unearth prices beside the 
     }
     async function revealOffer(name: string) {
       const card = fromGraveyard(name);
-      await driveTo(pages, card, info, `Reach the offered price for ${name}`);
+      await driveTo(pages, card.and(fan.locator("button[data-playable]")), info, `Reach the offered price for ${name}`);
       await expect(card).toBeVisible();
       await expect(peer.getByTestId("hand-zone-offers").getByText(name, { exact: true })).toHaveCount(0);
       return card;
@@ -1599,8 +1612,7 @@ test("@browser-rules @T05 shows private Flashback and Unearth prices beside the 
     const flashback = await revealOffer("Faithless Looting");
     async function inspectPrintedCard(control: Locator, name: string, capture: string) {
       await expect(control).toBeVisible();
-      const bounds = (await control.boundingBox())!;
-      await host.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+      await control.hover();
       const nearCursor = host.locator(".floating-card-preview[data-full-print]");
       await expect(nearCursor).toContainText(name);
       const image = nearCursor.locator(".inspector-art img");
@@ -1658,7 +1670,7 @@ test("@browser-rules @T05 shows private Flashback and Unearth prices beside the 
         await expect(contents).toHaveValue("both");
         await expect(details.getByLabel("Oracle text")).toContainText("Draw two cards");
         await viewer.getByRole("button", { name: "Unpin card", exact: true }).press("Enter");
-        await host.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+        await control.hover();
         await expect(nearCursor).toContainText(name);
       }
       await captureConnected(host, info, capture);

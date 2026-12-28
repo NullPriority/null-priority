@@ -34,7 +34,7 @@ async function quietTable(page: Page) {
   }, guestId);
 }
 
-async function table(page: Page, preferences: Record<string, JsonValue> = {}, activeSeat = "A", entry = "/") {
+async function table(page: Page, preferences: Record<string, JsonValue> = {}, activeSeat = "A", entry = "/", canUseKeeper = false) {
   let stream: WebSocketRoute | undefined;
   let tokenArt: Record<string, string> | undefined;
   let revision = 0;
@@ -85,7 +85,7 @@ async function table(page: Page, preferences: Record<string, JsonValue> = {}, ac
   await page.route("**/api/v1/**", async (route) => {
     switch (new URL(route.request().url()).pathname) {
       case "/api/v1/system": return route.fulfill({ json: { card_data: { ready: true } } });
-      case "/api/v1/me": return route.fulfill({ json: { guest: { guest_id: guestId, display_name: "Fixture player", expires_at: "2099-01-01" } } });
+      case "/api/v1/me": return route.fulfill({ json: { guest: { guest_id: guestId, display_name: "Fixture player", can_use_keeper: canUseKeeper, expires_at: "2099-01-01" } } });
       case "/api/v1/me/table-preferences": return route.fulfill({ json: { guest_id: guestId, preferences, colors: null } });
       case "/api/v1/rooms/" + roomId: return route.fulfill({ json: { room } });
       case "/api/v1/games/" + gameId: return route.fulfill({ json: { game: lifecycle() } });
@@ -4035,10 +4035,96 @@ test("@browser-lifecycle @T26 leaves three turn controls and marks authorized of
   await expect(menu.getByTestId("meridian-waiting-action")).toHaveText("");
 });
 
+async function checkPhoneRoster(studio: Locator, owner: boolean) {
+  const bust = (id: string) => studio.locator('[data-figure="' + id + '"]');
+  const first = await bust("owl").boundingBox();
+  const last = await bust("sprout").boundingBox();
+  expect(Math.abs(first!.y - last!.y)).toBeLessThan(1);
+  const rows = await studio.locator(".np-shelf").evaluate(shelf => {
+    const bounds = shelf.getBoundingClientRect();
+    const groups = new Map<number, DOMRect[]>();
+    for (const button of shelf.querySelectorAll("button")) {
+      const rect = button.getBoundingClientRect();
+      groups.set(rect.top, [...(groups.get(rect.top) ?? []), rect]);
+    }
+    return Array.from(groups.values(), row => ({
+      count: row.length,
+      offset: Math.abs(row[0].left - bounds.left - (bounds.right - row[row.length - 1].right)),
+      minSize: Math.min(...row.map(rect => Math.min(rect.width, rect.height))),
+    }));
+  });
+  expect(rows.map(row => row.count)).toEqual([owner ? 4 : 3, 5, 5]);
+  for (const row of rows) {
+    expect(row.offset).toBeLessThan(1);
+    expect(row.minSize).toBeGreaterThanOrEqual(44);
+  }
+  const start = owner ? "keeper" : "rook";
+  for (const [from, key, to] of [
+    ["owl", "ArrowUp", "elf"], ["elf", "ArrowDown", "owl"], ["owl", "ArrowUp", "elf"],
+    ["elf", "ArrowUp", start], [start, "ArrowLeft", "orrery"], ["orrery", "ArrowRight", start],
+  ]) {
+    await bust(from).press(key);
+    await expect(bust(to)).toBeFocused();
+    await expect(bust(to)).toHaveAttribute("aria-pressed", "true");
+  }
+}
+
+test("@browser-lifecycle @T14 Null Keeper stays visible on the owner but unavailable to another player", async ({page}) => {
+  await page.addInitScript(id => {
+    localStorage.setItem("np:meridian:looks:1:" + JSON.stringify([id, "defaults", ""]), JSON.stringify({figure:"keeper"}));
+    localStorage.setItem("np:tabletop:v1:" + id, JSON.stringify({scene:false}));
+  }, guestId);
+  const fixture = await table(page, {autoPass:false}, "A", "/tabletop");
+  await page.route("**/api/v1/games/*/emotes", route => route.fulfill({
+    json:{available:true, can_send:true, emotes:[], figures:{B:"keeper"}},
+  }));
+  await fixture.publish(null, "active");
+  await expect(page.locator('[data-meridian-avatar="B"]')).toHaveAttribute("data-figure-model", "keeper");
+  await expect(page.locator('[data-meridian-avatar="A"]')).toHaveAttribute("data-figure-model", "rook");
+  await page.locator("summary").filter({hasText:/^Chat$/}).click();
+  const panel = page.getByRole("region", {name:"Table chat"});
+  await expect(panel.getByLabel("Your figure")).toHaveValue("rook");
+  await expect(panel.locator('option[value="keeper"]')).toHaveCount(0);
+  await panel.getByRole("button", {name:"Preview", exact:true}).click();
+  const studio = page.getByRole("dialog", {name:"Figure preview"});
+  await expect(studio.locator("[data-figure]")).toHaveCount(figures.length - 1);
+  await expect(studio.locator('[data-figure="keeper"]')).toHaveCount(0);
+  await page.setViewportSize({width:390, height:844});
+  await checkPhoneRoster(studio, false);
+  await studio.getByRole("button", {name:"All figures"}).click();
+  await expect(studio.locator(".np-ensemble button")).toHaveText(figures.filter(id => id !== "keeper").map(id => roster[id].name));
+});
+
+test("@T14 Keeper permissions filter saved deck overrides and automatic bot assignments", async ({page}) => {
+  await page.goto("/");
+  const result = await page.evaluate(async guest => {
+    const appearancePath = "/src/tabletop/deckAppearance.ts";
+    const cosmeticsPath = "/src/tabletop/codexCosmetics.ts";
+    const { readLook, saveLook, resolveLook } = await import(appearancePath);
+    const { codexCosmetics } = await import(cosmeticsPath);
+    saveLook(guest, undefined, {figure:"elf"});
+    saveLook(guest, "deck", {figure:"keeper", sleeve:"Eclipse"}, true);
+    const owner = resolveLook(guest, "deck", true);
+    const other = resolveLook(guest, "deck");
+    saveLook(guest, "deck", {figure:"keeper", sleeve:"Moonwake"});
+    const saved = readLook(guest, "deck", true);
+    const bots = Array.from({length:100}, (_, i) =>
+      Object.values(codexCosmetics(String(i), ["A","B","C","D"], ["B","C","D"], {}).figures));
+    return {owner, other, saved, bots: bots.flat()};
+  }, guestId);
+  expect(result.owner).toEqual({figure:"keeper", sleeve:"Eclipse"});
+  expect(result.other).toEqual({figure:"elf", sleeve:"Eclipse"});
+  expect(result.saved).toEqual({sleeve:"Moonwake"});
+  expect(result.bots).toHaveLength(300);
+  expect(result.bots).not.toContain("keeper");
+});
+
 test("@T14 Meridian keeps the roster responsive on large and phone views",async ({page})=>{
-  test.setTimeout(90_000);
+  // Software WebGL can spend over seven seconds on a single 4K interaction.
+  test.setTimeout(180_000);
+  await quietTable(page);
   await page.setViewportSize({width:3840,height:2160});
-  const fixture=await table(page,{autoPass:false},"A","/tabletop");
+  const fixture=await table(page,{autoPass:false},"A","/tabletop",true);
   let current="keeper";
   const sent:string[]=[];
   await page.route("**/api/v1/games/*/emotes",async route=>{
@@ -4074,9 +4160,7 @@ test("@T14 Meridian keeps the roster responsive on large and phone views",async 
     const area=(await studio.locator("canvas").first().boundingBox())!;
     expect(area.width).toBeGreaterThan(size.width*.23);
     if(size.width === 390) {
-      const first = await studio.locator('[data-figure="owl"]').boundingBox();
-      const last = await studio.locator('[data-figure="sprout"]').boundingBox();
-      expect(Math.abs(first!.y-last!.y)).toBeLessThan(1);
+      await checkPhoneRoster(studio, true);
       await expect(studio.getByRole("button",{name:"Take a hit"})).toBeInViewport({ratio:.99});
     }
     await captureChoiceDock(page,"studio-width-"+size.width);
@@ -4093,7 +4177,7 @@ test("@browser-lifecycle @T14 compares the full roster in game without sending a
   test.setTimeout(90_000);
   await page.addInitScript(id => localStorage.setItem("np:tabletop:v1:" + id, JSON.stringify({ scene: false })), guestId);
   await page.setViewportSize({width:1366,height:768});
-  const fixture=await table(page,{autoPass:false},"A","/tabletop");
+  const fixture=await table(page,{autoPass:false},"A","/tabletop",true);
   const posts:unknown[]=[];
   let selected="keeper";
   await page.route("**/api/v1/games/*/emotes",async route=>{
@@ -4147,7 +4231,7 @@ test("@browser-lifecycle @T14 compares the full roster in game without sending a
 test("@T14 Meridian samples three gestures in the live figure picker",async ({page})=>{
   test.setTimeout(90_000);
   await page.setViewportSize({width:1366,height:768});
-  const fixture=await table(page,{autoPass:false},"A","/tabletop");
+  const fixture=await table(page,{autoPass:false},"A","/tabletop",true);
   let current="keeper";
   const sent:string[]=[];
   await page.route("**/api/v1/games/*/emotes",async route=>{
@@ -4191,9 +4275,11 @@ test("@T14 Meridian samples three gestures in the live figure picker",async ({pa
 });
 
 test("@T14 Meridian previews the complete figure roster and preserves the selected portrait on graphics loss",async ({page})=>{
-  test.setTimeout(90_000);
+  // Two live WebGL interactions per model can each take 3–4s on software rendering.
+  test.setTimeout(180_000);
+  await quietTable(page);
   await page.setViewportSize({width:1366,height:768});
-  const fixture=await table(page,{autoPass:false},"A","/tabletop");
+  const fixture=await table(page,{autoPass:false},"A","/tabletop",true);
   let current="keeper";
   const sent:string[]=[];
   await page.route("**/api/v1/games/*/emotes",async route=>{
@@ -4221,7 +4307,7 @@ test("@T14 Meridian previews the complete figure roster and preserves the select
   await page.waitForTimeout(490);
   await captureChoiceDock(page,"roster-table");
   const models=await studio.locator("[data-figure]").evaluateAll(nodes=>nodes.map(n=>n.getAttribute("data-figure")!));
-  expect(new Set(models).size).toBe(13);
+  expect(new Set(models).size).toBe(figures.length);
   for(const [i,id] of models.entries()){
     const selector=studio.locator('[data-figure="'+id+'"]');
     await selector.click();
@@ -4240,6 +4326,7 @@ test("@T14 Meridian previews the complete figure roster and preserves the select
   await trigger.click();
   const avatar=board.locator('[data-meridian-avatar="A"]');
   await expect(avatar).toHaveAttribute("data-figure-model","hart");
+  await expect(board.locator("[data-avatar-portrait]")).toHaveCount(0);
   await board.locator("canvas").evaluate(canvas=>canvas.dispatchEvent(new Event("webglcontextlost",{cancelable:true})));
   await expect(board.locator("[data-avatar-portrait]")).toHaveCount(4);
   await expect(avatar.locator('[data-avatar-portrait="A"]')).toHaveCSS("background-image",/hart\.webp/);
@@ -6957,10 +7044,12 @@ for (const [style, reducedMotion] of [["neutral", "no-preference"], ["shatter", 
     await publishOnFreshFrames(page, () => fixture.publish(priority("entered"), "active", [], publish.map(card =>
       card === phase ? { ...phase, phased_out: 0 } : card === hidden ? { ...hidden, n: "Revealed", fd: 0 } : card)));
     const entered = () => page.evaluate(() => (window as Window & { entries?: unknown[] }).entries);
-    await expect.poll(entered).toEqual([
+    const expected = [
       { ref: "T0", count: "36", mode: still ? "still" : "scene", style, ready: true },
       { ref: relic.id, count: "1", mode: still ? "still" : "scene", style, ready: true },
-    ]);
+      { ref: more.id, count: "1", mode: still ? "still" : "scene", style, ready: true },
+    ];
+    await expect.poll(entered).toEqual(expected);
     await expect(field.getByRole("button", { name: "Inspect New Relic" })).toBeVisible();
     await pass.press("Enter");
     await expect.poll(() => fixture.commands.map(command => command.action_id)).toEqual(["pass"]);
@@ -6968,7 +7057,7 @@ for (const [style, reducedMotion] of [["neutral", "no-preference"], ["shatter", 
     fixture.showMotionEvents([event], false);
     await fixture.publish(priority("restored"), "active", [], publish);
     await expect(field.locator("[data-arrival-ref]")).toHaveCount(0);
-    expect(await entered()).toHaveLength(2);
+    expect(await entered()).toEqual(expected);
     expect(shaderErrors).toEqual([]);
     await info.attach("arrivals", { contentType: "application/json", body: JSON.stringify(await entered()) });
   });
@@ -7182,6 +7271,7 @@ test("@browser-rules @T15 public library flights and Battle entry use the live t
 });
 
 test("@browser-rules @T15 graveyard exiles keep both wells and land one card at a time", async ({ page }) => {
+  await page.clock.install();
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
   const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
@@ -7207,7 +7297,19 @@ test("@browser-rules @T15 graveyard exiles keep both wells and land one card at 
         const moving = node.querySelectorAll<HTMLElement>("[data-outcome=transfer]");
         const count = node.querySelector<HTMLElement>("[data-pile-label=Exile]")?.dataset.pileCount;
         const value = [moving.length,moving[0]?.dataset.outcomeRef,count].join("/");
-        if (entries.at(-1) !== value) entries.push(value);
+        if (entries.at(-1) === value) continue;
+        entries.push(value);
+        // Playwright controls requestAnimationFrame, but the flight uses the
+        // document timeline. Hold each iteration until the real frame callback
+        // updates both wells, then let the last flight finish normally.
+        const flight = moving[0].getAnimations()[0];
+        const timing = flight.effect!.getTiming();
+        if (entries.length === 1) flight.pause();
+        if (entries.length < timing.iterations!) {
+          flight.currentTime = Number(timing.duration) * entries.length;
+        } else {
+          flight.play();
+        }
       }
     }).observe(root,{ childList:true, subtree:true, attributes:true, attributeFilter:["data-outcome-ref"] });
   });

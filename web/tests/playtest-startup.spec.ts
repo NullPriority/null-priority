@@ -11,7 +11,10 @@ test("@browser-lifecycle startup can recover from an unavailable server and subm
   await page.getByText("Connection details", { exact: true }).click();
   await expect(page.getByText("Service unavailable in the startup test")).toBeVisible();
   await page.getByRole("button", { name: "Retry connection" }).click();
-  await expect(page.getByRole("heading", { name: "Join as a guest" })).toBeVisible();
+  await expect(page.getByRole("form", { name: "Play as a guest" })).toBeVisible();
+  await expect(page.getByTestId("display-name")).toHaveAccessibleDescription(
+    /This browser remembers you between visits.*before linking a sign-in method, we can’t recover your guest account/,
+  );
   await expect(page.getByRole("link", { name: "Player guide" })).toHaveAttribute("href", "/guide.html");
   await page.getByTestId("display-name").fill("Returning guest");
   let requests = 0;

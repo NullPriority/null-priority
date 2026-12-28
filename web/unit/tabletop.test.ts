@@ -921,6 +921,19 @@ test("@T18 compact players retain the same local drop zone and usable lands on r
   }
 });
 
+test("@T03 paired landscape fits the opening hand beside the commander and keeps the fourth card after drawing", () => {
+  // 568px viewport less 182px for actions and 97px for the command rail.
+  const bounds = {width:289, height:229, referenceHeight:320, maximumSlots:7, pageWidth:104, preferredCenter:187};
+  const opening = layoutFan(bounds, 7, 0, 0);
+  assert.equal(opening.capacity, 7);
+  assert.ok(opening.slots.every(slot => slot.hitRight - slot.hitLeft >= 28));
+  const paged = layoutFan({...bounds, leftInset:bounds.pageWidth}, 8, 0, 0);
+  assert.equal(paged.slots[3].index, 3);
+  assert.ok(paged.slots.every(slot => slot.hitLeft >= bounds.pageWidth && slot.hitRight - slot.hitLeft >= 28));
+  const last = layoutFan({...bounds, leftInset:bounds.pageWidth}, 8, 7, paged.capacity);
+  assert.equal(last.slots.at(-1)?.index, 7);
+});
+
 test("@T03 the raised touch card and neighboring hit areas clear the paging controls", () => {
   const gutter=104;
   const landscape=layoutFan({width:386,height:229,referenceHeight:320,maximumSlots:7,

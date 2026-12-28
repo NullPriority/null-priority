@@ -172,10 +172,10 @@ export function AccountSettings({ account, methods, showDiscordShortcut, guest, 
     {returnSlot && dismissReturn && !linked.length && !open && !methods.problem && methods.available &&
       expiry.getTime() > Date.now() && createPortal(
       <aside className="guest-return" aria-label="Returning guest" data-testid="guest-return">
-        <p><strong>Welcome back.</strong> Your guest session ends{" "}
-          <time dateTime={guest.expires_at}>{expiry.toLocaleString(undefined, {
-            year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
-          })}</time>.{canLink && " Link a sign-in method to keep access to your decks and games."}</p>
+        <p><strong>Welcome back!</strong> {methods.available.discord
+          ? "Link Discord to keep playing on any device."
+          : canLink ? "Link a sign-in method to keep access to your decks and games."
+            : "You’re signed in as a guest on this browser."}</p>
         <div>
           {canLink && <button type="button" disabled={busy} aria-haspopup="dialog"
             onClick={() => { dismissReturn(); setOpen(true); }}>Link a sign-in method</button>}

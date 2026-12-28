@@ -209,7 +209,7 @@ export function PlayerProfileView({ onGame, accountTable, meridian }: {
     void loadHistory();
     return () => controller.abort();
   }, [requestNumber]);
-  return <section className="panel player-profile personal-profile" aria-labelledby="player-profile-title">
+  return <section className="player-profile personal-profile" aria-labelledby="player-profile-title">
     <LobbyProfile headingId="player-profile-title" />
     {problem && <p role="alert">{problem}</p>}
     {problem && <button type="button" className="secondary-button" onClick={loadProfile}>
@@ -223,7 +223,7 @@ export function PlayerProfileView({ onGame, accountTable, meridian }: {
       <PrivateProfileCommunity />
       <div className="profile-results-strip">
         <LifetimeResults results={profile.lifetime} checking={checking} onCheckMore={loadProfile} />
-        {profile.activity && <ProfileActivityView activity={profile.activity} checking={checking} onCheckMore={loadProfile} collapsible />}
+        {profile.activity && <ProfileActivityView activity={profile.activity} checking={checking} onCheckMore={loadProfile} />}
       </div>
       <section aria-labelledby="profile-recent-title">
         <h3 id="profile-recent-title">Recent games</h3>

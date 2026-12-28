@@ -59,6 +59,12 @@ test("guest and Discord onboarding preserve the chosen identity and invite", asy
   const discord = page.getByRole("button", { name: "Sign in with Discord", exact: true });
   await expect(guestButton).toBeDisabled();
   await expect(discord).toBeEnabled();
+  await expect(page.getByRole("region", { name: "Sign in" })).toContainText("Sign in with Discord to get started");
+  await page.setViewportSize({ width: 360, height: 740 });
+  await expect(name).toBeVisible();
+  await expect(discord).toBeVisible();
+  expect(await page.locator("body").evaluate(body => body.scrollWidth <= innerWidth)).toBe(true);
+  await page.setViewportSize({ width: 1440, height: 900 });
   await name.fill("Unused on Discord");
   await discord.click();
   await expect(guestButton).toBeDisabled();

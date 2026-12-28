@@ -6,8 +6,8 @@ import { usePersonalModel } from "../PersonalModels";
 import { DeckTile } from "./DeckTile";
 import { type LibrarySection, blankFilters, matchesDeck } from "./types.ts";
 
-export function LibraryRail({ discover, browsing, section, onSection, decks, followed, liked, likedProblem, deckProblem, followedProblem, selected, heading, preload, showWorkspace, showFollowedDecks, unfollow }: {
-  browsing?: boolean; discover?: ReactNode;
+export function LibraryRail({ discover, precons, browsing, section, onSection, decks, followed, liked, likedProblem, deckProblem, followedProblem, selected, heading, preload, showWorkspace, showFollowedDecks, unfollow }: {
+  browsing?: boolean; discover?: ReactNode; precons?: ReactNode;
   section: LibrarySection;
   onSection: (value: LibrarySection) => void;
   decks?: SavedDeck[]; followed?: FollowedDeck[]; liked?: FollowedDeck[]; likedProblem: string; deckProblem: string; followedProblem: string;
@@ -79,7 +79,7 @@ export function LibraryRail({ discover, browsing, section, onSection, decks, fol
         }}>{value}{browsing && value !== "Discover" && value !== "Precons" && lists[value] &&
           <span aria-hidden="true">{lists[value]?.length}</span>}</button>)}
     </div>
-    {section === "Discover" ? discover : section === "Precons" ? (
+    {section === "Discover" ? discover : section === "Precons" ? precons ?? (
       <div className="deck-rail-scroll">
         <p className="precon-subtitle" style={{ padding: "0.5rem 0.25rem" }}>
           Browse canonical MTGJSON Commander preconstructed decklists.

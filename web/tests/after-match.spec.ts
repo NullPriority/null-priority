@@ -130,8 +130,9 @@ test("@browser-lifecycle @playtest-rematch finish a game, find saved decks, and 
     await host.getByRole("link", { name: "Back to Your decks" }).click();
     await host.goto("/");
     const recent = host.getByRole("region", { name: "Recent games" });
+    await host.getByRole("link", { name: "Your profile", exact: true }).click();
     await expect(recent).toContainText("Complete");
-    await recent.getByRole("button", { name: "View game", exact: true }).click();
+    await recent.getByRole("button", { name: /^View game.*Complete/ }).click();
     await expect(game).toHaveAttribute("data-game-id", previousId!);
     await expect(host.getByTestId("own-hand")).toHaveCount(0);
     const rematch = host.getByTestId("game-over-banner").getByRole("button", { name: "Start a new game" });

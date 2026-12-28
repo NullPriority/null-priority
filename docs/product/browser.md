@@ -130,18 +130,21 @@ first roll after continuing.
 
 ## Join and start a game
 
-A guest chooses a display name before hosting, joining, or watching. If Discord
-sign-in is available, you can sign in with Discord or link your current guest
-session from the lobby. Linking keeps your saved decks and seats.
+Under **Play as a guest**, enter a display name and choose **Continue as guest**.
+The browser remembers your guest for up to a year. Returning in the same
+browser profile while the session is active can renew it for another year.
+Before signing out, clearing cookies or switching devices, open
+**Account settings** and choose **Link Discord account** or another available method.
+Linking keeps your decks and seats. A display name alone cannot recover them.
 
-On builds with the returning guest notice enabled, reopening the home lobby
-in the same browser profile can show when your restored guest session expires.
-Choose **Link a sign-in method** if available, **Not now** to dismiss the notice,
-or **Not you?** to review sign-out. Anyone using the unlocked browser profile
+When the returning guest notice is enabled, **Welcome back!** can appear on
+the home page after the browser restores your guest. If available,
+**Link a sign-in method** opens account settings. Choose **Not now** to dismiss
+it or **Not you?** to review sign-out. Anyone using the unlocked browser profile
 can access that guest. On shared devices use a private window and sign out.
 
-The packaged browser opens Meridian at `/` and also accepts `/tabletop`. An available game
-appears under **Resume a game**, above **Join by invite** and **Host a table**.
+The packaged browser opens Meridian at `/` and also accepts `/tabletop`. Home shows
+**Resume a game** for one active or paused game you can reopen.
 The room shows seat portraits, deck readiness, and **Room rules** beside the
 seats on wide screens. Opening an eligible game loads the 3D scene when the
 **3D battlefield** option is on.
@@ -162,16 +165,22 @@ If Discord sign-in is canceled or expires, Null Priority returns you to a page
 where you can retry or continue as a guest. A failed link leaves your guest
 session and saved decks available.
 
-Open **Your profile** for recent games and lifetime results. The win rate uses
-verified wins, losses, and draws. Completed games with results still being
+Open **Your profile** for **Recent games** and **Lifetime results**.
+**Table settings** opens a dialog. In Meridian, **Default deck style** opens
+a separate dialog for your character and sleeve. Only the site owner can
+equip the Null Keeper character.
+
+The win rate uses verified wins, losses, and draws. Completed games with results still being
 checked or unavailable are shown separately, alongside unfinished and aborted
 games. Use **Check more results** to check the next group of saved games.
 A concession counts with the final result of the game.
 Recent entries show the format, actual table size, and the deck and commanders
-you submitted when that information is available. Recent games, the Games
-directory, and profile history show summaries while the app checks saved
+you submitted when that information is available. The Games directory
+and profile history show summaries while the app checks saved
 rules builds. Open and watch controls appear after that check.
-**Recorded activity** groups totals from analyzed completed games. It shows
+
+Your profile shows **Recorded activity** in full. When games are pending,
+choose **Refresh activity**. Totals from analyzed completed games include
 incoming damage prevented, damage dealt to battles, recorded stack copies,
 battle protector assignments, and life gained or lost from logged effects.
 The totals available depend on the details in each analyzed game.
@@ -231,10 +240,11 @@ search by display name, and toggle **System account**. These accounts can
 still use tables and shared links. The player directory and online invite
 picker omit them. Codex seats are managed as system accounts automatically.
 
-Open an invite link to go directly to the join form after signing in, or paste
-an invite link from the current Null Priority site or an invite code into
-**Join a table**. Choose **Take seat** to play. **Watch only** opens
-spectator access to a public game. The host can share the link or code from
+Open a table invite link and sign in if prompted. To join as a guest, enter
+a display name and choose **Continue with invite**. You can also paste a link
+from this site or an invite code into **Join by invite** in Meridian or
+**Join a table** in Classic. Select a seat and choose **Take seat** to play.
+Choose **Watch only** to watch a public game. The host can share the link or code from
 the room header.
 
 Open **Invite** in a Meridian room to choose **Invite to play** or
@@ -403,18 +413,25 @@ left, with public listings in the taller right column. The list refreshes while 
 is visible and offers **Join table** for open seats and **Watch game** for
 public matches.
 
-In Classic, under **Games**, choose **Play** to host or join a table and see **Recent games**.
-Match summaries appear first, with open actions added after the rules build
-check completes. **Public tables** lists open tables and visible games.
+In Classic, under **Games**, choose **Play** to host, join or resume a game.
+**Public tables** lists open tables and visible games.
 
 ## Build and save decks
 
-Open **Decks** to create or import a deck in the center workspace. **Discover**
-shows public lists on the left. **Your decks** shows saved lists and follows on
-the right. Select a saved list to open its revision in the same editor.
-On a narrow screen, use the workspace panel controls to switch between the
-three areas. Choose **Focus mode** to hide both rails while working. **Exit
-focus** restores their filters and selections.
+In Meridian, open **Decks** to browse **Saved**, **Followed**, **Liked**,
+**Discover** and **Precons** in the same directory. Choose **New deck** to
+create or import a list. Select a saved deck to edit it, then use **All decks**
+to return to the directory. On wide screens, open **Discover** in the editor
+to browse public decks alongside your work.
+
+Choose **Precons** to search ready-made decks. Open a deck to review it
+and choose **Save to My Decks** to keep a copy. **Back to Precons** returns
+to the list with your filters intact.
+
+In Classic, **Discover** shows public lists on the left, the editor sits in
+the center and **Your decks** appears on the right. On narrow screens, use
+the panel controls to switch between them. Choose **Focus mode** to hide
+both side panels and **Exit focus** to restore them.
 
 To import from ManaBox, choose **Deck text or JSON**. Paste the list or
 use **Open text or JSON file** to select a `.txt` or `.csv` file, then
@@ -956,7 +973,7 @@ gallery leaves the current printing in place. The gallery shows English
 printings by default and can include other languages.
 **Advanced printing options** accepts manual set, collector, and
 finish details. Checking and submitting saves the edited list. The host can
-use **Decks and games** from the editor to return to saved lists and recent games.
+use **Decks and games** from the editor to return to saved lists.
 
 Preview-card exceptions use an exact confirmation fingerprint and never waive
 banned, missing, already-released illegal, or unsupported semantic behavior.
@@ -1482,7 +1499,7 @@ declaration. Concession uses a
 true-only confirmation on an active player decision. The player stays at the
 table as a spectator while play continues. A completed game removes
 gameplay controls and preserves the result after restart. **Leave room**
-returns you to Home. The completed game remains available in **Recent games**.
+returns you to Home. Find the completed game under **Your profile** → **Recent games**.
 Choose **Start a new game** after the match to open the next room. The host
 can open it immediately. A remaining player can open it if the host has left.
 Players who stayed return to the room with their saved deck selected and

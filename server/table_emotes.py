@@ -17,6 +17,7 @@ from pydantic import Field, field_validator
 
 from quorune.runtime import GameActorClosed, GameActorUnavailable, GameManager
 
+from .account_sessions import can_use_keeper
 from .game_reconnect_presence import HumanGameSeat, current_human_game_seats
 from .request_auth import HEX_ID_32_PATTERN, RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error, private_no_store
 from .store import ServerStore, StoreForbidden, StoreNotFound
@@ -212,9 +213,12 @@ class _TableEmotes:
                 del self._figures[next(iter(self._figures))]
             self._figures[sender] = figure
 
-    def public_figures(self, seats) -> dict[str, Figure]:
+    def public_figures(self, store: ServerStore, seats: set[HumanGameSeat]) -> dict[str, Figure]:
         with self._lock:
-            return {player.seat: self._figures[player] for player in seats if player in self._figures}
+            selected = {player: self._figures[player] for player in seats if player in self._figures}
+        # A link may be removed after selection. Check the wearer, never the viewer.
+        return {player.seat: figure for player, figure in selected.items()
+                if figure != "keeper" or can_use_keeper(store, player.guest_id)}
 
     def list(self, game_id: str) -> list[_EmoteView]:
         with self._lock:
@@ -334,7 +338,7 @@ def _register_table_emote_feed_routes(
             membership = runtime.store.game_membership(game_id, guest_id)
             if not receives(runtime, game_id, guest_id, membership) or runtime.store.game_row(game_id)["status"] != "active":
                 return {"available": False, "can_send": False, "emotes": []}
-            figures = emotes.public_figures(current_human_game_seats(runtime.store, game_id))
+            figures = emotes.public_figures(runtime.store, current_human_game_seats(runtime.store, game_id))
             return {
                 "available": True,
                 "can_send": _human_sender(runtime.store, game_id, guest_id, membership) is not None,
@@ -376,6 +380,8 @@ def _register_table_emote_feed_routes(
                 if runtime.manager.get(game_id) is not actor:
                     raise HTTPException(409, "Table emotes require an active game.")
                 if isinstance(body, _FigurePost):
+                    if body.figure == "keeper" and not can_use_keeper(store, sender.guest_id):
+                        raise StoreForbidden("This figure is reserved for its owner.")
                     emotes.select(sender, body.figure)
                     return {"figure": body.figure}
                 return {"emote": emotes.send(sender, body.preset), "cooldown_ms": _COOLDOWN_SECONDS * 1000}

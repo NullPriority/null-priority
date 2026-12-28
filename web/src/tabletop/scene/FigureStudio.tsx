@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { Figure, Preset, SeatEmote } from "../motion/seatAvatarMotion";
-import { figures, gestures, presets, roster } from "../motion/figureCatalog";
+import { availableFigures, gestures, presets, roster } from "../motion/figureCatalog";
 import { FigureStage } from "./FigureStage";
 import { Ensemble } from "./Ensemble";
 import { reducedMotionQuery } from "../../reducedMotion";
@@ -8,9 +8,23 @@ import { Glyph } from "./FigureIcons";
 import { figureDurations } from "./characters/motion";
 import "../figure-studio.css";
 
-type Props={current:Figure;choose:(model:Figure)=>Promise<boolean>;close:()=>void};
+type Props={current:Figure;figures:readonly Figure[];choose:(model:Figure)=>Promise<boolean>;close:()=>void};
 const media=()=>reducedMotionQuery(window);
 const number=(n:number)=>String(n).padStart(2,"0");
+
+// Follow the rendered rows, including a centered short row and wraparound.
+function shelfTarget(buttons: HTMLButtonElement[], current: HTMLButtonElement, key: string) {
+  const index = buttons.indexOf(current);
+  if (key === "ArrowLeft") return (index + buttons.length - 1) % buttons.length;
+  if (key === "ArrowRight") return (index + 1) % buttons.length;
+  const rows = Array.from(new Set(buttons.map(button => button.offsetTop)));
+  const direction = key === "ArrowDown" ? 1 : -1;
+  const next = rows[(rows.indexOf(current.offsetTop) + direction + rows.length) % rows.length];
+  const center = (button: HTMLButtonElement) => button.offsetLeft + button.offsetWidth / 2;
+  const x = center(current);
+  const row = buttons.filter(button => button.offsetTop === next);
+  return buttons.indexOf(row.reduce((a, b) => Math.abs(center(a) - x) <= Math.abs(center(b) - x) ? a : b));
+}
 
 function Instrument() {
   return <svg viewBox="0 0 400 400" className="np-instrument" aria-hidden="true">
@@ -30,8 +44,8 @@ function Brand() {
     <path d="M62 12A40 40 0 0 0 18 74L25 64A29 29 0 0 1 55 21Z M38 88A40 40 0 0 0 82 26L75 36A29 29 0 0 1 45 79Z M74 5H88L26 95H12Z"/>
   </svg>Null Priority</div>;
 }
-export function FigureChooser({current,choose,close,standalone=false}:Partial<Props>&{current:Figure;standalone?:boolean}){
-  const [model,change]=useState<Figure>(current);
+export function FigureChooser({current,choose,close,standalone=false,figures=availableFigures()}:Partial<Props>&{current:Figure;standalone?:boolean}){
+  const [model,change]=useState<Figure>(figures.includes(current) ? current : figures[0]);
   const [all,together]=useState(()=>standalone && location.hash==="#cast");
   const [columns,layout]=useState(()=>innerWidth<980?3:5);
   const groupStage=useRef<HTMLDivElement>(null);
@@ -116,17 +130,18 @@ export function FigureChooser({current,choose,close,standalone=false}:Partial<Pr
           style={{"--ink":roster[id].accent} as CSSProperties}>
           <span>{roster[id].name}</span>
         </button>)}
-        <div className="np-shared-canvas"><Ensemble columns={columns} emote={emote} motion={!reduce}/></div>
+        <div className="np-shared-canvas"><Ensemble figures={figures} columns={columns} emote={emote} motion={!reduce}/></div>
       </div> : <>
       <section className="np-cast" aria-label="Available figures">
         <div className="np-section-top"><span>Roster</span><small>{number(index+1)} / {figures.length}</small></div>
         <div className="np-shelf" onKeyDown={event=>{
-          const columns=innerWidth<=760?5:3;
-          const step=event.key==="ArrowLeft"?-1:event.key==="ArrowRight"?1:event.key==="ArrowDown"?columns:event.key==="ArrowUp"?-columns:0;
-          if(!step)return;
+          if (!(event.target instanceof HTMLButtonElement) ||
+              !["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(event.key)) return;
           event.preventDefault();
-          const n=(index+step+figures.length)%figures.length;
-          select(figures[n]);event.currentTarget.querySelectorAll("button")[n].focus();
+          const buttons = Array.from(event.currentTarget.querySelectorAll("button"));
+          const n = shelfTarget(buttons, event.target, event.key);
+          select(figures[n]);
+          buttons[n].focus();
         }}>
           {figures.map(id=><button key={id} className="np-bust" type="button" data-figure={id} aria-label={roster[id].name}
             aria-pressed={model===id} onClick={()=>select(id)} disabled={busy}

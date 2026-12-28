@@ -591,7 +591,7 @@ export function RoomView({
       );
 
   const localDeck = mine?.deck && !submittedShared ? sourceDeck(guest.guest_id, "submitted", mine.deck.deck_id) : undefined;
-  const look = mine && !mine.codex && !room.spectator ? resolveLook(guest.guest_id, localDeck) : undefined;
+  const look = mine && !mine.codex && !room.spectator ? resolveLook(guest.guest_id, localDeck, guest.can_use_keeper) : undefined;
   const localFigure = look?.figure;
   const device = useMemo(() => {
     try { return JSON.parse(localStorage.getItem("np:tabletop:v1:" + guest.guest_id) ?? "null"); }

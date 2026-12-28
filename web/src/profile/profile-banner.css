@@ -1,3 +1,16 @@
+.lobby-shell > :is(.profile-banner, .personal-profile) {
+  width: min(100%, 80rem);
+  justify-self: center;
+}
+
+/* Match the 1600 × 480 upload until the edit button wraps below the name. */
+@media (min-width: 541px) {
+  :is(.personal-profile, .lobby-shell) > .profile-banner:has(.profile-banner-image) {
+    aspect-ratio: 10 / 3;
+    min-height: min-content;
+  }
+}
+
 .profile-banner {
   isolation: isolate;
   position: relative;

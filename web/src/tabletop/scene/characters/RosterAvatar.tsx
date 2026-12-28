@@ -3,7 +3,7 @@ import type {Visit} from "../atlas/visitPath";
 import { noHit } from "../atlas/motionMath";
 import { useFrame, useThree } from "@react-three/fiber";
 import { AdditiveBlending, Group, Mesh, MeshBasicMaterial, MeshDepthMaterial, RGBADepthPacking, type Material } from "three";
-import { isFigure, roster, type Figure } from "../../motion/figureCatalog";
+import { defaultFigure, isFigure, roster, type Figure } from "../../motion/figureCatalog";
 import { avatarCueProgress, glintLength, planSeatAvatar, type SeatAvatarObservation, type SeatAvatarVisit } from "../../motion/seatAvatarMotion";
 import { avatarFaceSocket, type AvatarPose } from "../SeatAvatar";
 import { pitch, rectCenter, screenToWorld, type SeatPlacement, type Size } from "../boardLayout";
@@ -124,7 +124,7 @@ function dispose(root:Group){
   }
 }
 export function RosterAvatar({model,anchor,size,motion,illuminated,register,observation,sample,displayWidth,gaze}:Props){
-  const id=isFigure(model)?model:"keeper";
+  const id=isFigure(model)?model:defaultFigure(anchor.seat.id);
   const width=anchor.avatar.width;
   const desired=displayWidth == null ? "studio" : figureDetail(displayWidth);
   const [detail,setDetail]=useState(desired);

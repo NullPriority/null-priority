@@ -59,10 +59,19 @@ across frames. A new connection still starts with a full baseline. Frames
 without the capability, HTTP projections, and replay keep ordinary text
 and the same packet format and checks.
 
+`POST /api/v1/guests` issues a 365-day guest session with a valid
+`X-Commander-Tab` selector and a seven-day session without one.
+A cookie-authenticated `GET /api/v1/me` with a valid tab selector,
+`Sec-Fetch-Site: same-origin` and a matching origin if supplied renews an
+active unlinked guest to 365 days when at most 364 days remain.
+`guest.expires_at` reflects the resulting deadline.
+
 `GET /api/v1/me` reports whether the authenticated player has linked Discord.
-It includes the optional top-level flag `restored_guest: true` only when this
-request explicitly restored an unlinked guest into a new tab. A refresh or a
-linked sign-in omits the flag. It grants no authority and does not extend expiry.
+Only the configured Discord-linked site owner receives `guest.can_use_keeper`
+set to `true`. Role grants alone do not enable the Null Keeper.
+The top-level flag `restored_guest: true` appears only on explicit restoration
+of an unlinked guest into a new tab. Refreshes and linked sign-ins omit it.
+The flag grants no authority and does not indicate renewal.
 
 When a Discord notice opens in a new tab, the same-origin request to
 `GET /api/v1/me` can send `X-Commander-Restore` with `invitation:<id>` or

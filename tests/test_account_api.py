@@ -5,6 +5,7 @@ from contextlib import ExitStack
 from copy import copy
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+from http.cookies import SimpleCookie
 from pathlib import Path
 import logging
 import secrets
@@ -24,7 +25,7 @@ from server import ServerSettings, create_app
 from server.account_email import EmailSettings, send_verification_code as deliver_code
 from server.discord_auth import DiscordIdentity, DiscordOAuthSettings
 from server.oidc_auth import OIDCFailure, OIDCIdentity, OIDCSettings
-from server.request_auth import CSRF_COOKIE_NAME, TAB_COOKIE_PREFIX
+from server.request_auth import COOKIE_NAME, CSRF_COOKIE_NAME, TAB_COOKIE_PREFIX, _COOKIE_SUFFIX
 
 
 ORIGIN = "https://accounts.example.test"
@@ -82,6 +83,13 @@ def _headers(client, *, csrf=False):
 
 def _token(client):
     return client.cookies[TAB_COOKIE_PREFIX + client.tab]
+
+
+def _session_clock(instant):
+    clock = ExitStack()
+    for module in ("server.store", "server.account_sessions"):
+        clock.enter_context(patch(module + ".datetime", wraps=datetime)).now.return_value = instant
+    return clock
 
 
 class AccountAPIIntegrationTests(unittest.TestCase):
@@ -265,6 +273,106 @@ class AccountAPIIntegrationTests(unittest.TestCase):
         self._denied(token)
         stale = self._browser(profiles[0])
         self.assertEqual(401, stale.get(ME, headers={**_headers(stale), "X-Commander-Restore": "1"}).status_code)
+
+    def test_browser_guest_renews_across_restart_and_original_expiry(self):
+        client = self._browser()
+        saved = self._save(client, "Returning guest", 44)
+        token = _token(client)
+        issued = self.app.state.runtime.store.authenticate(token)
+        original = datetime.fromisoformat(issued["expires_at"])
+        minimum = datetime.now(timezone.utc) + timedelta(days=364)
+        self.assertGreater(original, minimum)
+        profile = [copy(c) for c in client.cookies.jar]
+        self.assertEqual(3, sum(c.value == token and c.expires > minimum.timestamp() for c in profile))
+        csrf = client.cookies[CSRF_COOKIE_NAME]
+        self._restart()
+        returning = self._browser(profile)
+        visit = original - timedelta(days=30)
+        with _session_clock(visit):
+            response = returning.get(ME, headers={**_headers(returning), "X-Commander-Restore": "1"})
+            self.assertEqual(200, response.status_code)
+            self.assertTrue(response.json()["restored_guest"])
+            self.assertTrue(token not in response.text)
+            self.assertEqual((visit + timedelta(days=365)).isoformat(), response.json()["guest"]["expires_at"])
+            cookies = SimpleCookie()
+            for header in response.headers.get_list("set-cookie"):
+                cookies.load(header)
+            remembered = "__Host-commander_discord_session" + _COOKIE_SUFFIX
+            for name in (COOKIE_NAME, TAB_COOKIE_PREFIX + returning.tab, remembered):
+                cookie = cookies[name]
+                self.assertTrue(cookie.value == token and cookie["httponly"] and cookie["secure"])
+                self.assertEqual(("strict", "/", "", "31536000"),
+                                 (cookie["samesite"], cookie["path"], cookie["domain"], cookie["max-age"]))
+            self.assertTrue(cookies[CSRF_COOKIE_NAME].value == csrf)
+        with _session_clock(original + timedelta(days=1)):
+            self._assert_owner(returning, saved)
+            expiry = datetime.fromisoformat(self._me(returning)["expires_at"])
+        with _session_clock(expiry):
+            self.assertEqual(401, returning.get(ME, headers=_headers(returning)).status_code)
+            self._denied(token)
+
+    def test_legacy_guest_renews_only_on_browser_boot_and_rotates_on_link(self):
+        raw = self._browser()
+        response = raw.post("/api/v1/guests", json={"display_name": "Command line"})
+        self.assertEqual(201, response.status_code)
+        self.assertIn("access_token", response.json())
+        api_expiry = datetime.fromisoformat(response.json()["guest"]["expires_at"])
+        self.assertLessEqual(api_expiry, datetime.now(timezone.utc) + timedelta(days=7))
+        client = self._browser()
+        owner = self._guest(client)
+        token = _token(client)
+        store = self.app.state.runtime.store
+        old = (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
+        with store._connection(write=True) as db:
+            db.execute("UPDATE guest_sessions SET expires_at=? WHERE guest_id=?", (old, owner))
+        for headers in (
+            {**_headers(client), "Authorization": "Bearer " + token}, {},
+            {**_headers(client), "Sec-Fetch-Site": "same-site"},
+        ):
+            response = client.get(ME, headers=headers)
+            self.assertEqual(old, response.json()["guest"]["expires_at"])
+        state = self._start(client, "discord", link=True)
+        migrated = self._me(client)
+        self.assertEqual(owner, migrated["guest_id"])
+        self.assertGreater(datetime.fromisoformat(migrated["expires_at"]), datetime.now(timezone.utc) + timedelta(days=364))
+        self.assertTrue(_token(client) == token)
+        self.assertEqual("/", self._callback(client, "discord", state).headers["location"])
+        self._denied(token)
+        linked = self._me(client)
+        self.assertEqual((owner, ["discord"]), (linked["guest_id"], linked["linked_methods"]))
+        expiry = datetime.fromisoformat(linked["expires_at"])
+        self.assertLessEqual(expiry, datetime.now(timezone.utc) + timedelta(days=7))
+        with _session_clock(expiry - timedelta(days=1)):
+            self.assertEqual(linked["expires_at"], self._me(client)["expires_at"])
+        with _session_clock(expiry):
+            self.assertEqual(401, client.get(ME, headers=_headers(client)).status_code)
+
+    def test_guest_renewal_keeps_other_tabs_separate_and_cannot_undo_revocation(self):
+        client = self._browser()
+        first = self._guest(client)
+        tab = client.tab
+        token = _token(client)
+        client.tab = secrets.token_hex(16)
+        second = self._guest(client)
+        client.tab = tab
+        store = self.app.state.runtime.store
+        later = datetime.now(timezone.utc) + timedelta(days=15)
+        with _session_clock(later):
+            self.assertEqual(first, self._me(client)["guest_id"])
+            self.assertTrue(client.cookies[COOKIE_NAME] != token)
+            other = self._browser(client.cookies.jar)
+            self.assertEqual(second, self._me(other, restore=True)["guest_id"])
+        renew = store.renew_browser_guest
+
+        def sign_out_before_renewal(credential):
+            store.revoke_session(credential)
+            return renew(credential)
+
+        with _session_clock(later + timedelta(days=2)):
+            with patch.object(store, "renew_browser_guest", side_effect=sign_out_before_renewal):
+                self.assertEqual(401, client.get(ME, headers=_headers(client)).status_code)
+            self._denied(token)
+            self.assertEqual(second, self._me(other)["guest_id"])
 
     def test_all_methods_keep_the_same_owner_across_restart_and_new_devices(self):
         client = self._browser()

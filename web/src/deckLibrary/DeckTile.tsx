@@ -20,6 +20,7 @@ export function DeckTile({ deck, path, selected, prepare, showWorkspace, saved }
     prepare?.();
   }
   return <a className="deck-rail-tile" href={path} aria-current={selected ? "page" : undefined}
+    title={[deck.name, ...deck.commanders].join(" · ")}
     onFocus={warm} onPointerEnter={warm} onClick={showWorkspace}>
     <div className="deck-rail-art" aria-hidden="true">
       {deck.commander_art?.map(({ cid, name }) => <img key={cid} alt="" loading="lazy"

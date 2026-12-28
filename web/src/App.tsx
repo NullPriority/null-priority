@@ -14,7 +14,7 @@ import { linkedMethods, callbackMessage } from "./account/auth";
 import { finishOpening, guestReturnEnabled, interruptProfile, restoreOnBoot, setProfile, useAccountView } from "./account/session";
 
 import { GameSessionHost } from "./GameSessionHost";
-import { dressRoom } from "./tabletop/deckAppearance";
+import { dressRoom, KeeperOwner } from "./tabletop/deckAppearance";
 import type { TableRenderer } from "./table/session/tablePort";
 import { rendererForPath, rendererPath, type TableRendererMode } from "./tabletop/tabletopRoute";
 
@@ -205,6 +205,7 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
     if (roomSwitch.current) roomSwitch.current(next);
     else enterRoom(next);
   }}>
+    <KeeperOwner.Provider value={guest.can_use_keeper === true ? guest.guest_id : undefined}>
     <PersonalModelScope>
     <AccountTableScope guestId={guest.guest_id} roomScope={tableSettingsScope}
       roomEntryGeneration={roomEntryGeneration}>{(accountTable) => {
@@ -221,5 +222,6 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
       return null;
     }}</AccountTableScope>
     </PersonalModelScope>
+    </KeeperOwner.Provider>
   </RoomSocialScope>;
 }

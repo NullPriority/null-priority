@@ -24,7 +24,7 @@ function Privacy() {
       or the source site. Where enabled, AI providers may process game context or artwork prompts and reference
       images. Administrators can review AI usage by match and seat.</p>
     <h3>Retention and requests</h3>
-    <p>Guest sessions normally expire after seven days. Saved content, match history and activity records can remain
+    <p>Returning in the same browser renews your guest sign-in for up to a year. Saved content, match history and activity records can remain
       after expiry. For retention details or to ask for access, correction or deletion, contact the site operator
       {contact && <> at <a href={"mailto:" + contact}>{contact}</a></>}. Keep requests out of public bug reports.</p>
   </>;

@@ -183,8 +183,16 @@ the initial Game Record before returning the game to the browser.
 
 ## Identity and command boundary
 
+A browser guest starts with a 365-day session. On same-origin browser startup,
+the server renews an active unlinked guest with at most 364 days left. This
+includes guests still within an earlier seven-day term. The store rechecks
+the primary credential inside the write transaction and extends its expiry
+without rotating the token. The response synchronizes the current tab and
+matching remembered and legacy cookies. Other tabs keep their own credentials.
+Linked sessions and guests created without a tab start with seven days.
+
 The web build flag `VITE_GUEST_RETURN=1` enables a notice after a guest restore.
-It is off by default and does not change authentication, session scope or expiry.
+It is off by default. Renewal works independently of the notice.
 
 Guest bearer tokens are random HttpOnly cookie values; SQLite retains hashes.
 A per-tab selector binds distinct top-level tabs without putting the bearer in
