@@ -9,7 +9,10 @@ def valid_arrival_batch(spec) -> bool:
         return False
     if spec.destination.value == "hand":
         return (spec.seat_relation.value == "actor" and spec.battlefield_controller is None
-                and spec.query == ObjectQuerySpec(zones=("graveyard",), token=False))
+                and spec.query in (
+                    ObjectQuerySpec(zones=("graveyard",), token=False),
+                    ObjectQuerySpec(zones=("graveyard",), types_any=("creature",), token=False),
+                ))
     if spec.seat_relation.value == "actor":
         return (spec.destination.value == "battlefield" and spec.battlefield_controller is not None
                 and spec.battlefield_controller.value == "actor" and spec.query == _owned_query())
