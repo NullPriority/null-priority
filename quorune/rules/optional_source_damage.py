@@ -21,6 +21,7 @@ OPTIONAL_GRANTED_CREATURE_DAMAGE_TEMPLATE = "temporary-received-damage-grant-wit
 _PROMPT = "Allow this spell to deal damage to you?"
 _BRANCHES = ("accept_damage", "decline_damage")
 MILLED_MANA_CHOICE_VERSION = 2
+SACRIFICED_SOURCE_CHOICE_VERSION = 3
 _MILLED_MANA_BRANCHES = ("allow_draw", "mill_then_damage")
 _OPPONENT_SCHEMA = {"zones": ["player"], "categories": ["player"], "count": 1, "player_relation": "opponent"}
 _FIELDS = {"op", OPTIONAL_SOURCE_DAMAGE_FIELD, "player", "prompt", "options", "then_by_choice"}
@@ -84,7 +85,7 @@ def _granted_creature_damage_capabilities(effects, target_schema, mechanic_ids):
     }))
 
 
-def source_damage_choice(damage, alternate, *, chooser="$target.0"):
+def source_damage_choice(damage, alternate, *, chooser="$target.0", sacrificed=False):
     if alternate["op"] == "destroy":
         fallback = "Destroy the targeted land"
     elif alternate["op"] == "damage":
@@ -96,8 +97,9 @@ def source_damage_choice(damage, alternate, *, chooser="$target.0"):
     else:
         fallback = f"Discard {alternate['count']} cards at random"
     return {
-        "op": "choose_option", OPTIONAL_SOURCE_DAMAGE_FIELD: 1, "player": chooser,
-        "prompt": _PROMPT,
+        "op": "choose_option", OPTIONAL_SOURCE_DAMAGE_FIELD: SACRIFICED_SOURCE_CHOICE_VERSION if sacrificed else 1,
+        "player": chooser,
+        "prompt": "Allow the sacrificed creature to deal damage to you?" if sacrificed else _PROMPT,
         "options": [
             {"id": "accept_damage", "label": f"Allow {damage['amount']} damage"},
             {"id": "decline_damage", "label": fallback},
@@ -188,6 +190,7 @@ def _target_controller_damage_capabilities(choice, damage, alternate, schema, me
     amount = damage.get("amount")
     if type(amount) is not int or amount <= 0 or not isinstance(schema, dict) or type(schema.get("count")) is not int:
         return ()
+    sacrificed = choice[OPTIONAL_SOURCE_DAMAGE_FIELD] == SACRIFICED_SOURCE_CHOICE_VERSION
     if alternate.get("op") == "damage":
         if schema != {"zones": ["battlefield"], "categories": ["permanent"],
                       "count": 1, "types_any": ["creature"]}:
@@ -197,7 +200,7 @@ def _target_controller_damage_capabilities(choice, damage, alternate, schema, me
         fallback = fixed_damage_node_capabilities(effects=(alternate,), target_schema=schema, mechanic_ids=mechanic_ids)
         support = ()
     else:
-        if (schema != {"zones": ["stack"], "categories": ["spell"], "source_exclusion": True,
+        if (sacrificed or schema != {"zones": ["stack"], "categories": ["spell"], "source_exclusion": True,
                        "count": 1, "types_any": ["instant", "sorcery"]}
                 or alternate != {"op": "counter_stack_target", "stack": "$target.0"}):
             return ()
@@ -206,7 +209,7 @@ def _target_controller_damage_capabilities(choice, damage, alternate, schema, me
         fallback = targeted_counter_node_capabilities(effects=(alternate,), target_schema=schema, mechanic_ids=mechanic_ids)
         support = (STACK_COUNTER_FOLLOWUP_CAPABILITY,)
     if (damage != {"op": "damage", "source": "$source", "target": chooser, "amount": amount}
-            or not fallback or choice != source_damage_choice(damage, alternate, chooser=chooser)):
+            or not fallback or choice != source_damage_choice(damage, alternate, chooser=chooser, sacrificed=sacrificed)):
         return ()
     accepted = fixed_damage_node_capabilities(effects=(received,), target_schema=None, mechanic_ids=mechanic_ids)
     return tuple(sorted({OPTIONAL_SOURCE_DAMAGE_CAPABILITY, OPTIONAL_TARGET_CONTROLLER_DAMAGE_CAPABILITY,
@@ -230,7 +233,7 @@ def optional_source_damage_node_capabilities(*, effects, target_schema, mechanic
         return ()
     if choice[OPTIONAL_SOURCE_DAMAGE_FIELD] == MILLED_MANA_CHOICE_VERSION:
         return _milled_mana_choice_capabilities(choice, schema, mechanic_ids)
-    if choice[OPTIONAL_SOURCE_DAMAGE_FIELD] != 1:
+    if choice[OPTIONAL_SOURCE_DAMAGE_FIELD] not in (1, SACRIFICED_SOURCE_CHOICE_VERSION):
         return ()
     branches = choice["then_by_choice"]
     if (not isinstance(branches, dict) or set(branches) != set(_BRANCHES)
@@ -241,6 +244,8 @@ def optional_source_damage_node_capabilities(*, effects, target_schema, mechanic
     alternate = branches["decline_damage"][0]
     if alternate.get("op") in {"damage", "counter_stack_target"}:
         return _target_controller_damage_capabilities(choice, damage, alternate, schema, mechanic_ids)
+    if choice[OPTIONAL_SOURCE_DAMAGE_FIELD] == SACRIFICED_SOURCE_CHOICE_VERSION:
+        return ()
     if alternate.get("op") == "destroy":
         if "amount" not in damage:
             return ()
@@ -269,6 +274,21 @@ def optional_source_damage_node_capabilities(*, effects, target_schema, mechanic
     return tuple(sorted({OPTIONAL_SOURCE_DAMAGE_CAPABILITY, "target.revalidate_resolution", *fixed, *other}))
 
 
+def _source_sacrifice_only(cost):
+    from ..util import stable_json
+
+    if not isinstance(cost, Mapping) or not isinstance(cost.get("text"), str) or not cost["text"]:
+        return False
+    expected = {
+        "text": cost["text"], "mana": {key: 0 for key in (*"WUBRGC", "GENERIC")},
+        "complex_symbols": [], "tap_source": False, "untap_source": False,
+        "discard_source": False, "sacrifice_source": True, "exile_source": False,
+        "life_payment": 0, "energy_payment": 0, "loyalty_delta": None,
+        "source_counter_removal_cost": None, "choices": [], "uncompiled_costs": [],
+    }
+    return stable_json(thaw_value(cost)) == stable_json(expected)
+
+
 def optional_source_damage_runtime_dependencies(program):
     instructions = (*program.effects, *getattr(program, "handlers", ()))
     if not (
@@ -282,14 +302,18 @@ def optional_source_damage_runtime_dependencies(program):
     if not result:
         raise ValueError("Optional source damage requires its exact choice")
     granted = OPTIONAL_GRANTED_CREATURE_DAMAGE_CAPABILITY in result
-    expected_event = ("activate", "battlefield") if granted else ("resolve", "stack")
+    sacrificed = program.effects[-1][OPTIONAL_SOURCE_DAMAGE_FIELD] == SACRIFICED_SOURCE_CHOICE_VERSION
+    expected_event = ("activate", "battlefield") if granted or sacrificed else ("resolve", "stack")
     if not granted and program.effects[-1][OPTIONAL_SOURCE_DAMAGE_FIELD] == MILLED_MANA_CHOICE_VERSION:
         if ((program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
                 or not program.ability_id.startswith("trigger:") or program.handlers
                 or program.cost_schema is not None or program.event_condition is not None):
             raise ValueError("Milled mana-value damage requires its complete source-entry trigger")
     elif (program.event, program.active_zone) != expected_event:
-        raise ValueError("Optional source damage requires the complete original spell resolution")
+        raise ValueError("Optional source damage requires its original resolution event and zone")
+    if sacrificed and (not _source_sacrifice_only(program.cost_schema)
+                       or program.event_condition is not None or program.handlers):
+        raise ValueError("Optional creature damage requires its source-sacrifice activation")
     if granted and (program.provenance.get("template_id") != OPTIONAL_GRANTED_CREATURE_DAMAGE_TEMPLATE
                     or (program.cost_schema or {}).get("tap_source") is not True):
         raise ValueError("Optional damage to a granted creature requires its original tap activation")
@@ -322,6 +346,10 @@ def require_optional_source_damage_choice(host, item, effect, *, resuming_actor=
                 or item.context.get("targets_revalidated") is not True
                 or tuple(item.targets) != (effect["player"],) or effect["player"] == item.controller):
             raise GameRuleError("Milled mana-value damage requires the trigger's original legal opponent")
+    elif version == SACRIFICED_SOURCE_CHOICE_VERSION:
+        if (item.kind not in {"activated_ability", "activated_ability_copy"}
+                or item.context.get("targets_revalidated") is not True or len(item.targets) != 1):
+            raise GameRuleError("Optional creature damage requires the original legal creature target")
     elif item.kind not in ({"activated_ability"} if granted else {"spell", "spell_copy"}):
         raise GameRuleError("Optional fixed damage requires its resolving spell")
     supplied = thaw_value(FrozenMap(effect))
