@@ -236,8 +236,18 @@ class QualifiedLandManaTapTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from common import DB_PATH
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
 
-        native_fixture.finish_native_database(cls, DB_PATH, deck_name="Land mana triggers")
+        cls.db = CardDatabase(DB_PATH)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition(
+            "Land mana triggers",
+            [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
+            [commander],
+        )
 
     tearDownClass = native_fixture.native_database_teardown(temporary_attribute=None)
 
