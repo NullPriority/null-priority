@@ -41,6 +41,7 @@
   ],
   "root_document_allowlist": [
     "AGENTS.md",
+    "AI-DECLARATION.md",
     "ARCHITECTURE.md",
     "CHANGELOG.md",
     "CODE_OF_CONDUCT.md",

@@ -98,7 +98,18 @@ def metadata_failures(
     modes = set(policy["maintenance_modes"])
     for path in paths:
         relative = path.relative_to(root).as_posix()
-        metadata = parse_front_matter(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
+        metadata = parse_front_matter(text)
+        if relative == "AI-DECLARATION.md":
+            # The external format disallows the project's own metadata keys.
+            # Keep this file in discovery, indexing, and link validation.
+            if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", metadata.get("version", "")):
+                failures.append(f"{relative}: missing or invalid declaration version")
+            if metadata.get("level") not in {"none", "hint", "assist", "pair", "copilot", "auto"}:
+                failures.append(f"{relative}: missing or invalid AI usage level")
+            if not re.search(r"^## Notes[ \t]*\n\s*[^#\s]", _without_fences(text), re.MULTILINE):
+                failures.append(f"{relative}: missing or empty Notes section")
+            continue
         missing = sorted(required - metadata.keys())
         if missing:
             failures.append(f"{relative}: missing metadata {missing}")

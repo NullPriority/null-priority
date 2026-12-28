@@ -22,6 +22,7 @@ belongs in the changelog or `docs/history/`.
 - [Rules engine](../quorune/README.md) · [Semantic compiler](../quorune/compiler/README.md)
 - [Server](../server/README.md) · [Web client](../web/README.md)
 - [Contributor contract](../CONTRIBUTING.md)
+- [AI use in development](../AI-DECLARATION.md)
 - [Security policy](../SECURITY.md)
 - [Code of Conduct](../CODE_OF_CONDUCT.md)
 - [Agent instructions](../AGENTS.md)
