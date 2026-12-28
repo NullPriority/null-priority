@@ -1,11 +1,15 @@
-"""Optional linked exile remains owned by the original granted Sliver."""
+"""Optional linked exile remains owned by the original entering permanent."""
 
+import json
 import scenario_protocol_fixture as scenario
 import unittest
 
-from inherited_composition_fixture import InheritedNativeFixture
+from inherited_composition_fixture import InheritedNativeFixture, SelectedCatalogFixture
 from native_database_fixture import native_database_setup
+from quorune.attachments import attach_objects
 from quorune.compiler.optional_effect_templates import _optional_source_departure_pair_is_closed
+from quorune.conditional_exile_model import source_conditional_bindings
+from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from test_controller_creature_keyword_absence import register_card
 from runtime_assertion_support import assert_rejected_action_preserves_state_hash
@@ -149,3 +153,185 @@ class OptionalSourceDepartureExileGrantTests(InheritedNativeFixture, unittest.Te
         self.assertEqual("battlefield", game.state.cards[target.object_id].zone)
         self.assertFalse(game.state.stack)
         self.replay(game, load=True)
+
+
+class OptionalToughnessExileTests(SelectedCatalogFixture, unittest.TestCase):
+    name = "Suspension Field"
+    choose_target = OptionalSourceDepartureExileGrantTests.choose_target
+    decide_exile = OptionalSourceDepartureExileGrantTests.decide_exile
+
+    def setUp(self):
+        self.use_selected_catalog()
+
+    def world(self, seed):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, self.name, zone="hand")
+        self.assert_closed(game, source)
+        secret = self.add(game.engine, "Forest", seat="D", zone="hand", ref="private-land")
+        return game, source, secret
+
+    def finish(self, game, secret):
+        self.assertFalse(game.state.stack)
+        for seat in "ABCD":
+            packet = json.dumps(game.packet("pilot:" + seat, full=True))
+            self.assertEqual(seat == "D", json.dumps(secret.ref) in packet)
+        self.replay(game, load=True)
+
+    def enter(self, game, source):
+        self.cast_for(game, "A", source)
+        self.assertEqual("stack", game.state.cards[source.object_id].zone)
+        self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+        self.resolve_top(game)
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+
+    def test_exact_threshold_reuses_only_the_optional_linked_pair(self):
+        card = self.db.lookup(self.name, fuzzy=False)
+        self.assertEqual("baf8310f-5baf-459e-95ae-6b43a1d47e24", card.oracle_id)
+        self.assertEqual(7, len(self.db.rulings(card)))
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        report, registry = register_card(self.db, self.registry, self.name)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        program, = [p for p in registry.programs_for_oracle(card.oracle_id) if p.event == "permanent.enter.self"]
+        self.assertIn("zone.exile_until_source_departure.fixed", program.capability_dependencies)
+        self.assertIn("effect.choice.optional_fixed", program.capability_dependencies)
+        schema = program.target_schema
+        self.assertEqual(1, schema["count"])
+        numeric = {"characteristic": "toughness", "comparison": "at_least", "value": 3}
+        self.assertEqual(numeric, dict(schema["numeric_characteristic"]))
+        wrapper, = program.effects
+        self.assertEqual(("offer_optional_effect", "$controller"), (wrapper["op"], wrapper["player"]))
+        exile, returning = wrapper["effects"]
+        self.assertEqual(("exile", "return"), (exile["phase"], returning["phase"]))
+        self.assertEqual("source_departure", exile["spec"]["timing"])
+        self.assertEqual(exile["binding_id"], returning["binding_id"])
+        self.assertTrue(_optional_source_departure_pair_is_closed(wrapper["effects"], schema, program.coverage))
+        for change in ({"value": 2}, {"characteristic": "power"}, {"comparison": "at_most"}):
+            changed = {**schema, "numeric_characteristic": {**numeric, **change}}
+            self.assertFalse(_optional_source_departure_pair_is_closed(wrapper["effects"], changed, program.coverage))
+        self.assertFalse(_optional_source_departure_pair_is_closed(
+            (exile, {**returning, "binding_id": "blink:wrong"}), schema, program.coverage))
+
+    def test_borrowed_creature_returns_immediately_to_owner_without_attachments_or_counters(self):
+        game, field, secret = self.world(61030901)
+        target = self.add(game.engine, "Grizzly Bears", seat="B")
+        target.counters["+1/+1"] = 1
+        game.engine.change_control(target.object_id, "A")
+        old = target.logical_object_id
+        aura = self.add(game.engine, "Pacifism", seat="C")
+        equipment = self.add(game.engine, "Bonesplitter")
+        for attachment in (aura, equipment):
+            attach_objects(game.state.cards, attachment, target, source_timestamp=attachment.zone_timestamp,
+                           players=game.state.players)
+        other = self.add(game.engine, self.name, ref="unrelated-field")
+        small = self.add(game.engine, "Grizzly Bears", seat="C", ref="small-bear")
+        removal = [self.add(game.engine, "Disenchant", seat="B", zone="hand", ref=f"remove-{i}") for i in range(2)]
+        game.state.players["B"].mana_pool.update(C=2, W=2)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "W": 1})
+        self.enter(game, field)
+        self.until(game, lambda s: getattr(s.state.pending_decision, "kind", None) == "semantic.target")
+        for seat, targets in (("A", []), ("A", [equipment.ref]), ("B", [target.ref])):
+            assert_rejected_action_preserves_state_hash(
+                self, game, "pilot:" + seat, {"action_id": "choose", "targets": targets})
+        self.choose_target(game, target, forbidden=small)
+        self.assertEqual("battlefield", game.state.cards[target.object_id].zone)
+        game = self.decide_exile(game, choice="apply", reload=True)
+        self.assertEqual("exile", game.state.cards[target.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[aura.object_id].zone)
+        self.assertEqual("battlefield", game.state.cards[equipment.object_id].zone)
+        self.assertIsNone(game.state.cards[equipment.object_id].attached_to)
+        self.assertFalse(game.state.cards[target.object_id].counters)
+        self.assertEqual(1, len(source_conditional_bindings(game.state.cards[field.object_id])))
+        self.cast_for(game, "B", removal[0], [other.ref], reserve={"W": 1, "C": 1})
+        self.resolve_top(game)
+        self.assertEqual("exile", game.state.cards[target.object_id].zone)
+        self.cast_for(game, "B", removal[1], [field.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[field.object_id].zone)
+        returned = game.state.cards[target.object_id]
+        self.assertEqual(("battlefield", "B"), (returned.zone, returned.controller))
+        self.assertNotEqual(old, returned.logical_object_id)
+        self.assertFalse(returned.counters)
+        self.finish(game, secret)
+
+    def test_resolution_decline_current_toughness_and_early_departures(self):
+        for index, response in enumerate((None, "Humble", "Unsummon", "Disenchant")):
+            with self.subTest(response=response):
+                game, field, secret = self.world(61030902 + index)
+                target = self.add(game.engine, "Centaur Courser", seat="B")
+                if response is None:
+                    target.counters["+1/+1"] = 1
+                initial_zone_changes = target.zone_change_counter
+                if response:
+                    answer = self.add(game.engine, response, seat="C", zone="hand")
+                    game.state.players["C"].mana_pool.update(C=1, W=1, U=1)
+                scenario.prepare_checkpoint(self, game, mana={"C": 1, "W": 1})
+                self.enter(game, field)
+                self.choose_target(game, target)
+                if response:
+                    subject = field if response == "Disenchant" else target
+                    self.cast_for(game, "C", answer, [subject.ref])
+                    self.resolve_top(game)
+                    if response == "Humble":
+                        self.assertLess(game.engine._numeric_stat(target.object_id, "toughness"), 3)
+                    pending = self.resolve(game)
+                    if response == "Disenchant" and pending is not None:
+                        game = self.decide_exile(game, choice="apply", reload=True)
+                    else:
+                        self.assertIsNone(pending)
+                else:
+                    game = self.decide_exile(game, choice="decline", reload=True)
+                self.assertEqual("graveyard" if response == "Disenchant" else "battlefield",
+                                 game.state.cards[field.object_id].zone)
+                self.assertEqual("hand" if response == "Unsummon" else "battlefield",
+                                 game.state.cards[target.object_id].zone)
+                self.assertEqual(initial_zone_changes + int(response == "Unsummon"),
+                                 game.state.cards[target.object_id].zone_change_counter)
+                self.assertFalse(source_conditional_bindings(game.state.cards[field.object_id]))
+                self.finish(game, secret)
+
+    def test_no_legal_target_leaves_enchantment_in_play_without_a_choice(self):
+        game, field, secret = self.world(61030906)
+        self.add(game.engine, "Grizzly Bears", seat="B")
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "W": 1})
+        self.enter(game, field)
+        self.assertEqual("priority", game.state.pending_decision.kind)
+        self.finish(game, secret)
+
+    def test_departing_source_owner_returns_the_card_without_a_return_trigger(self):
+        game, field, secret = self.world(61030907)
+        target = self.add(game.engine, "Centaur Courser", seat="B")
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "W": 1})
+        self.enter(game, field)
+        self.choose_target(game, target)
+        game = self.decide_exile(game, choice="apply")
+        self.assertEqual("exile", game.state.cards[target.object_id].zone)
+        self.priority(game, "A")
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "concede", "choices": {"confirm_concede": True}})
+        self.assertFalse(game.state.players["A"].in_game)
+        returned = game.state.cards[target.object_id]
+        self.assertEqual(("battlefield", "B"), (returned.zone, returned.controller))
+        self.assertNotIn(json.dumps(secret.ref), json.dumps(game.packet("pilot:B", full=True)))
+        self.assertFalse(game.state.stack)
+        self.replay(game, load=True)
+
+    def test_exiled_token_ceases_and_never_returns(self):
+        game, field, secret = self.world(61030908)
+        land = self.add(game.engine, "Forest", seat="B")
+        beast = self.add(game.engine, "Beast Within", seat="B", zone="hand")
+        removal = self.add(game.engine, "Disenchant", seat="C", zone="hand")
+        game.state.players["B"].mana_pool.update(C=2, G=1)
+        game.state.players["C"].mana_pool.update(C=1, W=1)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "W": 1})
+        self.cast_for(game, "B", beast, [land.ref])
+        self.assertIsNone(self.resolve(game))
+        token, = [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"]
+        self.enter(game, field)
+        self.choose_target(game, token)
+        game = self.decide_exile(game, choice="apply")
+        self.assertEqual("outside", game.state.cards[token.object_id].zone)
+        self.cast_for(game, "C", removal, [field.ref])
+        self.resolve_top(game)
+        self.assertEqual("outside", game.state.cards[token.object_id].zone)
+        self.finish(game, secret)
