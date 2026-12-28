@@ -6,7 +6,8 @@ from typing import Any, Mapping
 from .characteristic_fragment_models import (
     CHOSEN_COLOR_DEFINITION_QUANTITY_VERSION, CharacteristicFragmentError, CharacteristicQuantityReduction, CharacteristicQuantityScope,
     DEFINING_EXPERIENCE_COUNT_VERSION, DEFINING_LIFE_SCOPES, DISTINCT_DEMON_NAMES_QUERY, DISTINCT_LAND_NAMES_QUERY,
-    LINKED_GRAVEYARD_CHARACTERISTIC_VERSION, LINKED_OPPONENT_CREATURES_QUERY, SOURCE_LINKED_EXILE_QUANTITY_VERSION, _LINKED_OPPONENT_DEFINITION_QUERIES,
+    LINKED_GRAVEYARD_CHARACTERISTIC_VERSION, LINKED_OPPONENT_CREATURES_QUERY, LINKED_OPPONENT_GREEN_CREATURE_CARDS_QUERY,
+    SOURCE_LINKED_EXILE_QUANTITY_VERSION, _LINKED_OPPONENT_DEFINITION_QUERIES,
 )
 from .counter_names import CounterStateError, normalized_counter_name
 from .native_rules import native as _native_codecs
@@ -142,7 +143,9 @@ class CharacteristicQuantitySpec:
             valid = (
                 self.scope is CharacteristicQuantityScope.LINKED_OPPONENT_DEFINITION
                 and self.schema_version == 10 and self.query in _LINKED_OPPONENT_DEFINITION_QUERIES
-                and self.offset == int(self.query == LINKED_OPPONENT_CREATURES_QUERY)
+                and self.offset == int(self.query in (
+                    LINKED_OPPONENT_CREATURES_QUERY, LINKED_OPPONENT_GREEN_CREATURE_CARDS_QUERY,
+                ))
             )
         if (not valid or self.counter_name is not None or self.exclude_source or self.exclude_attached_object
                 or self.terms or self.reduction is not CharacteristicQuantityReduction.OBJECT_COUNT

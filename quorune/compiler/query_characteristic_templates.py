@@ -530,6 +530,7 @@ def _query_definition_descriptor(fragment: QueryPowerToughnessDefinitionSpec) ->
 def _linked_opponent_definition_handler(text, *, subject):
     from ..characteristic_fragments import (
         LINKED_OPPONENT_HAND_QUERY, LINKED_OPPONENT_TAPPED_LANDS_QUERY, LINKED_OPPONENT_CREATURES_QUERY,
+        LINKED_OPPONENT_NONBASIC_LANDS_QUERY, LINKED_OPPONENT_GREEN_CREATURE_CARDS_QUERY,
     )
     from ..entry_designations import (
         ENTRY_DESIGNATION_CAPABILITY, LINKED_OPPONENT_DEFINITION_TEMPLATE, LINKED_PLAYER_GRAVEYARD_DEFINITION_TEMPLATE,
@@ -552,6 +553,10 @@ def _linked_opponent_definition_handler(text, *, subject):
             (LINKED_OPPONENT_CREATURES_QUERY, True, 1),
         "power and toughness are each equal to the number of cards in the chosen player's hand":
             (LINKED_OPPONENT_HAND_QUERY, True, 0),
+        "power and toughness are each equal to the number of nonbasic lands the chosen player controls":
+            (LINKED_OPPONENT_NONBASIC_LANDS_QUERY, True, 0),
+        "power is equal to 1 plus the number of green creature cards in the chosen player's graveyard":
+            (LINKED_OPPONENT_GREEN_CREATURE_CARDS_QUERY, False, 1),
     }
     if body not in definitions:
         return None

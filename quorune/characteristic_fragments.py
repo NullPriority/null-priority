@@ -32,7 +32,9 @@ from .characteristic_fragment_models import (
     FixedCreatureSubtypeDefinitionSpec,
     LINKED_GRAVEYARD_CHARACTERISTIC_VERSION,
     LINKED_OPPONENT_CREATURES_QUERY,
+    LINKED_OPPONENT_GREEN_CREATURE_CARDS_QUERY,
     LINKED_OPPONENT_HAND_QUERY,
+    LINKED_OPPONENT_NONBASIC_LANDS_QUERY,
     LINKED_OPPONENT_TAPPED_LANDS_QUERY,
     NAMED_ATTACHED_EQUIPMENT_CAPABILITY,
     NAMED_COUNTER_TOTAL_CAPABILITY,
@@ -309,7 +311,9 @@ class QueryPowerToughnessDefinitionSpec:
             raise CharacteristicFragmentError("The chosen-color public count defines both exact source statistics")
         if self.quantity.scope is CharacteristicQuantityScope.LINKED_OPPONENT_DEFINITION and (
             self.schema_version != 1 or not self.define_power
-            or self.define_toughness == (self.quantity.query == LINKED_OPPONENT_TAPPED_LANDS_QUERY)
+            or self.define_toughness == (self.quantity.query in (
+                LINKED_OPPONENT_TAPPED_LANDS_QUERY, LINKED_OPPONENT_GREEN_CREATURE_CARDS_QUERY,
+            ))
         ):
             raise CharacteristicFragmentError("A linked opponent definition uses its exact printed statistic fields")
 
