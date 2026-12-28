@@ -19,6 +19,7 @@ from .triggered_mana_model import (
     FIXED_TRIGGERED_MANA_CAPABILITY,
     FIXED_TRIGGERED_MANA_EVENT,
     LAND_MANA_TAP_EVENT,
+    LAND_CREATURE_MANA_SUBJECT,
     MANA_LAND_SUBTYPES,
     NONLAND_MANA_SUBJECT,
     SOURCE_CHOSEN_TRIGGERED_MANA_CAPABILITY,
@@ -263,7 +264,7 @@ def _positive_production(bundle: Mapping[str, int]) -> bool:
 
 def queue_mana_tap_triggers(host, actor, source, bundle):
     """Stage ordinary triggers after a successful source tap produces mana."""
-    if source is None:
+    if source is None or not source.paid_tap:
         return
     observes_source = _observes_mana_taps(host, SOURCE_MANA_TAP_EVENT)
     observes_land = _observes_mana_taps(host, LAND_MANA_TAP_EVENT)
@@ -289,11 +290,19 @@ def queue_mana_tap_triggers(host, actor, source, bundle):
         host._dispatch_semantic_event(SOURCE_MANA_TAP_EVENT, context)
     if not observes_land or not produced:
         return
-    types, supertypes = source.types, source.supertypes
+    types, subtypes, supertypes = source.types, source.subtypes, source.supertypes
     if same_source:
         data = host._effective_card_data(current)
-        types, _, supertypes = host._type_parts(str(data.get("type_line") or ""))
+        types, subtypes, supertypes = host._type_parts(str(data.get("type_line") or ""))
     if "land" in types:
+        from .rules.land_mana_tap_triggers import COVERAGE, land_tap_off_turn
+
+        # Snapshot public occurrence facts only for registered observers.
+        observers = host.semantics.programs_for_event(LAND_MANA_TAP_EVENT)
+        if any(COVERAGE in program.coverage for program in observers):
+            context.update(land_island="island" in subtypes, land_mountain="mountain" in subtypes)
+            if any("off_turn_destroy" in program.coverage for program in observers):
+                context["land_tap_off_turn"] = land_tap_off_turn(host.state, actor)
         host._dispatch_semantic_event(LAND_MANA_TAP_EVENT, {
             **context, "types": ["land"], "land_basic": "basic" in supertypes,
         })
@@ -364,6 +373,8 @@ def _subject_matches(spec: FixedTriggeredManaSpec, source: TapManaSource) -> boo
         and spec.capability == SOURCE_CHOSEN_TRIGGERED_MANA_CAPABILITY
     ):
         return False
+    if spec.subject == LAND_CREATURE_MANA_SUBJECT:
+        return "land" in source.types and "creature" in source.types
     if spec.subject == NONLAND_MANA_SUBJECT:
         return _quorune_rules_native.is_nonland_mana_permanent(source.types)
     if spec.basic_only and "basic" not in source.supertypes:

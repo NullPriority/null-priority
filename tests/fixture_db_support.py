@@ -319,17 +319,17 @@ def assert_effect_profile_boundary(test_case, *, name, owner, marker, prior_name
     from dataclasses import replace
     from quorune.card_programs.binding import bind_semantic_program_runtime
     from quorune.oracle_ir import compile_oracle_card
-    from test_controller_creature_keyword_absence import register_card
+    from test_controller_creature_keyword_absence import register_card_record
 
     registry = test_case.registry
     previous = prior_db if prior_db is not None else test_case.db
     original = test_case.db.lookup(name, fuzzy=False)
     prior = previous.lookup(prior_name, fuzzy=False)
-    ready, semantics = register_card(test_case.db, registry, name)
+    ready, semantics = register_card_record(test_case.db, registry, original)
     test_case.assertTrue(ready["strict_capability_ready"], ready["blockers"])
     programs = list(semantics.programs_for_oracle(original.oracle_id))
     current, = [p for p in programs if owner in p.capability_dependencies]
-    ready, old_semantics = register_card(previous, registry, prior_name)
+    ready, old_semantics = register_card_record(previous, registry, prior)
     test_case.assertTrue(ready["strict_capability_ready"], ready["blockers"])
     prior_program, = [p for p in old_semantics.programs_for_oracle(prior.oracle_id)
                       if prior_owner in p.capability_dependencies]

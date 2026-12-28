@@ -111,6 +111,7 @@ SOURCE_CHOSEN_TRIGGERED_MANA_CAPABILITY = "mana.triggered.source_chosen_color"
 SOURCE_CHOSEN_TRIGGERED_MANA_TEMPLATE = "source-chosen-color-triggered-mana-v3"
 NONLAND_TAP_MANA_TEMPLATE = "nonland-tap-produced-type-mana-v4"
 NONLAND_MANA_SUBJECT = "nonland"
+LAND_CREATURE_MANA_SUBJECT = "land creature"
 NONLAND_TAP_MANA_VERSION = 4
 TRIGGERED_MANA_OPTION_FIELD = "triggered_mana_option"
 MANA_LAND_SUBTYPES = frozenset({"plains", "island", "swamp", "mountain", "forest"})
@@ -185,7 +186,8 @@ class FixedTriggeredManaSpec:
     def __post_init__(self) -> None:
         if (type(self.scope) is not str or self.scope not in {"attached", "controller", "any"}
                 or type(self.subject) is not str
-                or self.subject not in {"permanent", "land", "creature", NONLAND_MANA_SUBJECT, *MANA_LAND_SUBTYPES}
+                or self.subject not in {"permanent", "land", "creature", NONLAND_MANA_SUBJECT,
+                                        LAND_CREATURE_MANA_SUBJECT, *MANA_LAND_SUBTYPES}
                 or not isinstance(self.output, (FixedManaMode, TriggeredManaChoice, ChosenColorManaOutput))):
             raise ValueError("Unsupported fixed triggered mana subject or output")
         if self.produced_color is not None and (
@@ -197,6 +199,11 @@ class FixedTriggeredManaSpec:
                 or any(type(subtype) is not str or subtype not in MANA_LAND_SUBTYPES for subtype in self.subtypes_any)
                 or tuple(sorted(set(self.subtypes_any))) != self.subtypes_any):
             raise ValueError("Malformed triggered mana qualifications")
+        if self.subject == LAND_CREATURE_MANA_SUBJECT:
+            if (self.scope != "controller" or self.produced_color is not None or self.basic_only
+                    or self.subtypes_any or self.requires_monarch or self.output != FixedManaMode(green=1)):
+                raise ValueError("Land creature mana requires an unfiltered controller tap for one additional green")
+            return
         if isinstance(self.output, ChosenColorManaOutput):
             self._validate_source_chosen_output()
             return

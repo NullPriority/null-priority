@@ -1173,6 +1173,20 @@ def _recheck_priority_event_conditions(host, program, *, context, controller, so
 
         if OPPOSING_DEATH_DRAW_COVERAGE in program.coverage:
             return recheck_opposing_death_draw(host, program, context, source_object_id)
+        if "off_turn_destroy" in program.coverage:
+            from ..event_counter_reference import EVENT_COUNTER_CONTEXT, event_object_identity
+            from ..triggered_mana_model import LAND_MANA_TAP_EVENT
+            from .land_mana_tap_triggers import land_tap_off_turn, runtime_dependencies
+
+            # CR 603.4 checks the original activating player again, independently
+            # of the enchantment's current zone or the land's current controller.
+            player = context.get("player")
+            if (not runtime_dependencies(program) or context.get("event") != LAND_MANA_TAP_EVENT
+                    or type(player) is not str or player not in host.state.players
+                    or context.get("land_tap_off_turn") is not True
+                    or context.get(EVENT_COUNTER_CONTEXT) != event_object_identity(LAND_MANA_TAP_EVENT, context)):
+                raise ValueError("Off-turn land destruction lost its activating player or land incarnation")
+            return land_tap_off_turn(host.state, player)
         if ({OFF_TURN_CAST_DAMAGE_CAPABILITY, OFF_TURN_OPPONENT_TOKEN_CAPABILITY}.intersection(program.capability_dependencies)
                 or any(OFF_TURN_CAST_DRAW_FIELD in effect for effect in program.effects)):
             return recheck_off_turn_cast_damage(host.state, context)

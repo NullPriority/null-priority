@@ -624,6 +624,10 @@ def _attack_and_tap_occurrence_dependencies(program):
         return restraint
     if returned := land_mana_tap_return_runtime_dependencies(program):
         return returned
+    from .land_mana_tap_triggers import runtime_dependencies as land_tap_dependencies
+
+    if qualified := land_tap_dependencies(program):
+        return qualified
     if program.event in {'creature.attacks', 'creature.becomes_blocked'}:
         if program.event == 'creature.attacks':
             from .attached_attack_power_unblockable import attached_attack_power_runtime_dependencies

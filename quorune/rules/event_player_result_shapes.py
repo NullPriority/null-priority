@@ -894,6 +894,10 @@ def _equipped_combat_hand_count_runtime_dependencies(program):
 
 def event_player_damage_runtime_dependencies(program):
     from . import noncreature_cast_damage
+    from .land_mana_tap_triggers import runtime_dependencies as qualified_land_tap_dependencies
+
+    if required := qualified_land_tap_dependencies(program):
+        return required
 
     if any(noncreature_cast_damage.uses_count(effect.get("amount"))
            for effect in nested_effects((program.effects, program.handlers))):

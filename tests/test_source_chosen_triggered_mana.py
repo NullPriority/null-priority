@@ -3,17 +3,23 @@
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
+from types import SimpleNamespace
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 import unittest
 
-from common import ROOT
+from common import ROOT, minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
+from quorune.replacement.immutable import thaw_value
+from quorune.rules.capabilities import load_default_capability_registry
+from quorune.rules.land_mana_tap_triggers import runtime_dependencies
 from quorune.triggered_mana_model import (
+    FIXED_TRIGGERED_MANA_CAPABILITY, FIXED_TRIGGERED_MANA_EVENT, FIXED_TRIGGERED_MANA_FIELD,
+    LAND_MANA_TAP_EVENT, FixedTriggeredManaSpec,
     SOURCE_CHOSEN_TRIGGERED_MANA_CAPABILITY, fixed_triggered_mana_runtime_dependencies, fixed_triggered_mana_spec,
 )
 from scripts.build_test_database import build_fixture_database
@@ -395,3 +401,114 @@ class TurnLandManaTriggerTests(InheritedNativeFixture, unittest.TestCase):
                        {**raw, "spec": {"land_subtype": "gate", "symbol": "U"}}):
             with self.subTest(broken=broken), self.assertRaises(ValueError):
                 ResolvedTurnLandManaTrigger.from_dict(broken)
+
+
+REMOVAL = "Whenever you tap a land for mana, remove a +1/+1 counter from this creature."
+LIFE = "Whenever an opponent taps a Mountain for mana, you may gain 1 life."
+DAMAGE = "Whenever a player taps an Island for mana, this enchantment deals 1 damage to that player."
+DESTROY = "Whenever a player taps a land for mana, if it's not that player's turn, destroy that land."
+MANA = "Whenever you tap a land creature for mana, add an additional {G}."
+
+
+class QualifiedLandTapCompilerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.registry = load_default_capability_registry()
+
+    def compile_line(self, text, *, withdraw=False):
+        creature = "this creature" in text or "land creature" in text
+        card = minimal_card_record(
+            oracle_id="fixture:land-tap-observer", name="Land Tap Observer", mana_cost="{2}", mana_value=2,
+            type_line="Creature — Avatar" if creature else "Enchantment", oracle_text=text,
+            power="2" if creature else None, toughness="2" if creature else None,
+        )
+        return compile_oracle_card(card, capability_registry=None if withdraw else self.registry,
+                                   capability_profile="commander_review")
+
+    def exact(self, text):
+        ir = self.compile_line(text)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertTrue(node.lowerable and node.exact)
+        self.assertEqual(text, text[node.span.start:node.span.end])
+        self.assertIsNone(node.target_schema)
+        return node
+
+    def test_land_creature_requires_both_types_and_only_immediate_green(self):
+        node = self.exact(MANA)
+        self.assertEqual(FIXED_TRIGGERED_MANA_EVENT, node.event)
+        self.assertEqual((FIXED_TRIGGERED_MANA_CAPABILITY,), tuple(node.capability_dependencies))
+        self.assertFalse(node.effects)
+        raw = thaw_value(node.event_condition)[FIXED_TRIGGERED_MANA_FIELD]
+        self.assertEqual(("controller", "land creature", None, {"G": 1}),
+                         (raw["scope"], raw["subject"], raw["produced_color"], raw["output"]))
+        self.assertEqual(raw, FixedTriggeredManaSpec.from_dict(raw).to_dict())
+        for altered in ({"scope": "any"}, {"output": {"R": 1}}, {"produced_color": "G"}):
+            with self.assertRaises(ValueError):
+                FixedTriggeredManaSpec.from_dict({**raw, **altered})
+        for subject in ("land", "creature"):
+            ordinary = self.exact(MANA.replace("land creature", subject))
+            self.assertEqual(subject, ordinary.event_condition[FIXED_TRIGGERED_MANA_FIELD]["subject"])
+
+    def test_ordinary_triggers_keep_their_activator_source_and_intervening_roles(self):
+        for text, condition, effect in (
+            (REMOVAL, {"field": "player", "op": "eq", "value": "$source.controller"},
+             {"op": "remove_counters", "source": "$source", "card": "$source.zone_object",
+              "counter": "+1/+1", "amount": 1}),
+            (LIFE, {"all": [{"field": "land_mountain", "op": "eq", "value": True},
+                            {"field": "player_is_source_opponent", "op": "eq", "value": True}]},
+             {"op": "offer_optional_effect", "player": "$controller",
+              "effects": [{"op": "life", "player": "$controller", "delta": 1}]}),
+            (DAMAGE, {"field": "land_island", "op": "eq", "value": True},
+             {"op": "damage", "source": "$source", "target": "$context.player", "amount": 1}),
+            (DESTROY, {"field": "land_tap_off_turn", "op": "eq", "value": True},
+             {"op": "destroy", "card": "$event.permanent_object"}),
+        ):
+            with self.subTest(clause=text):
+                node = self.exact(text)
+                self.assertEqual(LAND_MANA_TAP_EVENT, node.event)
+                self.assertEqual(condition, thaw_value(node.event_condition))
+                self.assertEqual([effect], [thaw_value(e) for e in node.effects])
+                self.assertEqual(text == DESTROY, "intervening_condition" in node.runtime_coverage)
+                self.assertNotIn(FIXED_TRIGGERED_MANA_CAPABILITY, node.capability_dependencies)
+                attrs = dict(ability_id="trigger:front:n1", provenance={"template_id": node.template_id},
+                             coverage=node.runtime_coverage, event=node.event, active_zone=node.active_zone,
+                             effects=node.effects, handlers=(), trigger_limit=None, destination=None,
+                             target_schema=None, cost_schema=None, event_condition=node.event_condition)
+                self.assertEqual(set(node.capability_dependencies), set(runtime_dependencies(SimpleNamespace(**attrs))))
+                for mutation in (
+                    {"event": FIXED_TRIGGERED_MANA_EVENT}, {"event_condition": None}, {"effects": ()},
+                    {"event_condition": {"field": "player", "op": "ne", "value": "$active_player"}},
+                    {"event_condition": {"field": "land_tap_off_turn", "op": "eq", "value": 1}},
+                    {"target_schema": {}}, {"active_zone": "graveyard"}, {"ability_id": "spell:front"},
+                    {"coverage": (*node.runtime_coverage, "one_or_more_event_batch")},
+                    {"provenance": {"template_id": "unrelated-trigger-v1"}},
+                ):
+                    with self.assertRaises(ValueError):
+                        runtime_dependencies(SimpleNamespace(**{**attrs, **mutation}))
+
+    def test_qualified_mana_tap_grammar_and_named_owner_denials(self):
+        for text, owner in (
+            (REMOVAL, "counter.removal.fixed_source_effect"),
+            (LIFE, "effect.choice.optional_fixed"),
+            (DAMAGE, "resolution.event_player.fixed_damage"),
+            (DESTROY, "resolution.event_object.fixed_result"),
+            (MANA, FIXED_TRIGGERED_MANA_CAPABILITY),
+        ):
+            with self.subTest(owner=owner):
+                refused = self.compile_line(text, withdraw=True)
+                self.assertIn("capability:" + owner, {b for r in refused.material_residuals for b in r.blockers})
+                template = self.exact(text).template_id
+                for changed in (text.replace("for mana", "to attack"), text + " Draw a card."):
+                    ir = self.compile_line(changed)
+                    self.assertFalse(any(n.exact and n.template_id == template for n in ir.faces[0].nodes))
+        for text, change, replacement in (
+            (REMOVAL, "+1/+1", "-1/-1"), (LIFE, "an opponent", "a player"),
+            (LIFE, "may gain", "gain"), (DAMAGE, "an Island", "a basic Island"),
+            (DAMAGE, "that player", "each player"), (DESTROY, "not that player's", "that player's"),
+            (DESTROY, "destroy that land", "destroy target land"),
+            (MANA, "land creature", "land or creature"), (MANA, "{G}", "{G}{G}"),
+        ):
+            altered = self.compile_line(text.replace(change, replacement))
+            template = self.exact(text).template_id
+            self.assertFalse(any(n.exact and n.template_id == template for n in altered.faces[0].nodes))

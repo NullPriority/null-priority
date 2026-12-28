@@ -901,7 +901,7 @@ class AttackCountEvasionTests(InheritedNativeFixture, unittest.TestCase):
 
         import os
 
-        # The global compact catalog omits Guide. Its existing focused fixture has all eleven rulings.
+        # Use Guide's focused fixture with all eleven rulings when no pinned catalog is selected.
         with TemporaryDirectory() as folder:
             if os.environ.get("QUORUNE_PINNED_CARD_DB"):
                 path = resolve_pinned_card_db()

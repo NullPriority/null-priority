@@ -1997,6 +1997,27 @@
       ]
     },
     {
+      "id": "qualified-land-mana-tap-results",
+      "patterns": [
+        "quorune/compiler/triggered_mana_nodes.py",
+        "quorune/rules/event_player_result_shapes.py",
+        "quorune/rules/event_subscriptions.py",
+        "quorune/rules/land_mana_tap_triggers.py",
+        "quorune/rules/occurrence_object_results.py",
+        "quorune/triggered_mana.py",
+        "quorune/triggered_mana_model.py",
+        "tests/fixtures/land-mana-tap-triggers-cards.json",
+        "tests/test_ordinary_land_mana_tap_damage.py",
+        "tests/test_source_chosen_triggered_mana.py"
+      ],
+      "test_modules": [
+        "test_ordinary_land_mana_tap_damage",
+        "test_mana_tapped_land_next_untap",
+        "test_source_chosen_triggered_mana",
+        "test_fixed_mana_abilities"
+      ]
+    },
+    {
       "id": "opposing-artifact-mana-tap-control",
       "patterns": [
         "quorune/compiler/artifact_mana_tap_control.py",

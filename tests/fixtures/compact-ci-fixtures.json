@@ -4973,6 +4973,21 @@
     },
     {
       "card_names": [
+        "Autumn Willow, Harmony",
+        "Price of Glory",
+        "Sanctimony",
+        "Savage Firecat",
+        "Scald"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The independent owner withdrawal matrix checks all five original land triggers by name from the selected catalog.",
+      "source": "tests/test_ordinary_land_mana_tap_damage.py",
+      "symbol": "QualifiedLandManaTapTests.test_land_mana_triggers_require_verified_owners_and_direct_declarations"
+    },
+    {
+      "card_names": [
         "Daybreak Coronet"
       ],
       "deck_files": [],
@@ -5463,6 +5478,29 @@
       "rationale": "Source-pinned charm and fixed compact selections.",
       "source": "tests/test_rakdos_charm.py",
       "symbol": "RakdosCharmTests.test_exact_damage_set_requires_the_fixed_amount_and_current_controller_owner"
+    },
+    {
+      "card_names": [
+        "Guide of Souls",
+        "Invisible Woman"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The profile guard pairs the class-selected attacker with the Guide of Souls attack payment.",
+      "source": "tests/test_reflexive_live_count_stat_results.py",
+      "symbol": "AttackCountEvasionTests.test_attack_evasion_profile_guard_preserves_wall_and_other_payments"
+    },
+    {
+      "card_names": [
+        "Invisible Woman"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The fixture comparison exports the class-selected attacker and its rulings from each selected catalog.",
+      "source": "tests/test_reflexive_live_count_stat_results.py",
+      "symbol": "AttackCountEvasionTests.test_attack_payment_owns_both_results_and_refuses_forged_programs"
     },
     {
       "card_names": [
@@ -7013,6 +7051,29 @@
       "rationale": "The strict admission witness resolves the original by its module constant.",
       "source": "tests/test_targeted_exile_land_entry.py",
       "symbol": "TargetedExileLandEntryNativeTests.test_sower_strict_binding_rejects_a_changed_scope_and_withdrawn_capability"
+    },
+    {
+      "card_names": [
+        "Helmut Zemo, Mastermind"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The fixture comparison exports the class-selected attack source and its rulings from each selected catalog.",
+      "source": "tests/test_targeted_graveyard_cast.py",
+      "symbol": "TargetedGraveyardCastRuntimeTests.test_paid_attack_cast_requires_relative_target_rider_and_success_counter"
+    },
+    {
+      "card_names": [
+        "Helmut Zemo, Mastermind",
+        "Torrential Gearhulk"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The profile guard pairs the class-selected paid attack source with the free entry cast control.",
+      "source": "tests/test_targeted_graveyard_cast.py",
+      "symbol": "TargetedGraveyardCastRuntimeTests.test_paid_attack_profile_guard_preserves_free_entry_cast"
     },
     {
       "card_names": [
@@ -10672,6 +10733,7 @@
     "tests/fixtures/grouped-subtype-arrival-cards.json",
     "tests/fixtures/grouped-trample-damage-cards.json",
     "tests/fixtures/guarded-exert-combat-cards.json",
+    "tests/fixtures/guide-of-souls-cards.json",
     "tests/fixtures/guided-practice-cards.json",
     "tests/fixtures/half-event-player-result-cards.json",
     "tests/fixtures/half-highest-opponent-life-defining-stats-cards.json",
@@ -10747,6 +10809,7 @@
     "tests/fixtures/land-entry-library-exile-cards.json",
     "tests/fixtures/land-entry-putting-player-cards.json",
     "tests/fixtures/land-mana-potential-cards.json",
+    "tests/fixtures/land-mana-tap-triggers-cards.json",
     "tests/fixtures/land-search-view-cards.json",
     "tests/fixtures/landfall-life-loss-counters-cards.json",
     "tests/fixtures/landfall-plains-return-cards.json",

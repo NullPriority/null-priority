@@ -35,6 +35,10 @@ FIXTURES = ROOT / 'tests' / 'fixtures'
 
 def register_card(db, registry, name):
     card = db.lookup(name, fuzzy=False)
+    return register_card_record(db, registry, card)
+
+
+def register_card_record(db, registry, card):
     semantics = SemanticRegistry()
     register_generated_programs(
         db, semantics, (card,), capability_registry=registry, capability_profile=PROFILE,
