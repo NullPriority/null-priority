@@ -1,6 +1,7 @@
-"""Bind the paid spell occurrence and its ordered source counter and transform."""
+"""Bind a paid noncreature cast to its exact intervening-if result."""
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+from ..fixed_token_production import treasure_token_effect
 from ..replacement.immutable import thaw_value
 from ..spell_history_transform_model import SPELL_HISTORY_TRANSFORM_COVERAGE
 
@@ -12,6 +13,13 @@ COVERAGE = (CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", SPELL_HI
 DEPENDENCIES = (
     CAPABILITY, "counter.producer.fixed_effect", "permanent.transform.face_change",
     "trigger.event.normalized_spell_cast", "trigger.placement.apnap",
+)
+TREASURE_MECHANIC = "fixed-paid-noncreature-treasure"
+TREASURE_TEMPLATE = TREASURE_MECHANIC + "-v1"
+TREASURE_COVERAGE = (CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition")
+TREASURE_DEPENDENCIES = (
+    "trigger.event.normalized_spell_cast", "trigger.placement.apnap",
+    "token.creation.fixed_definition", "mana.activated.fixed_output",
 )
 
 
@@ -37,16 +45,27 @@ def paid_cast_transform_runtime_dependencies(program):
     marked = (MECHANIC in program.coverage or CAPABILITY in program.capability_dependencies
               or program.provenance.get("template_id") == TEMPLATE
               or any(THRESHOLD_FIELD in effect for effect in program.effects))
-    if not marked:
+    treasure = (TREASURE_MECHANIC in program.coverage
+                or program.provenance.get("template_id") == TREASURE_TEMPLATE)
+    if not marked and not treasure:
         return ()
+    if marked and treasure:
+        raise ValueError("A paid cast cannot combine unrelated results")
+    if treasure:
+        coverage = (*TREASURE_COVERAGE, TREASURE_MECHANIC)
+        effects = (treasure_token_effect(1),)
+    else:
+        coverage = (*COVERAGE, MECHANIC)
+        effects = ordered_effects()
     if ((program.event, program.active_zone) != ("spell.cast", "battlefield")
             or program.target_schema is not None or program.cost_schema is not None
             or program.handlers or program.trigger_limit is not None
-            or not set((*COVERAGE, MECHANIC)).issubset(program.coverage)
+            or not set(coverage).issubset(program.coverage)
             or thaw_value(program.event_condition) != event_condition()
-            or [thaw_value(effect) for effect in program.effects] != list(ordered_effects())):
-        raise ValueError("Paid noncreature transform requires its complete occurrence and ordered source result")
-    return DEPENDENCIES
+            or [thaw_value(effect) for effect in program.effects] != list(effects)
+            or (treasure and type(program.effects[0]["quantity"]) is not int)):
+        raise ValueError("Paid noncreature cast requires its complete occurrence and exact result")
+    return TREASURE_DEPENDENCIES if treasure else DEPENDENCIES
 
 
 def recheck_committed_payment(context):

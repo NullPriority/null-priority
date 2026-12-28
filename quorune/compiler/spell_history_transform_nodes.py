@@ -106,24 +106,34 @@ def paid_noncreature_counter_transform_node(
 ):
     from ..rules.paid_noncreature_counter_transform import (
         COVERAGE, DEPENDENCIES, MECHANIC, TEMPLATE, event_condition, ordered_effects,
+        TREASURE_COVERAGE, TREASURE_DEPENDENCIES, TREASURE_MECHANIC, TREASURE_TEMPLATE,
     )
+    from ..fixed_token_production import treasure_token_effect
+    from .oracle_source_text import without_ability_word_label
 
     source = SourceReferenceSpec(card_name).regex_pattern
-    if re.fullmatch(
-        rf"Whenever you cast a noncreature spell, if at least four mana was spent to cast it, "
-        rf"put a \+1/\+1 counter on {source}\. Then if it has three or more \+1/\+1 counters on it, transform it\.",
+    body = without_ability_word_label(material_line) or ""
+    prefix = "Whenever you cast a noncreature spell, if at least four mana was spent to cast it, "
+    if body.casefold() == (prefix + "create a Treasure token.").casefold():
+        template, dependencies, coverage = TREASURE_TEMPLATE, TREASURE_DEPENDENCIES, TREASURE_COVERAGE
+        effects = (treasure_token_effect(1),)
+        mechanics = (TREASURE_MECHANIC, "cr-111-tokens")
+    elif re.fullmatch(
+        prefix + rf"put a \+1/\+1 counter on {source}\. Then if it has three or more \+1/\+1 counters on it, transform it\.",
         material_line, re.IGNORECASE,
-    ) is None:
+    ):
+        template, dependencies, coverage = TEMPLATE, DEPENDENCIES, COVERAGE
+        effects, mechanics = ordered_effects(), (MECHANIC,)
+    else:
         return None
-    from .gated_node import build_gated_triggered_node
 
     return build_gated_triggered_node(
-        node_id=node_id, line=line, span=span, dependencies=DEPENDENCIES,
+        node_id=node_id, line=line, span=span, dependencies=dependencies,
         capability_registry=capability_registry, capability_profile=capability_profile,
         residuals=residuals, event="spell.cast",
-        reason="The paid noncreature cast requires the committed occurrence and its ordered transform",
-        template_id=TEMPLATE, effects=ordered_effects(), event_condition=event_condition(),
-        mechanics=(MECHANIC,), runtime_coverage=COVERAGE,
+        reason="The paid noncreature cast requires the committed occurrence and its complete result",
+        template_id=template, effects=effects, event_condition=event_condition(),
+        mechanics=mechanics, runtime_coverage=coverage,
     )
 
 
