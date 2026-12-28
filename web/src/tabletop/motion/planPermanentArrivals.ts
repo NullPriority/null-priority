@@ -13,16 +13,42 @@ export const arrivalLifetime=(cue:{landing?:Landing;still?:boolean})=>
   cue.still || !cue.landing || cue.landing.kind==="land" ? arrivalDuration :
   cue.landing.commander?1560:cue.landing.mana.includes("G")?1480:1030;
 
+// The first contact frame must already have a narrow rim and the first
+// particles. A longer green or commander tail should not slow the launch.
+export function splashProgress(age: number, lifetime: number) {
+  if (age < 0) return -1;
+  const span = lifetime - arrivalContact;
+  const t = Math.min(1, age / span);
+  const burst = Math.max(0, 1 - age / 335);
+  return Math.min(1, .028 + .972 * t + (.32 - .32 * 940 / span) * t * 3 * burst * burst);
+}
+
 export type PermanentArrival = Readonly<{
   key: string;
   ref: string;
   row: CardPlacement;
   count: number;
   token?: boolean;
+  // Separate visible slabs in one lane share an announcement and sound.
+  companions?: readonly PermanentArrival[];
   landing?: Landing;
   delay: number;
   seed: number;
 }>;
+
+export type ArrivalClock = { age?: number; last?: number; hit?: boolean };
+
+// Drive the opening with painted frames. A stalled shader upload must not
+// advance from the impact pose straight to fully extended streamers.
+export function advanceArrival(clock: ArrivalClock, now: number, started: number, waiting: boolean) {
+  if (waiting && !clock.hit) return -1;
+  const elapsed = now - started;
+  if (!clock.hit && elapsed < arrivalContact) return elapsed;
+  const step = Math.max(0, now - (clock.last ?? now));
+  clock.last = now;
+  clock.age = (clock.age ?? arrivalContact) + Math.min(step, (clock.age ?? 0) < 360 ? 32 : 70);
+  return clock.age;
+}
 
 function unit(value: number) { return Math.max(0, Math.min(1, value)); }
 
@@ -197,23 +223,24 @@ export function planPermanentArrivals(previous: BoardMotion, current: BoardMotio
   for (const { ref, land } of libraryArrivals(previous, current)) delays.set(ref, (land ? landContact : spellContact) - arrivalContact);
   const bottom = publicBottomMove(previous, current);
   if (bottom?.destination === "bf") delays.set(bottom.ref, bottomArrivalMs - arrivalContact);
-  const groups = new Map<string, { count: number; representative?: PermanentArrival }>();
+  const groups = new Map<string, { count: number; visible: PermanentArrival[] }>();
   for (const [ref, id] of received) {
     const entry = live.get(ref)!;
     const lane = lanes.get(ref);
     const groupKey = entry.card.tok && lane ? lane : ref;
-    const group = groups.get(groupKey) ?? { count: 0 };
+    const group = groups.get(groupKey) ?? { count: 0, visible: [] as PermanentArrival[] };
     group.count++;
     const row = placements.get(ref);
-    if (row && !group.representative) {
+    if (row && group.visible.length < 6 && !group.visible.some(item => item.row.key === row.key)) {
       const seed = [...ref].reduce((value, char) => Math.imul(value, 31) + char.charCodeAt(0), id | 0) >>> 0;
       const definition=typeof entry.card.cid==="string"?current.view.definitions?.[entry.card.cid]:undefined;
       const land=/\bLand\b/.test(String(entry.card.t??definition?.t??""));
       const landing=landingFor(current.view,entry.card,land);
-      group.representative = { ref, row, landing, key: id + ":" + ref, seed, delay: delays.get(ref) ?? 0, count: 1,
-        ...(entry.card.tok ? { token: true } : {}) };
+      group.visible.push({ ref, row, landing, key: id + ":" + ref, seed, delay: delays.get(ref) ?? 0, count: 1,
+        ...(entry.card.tok ? { token: true } : {}) });
     }
     groups.set(groupKey, group);
   }
-  return [...groups.values()].flatMap(({ count, representative }) => representative ? [{ ...representative, count }] : []).slice(0, 2);
+  return [...groups.values()].flatMap(({ count, visible: [first, ...companions] }) =>
+    first ? [{ ...first, count, ...(companions.length ? { companions } : {}) }] : []).slice(0, 2);
 }

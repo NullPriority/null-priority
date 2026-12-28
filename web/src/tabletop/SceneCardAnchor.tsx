@@ -74,6 +74,7 @@ type Props = Readonly<{
   sleeve?: string;
   library?: Witness;
   style?: CSSProperties;
+  projection?: Witness["projection"];
   tabIndex?: number;
   flat?: boolean;
   missingArtwork: ReadonlySet<string>;
@@ -90,7 +91,7 @@ type Props = Readonly<{
   choose: (row: CardPlacement, anchor: HTMLButtonElement, touch: boolean, detail: number) => void;
 }>;
 
-export function SceneCardAnchor({ row, sleeve, library, style, tabIndex, flat, missingArtwork, interactive, targeted, candidate, payment, stackSource, choiceHighlight, traveling, combat, register, examine, choose }: Props) {
+export function SceneCardAnchor({ row, sleeve, library, projection, style, tabIndex, flat, missingArtwork, interactive, targeted, candidate, payment, stackSource, choiceHighlight, traveling, combat, register, examine, choose }: Props) {
   const hovered = useRef<string | undefined>(undefined);
   const touch = useRef(false);
   const zone = row.zone;
@@ -174,6 +175,7 @@ export function SceneCardAnchor({ row, sleeve, library, style, tabIndex, flat, m
   return <button ref={register} className={flat ? styles.flatCard : interactive ? styles.zoneAnchor : styles.anchor} type="button"
     tabIndex={tabIndex} data-board-nav-key={row.key}
     data-testid={zone ? "zone-" + row.seat + "-" + zoneNames[zone].toLowerCase() : undefined}
+    data-zone-plane={projection && faceTransform(row, projection)}
     data-library-plane={library?.animate ? faceTransform(row, library.projection) : undefined}
     data-card-ref={row.card?.id} data-tapped={row.card?.tapped || undefined} data-marked-damage={damage}
     data-sideways={(row.card?.tapped || row.card?.landscape) && !zone && !row.relation || undefined}
@@ -205,11 +207,11 @@ export function SceneCardAnchor({ row, sleeve, library, style, tabIndex, flat, m
       key={JSON.stringify([row.card.id, row.card.faceDown, row.card.art, row.card.fallbackArt])} />}
     {flat && row.partner && <FlatCardFace sleeve={sleeve} card={row.partner} className={styles.partnerArt}
       key={JSON.stringify([row.partner.id, row.partner.faceDown, row.partner.art, row.partner.fallbackArt])} />}
-    {flat && zone === "lib" && Boolean(row.count) && !row.card &&
+    {flat && !traveling && zone === "lib" && Boolean(row.count) && !row.card &&
       <img className={styles.libraryBack} src={sleeve ?? meridianCardBackImage()} alt="" draggable={false} />}
     {!flat && !traveling && needsName(row.card) && <CardNameFace name={row.card.name} />}
     {!flat && needsName(row.partner) && <CardNameFace name={row.partner.name} className={styles.partnerArt} />}
-    {library && <LibraryWitness row={row} witness={library} sleeve={sleeve ?? meridianCardBackImage()} />}
+    {library && !traveling && <LibraryWitness row={row} witness={library} sleeve={sleeve ?? meridianCardBackImage()} />}
     {zoneLabel && <span className={styles.zoneLabel} aria-hidden="true" data-short={shortZone}>{zoneLabel}</span>}
     {row.relation?.placement === "under" && <span className={styles.linkedExileLabel} aria-hidden="true">Exile</span>}
     {showCount && (!flat && (zone === "ex" || zone === "gy")

@@ -27,14 +27,14 @@ const slots: [string,StyleSlot,string][] = [
 ];
 const looks: MotionCase[] = slots.flatMap(([key,slot,group]) => allowed[slot].map(skin => ({
   key, group, title:group+" · "+themes[skin].label, id:"effect/"+key+"/"+skin, kind:"Effects" as const,
-  durationMs: ["blast","sweep","banish"].includes(key)?3150:2200, effects:{[slot]:skin},
+  durationMs: ["blast","sweep","banish"].includes(key)?3150:2650, effects:{[slot]:skin},
 })));
 export const allCases: MotionCase[] = [...cards, ...combat, ...looks, ...gestures];
 export const shortList = [
-  "card/draw","card/top-exile","card/top-exile-many","card/grave-exile","card/battle","card/siege-exile",
-  "card/siege-cast","card/siege-return","card/tokens","card/equip","card/commander","card/cast","card/control",
-  "effect/blocked","effect/first-strike","effect/combat-death","card/restore","card/counter","card/resolve",
-  "effect/blast/flame","effect/sweep/stone","effect/banish/star","effect/pulse","effect/drain",
+  "card/draw","card/cast-remote","card/discard-many","card/put-back","card/search-shuffle","card/top-exile","card/top-exile-many","card/grave-exile","card/battle","card/siege-exile",
+  "card/siege-cast","card/siege-return","card/ability","card/copy","card/tokens","card/equip","card/commander","card/cast","card/control",
+  "effect/blocked","effect/first-strike","effect/combat-death","card/restore","card/life-permanent","card/life-fallback","card/counter","card/resolve",
+  "card/destroy","card/grave-exile-many","effect/blast/flame","effect/sweep/stone","effect/banish/star","effect/pulse","effect/drain",
   "player/keeper/hello","player/ram/cameo","player/moth/celebrate","player/golem/visitor",
 ].map(id=>allCases.find(row=>row.id===id)).filter((a):a is MotionCase=>!!a);
 
@@ -62,12 +62,30 @@ function fxFrames(key: string, table: ProjectedView): [ProjectedView, ProjectedV
   const units=(v:ProjectedView, id:string)=>(player(v,id).bf as Row[]).filter(c=>String(c.t).includes("Creature"));
   const attacker=units(before,"A")[0], defender=units(before,"B")[0];
   const attacking=String(attacker.id), blocking=String(defender.id);
+  function replaceBody(card: Row, face: Row) {
+    for (const key of Object.keys(card)) delete card[key];
+    Object.assign(card, face);
+  }
+  if (key==="first-strike" || key==="combat-death") {
+    replaceBody(attacker,reviewFace("Jor Kadeen, the Prevailer",attacking));
+  } else if (key==="commander-hit") {
+    const seat = player(before,"A");
+    const [commander,...remaining] = seat.cmd as Row[];
+    if (commander) {
+      replaceBody(attacker,{...commander,id:attacking});
+      seat.cmd = remaining;
+    }
+  }
+  delete attacker.summoning_sick;
+  // Aarakocra Sneak flies, so the blocking creature needs reach.
+  if (["block","blocked","combat-death","damage"].includes(key)) {
+    replaceBody(defender,reviewFace("Dwynen, Gilt-Leaf Daen",blocking,"B"));
+  }
   const isCombat=["attack","block","unblocked","blocked","first-strike","commander-hit","combat-death"].includes(key);
-  const isMass=["blast","banish","sweep"].includes(key);
+  const isMass=key==="blast";
   const isBlocked=["block","blocked","combat-death"].includes(key);
-  const spell = isCombat ? undefined : reviewFace(key==="blast" ? "Blasphemous Act" : key==="banish" ? "Farewell"
-    : key==="sweep" ? "Wrath of God" : key==="drain" || key==="pulse" ? "Shock" : "Lightning Bolt", "A969");
-  if (spell && !["pulse","drain"].includes(key)) before.state.stack=[{...spell,id:"S970",kind:"spell",ctl:"A"}];
+  const spell = isCombat ? undefined : reviewFace(isMass ? "Blasphemous Act" : "Lightning Bolt", "A969");
+  if (spell && key!=="pulse") before.state.stack=[{...spell,id:"S970",kind:"spell",ctl:"A"}];
   if (isCombat) {
     before.state.turn={seq:7,number:7,phase:"combat",step:key==="attack"?"declare_attackers":
       key==="block"?"declare_blockers":"combat_damage",active:"A",priority:"A"};
@@ -98,29 +116,31 @@ function fxFrames(key: string, table: ProjectedView): [ProjectedView, ProjectedV
     }else{
       const amount=Number(attacker.p)||3;
       const target=isBlocked?{kind:"card",ref:blocking}:{kind:"seat",ref:"B"};
-      const first=key==="first-strike";
-      emit("combat.damage",motion("hits",{turn:7,step:first?1:2,firstStrike:first,
-        hits:[{source:{kind:"card",ref:attacking},recipient:target,amount}]}));
+      const first=key==="first-strike" || key==="combat-death";
+      const hits = [{source:{kind:"card",ref:attacking},recipient:target,amount}];
+      if (isBlocked && !first) {
+        const damage=Number(defender.p);
+        hits.push({source:{kind:"card",ref:blocking},recipient:{kind:"card",ref:attacking},amount:damage});
+        units(after,"A")[0].dmg=damage;
+      }
+      emit("combat.damage",motion("hits",{turn:7,step:first?1:2,firstStrike:first,hits}));
       if(!isBlocked)hurt("B",amount);
       else if(key==="combat-death") {remove(defender,"B","gy");emit("state.creatures_died",{cards:[defender]},"B");}
       else units(after,"B")[0].dmg=amount;
       if(key==="commander-hit")player(after,"B").cmd_dmg=[{cid:attacker.cid,owner:"A",n:attacker.n,amount}];
     }
-  }else if(key==="drain" || key==="pulse") {
+  }else if(key==="pulse") {
     const hits=actors.slice(1).map(ref=>({recipient:{kind:"seat",ref},amount:3}));
     actors.slice(1).forEach(seat=>hurt(seat,3));
-    if(key==="drain")emit("effect.life",motion("opponent_loss",{losses:{B:3,C:3,D:3}}));
-    else emit("effect.damage",motion("effect_damage",{hits,each_opponent:true}));
+    emit("effect.damage",motion("effect_damage",{hits,each_opponent:true}));
   }else if(spell){
     const source={v:1,kind:"spell",label:spell.n};
     if(isMass){
       const hits:Row[]=[];
       for(const seat of actors) for(const card of units(before,seat)) {
-        const to=key==="banish"?"ex":"gy";
-        remove(card,seat,to);
-        if(key==="blast") hits.push({recipient:{kind:"card",ref:card.id},amount:13});
-        emit(to==="ex"?"permanent.exile":key==="blast"?"zone.move":"permanent.destroyed",
-          {...motion("depart",{ref:card.id,seat,to}),source});
+        remove(card,seat,"gy");
+        hits.push({recipient:{kind:"card",ref:card.id},amount:13});
+        emit("zone.move",{...motion("depart",{ref:card.id,seat,to:"gy"}),source});
       }
       if(hits.length) {
         emit("effect.damage.fixed_set",{...motion("effect_damage",{hits}),source});
@@ -141,7 +161,7 @@ function fxFrames(key: string, table: ProjectedView): [ProjectedView, ProjectedV
 
 export function animationFrames(item: MotionCase, base: ProjectedView) {
   if (item.kind==="Players") return [base,base] as const;
-  const pair=item.kind==="Effects" && (combat.some(c=>c.key===item.key)||["blast","damage","bolt","sweep","banish"].includes(item.key))
+  const pair=item.kind==="Effects" && item.key!=="drain" && (combat.some(c=>c.key===item.key)||["blast","damage","bolt"].includes(item.key))
     ? fxFrames(item.key,base) : cardMotionFrames(item.key,base);
   return pair.map(normalizeCardFaces);
 }

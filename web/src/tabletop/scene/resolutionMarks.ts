@@ -1,5 +1,7 @@
 import type { Vector3 } from "three";
+import { drawLifeChange } from "./lifeEffects.ts";
 import { pacing } from "../motion/effectLibrary.ts";
+import { drawFizzle, fizzleLight } from "../motion/stackRelease.ts";
 import type { Act } from "../motion/useResolution.ts";
 import { clamp, ease as soft } from "./atlas/motionMath.ts";
 import { spellApproach } from "./ResolutionCards.tsx";
@@ -137,30 +139,8 @@ export function drawMarkEffects(
         }
       }
     }
-    if (plan.family === "drain") {
-      // A contracting violet halo sheds three curling threads. No damage
-      // contact, avatar recoil or hit sound is dispatched for life loss.
-      const k = clamp((age - hit + 95) / 710);
-      const power = Math.sin(Math.PI * k);
-      ring(target, 0.08 * size, size * (0.63 - 0.5 * k), 1, power * 0.88, true);
-      glow(target, size * 1.42, haze, power * 0.48);
-      for (let strand = 0; strand < 3; strand++) {
-        const lead = clamp(1.35 * k - strand * 0.082);
-        const phase = strand * tau / 3 + j;
-        for (let i = 0; i <= 20; i++) {
-          const q = clamp(lead - i * 0.018);
-          const r = u * (0.12 + 0.33 * Math.sin(Math.PI * q)) * (1 - q);
-          const theta = phase + 9 * q + age * 0.005;
-          a.copy(target).lerp(origin, q);
-          a.x += r * Math.cos(theta);
-          a.y += u * 0.78 * Math.sin(Math.PI * q) + r * Math.sin(theta);
-          a.z += r * Math.sin(theta + 0.6);
-          const gain = power * (1 - i / 20) * (1 - soft((q - 0.74) / 0.26));
-          if (!i) glow(a, u * 0.37, light, gain);
-          else if (q > 0) line(b, a, 0.43 * gain, 0.73 * gain);
-          b.copy(a);
-        }
-      }
+    if (m.kind === "seat" && (effect === "drain" || effect === "restore")) {
+      drawLifeChange(act, m, age, hit, parts, draw);
       continue;
     }
     const shot = act.hero && j < pacing.maxRays && !wide && age >= hit - 349 && age < hit + 240;
@@ -251,7 +231,8 @@ export function drawMarkEffects(
     const k = clamp((age - hit) / (gathering ? 244 : 650)),
       pulse = Math.sin(Math.PI * Math.sqrt(k)),
       fade = (1 - k) ** 1.4;
-    const portal = effect === "exile";
+    // The exile aperture and its paired rings live on the departing face.
+    if (effect === "exile") continue;
     if (k < 1) {
       if (m.kind === "seat") {
         // A hard white core would conceal the expression for the entire recoil.
@@ -262,32 +243,14 @@ export function drawMarkEffects(
         a.z -= size * 0.44 * Math.sin(pitch);
         glow(a, size * (1.16 + 0.74 * pulse), haze, 0.78 * fade);
       } else {
-        const gain = wide ? portal ? 0.28 : isDamage ? 0.72 : 0.47 : 1;
+        const gain = wide ? isDamage ? 0.72 : 0.47 : 1;
         const footprint = gathering ? size * (1 - soft(k)) : size;
         glow(target, footprint * (1.16 + 0.89 * pulse), haze, 0.79 * gain * fade);
         glow(target, footprint * (0.41 + 0.8 * pulse), light, 0.56 * gain * fade);
       }
       // Each outcome has a silhouette as well as a tint. All line work
       // shares the existing bounded batch, including during a large wipe.
-      if (wide && portal) {
-        // Draw the light up from the exact footprint. A few fine threads
-        // share a narrow shaft; no circles extending onto the next card.
-        const rise = soft(k * 1.66);
-        const collapse = 1 - soft(k * 1.75);
-        const halfWidth = (m.tapped ? m.depth * Math.cos(pitch) : size) * 0.42;
-        for (let strand = 0; strand < 5; strand++) {
-          const position = (strand - 2) / 2;
-          const h = size * (0.30 + 0.94 * rise) * (0.57 + 0.43 * noise(nonce + j * 17 + strand));
-          const offset = position * halfWidth * collapse;
-          const z = target.z + 0.14 * size * Math.sin(j * 7 + strand);
-          a.set(target.x + offset, target.y + 0.04 * size, z);
-          b.set(target.x + offset * 0.62 + 0.12 * size * rise, target.y + h, z - 0.24 * size * rise);
-          const weight = pulse * fade;
-          beam(a, b, size * (strand === 2 ? 0.024 : 0.009) * weight, strand === 2 ? hot : light, 0.9 * weight);
-          glow(b, size * 0.16 * pulse, light, 0.63 * fade, 0.32, Math.PI / 2);
-        }
-        glow(target, size * 1.3 * pulse, haze, 0.46 * fade, 0.28, Math.PI / 2);
-      } else if (wide && effect === "destroy" && !isDamage) {
+      if (wide && effect === "destroy" && !isDamage) {
         // Unequal short spurs let the slab break where the crack lands.
         for (let i = 0; i < 4; i++) {
           const angle = 0.87 + 0.5 * Math.PI * i + 0.32 * noise(j * 61 + i);
@@ -317,16 +280,6 @@ export function drawMarkEffects(
             a.copy(b);
           }
         }
-      } else if (portal && !wide) {
-        for (const side of [-1, 1]) {
-          for (let i = 0; i <= 34; i++) {
-            const f = i / 34, theta = side * Math.PI * 0.5 + f * 6.27 + k * 6.8;
-            const r = size * (1.17 - 0.96 * f) * (1 - 0.92 * k * k);
-            b.set(target.x + Math.cos(theta) * r, target.y + size * (0.14 + f * 0.57) * pulse, target.z + Math.sin(theta) * r);
-            if (i) beam(a, b, size * (0.012 + 0.028 * f) * fade, i % 3 ? light : hot, fade);
-            a.copy(b);
-          }
-        }
       } else if (effect === "restore" || effect === "enhance") {
         for (let i = 0; i < 7; i++) {
           const theta = tau * i / 7 + k * 0.87;
@@ -352,8 +305,8 @@ export function drawMarkEffects(
           beam(a, b, size * 0.021 * fade, light, fade);
         }
       }
-      if ((portal && !wide) || effect === "restore" || effect === "enhance") {
-        const r = size * (portal ? 0.91 * (1 - k ** 2) : 0.47 + k * 0.51);
+      if (effect === "restore" || effect === "enhance") {
+        const r = size * (0.47 + k * 0.51);
         if (m.kind === "card") {
           // The outer trace lies on the same XZ plane as the resting slab.
           const rx = m.tapped ? m.depth * Math.cos(pitch) : m.width;
@@ -367,19 +320,19 @@ export function drawMarkEffects(
           ring(target, 9, r * 0.88, 1.27, fade);
         }
       }
-      const amount = wide ? Math.min(portal ? 5 : 16, Math.floor(208 / Math.max(1, marks.length))) : 22;
+      const amount = wide ? Math.min(16, Math.floor(208 / Math.max(1, marks.length))) : 22;
       for (let i = 0; i < amount; i++) {
         const angle = tau * (i / amount) + nonce * 0.43;
         const launch = m.kind === "seat" ? 0.22 + 0.82 * Math.sqrt(k) : Math.sqrt(k);
-        const drift = (0.68 + noise(i + j) * 0.72) * size * (portal ? (wide ? 0.35 : 1) * (1 - k) : launch);
-        const rotation = angle + (portal ? 3.53 * k : 0.32 * k);
+        const drift = (0.68 + noise(i + j) * 0.72) * size * launch;
+        const rotation = angle + 0.32 * k;
         a.set(
           target.x + drift * Math.cos(rotation),
           target.y + size * pulse * (0.17 + 0.43 * noise(i + nonce)),
           target.z + drift * Math.sin(rotation),
         );
         b.copy(a).lerp(target, 0.21 * fade);
-        if (i % 3 === 0 || portal) glow(a, size * 0.25 * fade, i % 2 ? haze : light, 0.71);
+        if (i % 3 === 0) glow(a, size * 0.25 * fade, i % 2 ? haze : light, 0.71);
         if (effect === "destroy" || effect === "counter" || form === "ice") {
           fragment(a, 0.068 * size * fade, i % 3 ? light : haze, angle + 6 * k, form === "ice" ? 2.5 : 1.47);
         } else {
@@ -407,18 +360,19 @@ export function drawFallbackOutcome(act: Act, age: number, parts: ResolutionPart
   const { focus, marks, plan, palette, scale: u } = act;
   const { light, haze } = palette;
   if (!act.hero || marks.length || (plan.family !== "counter" && plan.family !== "fizzle")) return;
-  const k = clamp((age - pacing.impact) / 490);
+  const fizzled = plan.family === "fizzle";
+  if (fizzled) drawFizzle(age - act.impact, focus, act.hero.end, u, parts, draw);
+  const k = clamp((age - act.impact) / (fizzled ? 350 : 490));
   if (k <= 0 || k >= 1) return;
   const v = 1 - k;
-  glow(focus, u * 2, haze, v);
+  glow(focus, u * 2, fizzled ? "#913bff" : haze, v);
   for (let i = 0; i < 22; i++) {
     const theta = (i * tau) / 22 + k;
     const r = u * (plan.family === "counter" ? Math.sqrt(k) : 1 - k);
     a.set(focus.x + r * Math.cos(theta), focus.y + u * 0.19, focus.z + r * Math.sin(theta));
-    if (plan.family === "fizzle") {
-      a.y += u * (0.4 * k + 0.3 * noise(i));
-      a.z -= u * 0.24 * k;
-      glow(a, u * 0.13 * v, i % 3 ? haze : light, v);
+    if (fizzled) {
+      a.y = focus.y + u * v * (noise(i) - .5);
+      glow(a, u * 0.13 * v, i % 3 ? "#913bff" : fizzleLight, v);
     } else {
       fragment(a, 0.039 * u * v, light, theta + 6 * k, 1.8);
     }

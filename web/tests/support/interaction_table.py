@@ -22,6 +22,7 @@ DECKS = {
     "counters": "tokentriumph_scd",
 }
 MOVEMENT = [
+    "Grenzo, Dungeon Warden", "Darksteel Myr", "Zulaport Cutthroat",
     "Invasion of Zendikar // Awakened Skyclave", "Lightning Greaves", "Swords to Plowshares",
     "Wrath of God", "Farewell", "Lightning Bolt", "Lightning Helix", "Shock", "Doom Blade",
     "Revitalize", "Serra Angel", "Counterspell", "Blasphemous Act", "Plains", "Island",
@@ -84,6 +85,9 @@ def compile_roster(db, precons):
         cards[name] = definition(record)
         if name.startswith("Invasion of Zendikar"):
             cards["Awakened Skyclave"] = {**definition(record, 1), "n": "Awakened Skyclave"}
+    # Elspeth's ability creates ordinary white 1/1 Soldiers. A name lookup also
+    # matches artifact, enchantment, red and keyworded versions of this token.
+    cards["Soldier"] = definition(db.by_oracle_id("eac25f12-6459-438c-a09e-93e23d2cf80d"))
     return {"cards": cards, "decks": decks}
 
 

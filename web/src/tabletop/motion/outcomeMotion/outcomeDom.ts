@@ -1,19 +1,25 @@
+import type { Fan } from "../fanTravel.ts";
 import type { BoardMotion } from "./../planCues.ts";
 import type { OutcomeCue } from "./../planOutcomeMotion.ts";
 
 export type Transfer = Extract<OutcomeCue, { kind: "transfer" }>;
-export type PublicPrints = ReadonlyMap<string, { src: string }>;
+export type PublicPrints = ReadonlyMap<string, { src: string; tapped?: boolean; landscape?: boolean }>;
+export type Matched = ReadonlyMap<string, { src?: string; pending?: boolean }>;
 export type Previous = {
+  matched?: Matched;
   prints: PublicPrints;
   edition: string;
   motion: BoardMotion;
   layout?: object;
   renderer: "scene" | "flat";
+  fans: Map<string, Fan>;
+  planes: Map<string, string>;
   cards: Map<string, DOMRect>;
   wells: Map<string, DOMRect>;
 };
 export type Effect = {
-  advance?: () => Animation | undefined;
+  masks?: string[];
+  refresh?: (prints: PublicPrints, matched?: Matched) => void;
   valid?: (motion: BoardMotion) => boolean;
   release?: () => void;
   node: HTMLElement;
@@ -41,6 +47,16 @@ export function cardsInView(root: HTMLElement) {
     return node.dataset.cardRef && rect.width && rect.height && rect.bottom > clip.top && rect.top < clip.bottom
       ? [[node.dataset.cardRef, rect]] as const : [];
   }));
+}
+
+export function planesInView(root: HTMLElement) {
+  const planes = new Map<string, string>();
+  for (const element of root.querySelectorAll<HTMLElement>("[data-zone-plane]")) {
+    const { zonePlane, zoneWell, cardRef } = element.dataset;
+    const key = zoneWell ? element.closest<HTMLElement>("[data-seat]")?.dataset.seat + ":" + zoneWell : cardRef;
+    if (key && zonePlane) planes.set(key, zonePlane);
+  }
+  return planes;
 }
 
 export function wellsInView(root: HTMLElement) {
@@ -148,6 +164,8 @@ export function resetGeometry(previous: Previous | undefined, effects: Map<strin
   if (previous) {
     previous.layout = undefined;
     previous.cards.clear();
+    previous.fans.clear();
+    previous.planes.clear();
     previous.wells.clear();
   }
 }

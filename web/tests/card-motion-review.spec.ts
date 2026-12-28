@@ -5,7 +5,7 @@ import { cardMotionCases } from "../src/tabletop/dev/cardMotionCases";
 
 const explorer = process.env.NP_ANIMATION_EXPLORER;
 const selection = new Set(process.env.NP_CARD_CASES?.split(",").filter(Boolean));
-const examples = cardMotionCases.filter(({ id }) => !selection.size || selection.has(id));
+const examples = [...cardMotionCases, {id: "drain"}].filter(({ id }) => !selection.size || selection.has(id));
 
 type Proof = {
   marks: Record<string, number>;
@@ -23,12 +23,16 @@ function expectedEffect(id: string) {
   if (id === "equip") return "attachment-placement:side";
   if (id === "tap" || id === "untap") return "turning:";
   if (id === "draw") return "zone-cue:draw";
-  if (id === "ability") return "stack-cue:enter";
+  if (id === "remote-draw") return "draw-sleeve:";
+  if (id === "life-permanent" || id === "drain") return "life-origin:permanent";
+  if (id === "life-fallback") return "life-origin:health";
+  if (id === "ability") return "stack-cue-origin:";
+  if (id === "shuffle" || id === "shuffle-remote") return "library-shuffle:";
   if (id === "copy") return "tableau-ref:S971";
   if (id.startsWith("cast") || id === "siege-cast") return "flight-ref:";
   if (id === "bounce" || id === "remote-bounce") return "outcome:return";
   if (id === "death") return "state-death:";
-  if (id === "grave-exile") return "exile-series:";
+  if (id === "grave-exile" || id === "grave-exile-many") return "exile-series:";
   if (id === "siege-exile") return "resolution:exile";
   if (["enhance", "restore", "resolve", "counter", "fizzle", "destroy", "sweep", "exile", "banish"].includes(id)) return "resolution:" + id;
   return "outcome-travel:true";
@@ -56,7 +60,9 @@ test("offline card review plays the selected table transitions", async ({ page }
       return start.apply(this, args);
     };
     const markers = ["zone-cue", "outcome", "outcome-travel", "exile-series", "stack-cue", "turning", "arrival-mode",
-      "resolution", "physical-drop", "attachment-placement", "flight-ref", "tableau-ref", "landing", "state-death", "token-arrival"];
+      "resolution", "physical-drop", "attachment-placement", "flight-ref", "tableau-ref", "landing", "state-death", "token-arrival",
+      "stack-cue-origin", "library-shuffle", "draw-sleeve", "library-sleeve", "express-cast", "siege-flip",
+      "wipe-phase", "wipe-piles", "spell-pickup", "cause", "outcome-ref", "outcome-count", "mana-impact", "life-origin"];
     const attrs = markers.map(key => "data-" + key);
     const selector = attrs.map(key => "[" + key + "]").join(",");
     const note = (element: Element, proof: Proof) => {
@@ -96,8 +102,9 @@ test("offline card review plays the selected table transitions", async ({ page }
   const ready = page.locator('[data-animation-state="ready"]');
   const play = page.getByTestId("play-animation");
   for (const { id } of examples) await test.step(id, async () => {
-    await page.goto(root + "#" + new URLSearchParams({ id: "card/" + id }));
-    await expect(page.locator("[data-animation-id]")).toHaveAttribute("data-animation-id", "card/" + id);
+    const route = (id === "drain" ? "effect/" : "card/") + id;
+    await page.goto(root + "#" + new URLSearchParams({ id: route }));
+    await expect(page.locator("[data-animation-id]")).toHaveAttribute("data-animation-id", route);
     await expect(ready).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId("meridian-field")).toHaveAttribute("data-field-renderer", "webgl");
     await expect(play).toBeEnabled();
@@ -127,6 +134,12 @@ test("offline card review plays the selected table transitions", async ({ page }
     expect.soft(proof.sounds.some(duration => duration < 2000), id + " sound effect").toBeTruthy();
     expect.soft(proof.doubled, id + " zone captions").toBe(0);
     if (id === "battle") expect.soft(proof.protector).toBe("B");
+    if (id === "restore") expect.soft(proof.marks["life-origin:spell"]).toBeDefined();
+    if (id === "drain") expect.soft(proof.marks["resolution:drain"]).toBeDefined();
+    if (id === "quick") expect.soft(proof.marks["express-cast:A980"]).toBeDefined();
+    if (id === "siege-cast") expect.soft(proof.marks["siege-flip:S970"]).toBeDefined();
+    if (id === "counter") expect.soft(Object.keys(proof.marks).filter(key => key.startsWith("spell-pickup:"))).toHaveLength(2);
+    if (id === "search-shuffle" || id === "put-back-shuffle") expect.soft(proof.marks["library-shuffle:A"]).toBeDefined();
     expect.soft(proof.frames, id + " rendering").toBeGreaterThan(1);
   });
   expect(errors).toEqual([]);

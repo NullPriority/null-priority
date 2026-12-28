@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
+import { reflowHand } from "./motion/handDeparture";
 import { interfaceSound } from "./audio/interfaceSound";
 import { prefersReducedMotion, reducedMotionQuery } from "../reducedMotion";
 import { fanOpening, type layoutFan } from "./fanLayout";
@@ -63,19 +64,26 @@ export function useFanMotion<Entry extends { id: string }>({
     const opening = !showSummary && !opened.current && resting.length > 0;
     if (opening && !mediaMotion && !reducedMotion) interfaceSound("deal");
     if (resting.length) opened.current = true;
+    if (hasOffset) {
+      const dragged = field.querySelector("[data-fan-entry][data-dragging]")?.firstElementChild;
+      dragged?.getAnimations().forEach(animation => animation.cancel());
+    }
+    const moved = !opening && !mediaMotion && !reducedMotion && !hasOffset ? reflowHand(field) : undefined;
     // An oversized hand mounts only the window around the pointer. Newly
     // exposed entries must never replay the opening as the window scrolls.
-    if (sweeping && !opening && !reducedMotion) { previousPositions.current.clear(); return; }
+    if (sweeping && !opening && !reducedMotion && !mediaMotion) { previousPositions.current.clear(); return; }
     const nextPositions = new Map<string, { x: number; top: number }>();
     for (const slot of resting) {
       const { id } = entries[slot.index];
       const x = bounds.left + slot.x, top = bounds.top + slot.top;
       if (!sweeping) nextPositions.set(id, { x, top });
+      if (moved?.has(id)) continue;
       const before = previousPositions.current.get(id);
       const surface = buttons.current.get(id)?.firstElementChild;
       if (!surface?.animate) continue;
       const old = surface.getAnimations()[0];
-      if (reducedMotion || mediaMotion || hasOffset) { old?.cancel(); continue; }
+      if (reducedMotion || mediaMotion) { old?.cancel(); continue; }
+      if (hasOffset) continue;
       if (before && before.x === x && before.top === top) continue;
       const current = old ? getComputedStyle(surface).translate : "none";
       old?.cancel();
@@ -98,5 +106,5 @@ export function useFanMotion<Entry extends { id: string }>({
     }
     previousPositions.current = nextPositions;
     // Read visual coordinates only when slots moved, or when reduced motion changes.
-  }, [size, windowKey, bottomInset, reducedMotion, sweeping, showSummary, railLayout]);
+  }, [size, entries.length, windowKey, bottomInset, reducedMotion, sweeping, showSummary, railLayout, hasOffset]);
 }

@@ -3,7 +3,8 @@ import type { BoardPrint } from "../../MatchArtwork";
 import type { BoardMotion } from "./planCues";
 import type { ZoneCue } from "./planZoneMotion";
 import type { Fan } from "./fanTravel";
-import type { Held } from "./tableau";
+import type { Launch } from "./flightFrames";
+import type { HandLift, Held } from "./tableau";
 import { spellLanding, tableauSpells } from "./cardTravel";
 import type { StackCue } from "./planStackMotion";
 import styles from "./zoneMotion.module.css";
@@ -13,7 +14,8 @@ import styles from "./zoneMotion.module.css";
 export const landArtWait = 5000;
 
 type Land = Extract<ZoneCue, {kind:"land"}>;
-type Arrival = Land | { kind: "library"; seat: string; ref: string; land: boolean } | { kind: "resolve"; seat: string; ref: string; stackRef: string };
+type Arrival = Land | { kind: "library"; seat: string; ref: string; land: boolean; hidden: boolean; plane?: string }
+  | { kind: "direct"; seat: string; ref: string; stackRef: string; cast: boolean; lift?: HandLift } | { kind: "resolve"; seat: string; ref: string; stackRef: string };
 type Waiting = {
   cue: Arrival; identity: string; source?: DOMRect; fan?: Fan; marker: HTMLElement; deadline: number;
 };
@@ -29,7 +31,7 @@ function publicIdentity(motion: BoardMotion, cue: Arrival, edition: string) {
 
 // Only preserve pixels already visible at the departure point. Never carry
 // a live button, a private hand reference or an old URL to the destination.
-export function holdDeparture(layer: HTMLElement, source: DOMRect, src: string) {
+export function holdDeparture(layer: HTMLElement, source: Launch, src: string) {
   const image = layer.ownerDocument.createElement("img");
   const bounds = layer.getBoundingClientRect();
   image.className = styles.card;
@@ -38,7 +40,7 @@ export function holdDeparture(layer: HTMLElement, source: DOMRect, src: string) 
   image.decoding = "sync";
   image.src = src;
   Object.assign(image.style, { left: source.x - bounds.x + "px", top: source.y - bounds.y + "px",
-    width: source.width + "px", height: source.height + "px", pointerEvents: "none" });
+    width: source.width + "px", height: source.height + "px", transform: "rotate(" + (source.angle ?? 0) + "deg)", pointerEvents: "none" });
   layer.append(image);
   // A slow lookup must never leave a stray picture over a live table.
   const timer = layer.ownerDocument.defaultView!.setTimeout(() => image.remove(), 450);
@@ -66,7 +68,7 @@ export class LandingFlights {
     this.waiting.set(cue.ref, {cue, identity, marker, deadline: now + landArtWait, source, fan, release});
   }
 
-  library(layer: HTMLElement, cue: Extract<Arrival, { kind: "library" }>, motion: BoardMotion,
+  queue(layer: HTMLElement, cue: Extract<Arrival, { kind: "library" | "direct" }>, motion: BoardMotion,
     edition: string, now: number, source?: DOMRect) {
     this.add(layer, cue, motion, edition, now, source);
   }

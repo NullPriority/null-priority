@@ -6,7 +6,7 @@ import {
 } from "three";
 import frost from "../../assets/tabletop/arrival-frost.webp";
 import shatter from "../../assets/tabletop/arrival-shatter.webp";
-import { arrivalContact, arrivalDuration, sampleArrivalPose } from "../motion/planPermanentArrivals";
+import { advanceArrival, arrivalContact, arrivalDuration, sampleArrivalPose } from "../motion/planPermanentArrivals";
 import { entries, type ArrivalStyle } from "../arrivalAppearance";
 import type { ActiveArrival } from "../motion/usePermanentArrivals";
 import { pitch, placementFace, rectCenter, screenToWorld, type Size } from "./boardLayout";
@@ -112,6 +112,7 @@ function ArrivalBurst({ cue, size, texture, geometry, slabs }: {
 }) {
   const { row } = cue;
   const { invalidate, gl } = useThree();
+  const ageRef = useRef(-1);
   const shader = useRef<ShaderMaterial>(null);
   const shards = useRef<InstancedMesh>(null);
   const shardMaterial = useRef<MeshStandardMaterial>(null);
@@ -156,7 +157,10 @@ function ArrivalBurst({ cue, size, texture, geometry, slabs }: {
   useFrame(() => {
     const clock = gl.domElement.ownerDocument.defaultView?.performance;
     if (!clock) return;
-    const age = cue.sampleAt ?? clock.now() - cue.started;
+    const now = clock.now();
+    const age = cue.sampleAt ?? (cue.clock
+      ? advanceArrival(cue.clock, now, cue.started, Boolean(cue.awaitingContact)) : now - cue.started);
+    ageRef.current = age;
     const pose = sampleArrivalPose(age);
     if (shader.current) {
       if (land) shader.current.uniforms.landAge.value = Math.max(0, age - arrivalContact) / (arrivalDuration - arrivalContact);
@@ -187,10 +191,10 @@ function ArrivalBurst({ cue, size, texture, geometry, slabs }: {
       }
     }
     if (cue.sampleAt === undefined && age >= 0 && age < arrivalDuration) invalidate();
-  });
+  }, -1);
 
   return <group position={[center[0], .12, center[2]]}>
-    {cue.landing?.kind==="permanent"&&<ManaImpact cue={cue} width={width} depth={depth}/>}
+    {cue.landing?.kind==="permanent"&&<ManaImpact ageRef={ageRef} cue={cue} width={width} depth={depth}/>}
     <mesh rotation={[-Math.PI / 2, 0, 0]} raycast={neverHit}>
       <planeGeometry args={[width * span, depth * span]} />
       <shaderMaterial ref={shader} uniforms={uniform} vertexShader={vertexShader} fragmentShader={fragmentShader}
@@ -218,6 +222,6 @@ export function ArrivalEffects({ active, size, style, slabs }: {
     frost: new OctahedronGeometry(1),
   }), []);
   useEffect(() => () => { Object.values(geometry).forEach(asset => asset.dispose()); }, [geometry]);
-  return <>{active.filter(cue => !cue.still && !cue.awaitingContact).map(cue => <ArrivalBurst key={cue.key} cue={cue} size={size}
+  return <>{active.filter(cue => !cue.still).map(cue => <ArrivalBurst key={cue.key} cue={cue} size={size}
     texture={texture} slabs={slabs} geometry={geometry[cue.style === "shatter" || cue.style === "frost" ? cue.style : "neutral"]} />)}</>;
 }

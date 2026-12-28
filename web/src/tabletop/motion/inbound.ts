@@ -1,6 +1,7 @@
 export type Inbound = {
   ref:string;
   start:DOMRect;
+  angle?:number;
   finish:DOMRect;
   contact:number;
   rebound:number;

@@ -1,9 +1,10 @@
-import { memo, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { memo, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { JsonValue } from "../generated/protocol";
 import { record } from "../choices";
 import { CardArtworkThumbnail, cardName } from "../CardSurface";
 import { reducedMotionQuery } from "../reducedMotion";
+import { closeSleeves, sleeveCount, sleevePose } from "./motion/fanTravel";
 import styles from "./sleeves.module.css";
 
 // Counts are public. Render a bounded illustration without making an element
@@ -12,6 +13,25 @@ export const OpponentHand = memo(function OpponentHand({ count, image, motion, s
   count: number; image: string; motion: boolean; seat: string; known?: readonly JsonValue[]; aiming?:boolean; onKnown?: (seat:string) => void;
 }) {
   const button=useRef<HTMLButtonElement>(null);
+  const row = useRef<HTMLSpanElement>(null);
+  const prior = useRef({ seat, count });
+  useLayoutEffect(() => {
+    const before = prior.current;
+    prior.current = { seat, count };
+    const spread = row.current;
+    const owner = spread?.ownerDocument.defaultView;
+    if (!motion || !spread || !owner || before.seat !== seat || before.count <= count) return;
+    const reduced = reducedMotionQuery(owner);
+    if (reduced.matches) return;
+    const animations = closeSleeves(spread, before.count, count);
+    if (!animations.length) return;
+    const cancel = () => animations.forEach(animation => animation.cancel());
+    reduced.addEventListener("change", cancel);
+    return () => {
+      reduced.removeEventListener("change", cancel);
+      cancel();
+    };
+  }, [seat, count, motion]);
   const [peek,show]=useState<{field:HTMLElement; x:number;y:number;wide:number}|null>(null);
   const visible=Math.min(count,known.length);
   const canRead=Boolean(visible && onKnown);
@@ -72,15 +92,13 @@ export const OpponentHand = memo(function OpponentHand({ count, image, motion, s
     };
   },[motion,seat,canRead,aiming,visible]);
   if (!count) return <small aria-label="0 cards in hand">0 in hand</small>;
-  const shown = Math.min(count, 7);
+  const shown = sleeveCount(count);
   const fan=<small className={styles.hand} data-opponent-hand={count} aria-label={count + " cards in hand"}>
     <span className={styles.spoken}>{count} in hand</span>
-    <span aria-hidden="true" className={styles.spread} data-animated={motion || undefined}>
+    <span ref={row} aria-hidden="true" className={styles.spread} data-animated={motion || undefined}>
       {Array.from({ length: shown }, (_, i) => {
         const index = i - (shown - 1) / 2;
-        return <img key={i} alt="" draggable={false} src={image} style={{
-          "--angle": index * 7 + "deg", "--rise": index * index * .4 + "px",
-        } as CSSProperties} />;
+        return <img key={i} alt="" draggable={false} src={image} style={sleevePose(index)} />;
       })}
     </span>
     <span aria-hidden="true" className={styles.total} data-hand-total>

@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from "react";
 import { CanvasTexture, SRGBColorSpace } from "three";
+import { statPose } from "./slabLabelPose";
 import type { SceneCard } from "./boardLayout";
 
 const ignorePicking = () => undefined;
@@ -45,13 +46,11 @@ export function SlabStats({ card, width, depth }: { card: SceneCard; width: numb
     return map;
   }, [left, right, aspect]);
   useEffect(() => () => texture.dispose(), [texture]);
-  const short = Math.min(width, depth);
-  const h = Math.min(Math.max(16, short * .285), depth * .38, width * .86 / aspect);
-  const w = h * aspect;
-  const inset = Math.max(2, short * .035);
+  const rest = statPose(width, depth, aspect);
   return <mesh name="power-toughness" raycast={ignorePicking}
-    position={[(width - w) / 2 - inset, .54, (depth - h) / 2 - inset]}
-    rotation={[-Math.PI / 2, 0, 0]} scale={[w, h, 1]}>
+    userData={{ slabLabel: { rest, opposite: statPose(depth, width, aspect), puck: false } }}
+    position={[rest.x, rest.y, rest.z]}
+    rotation={[-Math.PI / 2, 0, 0]} scale={[rest.width, rest.height, 1]}>
     <planeGeometry />
     <meshBasicMaterial map={texture} toneMapped={false} alphaTest={.48} />
   </mesh>;

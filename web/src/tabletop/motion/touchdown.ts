@@ -62,7 +62,9 @@ export function touchdown(root:HTMLElement,layer:HTMLElement,slot:DOMRect,ref:st
       {transform:skid(1,.28),opacity:0}
     ],(land?245:312)+noise(i+4)*95);
   }
-  const count=power.commander?12:overlay?(land?9:11):0;
+  // The mesh already emits commander sparks. A second particle burst
+  // would allocate twelve composited layers on the contact frame.
+  const count=overlay?(power.commander?12:land?9:11):0;
   for(let i=0;i<count;i++){
     const sx=i&1?1:-1,sy=i&2?1:-1;
     const dx=sx*(.46+noise(i+5)*.54),dy=sy*(.06+.41*noise(i+3));

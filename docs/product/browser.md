@@ -66,7 +66,19 @@ it by category or for all cases.
 For individual movement and sound checks, use the local animation viewer
 described in [the interaction coverage guide](../testing/interaction-coverage.md).
 Select a card movement, effect or figure action and choose **Play**.
-Switching examples keeps the table loaded. For legal gameplay checks, use an isolated game with the rules engine.
+Switching examples keeps the table loaded. The first load prepares the
+shaders for the table's lighting. To review a life change, try **Each
+opponent loses life** on Cinder Vault or search for **Revitalize**.
+White light travels from the spell or ability source to the player gaining
+life. Violet light travels outward to each player losing life. If the
+source is gone or cannot be identified, the effect stays at the life total.
+These lights indicate resolved changes and are independent of target selection.
+
+A library animation can reveal only what the current viewer may see.
+Opponents draw sleeves. Milling and face-up exile reveal the destination
+prints during flight. A shuffle plays on the affected player's deck and
+clears previous knowledge of the top card unless the game reveals it again.
+For legal gameplay checks, use an isolated game with the rules engine.
 
 For a priced cast that fixes every mode, the form shows each mode once
 with its repeat count. Choose targets separately for each use, then confirm.

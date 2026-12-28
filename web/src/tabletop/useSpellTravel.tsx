@@ -6,6 +6,7 @@ import type { JsonValue, LegalAction } from "../generated/protocol";
 import { prefersReducedMotion, reducedMotionQuery } from "../reducedMotion";
 import type { ProjectedView } from "../protocol";
 import type { MoveFeedback } from "../GameMenu";
+import { measureHandFace } from "./motion/handDeparture";
 import { stage } from "./motion/tableau";
 import { riseDuration } from "./motion/cardTravel";
 import { flightFrames } from "./motion/flightFrames";
@@ -47,7 +48,8 @@ export function useSpellTravel(gameId: string, view: ProjectedView | null, enabl
     if (reduced.matches || !root || !face || !card || card.fd || !card.n || card.n === "?") return;
 
     preview.current?.release();
-    const from = face.getBoundingClientRect();
+    const pose = measureHandFace(face);
+    const from = pose ? Object.assign(pose.rect, { angle: pose.angle }) : face.getBoundingClientRect();
     const field = root.getBoundingClientRect();
     if (!from.width || !from.height) return;
     const depth = Math.min(2, root.querySelectorAll("[data-tableau-ref]").length);
@@ -67,6 +69,7 @@ export function useSpellTravel(gameId: string, view: ProjectedView | null, enabl
     root.append(node);
     face.style.opacity = "0";
     face.style.pointerEvents = "none";
+    if (!space && pose) node.style.transform = "rotate(" + pose.angle + "deg)";
     if (space) {
       node.dataset.flightRef = action.card;
       node.animate(flightFrames(from, dest, false, "cast"), { duration: riseDuration });

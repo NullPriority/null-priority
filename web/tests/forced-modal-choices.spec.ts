@@ -6026,7 +6026,7 @@ test.describe("Meridian touch quantity controls", () => {
   });
 });
 
-test("@browser-rules @T03 pins only castable commanders beside a centered physical hand", async ({page}) => {
+test("@browser-rules @T03 keeps commanders beside a centered physical hand and highlights only castable ones", async ({page}) => {
   test.slow();
   await quietTable(page);
   await page.setViewportSize({width:1366,height:768});
@@ -6046,7 +6046,10 @@ test("@browser-rules @T03 pins only castable commanders beside a centered physic
         from:card.id==="E7"?"exile":card.id==="G7"?"graveyard":"command"})),
         ...(count===0?[{id:"activate:A13",action:"activate",source:"A13",from:"command"}]:[])]},
       "active",[],[],[],hand);
-    await expect(left).toHaveCount(count);
+    await expect(left).toHaveCount(cmd.length);
+    await expect(root.locator('[data-zone-offer="cmd"][data-playable]')).toHaveCount(count);
+    await expect(root.locator('[data-zone-offer="cmd"][data-castable]')).toHaveCount(count);
+    await expect(root.locator('[data-zone-offer="cmd"]:not([data-playable])')).toHaveCount(cmd.length - count);
     await expect(right).toHaveCount(extras?2:0);
     await expect(root).toHaveAttribute("data-hand-count","7");
     await expect(cards).toHaveCount(7);
@@ -6064,7 +6067,7 @@ test("@browser-rules @T03 pins only castable commanders beside a centered physic
       const other = others[0]?.getBoundingClientRect();
       return (!leader || (leader.width > 0 && leader.right <= first.left && first.left - leader.right < 45))
         && (!other || (other.width > 0 && last.right <= other.left));
-    }, { count, extras })).toBe(true);
+    }, { count: cmd.length, extras })).toBe(true);
   };
   await show("available",1,true);
   const start=async()=>{
@@ -6263,7 +6266,8 @@ test("@browser-rules @T15 distinguishes destruction, sacrifice, and signed board
   await expect(field.locator("[data-scene-key='dead']")).toBeVisible();
   await page.evaluate(() => {
     const samples: Array<{ kind: string; ref?: string; pile?: string; text: string; ready: boolean }> = [];
-    const runtime = window as Window & { outcomeSamples?: typeof samples; fractureOverlapsCard?: boolean };
+    const runtime = window as Window & { outcomeSamples?: typeof samples; departureCauses?: string[] };
+    runtime.departureCauses = [];
     runtime.outcomeSamples = samples;
     new MutationObserver(records => {
       for (const change of records) for (const node of change.addedNodes) {
@@ -6274,11 +6278,11 @@ test("@browser-rules @T15 distinguishes destruction, sacrifice, and signed board
             ? node.dataset.outcomeFrom + "→" + node.dataset.outcomeTo + ":" + node.dataset.outcomeTravel
             : node.dataset.outcomePile,
           text: node.textContent ?? "", ready: pass?.disabled === false });
-        if (node.dataset.outcome === "destroy" && !node.dataset.outcomePile) {
-          const fracture = node.getBoundingClientRect();
-          const current = document.querySelector("[data-scene-key='survivor']")!.getBoundingClientRect();
-          runtime.fractureOverlapsCard = fracture.left < current.right && fracture.right > current.left
-            && fracture.top < current.bottom && fracture.bottom > current.top;
+        if (node.dataset.outcome === "transfer") {
+          const frames = (node.getAnimations()[0]?.effect as KeyframeEffect)?.getKeyframes() ?? [];
+          if (frames[0]?.transform !== frames.at(-1)?.transform) {
+            runtime.departureCauses?.push(node.dataset.outcomeRef + ":" + node.dataset.cause);
+          }
         }
       }
     }).observe(document.body, { childList: true, subtree: true });
@@ -6293,6 +6297,7 @@ test("@browser-rules @T15 distinguishes destruction, sacrifice, and signed board
     { id: 2, a: "A", c: "zone.move", s: "", pub: true, motion: { v: 1, kind: "depart", ref: "sac", seat: "A", to: "gy" } },
     { id: 3, a: "B", c: "permanent.destroyed", s: "", pub: true, motion: { v: 1, kind: "depart", ref: "concealed" } },
     { id: 4, a: "B", c: "card.mill", s: "", pub: true, motion: { v: 1, kind: "mill", seat: "A", count: 2 } },
+    { id: 5, a: "A", c: "cost.sacrifice", s: "", pub: true, cards: [sac] },
   ]);
   await publishOnFreshFrames(page, () => fixture.publish(priority("settled"), "active", [], [{ ...walker, ctr: { loyalty: 2 } }, survivor], []));
   await expect(field.locator('[data-scene-key="dead"]')).toHaveCount(0);
@@ -6301,12 +6306,13 @@ test("@browser-rules @T15 distinguishes destruction, sacrifice, and signed board
   await expect.poll(async () => (await samples()).map(cue => [cue.kind, cue.ref, cue.pile, cue.text, cue.ready])).toEqual([
     ["values", undefined, undefined, "−5 life+1 poison", true],
     ["values", "walker", undefined, "−2 loyalty", true],
-    ["destroy", "dead", undefined, "", true],
-    ["destroy", "dead", "gy", "", true],
-    ["transfer", "sac", "bf→gy:true", "", true],
+    ["transfer", "dead", "bf→gy:true", "Relic", true],
+    ["transfer", "sac", "bf→gy:true", "Sacrificed Relic", true],
     ["mill", undefined, undefined, "", true],
   ]);
-  expect(await page.evaluate(() => (window as Window & { fractureOverlapsCard?: boolean }).fractureOverlapsCard)).toBe(false);
+  expect(await page.evaluate(() => (window as Window & { departureCauses?: string[] }).departureCauses))
+    .toEqual(["dead:destroy", "sac:sacrifice"]);
+  await expect(field.locator('[data-scene-key="survivor"]')).toBeVisible();
   await passes.press("Enter");
   await expect.poll(() => fixture.commands.map(command => command.action_id)).toEqual(["pass"]);
   await expect(field.locator("[data-outcome]")).toHaveCount(0);
@@ -7081,7 +7087,7 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
           runtime.transferSamples?.push({
             from: node.dataset.outcomeFrom, to: node.dataset.outcomeTo, ref: node.dataset.outcomeRef,
             travel: node.dataset.outcomeTravel, art: Boolean(node.querySelector("img")),
-            moving: frames[0]?.left !== frames.at(-1)?.left || frames[0]?.top !== frames.at(-1)?.top,
+            moving: frames[0]?.transform !== frames.at(-1)?.transform,
             ready: document.querySelector<HTMLButtonElement>("[data-testid='action-pass']")?.disabled === false,
           });
         }
@@ -7133,6 +7139,10 @@ test("@browser-rules @T15 public library flights and Battle entry use the live t
   await field.evaluate(root => {
     const log = new Set<string>();
     new MutationObserver(() => {
+      const sleeves = [...root.querySelectorAll<HTMLImageElement>('[data-draw-sleeve="B"]')];
+      if (sleeves.length && sleeves.every(img => img.getAnimations().length && !img.dataset.cardRef && !img.dataset.drawFace && !img.alt)) {
+        log.add("lib/hand/true/" + sleeves.length + "/false");
+      }
       for (const node of root.querySelectorAll<HTMLElement>("[data-outcome-travel], [data-arrival-ref], [data-physical-drop]")) {
         const d = node.dataset;
         if (d.physicalDrop) log.add(d.physicalDrop + "/mesh");
@@ -8261,7 +8271,7 @@ test("@browser-lifecycle @T34 fast cast and resolution share one update and land
   expect(fixture.commands).toHaveLength(0);
 });
 
-test("@T34 @T35 a delayed permanent keeps its cast position through priority and lands once", async ({ page }) => {
+test("@T34 @T35 an approved ordinary spell keeps its cast position through a delayed destination lookup", async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
   const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
@@ -8274,9 +8284,10 @@ test("@T34 @T35 a delayed permanent keeps its cast position through priority and
     active: true, epoch: 1, saved_version: "one", approved_seats: ["A"] } }));
   await page.route("**/artwork/preload", route => route.fulfill({ json: { version: "one", originals: [], faces: [] } }));
   let release!: () => void;
+  let requested = false;
   const check = new Promise<void>(resolve => { release = resolve; });
   await page.route("**/artwork/image?**", async route => {
-    if (new URL(route.request().url()).searchParams.get("reference") === feeder.id) await check;
+    if (new URL(route.request().url()).searchParams.get("reference") === feeder.id) { requested = true; await check; }
     await route.fulfill({ json: { missing: true, png: null } });
   });
   await fixture.publish(null);
@@ -8291,12 +8302,24 @@ test("@T34 @T35 a delayed permanent keeps its cast position through priority and
   const start = await onStack.boundingBox();
   expect(start).toBeTruthy();
   await field.evaluate(root => {
-    const log: string[] = [];
+    const contacts: string[] = [];
+    // Observe before the server response. The existing ordinary face can
+    // start and land while a redundant artwork lookup is still pending.
     new MutationObserver(records => {
-      for (const r of records) for (const el of r.addedNodes) {
-        if (el instanceof HTMLElement && el.dataset.landing) log.push(el.dataset.landing);
+      for (const r of records) for (const node of r.addedNodes) {
+        if (!(node instanceof HTMLElement)) continue;
+        if (node.dataset.landing) contacts.push(node.dataset.landing);
+        if (node.dataset.slamRef !== "S2") continue;
+        const first = node.getAnimations()[0]?.effect as KeyframeEffect | undefined;
+        const transform = new DOMMatrix(String(first?.getKeyframes()[0].transform ?? "none"));
+        const box = node.parentElement!.getBoundingClientRect();
+        const style = node.style;
+        root.setAttribute("data-test-origin", JSON.stringify({
+          x: box.x + parseFloat(style.left) + parseFloat(style.width) / 2 + transform.m41,
+          y: box.y + parseFloat(style.top) + parseFloat(style.height) / 2 + transform.m42,
+        }));
       }
-      root.setAttribute("data-test-contacts", log.join(","));
+      root.setAttribute("data-test-contacts", contacts.join(","));
     }).observe(root, { childList: true, subtree: true });
   });
   fixture.showMotionEvents([{ id: 2, c: "stack.resolve", pub: true, a: "A", motion: { v: 1, kind: "stack", ref: "S2",
@@ -8304,28 +8327,20 @@ test("@T34 @T35 a delayed permanent keeps its cast position through priority and
   try {
     await fixture.publish(null, "active", [], [feeder]);
     await expect(onStack).toHaveCount(0);
-    const marker = field.locator("span[data-landing-destination=A08]");
-    await expect(marker).toHaveCount(1);
-    await expect(field.locator("[data-print-pending][data-card-ref=A08]")).toHaveCount(1);
+    await expect.poll(() => requested).toBeTruthy();
+    await expect(field).toHaveAttribute("data-test-origin", /.+/);
+    const origin = JSON.parse((await field.getAttribute("data-test-origin"))!);
+    expect(Math.abs(origin.x - start!.x - start!.width / 2)).toBeLessThan(2);
+    expect(Math.abs(origin.y - start!.y - start!.height / 2)).toBeLessThan(2);
+    await expect(field.locator("[data-print-pending][data-card-ref=A08]")).toHaveCount(0);
     fixture.showPriority("B");
     fixture.showMotionEvents([]);
     await fixture.publish(null, "active", [], [feeder]);
-    await expect(marker).toHaveCount(1);
-    await expect(field.locator("[data-slam-ref]")).toHaveCount(0);
+    await expect(field).toHaveAttribute("data-test-contacts", "A08");
+    await expect(field.locator("[data-card-ref=A08][data-scene-key]")).toBeVisible();
   } finally { release(); }
-  await expect(field.locator("canvas")).toHaveAttribute("data-physical-drop", feeder.id);
-  const origin = await field.locator("[data-slam-ref=S2]").evaluate(node => {
-    const first = node.getAnimations()[0]?.effect as KeyframeEffect | undefined;
-    const transform = new DOMMatrix(String(first?.getKeyframes()[0].transform ?? "none"));
-    const field = node.parentElement!.getBoundingClientRect();
-    const style = (node as HTMLElement).style;
-    return { x: field.x + parseFloat(style.left) + parseFloat(style.width) / 2 + transform.m41,
-      y: field.y + parseFloat(style.top) + parseFloat(style.height) / 2 + transform.m42 };
-  });
-  expect(Math.abs(origin.x - start!.x - start!.width / 2)).toBeLessThan(2);
-  expect(Math.abs(origin.y - start!.y - start!.height / 2)).toBeLessThan(2);
-  await expect(field).toHaveAttribute("data-test-contacts", "A08");
   await expect(field.locator("[data-landing-destination], [data-departing-face]")).toHaveCount(0);
+  await expect(field).toHaveAttribute("data-test-contacts", "A08");
   expect(fixture.commands).toHaveLength(0);
 });
 
@@ -10354,6 +10369,8 @@ test("@T09 @T35 Meridian search identifies placement and keeps full keyword text
   const submit=form.getByTestId("submit-choice");
   await expect(submit).toBeDisabled();
   await expect(submit).toHaveText("Put on top");
+  const preview = form.getByRole("button",{name:"Preview", exact:true});
+  if (await preview.isVisible()) await preview.press("Enter");
   await expect(form.getByLabel("Current abilities")).toContainText("Flying");
   const rules=form.getByLabel("Oracle text",{exact:true});
   await expect(rules).not.toContainText("Flying");
@@ -10361,6 +10378,8 @@ test("@T09 @T35 Meridian search identifies placement and keeps full keyword text
   await expect(rules).toContainText("Draw a card.");
   await form.getByRole("button",{name:"Full Oracle text"}).press("Enter");
   await expect(rules).toContainText("Flying, vigilance");
+  const back = form.getByRole("button",{name:"Back to cards", exact:true});
+  if (await back.isVisible()) await back.press("Enter");
   await form.getByTestId("choice-search_cards-A120").press("Enter");
   await expect(submit).toBeEnabled();
   await send("optional-card",true,false);

@@ -4,10 +4,12 @@ import { Matrix4, type Mesh } from "three";
 import type { CanvasTexture, Group, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry } from "three";
 import type { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import type { TableObjectSelection } from "../../../PublicActionDraft";
+import type { EntryPlacement } from "../../motion/reflowStarts";
 import type { BoardMotion } from "../../motion/planCues";
 import type { useResolution } from "../../motion/useResolution";
 import { WaterContact } from "../WaterContact";
 import { SummoningVortex } from "../SummoningVortex";
+import { useLibraryLift } from "../useLibraryLift";
 import { SlabStats } from "../SlabStats";
 import { PermanentBody, Pucks, type usePermanentClock, type usePuckKit } from "../PermanentBody";
 import { samplePrintedFace } from "../cardTextures";
@@ -112,13 +114,14 @@ export function BoardCardSlabs({
   inspect,
   activate,
 }: BoardCardSlabsProps) {
+  const decks = useLibraryLift(boardMotion?.scope);
   return <>
     {layout.cards.map(live => {
       // The current count and controls remain authoritative. Visually keep
       // the last public top (or an empty well) until the arrival lands.
       const incoming = live.zone && live.card && resolved.heldPiles.has(live.card.id);
       const prior = incoming && live.card ? resolved.heldPiles.get(live.card.id) : undefined;
-      const row = incoming ? { ...live, card: prior?.card, count: prior?.count ?? 0 } : live;
+      const row: EntryPlacement = incoming ? { ...live, card: prior?.card, count: prior?.count ?? 0 } : live;
       const width = row.width;
       const length = row.height / Math.cos(pitch);
       const firstKey = sceneArtworkKey(row.card), secondKey = sceneArtworkKey(row.partner);
@@ -180,7 +183,9 @@ export function BoardCardSlabs({
             <planeGeometry args={[width + 16, length + 17]} />
             <meshBasicMaterial map={shadowTexture} transparent depthWrite={false} opacity={lift ? .52 : .66} />
           </mesh>}
-          <group ref={ref && !row.zone && !row.relation ? node => {
+          <group ref={row.zone === "lib" ? node => {
+            if (node) decks.set(row.seat, node); else decks.delete(row.seat);
+          } : ref && !row.zone && !row.relation ? node => {
             if (node) rigCards.set(ref, node); else rigCards.delete(ref);
           } : undefined}>
             <group ref={ref && !row.zone && !row.relation ? node => {
@@ -205,10 +210,27 @@ export function BoardCardSlabs({
                 <planeGeometry args={[width + (source || payer ? 8 : eligible || candidate ? 5 : 3), length + (source || payer ? 8 : eligible || candidate ? 5 : 3)]} />
                 <meshBasicMaterial color={payer ? "#ff9266" : eligible ? "#ffd76a" : candidate ? "#6cddfa" : staged ? "#b0f3e8" : combat ? "#78b9b6" : source ? "#ffe5a4" : "#edc88b"} />
               </mesh>}
-              {Array.from({ length: layers }, (_, index) => <mesh key={index} geometry={slabGeometry} material={slabs.material}
-                onAfterRender={index === layers - 1 ? observeTop(row.key) : skipMeasurement}
-                position={[(index - layers + 1) * 2, thickness / 2 + index + lift, (layers - index - 1) * 1.8]}
-                scale={[width, empty ? 1.3 : thickness, length]} raycast={noPicking} castShadow receiveShadow />)}
+              {Array.from({ length: layers }, (_, index) => {
+                const behind = layers - index - 1;
+                const body = <mesh key={index} geometry={slabGeometry} material={slabs.material}
+                  onAfterRender={behind ? skipMeasurement : observeTop(row.key)}
+                  position={[-behind * 2, thickness / 2 + index + lift, behind * 1.8]}
+                  scale={[width, empty ? 1.3 : thickness, length]} raycast={noPicking} castShadow receiveShadow />;
+                // Only separate the actual lower layers of an entering
+                // identical stack. They fold under its top print at contact.
+                const fan = row.entryFan;
+                if (!behind || !fan || !face || !row.stack || row.stack[index]?.faceDown) return body;
+                const spread = fan * (behind === 1 ? -1 : 1);
+                return <group key={index} position={[width * .64 * spread, 0, length * .13 * fan]}
+                  rotation={[0, -.23 * spread, 0]}>
+                  {body}
+                  <mesh position={[-behind * 2, elevation + lift - behind, behind * 1.8]}
+                    rotation={faceRotation} raycast={noPicking}>
+                    <planeGeometry args={faceSize} />
+                    <meshBasicMaterial map={face} toneMapped={false} onBeforeCompile={samplePrintedFace} />
+                  </mesh>
+                </group>;
+              })}
               <group position={[0, elevation + lift, 0]}>
                 <mesh rotation={faceRotation} raycast={noPicking} onAfterRender={split ? noReceipt : paintedFirst}
                   onBeforeRender={function(this: Mesh) {

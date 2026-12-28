@@ -120,9 +120,11 @@ export function useSlabDrop(layout:BoardLayout,size:Size,perspective:boolean,nod
       const d=perspectiveScale*(turn?src.width:src.height)/(length-3);
       const move=ease(clamp(t/.753)),from=1-move;
       const side=Math.sign(start[0]-base[0])||1;
-      const fall=job.commander?clamp((t-.74)/.26):clamp((t-.70)/.30);
+      // Extend the approach for tall drops so the last painted interval
+      // covers less distance before the first frame of the spreading light.
+      const fall=job.commander?clamp((t-.62)/.38):job.land?clamp((t-.70)/.30):clamp((t-.65)/.35);
       const height=(job.commander?1.42:job.land?.48:.64)*length;
-      const float=Math.sin(move*Math.PI),drop=job.commander?fall**3:fall*fall;
+      const float=Math.sin(move*Math.PI),drop=job.land?fall*fall:fall*fall*(1.55-.55*fall);
       const brace=job.commander?.33*move*(1-drop):0;
       const rebound=post<1?Math.sin(Math.PI*post)*Math.exp(-post*2.7):0;
       const rise=(h-e)*from+height*move*(1-drop)+length*(float*.23+rebound*.14);
@@ -131,6 +133,10 @@ export function useSlabDrop(layout:BoardLayout,size:Size,perspective:boolean,nod
       node.position.set((start[0]-base[0])*from,rise,(start[2]-base[2])*from);
       node.rotation.set(pitch*tip-.18*float+.05*rebound,turn*tip+side*.17*float,
         side*(.114*float-.026*rebound),"ZXY");
+      // The fan angle is clockwise on screen. Apply it about the
+      // camera axis after undoing the slab's resting face turn.
+      if (job.angle && t < .35) node.rotateOnWorldAxis(corner.current.setFromMatrixColumn(camera.matrixWorld, 2),
+        -job.angle * Math.PI / 180 * (1 - ease(t / .35)));
       node.scale.set(1+(w-1)*from+.13*float+brace,1,1+(d-1)*from+.13*float+brace);
       if (!track.hit && t < 1) {
         clearTop(node, camera, corner.current, row.width, length, e, bounds.height, t, rise);
@@ -172,6 +178,6 @@ export function useSlabDrop(layout:BoardLayout,size:Size,perspective:boolean,nod
       }else if(!track.hit)job.present(0,job.finish,true);
       invalidate();
     }
-  });
+  }, -2); // Contact precedes both arrival shader passes on this paint.
   return active;
 }

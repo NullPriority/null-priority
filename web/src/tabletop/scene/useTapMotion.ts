@@ -5,6 +5,7 @@ import { consecutiveMotion, departedRef, recentPublicEvents, type BoardMotion } 
 import { changedBattlefieldTaps, sampleTapPose, tapDuration, tapProgress, type TapPose } from "../motion/planTapMotion";
 import { pitch, placementFace, rectCenter, screenToWorld, type BoardLayout, type CardPlacement, type Size } from "./boardLayout";
 
+import { placeSlabLabels } from "./slabLabelPose";
 import { claimShift, positionLabels, projectedShift, type Anchor } from "../motion/useTapLabels";
 import { prefersReducedMotion, reducedMotionQuery } from "../../reducedMotion";
 
@@ -41,6 +42,7 @@ function place(node: Group | undefined, at: TapPose, rest: TapPose, track?: Trac
   const lift = arc * (track?.lift ?? 0);
   node.position.set(at.x - rest.x, lift, at.z - rest.z - lift * .4);
   node.rotation.set(-arc * .073, at.yaw - rest.yaw, arc * .09, "YXZ");
+  if (track && track.from.yaw !== track.to.yaw) placeSlabLabels(node, at.yaw - rest.yaw);
   node.scale.set(1 + ((track?.sx ?? 1) - 1) * (1 - progress), 1, 1 + ((track?.sz ?? 1) - 1) * (1 - progress));
 }
 
@@ -140,15 +142,19 @@ export function useTapMotion({ motion, layout, size, perspective }: Presented) {
           anchor.sx += remaining * running.anchor.sx;
           anchor.sy += remaining * running.anchor.sy;
         }
-        const swap = Math.abs(from.yaw - to.yaw) > Math.PI / 4;
+        // The previous layout has already swapped axes, even on a reversal
+        // before the visual midpoint. Carry its unfinished scale with it.
+        const swap = Boolean(source.card?.tapped) !== Boolean(row.card?.tapped);
+        const width = source.width * (1 + ((running?.sx ?? 1) - 1) * remaining);
+        const height = source.height * (1 + ((running?.sz ?? 1) - 1) * remaining);
         const depth = Math.cos(pitch);
         const land = row.lane === "lands";
         const delay = land && turning && !running ? Math.min(movingLands++, 4) * 55 : 0;
         starts.set(row.key, {
           from, to, turning, anchor, last: now, elapsed: -delay, destination: destinationKey(row),
           lift: Math.min(source.width, row.width) * .30,
-          sx: swap ? source.height / (depth * row.width) : source.width / row.width,
-          sz: swap ? source.width * depth / row.height : source.height / row.height,
+          sx: swap ? height / (depth * row.width) : width / row.width,
+          sz: swap ? width * depth / row.height : height / row.height,
         });
       }
     }

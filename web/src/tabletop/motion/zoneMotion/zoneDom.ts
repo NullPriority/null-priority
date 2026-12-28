@@ -1,3 +1,5 @@
+import { list, record } from "../../../choices";
+import { handDeparture, measureHandFace } from "../handDeparture";
 import type { DrawIdentity } from "./../drawFlight.ts";
 import type { BoardMotion } from "./../planCues.ts";
 import type { Fan } from "./../fanTravel.ts";
@@ -18,6 +20,7 @@ export type Frame = {
 };
 export type Flight = {
   bounds: DOMRect;
+  concealed?: { seat: string; total: number; sleeve: string };
   draw?: DrawIdentity & { front: HTMLImageElement; original?: string };
   released?: boolean;
   dispose?: () => void;
@@ -46,7 +49,8 @@ export function positionSources(root: HTMLElement) {
   }
   const bottom = root.getBoundingClientRect().bottom;
   for (const [ref, node] of fanFaces(root)) {
-    const box = node.getBoundingClientRect();
+    const pose = measureHandFace(node);
+    const box = pose ? Object.assign(pose.rect, {angle:pose.angle}) : node.getBoundingClientRect();
     // The hand hides most of the print below the table edge.
     if (box.width && box.height && box.top < bottom) result.set(ref, box);
   }
@@ -71,4 +75,29 @@ export function pulse(node?: HTMLElement | null, reduced = false) {
     { outline: "2px solid #f4d495", outlineOffset: "2px" },
     { outline: "2px solid transparent", outlineOffset: "2px" },
   ], reduced ? 330 : 240);
+}
+
+export function captureDeparture(root: HTMLElement, previous: Frame, edition: string, ownSeat: string) {
+  if (previous.edition !== edition || previous.motion.view.principal !== "pilot:" + ownSeat) return;
+  const hand = list(record(record(previous.motion.view.state.players)[ownSeat]).hand);
+  for (const { id: ref, fd } of hand.map(record)) {
+    if (typeof ref !== "string" || fd) continue;
+    const pose = handDeparture(root, ref);
+    if (pose) previous.sources.set(ref, Object.assign(pose.rect, { angle: pose.angle }));
+  }
+  // Capture the painted pose before the parent retires its local preview.
+  const preview = root.querySelector<HTMLElement>("[data-hand-departure]");
+  if (preview?.dataset.handDeparture) {
+    const ref = preview.dataset.handDeparture;
+    const pose = !preview.dataset.flightRef && measureHandFace(preview);
+    previous.sources.set(ref, pose ? Object.assign(pose.rect, { angle: pose.angle }) : preview.getBoundingClientRect());
+    if (preview.dataset.flightRef) {
+      const lift = preview.getAnimations()[0];
+      const { left, top, width } = preview.style;
+      previous.hovering = { ref, left, top, width, elapsed: Number(lift?.currentTime ?? 0),
+        frames: lift?.effect instanceof KeyframeEffect ? lift.effect.getKeyframes() : undefined };
+    }
+    const image = preview.querySelector("img");
+    if (image?.naturalWidth && image.currentSrc) previous.lifted = { ref, src: image.currentSrc };
+  }
 }

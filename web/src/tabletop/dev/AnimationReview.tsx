@@ -141,7 +141,10 @@ function Studio() {
     const check=()=>{
       if(cancel)return;
       const main=stage.current?.querySelector<HTMLElement>("[data-audit-ready]");
-      if(main?.dataset.auditReady==="webgl") {
+      const programs = main?.querySelector<HTMLCanvasElement>("[data-field-paint] canvas")?.dataset.motionPrograms;
+      // The canvas persists across case switches. Allow first-time GPU
+      // preparation to finish before a queued demo can start.
+      if(main?.dataset.auditReady==="webgl" && (programs==="ready" || programs==="fallback" || count>36)) {
         later(()=>{if(cancel)return;setMode("ready");if(armed.current)later(()=>runner.current?.(),180);},180);
         return;
       }

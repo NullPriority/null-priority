@@ -89,7 +89,7 @@ export function waveReach(size: {width:number; height:number}) {
 // One shared clock governs the visible print, wave front and pile landings.
 export const pacing = {
   pulse: 435,
-  drain: 115,
+  drain: 510,
   takeoff: 360,
   gather: 490,
   impact: 810,

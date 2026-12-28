@@ -1,7 +1,10 @@
 import { Vector3 } from "three";
 
+export const dissolveMs = 366;
+
 export type WipeGroup = {
   key: string;
+  exile: boolean;
   center: Vector3;
   end: Vector3;
   merge: number;
@@ -30,20 +33,24 @@ export function wipeGroups(marks: readonly Departure[], impact: number) {
     const key = to.seat + "/" + to.zone;
     let group = groups.get(key);
     if (!group) {
-      group = { key, center: new Vector3(), end: m.picture.end.clone(), count: 0, width: 0, merge: 0, land: 0 };
+      group = { key, exile: to.zone === "ex", center: new Vector3(), end: m.picture.end.clone(), count: 0, width: 0, merge: 0, land: 0 };
       groups.set(key, group);
     }
     group.center.add(m.position);
     group.width += m.width;
     group.count++;
-    group.merge = Math.max(group.merge, impact + m.delay + 342);
+    group.merge = Math.max(group.merge, impact + m.delay + dissolveMs);
     byRef.set(m.ref, group);
   }
   for (const group of groups.values()) {
     group.width /= group.count;
-    group.center.multiplyScalar(1 / group.count).lerp(group.end, .13);
-    group.center.y += group.width * .69;
-    group.land = group.merge + 344;
+    group.center.multiplyScalar(1 / group.count);
+    if (group.count > 1) {
+      group.center.lerp(group.end, .13);
+      group.center.y += group.width * .69;
+      group.merge += 258;
+    }
+    group.land = group.merge + (group.count > 1 ? 388 : 478);
   }
   return { groups: [...groups.values()], byRef };
 }
@@ -61,8 +68,17 @@ export function gatherPoint(out: Vector3, from: Vector3, group: WipeGroup, hit: 
   out.copy(from).lerp(group.center, t);
   out.x += (group.center.z - from.z) * arc * .23;
   out.z -= (group.center.x - from.x) * arc * .23;
-  out.y += group.width * .29 * arc;
+  if (group.count > 1) out.y += group.width * .29 * arc;
   return t;
+}
+
+// The light ignites inside the closing rings or fragments, then lifts.
+// Only energy follows this curve. No card geometry leaves the old pose.
+export function energyPoint(out: Vector3, from: Vector3, group: WipeGroup, hit: number, age: number) {
+  const start = hit + dissolveMs * .51;
+  const lift = hit + dissolveMs * .88;
+  const progress = gatherPoint(out, from, group, lift, age);
+  return smoothUnit((age - start) / (lift - start)) * (1 - smoothUnit((progress - .69) / .31));
 }
 
 export function pilePoint(out: Vector3, group: WipeGroup, age: number) {

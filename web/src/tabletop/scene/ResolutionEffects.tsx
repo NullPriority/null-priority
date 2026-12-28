@@ -18,6 +18,39 @@ import { drawFallbackOutcome, drawMarkEffects, drawPulseAndBlast, drawSpellCharg
 const inert = () => {};
 
 export function ResolutionEffects({ acts, textures, cards, kit, shadow }: FaceDetails & { acts: Act[]; textures: Leases; cards: Map<string, Object3D> }) {
+  // A spell can remove a permanent and change life in the same observation.
+  // The board's active resolution belongs to that spell for its entire flight.
+  // Secondary effects keep their own clocks without replacing its marker.
+  const canvas = useThree(state => state.gl.domElement);
+  const primary = acts.find(act => act.routes.groups.length) ?? acts.find(act => act.hero) ?? acts[0];
+  useLayoutEffect(() => {
+    if (!primary) return;
+    const { plan, palette, wave, marks, routes } = primary;
+    canvas.dataset.resolution = plan.family;
+    if (marks.some(mark => mark.kind === "seat" && (mark.effect === "restore" || mark.effect === "drain"))) {
+      canvas.dataset.lifeOrigin = primary.lifeOrigin ? plan.lifeSource?.kind ?? "health" : "health";
+    }
+    if (primary.sourceWidth) canvas.dataset.heroPickup = "tableau";
+    if (plan.copy) canvas.dataset.copyCue = plan.sourceRef;
+    canvas.dataset.skin = palette.form;
+    if (wave) {
+      canvas.dataset.sweepSize = String(plan.total);
+      canvas.dataset.sweepSlots = String(marks.length);
+    }
+    if (routes.groups.length) canvas.dataset.wipePiles = String(routes.groups.length);
+    return () => {
+      delete canvas.dataset.resolution;
+      delete canvas.dataset.lifeOrigin;
+      delete canvas.dataset.heroPickup;
+      delete canvas.dataset.copyCue;
+      delete canvas.dataset.skin;
+      delete canvas.dataset.spellStrike;
+      delete canvas.dataset.sweepSize;
+      delete canvas.dataset.sweepSlots;
+      delete canvas.dataset.wipePiles;
+      delete canvas.dataset.wipePhase;
+    };
+  }, [canvas, primary]);
   return (
     <>
       {acts.map((a) => (
@@ -31,6 +64,10 @@ function Choreography({ act, textures, cards, kit, shadow }: FaceDetails & { act
   const { gl, invalidate } = useThree();
   const canvas = gl.domElement;
   const world = canvas.ownerDocument.defaultView!;
+  const pickupPrints = useMemo(() => [
+    sceneArtworkKey(act.hero?.image.card),
+    ...act.marks.filter(m => m.pickup).map(m => sceneArtworkKey(m.picture?.image.card)),
+  ], [act]);
   const clock = useRef({ time: 0, previous: -1, done: false });
   const elapsed = () => clock.current.time;
   const marker = (phase: "start" | "impact" | "cancel") =>
@@ -78,9 +115,11 @@ function Choreography({ act, textures, cards, kit, shadow }: FaceDetails & { act
     const now = world.performance.now(),
       step = clock.current;
     if (step.done) return;
-    const print = sceneArtworkKey(act.hero?.image.card);
-    const lease = print ? textures.get(print) : undefined;
-    if (print && !lease?.texture && !lease?.failed && step.time === 0 && now < act.deadline - 5750) {
+    if (step.time === 0 && now < act.deadline - 5750 && pickupPrints.some(print => {
+      if (!print) return false;
+      const lease = textures.get(print);
+      return !lease?.texture && !lease?.failed;
+    })) {
       step.previous = -1;
       invalidate();
       return;
@@ -140,16 +179,7 @@ function Choreography({ act, textures, cards, kit, shadow }: FaceDetails & { act
   useLayoutEffect(() => {
     marker("start");
     clashMarker("start");
-    canvas.dataset.resolution = plan.family;
-    if (act.sourceWidth) canvas.dataset.heroPickup = "tableau";
-    if (plan.copy) canvas.dataset.copyCue = plan.sourceRef;
-    canvas.dataset.skin = form;
     if (plan.family === "pulse" || plan.family === "drain") canvas.dataset.opponentEffect = plan.family;
-    if (act.wave) {
-      canvas.dataset.sweepSize = String(plan.total);
-      canvas.dataset.sweepSlots = String(marks.length);
-      canvas.dataset.wipePiles = String(act.routes.groups.length);
-    }
     invalidate();
     return () => {
       marker("cancel");
@@ -157,17 +187,6 @@ function Choreography({ act, textures, cards, kit, shadow }: FaceDetails & { act
       resetClash();
       jolt.current?.cancel();
       if (canvas.dataset.opponentEffect === plan.family) delete canvas.dataset.opponentEffect;
-      if (canvas.dataset.resolution === plan.family) {
-        delete canvas.dataset.resolution;
-        delete canvas.dataset.heroPickup;
-        delete canvas.dataset.copyCue;
-        delete canvas.dataset.skin;
-        delete canvas.dataset.spellStrike;
-        delete canvas.dataset.sweepSize;
-        delete canvas.dataset.sweepSlots;
-        delete canvas.dataset.wipePiles;
-        delete canvas.dataset.wipePhase;
-      }
       invalidate();
     };
   }, [canvas, plan, form, invalidate]);
@@ -260,7 +279,7 @@ function Choreography({ act, textures, cards, kit, shadow }: FaceDetails & { act
           // A camera-facing halo crosses the tabletop at its center. Let the
           // additive wash cover both halves for card waves. Seat afterglows
           // still need the figure's depth silhouette to protect the face.
-          depthTest={!act.wave || marks.some(mark => mark.kind === "seat")}
+          depthTest={!act.routes.groups.length || marks.some(mark => mark.kind === "seat")}
           transparent
           depthWrite={false}
           toneMapped={false}

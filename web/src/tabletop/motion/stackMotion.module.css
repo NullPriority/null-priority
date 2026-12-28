@@ -42,19 +42,34 @@
 }
 
 .effect[data-stack-cue="counter"] .arrival { border-color: #ff9b84; }
-.effect[data-stack-cue="did-not-resolve"] .arrival { border-color: #a7c9c8; }
+.effect[data-stack-cue="did-not-resolve"] :is(.arrival, .frame) { border-color: #c18aff; color: #dfc2ff; }
 
-.medallion {
+.effect[data-stack-cue-origin] .frame {
+  opacity: 0;
+  animation: enter 290ms 485ms ease-out forwards;
+  box-shadow: inset 0 0 15px #ffda8e99, 0 0 14px #ffcd7366;
+}
+
+.pulse {
   position: absolute;
-  width: 10px;
-  height: 10px;
-  margin: -5px;
-  rotate: 45deg;
-  border: 1px solid #ffe0a6;
-  border-radius: 2px;
-  background: #60482a;
-  box-shadow: 0 0 9px #ffd18e;
-  animation: approach 160ms ease-in-out both;
+  width: 52px;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  border-radius: 50%;
+  border: 2px solid #fff4c7;
+  box-shadow: 0 0 12px #ffb044, inset 0 0 15px #ffd583;
+  animation: radiate 365ms ease-out both;
+}
+
+.spark {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 23px;
+  height: 9px;
+  border-radius: 50%;
+  background: #fffad4;
+  box-shadow: 0 0 6px 3px #ffd48c, 0 0 14px 6px #ff991cb3;
+  animation: approach 490ms cubic-bezier(.42, .07, .46, .97) both;
 }
 
 .announcement {
@@ -66,9 +81,14 @@
 }
 
 @keyframes approach {
-  from { translate: var(--stack-from-x) var(--stack-from-y); opacity: .95; }
-  80% { opacity: .95; }
-  to { translate: 0 0; opacity: 0; }
+  from { offset-distance: 0%; opacity: 0; }
+  8%, 93% { opacity: 1; }
+  to { offset-distance: 100%; opacity: 0; }
+}
+
+@keyframes radiate {
+  from { scale: .28; opacity: 1; }
+  to { scale: 1.65; opacity: 0; }
 }
 
 @keyframes enter {

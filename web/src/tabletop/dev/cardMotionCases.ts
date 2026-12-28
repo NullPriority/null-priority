@@ -1,8 +1,6 @@
 import { list, record } from "../../choices.ts";
-import type { JsonValue } from "../../generated/protocol.ts";
 import type { ProjectedView } from "../../protocol.ts";
-
-type Row = Record<string, JsonValue>;
+import { scenario } from "./cardMotionScenarios.ts";
 const library = "Library and hand", field = "Battlefield", stack = "Stack", piles = "Public zones";
 const examples = [
   [library, "draw", "Draw three into your hand"],
@@ -12,9 +10,15 @@ const examples = [
   [library, "top-exile-many", "Exile four from the library"],
   [library, "opponents-exile", "Exile the top of each opponent’s library"],
   [library, "search-hand", "Search the library into hand"],
+  [library, "search-shuffle", "Search into hand, then shuffle"],
+  [library, "shuffle", "Shuffle away a known top card"],
+  [library, "shuffle-remote", "Opponent shuffles a concealed library"],
   [library, "tuck", "Return a permanent to the library"],
-  [library, "put-back", "Put a card from hand into the library"],
+  [library, "put-back", "Put a card on top and keep it known"],
+  [library, "put-back-shuffle", "Return a card from hand and shuffle"],
   [library, "discard", "Discard a card"],
+  [library, "discard-many", "Discard three cards"],
+  [library, "remote-discard", "Opponent discards three cards"],
   [library, "search", "Find a permanent in the library"],
   [library, "bottom", "Bottom card to graveyard"],
   [library, "bottom-rise", "Bottom card through graveyard to battlefield"],
@@ -27,96 +31,56 @@ const examples = [
   [field, "siege-return", "Resolve the transformed creature"],
   [field, "quick", "Cast and resolve in one update"],
   [field, "commander", "Commander arrives"],
-  [field, "tokens", "Create a token group"],
+  [field, "tokens", "Elspeth Tirel creates three Soldiers"],
   [field, "equip", "Move equipment onto a creature"],
   [field, "control", "Change a permanent’s controller"],
   [field, "tap", "Tap a permanent"],
   [field, "untap", "Untap a permanent"],
   [field, "enhance", "Add a +1/+1 counter"],
-  [field, "restore", "Gain life"],
+  [field, "restore", "Gain 3 life and draw with Revitalize"],
+  [field, "life-permanent", "Gain 1 life from Blossoming Sands"],
+  [field, "life-fallback", "Gain life after Blossoming Sands leaves play"],
   [stack, "cast", "Cast a spell from hand"],
+  [stack, "cast-remote", "Opponent casts a spell from hand"],
   [stack, "cast-exile", "Cast a spell from exile"],
   [stack, "cast-grave", "Cast a spell from the graveyard"],
   [stack, "cast-command", "Cast a commander"],
   [stack, "cast-top", "Cast the revealed top card"],
-  [stack, "ability", "Activate an ability"],
-  [stack, "copy", "Copy a spell"],
+  [stack, "ability", "Activate Grenzo, Dungeon Warden"],
+  [stack, "copy", "Copy a spell with Lithoform Engine"],
   [stack, "resolve", "Resolve a spell to the graveyard"],
-  [stack, "counter", "Counter a spell"],
+  [stack, "counter", "Counterspell counters Swords to Plowshares"],
   [stack, "fizzle", "Spell loses its target"],
   [piles, "raise", "Graveyard to battlefield"],
   [piles, "blink", "Exile to battlefield"],
   [piles, "grave-exile", "Exile an entire graveyard"],
+  [piles, "grave-exile-many", "Exile an 85-card graveyard"],
   [piles, "recover", "Graveyard to hand"],
+  [piles, "remote-recover", "Graveyard to an opponent’s concealed hand"],
   [piles, "command", "Return a commander from exile"],
   [piles, "bounce", "Return a permanent to hand"],
   [piles, "remote-bounce", "Return to an opponent’s concealed hand"],
   [piles, "sacrifice", "Sacrifice a permanent"],
-  [piles, "death", "Creature dies from lethal damage"],
-  [piles, "destroy", "Destroy one permanent"],
-  [piles, "sweep", "Destroy creatures across the table"],
+  [piles, "death", "Grizzly Bears die in combat"],
+  [piles, "destroy", "Doom Blade destroys one creature"],
+  [piles, "sweep", "Darksteel Myr survives Wrath of God"],
   [piles, "exile", "Exile one permanent"],
   [piles, "banish", "Exile multiple permanents"],
 ] as const;
 
 export const cardMotionCases = examples.map(([group, id, title]) => ({
-  group, id, title, durationMs: ["sweep", "banish", "commander", "search", "battle", "quick", "raise", "blink"].includes(id) ? 2650 : 1900,
+  group, id, title, durationMs: id === "grave-exile-many" ? 4100 :
+    ["search-shuffle", "put-back-shuffle", "destroy", "exile", "counter", "sweep", "banish",
+      "commander", "search", "battle", "quick", "raise", "blink", "death", "restore", "life-permanent", "life-fallback"].includes(id) ? 2650 : 1900,
 }));
 
 // Build two projected observations. No effects, audio, or DOM are invoked
 // here. The table consumes these through the same planners as a live delta.
 export function cardMotionFrames(id: string, base: ProjectedView): [ProjectedView, ProjectedView] {
-  const before = structuredClone(base);
-  before.events = [];
-  before.state.stack = [];
-  before.decision = null;
-  delete before.receivedAt;
-  const after = structuredClone(before);
-  after.fullSnapshot = false;
-  after.packetNumber++;
-  after.viewRevision++;
-  after.baseViewHash = before.viewHash;
-  after.viewHash += "-" + id;
-  const player = (view: ProjectedView, seat = "A") => record(record(view.state.players)[seat]);
-  const rows = (view: ProjectedView, zone: string, seat = "A") => list(player(view, seat)[zone]).map(record);
-  const set = (view: ProjectedView, zone: string, cards: Row[], seat = "A") => {
-    const row = player(view, seat);
-    row[zone] = cards;
-    if (zone === "hand" || zone + "_n" in row) row[zone + "_n"] = cards.length;
-  };
-  const add = (view: ProjectedView, zone: string, card: Row, seat = "A") =>
-    set(view, zone, [...rows(view, zone, seat), card], seat);
-  const take = (view: ProjectedView, zone: string, card: Row, seat = "A") =>
-    set(view, zone, rows(view, zone, seat).filter(c => c.id !== card.id), seat);
-  const libraryDelta = (count: number, seat = "A") => { player(after, seat).lib_n = Number(player(before, seat).lib_n) - count; };
-  const event = (c: string, data: Row = {}, a = "A") => after.events.push({
-    c, pub: true, id: after.events.length + 1, s: examples.find(row => row[1] === id)?.[2] ?? c, a, ...data,
-  });
-  const motion = (kind: string, facts: Row) => ({ motion: { v: 1, kind, ...facts } });
-  const entry = (card: Row, seat = "A", from?: string) => ({
-    entry_cues: { v: 1, cards: [{ seat, ref: card.id, ...(from ? { from } : {}) }] },
-  });
-  const face = (cid: string, scryfall_id: string, n: string, t: string, m: string, mv: number): Row =>
-    ({ cid, printing: { scryfall_id }, n, t, m, mv, id: "A980", owner: "A", ctl: "A" });
-  const greaves = face("ca204b66", "047de2fe-6fc1-40c5-98d4-6203b4a83445", "Lightning Greaves", "Artifact — Equipment", "{2}", 2);
-  const bears = { ...face("14c8f55d", "10c845b8-40f1-44df-9e91-dab7606f6271", "Grizzly Bears", "Creature — Bear", "{1}{G}", 2), p: 2, q: 2 };
-  const plains = face("bc71ebf6", "00293ce4-3475-4064-8510-9e8c02faf3bf", "Plains", "Basic Land — Plains", "", 0);
-  const battle = face("4b1874af", "8fed056f-a8f5-41ec-a7d2-a80a238872d1", "Invasion of Zendikar", "Battle — Siege", "{3}{G}", 4);
-  const reverse = { ...battle, n: "Awakened Skyclave", face: 1, t: "Creature — Elemental", m: "", p: 4, q: 4 };
-  const swords = face("b1544f21", "04e0738b-b856-401e-8b41-096e2c48cf96", "Swords to Plowshares", "Instant", "{W}", 1);
-  const wrath = face("34515b16", "0619d670-7b53-4185-a25d-2fab5db1aab5", "Wrath of God", "Sorcery", "{2}{W}{W}", 4);
-  const farewell = face("4eb813fd", "0050b693-7bad-4c0c-baca-0186d153ce2e", "Farewell", "Sorcery", "{4}{W}{W}", 6);
-  const cards = [greaves, swords, wrath, farewell].map((card, i) => ({ ...card, id: "A" + (981 + i) }));
-  const creature = (seat = "A") => rows(before, "bf", seat).find(card =>
-    /Creature/.test(String(card.t ?? base.definitions[String(card.cid)]?.t)) && !card.at && !card.fd && !card.tok);
-  const unit = creature()!;
-  const spell = (card: Row, kind = "spell") => ({ ...card, id: "S970", kind, ctl: "A", trace: { origin: "hand" } });
-  function resolve(card: Row, zone: string, code = "stack.resolve") {
-    before.state.stack = [spell(card)];
-    add(after, zone, card);
-    event(code, { ...motion("stack", { ref: "S970", arrival: { seat: "A", zone, ref: card.id },
-      ...(id === "fizzle" ? { did_not_resolve: true } : {}) }), ...(zone === "bf" ? entry(card) : {}) });
-  }
+  const { before, after, player, rows, set, add, take, libraryDelta, event, motion, entry,
+    greaves, bears, plains, battle, reverse, swords, cards, creature, unit, spell, resolve, grenzo,
+    tokens, copy, counter, removal, bulkGraveyard, printed, combatDeath, lifeChange,
+  } = scenario(base, id, examples.find(row => row[1] === id)?.[2]);
   switch (id) {
     case "remote-draw":
     case "draw": {
@@ -153,32 +117,56 @@ export function cardMotionFrames(id: string, base: ProjectedView): [ProjectedVie
       libraryDelta(-1);
       event("zone.move", motion("tuck", { seat: "A", ref: unit.id }));
       break;
+    case "shuffle-remote":
+      event("library.shuffle", motion("shuffle", { seat: "B" }), "B");
+      break;
+    case "shuffle":
+      set(before, "known_top", [greaves]);
+      event("library.shuffle", motion("shuffle", { seat: "A" }));
+      break;
+    case "put-back-shuffle":
     case "put-back":
       add(before, "hand", greaves);
       libraryDelta(-1);
       event("zone.move", motion("pile_move", { seat: "A", from: "hand", to: "lib" }));
+      if (id === "put-back") set(after, "known_top", [greaves]);
+      else event("library.shuffle", motion("shuffle", { seat: "A" }));
       break;
+    case "search-shuffle":
     case "search-hand":
       add(after, "hand", greaves);
       libraryDelta(1);
       event("library.search", motion("pile_move", { seat: "A", from: "lib", to: "hand", count: 1 }));
+      if (id === "search-shuffle") event("library.shuffle", motion("shuffle", { seat: "A" }));
       break;
     case "discard":
+    case "discard-many":
+    case "remote-discard":
+    case "remote-recover":
     case "recover": {
-      const [from, to] = id === "discard" ? ["hand", "gy"] : ["gy", "hand"];
-      add(before, from, swords);
-      add(after, to, swords);
-      event("zone.move", motion("pile_move", { seat: "A", from, to }));
+      const seat = id.startsWith("remote-") ? "B" : "A";
+      const recover = id.endsWith("recover");
+      const hand = recover ? after : before, grave = recover ? before : after;
+      for (const face of id === "discard-many" || id === "remote-discard" ? cards.slice(0, 3) : [swords]) {
+        const card = { ...face, owner: seat, ctl: seat, id: seat + String(face.id).slice(1) };
+        if (seat === "A") add(hand, "hand", card);
+        else player(hand, seat).hand_n = Number(player(hand, seat).hand_n) + 1;
+        add(grave, "gy", card, seat);
+        event(recover ? "zone.move" : "card.discard", motion("pile_move", {
+          seat, from: recover ? "gy" : "hand", to: recover ? "hand" : "gy",
+        }), seat);
+      }
       break;
     }
     case "bottom":
     case "bottom-rise": {
       libraryDelta(1);
       const to = id === "bottom" ? "gy" : "bf";
-      const card = { ...bears, id: "A981" };
+      before.state.stack = [grenzo()];
+      const card = { ...(to === "gy" ? greaves : bears), id: "A981" };
       add(after, to, card);
       event("zone.move", motion("library_graveyard", { ref: card.id, seat: "A", to }));
-      event("stack.resolve", { s: "Grenzo, Dungeon Warden moved the bottom card.", ...(to === "bf" ? entry(card) : {}) });
+      event("stack.resolve", { ...motion("stack", { ref: "S970" }), s: "Grenzo, Dungeon Warden moved the bottom card.", ...(to === "bf" ? entry(card) : {}) });
       break;
     }
     case "search":
@@ -226,12 +214,7 @@ export function cardMotionFrames(id: string, base: ProjectedView): [ProjectedVie
       resolve({ ...card, cmd: 1 }, "bf");
       break;
     }
-    case "tokens": {
-      const tokens = [1, 2, 3].map(i => ({ ...unit, id: "A98" + i, tok: 1 }));
-      tokens.forEach(token => add(after, "bf", token));
-      event("token.create", { entry_cues: { v: 1, cards: tokens.map(card => ({ ref: card.id, seat: "A" })) } });
-      break;
-    }
+    case "tokens": tokens(); break;
     case "control":
       take(after, "bf", unit);
       add(after, "bf", { ...unit, ctl: "B", owner: "A" }, "B");
@@ -257,14 +240,18 @@ export function cardMotionFrames(id: string, base: ProjectedView): [ProjectedVie
       break;
     }
     case "restore":
-      player(after).life = Number(player(before).life) + 4;
-      event("life.gain");
+    case "life-permanent":
+    case "life-fallback":
+    case "drain": lifeChange(); break;
+    case "cast-remote":
+    case "cast": {
+      const seat = id === "cast-remote" ? "B" : "A";
+      if (seat === "A") add(before, "hand", swords);
+      else player(before, seat).hand_n = Number(player(after, seat).hand_n) + 1;
+      after.state.stack = [spell({ ...swords, owner: seat, ctl: seat }, [creature(seat === "A" ? "B" : "A")!.id])];
+      event("stack.cast", motion("stack", { ref: "S970" }), seat);
       break;
-    case "cast":
-      add(before, "hand", swords);
-      after.state.stack = [spell(swords)];
-      event("stack.cast", motion("stack", { ref: "S970" }));
-      break;
+    }
     case "cast-exile":
     case "cast-grave":
     case "cast-top":
@@ -275,22 +262,26 @@ export function cardMotionFrames(id: string, base: ProjectedView): [ProjectedVie
       if (zone === "cmd") { take(before, zone, card); take(after, zone, card); }
       if (zone === "known_top") { player(before).public_top = true; libraryDelta(1); }
       add(before, zone, card);
-      after.state.stack = [{ ...spell(card), trace: { origin } }];
+      after.state.stack = [{ ...spell(card, zone === "cmd" ? [] : [creature("B")!.id]), trace: { origin } }];
       event("stack.cast", motion("stack", { ref: "S970" }));
       break;
     }
-    case "copy":
-      before.state.stack = [spell(swords)];
-      after.state.stack = [{ ...spell(swords, "spell_copy"), id: "S971", trace: { copied: true, source: { ref: "S970", label: swords.n } } }, spell(swords)];
-      event("stack.copy", motion("stack", { ref: "S971" }));
-      break;
+    case "copy": copy(); break;
     case "ability":
-      after.state.stack = [{ ...spell(unit, "activated_ability"), trace: { source: { ref: unit.id } } }];
+      after.state.stack = [grenzo()];
       event("stack.activate", motion("stack", { ref: "S970" }));
       break;
     case "resolve":
-    case "counter":
-    case "fizzle": resolve(swords, "gy", id === "resolve" ? "stack.resolve" : "stack.counter"); break;
+      resolve(printed("Boros Charm", "2679d0dd", "A986"), "gy");
+      for (const card of rows(after, "bf")) card.k = [...list(card.k), "Indestructible"];
+      break;
+    case "counter": counter(); break;
+    case "fizzle": {
+      const vanished = { ...bears, id: "B986", owner: "B", ctl: "B" };
+      for (const view of [before, after]) add(view, "gy", vanished, "B");
+      resolve(swords, "gy", [vanished.id]);
+      break;
+    }
     case "command":
     case "raise":
     case "blink": {
@@ -306,13 +297,16 @@ export function cardMotionFrames(id: string, base: ProjectedView): [ProjectedVie
       break;
     }
     case "grave-exile":
-      set(before, "gy", cards);
+    case "grave-exile-many": {
+      const pile = id === "grave-exile" ? cards : bulkGraveyard();
+      set(before, "gy", pile);
       set(after, "gy", []);
-      cards.forEach(card => add(after, "ex", card));
+      set(after, "ex", [...rows(after, "ex"), ...pile.map(card => ({ ...card, incarnation: 2 }))]);
       event("effect.public_zone_move_set", motion("transfer_set", {
-        from: "gy", to: "ex", cards: cards.map(card => ({ seat: "A", ref: card.id })),
+        from: "gy", to: "ex", cards: pile.map(card => ({ seat: "A", ref: card.id })),
       }));
       break;
+    }
     case "bounce":
     case "remote-bounce": {
       const seat = id === "bounce" ? "A" : "B", card = creature(seat)!;
@@ -322,31 +316,17 @@ export function cardMotionFrames(id: string, base: ProjectedView): [ProjectedVie
       event("permanent.return_to_owner_hand", { return_cues: { v: 1, cards: [{ ref: card.id, seat }] } });
       break;
     }
-    case "death":
+    case "death": combatDeath(); break;
     case "sacrifice":
       take(after, "bf", unit);
       add(after, "gy", unit);
-      if (id === "sacrifice") event("zone.move", motion("depart", { ref: unit.id, seat: "A", to: "gy" }));
-      event(id === "sacrifice" ? "cost.sacrifice" : "state.creatures_died", { cards: [unit] });
+      event("zone.move", motion("depart", { ref: unit.id, seat: "A", to: "gy" }));
+      event("cost.sacrifice", { cards: [unit] });
       break;
     case "destroy":
     case "exile":
     case "sweep":
-    case "banish": {
-      const to = id === "exile" || id === "banish" ? "ex" : "gy";
-      const source = id === "exile" ? swords : id === "banish" ? farewell : wrath;
-      for (const seat of id === "sweep" || id === "banish" ? ["A", "B", "C", "D"] : ["B"]) {
-        const card = creature(seat);
-        if (!card) continue;
-        take(after, "bf", card, seat);
-        add(after, to, card, seat);
-        event(to === "ex" ? "permanent.exile" : "permanent.destroyed", {
-          ...motion("depart", { ref: card.id, seat, to }), source: { v: 1, kind: "spell", label: source.n },
-        });
-      }
-      resolve(source, "gy");
-      break;
-    }
+    case "banish": removal(); break;
     default: throw new Error("Unknown card motion " + id);
   }
   return [before, after];

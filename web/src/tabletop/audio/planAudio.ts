@@ -13,6 +13,7 @@ import { planPermanentArrivals, arrivalContact, tokenContact } from "../motion/p
 import { planStackCues } from "../motion/planStackMotion.ts";
 import { changedBattlefieldTaps } from "../motion/planTapMotion.ts";
 import { resolutionPlan } from "../motion/resolutionPlan.ts";
+import { libraryShuffles, riffleStart } from "../motion/libraryShuffle.ts";
 import type { Cue } from "./effects";
 
 export type Hearing = {
@@ -21,6 +22,7 @@ export type Hearing = {
   layout: BoardLayout;
   width: number;
   animated: boolean;
+  motionEnabled?: boolean;
   contacts: boolean;
   effects?: Loadout;
 };
@@ -109,13 +111,16 @@ export function planAudio(before: Hearing, next: Hearing, now: number): Cue[] {
     for (const s of sequences) {
       const target = s.targets.find(t => t.kind === "seat" && t.amount) ?? s.targets[0];
       const wide = isWave(s.family);
-      const nominal = s.family === "pulse" || s.family === "drain" ? pacing[s.family] :
+      const nominal = s.family === "pulse" ? pacing.pulse :
+        s.family === "restore" || s.family === "drain" ? s.source ? pacing.impact : s.lifeSource ? pacing.drain : 142 :
         s.source ? (wide ? pacing.sweepStart : pacing.impact) : (wide ? 82 : 142);
       const delay = s.copy ? nominal / pacing.copySpeed : nominal;
       const contact = animated ? "effect:" + s.key : undefined;
       if (s.family === "drain") spell("drain", delay, target.ref, target.loss, s.seat, contact);
       else if (s.family === "pulse") spell("pulse", delay, s.seat, target.amount, target.ref, contact);
       else if (s.family !== "leave") spell(s.family, delay, target?.ref ?? s.seat, target?.amount ?? s.total, undefined, contact);
+      const recovery = s.targets.find(t => t.gain);
+      if (recovery && s.family !== "restore") spell("restore", delay, recovery.seat, recovery.gain, undefined, contact);
       for (const mark of s.targets) {
         covered.add(mark.ref);
         if (mark.kind === "seat" && mark.amount) react(mark.seat, mark.amount, animated ? delay : 0, contact);
@@ -133,18 +138,7 @@ export function planAudio(before: Hearing, next: Hearing, now: number): Cue[] {
         spell(item.kind === "counter" ? "counter" : "fizzle", 0, item.ref);
       }
     }
-    // Only public sacrifice records justify a sacrifice cue. An ordinary
-    // battlefield-to-graveyard departure uses neutral paper movement.
-    const sacrificed = new Set<string>();
-    for (const event of events) {
-      if (event.c !== "cost.sacrifice" && event.c !== "choice.sacrifice") continue;
-      for (const value of list(event.cards)) {
-        const card = record(value);
-        if (typeof card.id === "string" && typeof card.n === "string" && card.n && card.n !== "?" && !card.fd) {
-          sacrificed.add(card.id);
-        }
-      }
-    }
+    let sacrifice: string | undefined;
     const arrivals = planPermanentArrivals(previous, current, layout);
     const damage: { ref: string; amount: number; seat: boolean }[] = [];
     const crushed: string[] = [], left: string[] = [];
@@ -155,6 +149,7 @@ export function planAudio(before: Hearing, next: Hearing, now: number): Cue[] {
       } else if (item.kind === "destroy" && !covered.has(item.ref)) {
         crushed.push(item.ref);
       } else if (item.kind === "leave" && item.pile === "gy") {
+        if (item.sacrifice) sacrifice ??= item.ref;
         left.push(item.ref);
       } else if (item.kind === "leave" && item.pile === "ex" && !covered.has(item.ref)) {
         exileOrigin ||= item.ref;
@@ -171,18 +166,6 @@ export function planAudio(before: Hearing, next: Hearing, now: number): Cue[] {
       } else if (item.kind === "mill" || (item.kind === "transfer" && !arrivals.some(a => a.ref === item.ref))) {
         out.push({ bus: "cards", action: item.kind, pan: pan(item.kind === "mill" ? item.seat : item.to.seat), delay: 0 });
       }
-    }
-    // A public sacrifice may have its own record in place of a zone.move.
-    // Corroborate it against the visible battlefield and graveyard.
-    let sacrifice = left.find(ref => sacrificed.has(ref));
-    if (!sacrifice && sacrificed.size) {
-      const old = Object.values(record(previous.view.state.players)).flatMap(player => list(record(player).bf));
-      const graveyard = Object.values(participants).flatMap(player => list(record(player).gy));
-      const visible = (ref: string, rows: JsonValue[]) => rows.some(value => {
-        const card = record(value);
-        return card.id === ref && typeof card.n === "string" && card.n && card.n !== "?" && !card.fd && !card.phased_out;
-      });
-      sacrifice = [...sacrificed].find(ref => visible(ref, old) && visible(ref, graveyard));
     }
     if (sacrifice || left.length) out.push({ bus: "cards", action: sacrifice ? "sacrifice" : "leave", pan: pan(sacrifice ?? left[0]), delay: 0 });
     // Collapse unattributed contacts and any unsampled tail of a large
@@ -216,6 +199,9 @@ export function planAudio(before: Hearing, next: Hearing, now: number): Cue[] {
         out.push({ bus: "cards", action: "land", pan: pan(motion.ref),
           contact: animated ? "drop:" + motion.ref : undefined, delay: animated ? landContact : 0 });
       }
+    }
+    for (const { seat, delay } of libraryShuffles(previous, current, outcomes)) {
+      out.push({ bus: "cards", action: "shuffle", pan: pan(seat), delay: (next.motionEnabled ?? animated) ? delay + riffleStart : 0 });
     }
   }
   if (!out.some(c => c.bus === "cards")) {

@@ -1,7 +1,7 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { Color, DoubleSide, Object3D, type Group, type InstancedMesh, type ShaderMaterial } from "three";
-import { arrivalLifetime, arrivalContact } from "../motion/planPermanentArrivals";
+import { arrivalLifetime, arrivalContact, splashProgress } from "../motion/planPermanentArrivals";
 import type { ActiveArrival } from "../motion/usePermanentArrivals";
 import { cedarChip, growIvy, growthProgram } from "./ImpactGrowth";
 import { clamp, ease, hash } from "./atlas/motionMath";
@@ -37,7 +37,7 @@ export const impactProgram = {
    float aa=max(max(fwidth(p.x),fwidth(p.y)),.0012);
    if(edge<-.04||edge>1.34)discard;
    float t=time;
-   float f=1.-pow(1.-t,7.);
+   float f=1.-pow(1.-t,4.5);
    float key=hash(sign(p)+seed);
    vec2 flow=p+seed*5.;
    float eddy=noise(flow*3.3+vec2(.76,-.51)*t);
@@ -50,7 +50,7 @@ export const impactProgram = {
    float lane=q.y+.105-turn+.027*sin(11.*q.x-5.*t+key*7.);
    float spur=q.x+.088-.26*q.y+.12*(eddy-.5);
    float drive=.84+.26*pressure;
-   float speed=(.21+.81*f)*drive*(1.-.52*t);
+   float speed=(.22+.80*f)*drive*(1.-.52*t);
    float reach=(.68+.43*key)*speed;
    float sweep=1.-smoothstep(reach*.54,reach,q.x+grit);
    float crosswind=1.-smoothstep(.31*reach,.66*reach,q.y+grit);
@@ -181,9 +181,29 @@ const hues={R:["#ff5023","#ffb11a","#ffef87"],U:["#5cbfff","#c2ffff","#398bf4"],
  G:["#b4d641","#f3f790","#89dd3e"],B:["#bd89ff","#f1ccff","#953efa"],
  W:["#fffbd9","#efb443","#fffef7"],C:["#99d2ff","#e2fcff","#819bad"]};
 
-export function ManaImpact({cue,width,depth}:{cue:ActiveArrival;width:number;depth:number}){
+export function ManaImpact({cue,width,depth,ageRef}:{cue:ActiveArrival;width:number;depth:number;ageRef:{current:number}}){
  const root=useRef<Group>(null),mesh=useRef<InstancedMesh>(null),floor=useRef<ShaderMaterial>(null);
- const {gl,invalidate}=useThree();
+ const {gl,invalidate,scene,camera}=useThree();
+ // Discover the exact driver programs and attributes with the *actual*
+ // geometry while the print is still airborne. A proxy plane can have
+ // different colour attributes, lighting defines and sidedness.
+ useLayoutEffect(()=>{
+   const group=root.current, batch=mesh.current;
+   if(!group || !batch || gl.getContext().isContextLost())return;
+   if(!batch.instanceColor)batch.setColorAt(0,new Color());
+   if(gl.domElement.dataset.motionPrograms==="ready" || !gl.extensions.has("KHR_parallel_shader_compile"))return;
+   let disposed=false;
+   void gl.compileAsync(group,camera,scene).then(()=>{
+     if(disposed || gl.getContext().isContextLost())return;
+     group.traverse(node=>{
+       if(!("material" in node) || !node.material || typeof node.material!=="object")return;
+       const entry=gl.properties.get(node.material) as {currentProgram?:{getUniforms?:()=>unknown;getAttributes?:()=>unknown}};
+       entry.currentProgram?.getUniforms?.();
+       entry.currentProgram?.getAttributes?.();
+     });
+   }).catch(()=>{ /* Let the renderer initialize the material on demand. */ });
+   return ()=>{disposed=true;};
+ },[gl,camera,scene]);
  const {mana,commander,power}=cue.landing!;
  const seed=cue.seed%347;
  const green=mana.includes("G");
@@ -208,8 +228,8 @@ export function ManaImpact({cue,width,depth}:{cue:ActiveArrival;width:number;dep
  useFrame(()=>{
    const group=root.current,batch=mesh.current;
    if(!group||!batch||!floor.current)return;
-   const age=(cue.sampleAt ?? (gl.domElement.ownerDocument.defaultView!.performance.now()-cue.started))-arrivalContact;
-   const t=age/(arrivalLifetime(cue)-arrivalContact);
+   const age=ageRef.current-arrivalContact;
+   const t=splashProgress(age,arrivalLifetime(cue));
    group.visible=t>=0&&t<1;
    if(!group.visible)return;
    const c=gl.domElement;
@@ -250,7 +270,7 @@ export function ManaImpact({cue,width,depth}:{cue:ActiveArrival;width:number;dep
      const sx=i&1?1:-1,sz=i&2?1:-1;
      const slope=hash(seed+i*41);
      const vertical=i%5===1;
-     const u=clamp((t-k*.065)/(.38+.41*j));
+     const u=clamp((t-k*.036)/(.38+.41*j));
      const arc=4*u*(1-u),d=1-(1-u)**2;
      const soot=tone==="B"&&i%3===2;
      const scale=width*(.0058+.009*k)*(1-ease((u-.57)/.43))*ease(u/.085);

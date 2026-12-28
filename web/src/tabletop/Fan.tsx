@@ -7,6 +7,7 @@ import { moveInHand, orderedHand, shuffleHand, shuffleKey } from "./handOrder";
 import { overPlayArea } from "./handDrop";
 import { layoutFan, pickFanSlot, spreadFan, sweepFan, sweepIndex } from "./fanLayout";
 import { fanBoundsEqual, measureFanBounds, type FanBounds } from "./fanMeasure";
+import { HandSnapshot } from "./motion/handDeparture";
 import { useFanMotion } from "./useFanMotion";
 import { FanSlot } from "./FanSlot";
 import { FanNavigation } from "./FanNavigation";
@@ -254,7 +255,8 @@ export function Fan<Entry extends FanEntry>({
     // The painted face under the pointer owns that overlap, including while
     // cards are spreading. Only the overflow hand uses proportional scrubbing.
     const face = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-fan-face]") : null;
-    if ((spread || now.y - rect.top < stripTop) && face && field.contains(face) && face.dataset.fanFace) {
+    if (face?.dataset.fanFace && field.contains(face) && (spread || now.y - rect.top < stripTop
+      || face.parentElement?.getAnimations().some(animation => animation.id === "hand-reflow"))) {
       setHovered(face.dataset.fanFace);
       return;
     }
@@ -500,6 +502,7 @@ export function Fan<Entry extends FanEntry>({
     }}
     onLostPointerCapture={event => { if (touchSweep.current === event.pointerId) touchSweep.current = undefined; }}
     data-live-hand={!showSummary || undefined} data-lift-inset={Math.max(24, bounds.liftInset ?? 0)} data-reduced-motion={reducedMotion || undefined}>
+    {!showSummary && !reducedMotion && <HandSnapshot field={root} entries={hand} />}
     <div role="group" style={sweeping && !offset ? { clipPath: "inset(0 0 0 " + left + "px)" } : undefined}
       aria-label={showSummary ? "Hand and playable offers" : "Hand cards"} className={styles.slots} data-engaged={hot ? "true" : undefined}>
       {sweeping && <span className={styles.sweepTrack} data-sweep-track aria-hidden="true"

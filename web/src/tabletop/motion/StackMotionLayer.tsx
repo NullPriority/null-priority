@@ -55,6 +55,24 @@ function point(box: Box) {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
+function energy(node: HTMLElement, from: ReturnType<typeof point>, to: ReturnType<typeof point>) {
+  const rise = Math.min(135, .24 * Math.hypot(to.x - from.x, to.y - from.y));
+  const midY = Math.max(12, (from.y + to.y) / 2 - rise);
+  const path = `path("M ${from.x} ${from.y} Q ${(from.x + to.x) / 2} ${midY} ${to.x} ${to.y}")`;
+  const ring = node.ownerDocument.createElement("span");
+  ring.className = styles.pulse;
+  Object.assign(ring.style, { left: from.x + "px", top: from.y + "px" });
+  node.append(ring);
+  for (let i = 7; i >= 0; i--) {
+    const light = node.ownerDocument.createElement("span");
+    light.className = styles.spark;
+    light.style.offsetPath = path;
+    light.style.animationDelay = 55 + i * 12 + "ms";
+    light.style.scale = String(1 - i * .095);
+    node.append(light);
+  }
+}
+
 function sourcePoint(root: HTMLElement, origin: DOMRect, ref: string) {
   const field = root.querySelector<HTMLElement>("#meridian-battlefield");
   const node = field?.querySelector<HTMLElement>(
@@ -103,15 +121,8 @@ function mount(layer: HTMLElement, owner: Window, root: HTMLElement, origin: DOM
   if (slot && cue.source && !reduced) {
     const from = sourcePoint(root, origin, cue.source);
     if (from) {
-      const to = point(slot.box);
-      const marker = owner.document.createElement("span");
-      marker.className = styles.medallion;
-      marker.style.left = to.x + "px";
-      marker.style.top = to.y + "px";
-      marker.style.setProperty("--stack-from-x", from.x - to.x + "px");
-      marker.style.setProperty("--stack-from-y", from.y - to.y + "px");
       node.dataset.stackCueOrigin = cue.source;
-      node.append(marker);
+      energy(node, from, point(slot.artwork ?? slot.box));
     }
   }
   if (slot) {
@@ -124,8 +135,12 @@ function mount(layer: HTMLElement, owner: Window, root: HTMLElement, origin: DOM
   }
   layer.append(node);
   let flight: Animation | undefined;
-  const slammed = cue.arrival?.zone === "bf" && root.querySelector('[data-slam-ref="' + CSS.escape(cue.ref) + '"]');
-  if (landing && cue.arrival && !slammed) {
+  // A suspended tableau print already has a continuous scene flight.
+  // Keep the rail outline only as a fallback when there is no pickup.
+  const inFlight = !reduced && cue.arrival && root.querySelector(cue.arrival.zone === "bf"
+    ? '[data-slam-ref="' + CSS.escape(cue.ref) + '"]'
+    : '[data-spell-pickup$="/' + CSS.escape(cue.ref) + '"]');
+  if (landing && cue.arrival && !inFlight) {
     const from = reduced ? undefined : slot?.artwork;
     const end = position(landing.box);
     const outline = owner.document.createElement("span");
@@ -140,7 +155,7 @@ function mount(layer: HTMLElement, owner: Window, root: HTMLElement, origin: DOM
       { ...end, opacity: .2 },
     ], { duration: 200, fill: "both", easing: "ease-out" });
   }
-  const duration = reduced ? 320 : cue.kind === "enter" ? 245 : landing ? 200 : 140;
+  const duration = reduced ? 320 : node.dataset.stackCueOrigin ? 785 : cue.kind === "enter" ? 245 : landing ? 200 : 140;
   const timer = owner.setTimeout(() => { flight?.cancel(); node.remove(); done(); }, duration);
   return { cue, slot, landing, node, timer, flight };
 }
@@ -165,13 +180,19 @@ export function StackMotionLayer({ motion, renderer, motionEnabled }: {
       active.current.clear();
       if (announcement.current) announcement.current.textContent = "";
     }
-    function remeasure() {
+    function remeasure(event?: Event) {
       const prior = presented.current;
       if (prior) presented.current = { ...prior, slots: stackSlots(root!, root!.getBoundingClientRect()) };
-      for (const item of active.current.values()) remove(owner!, item);
-      active.current.clear();
+      for (const [ref, item] of active.current) {
+        // Opening the rail can resize the panel on the first frame. Keep
+        // a just-measured activation when its endpoint is already correct.
+        if (!event && item.node.dataset.stackCueOrigin && item.slot
+          && sameBox(item.slot.box, presented.current?.slots.get(ref)?.box)) continue;
+        remove(owner!, item);
+        active.current.delete(ref);
+      }
     }
-    const observer = new ResizeObserver(remeasure);
+    const observer = new ResizeObserver(() => remeasure());
     observer.observe(root);
     const panel = root.querySelector("[data-meridian-activity-slot]");
     if (panel) observer.observe(panel);

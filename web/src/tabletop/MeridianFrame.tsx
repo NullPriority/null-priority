@@ -34,6 +34,7 @@ import { ZoneMotionLayer } from "./motion/ZoneMotionLayer";
 import { ArrivalOverlay } from "./motion/ArrivalOverlay";
 import { usePermanentArrivals } from "./motion/usePermanentArrivals";
 import type { ArrivalStyle } from "./arrivalAppearance";
+import { LibraryShuffleLayer } from "./motion/LibraryShuffleLayer";
 import { OutcomeMotionLayer } from "./motion/OutcomeMotionLayer";
 import { useSeatDepartures } from "./useSeatDepartures";
 import { useBattlefieldKeyboard } from "./useBattlefieldKeyboard";
@@ -248,14 +249,14 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
         creatures: row.seat.lanes.creatures.filter(c => !c.pendingAttack) } } } : row),
   } : packedLayout, [packedLayout, enteringAttackers, present.local]);
   const survivors = useSeatReflow(settledLayout,animatedMotion,size,!flat && !captured && !preview && !compact);
-  const { layout: stableLayout, spawning, landed } = useRemovalLayout(survivors, animatedMotion, !flat && !captured && !preview);
+  const { layout: stableLayout, spawning, landed } = useRemovalLayout(survivors, animatedMotion, !flat && !captured && !preview, field, perspective);
   const hiddenFlights = spawning.size ? new Set([...zoneFlights, ...survivors.cards.flatMap(row =>
     row.card && (spawning.get(row.key) ?? 1) * row.width < 6 ? [row.card.id] : [])]) : zoneFlights;
   const layout = useAttachmentPeek(stableLayout,field,hovered,choiceFocus,cardTargets,motionEnabled && !captured);
   useTapLabels(anchors.current, flat || preview ? undefined : animatedMotion, layout, size, perspective);
   useMeridianAudio({ field, board: preview ? undefined : boardMotion, observation: seatObservation, world, effects,
     volley: motionEnabled ? volley : undefined,
-    layout, width: size.width, animated: motionEnabled && !flat, contacts: combatMotion !== "amount" });
+    layout, width: size.width, motionEnabled, animated: motionEnabled && !flat, contacts: combatMotion !== "amount" });
   const keyboard = useBattlefieldKeyboard(field, anchors, enteringAttackers ? packedLayout : layout, setPage, navigation?.eligible);
 
   useLayoutEffect(() => {
@@ -336,7 +337,7 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
   const printRow = (row: CardPlacement) => prints.size
     ? { ...row, card: usePrint(row.card), partner: usePrint(row.partner) } : row;
   const publicPrints = new Map(layout.cards.flatMap(row => {
-    if ((row.zone && row.zone !== "gy" && row.zone !== "ex") || row.relation || !row.card) return [];
+    if ((row.zone && row.zone !== "gy" && row.zone !== "ex" && row.zone !== "cmd") || row.relation || !row.card) return [];
     const members = row.stack?.length ? row.stack : [row.card];
     return members.flatMap(member => {
       const card = !member.faceDown ? usePrint(member) : undefined;
@@ -525,6 +526,7 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
     const combat = ref && combatSelection?.selected.includes(ref) ? "selected"
       : ref && combatSelection?.refs.includes(ref) ? "available" : undefined;
     return <SceneCardAnchor key={row.key} row={printRow(row)} sleeve={sleeves.get(row.seat)?.image} style={style} flat={flat} missingArtwork={missingArtwork}
+      projection={motionEnabled && perspective && !flat && !interactive ? size : undefined}
       library={row.zone === "lib" ? { top: libraries.get(row.seat), light: evolves(sleeves.get(row.seat)?.style) ? sleeves.get(row.seat) : undefined, animate: motionEnabled,
         projection: perspective && !flat && !interactive ? size : undefined } : undefined}
       tabIndex={keyboard.tabIndex(row.key)}
@@ -533,7 +535,8 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
       payment={!ref || row.zone ? undefined : payment?.selected.includes(ref) ? "selected"
         : payment?.eligible.includes(ref) ? "eligible" : undefined}
       interactive={interactive || compact} stackSource={source?.key === row.key} choiceHighlight={choiceHighlight?.key === row.key}
-      traveling={ref !== undefined && traveling.has(ref)}
+      traveling={(ref !== undefined && (traveling.has(ref) || zoneFlights.has(ref))) ||
+        (row.zone === "lib" && zoneFlights.has("lib:" + row.seat))}
       combat={combat} examine={examine} choose={choose}
       register={node => {
         if (node) anchors.current.set(row.key, node); else anchors.current.delete(row.key);
@@ -693,7 +696,8 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
       {!preview && motionEnabled && <ZoneMotionLayer followed={followed}
         viewpoint={[size.width,size.height,compact && opponent?.id].join("/")} inspectSpell={(selectingOnBoard && !spellTargets?.some(ref=>stackRefs.includes(ref))) || combatSelection || captured ? undefined : inspectSpell} edition={selectedPrints.edition} matched={prints} motion={animatedMotion} sleeves={sleeves} ownSeat={ownSeat}
         renderer={renderer} prints={publicPrints} onLands={setTraveling} arrivalStyle={arrivalStyle} />}
-      {!preview && <OutcomeMotionLayer onZoneFlights={setZoneFlights} sleeves={sleeves} prints={publicPrints} edition={selectedPrints.edition} motion={boardMotion} renderer={renderer} layout={layout} motionEnabled={motionEnabled} />}
+      {!preview && <LibraryShuffleLayer motion={boardMotion} sleeves={sleeves} motionEnabled={motionEnabled} />}
+      {!preview && <OutcomeMotionLayer matched={prints} onZoneFlights={setZoneFlights} sleeves={sleeves} prints={publicPrints} edition={selectedPrints.edition} motion={boardMotion} renderer={renderer} layout={layout} motionEnabled={motionEnabled} />}
       {opened && members && <div ref={gallery} data-zone-gallery="" className={styles.gallery} data-fan-occluder
         popover="auto" role="dialog" aria-label={galleryTitle}
         data-command-gallery={commandGallery || undefined}

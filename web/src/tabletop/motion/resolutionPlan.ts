@@ -4,6 +4,7 @@ import { consecutiveMotion, recentPublicEvents, type BoardMotion } from "./planC
 import { planOutcomeCues, zoneShowsTransferCard, type TransferEndpoint } from "./planOutcomeMotion.ts";
 import { departureSet } from "./publicDepartures.ts";
 import { planStackCues } from "./planStackMotion.ts";
+import { attachLife, lifeSequence, type LifeSource } from "./lifeMotion.ts";
 import { type Family, pacing } from "./effectLibrary.ts";
 
 export type PublicCard = Record<string, JsonValue>;
@@ -15,11 +16,13 @@ export type Target = {
   effect: Family;
   amount?: number;
   loss?: number;
+  gain?: number;
   to?: Destination;
   card?: PublicCard;
 };
 export type Sequence = {
   combat?: boolean;
+  lifeSource?: LifeSource;
   key: string;
   family: Family;
   seat: string;
@@ -30,6 +33,13 @@ export type Sequence = {
   targets: Target[];
   total: number;
 };
+
+// Keep scene and DOM ownership identical for solitary and grouped moves.
+// An unqualified departure (including a sacrifice) stays with the outcome layer.
+export function carriesDeparture(plan: Sequence, target: Target) {
+  return target.kind === "card" && !!target.to && (plan.combat === true ||
+    target.effect === "destroy" || target.effect === "exile" || !!target.amount);
+}
 
 export function faceIn(view: BoardMotion["view"], to: Destination) {
   if (!zoneShowsTransferCard(view.state.players, to, to.ref)) return;
@@ -144,13 +154,22 @@ export function resolutionPlan(previous: BoardMotion, current: BoardMotion, slot
   const participants = record(current.view.state.players);
   const result: Sequence[] = [];
   const grouped = new Set<PublicCard>();
+  const ended = planStackCues(previous, current).filter((cue) => cue.kind !== "enter");
+  const resolved = new Set(ended.filter(cue => cue.kind === "resolve").map(cue => cue.ref));
+  const life: Sequence[] = [];
+  const confirmed = new Set<string>();
   for (const row of publicRows) {
+    const changed = lifeSequence(row, previous, current, resolved);
+    if (changed) {
+      life.push(changed);
+      for (const t of changed.targets) confirmed.add(t.seat);
+      continue;
+    }
     const effect = opponentEffect(row, participants, current.view.viewRevision);
     if (effect) { result.push(effect); grouped.add(row); }
   }
-  const ended = planStackCues(previous, current).filter((cue) => cue.kind !== "enter");
   if (
-    !result.length && !ended.length &&
+    !result.length && !ended.length && !life.length &&
     !publicRows.some((e) => e.departure_cues || record(e.motion).kind === "depart" || e.c === "life.gain" || e.c === "counter.add")
   )
     return [];
@@ -161,7 +180,7 @@ export function resolutionPlan(previous: BoardMotion, current: BoardMotion, slot
   const objects = new Map<string, Target>();
   for (const cue of changes) {
     if (cue.kind === "values" && !cue.damage && !cue.commander) {
-      if (!cue.ref && cue.changes.some((row) => row.name === "life" && row.delta > 0)) {
+      if (!cue.ref && !confirmed.has(cue.seat) && cue.changes.some((row) => row.name === "life" && row.delta > 0)) {
         objects.set(cue.seat, { ref: cue.seat, kind: "seat", seat: cue.seat, effect: "restore" });
       } else if (cue.ref && cue.changes.some((row) => row.delta > 0 && row.name !== "marked damage")) {
         const old = before.get(cue.ref),
@@ -340,5 +359,6 @@ export function resolutionPlan(previous: BoardMotion, current: BoardMotion, slot
       family: familyOf(targets),
     });
   }
+  attachLife(result, life);
   return result.slice(0, 3);
 }

@@ -7,7 +7,7 @@ import { styleLanding, type ArrivalStyle } from "../arrivalAppearance";
 import type { BoardLayout } from "../scene/boardLayout";
 import { consecutiveMotion, type BoardMotion } from "./planCues";
 import {
-  arrivalContact, arrivalLifetime, placementContainsArrival, planPermanentArrivals, tokenContact, type PermanentArrival,
+  arrivalContact, arrivalLifetime, placementContainsArrival, planPermanentArrivals, tokenContact, type PermanentArrival, type ArrivalClock,
 } from "./planPermanentArrivals";
 import { prefersReducedMotion, reducedMotionQuery } from "../../reducedMotion";
 
@@ -18,12 +18,16 @@ export type ActiveArrival = PermanentArrival & Readonly<{
   // The deck studio can sample a single, stationary frame.
   sampleAt?: number;
   awaitingContact?: boolean;
+  companion?: boolean;
+  clock?: ArrivalClock;
 }>;
 
 export function usePermanentArrivals(field: RefObject<HTMLDivElement | null>, motion: BoardMotion | undefined,
   layout: BoardLayout, style: ArrivalStyle, renderer: "scene" | "flat", paused: boolean,
   prints: ReadonlyMap<string, BoardPrint>, spawning: ReadonlyMap<string, number>, landed: ReadonlySet<string>) {
   const [active, setActive] = useState<ActiveArrival[]>(emptyArrivals);
+  const painted = useRef(active);
+  useLayoutEffect(() => { painted.current = active; }, [active]);
   const presented = useRef<BoardMotion | undefined>(undefined);
   const enabled = import.meta.env.VITE_TABLETOP_ARRIVALS_ENABLED !== "0";
 
@@ -34,6 +38,11 @@ export function usePermanentArrivals(field: RefObject<HTMLDivElement | null>, mo
     function contact(e: Event){
       const ref=(e as CustomEvent<string>).detail;
       const now=owner!.performance.now();
+      // A physical slab can land inside useFrame. Signal the already
+      // mounted shaders synchronously, before the next React commit.
+      for (const cue of painted.current) {
+        if (cue.ref === ref && cue.clock) cue.clock.hit = true;
+      }
       setActive(current=>current.map(c=>c.ref===ref&&!c.still ? {...c,started:now-arrivalContact,delay:0,awaitingContact:false} : c));
     }
     root.addEventListener("meridian-touchdown",contact);
@@ -80,16 +89,18 @@ export function usePermanentArrivals(field: RefObject<HTMLDivElement | null>, mo
     const now = owner.performance.now();
     const still = renderer === "flat" || prefersReducedMotion(owner);
     const fresh = advanced && (motion.view.receivedAt === undefined || now - motion.view.receivedAt <= 400);
-    const added: ActiveArrival[] = fresh ? planPermanentArrivals(previous, motion, layout).map(cue => {
-      // The destination can be waiting for its authorized face before
-      // a flight marker exists. Do not spend the effect's lifetime then.
-      const flying = field.current?.querySelector('[data-landing-destination="' + CSS.escape(cue.ref) + '"]');
-      const drop = cue.delay === landContact - arrivalContact || cue.delay === spellContact - arrivalContact;
-      const awaitingContact = !still && Boolean(flying || (drop && prints.get(cue.ref)?.pending));
-      const delay = cue.token ? tokenContact - arrivalContact : cue.delay;
-      const started = now + (still ? 0 : awaitingContact ? landArtWait + 1400 : delay);
-      return { ...cue, delay, landing: cue.landing && styleLanding(cue.landing, style), style, still, started, awaitingContact };
-    }) : [];
+    const added: ActiveArrival[] = fresh ? planPermanentArrivals(previous, motion, layout)
+      .flatMap(cue => still ? [cue] : [cue, ...(cue.companions ?? []).map(item => ({ ...item, companion: true }))])
+      .map(cue => {
+        // The destination can be waiting for its authorized face before
+        // a flight marker exists. Do not spend the effect's lifetime then.
+        const flying = field.current?.querySelector('[data-landing-destination="' + CSS.escape(cue.ref) + '"]');
+        const drop = cue.delay === landContact - arrivalContact || cue.delay === spellContact - arrivalContact;
+        const awaitingContact = !still && Boolean(flying || (drop && prints.get(cue.ref)?.pending));
+        const delay = cue.token ? tokenContact - arrivalContact : cue.delay;
+        const started = now + (still ? 0 : awaitingContact ? landArtWait + 1400 : delay);
+        return { ...cue, delay, landing: cue.landing && styleLanding(cue.landing, style), style, still, started, awaitingContact, clock: still ? undefined : {} };
+      }) : [];
     setActive(current => {
       const carry = current.filter(item => {
         const next = layout.cards.find(row => row.key === item.row.key);
@@ -97,7 +108,7 @@ export function usePermanentArrivals(field: RefObject<HTMLDivElement | null>, mo
           && next.x === item.row.x && next.y === item.row.y && next.width === item.row.width && next.height === item.row.height
           && !added.some(cue => cue.row.key === item.row.key);
       });
-      return !added.length && carry.length === current.length ? current : [...added, ...carry].slice(0, 2);
+      return !added.length && carry.length === current.length ? current : [...added, ...carry].slice(0, 12);
     });
   }, [enabled, field, layout, motion, paused, renderer, style, prints]);
 
@@ -124,7 +135,14 @@ export function usePermanentArrivals(field: RefObject<HTMLDivElement | null>, mo
     if (!owner) return;
     // Expiry cancels a missing flight silently. Only a matching physical
     // contact starts its impact, including when artwork takes extra frames.
-    const expiry = (cue: ActiveArrival) => cue.awaitingContact ? cue.started : cue.started + arrivalLifetime(cue);
+    const expiry = (cue: ActiveArrival) => {
+      if (cue.awaitingContact) return cue.started;
+      const lifetime = arrivalLifetime(cue);
+      const expected = cue.started + lifetime;
+      if (!cue.clock || cue.clock.age === undefined || cue.clock.age >= lifetime) return expected;
+      // Allow slow painted frames to finish, bounded even on context loss.
+      return Math.min(expected + 2000, owner.performance.now() + lifetime - cue.clock.age);
+    };
     const end = Math.min(...active.map(expiry));
     const id = owner.setTimeout(() => setActive(current =>
       current.filter(cue => expiry(cue) > owner.performance.now())), Math.max(0, end - owner.performance.now()) + 1);

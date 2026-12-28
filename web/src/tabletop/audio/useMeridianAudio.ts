@@ -184,6 +184,7 @@ function listen(field: HTMLElement | null) {
       if (!board || !observation || !live) { endVolley(); prior = undefined; return; }
       const old = prior;
       prior = { ...input, board, observation, animated: input.animated && !reduced.matches,
+        motionEnabled: (input.motionEnabled ?? input.animated) && !reduced.matches,
         contacts: input.contacts && combatContactEnabled && combatHitCuesEnabled };
       if (!old || !rack || context?.state !== "running" || !pageActive) return;
       const plan = input.volley;
@@ -209,7 +210,7 @@ function listen(field: HTMLElement | null) {
       const now = performance.now(), mix = getMix();
       // A hidden tab does not draw impacts. Use normal event timing there
       // rather than waiting for a WebGL contact that cannot be presented.
-      const cues = planAudio(old, document.hidden ? { ...prior, animated: false, contacts: false } : prior, now);
+      const cues = planAudio(old, document.hidden ? { ...prior, animated: false, motionEnabled: false, contacts: false } : prior, now);
       const at = context.currentTime + .009;
       if (old.board.view !== board.view && consecutiveMotion(old.board, board) &&
         (board.view.receivedAt === undefined || now - board.view.receivedAt <= 400)) {

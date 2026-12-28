@@ -11,7 +11,7 @@ type Point = { pan: number; delay: number; contact?: string };
 export type Cue = Point & (
   | { bus: "voices"; figure: Figure; word: Utterance }
   | { bus: "combat"; amount: number; blocked?: boolean; firstStrike: boolean; from?: number }
-  | { bus: "cards"; action: "tap" | "untap" | "draw" | "land" | "enter" | "mill" | "transfer" | "leave" | "sacrifice";
+  | { bus: "cards"; action: "shuffle" | "tap" | "untap" | "draw" | "land" | "enter" | "mill" | "transfer" | "leave" | "sacrifice";
       weight?: number; mana?: Mana; commander?: boolean }
   | { bus: "spells"; family: Family; skin: Skin; weight?: number; targetPan?: number }
 );
@@ -106,7 +106,13 @@ export function sound(r: Instruments, cue: Cue, start: number, variation: number
   }
   if (cue.bus === "cards") {
     const action = cue.action;
-    if (action === "draw" || action === "mill" || action === "transfer" || action === "leave") {
+    if (action === "shuffle") {
+      for (let i = 0; i < 8; i++) {
+        const side = i % 2 ? 1 : -1;
+        contact("slide", .09, .94 + .038 * i, i * .041, pan + side * .085);
+      }
+      contact("table", .12, 1.09, .419);
+    } else if (action === "draw" || action === "mill" || action === "transfer" || action === "leave") {
       const count = action === "mill" ? 3 : action === "draw" && (cue.weight ?? 1) > 1 ? 2 : 1;
       for (let i = 0; i < count; i++) {
         contact("slide", .243 / Math.sqrt(count), (action === "transfer" ? 1.18 : .97) + i * .087, i * .054, pan + i * .043);
