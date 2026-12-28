@@ -109,6 +109,8 @@ def fixed_public_history_condition(text, *, source_pattern=None):
         amount=fixed_number(death['n'])
         if amount>1 and not death['more']:return None
         return _condition('creature_died','controller' if death['actor']==' under your control' else 'opponents' if death['actor'] else 'any_player',amount)
+    if text == "you had a creature enter the battlefield under your control this turn":
+        text = "a creature entered the battlefield under your control this turn"
     entry=re.fullmatch(rf'(?P<n>{_N})(?P<more> or more)? (?P<types>artifacts?|battles?|creatures?|enchantments?|lands?|planeswalkers?|nonland permanents?|permanents?) entered(?: the battlefield)? under (?P<actor>your|an opponent\'s) control this turn',text)
     if entry:
         amount=fixed_number(entry['n'])

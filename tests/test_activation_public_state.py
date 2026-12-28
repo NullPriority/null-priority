@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from common import ROOT
+from inherited_composition_fixture import SelectedCatalogFixture
 from test_qualified_zone_event_queries import query_record
 import test_cast_spell_mana_values as native
 from quorune.carddb import CardDatabase
@@ -210,6 +211,7 @@ class ActivationPublicStateCompilerTests(unittest.TestCase):
 
 class ActivationPublicStateNativeTests(unittest.TestCase):
     register_fixture_cards_on_add=True
+    use_selected_catalog = SelectedCatalogFixture.use_selected_catalog
     session=native.CastSpellManaValueNativeTests.session
     add=native.CastSpellManaValueNativeTests.add
     prepare=native.CastSpellManaValueNativeTests.prepare
@@ -239,6 +241,157 @@ class ActivationPublicStateNativeTests(unittest.TestCase):
 
     def offered(self,session,source,ability_id):
         return next((r for r in session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions'] if r['id']=='activate:'+source.ref+':'+ability_id),None)
+
+    def test_creature_entry_restriction_has_exact_controller_history(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.public_history_query_model import PUBLIC_HISTORY_QUERY_CAPABILITY, PublicHistoryQuerySpec
+
+        self.use_selected_catalog()
+        record = self.db.lookup("Zhalfirin Decoy", fuzzy=False)
+        self.assertEqual(("b22e55ef-fb74-4991-a43b-9d3ce06c23e5", "{1}{W}", "Creature — Human Soldier", "1", "3"),
+                         (record.oracle_id, record.mana_cost, record.type_line, record.power, record.toughness))
+        clause = "you had a creature enter the battlefield under your control this turn"
+        self.assertEqual("{T}: Tap target creature. Activate only if " + clause + ".", record.oracle_text)
+        self.assertEqual(["Zhalfirin Decoy’s ability can be activated even if a creature entered the battlefield "
+                          "under your control only before Zhalfirin Decoy entered the battlefield, and even if "
+                          "that creature has left the battlefield."], [r.comment for r in self.db.rulings(record)])
+        for options in ({}, {"capability_profile": "commander_review"}):
+            ir = compile_oracle_card(record, capability_registry=self.registry, **options)
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            self.assertFalse(ir.material_residuals)
+        condition, = activation_restriction_spec("if " + clause, source_name=record.name).conditions
+        self.assertEqual(PublicHistoryQuerySpec("permanent_entered", relation="controller", types_all=("creature",)),
+                         condition.public_state.history_query)
+        self.assertEqual(1, condition.public_state.amount)
+        self.assertEqual(condition.public_state, fixed_public_state_condition(
+            "a creature entered the battlefield under your control this turn", source_name=record.name))
+        for altered in ("last turn", "this combat"):
+            near = replace(record, oracle_text=record.oracle_text.replace("this turn", altered))
+            self.assertTrue(compile_oracle_card(near, capability_registry=self.registry).material_residuals)
+        game = self.session(603637090)
+        self.assertIs(game.engine.card_db, self.db)
+        source = self.add(game.engine, record.name, zone="hand")
+        self.assert_closed(game, source)
+        ability, = [p for p in game.engine.semantics.programs_for_oracle(record.oracle_id)
+                    if CAPABILITY in p.capability_dependencies]
+        self.assertTrue(game.engine.semantic_program_is_current_trusted(ability))
+        self.assertFalse(ability.requires_arbiter)
+        for missing in (CAPABILITY, PUBLIC_HISTORY_QUERY_CAPABILITY):
+            deps = tuple(dep for dep in ability.capability_dependencies if dep != missing)
+            changed = replace(ability, capability_dependencies=deps,
+                              capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+            denied = bind_semantic_program_runtime(changed, capability_registry=self.registry, profile="commander_review")
+            self.assertFalse(denied["strict"])
+            self.assertIn("capability:undeclared_runtime_dependency:" + missing, denied["blockers"])
+
+    def test_creature_entry_restriction_prior_entry_survives_departure_then_resets(self):
+        from runtime_assertion_support import advance_journey_until
+
+        self.use_selected_catalog()
+        game = self.session(603637091)
+        source = self.add(game.engine, "Zhalfirin Decoy")
+        source.acquired_control_turn_count = -1
+        borrowed = self.add(game.engine, "Zhalfirin Decoy", seat="B", ref="borrowed-decoy")
+        steal = self.add(game.engine, "Blind with Anger", zone="hand")
+        target = self.add(game.engine, "Air Elemental", seat="C")
+        tokens = self.add(game.engine, "Raise the Alarm", seat="C", zone="hand")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        creature = self.add(game.engine, "Grizzly Bears", zone="hand")
+        artifact = self.add(game.engine, "Sol Ring", zone="hand")
+        game.state.players["C"].mana_pool.update({"C": 1, "W": 1})
+        game.state.players["B"].mana_pool["U"] = 1
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 5, "G": 1, "R": 1})
+        command = {"action_id": "activate:" + source.ref + ":ab1", "targets": [target.ref], "pay": "auto"}
+
+        def unavailable():
+            self.priority(game, "A")
+            self.assertIsNone(self.offered(game, source, "ab1"))
+            reject_unchanged(self, game, "pilot:A", command)
+            self.assertFalse(game.state.cards[source.object_id].tapped)
+
+        unavailable()
+        self.cast(game, "C", tokens)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(2, sum(c.is_token and c.controller == "C" and c.zone == "battlefield"
+                                for c in game.state.cards.values()))
+        unavailable()
+        self.cast_for(game, "A", artifact, reserve={"C": 4, "G": 1, "R": 1})
+        self.assertIsNone(self.resolve(game))
+        unavailable()
+        self.cast_for(game, "A", creature, reserve={"C": 3, "R": 1})
+        unavailable()
+        self.assertIsNone(self.resolve(game))
+        self.cast(game, "B", bounce, [creature.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("hand", game.state.cards[creature.object_id].zone)
+        game = self.replay(game, load=True)
+        self.assertIs(game.engine.card_db, self.db)
+        self.priority(game, "A")
+        self.assertEqual(command["action_id"], self.offered(game, source, "ab1")["id"])
+        # The earlier creature is gone before A gains this second Decoy.
+        self.cast(game, "A", steal, [borrowed.ref])
+        self.assertIsNone(self.resolve(game))
+        self.priority(game, "A")
+        current = game.state.cards[borrowed.object_id]
+        self.assertEqual(("B", "A"), (current.owner, current.controller))
+        borrowed_offer = self.offered(game, current, "ab1")
+        scenario.accepted_action(self, game.act, "pilot:A", {**command, "action_id": borrowed_offer["id"]})
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(game.state.cards[target.object_id].tapped)
+        self.assertFalse(game.state.cards[source.object_id].tapped)
+        advance_journey_until(self, game, lambda s: s.state.active_player == "B" and s.state.phase == "precombat_main")
+        unavailable()
+        self.replay(game, load=True)
+
+    def test_creature_entry_restriction_self_haste_tap_and_target_revalidation(self):
+        self.use_selected_catalog()
+        for index, answer in enumerate(("sick", "source", "target")):
+            with self.subTest(answer=answer):
+                game = self.session(603637092 + index)
+                source = self.add(game.engine, "Zhalfirin Decoy", zone="hand")
+                target = self.add(game.engine, "Grizzly Bears", seat="B")
+                land = self.add(game.engine, "Island", seat="B")
+                bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+                private = self.add(game.engine, "Counterspell", seat="D", zone="hand", ref="decoy-private")
+                if answer != "sick":
+                    self.add(game.engine, "Fervor")
+                scenario.prepare_checkpoint(self, game, source, mana={"W": 1, "C": 1})
+                self.cast(game, "A", source)
+                self.assertIsNone(self.resolve(game))
+                self.priority(game, "A")
+                live = game.state.cards[source.object_id]
+                command = {"action_id": "activate:" + live.ref + ":ab1", "targets": [target.ref], "pay": "auto"}
+                offer = self.offered(game, live, "ab1")
+                if answer == "sick":
+                    self.assertIsNone(offer)
+                    reject_unchanged(self, game, "pilot:A", command)
+                    self.assertFalse(game.state.cards[source.object_id].tapped)
+                    continue
+                self.assertEqual(command["action_id"], offer["id"])
+                self.assertIn(target.ref, offer["target_schema"]["legal_refs"])
+                self.assertNotIn(land.ref, offer["target_schema"]["legal_refs"])
+                reject_unchanged(self, game, "pilot:B", command)
+                reject_unchanged(self, game, "pilot:A", {**command, "action_id": "activate:" + target.ref + ":ab1"})
+                for refs in ([], [land.ref], [target.ref, live.ref]):
+                    reject_unchanged(self, game, "pilot:A", {**command, "targets": refs})
+                scenario.accepted_action(self, game.act, "pilot:A", command)
+                self.assertTrue(game.state.cards[source.object_id].tapped)
+                self.assertFalse(game.state.cards[target.object_id].tapped)
+                self.assertEqual(source.object_id, game.state.stack[-1].source_object_id)
+                self.cast(game, "B", bounce, [live.ref if answer == "source" else target.ref])
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                if answer == "source":
+                    self.assertEqual("hand", game.state.cards[source.object_id].zone)
+                    self.assertTrue(game.state.cards[target.object_id].tapped)
+                else:
+                    self.assertEqual("hand", game.state.cards[target.object_id].zone)
+                    self.assertFalse(game.state.cards[target.object_id].tapped)
+                    self.assertTrue(game.state.cards[source.object_id].tapped)
+                for viewer in ("pilot:A", "pilot:B", "pilot:C", "spectator"):
+                    self.assertNotIn(private.ref, json.dumps(game.packet(viewer, full=True)))
+                self.assertIn(private.ref, json.dumps(game.packet("pilot:D", full=True)))
+                self.replay(game, load=True)
 
     def test_printed_two_use_creature_activations_pay_twice_and_reject_the_third(self):
         names = ("Fire-Belly Changeling", "Roterothopter", "Vampire Bats", "Phyrexian Battleflies", "Pit Imp")
