@@ -6,6 +6,80 @@
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
+          "Compiled card program node gated by trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_63_all_cards_exact_with_caps, test_p2_wire_sa_63_fail_closed_without_caps_or_none, test_p2_wire_sa_63_rulings_angelic_aberration."
+        ],
+        "summary": "Hub-verified P2 wiring capability trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens (P2_wire_sa_63_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "combat.attack.vigilance",
+        "combat.block.flying",
+        "token.creation.fixed_definition",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (combat.attack.vigilance, combat.block.flying, token.creation.fixed_definition, trigger.event.normalized_zone_change, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_63_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.sa_57_70",
+        "quorune.rules.p2_sa_63.is_angelic_aberration_sacrifice_eligible",
+        "quorune.rules.p2_sa_63.resolve_angelic_aberration_etb"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_63_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_sa_63_rulings_angelic_aberration"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_sa_63_rulings_angelic_aberration"
+      ],
+      "negative_tests": [
+        "test_p2_wire_sa_63_fail_closed_without_caps_or_none"
+      ],
+      "official_rules": [
+        "603.2",
+        "701.21a",
+        "111.1",
+        "208.4",
+        "208.4b"
+      ],
+      "positive_tests": [
+        "test_p2_wire_sa_63_all_cards_exact_with_caps",
+        "test_p2_wire_sa_63_rulings_angelic_aberration"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_sa_63_fail_closed_without_caps_or_none"
+      ],
+      "replay_tests": [
+        "test_p2_wire_sa_63_all_cards_exact_with_caps",
+        "test_p2_wire_sa_63_rulings_angelic_aberration"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
           "Compiled card program node gated by trigger.etb.secret_opponent_reveal_exile_attacker and its trusted dependencies."
         ],
         "outputs": [
@@ -4681,12 +4755,14 @@
           "Ignored dice occurrences"
         ],
         "inputs": [
-          "The finalized retained occurrence and the observer's current controller and battlefield incarnation"
+          "The finalized retained occurrence and the observer's current controller and battlefield incarnation",
+          "The controller's single roll instruction after replacement choices and ignored dice are settled"
         ],
         "outputs": [
-          "One queued source-counter trigger for each matching observer"
+          "One queued source-counter trigger for each matching observer",
+          "One trigger for fixed creature token creation, with separate creation and intrinsic keyword authorities, including the 1/1 blue Faerie Dragon with flying"
         ],
-        "summary": "One retained dice occurrence triggers an exact source-bound counter for each matching controller observer. One exact Class-scoped observer applies a controlled target's temporary stats and menace to the retained declaration."
+        "summary": "A retained numeric occurrence supports the source counter or the Class-scoped temporary stats and menace. The separate fixed-token observer triggers once per qualifying roll instruction for its current controller, regardless of how many faces were retained."
       },
       "blockers": [],
       "dependencies": [
@@ -4699,13 +4775,15 @@
       "implementation_components": [
         "quorune.compiler.retained_die_roll.retained_dice_counter_node",
         "quorune.rules.retained_die_roll.retained_dice_runtime_dependencies",
-        "quorune.rules.retained_die_roll.publish_replaced_game_die"
+        "quorune.rules.retained_die_roll.publish_replaced_game_die",
+        "quorune.rules.retained_die_roll.retained_token_dependencies"
       ],
       "implementation_mutation_rationale": "Withdrawing the exact source compiler leaves its original material line residual.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
         "test_native_d6_uses_both_controller_replacements_and_replays_explicit_tie",
-        "test_real_d20_feeds_the_retained_face_to_draw_and_triggers_once"
+        "test_real_d20_feeds_the_retained_face_to_draw_and_triggers_once",
+        "test_multiple_retained_faces_share_one_occurrence_for_the_current_controller"
       ],
       "multiplayer_tests": [
         "test_native_d6_uses_both_controller_replacements_and_replays_explicit_tie",
@@ -4713,7 +4791,8 @@
       ],
       "negative_tests": [
         "test_native_d6_uses_both_controller_replacements_and_replays_explicit_tie",
-        "test_original_closes_replacement_trigger_and_background_with_separate_authority"
+        "test_original_closes_replacement_trigger_and_background_with_separate_authority",
+        "test_retained_token_binds_only_controller_rolls_and_fixed_creation"
       ],
       "official_rules": [
         "400.7",
@@ -4724,7 +4803,8 @@
       "positive_tests": [
         "test_native_d6_uses_both_controller_replacements_and_replays_explicit_tie",
         "test_original_closes_replacement_trigger_and_background_with_separate_authority",
-        "test_real_d20_feeds_the_retained_face_to_draw_and_triggers_once"
+        "test_real_d20_feeds_the_retained_face_to_draw_and_triggers_once",
+        "test_cast_observer_then_resolve_one_flying_token_after_two_extra_dice"
       ],
       "privacy_tests": [],
       "replay_tests": [

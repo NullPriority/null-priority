@@ -6,6 +6,69 @@
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
+          "Stage B verified inputs for spell.unlicensed_disintegration.destroy_and_conditional_damage"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for spell.unlicensed_disintegration.destroy_and_conditional_damage"
+        ],
+        "summary": "Destroy target creature. If you control an artifact, Unlicensed Disintegration deals 3 damage to that creature's controller."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_89.TestUnlicensedDisintegrationP2Sb89.test_destroy_without_artifact_deals_no_damage.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.unlicensed_disintegration.destroy_and_conditional_damage",
+      "implementation_components": [
+        "quorune.semantic_runtime.static_control_03_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_89.TestUnlicensedDisintegrationP2Sb89.test_destroy_with_artifact_deals_3_damage.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_destroy_with_artifact_deals_3_damage",
+        "test_destroy_without_artifact_deals_no_damage",
+        "test_illegal_target_fizzles"
+      ],
+      "multiplayer_tests": [
+        "test_destroy_with_artifact_deals_3_damage"
+      ],
+      "negative_tests": [
+        "test_destroy_without_artifact_deals_no_damage"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_destroy_with_artifact_deals_3_damage"
+      ],
+      "privacy_tests": [
+        "test_destroy_with_artifact_deals_3_damage"
+      ],
+      "replay_tests": [
+        "test_destroy_with_artifact_deals_3_damage"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
           "Stage B verified inputs for spell.unseal_the_necropolis.each_player_mills_three_return_up_to_two_creatures"
         ],
         "outputs": [
@@ -73409,80 +73472,6 @@
         "test_p2_wire_b45_all_cards_exact_with_caps",
         "test_p2_wire_b45_preserves_already_exact_nodes",
         "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_63_all_cards_exact_with_caps, test_p2_wire_sa_63_fail_closed_without_caps_or_none, test_p2_wire_sa_63_rulings_angelic_aberration."
-        ],
-        "summary": "Hub-verified P2 wiring capability trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens (P2_wire_sa_63_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "combat.attack.vigilance",
-        "combat.block.flying",
-        "token.creation.fixed_definition",
-        "trigger.event.normalized_zone_change",
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (combat.attack.vigilance, combat.block.flying, token.creation.fixed_definition, trigger.event.normalized_zone_change, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_63_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_57_70",
-        "quorune.rules.p2_sa_63.is_angelic_aberration_sacrifice_eligible",
-        "quorune.rules.p2_sa_63.resolve_angelic_aberration_etb"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_63_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_sa_63_rulings_angelic_aberration"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_sa_63_rulings_angelic_aberration"
-      ],
-      "negative_tests": [
-        "test_p2_wire_sa_63_fail_closed_without_caps_or_none"
-      ],
-      "official_rules": [
-        "603.2",
-        "701.21a",
-        "111.1",
-        "208.4",
-        "208.4b"
-      ],
-      "positive_tests": [
-        "test_p2_wire_sa_63_all_cards_exact_with_caps",
-        "test_p2_wire_sa_63_rulings_angelic_aberration"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_sa_63_fail_closed_without_caps_or_none"
-      ],
-      "replay_tests": [
-        "test_p2_wire_sa_63_all_cards_exact_with_caps",
-        "test_p2_wire_sa_63_rulings_angelic_aberration"
       ],
       "required_evidence": [
         "positive",
