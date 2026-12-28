@@ -4,6 +4,7 @@ from . import regex_working_set as re
 from ..created_token_counter_model import (
     ANNOUNCED_X_CREATE_AND_WIPE, CREATE_THEN_COUNTER, CREATED_TOKEN_COUNTER_MECHANIC,
     CREATED_TOKEN_WIPE_MECHANIC, validate_announced_x_token_wipe,
+    DISTINCT_ARTIFACT_TOKEN_COUNTER_VERSION,
 )
 from ..query_effect_amount_model import CastXAmountSpec
 from .token_templates import fixed_token_creation_effect_template
@@ -58,13 +59,20 @@ def created_token_counter_effect_template(text,*,source_name,cast_x_available=Fa
     if match is None:return None
     token=fixed_token_creation_effect_template(match['creation'].rstrip(' ,')+'.')
     if token is None or token.target_schema is not None or token.effect.get('quantity')!=1:return None
+    def counter_result(template_id, version, amount):
+        effect = {"op": CREATE_THEN_COUNTER, "schema_version": version,
+                  "controller": "$controller", "source": "$source", "token": dict(token.effect),
+                  "token_mechanics": list(token.mechanics), "amount": amount}
+        return template_id, (effect,), None, (CREATED_TOKEN_COUNTER_MECHANIC, *token.mechanics)
+
     def fixed(body):
         counter=re.fullmatch(r'Put (?P<amount>a|one|two|three|four|five|six|seven|eight|nine|ten|[0-9]+) \+1/\+1 counters? on it\.?',body.strip(),re.I)
         if counter is None:return (None,(),None,())
-        effect={'op':CREATE_THEN_COUNTER,'schema_version':1,'controller':'$controller','source':'$source',
-            'token':dict(token.effect),'token_mechanics':list(token.mechanics),'amount':fixed_number(counter['amount'])}
-        return 'created-token-counter-followup-v1',(effect,),None,(CREATED_TOKEN_COUNTER_MECHANIC,*token.mechanics)
+        return counter_result('created-token-counter-followup-v1', 1, fixed_number(counter['amount']))
     body=match['counter']
+    if re.fullmatch(r"Put X \+1/\+1 counters on it, where X is the number of differently named "
+                    r"artifact tokens you control\.?", body, re.I):
+        return counter_result("created-token-distinct-artifact-names-v1", DISTINCT_ARTIFACT_TOKEN_COUNTER_VERSION, 0)
     equal=re.fullmatch(r'Put a number of \+1/\+1 counters on it equal to (?P<value>.+?)\.?',body,re.I)
     if equal is not None:body='Put X +1/+1 counters on it, where X is '+equal['value']+'.'
     first=fixed(body)

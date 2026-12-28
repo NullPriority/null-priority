@@ -326,6 +326,11 @@ def object_query_result(
     controller = _actual_controller(card, card.zone)
     if variant_setup is not None and card.zone == "command" and kind == "card":
         controller = variant_controller(variant_setup, card.object_id, planes=planes, expected_owner=card.owner)
+    if (not public_rules_names and known_to_actor is True and card.zone == "battlefield"
+            and card.is_token and not card.phased_out and not getattr(card, "face_down", False)):
+        from .carddb_characteristics import public_object_rules_names
+
+        public_rules_names = public_object_rules_names(card, effective)
     return ObjectQueryResult(
         object_id=str(card.object_id),
         logical_object_id=str(card.logical_object_id),
