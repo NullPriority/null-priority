@@ -1427,6 +1427,27 @@
       "operations": [
         "p2_b3_01_the_rani_mark_token"
       ]
+    },
+    {
+      "families": [
+        "F01",
+        "F39"
+      ],
+      "evidence": "Resolve the two announced targets and exchange their rules text for the specified duration. No additional answer is issued.",
+      "operations": [
+        "exchange_text_boxes_duration"
+      ]
+    },
+    {
+      "families": [
+        "F07",
+        "F13",
+        "F34"
+      ],
+      "evidence": "The automatic branches skip an unavailable sacrifice or commit a selected creature. The delegated fixed payment helper offers the optional sacrifice before the monarch transition.",
+      "operations": [
+        "offer_creature_sacrifice_return_monarch"
+      ]
     }
   ]
 }

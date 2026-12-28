@@ -906,6 +906,17 @@ def temporary_play_permission_is_current(
 
     if duration == PRIVATE_OPPONENT_LIBRARY_CAST_DURATION:
         return private_opponent_library_cast_is_current(state, seat, card, permission)
+    return _ordinary_play_duration_is_current(state, seat, card, permission, duration)
+
+
+def _ordinary_play_duration_is_current(
+    state: GameState,
+    seat: str,
+    card: CardInstance,
+    permission: Mapping[str, Any],
+    duration: str | None,
+) -> bool:
+    """Check ordinary expiry only after the source and permitted object pass validation."""
     if duration in {None, ImpulseAccessDuration.END_OF_TURN.value}:
         turn_sequence = permission.get("turn_sequence")
         return (

@@ -389,8 +389,8 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
     return None
 
 
-def _ordered_typed_event_builders():
-    """Keep the original lazy imports and bind the event builders in precedence order."""
+def _early_typed_event_imports():
+    """Load cyclic compiler dependencies once, before resolving the ordered builders."""
     global _LAZY_IMPORTS_EARLY_TYPED_EVENT_NODE
     if _LAZY_IMPORTS_EARLY_TYPED_EVENT_NODE is None:
         from . import (
@@ -439,8 +439,44 @@ def _ordered_typed_event_builders():
         from .indulgent_tormentor import indulgent_tormentor_node
         from .player_draw_mana_tax import player_draw_mana_tax_node
         from .token_copy_templates import source_death_copy_node
-        _LAZY_IMPORTS_EARLY_TYPED_EVENT_NODE = (linked_damage_node, active_turn_second_action_node, casting_player_discard_node, _cast_power_discover, cast_spell_color_counter_node, _class_context_nodes, _conditional_search_templates, _combat_return_search, _departure_land_search, _counter_threshold_reset, off_turn_cast_damage_node, off_turn_cast_draw_node, death_toughness_return_node, entry_death_shrink_node, _fixed_public_multi_event_bindings, first_multicolored_cast_draw_node, other_subtype_entry_counter_node, _hand_entry_templates, landfall_quest_counter_node, grouped_tap_node, night_shift_token_node, noncombat_damage_impulse_node, combat_hit_node, off_turn_opponent_token_node, one_or_more_combat_proliferate_node, opponent_land_prefix_node, opposing_hand_creature_exile_node, ordered_upkeep_power_node, paired_kicker_trigger_node, entry_nonbasic_damage_node, creature_mill_token_node, enlist_scry_node, _qualified_attack_batches, _retained_die_roll, sacrifice_lesser_return_node, sacrifice_source_power_node, source_death_counter_shuffle_node, blocked_extra_combat_node, source_sacrifice_reflexive_search_node, target_announcing_player_damage_node, spreading_plague_node, great_unclean_one_node, indulgent_tormentor_node, player_draw_mana_tax_node, source_death_copy_node)
-    (linked_damage_node, active_turn_second_action_node, casting_player_discard_node, _cast_power_discover, cast_spell_color_counter_node, _class_context_nodes, _conditional_search_templates, _combat_return_search, _departure_land_search, _counter_threshold_reset, off_turn_cast_damage_node, off_turn_cast_draw_node, death_toughness_return_node, entry_death_shrink_node, _fixed_public_multi_event_bindings, first_multicolored_cast_draw_node, other_subtype_entry_counter_node, _hand_entry_templates, landfall_quest_counter_node, grouped_tap_node, night_shift_token_node, noncombat_damage_impulse_node, combat_hit_node, off_turn_opponent_token_node, one_or_more_combat_proliferate_node, opponent_land_prefix_node, opposing_hand_creature_exile_node, ordered_upkeep_power_node, paired_kicker_trigger_node, entry_nonbasic_damage_node, creature_mill_token_node, enlist_scry_node, _qualified_attack_batches, _retained_die_roll, sacrifice_lesser_return_node, sacrifice_source_power_node, source_death_counter_shuffle_node, blocked_extra_combat_node, source_sacrifice_reflexive_search_node, target_announcing_player_damage_node, spreading_plague_node, great_unclean_one_node, indulgent_tormentor_node, player_draw_mana_tax_node, source_death_copy_node) = _LAZY_IMPORTS_EARLY_TYPED_EVENT_NODE
+        _LAZY_IMPORTS_EARLY_TYPED_EVENT_NODE = (
+            linked_damage_node, active_turn_second_action_node, casting_player_discard_node,
+            _cast_power_discover, cast_spell_color_counter_node, _class_context_nodes,
+            _conditional_search_templates, _combat_return_search, _departure_land_search,
+            _counter_threshold_reset, off_turn_cast_damage_node, off_turn_cast_draw_node,
+            death_toughness_return_node, entry_death_shrink_node, _fixed_public_multi_event_bindings,
+            first_multicolored_cast_draw_node, other_subtype_entry_counter_node, _hand_entry_templates,
+            landfall_quest_counter_node, grouped_tap_node, night_shift_token_node,
+            noncombat_damage_impulse_node, combat_hit_node, off_turn_opponent_token_node,
+            one_or_more_combat_proliferate_node, opponent_land_prefix_node, opposing_hand_creature_exile_node,
+            ordered_upkeep_power_node, paired_kicker_trigger_node, entry_nonbasic_damage_node,
+            creature_mill_token_node, enlist_scry_node, _qualified_attack_batches, _retained_die_roll,
+            sacrifice_lesser_return_node, sacrifice_source_power_node, source_death_counter_shuffle_node,
+            blocked_extra_combat_node, source_sacrifice_reflexive_search_node,
+            target_announcing_player_damage_node, spreading_plague_node, great_unclean_one_node,
+            indulgent_tormentor_node, player_draw_mana_tax_node, source_death_copy_node,
+        )
+    return _LAZY_IMPORTS_EARLY_TYPED_EVENT_NODE
+
+
+def _ordered_typed_event_builders():
+    """Bind the lazy event builders in precedence order."""
+    (
+        linked_damage_node, active_turn_second_action_node, casting_player_discard_node, _cast_power_discover,
+        cast_spell_color_counter_node, _class_context_nodes, _conditional_search_templates,
+        _combat_return_search, _departure_land_search, _counter_threshold_reset, off_turn_cast_damage_node,
+        off_turn_cast_draw_node, death_toughness_return_node, entry_death_shrink_node,
+        _fixed_public_multi_event_bindings, first_multicolored_cast_draw_node, other_subtype_entry_counter_node,
+        _hand_entry_templates, landfall_quest_counter_node, grouped_tap_node, night_shift_token_node,
+        noncombat_damage_impulse_node, combat_hit_node, off_turn_opponent_token_node,
+        one_or_more_combat_proliferate_node, opponent_land_prefix_node, opposing_hand_creature_exile_node,
+        ordered_upkeep_power_node, paired_kicker_trigger_node, entry_nonbasic_damage_node,
+        creature_mill_token_node, enlist_scry_node, _qualified_attack_batches, _retained_die_roll,
+        sacrifice_lesser_return_node, sacrifice_source_power_node, source_death_counter_shuffle_node,
+        blocked_extra_combat_node, source_sacrifice_reflexive_search_node, target_announcing_player_damage_node,
+        spreading_plague_node, great_unclean_one_node, indulgent_tormentor_node, player_draw_mana_tax_node,
+        source_death_copy_node,
+    ) = _early_typed_event_imports()
     cast_creature_discover_node = _cast_power_discover.cast_creature_discover_node
     treasure_paid_cast_node = _class_context_nodes.treasure_paid_cast_node
     repeat_plains_search_entry_node = _conditional_search_templates.repeat_plains_search_entry_node

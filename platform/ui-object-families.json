@@ -2597,6 +2597,29 @@
       "operations": [
         "enter_counted_creature_prefix"
       ]
+    },
+    {
+      "families": [
+        "F01",
+        "F14",
+        "F20"
+      ],
+      "evidence": "After the reveal, the controlling player may keep the original targets or submit replacements through the issued target assignment.",
+      "operations": [
+        "greatest_reveal_target_change"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F14",
+        "F19",
+        "F23"
+      ],
+      "evidence": "The actor privately selects a hand card. A second player guesses whether its mana value exceeds four. The final stage uses the issued cast or decline options.",
+      "operations": [
+        "hidden_hand_guess"
+      ]
     }
   ]
 }

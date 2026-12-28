@@ -50,6 +50,25 @@ def record(
 
 
 class FixedDirectTargetCompilerTests(unittest.TestCase):
+    def test_tapped_nonland_requires_the_exact_defending_player_role(self):
+        from dataclasses import replace
+        from quorune.object_predicate import PermanentStatePredicateSpec
+
+        spec = DirectPermanentTargetSpec(
+            types_none=("land",), controller_seat="$context.defending_player",
+            state_predicate=PermanentStatePredicateSpec(tapped=True),
+        )
+        self.assertEqual(spec, DirectPermanentTargetSpec.from_target_schema(spec.to_target_schema()))
+        for change in (
+            {"types_none": ()},
+            {"controller_seat": None},
+            {"source_exclusion": True},
+            {"state_predicate": PermanentStatePredicateSpec(tapped=False)},
+            {"state_predicate": PermanentStatePredicateSpec(tapped=True, entered_this_turn=True)},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                replace(spec, **change)
+
     def test_flying_qualifies_only_the_creature_in_the_three_alternative_target(self):
         from quorune.target_characteristics import TargetCharacteristicSnapshot
 

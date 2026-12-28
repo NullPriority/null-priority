@@ -280,6 +280,36 @@ def _begin_attack_event_discovery(engine, event, trigger_batch):
     return sources, (*declaration_refs, *append_entry_next_attack_untap(engine, event, trigger_batch))
 
 
+def _declared_attacker_contexts(engine, members):
+    """Capture conditional attack facts while each declared incarnation is still present."""
+    from .rules.qualified_attacks import (
+        NO_OTHER_DINOSAUR_CAPABILITY, NO_OTHER_DINOSAUR_FIELD,
+        attack_characteristic_context, controlled_dinosaur_ids,
+    )
+    from .saddle import is_saddled
+
+    characteristic_contexts = {}
+    observe_dinosaurs = any(
+        NO_OTHER_DINOSAUR_CAPABILITY in program.capability_dependencies
+        for program in engine.semantics.programs_for_event("creature.attacks")
+    )
+    dinosaur_ids = {}
+    saddled_attackers = set()
+    for member, _recipient in members:
+        card = engine.state.cards.get(member.object_id)
+        if card is None or (card.ref, card.logical_object_id) != (member.reference, member.logical_object_id):
+            raise AttackTransitionError("A declared attacker changed incarnation during capture")
+        characteristic_contexts[member.object_id] = attack_characteristic_context(engine, card)
+        if observe_dinosaurs:
+            if card.controller not in dinosaur_ids:
+                dinosaur_ids[card.controller] = controlled_dinosaur_ids(engine, card.controller)
+            if not dinosaur_ids[card.controller].difference((card.object_id,)):
+                characteristic_contexts[member.object_id][NO_OTHER_DINOSAUR_FIELD] = True
+        if is_saddled(card):
+            saddled_attackers.add(member.object_id)
+    return characteristic_contexts, saddled_attackers
+
+
 def attack_transition_stack_items(engine: Any) -> tuple[Any, ...]:
     """Seal the attack declaration and return its represented stack items."""
 
@@ -289,17 +319,11 @@ def attack_transition_stack_items(engine: Any) -> tuple[Any, ...]:
         if event is None:
             return ()
         from .rules.attack_batches import declared_attack_groups, direct_player_attack_facts, seal_attack_declaration
-        from .rules.qualified_attacks import attack_characteristic_context
-        from .saddle import SADDLED_ATTACK_FIELD, is_saddled
+        from .saddle import SADDLED_ATTACK_FIELD
 
         groups = declared_attack_groups(event)
         members = tuple(groups.members())
         monarch = engine.state.monarch
-        characteristic_contexts = {}
-        from .rules.qualified_attacks import (
-            NO_OTHER_DINOSAUR_CAPABILITY, NO_OTHER_DINOSAUR_FIELD, controlled_dinosaur_ids,
-        )
-
         from .rules.attack_batches import attacks_current_monarch
         from .rules.monarch_capability_shapes import EQUIPMENT_MONARCH_CAPABILITY, MONARCH_ATTACK_FIELD
 
@@ -307,24 +331,7 @@ def attack_transition_stack_items(engine: Any) -> tuple[Any, ...]:
             EQUIPMENT_MONARCH_CAPABILITY in program.capability_dependencies
             for program in engine.semantics.programs_for_event("creature.attacks")
         )
-        observe_dinosaurs = any(
-            NO_OTHER_DINOSAUR_CAPABILITY in program.capability_dependencies
-            for program in engine.semantics.programs_for_event("creature.attacks")
-        )
-        dinosaur_ids = {}
-        saddled_attackers = set()
-        for member, _recipient in members:
-            card = engine.state.cards.get(member.object_id)
-            if card is None or (card.ref, card.logical_object_id) != (member.reference, member.logical_object_id):
-                raise AttackTransitionError("A declared attacker changed incarnation during capture")
-            characteristic_contexts[member.object_id] = attack_characteristic_context(engine, card)
-            if observe_dinosaurs:
-                if card.controller not in dinosaur_ids:
-                    dinosaur_ids[card.controller] = controlled_dinosaur_ids(engine, card.controller)
-                if not dinosaur_ids[card.controller].difference((card.object_id,)):
-                    characteristic_contexts[member.object_id][NO_OTHER_DINOSAUR_FIELD] = True
-            if is_saddled(card):
-                saddled_attackers.add(member.object_id)
+        characteristic_contexts, saddled_attackers = _declared_attacker_contexts(engine, members)
         occurrences = derive_attack_keyword_trigger_occurrences(event)
         mentor_occurrences = derive_mentor_trigger_occurrences(event)
         counter_occurrences = derive_attack_counter_trigger_occurrences(

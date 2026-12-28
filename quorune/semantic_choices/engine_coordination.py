@@ -182,6 +182,15 @@ def _require_round_responder(handler, continuation, decision):
         raise GameRuleError("Only the current round participant may answer")
 
 
+def _preparation_draw_request(handler, intents):
+    """Only a single typed draw can leave preparation for the draw coordinator."""
+    # Multi-intent preparations such as explore commit each intent in order.
+    if len(intents) != 1:
+        return None
+    plan = IntentPlan(operation=handler.operation, handler_id=handler.handler_id, intents=intents)
+    return prepare_draw_resolution(plan, ())
+
+
 class SemanticChoiceCoordinationMixin(
     SemanticChoiceCandidateQueryMixin,
     SemanticChoiceFactsQueryMixin,
@@ -568,25 +577,7 @@ class SemanticChoiceCoordinationMixin(
             ),
         )
         preparation_intents = tuple(preparation.preparation_intents)
-        # Only a single typed draw intent needs to leave this immediate
-        # preparation path for the replacement-aware draw coordinator.  Other
-        # preparations may intentionally be an ordered sequence (for example,
-        # explore reveals a card and then moves it); each of those intents is
-        # still committed separately below.
-        preparation_plan = (
-            IntentPlan(
-                operation=handler.operation,
-                handler_id=handler.handler_id,
-                intents=preparation_intents,
-            )
-            if len(preparation_intents) == 1
-            else None
-        )
-        draw_request = (
-            prepare_draw_resolution(preparation_plan, ())
-            if preparation_plan is not None
-            else None
-        )
+        draw_request = _preparation_draw_request(handler, preparation_intents)
         if draw_request is not None and draw_request.current is not None:
             if preparation.request is not None or preparation.auto_continue is None:
                 raise GameRuleError(

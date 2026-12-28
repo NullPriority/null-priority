@@ -1372,6 +1372,60 @@
       "operations": [
         "choose_creature_mana_parity_exile"
       ]
+    },
+    {
+      "families": [
+        "F02",
+        "F11"
+      ],
+      "evidence": "The controller submits one map entry per listed donor. Each value must identify an eligible nonland permanent of that donor. The recipient follows from seating.",
+      "operations": [
+        "choose_directional_donations"
+      ]
+    },
+    {
+      "families": [
+        "F35",
+        "F38",
+        "F42"
+      ],
+      "evidence": "The chapter captures the matching creature identities for the keyword grant and any counters. Its local automatic preparation import leaves discovery unclassified. No direct selection is issued.",
+      "operations": [
+        "grant_saga_creature_cohort"
+      ]
+    },
+    {
+      "families": [
+        "F07",
+        "F19",
+        "F40",
+        "F41"
+      ],
+      "evidence": "Offer one eligible linked Hero or noncreature spell for casting without its mana cost, or decline. The prepared cast options bound the selection.",
+      "operations": [
+        "offer_one_concealed_linked_spell"
+      ]
+    },
+    {
+      "families": [
+        "F07",
+        "F14",
+        "F20"
+      ],
+      "evidence": "Choose reveal or decline for the top library card. The answer controls the reveal before the copy effect.",
+      "operations": [
+        "offer_revealed_top_copy"
+      ]
+    },
+    {
+      "families": [
+        "F05"
+      ],
+      "evidence": "Choose one issued sector value. The server determines which creatures are in that sector for destruction or counters.",
+      "operations": [
+        "sector_destroy_creatures",
+        "sector_put_plus_one"
+      ]
     }
   ]
 }

@@ -272,6 +272,10 @@ def _validate_public_state_predicate(
         return
     if not isinstance(state, PermanentStatePredicateSpec):
         raise ValueError("Direct permanent public-state predicate must be typed")
+    if (state == PermanentStatePredicateSpec(tapped=True)
+            and replace(spec, state_predicate=None) == DirectPermanentTargetSpec(
+                types_none=("land",), controller_seat="$context.defending_player")):
+        return
     if state.face_down is True:
         if replace(spec, state_predicate=None) != DirectPermanentTargetSpec(types_any=("creature",)):
             raise ValueError("Face-down status requires the unqualified creature target")
