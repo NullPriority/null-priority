@@ -1,4 +1,4 @@
-"""Opponent-wide combat requirement to attack the controller or a planeswalker they control."""
+"""One attack per opponent if able, optionally against a specified defending side."""
 
 from ..combat_constraints import DeclarationRequirement
 from ..team import TeamLedger
@@ -14,6 +14,10 @@ EVENT = "combat.declaration.requirement"
 EFFECT = {"op": "opponent_must_attack_controller_or_planeswalker", "version": 1}
 DEPENDENCIES = (CAPABILITY, "combat.declaration.typed_components")
 _TEXT = "each opponent must attack you or a planeswalker you control with at least one creature each combat if able."
+ANY_DEFENDER_TEXT = "each opponent must attack with at least one creature each combat if able."
+ANY_DEFENDER_TEMPLATE = "opponent-must-attack-any-defender-v1"
+ANY_DEFENDER_EFFECT = {"op": "opponent_must_attack_any_defender", "version": 1}
+ANY_DEFENDER_DEPENDENCIES = ("combat.declaration.typed_components",)
 
 
 def matches_opponent_must_attack_line(material_line: str) -> bool:
@@ -23,17 +27,21 @@ def matches_opponent_must_attack_line(material_line: str) -> bool:
 def opponent_must_attack_node(
     *, node_id, line, material_line, span, capability_registry, capability_profile, residuals,
 ):
+    from ..compiler.oracle_source_text import without_ability_word_label
+
+    body = without_ability_word_label(material_line)
+    any_defender = body is not None and matches_normalized_rule_line(body, ANY_DEFENDER_TEXT)
     return combat_attack_requirement_node(
         node_id=node_id,
         line=line,
-        material_line=material_line,
+        material_line=body if any_defender else material_line,
         span=span,
-        expected_text=_TEXT,
-        dependencies=DEPENDENCIES,
+        expected_text=ANY_DEFENDER_TEXT if any_defender else _TEXT,
+        dependencies=ANY_DEFENDER_DEPENDENCIES if any_defender else DEPENDENCIES,
         reason="Opponent-wide attack requirement depends on untrusted capability contracts",
-        template_id=TEMPLATE,
+        template_id=ANY_DEFENDER_TEMPLATE if any_defender else TEMPLATE,
         event=EVENT,
-        effect=EFFECT,
+        effect=ANY_DEFENDER_EFFECT if any_defender else EFFECT,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
         residuals=residuals,
@@ -58,17 +66,21 @@ def opponent_must_attack_player_requirements(
     )
     for source in sources:
         controller = source.controller
-        if controller not in active_seats or not source_has_trusted_battlefield_capability(
-            host, source, event=EVENT, capability=CAPABILITY,
-        ):
+        if controller not in active_seats:
             continue
         if not any(ledger.are_opponents(controller, seat) for seat in attacking_seats):
+            continue
+        directed = source_has_trusted_battlefield_capability(host, source, event=EVENT, capability=CAPABILITY)
+        unrestricted = source_has_trusted_battlefield_capability(
+            host, source, event=EVENT, capability=ANY_DEFENDER_DEPENDENCIES[0], template=ANY_DEFENDER_TEMPLATE,
+        )
+        if not (directed or unrestricted):
             continue
         planeswalkers = sorted(
             card.ref for card in host.state.cards.values()
             if card.zone == "battlefield" and not card.phased_out and card.controller == controller
             and "planeswalker" in host._type_parts(str(host._effective_card_data(card).get("type_line") or ""))[0]
-        )
+        ) if directed else ()
         # A shared declaration still owes one attack per opposing player.
         for seat in attacking_seats:
             if not ledger.are_opponents(controller, seat):
@@ -76,6 +88,15 @@ def opponent_must_attack_player_requirements(
             variables = (tuple(sorted(domains)) if len(attacking_seats) == 1 else
                          tuple(card.ref for card in sources if card.controller == seat and card.ref in domains))
             allowed = {option for ref in variables for option in domains[ref]}
+            if unrestricted and allowed:
+                result.append(DeclarationRequirement(
+                    requirement_id=f"opponent-must-attack-any:{source.logical_object_id}:{controller}:{seat}",
+                    kind="option_used_in", options=tuple(sorted(allowed)),
+                    variables=variables if len(attacking_seats) > 1 else (),
+                    label=f"{seat} must attack with at least one creature if able.",
+                ))
+            if not directed:
+                continue
             options = tuple(opt for opt in (controller, *planeswalkers) if opt in allowed)
             if options:
                 result.append(DeclarationRequirement(

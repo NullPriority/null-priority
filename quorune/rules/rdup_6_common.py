@@ -91,12 +91,13 @@ def _attack_contracts():
 
     return (
         (minimum.TEMPLATE, minimum.EFFECT, minimum.DEPENDENCIES),
+        (minimum.ANY_DEFENDER_TEMPLATE, minimum.ANY_DEFENDER_EFFECT, minimum.ANY_DEFENDER_DEPENDENCIES),
         (together.WARS_TOLL_ATTACK_TEMPLATE, together.WARS_TOLL_ATTACK_EFFECT, together.WARS_TOLL_ATTACK_DEPENDENCIES),
     )
 
 
 def static_attack_declaration(node):
-    """Lower these two static requirements as live declarations, never stack instructions."""
+    """Lower static requirements as live declarations, never stack instructions."""
     if node.kind != "static_ability" or node.event != "combat.declaration.requirement":
         return False
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
@@ -127,7 +128,7 @@ def attack_declaration_dependencies(program):
     raise ValueError("Unknown opponent attack declaration")
 
 
-def source_has_trusted_battlefield_capability(host, card, *, event, capability):
+def source_has_trusted_battlefield_capability(host, card, *, event, capability, template=None):
     """A source must still have this ability after layer six."""
     semantics = getattr(host, "semantics", None)
     if semantics is None:
@@ -135,6 +136,7 @@ def source_has_trusted_battlefield_capability(host, card, *, event, capability):
     for program in semantics.programs_for_oracle(getattr(card, "oracle_id", None) or ""):
         if (program.event == event and program.active_zone == "battlefield"
                 and capability in program.capability_dependencies
+                and (template is None or program.provenance.get("template_id") == template)
                 and host.semantic_program_is_current_trusted(program)
                 and program.key in host._effective_static_component_keys(card)):
             return True
