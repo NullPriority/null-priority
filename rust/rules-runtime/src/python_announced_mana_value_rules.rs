@@ -23,6 +23,7 @@ enum Scope {
     Distinct,
     ActivationArtifact,
     ActivationArtifactOrCreature,
+    ActivationNonblackCreature,
     ActivationGraveyard,
     Saga,
     Energy,
@@ -40,6 +41,7 @@ impl Scope {
             Self::Distinct => "_DISTINCT_OWN_GRAVEYARD_X_LIMIT",
             Self::ActivationArtifact => "_ACTIVATION_X_EQUAL",
             Self::ActivationArtifactOrCreature => "_ACTIVATION_ARTIFACT_OR_CREATURE_X_EQUAL",
+            Self::ActivationNonblackCreature => "_ACTIVATION_NONBLACK_CREATURE_X_EQUAL",
             Self::ActivationGraveyard => "_ACTIVATION_GRAVEYARD_X_LIMIT",
             Self::Saga => "_ACTIVATION_SAGA_X_EQUAL",
             Self::Energy => "ENERGY_REANIMATION_X_EQUAL",
@@ -59,6 +61,7 @@ impl Scope {
             self,
             Self::ActivationArtifact
                 | Self::ActivationArtifactOrCreature
+                | Self::ActivationNonblackCreature
                 | Self::ActivationGraveyard
                 | Self::Saga
                 | Self::Energy
@@ -70,12 +73,15 @@ impl Scope {
             Self::Named => (COUNTER, "exact_named_counter_bounce_price", false),
             Self::Energy => (ENERGY, "exact_energy_reanimation_price", true),
             Self::Saga => (OWNER, "exact_saga_return_x_activation_price", true),
+            Self::ActivationNonblackCreature => {
+                (OWNER, "exact_nonblack_creature_destruction_price", false)
+            }
             Self::ActivationGraveyard => (OWNER, "exact_land_return_x_activation_price", true),
             _ => (OWNER, "exact_artifact_destruction_price", false),
         }
     }
 }
-const SCOPES: [Scope; 13] = [
+const SCOPES: [Scope; 14] = [
     Scope::Cast,
     Scope::CastEqual,
     Scope::CastCreatureEqual,
@@ -84,6 +90,7 @@ const SCOPES: [Scope; 13] = [
     Scope::Distinct,
     Scope::ActivationArtifact,
     Scope::ActivationArtifactOrCreature,
+    Scope::ActivationNonblackCreature,
     Scope::ActivationGraveyard,
     Scope::Saga,
     Scope::Energy,
@@ -151,8 +158,13 @@ fn identical_price(value: &Value<'_>, name: &str) -> PyResult<bool> {
     if !value.is_instance_of::<PyDict>() {
         return Ok(false);
     }
-    let expected = copy(&own(py, "_ARTIFACT_DESTROY_PRICE")?)?;
-    if name != "artifact" {
+    let template = if name == "nonblack_creature" {
+        "_NONBLACK_CREATURE_DESTROY_PRICE"
+    } else {
+        "_ARTIFACT_DESTROY_PRICE"
+    };
+    let expected = copy(&own(py, template)?)?;
+    if !matches!(name, "artifact" | "nonblack_creature") {
         let timing = value.call_method1("pop", ("public_activation", py.None()))?;
         if !timing.is_none() {
             let owner = "quorune.activation_condition_model";
@@ -316,6 +328,7 @@ fn bound<'py>(schema: &Value<'py>, x: &Value<'py>, activation: bool) -> PyResult
         Scope::CastEqual
         | Scope::CastCreatureEqual
         | Scope::ActivationArtifact
+        | Scope::ActivationNonblackCreature
         | Scope::ActivationArtifactOrCreature => {
             let direct = "quorune.compiler.direct_target";
             let expected = if scope == Scope::CastEqual {
@@ -334,6 +347,15 @@ fn bound<'py>(schema: &Value<'py>, x: &Value<'py>, activation: bool) -> PyResult
                     (),
                     Some(&fields!(py,"types_any"=>("creature",))),
                 )?
+            } else if scope == Scope::ActivationNonblackCreature {
+                call(
+                    py,
+                    direct,
+                    "DirectPermanentTargetSpec",
+                    (),
+                    Some(&fields!(py,"types_any"=>("creature",),"colors_none"=>("B",))),
+                )?
+                .call_method0("to_target_schema")?
             } else if scope == Scope::ActivationArtifactOrCreature {
                 call(
                     py,
@@ -361,6 +383,8 @@ fn bound<'py>(schema: &Value<'py>, x: &Value<'py>, activation: bool) -> PyResult
                     "Announced cast equality requires exactly one creature"
                 } else if scope == Scope::ActivationArtifactOrCreature {
                     "Announced activation X requires one artifact or creature"
+                } else if scope == Scope::ActivationNonblackCreature {
+                    "Announced activation X requires one nonblack creature"
                 } else {
                     "Announced activation X requires one noncreature artifact"
                 }));
@@ -450,6 +474,7 @@ fn declare<'py>(fixed: &Value<'py>, scope: Scope) -> PyResult<Value<'py>> {
     let declared = copy(fixed)?;
     let field = if scope == Scope::ActivationArtifact
         || scope == Scope::ActivationArtifactOrCreature
+        || scope == Scope::ActivationNonblackCreature
         || scope.cast_equality()
     {
         "mana_value"
@@ -459,7 +484,9 @@ fn declare<'py>(fixed: &Value<'py>, scope: Scope) -> PyResult<Value<'py>> {
     let sample = declared.call_method1("pop", (field, py.None()))?;
     if !scope.cast_equality() && (declared.contains(LIMIT)? || !int(&sample) || sample.lt(0)?) {
         let failure = match scope {
-            Scope::ActivationArtifact | Scope::ActivationArtifactOrCreature => {
+            Scope::ActivationArtifact
+            | Scope::ActivationArtifactOrCreature
+            | Scope::ActivationNonblackCreature => {
                 "Announced activation X needs one exact mana-value target"
             }
             Scope::Cast => "An announced mana-value limit needs a closed fixed upper bound",
@@ -503,9 +530,11 @@ fn derived_caps<'py>(schema: &Value<'py>) -> PyResult<Value<'py>> {
             "ACTIVATION_GRAVEYARD_MANA_VALUE_CAPABILITY"
         }
         Some(Scope::Energy) => "ENERGY_REANIMATION_CAPABILITY",
-        Some(Scope::ActivationArtifact | Scope::ActivationArtifactOrCreature) => {
-            "ANNOUNCED_ACTIVATION_X_CAPABILITY"
-        }
+        Some(
+            Scope::ActivationArtifact
+            | Scope::ActivationArtifactOrCreature
+            | Scope::ActivationNonblackCreature,
+        ) => "ANNOUNCED_ACTIVATION_X_CAPABILITY",
         Some(Scope::OwnCreature) => "OWN_GRAVEYARD_MANA_VALUE_CAPABILITY",
         _ => "ANNOUNCED_MANA_VALUE_TARGET_CAPABILITY",
     };
@@ -786,11 +815,15 @@ fn project_target<'py>(
             }
             (reanimation, "fixed_target_reanimation_node_capabilities")
         }
-        Scope::ActivationArtifact | Scope::ActivationArtifactOrCreature => {
+        Scope::ActivationArtifact
+        | Scope::ActivationArtifactOrCreature
+        | Scope::ActivationNonblackCreature => {
             if !item.eq(fields!(py,"op"=>"destroy","card"=>"$target.0"))? {
-                return Err(invalid(
-                    "The announced activation target needs its exact artifact destruction result",
-                ));
+                return Err(invalid(if scope == Scope::ActivationNonblackCreature {
+                    "The announced activation target needs its exact nonblack creature destruction result"
+                } else {
+                    "The announced activation target needs its exact artifact destruction result"
+                }));
             }
             (node_shapes, "targeted_destruction_node_capabilities")
         }
