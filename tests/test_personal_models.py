@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from base64 import b64decode, b64encode
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
@@ -98,6 +99,214 @@ class PersonalModelTests(TestCase):
         code = self.tool("connect")["confirmation_code"]
         response = self.client.post(path, headers=self.browser, json={"code": code})
         self.assertEqual(200, response.status_code)
+
+    def pair_as(self, browser):
+        setup = self.client.post(_BASE, headers=browser, json={"name": "Player model"})
+        self.assertEqual(200, setup.status_code)
+        model = _auth(setup.json()["credential"])
+        result = self.rpc("tools/call", {"name": "connect", "arguments": {}}, model)
+        code = json.loads(result.json()["result"]["content"][0]["text"])["confirmation_code"]
+        confirmed = self.client.post(_BASE + "/" + setup.json()["id"] + "/confirm", headers=browser, json={"code": code})
+        self.assertEqual(200, confirmed.status_code)
+        return model
+
+    def lobby(self, count=2):
+        room, invite = self.store.create_room(self.owner, seed=17, player_count=count, visibility="invite")
+        self.store.join_room(self.other, invite_code=invite, seat="B")
+        return room["room_id"], invite
+
+    def delegate(self, browser, room_id, seat, deck):
+        return self.client.post(_BASE + "/seats", headers=browser, json={
+            "room_id": room_id, "seat": seat, "deck_id": deck, "replace_own_seat": True,
+        })
+
+    def test_two_players_pilot_distinct_private_seats_and_cannot_read_each_others_offers(self):
+        host_model = self.pair_as(self.browser)
+        player_model = self.pair_as(self.friend)
+        room, _ = self.lobby()
+        first = self.delegate(self.browser, room, "A", self.save(self.owner))
+        second = self.delegate(self.friend, room, "B", self.save(self.other))
+        self.assertEqual(200, first.status_code, first.text)
+        self.assertEqual(200, second.status_code, second.text)
+        host_view = self.store.room(room, self.owner)
+        other_view = self.store.room(room, self.other)
+        self.assertTrue(other_view["spectator"])
+        for view, mine in ((host_view, 0), (other_view, 1)):
+            self.assertTrue(view["seats"][mine]["personal_mine"])
+            self.assertTrue(view["seats"][mine]["personal_delegated"])
+            foreign = view["seats"][1 - mine]
+            self.assertNotIn("personal_mine", foreign)
+            self.assertNotIn("deck_list_fingerprint", foreign["deck"] or {})
+            self.assertNotIn("previous_deck", json.dumps(view))
+            self.assertNotIn("assignment", json.dumps(view))
+        start = self.client.post("/api/v1/rooms/" + room + "/start", headers=self.browser, json={"first_player": "B"})
+        self.assertEqual(200, start.status_code, start.text)
+        game = start.json()["game_id"]
+        self.assertEqual({}, self.store.game_codex_seats(game))
+        self.assertEqual("spectator", self.store.game_membership(game, self.other)["role"])
+        self.assertIsNone(self.store.game_membership(game, self.other)["seat"])
+        from server.ai_match_history import _history, _winning_deck
+        history = _history(self.store, self.store.path.parent, self.other, None, 1, verify_availability=False)
+        self.assertEqual([game], [match["game_id"] for match in history["matches"]])
+        with self.store._connection() as db:
+            winning = db.execute("""
+                SELECT c.room_id, r.owner_guest_id, c.model AS winning_model, c.source_deck_id,
+                       d.deck_id AS winning_deck_id, d.deck_list_fingerprint AS winning_fingerprint,
+                       d.name, json_extract(d.definition_json, '$.commanders') AS commanders
+                FROM room_codex_seats c JOIN rooms r USING(room_id)
+                JOIN room_seats s USING(room_id, seat) JOIN decks d ON d.deck_id=s.deck_id
+                WHERE c.room_id=? AND c.seat='B'
+            """, (room,)).fetchone()
+            self.assertIsNone(_winning_deck(db, winning, self.owner))
+            self.assertEqual("Personal deck", _winning_deck(db, winning, self.other)["name"])
+        a, b = first.json()["ticket"], second.json()["ticket"]
+        self.model = host_model
+        self.tool("next_task", ticket=b, bad=True)
+        self.model = player_model
+        self.tool("next_task", ticket=a, bad=True)
+        for model, ticket, seat in ((player_model, b, "B"), (host_model, a, "A")):
+            self.model = model
+            state = self.tool("next_task", ticket=ticket)
+            self.assertEqual(seat, state["position"]["seat"])
+            index = next(offer["action_index"] for offer in state["position"]["offers"] if offer["action"] == "keep")
+            self.assertEqual("accepted", self.tool(
+                "play", ticket=ticket, turn=state["turn"], action_index=index, choices_json="{}",
+            )["status"])
+        result = self.client.post(_BASE + "/reclaim", headers=self.friend, json={
+            "room_id": room, "seat": "B", "submitted": other_view["seats"][1]["deck"]["deck_id"],
+        })
+        self.assertEqual(409, result.status_code)
+
+    def test_only_own_position_and_owned_deck_can_be_delegated_then_reclaimed(self):
+        self.pair_as(self.browser)
+        self.model = self.pair_as(self.friend)
+        room, invite = self.lobby(4)
+        host_deck, own_deck = self.save(self.owner), self.save(self.other)
+        args = {"room_id": room, "seat": "C", "deck_id": own_deck}
+        self.assertEqual(403, self.client.post(_BASE + "/seats", headers=self.friend, json=args).status_code)
+        self.assertEqual(403, self.delegate(self.friend, room, "A", own_deck).status_code)
+        self.assertEqual(403, self.delegate(self.browser, room, "B", host_deck).status_code)
+        self.assertEqual(404, self.delegate(self.friend, room, "B", host_deck).status_code)
+        submitted = self.client.put("/api/v1/rooms/" + room + "/deck", headers=self.friend, json={
+            "name": "Original", "commander": "Yargle and Multani", "decklist": "99 Swamp",
+        })
+        self.assertEqual(200, submitted.status_code, submitted.text)
+        before = self.store.room(room, self.other)["seats"][1]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda _: self.delegate(self.friend, room, "B", own_deck), (1, 2)))
+        self.assertEqual(1, sum(r.status_code == 200 for r in results))
+        self.assertTrue(all(r.status_code in (200, 403, 409) for r in results))
+        placed = next(r.json() for r in results if r.status_code == 200)
+        self.assertEqual([], self.client.get(_BASE, headers=self.browser).json()["recoverable"])
+        self.assertEqual(["B"], [r["seat"] for r in self.client.get(_BASE, headers=self.friend).json()["recoverable"]])
+        from server.store import StoreConflict
+        with self.assertRaises(StoreConflict):
+            self.store.join_room(self.other, invite_code=invite, seat="C")
+        seat = {"room_id": room, "seat": "B"}
+        reclaim = {**seat, "submitted": placed["room"]["seats"][1]["deck"]["deck_id"]}
+        self.assertEqual(404, self.client.post(_BASE + "/reconnect", headers=self.browser, json=seat).status_code)
+        self.assertEqual(404, self.client.post(_BASE + "/reclaim", headers=self.browser, json=reclaim).status_code)
+        self.assertEqual(404, self.client.post(_BASE + "/reclaim", headers=self.friend,
+                                               json={**reclaim, "submitted": own_deck}).status_code)
+        response = self.client.post(_BASE + "/reclaim", headers=self.friend, json=reclaim)
+        self.assertEqual(200, response.status_code, response.text)
+        restored = response.json()["room"]["seats"][1]
+        self.assertTrue(restored["mine"] and restored["ready"])
+        self.assertEqual(before["deck"]["deck_id"], restored["deck"]["deck_id"])
+        self.tool("next_task", ticket=placed["ticket"], bad=True)
+        self.assertIsNone(self.client.get(_BASE, headers=self.friend).json()["ticket"])
+        self.assertEqual(404, self.client.post(_BASE + "/reclaim", headers=self.friend, json=reclaim).status_code)
+
+    def test_restart_logout_and_host_replacement_do_not_transfer_delegation(self):
+        from server.personal_models import PersonalModels
+        room, invite = self.lobby(4)
+        successor, third = self.player("New host", "323456789012345678")
+        self.store.join_room(successor, invite_code=invite, seat="C")
+        self.pair_as(self.browser)
+        self.model = self.pair_as(self.friend)
+        source = self.save(self.other)
+        placed = self.delegate(self.friend, room, "B", source).json()
+        self.store.delete_saved_deck(self.other, source)
+        with self.store._connection(write=True) as db:
+            db.execute("UPDATE rooms SET owner_guest_id=? WHERE room_id=?", (successor, room))
+        self.store.personal_models = PersonalModels(self.store)
+        self.assertEqual(401, self.rpc("ping", {}).status_code)
+        seat = {"room_id": room, "seat": "B"}
+        self.pair_as(third)
+        self.assertEqual(404, self.client.post(_BASE + "/reconnect", headers=third, json=seat).status_code)
+        self.model = self.pair_as(self.friend)
+        reconnected = self.client.post(_BASE + "/reconnect", headers=self.friend, json=seat)
+        self.assertEqual(200, reconnected.status_code, reconnected.text)
+        self.assertNotEqual(placed["ticket"], reconnected.json()["ticket"])
+        self.tool("next_task", ticket=placed["ticket"], bad=True)
+        self.client.post("/api/v1/auth/logout", headers=self.friend)
+        self.assertEqual(401, self.rpc("ping", {}).status_code)
+        self.friend = self.issue(self.other, uuid4().hex)
+        self.assertEqual(403, self.client.post(_BASE + "/reconnect", headers=self.friend, json=seat).status_code)
+        self.model = self.pair_as(self.friend)
+        self.assertEqual(200, self.client.post(_BASE + "/reconnect", headers=self.friend, json=seat).status_code)
+        with self.store._connection(write=True) as db:
+            db.execute("DELETE FROM guest_discord_identities WHERE guest_id=?", (self.other,))
+        self.assertEqual(401, self.rpc("ping", {}).status_code)
+
+    def test_host_removal_and_voluntary_departure_release_the_personal_seat(self):
+        from server.store import StoreForbidden
+        self.model = self.pair_as(self.friend)
+        deck = self.save(self.other)
+        for removed in (True, False):
+            room, _ = self.lobby()
+            placed = self.delegate(self.friend, room, "B", deck).json()
+            if removed:
+                host = self.store.room(room, self.owner)
+                self.store.remove_seat(room, self.owner, "B", expected_token=host["seats"][1]["removal_token"])
+            else:
+                self.store.leave_room(room, self.other)
+            with self.assertRaises(StoreForbidden):
+                self.store.room(room, self.other)
+            self.assertFalse(self.store.room(room, self.owner)["seats"][1].get("codex"))
+            self.tool("next_task", ticket=placed["ticket"], bad=True)
+            self.assertEqual([], self.client.get(_BASE, headers=self.friend).json()["recoverable"])
+            self.assertEqual(404, self.client.post(_BASE + "/reconnect", headers=self.friend,
+                                                   json={"room_id": room, "seat": "B"}).status_code)
+
+    def test_legacy_source_proof_and_changed_attribution_fail_closed(self):
+        from server.personal_models import PersonalModels
+        self.model = self.pair_as(self.browser)
+        room, _ = self.lobby()
+        source = self.save(self.owner)
+        placed = self.delegate(self.browser, room, "A", source).json()
+        frozen = placed["room"]["seats"][0]["deck"]["deck_id"]
+        seat = {"room_id": room, "seat": "A"}
+        with self.store._connection(write=True) as db:
+            db.execute("UPDATE decks SET preflight_json = json_remove(preflight_json, '$.personal_seat') WHERE deck_id=?",
+                       (frozen,))
+        self.assertEqual([], self.client.get(_BASE, headers=self.browser).json()["recoverable"])
+        with self.store._connection(write=True) as db:
+            db.execute("UPDATE room_codex_seats SET reasoning_effort='personal' WHERE room_id=?", (room,))
+        self.store.personal_models = PersonalModels(self.store)
+        self.model = self.pair_as(self.browser)
+        result = self.client.post(_BASE + "/reconnect", headers=self.browser, json=seat)
+        self.assertEqual(200, result.status_code, result.text)
+        with self.store._connection(write=True) as db:
+            db.execute("UPDATE room_codex_seats SET source_deck_id=NULL WHERE room_id=?", (room,))
+        self.tool("next_task", ticket=result.json()["ticket"], bad=True)
+        self.assertEqual([], self.client.get(_BASE, headers=self.browser).json()["recoverable"])
+
+    def test_replaced_controller_cannot_claim_current_system_participant(self):
+        from server.match_artwork import room_artwork_decks
+        room, _ = self.lobby()
+        self.pair_as(self.browser)
+        self.model = self.pair_as(self.friend)
+        deck = self.save(self.other)
+        placed = self.delegate(self.friend, room, "B", deck).json()
+        self.assertEqual(self.other, room_artwork_decks(self.store, room)["B"].owner)
+        with self.store._connection(write=True) as db:
+            db.execute("UPDATE decks SET owner_guest_id=? WHERE deck_id=?", (self.owner, deck))
+        self.tool("next_task", ticket=placed["ticket"], bad=True)
+        self.assertEqual([], self.client.get(_BASE, headers=self.browser).json()["recoverable"])
+        self.assertEqual(404, self.client.post(_BASE + "/reconnect", headers=self.browser,
+                                               json={"room_id": room, "seat": "B"}).status_code)
+        self.assertNotEqual(self.owner, room_artwork_decks(self.store, room)["B"].owner)
 
     def test_eligibility_session_scope_and_mcp_auth(self):
         guest, token = self.store.create_guest("Unlinked")

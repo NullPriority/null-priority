@@ -14,8 +14,9 @@ from quorune import DeckDefinition
 from .codex_seat_config import CodexCallReservation, CodexSeatConfig
 from .deck_follows import SharedDeckSource
 from .deck_readiness import has_integrity_blocker
-from .lobby_lifecycle import lobby_is_active, lobby_time
+from .lobby_lifecycle import is_room_banned, lobby_is_active, lobby_time
 from .personal_models import PERSONAL_MODEL, Device, SeatBinding
+from .personal_seats import personal_seats, submission_metadata
 from .room_codex_backfill import has_backfills, place_prepared_codex, restore_codex_backfill
 from .store_errors import StoreConflict, StoreForbidden, StoreNotFound
 
@@ -45,18 +46,20 @@ def _validate_codex_seat_target(
     ).fetchone()
     if room is None:
         raise StoreNotFound("Room not found")
-    if room["owner_guest_id"] != owner_guest_id:
-        raise StoreForbidden("Only the host can assign a seat to Codex")
+    if room["owner_guest_id"] != owner_guest_id and (device is None or not replace_own_seat):
+        raise StoreForbidden("Only the host can fill an empty seat.")
     if token is not None:
         _store.require_session(connection, owner_guest_id, token)
         if device is None:
             store._require_codex_permission(connection, owner_guest_id)
         elif device.owner != owner_guest_id or device.session != _store.token_hash(token):
             raise StoreForbidden("Pair your own model before assigning this seat.")
-        elif connection.execute(
-            "SELECT 1 FROM room_codex_seats WHERE room_id = ? AND model = ?", (room_id, PERSONAL_MODEL),
+        elif is_room_banned(connection, room_id, owner_guest_id) or not connection.execute(
+            "SELECT 1 FROM room_members WHERE room_id = ? AND guest_id = ?", (room_id, owner_guest_id),
         ).fetchone():
-            raise StoreConflict("Reconnect or remove the existing personal pilot first.")
+            raise StoreForbidden("Only a current room member can assign a personal pilot.")
+        elif personal_seats(connection, room=room_id, owner=owner_guest_id):
+            raise StoreConflict("Reconnect or remove your existing personal pilot first.")
     if room["status"] != "open" or not lobby_is_active(connection, room_id, lobby_time()):
         raise StoreConflict("Codex seats can only be assigned before the game starts")
     target = connection.execute(
@@ -70,7 +73,7 @@ def _validate_codex_seat_target(
             """UPDATE room_members SET spectator = 1 WHERE room_id = ? AND guest_id = ? AND spectator = 0""",
             (room_id, owner_guest_id),
         ).rowcount:
-            raise StoreConflict("You can only hand your own occupied seat to Codex.")
+            raise StoreConflict("You can only hand over your own occupied seat.")
     elif target["guest_id"] is not None and (
         not backfill
         or target["guest_id"] == owner_guest_id
@@ -196,6 +199,10 @@ def assign_codex_seat(
         )
         if shared_source is not None:
             preflight = shared_source.bind_submission(connection, owner_guest_id, preflight)
+        if device is not None:
+            preflight = {**preflight, "personal_seat": submission_metadata(
+                connection, room_id, seat, guest_id, source_deck_id, owner_guest_id, replace_own_seat,
+            )}
         _insert_codex_assignment(
             connection,
             room_id,

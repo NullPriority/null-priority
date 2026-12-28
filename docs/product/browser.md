@@ -312,16 +312,23 @@ configured Discord-linked bootstrap administrator uses local Codex only.
    field. Keep the token out of prompts and chat history.
 2. Copy the setup prompt into that client. Enter the six-digit code it
    returns in Account settings and confirm within five minutes.
-3. As host, open **Use my model**, choose a seat and saved deck, then
-   **Assign pilot**. To watch instead of playing, choose your own seat and
-   **Replace my seat and watch**. Copy the prompt into the paired client.
-   Keep the chat open and approve tool calls as your client requires.
+3. Take a seat in an open room. Choose **Use my model**, select one of
+   your saved decks and choose **Replace my seat and watch**. The host
+   can also fill an empty seat with **Assign pilot**. Copy the prompt
+   into your paired client. Keep the chat open and approve tool calls
+   as your client requires.
 
-Each room can have one personal pilot. The client sees the selected list, that seat's private choices and its
-view of the table. Other players see a **Host’s AI** badge. Disconnecting
-stops new moves. To continue, reconnect the seat in Account settings and
-copy the new prompt. A paused game also needs to be resumed. The host
-can remove a pilot from an open room.
+Each player can bring their own pilot. Your client sees your selected
+list, your seat’s private choices and its view of the table. Your browser
+shows the spectator view. Other players see a **Personal AI** badge.
+Until the game starts, **Reclaim my seat** restores your position and
+previous table deck. The host can remove a player and their pilot.
+
+Disconnecting stops new moves but leaves the seat reserved. Only the
+player who assigned that pilot can reconnect it. Pair again after signing
+in, reconnect the seat from Account settings and copy the new prompt.
+The host can start once every personal pilot is connected. A paused game
+also needs to be resumed.
 
 For another task, finish or disconnect the current one. Open a saved deck
 and choose **Review or write a primer with my model**, or open **Artwork →

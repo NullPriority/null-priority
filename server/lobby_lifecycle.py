@@ -105,12 +105,15 @@ def lobby_is_active(connection: sqlite3.Connection, room_id: str, now: datetime)
 
 
 def refresh_lobby_lease(connection: sqlite3.Connection, room_id: str, guest_id: str, now: datetime) -> None:
+    from .personal_seats import delegated_seat
+
+    delegated = delegated_seat(connection, room_id, guest_id) is not None
     connection.execute("""
         UPDATE room_lobby_leases SET expires_at = ?
         WHERE room_id = ? AND expires_at > ? AND expires_at <= ? AND EXISTS (
             SELECT 1 FROM rooms r
             WHERE r.room_id = ? AND r.status = 'open' AND r.game_id IS NULL AND (
-                EXISTS (
+                ? OR EXISTS (
                     SELECT 1 FROM room_seats s WHERE s.room_id = r.room_id AND s.guest_id = ?
                       AND NOT EXISTS (SELECT 1 FROM room_codex_seats b WHERE b.room_id = r.room_id AND b.seat = s.seat)
                 )
@@ -121,7 +124,7 @@ def refresh_lobby_lease(connection: sqlite3.Connection, room_id: str, guest_id: 
             )
         )
     """, ((now + LOBBY_LEASE).isoformat(), room_id, now.isoformat(), (now + LEASE_RENEWAL).isoformat(),
-          room_id, guest_id, guest_id))
+          room_id, delegated, guest_id, guest_id))
 
 
 def close_lobby(connection: sqlite3.Connection, room_id: str, now: datetime) -> None:

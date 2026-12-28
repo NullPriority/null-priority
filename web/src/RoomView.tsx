@@ -105,6 +105,7 @@ export function RoomView({
   const [messageKind, setMessageKind] = useState<"success" | "warning" | "error">("success");
   const [roomBusy, setBusy] = useState(false);
   const [codexSetupBusy, setCodexSetupBusy] = useState(false);
+  const [pilotBusy, setPilotBusy] = useState(false);
   const [checkingDeck, setCheckingDeck] = useState(false);
   const deckSubmission = useRef(false);
   const busy = roomBusy;
@@ -112,7 +113,7 @@ export function RoomView({
   const [reconnecting, setReconnecting] = useState(false);
   const startHold = room.restarting ? "Server update in progress. Your lobby is saved. Start will return automatically."
     : reconnecting ? "Reconnecting to the server. Start will return when the lobby reconnects." : "";
-  const startBusy = deckBusy || codexSetupBusy || Boolean(startHold);
+  const startBusy = deckBusy || codexSetupBusy || pilotBusy || Boolean(startHold);
   const [confirmImport, setConfirmImport] = useState(false);
   const [legalityReview, setLegalityReview] = useState<(LegalityConfirmationRequired & { visibility?: ImportVisibility }) | null>(null);
   const [nextPlayerCount, setNextPlayerCount] = useState<2 | 4>(initial.seat_count);
@@ -126,7 +127,7 @@ export function RoomView({
   const hasOpenSeat = occupiedSeats.length < room.seat_count || occupiedSeats.some(seat => seat.codex_replaceable);
   const allowsSpectators = room.visibility === "public";
   const canCloseLobby = owner && room.status === "open" && !room.game_id
-    && occupiedSeats.every((seat) => seat.mine || seat.codex);
+    && occupiedSeats.every((seat) => seat.mine || (seat.codex && (!seat.personal_delegated || seat.personal_mine)));
   const hasCodex = occupiedSeats.some((seat) => seat.codex && !seat.personal_pilot);
   const codexSpeeds = owner ? occupiedSeats.flatMap(({ seat, codex_speed }) => codex_speed ? [{ seat, ...codex_speed }] : []) : [];
   const openCodexSeats = room.seats.filter((seat) => !seat.mine && !seat.codex && seat.guest_id === null)
@@ -681,8 +682,9 @@ export function RoomView({
       />
       <div className={meridian ? "meridian-room-seating" : "classic-room-seating"}>
         {seating}
-        {owner && room.status === "open" && !room.game_id &&
-          <PersonalSeat room={room} decks={savedDecks} disabled={busy} onChange={setRoom} />}
+        {room.status === "open" && !room.game_id &&
+          <PersonalSeat room={room} host={owner} decks={savedDecks} disabled={busy || codexSetupBusy || deckBusy}
+            onChange={setRoom} onPending={setPilotBusy} />}
         {codexSetup}
         {!meridian && <>{owner && <RoomCoverage room={room} />}{rules}</>}
         {owner && room.status === "open" && !room.game_id && Boolean(room.join_requests?.length) && (

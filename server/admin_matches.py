@@ -19,6 +19,7 @@ from .admin_dashboard import ONLINE_SECONDS
 from .guided_practice import COURSES
 from .lesson_positions import RECIPES, TOPICS
 from .permissions import effective_permissions
+from .personal_seats import PERSONAL_MODEL
 from .request_auth import _bearer, _guest, _runtime, private_json
 from .store import StoreForbidden, require_session
 
@@ -43,7 +44,7 @@ def _participants(db, games: dict[str, dict], *, account_details: bool) -> None:
     now = datetime.now(timezone.utc)
     recent = now - timedelta(seconds=ONLINE_SECONDS)
     rows = db.execute("""
-        SELECT g.game_id, s.seat, u.display_name, r.owner_guest_id = s.guest_id AS host,
+        SELECT g.game_id, s.seat, u.display_name, r.owner_guest_id = s.guest_id AS host, bot.model AS pilot_model,
                d.guest_id IS NOT NULL AS departed,
                CASE WHEN bot.seat IS NOT NULL THEN 'codex'
                     WHEN u.is_system_account THEN 'system'
@@ -70,6 +71,8 @@ def _participants(db, games: dict[str, dict], *, account_details: bool) -> None:
         name = row["display_name"]
         if kind == "deleted":
             name = "Deleted player"
+        elif kind == "codex" and row["pilot_model"] == PERSONAL_MODEL:
+            kind, name = "personal_pilot", f"Personal pilot {row['seat']}"
         elif kind == "codex":
             name = f"Codex {row['seat']}"
         elif kind == "system":

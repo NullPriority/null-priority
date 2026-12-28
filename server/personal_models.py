@@ -13,13 +13,12 @@ import time
 from typing import TYPE_CHECKING
 
 from .lobby_lifecycle import lobby_is_active, lobby_time
+from .personal_seats import PERSONAL_MODEL, personal_seats
 from .store_errors import StoreConflict, StoreForbidden, StoreNotFound
 
 if TYPE_CHECKING:
     from .store import ServerStore
 
-# This reserved marker cannot be submitted as a local Codex model.
-PERSONAL_MODEL = "personal:mcp"
 PAIR_SECONDS = 300
 TASK_SECONDS = 1800
 
@@ -215,6 +214,9 @@ class PersonalModels:
     def bind(self, db: sqlite3.Connection, d: Device, binding: SeatBinding) -> None:
         with self.lock:
             self.require(db, d)
+            if not any(p.seat == binding.seat and p.participant == binding.participant
+                       for p in personal_seats(db, room=binding.room, owner=d.owner)):
+                raise StoreForbidden("The personal seat is no longer available.")
             if d.seat or d.task:
                 raise StoreConflict("Finish or disconnect the previous task first.")
             if any(other.seat and other.seat.room == binding.room and other.seat.seat == binding.seat
@@ -255,15 +257,21 @@ class PersonalModels:
 
     def require_roster(self, db: sqlite3.Connection, owner: str, room: str, session: str) -> None:
         with self.lock:
-            for row in db.execute("""
-                SELECT s.seat, s.guest_id FROM room_seats s JOIN room_codex_seats c USING(room_id, seat)
-                WHERE s.room_id = ? AND c.model = ?
-            """, (room, PERSONAL_MODEL)):
-                device = next((d for d in self.devices.values() if d.owner == owner and d.session == session
-                               and d.seat and d.seat.room == room and d.seat.seat == row["seat"]
-                               and d.seat.participant == row["guest_id"]), None)
+            expected = db.execute(
+                "SELECT COUNT(*) FROM room_codex_seats WHERE room_id=? AND model=?", (room, PERSONAL_MODEL),
+            ).fetchone()[0]
+            if not expected:
+                return
+            roster = personal_seats(db, room=room)
+            if len(roster) != expected:
+                raise StoreForbidden("Remove or reassign the unavailable personal seat before starting.")
+            for row in roster:
+                device = next((d for d in self.devices.values() if d.owner == row.owner
+                               and (row.owner != owner or d.session == session)
+                               and d.seat and d.seat.room == room and d.seat.seat == row.seat
+                               and d.seat.participant == row.participant), None)
                 if device is None:
-                    raise StoreForbidden("Reconnect your personal pilot or remove its seat before starting.")
+                    raise StoreForbidden(f"The player for seat {row.seat} must reconnect their personal pilot.")
                 self.require(db, device)
 
 
@@ -271,12 +279,8 @@ def _seated(db: sqlite3.Connection, device: Device) -> bool:
     binding = device.seat
     if binding is None:
         return False
-    row = db.execute("""
-        SELECT r.status, g.status AS game_status FROM rooms r
-        JOIN room_seats s USING(room_id) JOIN room_codex_seats c USING(room_id, seat)
-        LEFT JOIN games g ON g.room_id=r.room_id
-        WHERE s.room_id=? AND s.seat=? AND s.guest_id=? AND r.owner_guest_id=? AND c.model=?
-    """, (binding.room, binding.seat, binding.participant, device.owner, PERSONAL_MODEL)).fetchone()
-    return bool(row and (row["game_status"] in {"active", "paused"} or (
-        row["status"] == "open" and lobby_is_active(db, binding.room, lobby_time())
-    )))
+    return any(
+        row.seat == binding.seat and row.participant == binding.participant
+        and (row.game_id or lobby_is_active(db, binding.room, lobby_time()))
+        for row in personal_seats(db, room=binding.room, owner=device.owner)
+    )

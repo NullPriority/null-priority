@@ -6,6 +6,8 @@ export interface Seat {
   removal_token?: string;
   codex?: boolean;
   personal_pilot?: boolean;
+  personal_mine?: boolean;
+  personal_delegated?: boolean;
   codex_replaceable?: boolean;
   codex_speed?: Omit<CodexSeatSpeed, "seat">;
   guest_id: string | null;

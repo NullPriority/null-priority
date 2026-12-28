@@ -115,10 +115,18 @@ IDs cannot authenticate MCP calls. The tools are `connect`, `next_task`,
 `play` and `return_work`. No tool selects a deck or seat.
 
 The browser posts `room_id`, `seat`, an owned `deck_id` and optional
-`replace_own_seat` to `/seats`. Only the host can assign a pilot. Each
-room has at most one personal pilot and each device handles one task at a time.
-`/reconnect` accepts a room and seat for an existing personal pilot.
-The room marks these seats with `personal_pilot`. Their local speed
+`replace_own_seat` to `/seats`. A seated player can delegate only their
+own occupied seat. Only the host can fill an empty seat. Each player
+can assign one personal pilot per room and each device handles one task
+at a time. The server verifies each assignment against the saved source
+owner, current system participant, frozen deck and room membership.
+Host changes never transfer the assignment. A delegated player watches
+as a spectator. `POST /reclaim` takes `room_id`, `seat` and `submitted`
+(the current table deck ID) and restores the original player before start.
+`/reconnect` accepts a room and seat for the assigning player’s pilot.
+The room marks these seats with `personal_pilot`, a replacement with
+`personal_delegated`, and only the assigning player’s view with
+`personal_mine`. Their local speed
 controls are absent. The client passes the browser's task ticket to
 `next_task`. For a pending decision, `play` accepts its opaque `turn`,
 zero-based `action_index` and `choices_json`. The actor validates the

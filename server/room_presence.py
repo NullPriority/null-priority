@@ -19,6 +19,7 @@ from .lobby_lifecycle import (
     lobby_is_active, lobby_time, record_admitted, save_room_rule_zero,
 )
 from .room_codex_backfill import AVAILABLE_SEAT, claim_lobby_seat, has_backfills, seat_for_join
+from .personal_seats import delegated_seat
 from .request_auth import (
     HEX_ID_32_PATTERN, HexId32, RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error, private_json as _private, same_http_origin,
 )
@@ -234,6 +235,8 @@ def _claim_seat(
 ) -> bool:
     if is_room_banned(connection, room_id, guest_id):
         raise HTTPException(403, BANNED_MESSAGE)
+    if delegated_seat(connection, room_id, guest_id):
+        raise HTTPException(409, "Reclaim your personal seat before joining another seat.")
     existing = connection.execute("SELECT seat FROM room_seats WHERE room_id = ? AND guest_id = ?",
                                   (room_id, guest_id)).fetchone()
     if existing is not None:

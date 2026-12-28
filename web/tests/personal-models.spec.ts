@@ -8,18 +8,21 @@ const guest = { guest_id: "d".repeat(32), display_name: "Cedar", discord_linked:
 const roomId = "e".repeat(32);
 const device = "f".repeat(32);
 
-async function fixture(page: Page, paired = false) {
+async function fixture(page: Page, paired = false, host = true) {
   let active = paired;
   let pending = false;
   let seat = false;
   let task = "";
   const room = () => ({
-    room_id: roomId, owner_guest_id: guest.guest_id, status: "open", game_id: null,
-    format_profile: "commander_duel", seat_count: 2, spectator: false, visibility: "invite",
+    room_id: roomId, owner_guest_id: host ? guest.guest_id : "7".repeat(32), status: "open", game_id: null,
+    format_profile: "commander_duel", seat_count: 2, spectator: !host && seat, visibility: "invite",
     seats: [
-      { seat: "A", guest_id: guest.guest_id, display_name: "Cedar", mine: true, ready: false, deck: null },
-      { seat: "B", guest_id: null, display_name: seat ? "Personal pilot B" : null,
-        mine: false, ready: seat, deck: null, codex: seat, personal_pilot: seat },
+      { seat: "A", guest_id: host ? guest.guest_id : "7".repeat(32), display_name: host ? "Cedar" : "Maple",
+        mine: host, ready: false, deck: null },
+      { seat: "B", guest_id: seat || host ? null : guest.guest_id, display_name: seat ? "Personal pilot B" : host ? null : "Cedar",
+        mine: !host && !seat, ready: seat, deck: seat ? { deck_id: "9".repeat(32), name: deck.name,
+          format_legality: { status: "legal", issues: [], issue_count: 0 } } : null,
+        codex: seat, personal_pilot: seat, personal_mine: seat, personal_delegated: !host && seat },
     ],
   });
   await page.addInitScript(() => { document.cookie = "commander_csrf=mock; Path=/"; });
@@ -68,9 +71,13 @@ async function fixture(page: Page, paired = false) {
         active = false;
         return ok({ removed: true });
       case models + "/seats":
-        expect(request.postDataJSON()).toEqual({ room_id: roomId, seat: "B", deck_id: deck.id, replace_own_seat: false });
+        expect(request.postDataJSON()).toEqual({ room_id: roomId, seat: "B", deck_id: deck.id, replace_own_seat: !host });
         seat = true;
         return ok({ room: room(), ticket });
+      case models + "/reclaim":
+        expect(request.postDataJSON()).toEqual({ room_id: roomId, seat: "B", submitted: "9".repeat(32) });
+        seat = false;
+        return ok({ room: room() });
       case models + "/tasks":
         expect(request.postDataJSON()).toMatchObject({ deck_id: deck.id });
         task = request.postDataJSON().kind;
@@ -140,6 +147,25 @@ for (const paired of [false, true]) {
     }
   });
 }
+
+test("@browser-lifecycle a nonhost can delegate and reclaim only their seat on mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fixture(page, true, false);
+  await page.addInitScript(id => sessionStorage.setItem("commander-room", id), roomId);
+  await page.goto("/");
+  await page.getByText("Use my model", { exact: true }).click();
+  const panel = page.locator(".personal-model");
+  await expect(panel.getByText("Your seat · B")).toBeVisible();
+  await expect(panel.getByRole("combobox")).toHaveCount(1);
+  await panel.getByLabel("Saved deck").selectOption(deck.id);
+  await panel.getByRole("button", { name: "Replace my seat and watch" }).click();
+  await expect(panel.getByLabel("prompt", { exact: true })).toHaveValue(/Pilot seat B/);
+  await expect(page.getByTestId("seat-B")).toContainText("Your AI");
+  expect(await panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await panel.getByRole("button", { name: "Reclaim my seat" }).click();
+  await expect(page.getByTestId("seat-B")).toContainText("Cedar");
+  await expect(panel.getByRole("button", { name: "Reclaim my seat" })).toHaveCount(0);
+});
 
 test("@browser-lifecycle a personal primer stays private and unsaved until approved", async ({ page }) => {
   await fixture(page, true);

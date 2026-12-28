@@ -29,6 +29,7 @@ from .lobby_lifecycle import (
     removal_token,
 )
 from .room_codex_backfill import claim_lobby_seat, has_backfills, seat_for_join
+from .personal_seats import delegated_seat, personal_seats, reclaim
 from .room_projection import project_room, room_projection_row, room_seat_rows
 from .room_table_maps import write_table_map
 from .spectator_admission import require_spectator_access
@@ -176,6 +177,8 @@ def join_room(
             raise StoreConflict("Room is no longer open")
         if is_room_banned(connection, room_id, guest_id):
             raise StoreForbidden(BANNED_MESSAGE)
+        if delegated_seat(connection, room_id, guest_id):
+            raise StoreConflict("Reclaim your personal seat before joining another seat.")
         existing = connection.execute(
             "SELECT seat FROM room_seats WHERE room_id = ? AND guest_id = ?",
             (room_id, guest_id),
@@ -312,6 +315,14 @@ def remove_seat(
             removal_token(room_id, target["guest_id"], target["joined_at"], target["seat_token"]),
         ):
             raise StoreConflict("That seat has changed. Review the current players and try again.")
+        delegated = next((p for p in personal_seats(connection, room=room_id)
+                          if p.replaced and p.seat == seat and p.participant == target["guest_id"]), None)
+        if delegated:
+            if delegated.owner == owner_guest_id:
+                raise StoreConflict("Use Reclaim my seat to take back your position.")
+            connection.execute("DELETE FROM room_members WHERE room_id=? AND guest_id=?",
+                               (room_id, delegated.owner))
+            record_removed(connection, room_id, delegated.owner)
         connection.execute(
             "UPDATE room_seats SET guest_id = NULL, deck_id = NULL, ready = 0 WHERE room_id = ? AND seat = ?",
             (room_id, seat),
@@ -327,6 +338,8 @@ def remove_seat(
         if removed_bot:
             connection.execute("DELETE FROM decks WHERE deck_id = ?", (target["deck_id"],))
             connection.execute("DELETE FROM guest_sessions WHERE guest_id = ?", (target["guest_id"],))
+            if delegated:
+                store._restore_lobby_backfill(connection, room_id, seat, owner_guest_id)
         else:
             record_removed(connection, room_id, target["guest_id"])
             store._restore_lobby_backfill(connection, room_id, seat, owner_guest_id)
@@ -353,7 +366,10 @@ def leave_room(store: ServerStore, room_id: str, guest_id: str) -> None:
         ).fetchone()
         if member is None:
             raise StoreForbidden("Guest is not a member of this room")
-        if bool(member["spectator"]) and room["owner_guest_id"] != guest_id:
+        delegation = delegated_seat(connection, room_id, guest_id) if member["spectator"] else None
+        if delegation and room["owner_guest_id"] != guest_id:
+            reclaim(connection, delegation, _store.utc_now())
+        elif bool(member["spectator"]) and room["owner_guest_id"] != guest_id:
             connection.execute(
                 "DELETE FROM room_members WHERE room_id = ? AND guest_id = ?",
                 (room_id, guest_id),
@@ -364,6 +380,8 @@ def leave_room(store: ServerStore, room_id: str, guest_id: str) -> None:
             )
             return
         if room["owner_guest_id"] == guest_id:
+            if any(p.replaced and p.owner != guest_id for p in personal_seats(connection, room=room_id)):
+                raise StoreForbidden("The owner must replace the room instead")
             if (
                 room["status"] == "open"
                 and connection.execute(
@@ -427,13 +445,15 @@ def room(store: ServerStore, room_id: str, guest_id: str) -> dict[str, Any]:
             raise StoreNotFound("Room not found")
         require_spectator_access(connection, row, guest_id, bool(member["spectator"]))
         seats = room_seat_rows(connection, room_id)
+        pilots = {p.seat: p for p in personal_seats(connection, room=room_id, include_closed=True)}
         open_lobby = row["status"] == "open" and row["game_id"] is None
         expires = row["lobby_expires"]
         expired = open_lobby and (not expires or expires <= now.isoformat())
         is_owner = row["owner_guest_id"] == guest_id
         requests = pending_join_requests(connection, room_id) if is_owner and open_lobby and not expired else None
     spectator = bool(member["spectator"])
-    if open_lobby and not expired and (not spectator or is_owner) and expires <= (now + LEASE_RENEWAL).isoformat():
+    participant = not spectator or is_owner or any(p.owner == guest_id and p.replaced for p in pilots.values())
+    if open_lobby and not expired and participant and expires <= (now + LEASE_RENEWAL).isoformat():
         with store._connection(write=True) as connection:
             refresh_lobby_lease(connection, room_id, guest_id, now)
     return project_room(
@@ -443,6 +463,7 @@ def room(store: ServerStore, room_id: str, guest_id: str) -> dict[str, Any]:
         guest_id,
         spectator=spectator,
         is_owner=is_owner,
+        pilots=pilots,
         expired=expired,
         requests=requests,
     )

@@ -10,7 +10,7 @@ from quorune.deck import DeckDefinition
 
 from .deck_readiness import compact_deck_preflight
 from .lobby_lifecycle import RoomRuleZero, removal_token
-from .personal_models import PERSONAL_MODEL
+from .personal_seats import PERSONAL_MODEL, PersonalSeat
 
 
 _READ_ONLY_DECK_SOURCES = {
@@ -91,16 +91,19 @@ def room_seat_rows(connection: sqlite3.Connection, room_id: str) -> list[sqlite3
 def project_room(
     room_id: str, room: sqlite3.Row, seats: list[sqlite3.Row], guest_id: str,
     *, spectator: bool, is_owner: bool, expired: bool, requests: list[dict[str, Any]] | None,
+    pilots: dict[str, PersonalSeat],
 ) -> dict[str, Any]:
     redact_spectator = spectator and not is_owner
     seat_payloads: list[dict[str, Any]] = []
     needs_replacement = False
     for row in seats:
         mine = not spectator and row["guest_id"] == guest_id
+        pilot = pilots.get(row["seat"])
+        controls_pilot = bool(pilot and pilot.owner == guest_id)
         # Preserve occupancy and game controls without publishing a service identity.
         anonymous = bool(row["is_system_account"]) and not mine
         deck_payload = None
-        if row["deck_id"] is not None and not redact_spectator and not row["deleted"]:
+        if row["deck_id"] is not None and (not redact_spectator or controls_pilot) and not row["deleted"]:
             try:
                 preflight = json.loads(str(row["preflight_json"] or "{}"))
             except json.JSONDecodeError:
@@ -119,7 +122,7 @@ def project_room(
                     "issues": legality_issues if mine else [],
                 },
             }
-            if mine or (row["codex_seat"] and room["owner_guest_id"] == guest_id):
+            if mine or controls_pilot or (row["codex_seat"] and row["model"] != PERSONAL_MODEL and is_owner):
                 deck_payload["deck_list_fingerprint"] = row["deck_list_fingerprint"]
             if is_owner and "trusted_only_ready" in preflight:
                 # Only the submitting player may see the actual cards.
@@ -150,6 +153,8 @@ def project_room(
                    if requests is not None and row["guest_id"] is not None and not mine else {}),
                 **({"codex": True} if row["codex_seat"] else {}),
                 **({"personal_pilot": True} if row["model"] == PERSONAL_MODEL else {}),
+                **({"personal_mine": True} if controls_pilot else {}),
+                **({"personal_delegated": True} if pilot and pilot.replaced else {}),
                 **({"codex_replaceable": True} if row["replaceable"] and room["status"] == "open" else {}),
                 **({"codex_speed": {
                     "ultrafast": bool(row["ultrafast"]),

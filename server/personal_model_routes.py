@@ -66,6 +66,10 @@ class _Assignment(_Seat):
     replace_own_seat: bool = Field(default=False, strict=True)
 
 
+class _Reclaim(_Seat):
+    submitted: HexId32
+
+
 class _Job(StrictModel):
     kind: Literal["review", "primer", "artwork"]
     deck_id: HexId32
@@ -334,6 +338,13 @@ def register_personal_model_routes(app: FastAPI) -> None:
         with _errors():
             personal_pilot.reconnect(runtime.store, device, body.room_id, body.seat)
             return private_json({"ticket": device.seat.ticket if device.seat else None})
+
+    @router.post("/reclaim", dependencies=write)
+    def reclaim_seat(body: _Reclaim, request: Request, guest=Depends(_guest), runtime=Depends(_runtime)):
+        with _errors():
+            room = personal_pilot.reclaim_seat(runtime.store, guest["guest_id"], _bearer(request) or "",
+                                               body.room_id, body.seat, body.submitted)
+            return private_json({"room": room})
 
     @router.post("/tasks", dependencies=write)
     def prepare(body: _Job, device=Depends(_current), runtime=Depends(_runtime)):

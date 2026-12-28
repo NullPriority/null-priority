@@ -206,33 +206,38 @@ export function PersonalModelSettings() {
   </details>;
 }
 
-export function PersonalSeat({ room, decks, disabled, onChange }: {
-  room: Room; decks: SavedDeck[]; disabled: boolean; onChange: (room: Room) => void;
+export function PersonalSeat({ room, host, decks, disabled, onChange, onPending }: {
+  room: Room; host: boolean; decks: SavedDeck[]; disabled: boolean;
+  onChange: (room: Room) => void; onPending: (busy: boolean) => void;
 }) {
   const { state, paired, current } = usePersonalModel();
   const { run, busy, problem } = useAction();
   const [target, setTarget] = useState("");
   const [deck, setDeck] = useState("");
-  if (!state || !paired) return null;
-  const open = room.seats.filter(row => !row.codex && (!row.guest_id || row.mine));
+  useEffect(() => { onPending(busy); return () => onPending(false); }, [busy, onPending]);
+  const assigned = room.seats.find(row => row.personal_mine);
+  const reclaimable = assigned?.personal_delegated && assigned.deck;
+  if (!state || (!paired && !reclaimable)) return null;
+  const open = room.seats.filter(row => !row.codex && (row.mine || (host && !row.guest_id)));
   const seat = open.find(row => row.seat === target) ?? open.find(row => !row.mine) ?? open[0];
-  const assigned = room.seats.find(row => row.personal_pilot);
   const here = assigned && assigned.seat === current?.seat && state.room_id === room.room_id;
   if (!open.length && !assigned) return null;
-  return <details className="panel personal-model" open={here || undefined}>
-    <summary>{here ? "Personal pilot · seat " + current?.seat : "Use my model"}</summary>
-    {here && state.ticket ? <>
+  return <details className="panel personal-model" open={assigned ? true : undefined}>
+    <summary>{assigned ? "Personal pilot · seat " + assigned.seat : "Use my model"}</summary>
+    {!paired ? <p>Pair again in Account settings to reconnect this seat.</p>
+      : here && state.ticket ? <>
       <WorkPrompt ticket={state.ticket} seat={assigned.seat} />
       <Stop ticket={state.ticket} seat />
     </> : state.ticket || state.task ? <p>Finish the current task in Account settings before assigning a seat.</p>
       : assigned ? <button type="button" disabled={busy || disabled}
         onClick={() => void run(() => post("/reconnect", { room_id: room.room_id, seat: assigned.seat }))}>
         Reconnect seat {assigned.seat}</button> : seat && <>
-        <p>{current?.name} will see this deck and the seat’s private cards. Other players can see it’s a personal pilot.</p>
+        <p>{current?.name} will see this deck and the seat’s private cards. Other players can see it’s a personal pilot.
+          {seat.mine && " You’ll watch the table. You can reclaim your seat until the game starts."}</p>
         <div className="model-row">
-          <label>Seat<select value={seat.seat} onChange={e => setTarget(e.target.value)}>
+          {host ? <label>Seat<select value={seat.seat} onChange={e => setTarget(e.target.value)}>
             {open.map(row => <option key={row.seat} value={row.seat}>{row.seat}{row.mine && " · Replace me"}</option>)}
-          </select></label>
+          </select></label> : <span>Your seat · {seat.seat}</span>}
           <label>Saved deck<select value={deck} onChange={e => setDeck(e.target.value)}>
             <option value="">Choose a deck</option>
             {decks.filter(row => !row.archived).map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
@@ -245,6 +250,14 @@ export function PersonalSeat({ room, decks, disabled, onChange }: {
           })}>{seat.mine ? "Replace my seat and watch" : "Assign pilot"}</button>
         </div>
       </>}
+    {reclaimable && assigned && <button type="button" className="secondary-button" disabled={busy || disabled}
+      onClick={() => void run(async () => {
+        const result = await post<{ room: Room }>("/reclaim", {
+          room_id: room.room_id, seat: assigned.seat, submitted: reclaimable.deck_id,
+        });
+        setDeck("");
+        onChange(result.room);
+      })}>Reclaim my seat</button>}
     {problem}
   </details>;
 }

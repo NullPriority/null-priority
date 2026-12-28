@@ -12,6 +12,7 @@ from quorune import DeckDefinition, GameConfig
 from . import site_controls
 from .deck_readiness import has_integrity_blocker
 from .lobby_lifecycle import lobby_is_active, lobby_time
+from .personal_seats import delegated_seat
 from .spectator_admission import require_spectator_access
 from .spectator_share import clear_game_spectator_shares
 from .store_errors import StoreConflict, StoreForbidden, StoreNotFound
@@ -37,7 +38,8 @@ def leave_game_room(store: ServerStore, game_id: str, guest_id: str) -> None:
         if member is None:
             raise StoreForbidden("Guest cannot access this game")
         clear_game_spectator_shares(connection, game_id, guest_id)
-        if member["spectator"] and member["owner_guest_id"] != guest_id:
+        if (member["spectator"] and member["owner_guest_id"] != guest_id
+                and not delegated_seat(connection, member["room_id"], guest_id)):
             connection.execute(
                 "DELETE FROM room_members WHERE room_id = ? AND guest_id = ?",
                 (member["room_id"], guest_id),
