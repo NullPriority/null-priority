@@ -12,7 +12,7 @@ import test_recipient_control as recipients
 import test_opponent_greater_metrics as searches
 import test_fixed_creature_power_damage as compiler_controls
 import bargain_fixture as bargain_controls
-from inherited_composition_fixture import InheritedNativeFixture
+from inherited_composition_fixture import InheritedNativeFixture, SelectedCatalogFixture
 from quorune.compiler.procedure_variants import literal_procedure_variant
 from quorune.declared_cost_conditions import DeclaredCastCostCondition
 from quorune.oracle_ir import compile_oracle_card, _reviewed_effect_template
@@ -240,6 +240,161 @@ ACCUMULATE_WISDOM = (
     "bottom of your library in any order. Put each of those cards into your hand instead if there are three "
     "or more Lesson cards in your graveyard."
 )
+
+
+class NonhandLibrarySelectionTests(SelectedCatalogFixture, unittest.TestCase):
+    def setUp(self):
+        self.use_selected_catalog()
+
+    def test_private_procedures_require_original_cast_and_exact_branches(self):
+        from types import SimpleNamespace
+        from quorune.cast_origin_replacement import (
+            NONHAND_CAST_SELECTION_VERSION, validate_cast_origin_replacement, was_cast_from_origin,
+        )
+
+        card = self.db.lookup("See the Truth", fuzzy=False)
+        self.assertEqual("b23c1f40-291d-43b3-971d-97ded8b367cb", card.oracle_id)
+        ir = self.assert_shared_capability_required(card.oracle_id, "library.select.fixed_controller")
+        node, = ir.faces[0].nodes
+        self.assertEqual((0, len(card.oracle_text)), (node.span.start, node.span.end))
+        wrapper, = node.effects
+        self.assertEqual(NONHAND_CAST_SELECTION_VERSION, wrapper["schema_version"])
+        self.assertEqual("$context.cast_origin", wrapper["cast_fact"])
+        for key, expected in (("otherwise_effects", ("fixed_any", 1, 1)),
+                              ("effects", ("all_matching", 0, 3))):
+            branch, = wrapper[key]
+            self.assertEqual(expected, (branch["selection_policy"], branch["minimum"], branch["maximum"]))
+            self.assertEqual((3, False, False, "library_bottom", "chosen"), (
+                branch["look_count"], branch["public_reveal"], branch["selected_reveal"],
+                branch["remainder_destination"], branch["remainder_order"],
+            ))
+            for mutation in ({"player": "$opponent"}, {"public_reveal": True}, {"look_count": 4},
+                             {"remainder_order": "random"}, {"maximum": True}):
+                with self.subTest(key=key, mutation=mutation), self.assertRaises(ValueError):
+                    validate_cast_origin_replacement({**wrapper, key: [{**branch, **mutation}]})
+        for replacement in ("your hand", "a graveyard", "anywhere other than your library"):
+            changed = replace(card, oracle_text=card.oracle_text.replace("anywhere other than your hand", replacement))
+            denied = compile_oracle_card(changed, capability_registry=self.registry, capability_profile="commander_review")
+            self.assertNotEqual("exact", denied.status)
+        for origin in ("graveyard", "library", "command", "exile", "hand"):
+            item = SimpleNamespace(kind="spell", context={"cast_origin": origin})
+            self.assertEqual(origin != "hand", was_cast_from_origin(item, NONHAND_CAST_SELECTION_VERSION))
+            item.kind = "spell_copy"
+            self.assertFalse(was_cast_from_origin(item, NONHAND_CAST_SELECTION_VERSION))
+        for invalid in (None, True, "battlefield"):
+            item = SimpleNamespace(kind="spell", context={"cast_origin": invalid})
+            with self.assertRaises(ValueError):
+                was_cast_from_origin(item, NONHAND_CAST_SELECTION_VERSION)
+
+    def _window(self, game, seat):
+        return [self.add(game.engine, "Plains", seat=seat, zone="library", ref=f"hidden-{seat}-{index}")
+                for index in range(3)]
+
+    def _private(self, game, seat, cards):
+        for viewer in ("pilot:A", "pilot:B", "pilot:C", "pilot:D", "spectator"):
+            if viewer != "pilot:" + seat:
+                packet = json.dumps(game.packet(viewer, full=True))
+                for card in cards:
+                    self.assertNotIn(card.ref, packet)
+                    self.assertNotIn(card.object_id, packet)
+
+    def _choose_one(self, game, seat, cards):
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        actor = "pilot:" + seat
+        refs = [row["id"] for row in game.packet(actor, full=True)["decision"]["ctx"]["objects"]]
+        identities = {card.ref: card.object_id for card in cards}
+        self.assertEqual(set(identities), set(refs))
+        self._private(game, seat, cards)
+        chosen = {"hand": [refs[1]], "bottom": [refs[2], refs[0]]}
+        before = authoritative_state_hash(game.state)
+        for pilot, invalid in (("pilot:C", chosen), (actor, {"hand": refs[:2], "bottom": refs[2:]}),
+                               (actor, {"hand": refs[:1], "bottom": refs[:2]})):
+            scenario.rejected_action(self, game.act, pilot, {"action_id": "choose", "cards": invalid})
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        scenario.accepted_action(self, game.act, actor, {"action_id": "choose", "cards": chosen})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("hand", game.state.cards[identities[refs[1]]].zone)
+        self.assertEqual([identities[ref] for ref in chosen["bottom"]], game.state.players[seat].zones["library"][:2])
+        self._private(game, seat, cards)
+        return game
+
+    def test_hand_cast_chooses_one_and_orders_the_other_two_privately(self):
+        game = self.session(933241)
+        spell = self.add(game.engine, "See the Truth", zone="hand")
+        cards = self._window(game, "A")
+        game.state.config.semantic_policy = "trusted_only"
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 1, "U": 1})
+        before = authoritative_state_hash(game.state)
+        command = {"action_id": self.action(game, "A", spell)["id"], "pay": "auto"}
+        scenario.rejected_action(self, game.act, "pilot:B", command)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertEqual("hand", game.state.stack[-1].context["cast_origin"])
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        game = self._choose_one(game, "A", cards)
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        self.replay(game, load=True)
+
+    def _cast_through_permission(self, game, spell):
+        offer = self.action(game, "A", spell)
+        price, = (option for option in offer["cost_options"] if option.get("permission_source"))
+        scenario.accepted_action(self, game.act, "pilot:A", {
+            "action_id": offer["id"], "from": "graveyard", "cost_option": price["id"], "pay": "auto",
+        })
+        self.assertEqual("graveyard", game.state.stack[-1].context["cast_origin"])
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+
+    def test_nonhand_cast_takes_all_but_opponents_copy_only_takes_one(self):
+        game = self.session(933242)
+        grant = self.add(game.engine, "Kess, Dissident Mage")
+        spell = self.add(game.engine, "See the Truth", zone="graveyard")
+        copy = self.add(game.engine, "Twincast", seat="B", zone="hand")
+        original_cards = self._window(game, "A")
+        copy_cards = self._window(game, "B")
+        game.state.config.semantic_policy = "trusted_only"
+        game.state.players["B"].mana_pool["U"] = 2
+        scenario.prepare_checkpoint(self, game, grant, spell, copy, mana={"C": 1, "U": 1})
+        self._cast_through_permission(game, spell)
+        self.cast_for(game, "B", copy, [game.state.stack[-1].ref])
+        self.resolve_top(game)
+        self.assertEqual("spell_copy", game.state.stack[-1].kind)
+        game = self.replay(game, load=True)
+        game = self._choose_one(game, "B", copy_cards)
+        self.assertTrue(all(game.state.cards[card.object_id].zone == "hand" for card in original_cards))
+        self.assertEqual("exile", game.state.cards[spell.object_id].zone)
+        self._private(game, "A", original_cards)
+        self.replay(game, load=True)
+
+    def test_nonhand_branch_moves_only_the_available_cards(self):
+        game = self.session(933246)
+        grant = self.add(game.engine, "Kess, Dissident Mage")
+        spell = self.add(game.engine, "See the Truth", zone="graveyard")
+        for oid in tuple(game.state.players["A"].zones["library"]):
+            game.engine.move_card(oid, "outside", log=False)
+        cards = [self.add(game.engine, "Plains", zone="library", ref=f"short-{i}") for i in range(2)]
+        game.state.config.semantic_policy = "trusted_only"
+        scenario.prepare_checkpoint(self, game, grant, spell, mana={"C": 1, "U": 1})
+        self._cast_through_permission(game, spell)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([], game.state.players["A"].zones["library"])
+        self.assertTrue(all(game.state.cards[card.object_id].zone == "hand" for card in cards))
+        self._private(game, "A", cards)
+        self.replay(game, load=True)
+
+    def test_no_graveyard_permission_or_sorcery_timing_exception(self):
+        for index, (zone, active, mana) in enumerate((
+            ("graveyard", "A", {"U": 2}), ("hand", "B", {"U": 2}), ("hand", "A", {"C": 2}),
+        )):
+            with self.subTest(zone=zone, active=active, mana=mana):
+                game = self.session(933243 + index)
+                spell = self.add(game.engine, "See the Truth", zone=zone)
+                scenario.prepare_checkpoint(self, game, spell, active=active, mana=mana)
+                before = authoritative_state_hash(game.state)
+                scenario.rejected_action(self, game.act, "pilot:A", {
+                    "action_id": "cast:" + spell.ref, "from": zone, "pay": "auto",
+                })
+                self.assertEqual(before, authoritative_state_hash(game.state))
 
 
 class PrivateTakeAllOverrideCompilerTests(unittest.TestCase):
