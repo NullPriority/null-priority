@@ -53,6 +53,16 @@ def prepare_target_clause_context(material_rows,*,spell,oracle_id,face_id,oracle
     return material_rows,distinct_spans,blocks
 
 
+def _announced_graveyard_return(body):
+    if not body.casefold().startswith("return up to x target "):
+        return False
+    from .announced_target_sets import announced_target_set_effect_template
+
+    compiled = announced_target_set_effect_template(body)
+    return (compiled is not None and len(compiled[1]) == 1
+            and compiled[1][0].get("op") == "return_graveyard_targets_to_owner_hand")
+
+
 def grouped_terminal_spell_rows(rows, *, source_name, oracle_text):
     from .airbend_templates import airbend_nonland_draw_template
     from .counter_templates import is_intrinsically_uncounterable_spell
@@ -64,9 +74,13 @@ def grouped_terminal_spell_rows(rows, *, source_name, oracle_text):
     (_, body, first), (_, terminal, last) = rows[-2:]
     material = f"{body} {terminal}"
     airbend_draw = len(rows) == 2 and airbend_nonland_draw_template(material) is not None
-    if not airbend_draw and (grouped_destroy_draw_turn_clauses(body) is None
-                             or terminal_self_exile_body(material, source_name=source_name) is None):
-        return rows
+    if not airbend_draw:
+        destroy_draw = grouped_destroy_draw_turn_clauses(body) is not None
+        if not destroy_draw and not (len(rows) == 2 and _announced_graveyard_return(body)):
+            return rows
+        prefix = terminal_self_exile_body(material, source_name=source_name)
+        if prefix is None or (not destroy_draw and prefix != body):
+            return rows
     span = SourceSpan(first.start, last.end, first.line)
     original = oracle_text[span.start:span.end]
     return [*rows[:-2], (original, material, span)]

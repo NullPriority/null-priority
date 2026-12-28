@@ -13,7 +13,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from common import ROOT
-from inherited_composition_fixture import InheritedNativeFixture
+from inherited_composition_fixture import SelectedCatalogFixture
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
@@ -535,7 +536,7 @@ class TerminalMoveCompositionCompilerTests(unittest.TestCase):
                 self.assertNotEqual("exact", compile_oracle_card(replace(source, oracle_text=text), **options).status)
 
 
-class TerminalMoveCompositionNativeTests(InheritedNativeFixture, unittest.TestCase):
+class TerminalMoveCompositionNativeTests(SelectedCatalogFixture, unittest.TestCase):
     DRAW_NAME = "Invite to Study"
 
     @classmethod
@@ -561,6 +562,118 @@ class TerminalMoveCompositionNativeTests(InheritedNativeFixture, unittest.TestCa
         attach_fixture_db_deck(cls, database, 'Original terminal spell composition')
 
     tearDownClass = native_database_teardown()
+
+    def test_announced_return_and_terminal_exile_share_the_complete_source_span(self):
+        from quorune.oracle_ir import compile_oracle_card
+
+        self.use_selected_catalog()
+        card = self.db.lookup("Divergent Equation", fuzzy=False)
+        self.assertEqual("84681f12-2978-4f62-ab89-b579033c5192", card.oracle_id)
+        self.assertEqual("{X}{X}{U}", card.mana_cost)
+        for options in ({}, {"capability_profile": "commander_review"}):
+            ir = compile_oracle_card(card, capability_registry=self.registry, **options)
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            node, = (n for n in ir.faces[0].nodes if n.effects)
+            self.assertEqual("resolve", node.event)
+            self.assertEqual(card.oracle_text, node.text)
+            self.assertEqual(card.oracle_text, card.oracle_text[node.span.start:node.span.end])
+            self.assertIn("zone.exile.resolving_spell", node.capability_dependencies)
+            effect, = node.effects
+            self.assertEqual("return_graveyard_targets_to_owner_hand", effect["op"])
+            self.assertIs(True, effect["announced_target_count"])
+            self.assertEqual("up_to", node.target_schema["count_parameter"]["selection"])
+        for invalid in (card.oracle_text.replace("Exile Divergent Equation.", "Exile Some Other Spell."),
+                        card.oracle_text.replace("Exile ", "Draw a card. Exile "),
+                        card.oracle_text + "\nPerform an unrepresented instruction."):
+            with self.subTest(text=invalid):
+                ir = compile_oracle_card(replace(card, oracle_text=invalid), capability_registry=self.registry,
+                                         capability_profile="commander_review")
+                self.assertNotEqual("exact", ir.status)
+
+    def test_announced_double_x_requires_blue_and_both_generic_payments(self):
+        self.use_selected_catalog()
+        for pool in ({"C": 5}, {"U": 1, "C": 2}):
+            with self.subTest(mana=pool):
+                game = self.session(933229)
+                game.state.config.semantic_policy = "trusted_only"
+                source = self.add(game.engine, "Divergent Equation", zone="hand")
+                target = self.add(game.engine, "Opt", zone="graveyard")
+                self.assert_closed(game, source)
+                scenario.prepare_checkpoint(self, game, mana=pool)
+                command = {"action_id": "cast:" + source.ref, "x": 2, "targets": [target.ref], "pay": "auto"}
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
+                self.assertEqual("hand", game.state.cards[source.object_id].zone)
+                self.assertEqual("graveyard", game.state.cards[target.object_id].zone)
+                self.assertFalse(game.state.stack)
+                self.replay(game, load=True)
+
+    def test_paid_double_x_return_and_terminal_exile_follow_target_legality(self):
+        self.use_selected_catalog()
+        for index, (x, chosen, response) in enumerate((
+            (0, 0, "none"), (2, 0, "none"), (2, 1, "none"), (2, 2, "none"),
+            (2, 2, "partial"), (2, 1, "all"), (2, 1, "new_object"), (2, 2, "counter"),
+        )):
+            with self.subTest(x=x, chosen=chosen, response=response):
+                game = self.session(933230 + index)
+                game.state.config.semantic_policy = "trusted_only"
+                source = self.add(game.engine, "Divergent Equation", zone="hand")
+                targets = [self.add(game.engine, name, zone="graveyard") for name in ("Opt", "Divination", "Shock")]
+                creature = self.add(game.engine, "Grizzly Bears", zone="graveyard")
+                foreign = self.add(game.engine, "Opt", seat="B", zone="graveyard", ref="foreign-instant")
+                private = self.add(game.engine, "Murder", zone="hand", ref="private-nontarget")
+                counter = self.add(game.engine, "Counterspell", seat="B", zone="hand")
+                remove = self.add(game.engine, "Cremate", seat="B", zone="hand")
+                restore = self.add(game.engine, "Pull from Eternity", seat="B", zone="hand")
+                payment = {"U": 1, **({"C": 2 * x} if x else {})}
+                game.state.players["B"].mana_pool.update({"U": 2, "B": 1, "W": 1})
+                for card in (source, counter, remove, restore):
+                    self.assert_closed(game, card)
+                self.prepare(game, actor="A", active="B", mana=payment)
+                self.checkpoint(game)
+                refs = [card.ref for card in targets[:chosen]]
+                command = {"action_id": "cast:" + source.ref, "targets": refs,
+                           "x": x, "pay": "manual", "payment": payment}
+                offered = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                self.assertIn(command["action_id"], {row["id"] for row in offered})
+                self.assertNotIn(private.ref, json.dumps(game.packet("pilot:B", full=True)))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+                for bad in ([foreign.ref], [private.ref], [creature.ref], [targets[0].ref] * 2,
+                            [c.ref for c in targets[:x + 1]]):
+                    assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**command, "targets": bad})
+                scenario.accepted_action(self, game.act, "pilot:A", command)
+                spell, = game.state.stack
+                self.assertEqual((x, refs), (spell.x_value, spell.targets))
+                self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+                self.assertEqual("stack", game.state.cards[source.object_id].zone)
+                self.assertTrue(all(game.state.cards[c.object_id].zone == "graveyard" for c in targets))
+                game = self.replay(game, load=True)
+                if response == "counter":
+                    self.cast_for(game, "B", counter, [spell.ref])
+                elif response != "none":
+                    original = targets[0].logical_object_id
+                    self.cast_for(game, "B", remove, [targets[0].ref])
+                    self.resolve_top(game)
+                    self.assertEqual("exile", game.state.cards[targets[0].object_id].zone)
+                    if response == "new_object":
+                        self.cast_for(game, "B", restore, [targets[0].ref])
+                        self.resolve_top(game)
+                        self.assertNotEqual(original, game.state.cards[targets[0].object_id].logical_object_id)
+                    self.assertEqual("stack", game.state.cards[source.object_id].zone)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                resolved = response in ("none", "partial")
+                self.assertEqual("exile" if resolved else "graveyard", game.state.cards[source.object_id].zone)
+                returned = targets[int(response == "partial"):chosen] if resolved else []
+                SelfExileReturnSpellTests.assert_known_returns(self, game, returned)
+                for i, card in enumerate(targets):
+                    if card in returned:
+                        continue
+                    exiled = i == 0 and response in ("partial", "all")
+                    self.assertEqual("exile" if exiled else "graveyard", game.state.cards[card.object_id].zone)
+                self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+                for seat in "BCD":
+                    self.assertNotIn(private.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+                self.replay(game, load=True)
 
     def test_ordered_redraw_and_damage_precede_actual_exile_with_replay(self):
         game = self.session(933216)
