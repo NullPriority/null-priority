@@ -137,7 +137,7 @@ _SELF_COLOR_BLOCK = re.compile(
 )
 _SELF_UNBLOCKABLE = re.compile(r"this creature can't be blocked\.")
 _SELF_BLOCKED_BY_POWER = re.compile(
-    r"this creature can't be blocked by creatures with "
+    r"this (?:creature|vehicle) can't be blocked by creatures with "
     r"(?P<stat>power|toughness) (?P<count>\d+) or "
     r"(?P<direction>greater|less)\."
 )
