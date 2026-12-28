@@ -5,7 +5,7 @@ from dataclasses import replace
 import json
 import unittest
 
-from inherited_composition_fixture import InheritedNativeFixture
+from inherited_composition_fixture import SelectedCatalogFixture
 from fixture_db_support import assert_selected_card_matches_fixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -20,7 +20,7 @@ from runtime_assertion_support import assert_rejected_action_preserves_state_has
 PROFILE = "commander_review"
 
 
-class TargetNameMultizoneExileSearchTests(InheritedNativeFixture, unittest.TestCase):
+class TargetNameMultizoneExileSearchTests(SelectedCatalogFixture, unittest.TestCase):
     setUpClass = native_database_setup(
         filename="target-name-multizone-exile-search.sqlite3",
         sources=("target-name-multizone-exile-search-cards.json", "targeted-library-exile-cards.json"),
@@ -130,6 +130,7 @@ class TargetNameMultizoneExileSearchTests(InheritedNativeFixture, unittest.TestC
         from quorune.errors import GameRuleError
 
         assert_selected_card_matches_fixture(self, "Crumble to Dust")
+        self.use_selected_catalog()
         for index, selected in enumerate(((), (0, 3), (0, 1, 2, 3))):
             with self.subTest(selected=selected):
                 game = self.session(61599030 + index)
@@ -185,6 +186,7 @@ class TargetNameMultizoneExileSearchTests(InheritedNativeFixture, unittest.TestC
                 self.replay(game, load=True)
 
     def test_any_number_lost_target_cancels_search_before_any_hidden_information(self):
+        self.use_selected_catalog()
         game = self.session(61599035)
         spell = self.add(game.engine, "Crumble to Dust", zone="hand")
         coating = self.add(game.engine, "Liquimetal Coating")
@@ -209,6 +211,7 @@ class TargetNameMultizoneExileSearchTests(InheritedNativeFixture, unittest.TestC
         self.replay(game, load=True)
 
     def test_any_number_countered_spell_does_not_exile_search_or_shuffle(self):
+        self.use_selected_catalog()
         game = self.session(61599033)
         spell = self.add(game.engine, "Crumble to Dust", zone="hand")
         target = self.add(game.engine, "Reliquary Tower", seat="B", ref="counter-target")
@@ -228,9 +231,10 @@ class TargetNameMultizoneExileSearchTests(InheritedNativeFixture, unittest.TestC
         from quorune.characteristic_evaluation import evaluate_card_characteristics
         from quorune.continuous_effects import ContinuousEffect, ContinuousEffectDuration, ContinuousOperation, Layer
 
+        self.use_selected_catalog()
         game = self.session(61599034)
         spell = self.add(game.engine, "Crumble to Dust", zone="hand")
-        self.assert_closed(game, spell)
+        self.assert_name_search_authority(game, spell, "nonbasic land", any_number=True)
         record = self.db.lookup("Crumble to Dust", fuzzy=False)
         self.assertEqual(("{3}{R}", (), ("R",)), (record.mana_cost, record.colors, record.color_identity))
         self.assertEqual(6, len(tuple(self.db.rulings(record))))
@@ -394,31 +398,33 @@ class TargetNameMultizoneExileSearchTests(InheritedNativeFixture, unittest.TestC
         self.assert_private(game, library)
         self.replay(game, load=True)
 
+    def assert_name_search_authority(self, game, spell, qualifier, *, any_number):
+        cap = TARGET_NAME_MULTIZONE_EXILE_CAPABILITY
+        self.assert_closed(game, spell)
+        program, = (program for program in game.engine.semantics.programs_for_oracle(spell.oracle_id)
+                    if cap in program.capability_dependencies)
+        effect, = program.effects
+        spec = TargetNameMultizoneExileSpec.from_effect(effect)
+        self.assertEqual(qualifier, spec.qualifier)
+        self.assertEqual(any_number, spec.any_number)
+        self.assertEqual(FrozenMap(spec.target_schema()), FrozenMap(program.target_schema))
+        remaining = tuple(key for key in program.capability_dependencies if key != cap)
+        altered = replace(program, capability_dependencies=remaining,
+                          capability_closure=self.registry.closure(remaining, profile=PROFILE).to_dict())
+        missing = bind_semantic_program_runtime(altered, capability_registry=self.registry, profile=PROFILE)
+        self.assertFalse(missing["strict"])
+        self.assertIn(f"capability:undeclared_runtime_dependency:{cap}", missing["blockers"])
+
     def test_four_complete_originals_require_exact_target_and_search_authority(self):
         game = self.session(61599010)
-        cap = TARGET_NAME_MULTIZONE_EXILE_CAPABILITY
         for spell, qualifier in (
             (self.add(game.engine, "Splinter", zone="hand"), "artifact"),
             (self.add(game.engine, "Eradicate", zone="hand"), "nonblack creature"),
             (self.add(game.engine, "Sowing Salt", zone="hand"), "nonbasic land"),
-            (self.add(game.engine, "Crumble to Dust", zone="hand"), "nonbasic land"),
             (self.add(game.engine, "Scour", zone="hand"), "enchantment"),
         ):
             with self.subTest(card=spell.printed_name):
-                self.assert_closed(game, spell)
-                program, = (program for program in game.engine.semantics.programs_for_oracle(spell.oracle_id)
-                            if cap in program.capability_dependencies)
-                effect, = program.effects
-                spec = TargetNameMultizoneExileSpec.from_effect(effect)
-                self.assertEqual(qualifier, spec.qualifier)
-                self.assertEqual(spell.printed_name == "Crumble to Dust", spec.any_number)
-                self.assertEqual(FrozenMap(spec.target_schema()), FrozenMap(program.target_schema))
-                remaining = tuple(key for key in program.capability_dependencies if key != cap)
-                altered = replace(program, capability_dependencies=remaining,
-                                  capability_closure=self.registry.closure(remaining, profile=PROFILE).to_dict())
-                missing = bind_semantic_program_runtime(altered, capability_registry=self.registry, profile=PROFILE)
-                self.assertFalse(missing["strict"])
-                self.assertIn(f"capability:undeclared_runtime_dependency:{cap}", missing["blockers"])
+                self.assert_name_search_authority(game, spell, qualifier, any_number=False)
         card = self.db.lookup("Splinter", fuzzy=False)
         for needle, substitute in (
             ("its controller's", "its owner's"),
