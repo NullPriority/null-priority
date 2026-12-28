@@ -956,6 +956,16 @@ def _color_excluded_creature_counter_set(color: str) -> AffectedPermanentSetSpec
     )
 
 
+def _controlled_creatures_with_counters() -> AffectedPermanentSetSpec:
+    return AffectedPermanentSetSpec(
+        query=ObjectQuerySpec(
+            zones=("battlefield",), types_all=("creature",),
+            state_predicate=PermanentStatePredicateSpec(minimum_total_counter_count=1),
+        ),
+        controller_relation=PermanentControllerRelation.ACTOR,
+    )
+
+
 def fixed_counter_set_spec_is_closed(
     spec: AffectedPermanentSetSpec,
 ) -> bool:
@@ -964,6 +974,8 @@ def fixed_counter_set_spec_is_closed(
     if not isinstance(spec, AffectedPermanentSetSpec):
         return False
     query = spec.query
+    if query.state_predicate is not None and query.state_predicate.minimum_total_counter_count is not None:
+        return spec == _controlled_creatures_with_counters()
     if query.any_of and query == _controlled_artifact_creature_or_vehicle_counter_set().query:
         return spec == _controlled_artifact_creature_or_vehicle_counter_set()
     if query.colors_none:
@@ -1162,6 +1174,8 @@ def _fixed_counter_set_query(
     subject: str,
 ) -> tuple[AffectedPermanentSetSpec, str | None] | None:
     phrase = " ".join(subject.casefold().split())
+    if phrase == "each creature you control with a counter on it":
+        return _controlled_creatures_with_counters(), None
     if not phrase.startswith("each "):
         return None
     phrase = phrase[5:]

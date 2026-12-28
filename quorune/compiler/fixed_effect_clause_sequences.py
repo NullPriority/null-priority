@@ -217,6 +217,12 @@ def _two_sentence_clauses(text: str, *, source_name: str | None = None) -> tuple
     if not ordered or not second:
         return None
     first_scope=_top_level_scope_text(clauses[0]);second_scope=_top_level_scope_text(second)
+    if second_scope.casefold().endswith(" with a counter on it."):
+        from .counter_placement_templates import fixed_counter_placement_set_effect_template
+
+        # The last pronoun qualifies each set member, independently of the first target.
+        if fixed_counter_placement_set_effect_template(second) is not None:
+            second_scope = second_scope[:-len(" on it.")]
     if re.search(r'\b(?:it|its|that|those|them|their|they|this way|if|unless|otherwise|when you do)\b',second_scope,re.I):
         return None
     if re.search(r'\bsearch(?:es)?\b',first_scope,re.I) or re.search(r'\bsearch(?:es)?\b',second_scope,re.I):

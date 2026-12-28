@@ -693,6 +693,130 @@ class FixedEffectClauseSequenceRuntimeTests(unittest.TestCase):
         )
 
 
+class CounterPlacementSequenceTests(InheritedNativeFixture, unittest.TestCase):
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename="counter-placement-sequence.sqlite3",
+        sources=("bound-effect-program-cards.json", "fixed-effect-clause-sequence-cards.json"),
+        original=("fixed-effect-clause-sequence-cards.json", "The Doctor, EMH", "3b04f5b9-40d9-49aa-a38d-0f946401263c"),
+        deck_name="Counter placement sequence",
+    )
+
+    def test_countered_set_uses_its_own_predicate_after_a_single_target(self):
+        from fixture_db_support import assert_selected_card_matches_fixture
+        from quorune.affected_permanents import AffectedPermanentSetSpec, PermanentControllerRelation
+        from quorune.compiler.counter_placement_templates import fixed_counter_set_spec_is_closed
+        from quorune.object_predicate import PermanentStatePredicateSpec
+
+        assert_selected_card_matches_fixture(self, "The Doctor, EMH")
+        card = self.db.lookup("The Doctor, EMH", fuzzy=False)
+        self.assertEqual(("{3}{G/W}{G/W}", "3", "3"), (card.mana_cost, card.power, card.toughness))
+        self.assertEqual("Legendary Artifact Creature — Illusion Doctor", card.type_line)
+        self.assertEqual(1, len(tuple(self.db.rulings(card))))
+        for profile in ("commander_review", "traditional"):
+            ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile=profile)
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            node, = ir.faces[0].nodes
+            self.assertEqual(card.oracle_text, card.oracle_text[node.span.start:node.span.end])
+            self.assertEqual(1, node.target_schema["count"])
+            first, second = node.effects
+            self.assertEqual(("place_counters", "$target.0"), (first["op"], first["card"]))
+            self.assertEqual("place_counters_on_set", second["op"])
+            for effect in (first, second):
+                self.assertEqual(("+1/+1", 1), (effect["counter"], effect["amount"]))
+            self.assertIn("state_query.permanent.any_counter", node.capability_dependencies)
+            self.assertIn("target.revalidate_resolution", node.capability_dependencies)
+            spec = AffectedPermanentSetSpec.from_dict(second["set"])
+            self.assertEqual(PermanentControllerRelation.ACTOR, spec.controller_relation)
+            self.assertEqual(("creature",), spec.query.types_all)
+            self.assertEqual(PermanentStatePredicateSpec(minimum_total_counter_count=1), spec.query.state_predicate)
+            self.assertFalse(fixed_counter_set_spec_is_closed(replace(spec, controller_relation=PermanentControllerRelation.ANY)))
+            self.assertFalse(fixed_counter_set_spec_is_closed(replace(spec, exclude_source=True)))
+
+        from quorune.rules.capabilities import CapabilityRegistry, read_capability_registry_document
+        from common import ROOT
+
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        counter_query = next(row for row in raw["capabilities"] if row["id"] == "state_query.permanent.any_counter")
+        counter_query.update(status="blocked", blockers=["any-counter predicate withdrawn"])
+        withdrawn = CapabilityRegistry(raw)
+        withdrawn.mark_evidence_verified(self.registry.evidence_fingerprint)
+        self.assertNotEqual("exact", compile_oracle_card(
+            card, capability_registry=withdrawn, capability_profile="commander_review").status)
+        self.assertEqual("exact", compile_oracle_card(
+            sequence_record("Put a +1/+1 counter on target creature."),
+            capability_registry=withdrawn, capability_profile="commander_review").status)
+
+        for old, new in (("with a counter on it", "with a counter on that creature"),
+                         ("with a counter on it", "with a counter on it and another on that creature"),
+                         ("The Doctor enters", "Another source enters")):
+            with self.subTest(change=new):
+                changed = replace(card, oracle_text=card.oracle_text.replace(old, new))
+                self.assertNotEqual("exact", compile_oracle_card(
+                    changed, capability_registry=self.registry, capability_profile="commander_review").status)
+
+    def test_entry_rechecks_the_target_then_counts_current_controlled_creatures_once(self):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        for index, case in enumerate(("own", "opponent", "self", "lost_target", "lost_source")):
+            with self.subTest(case=case):
+                game = self.session(60877740 + index)
+                source = self.add(game.engine, "The Doctor, EMH", zone="hand")
+                own = self.add(game.engine, "Grizzly Bears", ref="unmarked-bear")
+                marked = self.add(game.engine, "Grizzly Bears", ref="marked-bear")
+                marked.counters["charge"] = 2
+                marked.counters["lore"] = 1
+                land = self.add(game.engine, "Generic Bound Plains", ref="marked-land")
+                land.counters["charge"] = 1
+                enemy = self.add(game.engine, "Grizzly Bears", seat="B", ref="opposing-bear")
+                enemy.counters["charge"] = 1
+                bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+                secret = self.add(game.engine, "Generic Bound Growth", seat="C", zone="hand")
+                self.assert_closed(game, source)
+                self.prepare(game, mana={"C": 3, "G": 1, "W": 1})
+                game.state.players["B"].mana_pool["U"] = 1
+                self.checkpoint(game)
+                self.cast_for(game, "A", source)
+                self.assertFalse(game.state.stack[-1].targets)
+                self.resolve_top(game)
+                self.assertEqual("semantic.target", game.state.pending_decision.kind)
+                current = game.state.cards[source.object_id]
+                decision = game.packet("pilot:A", full=True)["decision"]
+                self.assertEqual({current.ref, own.ref, marked.ref, enemy.ref},
+                                 set(decision["ctx"]["target_schema"]["legal_refs"]))
+                for seat in "BCD":
+                    self.assertIsNone(game.packet("pilot:" + seat, full=True)["decision"])
+                for refs in ([], [land.ref], [own.ref, enemy.ref]):
+                    assert_rejected_action_preserves_state_hash(
+                        self, game, "pilot:A", {"action_id": "choose", "targets": refs})
+                target = {"self": current, "opponent": enemy}.get(case, own)
+                self.target(game, "A", [target.ref])
+                trigger, = game.state.stack
+                self.assertEqual(source.object_id, trigger.source_object_id)
+                self.assertEqual([target.ref], list(trigger.targets))
+                for card in (source, own, marked, enemy, land):
+                    self.assertNotIn("+1/+1", game.state.cards[card.object_id].counters)
+                if case in ("lost_target", "lost_source"):
+                    leaving = own if case == "lost_target" else current
+                    self.cast_for(game, "B", bounce, [leaving.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("hand", game.state.cards[leaving.object_id].zone)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                # The first counter qualifies its own recipient for the subsequent
+                # set only when the resolving controller controls that creature.
+                expected = {
+                    "own": (0, 2, 1, 0), "opponent": (0, 0, 1, 1), "self": (2, 0, 1, 0),
+                    "lost_target": (0, 0, 0, 0), "lost_source": (0, 2, 1, 0),
+                }[case]
+                actual = tuple(game.state.cards[c.object_id].counters.get("+1/+1", 0)
+                               for c in (source, own, marked, enemy, land))
+                self.assertEqual((*expected, 0), actual)
+                self.assertEqual(2, game.state.cards[marked.object_id].counters["charge"])
+                for seat in "ABD":
+                    self.assertNotIn(secret.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+                self.replay(game, load=True)
+
+
 class WitchOfTheMoorsOrderedChoiceTests(InheritedNativeFixture, unittest.TestCase):
     setUpClass = native_fixture.bound_native_database_setup(
         filename='witch-end-step-sequence.sqlite3',
