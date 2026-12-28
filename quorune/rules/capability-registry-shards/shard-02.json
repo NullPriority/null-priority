@@ -32098,26 +32098,28 @@
     {
       "applicability": {
         "exclusions": [
-          "events outside the closed tap-state, damage dealer and controlled becomes-blocked return scopes, and aggregate occurrences",
+          "aggregate occurrences and events outside the closed tap-state, damage dealer, controlled becomes-blocked return and blocked-attacker power scopes",
           "new-object or ambiguous antecedents",
           "unrepresented result siblings",
-          "targeting semantics or implicit retargeting"
+          "targeting the occurrence object by implication, retargeting or deciding the separate recipient's legality"
         ],
         "inputs": [
           "closed whole destruction instruction on it or a typed occurrence antecedent",
           "singular tap-state event with sealed public ref and logical identity",
-          "distinct current-or-departure controller reference for one fixed poison result"
+          "distinct current-or-departure controller reference for one fixed poison result",
+          "The attacking incarnation sealed for its own trigger or for the Aura attached at that occurrence."
         ],
         "outputs": [
           "untargeted destruction of the same current battlefield incarnation",
           "no mutation when the referenced incarnation has left",
-          "one replacement-aware poison counter on the information-derived player"
+          "one replacement-aware poison counter on the information-derived player",
+          "The original attacker remains the dealer through responses and Aura movement. A later incarnation cannot substitute. Current or departure power comes from the separate damage source supplier."
         ],
-        "summary": "Fixed untargeted tap-state results address the sealed permanent incarnation or its current/departure controller through existing destruction and player-counter owners. The original damage dealer can receive a closed non-target destruction or owner-hand instruction, with an independently declared token result after the combat-only destruction. An exact controlled attacker that becomes blocked may be returned to its owner by the retained trigger controller before damage through the sealed attacker reference."
+        "summary": "Fixed untargeted tap-state results address the sealed permanent incarnation or its current/departure controller through existing destruction and player-counter owners. The original damage dealer can receive a closed non-target destruction or owner-hand instruction, with an independently declared token result after the combat-only destruction. An exact controlled attacker that becomes blocked may be returned to its owner by the retained trigger controller before damage through the sealed attacker reference. A becomes-blocked occurrence may identify the original attacker as the untargeted dealer for one exact optional power instruction. Its creature recipient is targeted independently."
       },
       "blockers": [],
       "dependencies": [],
-      "dependency_fail_closed_rationale": "This result binder has no universal effect dependency. The compiler and independent runtime minima require each concrete destruction, player-counter and controller-information owner separately; verified withdrawals and stripped declarations fail closed.",
+      "dependency_fail_closed_rationale": "This result binder has no universal effect dependency. The compiler and independent runtime minima require each concrete destruction, player-counter and controller-information owner separately; verified withdrawals and stripped declarations fail closed. The blocked branch requires the exact current ability and occurrence predicate, an independent creature target and the event dealer. Only the attached variant also requires attachment.reference.current_or_lki.",
       "dependency_fail_closed_status": "not_applicable",
       "id": "resolution.event_object.fixed_result",
       "implementation_components": [
@@ -32130,9 +32132,16 @@
         "quorune.target_controller_information.resolve_occurrence_controller_information",
         "quorune.target_controller_information.pin_occurrence_controller_departures",
         "quorune.rules.occurrence_object_results._damage_dealer_result_runtime_dependencies",
-        "quorune.rules.occurrence_object_results.damage_dealer_result_effects"
+        "quorune.rules.occurrence_object_results.damage_dealer_result_effects",
+        "quorune.rules.source_blocked_combat.blocked_damage_dependencies",
+        "quorune.rules.source_blocked_combat.blocked_damage_requirements",
+        "quorune.rules.creature_power_damage_capability_shapes._occurrence_power_damage_capabilities",
+        "quorune.rules.creature_power_damage_capability_shapes.occurrence_power_damage_runtime_dependencies",
+        "quorune.rules.source_blocked_combat.blocked_damage_condition",
+        "quorune.event_counter_reference.event_object_identity",
+        "quorune.creature_power_damage.occurrence_power_trigger_context"
       ],
-      "implementation_mutation_rationale": "Fresh full-original compiler and resolved-occurrence omissions fail actual command consequences.",
+      "implementation_mutation_rationale": "Fresh full-original compiler and resolved-occurrence omissions fail actual command consequences. Redirect the dealer to the newly enchanted creature. The original power and assignment checks distinguish that rebinding after the Aura moves.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
         "test_actual_blight_land_mana_action_creates_untargeted_delayed_destruction",
@@ -32150,7 +32159,12 @@
         "test_queued_putrescence_occurrence_retains_departure_controller_before_stack_placement",
         "test_actual_own_creature_noncombat_damage_triggers_no_mercy_and_blink_does_not_rebind_it",
         "test_actual_noncreature_permanent_returns_to_its_owner_and_an_instant_does_not_trigger",
-        "test_actual_teysa_ignores_noncombat_and_creates_its_token_after_failed_destroy"
+        "test_actual_teysa_ignores_noncombat_and_creates_its_token_after_failed_destroy",
+        "test_rig_moves_but_both_controllers_keep_the_original_attacker_and_live_power",
+        "test_lost_target_leaves_normal_combat_and_blinked_attacker_uses_last_power",
+        "test_rig_cast_and_warrior_each_deal_power_before_combat_damage",
+        "test_titan_and_whelp_each_deal_exact_power_and_skip_assignment",
+        "test_returned_attacker_uses_last_public_power_without_disclosing_hand"
       ],
       "multiplayer_tests": [
         "test_actual_blight_land_mana_action_creates_untargeted_delayed_destruction",
@@ -32164,7 +32178,8 @@
         "test_actual_receiver_destruction_distinguishes_regeneration_prohibition_and_indestructible",
         "test_actual_spirit_shackle_tap_trigger_adds_counter_then_state_actions_kill_creature",
         "test_actual_noncreature_permanent_returns_to_its_owner_and_an_instant_does_not_trigger",
-        "test_actual_teysa_ignores_noncombat_and_creates_its_token_after_failed_destroy"
+        "test_actual_teysa_ignores_noncombat_and_creates_its_token_after_failed_destroy",
+        "test_rig_moves_but_both_controllers_keep_the_original_attacker_and_live_power"
       ],
       "negative_tests": [
         "test_actual_cryoshatter_tap_cost_and_damage_are_separate_owned_subscription_children",
@@ -32179,7 +32194,10 @@
         "test_verified_occurrence_and_adjacent_owner_withdrawals_keep_originals_residual",
         "test_verified_result_owner_withdrawal_keeps_ordinary_draw_and_optional_counter_boundary",
         "test_raw_dealer_cannot_change_recipient_or_lose_the_original_token_result",
-        "test_actual_own_creature_noncombat_damage_triggers_no_mercy_and_blink_does_not_rebind_it"
+        "test_actual_own_creature_noncombat_damage_triggers_no_mercy_and_blink_does_not_rebind_it",
+        "test_lost_target_leaves_normal_combat_and_blinked_attacker_uses_last_power",
+        "test_blocked_damage_originals_bind_only_their_exact_attacker_and_result",
+        "test_blocked_power_owner_withdrawals_deny_compilation_and_stripped_bindings"
       ],
       "official_rules": [
         "113.7a",
@@ -32189,7 +32207,11 @@
         "603.3",
         "608.2b",
         "608.2h",
-        "701.8"
+        "701.8",
+        "509.1h",
+        "509.3c",
+        "120.2b",
+        "603.3d"
       ],
       "positive_tests": [
         "test_actual_blight_land_mana_action_creates_untargeted_delayed_destruction",
@@ -32217,7 +32239,10 @@
         "test_three_complete_originals_admit_exact_dealers_without_announcing_targets",
         "test_actual_own_creature_noncombat_damage_triggers_no_mercy_and_blink_does_not_rebind_it",
         "test_actual_noncreature_permanent_returns_to_its_owner_and_an_instant_does_not_trigger",
-        "test_actual_teysa_ignores_noncombat_and_creates_its_token_after_failed_destroy"
+        "test_actual_teysa_ignores_noncombat_and_creates_its_token_after_failed_destroy",
+        "test_rig_moves_but_both_controllers_keep_the_original_attacker_and_live_power",
+        "test_rig_cast_and_warrior_each_deal_power_before_combat_damage",
+        "test_titan_and_whelp_each_deal_exact_power_and_skip_assignment"
       ],
       "privacy_tests": [
         "test_actual_blight_land_mana_action_creates_untargeted_delayed_destruction",
@@ -32230,7 +32255,8 @@
         "test_actual_putrescence_reads_current_controller_and_departure_lki_after_control_change",
         "test_actual_receiver_destruction_distinguishes_regeneration_prohibition_and_indestructible",
         "test_actual_spirit_shackle_tap_trigger_adds_counter_then_state_actions_kill_creature",
-        "test_brink_trigger_survives_aura_departure_but_does_not_destroy_blinked_incarnation"
+        "test_brink_trigger_survives_aura_departure_but_does_not_destroy_blinked_incarnation",
+        "test_returned_attacker_uses_last_public_power_without_disclosing_hand"
       ],
       "replay_tests": [
         "test_actual_blight_land_mana_action_creates_untargeted_delayed_destruction",
@@ -32248,7 +32274,11 @@
         "test_queued_putrescence_occurrence_retains_departure_controller_before_stack_placement",
         "test_actual_own_creature_noncombat_damage_triggers_no_mercy_and_blink_does_not_rebind_it",
         "test_actual_noncreature_permanent_returns_to_its_owner_and_an_instant_does_not_trigger",
-        "test_actual_teysa_ignores_noncombat_and_creates_its_token_after_failed_destroy"
+        "test_actual_teysa_ignores_noncombat_and_creates_its_token_after_failed_destroy",
+        "test_rig_moves_but_both_controllers_keep_the_original_attacker_and_live_power",
+        "test_lost_target_leaves_normal_combat_and_blinked_attacker_uses_last_power",
+        "test_rig_cast_and_warrior_each_deal_power_before_combat_damage",
+        "test_returned_attacker_uses_last_public_power_without_disclosing_hand"
       ],
       "required_evidence": [
         "positive",
@@ -32264,7 +32294,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 2
+      "version": 3
     },
     {
       "applicability": {

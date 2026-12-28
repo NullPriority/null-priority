@@ -103,6 +103,7 @@ class SourceBecomesBlockedResultTests(InheritedNativeFixture, unittest.TestCase)
             "activation-restriction-material-cards.json": {"Cloudshift"},
             "activation-public-state-cards.json": {"Forest", "Giant Growth"},
             "forced-block-status-cards.json": {"Curtain of Light"},
+            "fixed-direct-phasing-cards.json": {"Reality Ripple"},
             "additional-continuous-carriers-cards.json": {"Ornithopter"},
         }
         parts = [blocked_damage_fixture(folder)]
@@ -282,6 +283,69 @@ class SourceBecomesBlockedResultTests(InheritedNativeFixture, unittest.TestCase)
                 self.until(game, lambda s: s.state.phase == "postcombat_main")
                 defender = game.state.cards[blocker.object_id]
                 self.assertEqual(("battlefield", 0), (defender.zone, defender.marked_damage))
+                self.replay(game, load=True)
+
+    def test_blocked_damage_uses_power_just_before_phasing_but_rechecks_the_recipient(self):
+        from quorune.creature_power_damage_model import OCCURRENCE_POWER_DAMAGE_CONTEXT
+        from quorune.rules.source_blocked_combat import assignment_suppressed
+
+        # CR 509.3c, 113.7a, 608.2b,h and 702.26b,d,g. Phasing changes no
+        # incarnation. The absent dealer can still deal damage through its
+        # pending trigger, whereas an absent sole target stops resolution.
+        for index, phased in enumerate(("attacker", "enchanted attacker", "recipient")):
+            with self.subTest(phased=phased):
+                game = self.session(76155530 + index)
+                enchanted = phased == "enchanted attacker"
+                body = self.add(game.engine, "Grizzly Bears" if enchanted else "Laccolith Whelp")
+                body.acquired_control_turn_count = -1
+                original = body.logical_object_id
+                source = body
+                if enchanted:
+                    source = self.add(game.engine, "Laccolith Rig", seat="C")
+                    attach_objects(game.state.cards, source, body, source_timestamp=source.zone_timestamp,
+                                   players=game.state.players)
+                blocker = self.add(game.engine, "Ornithopter", seat="B")
+                victim = self.add(game.engine, "Laccolith Titan", seat="D")
+                growth = self.add(game.engine, "Giant Growth", zone="hand")
+                phase = self.add(game.engine, "Reality Ripple", seat="B", zone="hand")
+                self.add(game.engine, "Forest")
+                for n in range(2):
+                    self.add(game.engine, "Island", seat="B", ref=f"phase-island-{n}")
+                scenario.prepare_checkpoint(self, game, source, growth, phase)
+                self.declare_power_block(game, body, [blocker])
+                chooser = "C" if enchanted else "A"
+                self.target(game, chooser, [victim.ref])
+                trigger, = game.state.stack
+                self.assertEqual(source.object_id, trigger.source_object_id)
+                start = 2 if enchanted else 1
+                self.assertEqual(start, trigger.context[OCCURRENCE_POWER_DAMAGE_CONTEXT]["power"])
+                self.cast(game, "A", growth, [body.ref])
+                self.resolve_top(game)
+                self.assertEqual(start + 3, game.engine._numeric_stat(body.object_id, "power"))
+                subject = victim if phased == "recipient" else body
+                self.cast(game, "B", phase, [subject.ref])
+                self.resolve_top(game)
+                self.assertTrue(game.state.cards[subject.object_id].phased_out)
+                self.assertEqual(original, game.state.cards[body.object_id].logical_object_id)
+                if phased == "recipient":
+                    self.assertIsNone(self.resolve(game))
+                    self.assertFalse(assignment_suppressed(game.state.cards[body.object_id]))
+                    self.assertEqual(0, game.state.cards[victim.object_id].marked_damage)
+                else:
+                    self.assertNotIn(body.object_id, game.state.combat.attackers)
+                    self.assertTrue(game.state.cards[source.object_id].phased_out)
+                    trigger, = game.state.stack
+                    snapshot = trigger.context[OCCURRENCE_POWER_DAMAGE_CONTEXT]
+                    self.assertEqual(original, snapshot["source"]["logical_object_id"])
+                    pending = self.resolve(game)
+                    self.assertEqual(("semantic.choice", [chooser]), (pending.kind, pending.actors))
+                    game = self.replay(game, load=True)
+                    self.assertEqual(0, game.state.cards[victim.object_id].marked_damage)
+                    scenario.accepted_action(self, game.act, "pilot:" + chooser,
+                                             {"action_id": "choose", "choice": "apply"})
+                    self.assertEqual("declare_blockers", game.state.step)
+                    self.assertEqual(start + 3, game.state.cards[victim.object_id].marked_damage)
+                    self.assertEqual(start + 3, snapshot["power"])
                 self.replay(game, load=True)
 
     def test_returned_attacker_uses_last_public_power_without_disclosing_hand(self):

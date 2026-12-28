@@ -302,7 +302,7 @@
     "commander_duel",
     "commander_review"
   ],
-  "registry_version": 1494,
+  "registry_version": 1495,
   "schema_version": 1,
   "shard_count": 5,
   "shards": [
@@ -311,21 +311,21 @@
       "first_id": "ability.grant.attack_double_source_counter_power_draw",
       "last_id": "continuous.characteristics.self_chosen_creature_type_addition",
       "path": "capability-registry-shards/shard-00.json",
-      "sha256": "6051706c13942c053d265db90c7e1a11656c5c9df1743dc90309ad4779d221ab"
+      "sha256": "7022aa4bffb601774d58439629f80ba8603268ab3fc122df787650bdd499f40a"
     },
     {
       "count": 885,
       "first_id": "continuous.characteristics.station_symbols",
       "last_id": "permanent.destroy.attached_set",
       "path": "capability-registry-shards/shard-01.json",
-      "sha256": "7a51ecf665eb46d71504ca3ea7e72486cb3c4dbc13523026767f98e31a7bd3a7"
+      "sha256": "ef74e6db8de090d875a5729cb0384c132e0a0a4df25a69dc90acf5822f089c99"
     },
     {
       "count": 885,
       "first_id": "permanent.destroy.chosen_creature_type_set",
       "last_id": "spell.turn_face_up_then_power_damage_each_other_creature",
       "path": "capability-registry-shards/shard-02.json",
-      "sha256": "4f3352cd009448aca933c51e4fa8efcef5860f7849419213f7abfd0681b72ce2"
+      "sha256": "bf93295f9897aaeae9975f3e014641ffe734378d2b8ebed79b2a10a2ca3fce8a"
     },
     {
       "count": 885,
@@ -339,7 +339,7 @@
       "first_id": "trigger.etb.secret_opponent_reveal_exile_attacker",
       "last_id": "zone.turn_history.permanent_death",
       "path": "capability-registry-shards/shard-04.json",
-      "sha256": "b83a3726a4df52030bd8135a6e15e260c4254ed4a9a0f1c1fb5de7d6b52545fb"
+      "sha256": "e86b68936cf1e424332f5b9e1309d6614e1a78666a5734df1528b58d068f4338"
     }
   ],
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829"

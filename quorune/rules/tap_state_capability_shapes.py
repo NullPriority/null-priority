@@ -15,6 +15,7 @@ from ..damage_recipient_model import DAMAGE_PERMANENT_CAPABILITY, DAMAGE_PERMANE
 from ..event_counter_reference import BLOCK_COUNTERPART_OBJECT
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..source_tap_effect import (
+    optional_target_tap_state_capabilities,
     OPTIONAL_SOURCE_CONTROL_UNTAP_VERSION, SOURCE_CONTROL_UNTAP_CAPABILITY, SOURCE_CONTROL_UNTAP_FIELD, SOURCE_TAP_UNTAP_CAPABILITY,
     split_source_control_untap_restraint, split_source_tap_untap_restraint,
 )
@@ -479,51 +480,6 @@ def _tap_state_two_effect_capabilities(
     return ()
 
 
-def _optional_target_tap_state_capabilities(
-    effect: Mapping[str, object],
-    target_capabilities: tuple[str, ...],
-) -> tuple[str, ...]:
-    if set(effect) != {
-        "op",
-        "player",
-        "prompt",
-        "options",
-        "then_by_choice",
-    } or effect.get("op") != "choose_option":
-        return ()
-    options = effect.get("options")
-    then_by_choice = effect.get("then_by_choice")
-    choice_rows = (
-        {key: list(value) for key, value in then_by_choice.items()}
-        if isinstance(then_by_choice, Mapping)
-        and all(isinstance(value, (list, tuple)) for value in then_by_choice.values())
-        else None
-    )
-    if (
-        effect.get("player") not in ("$controller", "$context.player")
-        or effect.get("prompt") != "Tap, untap, or leave the target unchanged."
-        or not isinstance(options, (list, tuple))
-        or list(options) != [
-            {"id": "tap", "label": "Tap"},
-            {"id": "untap", "label": "Untap"},
-            {"id": "decline", "label": "Leave unchanged"},
-        ]
-        or choice_rows is None
-        or set(choice_rows) != {"tap", "untap", "decline"}
-        or choice_rows["tap"] != [{"op": "tap", "card": "$target.0"}]
-        or choice_rows["untap"] != [{"op": "untap", "card": "$target.0"}]
-        or choice_rows["decline"] != []
-    ):
-        return ()
-    return (
-        "permanent.tap.effect",
-        "permanent.tap_state.optional_choice",
-        "permanent.untap.effect",
-        *target_capabilities,
-        "target.revalidate_resolution",
-    )
-
-
 def targeted_tap_state_node_capabilities(
     *,
     effects: Sequence[Mapping[str, object]],
@@ -641,7 +597,7 @@ def targeted_tap_state_node_capabilities(
             *((SOURCE_CONTROL_UNTAP_CAPABILITY,) if control_restraint else ()),
         )
 
-    return _optional_target_tap_state_capabilities(effect, target_capabilities)
+    return optional_target_tap_state_capabilities(effect, target_capabilities)
 
 
 __all__ = ["event_next_untap_node_capabilities", "targeted_tap_state_node_capabilities", "target_set_next_untap_dependencies"]

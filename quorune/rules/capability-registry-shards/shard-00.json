@@ -64452,34 +64452,48 @@
           "current represented First Strike and Double Strike abilities",
           "the first-step ordinary-combatant snapshot",
           "current combat participation",
-          "current damage-step index"
+          "current damage-step index",
+          "The accepted instruction's attacking incarnation in its until-end-of-turn annotation."
         ],
         "outputs": [
           "first-damage-step creation",
           "typed per-step assignment eligibility",
           "current Double Strike participation in both steps",
-          "ordinary-combatant participation in the second step"
+          "ordinary-combatant participation in the second step",
+          "Only the matching incarnation skips assignment in every remaining damage step this turn. Other participants retain their own steps. Cleanup removes the marker."
         ],
-        "summary": "Determine whether combat has one or two damage steps and which current attacking or blocking creatures assign in each step for ordinary First Strike and Double Strike."
+        "summary": "Determine whether combat has one or two damage steps and which current attacking or blocking creatures assign in each step for ordinary First Strike and Double Strike. Before ordinary participation, check a turn-long assignment prohibition from acceptance of the exact blocked-attacker power instruction."
       },
       "blockers": [],
       "dependencies": [],
-      "dependency_fail_closed_rationale": "This bounded participation owner consumes current public combat characteristics and has no optional capability dependency.",
+      "dependency_fail_closed_rationale": "This bounded participation owner consumes current public combat characteristics and has no optional capability dependency. Ordinary strike eligibility keeps its existing inputs. Only the exact marked bite requires this authority at compile and bind time. Decline, a lost target and an unrelated incarnation cannot create the prohibition.",
       "dependency_fail_closed_status": "not_applicable",
       "id": "combat.damage.participation.strike_steps",
       "implementation_components": [
         "quorune.combat.first_strike_step_required",
         "quorune.combat.ordinary_second_step_combatants",
-        "quorune.combat.assigns_in_damage_step"
+        "quorune.combat.assigns_in_damage_step",
+        "quorune.rules.source_blocked_combat.blocked_damage_dependencies",
+        "quorune.rules.source_blocked_combat.blocked_damage_requirements",
+        "quorune.engine.CommanderEngine._assigns_combat_damage_this_step",
+        "quorune.rules.source_blocked_combat.assignment_suppressed",
+        "quorune.rules.source_blocked_combat.suppress_assignment",
+        "quorune.creature_power_damage.resolve_creature_power_damage",
+        "quorune.turn_step_owner.TurnStepOwner._expire_card_cleanup_state"
       ],
-      "implementation_mutation_rationale": "test_strike_step_participation_mutant_is_killed changes the recognized Double Strike identity and both first-step creation and second-step participation assertions reject the survivor.",
+      "implementation_mutation_rationale": "test_strike_step_participation_mutant_is_killed changes the recognized Double Strike identity and both first-step creation and second-step participation assertions reject the survivor. Omit suppress_assignment while retaining damage and inspect eligibility. Check the same incarnation in a second combat and after cleanup, including zero and prevented damage.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
         "test_actual_lunar_sunburst_entry_produces_the_counter_paid_for_its_chosen_keyword",
         "test_actual_six_source_costs_precede_resolution_choices_and_keep_private_loaded_replay",
         "test_actual_veteran_tap_cost_and_chosen_first_strike_kill_blocker_before_normal_damage",
         "test_actual_zuko_noncreature_cast_firebending_and_first_strike_damage_keep_source_identity",
-        "test_double_strike_trample_recomputes_after_blocker_leaves"
+        "test_double_strike_trample_recomputes_after_blocker_leaves",
+        "test_blocked_power_damage_replaces_both_assignments_only_if_accepted",
+        "test_accepting_zero_power_damage_still_skips_assignment_after_growth",
+        "test_rig_moves_but_both_controllers_keep_the_original_attacker_and_live_power",
+        "test_blocked_assignment_survives_extra_combat_and_expires_at_cleanup",
+        "test_prevented_blocked_damage_resumes_once_before_suppressing_assignment"
       ],
       "multiplayer_tests": [
         "test_actual_lunar_sunburst_entry_produces_the_counter_paid_for_its_chosen_keyword",
@@ -64489,7 +64503,11 @@
       ],
       "negative_tests": [
         "test_actual_zuko_noncreature_cast_firebending_and_first_strike_damage_keep_source_identity",
-        "test_second_step_uses_the_first_step_snapshot_and_current_double_strike"
+        "test_second_step_uses_the_first_step_snapshot_and_current_double_strike",
+        "test_blocked_power_damage_replaces_both_assignments_only_if_accepted",
+        "test_lost_target_leaves_normal_combat_and_blinked_attacker_uses_last_power",
+        "test_blocked_power_owner_withdrawals_deny_compilation_and_stripped_bindings",
+        "test_blocked_assignment_survives_extra_combat_and_expires_at_cleanup"
       ],
       "official_rules": [
         "510.4",
@@ -64502,14 +64520,24 @@
         "702.7a",
         "702.7b",
         "702.7c",
-        "702.7d"
+        "702.7d",
+        "118.12",
+        "400.7",
+        "509.3c",
+        "510.1",
+        "510.1a",
+        "514.2",
+        "609.3"
       ],
       "positive_tests": [
         "test_actual_lunar_sunburst_entry_produces_the_counter_paid_for_its_chosen_keyword",
         "test_actual_six_source_costs_precede_resolution_choices_and_keep_private_loaded_replay",
         "test_actual_veteran_tap_cost_and_chosen_first_strike_kill_blocker_before_normal_damage",
         "test_actual_zuko_noncreature_cast_firebending_and_first_strike_damage_keep_source_identity",
-        "test_first_strike_creates_the_initial_combat_damage_step"
+        "test_first_strike_creates_the_initial_combat_damage_step",
+        "test_blocked_power_damage_replaces_both_assignments_only_if_accepted",
+        "test_accepting_zero_power_damage_still_skips_assignment_after_growth",
+        "test_blocked_assignment_survives_extra_combat_and_expires_at_cleanup"
       ],
       "privacy_tests": [
         "test_actual_lunar_sunburst_entry_produces_the_counter_paid_for_its_chosen_keyword",
@@ -64522,7 +64550,13 @@
         "test_actual_six_source_costs_precede_resolution_choices_and_keep_private_loaded_replay",
         "test_actual_veteran_tap_cost_and_chosen_first_strike_kill_blocker_before_normal_damage",
         "test_actual_zuko_noncreature_cast_firebending_and_first_strike_damage_keep_source_identity",
-        "test_double_strike_creates_two_real_damage_steps_and_replays"
+        "test_double_strike_creates_two_real_damage_steps_and_replays",
+        "test_blocked_power_damage_replaces_both_assignments_only_if_accepted",
+        "test_accepting_zero_power_damage_still_skips_assignment_after_growth",
+        "test_rig_moves_but_both_controllers_keep_the_original_attacker_and_live_power",
+        "test_lost_target_leaves_normal_combat_and_blinked_attacker_uses_last_power",
+        "test_blocked_assignment_survives_extra_combat_and_expires_at_cleanup",
+        "test_prevented_blocked_damage_resumes_once_before_suppressing_assignment"
       ],
       "required_evidence": [
         "positive",
@@ -64536,7 +64570,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 2
+      "version": 3
     },
     {
       "applicability": {

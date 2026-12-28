@@ -8691,7 +8691,7 @@
           "objects entering already tapped or untapped",
           "objects put onto the battlefield attacking",
           "nonspell stack copies",
-          "combined event clauses outside exact Magecraft",
+          "combined event clauses outside exact Magecraft and the two directions of one day/night transition",
           "intervening-if and reflexive grammar outside their existing typed owners"
         ],
         "inputs": [
@@ -8704,7 +8704,8 @@
           "canonical copied spell stack object, types, targets, controller, and source stack reference",
           "sealed old attachment and observing Equipment ability for the exact source unattachment",
           "one current attacker, its committed defending seat and one status transition with no physical relationship",
-          "Original untapped-to-tapped opponent creature occurrence with its declaration-cause flag."
+          "Original untapped-to-tapped opponent creature occurrence with its declaration-cause flag.",
+          "The previous and new opposite designations, or one sealed attacking incarnation becoming blocked by declaration or effect."
         ],
         "outputs": [
           "one occurrence per represented public action",
@@ -8714,13 +8715,14 @@
           "strict normalized spell-copy occurrence",
           "exact replay",
           "the public becomes-blocked occurrence and its represented Bushido or Rampage triggers",
-          "One untargeted optional draw offer for the current source controller when the tap is outside attack declaration."
+          "One untargeted optional draw offer for the current source controller when the tap is outside attack declaration.",
+          "Ordinary trigger collection on an actual change. Initial and unchanged designations produce no toggle. Target, counter, draw, discard, tap state and damage results retain separate owners."
         ],
-        "summary": "Dispatch immutable public occurrences from completed attack/block declarations, Cycling, turn-face-up, spell-copy creation, tap-state transitions, and completed nonzero Scry/Surveil through the ordinary trigger batch owner. Library action facts omit inspected identities and preserve actor/controller scope. When and Whenever both introduce closed tap-state subscriptions; sealed occurrence-object results preserve incarnation independently of later attachment changes. New tap/untap life, mill and damage results that name the occurring permanent controller use current or exact departure-LKI information, independently from the sealed event controller and Aura trigger controller. Historical locked reference tokens retain their existing codecs. Marked fixed optional source-Cycling damage binds the card in its committed post-discard zone before target announcement, then uses current or immediate departure-LKI source facts; unmarked historical source frames retain their interpretation. Exact source Equipment unattachment observes the former relation and ability before commit, including zone, state-based, and player departure causes. A status-only block transition seals the currently attacking incarnation for ordinary becomes-blocked triggers. Physical card play uses paired normalized land and spell events and excludes cast card copies. An exact own cycling branch exposes the optional result before the cycling draw while preserving the printed sibling death branch. Positive committed tap mana from a land adds one versioned ordinary occurrence per activation for the retained activating player and optional effective nonbasic filter. The next ordinary priority boundary places those triggers after any enclosing payment. An exact opposing land-mana observer may seal its original producing permanent for one independently owned next-untap prohibition. Versionless records preserve their earlier mana behavior."
+        "summary": "Dispatch immutable public occurrences from completed attack/block declarations, Cycling, turn-face-up, spell-copy creation, tap-state transitions, and completed nonzero Scry/Surveil through the ordinary trigger batch owner. Library action facts omit inspected identities and preserve actor/controller scope. When and Whenever both introduce closed tap-state subscriptions; sealed occurrence-object results preserve incarnation independently of later attachment changes. New tap/untap life, mill and damage results that name the occurring permanent controller use current or exact departure-LKI information, independently from the sealed event controller and Aura trigger controller. Historical locked reference tokens retain their existing codecs. Marked fixed optional source-Cycling damage binds the card in its committed post-discard zone before target announcement, then uses current or immediate departure-LKI source facts; unmarked historical source frames retain their interpretation. Exact source Equipment unattachment observes the former relation and ability before commit, including zone, state-based, and player departure causes. A status-only block transition seals the currently attacking incarnation for ordinary becomes-blocked triggers. Physical card play uses paired normalized land and spell events and excludes cast card copies. An exact own cycling branch exposes the optional result before the cycling draw while preserving the printed sibling death branch. Positive committed tap mana from a land adds one versioned ordinary occurrence per activation for the retained activating player and optional effective nonbasic filter. The next ordinary priority boundary places those triggers after any enclosing payment. An exact opposing land-mana observer may seal its original producing permanent for one independently owned next-untap prohibition. Versionless records preserve their earlier mana behavior. One committed transition between assigned day and night values supplies a single public event to all present observers. The five additional toggle results are scoped to commander_review. The original source-counter subscription keeps its existing scope. One becomes-blocked occurrence also identifies the original attacking creature for its own or its attached Aura's trigger."
       },
       "blockers": [],
       "dependencies": [],
-      "dependency_fail_closed_rationale": "Each occurrence is derived from an already committed typed declaration or action; consuming programs independently require APNAP placement and their effect dependencies.",
+      "dependency_fail_closed_rationale": "Each occurrence is derived from an already committed typed declaration or action; consuming programs independently require APNAP placement and their effect dependencies. The public event supplier has no universal result dependency. A battlefield toggle needs current ability coverage, both exact directions, APNAP and the selected result owners. Only a source counter requires counter.producer.day_night_toggle. Restrict the additional toggle results at compilation and binding before promotion. The shared public event profile list alone cannot enforce that distinction. Withdrawing publication must deny the draw observer and blocked programs.",
       "dependency_fail_closed_status": "not_applicable",
       "id": "trigger.event.normalized_public_action",
       "implementation_components": [
@@ -8752,9 +8754,20 @@
         "quorune.block_transition_engine_adapter._dispatch_attacker_becomes_blocked",
         "quorune.cast_event_type_model.physical_card_event_context",
         "quorune.compiler.cycle_or_discard_bindings.cycle_and_death_trigger_nodes",
-        "quorune.compiler.generated_program_identity.generated_ability_id"
+        "quorune.compiler.generated_program_identity.generated_ability_id",
+        "quorune.day_night._publish_day_night_toggle",
+        "quorune.day_night.set_day_night_designation",
+        "quorune.day_night.apply_untap_day_night_transition",
+        "quorune.compiler.day_night_nodes.day_night_counter_binding",
+        "quorune.compiler.trigger_runtime_coverage.trigger_runtime_coverage",
+        "quorune.day_night_model.day_night_toggle_condition",
+        "quorune.day_night_model.day_night_toggle_runtime_dependencies",
+        "quorune.day_night_model._toggle_result_dependencies",
+        "quorune.block_transition_engine_adapter.commit_engine_blocked_status",
+        "quorune.rules.source_blocked_combat.blocked_damage_dependencies",
+        "quorune.rules.source_blocked_combat.blocked_damage_requirements"
       ],
-      "implementation_mutation_rationale": "Focused producer mutations suppress each canonical dispatch, including the spell-copy adapter, while the real declaration, action, stack-order, attacker-count, and exact-occurrence assertions reject the survivors. The shared detached-relation dispatch omission fails the real free Equip witness. Omission of the exact forced-status producer restores the affected original results.",
+      "implementation_mutation_rationale": "Focused producer mutations suppress each canonical dispatch, including the spell-copy adapter, while the real declaration, action, stack-order, attacker-count, and exact-occurrence assertions reject the survivors. The shared detached-relation dispatch omission fails the real free Equip witness. Omission of the exact forced-status producer restores the affected original results. Omit the shared toggle publisher and compare actual occurrence counts for multiple observers. Reject a forged condition, changed event or missing coverage at binding.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
         "test_actual_alpha_entry_and_monstrous_branches_work_once_and_legacy_subscription_replays",
@@ -8827,7 +8840,12 @@
         "test_verified_source_explore_withdrawal_keeps_unrelated_source_draw",
         "test_actual_land_play_and_countered_original_draw_but_land_entry_and_cast_copy_add_no_trigger",
         "test_actual_all_five_cycling_results_resolve_before_the_separate_draw",
-        "test_actual_invalidated_graveyard_target_leaves_the_underlying_cycling_draw"
+        "test_actual_invalidated_graveyard_target_leaves_the_underlying_cycling_draw",
+        "test_counter_requires_a_controlled_creature_and_rechecks_the_object",
+        "test_nonland_target_precedes_optional_resolution_choice",
+        "test_discard_zero_one_or_two_draws_only_the_committed_count",
+        "test_source_departure_keeps_damage_to_each_opponent_on_stack",
+        "test_spell_block_without_a_blocking_creature_still_offers_the_attackers_power"
       ],
       "multiplayer_tests": [
         "test_actual_alpha_entry_and_monstrous_branches_work_once_and_legacy_subscription_replays",
@@ -8892,7 +8910,8 @@
         "test_verified_source_explore_withdrawal_keeps_unrelated_source_draw",
         "test_actual_land_play_and_countered_original_draw_but_land_entry_and_cast_copy_add_no_trigger",
         "test_actual_all_five_cycling_results_resolve_before_the_separate_draw",
-        "test_actual_invalidated_graveyard_target_leaves_the_underlying_cycling_draw"
+        "test_actual_invalidated_graveyard_target_leaves_the_underlying_cycling_draw",
+        "test_source_departure_keeps_damage_to_each_opponent_on_stack"
       ],
       "negative_tests": [
         "test_actual_alpha_entry_and_monstrous_branches_work_once_and_legacy_subscription_replays",
@@ -8962,7 +8981,14 @@
         "test_actual_land_play_and_countered_original_draw_but_land_entry_and_cast_copy_add_no_trigger",
         "test_unrepresented_union_or_result_does_not_keep_one_trigger_as_complete",
         "test_actual_cycling_remains_legal_without_any_target_for_its_other_trigger",
-        "test_actual_invalidated_graveyard_target_leaves_the_underlying_cycling_draw"
+        "test_actual_invalidated_graveyard_target_leaves_the_underlying_cycling_draw",
+        "test_only_real_transitions_collect_each_present_observer_once",
+        "test_toggle_requires_normalized_public_action_authority",
+        "test_entry_establishes_day_without_trigger_and_preserves_existing_night",
+        "test_private_draw_on_both_transitions_and_reject_forged_toggle",
+        "test_unsupported_trigger_and_result_variants_remain_residual",
+        "test_toggle_binding_rejects_wrong_event_missing_coverage_and_forged_condition",
+        "test_blocked_power_owner_withdrawals_deny_compilation_and_stripped_bindings"
       ],
       "official_rules": [
         "116.2b",
@@ -8992,7 +9018,13 @@
         "702.29c",
         "113.7a",
         "603.3d",
-        "608.2h"
+        "608.2h",
+        "502.2",
+        "732.1",
+        "732.2",
+        "732.2a",
+        "732.2b",
+        "509.3c"
       ],
       "positive_tests": [
         "test_actual_alpha_entry_and_monstrous_branches_work_once_and_legacy_subscription_replays",
@@ -9072,7 +9104,10 @@
         "test_both_complete_originals_keep_draw_skip_and_the_closed_physical_play_trigger",
         "test_actual_land_play_and_countered_original_draw_but_land_entry_and_cast_copy_add_no_trigger",
         "test_five_complete_originals_admit_two_separate_typed_triggers_and_cycling",
-        "test_actual_all_five_cycling_results_resolve_before_the_separate_draw"
+        "test_actual_all_five_cycling_results_resolve_before_the_separate_draw",
+        "test_only_real_transitions_collect_each_present_observer_once",
+        "test_private_draw_on_both_transitions_and_reject_forged_toggle",
+        "test_spell_block_without_a_blocking_creature_still_offers_the_attackers_power"
       ],
       "privacy_tests": [
         "test_actual_alpha_entry_and_monstrous_branches_work_once_and_legacy_subscription_replays",
@@ -9119,7 +9154,9 @@
         "test_three_original_results_use_departure_lki_instead_of_returned_incarnation",
         "test_verified_designation_owner_withdrawal_keeps_unrelated_entry_draw",
         "test_verified_source_explore_withdrawal_keeps_unrelated_source_draw",
-        "test_actual_land_play_and_countered_original_draw_but_land_entry_and_cast_copy_add_no_trigger"
+        "test_actual_land_play_and_countered_original_draw_but_land_entry_and_cast_copy_add_no_trigger",
+        "test_private_draw_on_both_transitions_and_reject_forged_toggle",
+        "test_discard_zero_one_or_two_draws_only_the_committed_count"
       ],
       "replay_tests": [
         "test_actual_alpha_entry_and_monstrous_branches_work_once_and_legacy_subscription_replays",
@@ -9186,7 +9223,13 @@
         "test_actual_land_play_and_countered_original_draw_but_land_entry_and_cast_copy_add_no_trigger",
         "test_actual_all_five_cycling_results_resolve_before_the_separate_draw",
         "test_actual_cycling_remains_legal_without_any_target_for_its_other_trigger",
-        "test_actual_invalidated_graveyard_target_leaves_the_underlying_cycling_draw"
+        "test_actual_invalidated_graveyard_target_leaves_the_underlying_cycling_draw",
+        "test_entry_establishes_day_without_trigger_and_preserves_existing_night",
+        "test_nonland_target_precedes_optional_resolution_choice",
+        "test_private_draw_on_both_transitions_and_reject_forged_toggle",
+        "test_discard_zero_one_or_two_draws_only_the_committed_count",
+        "test_source_departure_keeps_damage_to_each_opponent_on_stack",
+        "test_spell_block_without_a_blocking_creature_still_offers_the_attackers_power"
       ],
       "required_evidence": [
         "positive",
@@ -9202,7 +9245,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 16
+      "version": 17
     },
     {
       "applicability": {

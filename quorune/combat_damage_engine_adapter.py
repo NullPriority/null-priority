@@ -8,6 +8,7 @@ from .as_unblocked import can_assign_as_unblocked
 from .as_unblocked_rule import active_as_unblocked_rule
 from .toughness_assignment import current_toughness_assignment,current_toughness_rule_sources
 
+from .combat import assigns_in_damage_step
 from .combat_damage_assignment import build_combat_damage_assignment_proposal
 from .combat_damage_projection import project_combat_damage_assignment
 from .combat_damage_snapshot import (
@@ -192,6 +193,22 @@ class EngineCombatDamageQuery:
 
     def was_blocked(self, attacker_object_id: str) -> bool:
         return attacker_object_id in self._engine.state.combat.blockers
+
+
+def current_combat_damage_eligibility(engine: CommanderEngine, card) -> bool:
+    """Apply turn and combat exclusions before the current strike-step rules."""
+    from .rules.source_blocked_combat import assignment_suppressed
+
+    combat = engine.state.combat
+    if card.logical_object_id in combat.no_combat_damage_attackers or assignment_suppressed(card):
+        return False
+    return assigns_in_damage_step(
+        object_id=card.object_id,
+        current_keywords=engine._combat_keywords(card),
+        step_index=combat.damage_step_index,
+        first_strike_step=combat.first_strike_step,
+        ordinary_second_step=frozenset(combat.ordinary_second_damage_combatants),
+    )
 
 
 def current_combat_damage_proposal(

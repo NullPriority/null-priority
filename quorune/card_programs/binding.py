@@ -474,6 +474,11 @@ def bind_semantic_program_runtime(
     snapshot = _DECK_COMPONENT_INVENTORY.get()
     component_handlers = _binding_component_handlers(snapshot)
     required, blockers = _semantic_program_requirements(program)
+    from ..day_night_model import day_night_toggle_profile_blocker
+
+    # Use the independent shape-derived minimum, never the caller's declarations.
+    if blocker := day_night_toggle_profile_blocker(program.event, required, profile):
+        blockers.add(blocker)
     _add_program_specific_dependencies(program, required, blockers)
     from ..rules.recruit import recruit_program_dependencies
     try:

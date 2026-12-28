@@ -32276,7 +32276,7 @@
         "exclusions": [
           "Fight when either creature is absent, phased out, or no longer a creature at resolution",
           "dynamic, characteristic-defining, cyclic, nonintegral, toughness-based, multiplied, divided, random, mass, or linked-result quantities outside the exact numeric characteristic boundary",
-          "external event objects, reflexive linked targets, and source pronouns outside a source-self trigger or activated ability",
+          "external event objects except the sealed attacker of the exact marked becomes-blocked bite, reflexive linked targets, and source pronouns outside a source-self trigger, activated ability or that exact attached-Aura bite",
           "compound, conditional, optional, modal, or preparatory instructions outside separately capability-closed composition owners",
           "unrepresented target domains, source references, continuous effects, copy effects, face-down effects, or type-changing interactions"
         ],
@@ -32286,14 +32286,16 @@
           "Current exact-incarnation source power or immediate pre-departure LKI; represented battlefield noncreatures contribute numeric zero.",
           "resolution-time target and source legality",
           "represented damage replacement and prevention choices",
-          "Exact player-only and creature/planeswalker/battle recipient domains; a separately optional creature recipient retains any other-source exclusion."
+          "Exact player-only and creature/planeswalker/battle recipient domains; a separately optional creature recipient retains any other-source exclusion.",
+          "Only the sealed blocked attacker of the exact self or attached-Aura trigger, with one independently announced creature recipient."
         ],
         "outputs": [
           "one simultaneous noncombat Fight damage batch or one noncombat damage proposal",
           "pinned damage-source characteristics and incarnation",
-          "canonical damage replacement, prevention, result, trigger, state-action, projection, and replay behavior"
+          "canonical damage replacement, prevention, result, trigger, state-action, projection, and replay behavior",
+          "Positive power produces one noncombat proposal with the original dealer. Zero produces no damage proposal and still permits the independent assignment result on acceptance."
         ],
-        "summary": "Compile and execute one closed two-creature Fight instruction or one creature dealing damage equal to its exact power through the canonical target, damage-source, replacement, prevention, and result owners. An explicitly targeted controlled creature may deal its current power to a revalidated creature with flying."
+        "summary": "Compile and execute one closed two-creature Fight instruction or one creature dealing damage equal to its exact power through the canonical target, damage-source, replacement, prevention, and result owners. An explicitly targeted controlled creature may deal its current power to a revalidated creature with flying. One version-three marked bite may read the original blocked attacker's numeric power for a single revalidated creature target. Its optional wrapper, occurrence identity, dealer facts and linked assignment prohibition remain independently gated."
       },
       "blockers": [],
       "dependencies": [
@@ -32302,7 +32304,7 @@
         "damage.result.player_life",
         "target.revalidate_resolution"
       ],
-      "dependency_fail_closed_rationale": "The strict node shape requires the exact compiler-owned operation and target plan, while the capability closure requires target revalidation and canonical public damage results; blocking any dependency keeps the node residual.",
+      "dependency_fail_closed_rationale": "The strict node shape requires the exact compiler-owned operation and target plan, while the capability closure requires target revalidation and canonical public damage results; blocking any dependency keeps the node residual. The exact marked form requires the optional, public event, occurrence, dealer, target and assignment suppliers. Removing this damage owner must deny both compilation and stripped binding.",
       "dependency_fail_closed_status": "passed",
       "id": "damage.creature_power.fixed_interaction",
       "implementation_components": [
@@ -32313,9 +32315,19 @@
         "quorune.creature_power_damage.resolve_creature_power_damage",
         "quorune.damage.resolve_damage_batch",
         "quorune.rules.stack_damage_sources.pin_creature_power_damage_departures",
-        "quorune.zone_transitions.ZoneTransitionOwner.pin_characteristic_departures"
+        "quorune.zone_transitions.ZoneTransitionOwner.pin_characteristic_departures",
+        "quorune.rules.source_blocked_combat.blocked_damage_dependencies",
+        "quorune.rules.source_blocked_combat.blocked_damage_requirements",
+        "quorune.rules.creature_power_damage_capability_shapes._occurrence_power_damage_capabilities",
+        "quorune.rules.creature_power_damage_capability_shapes.occurrence_power_damage_runtime_dependencies",
+        "quorune.creature_power_damage.occurrence_power_trigger_context",
+        "quorune.creature_power_damage.occurrence_creature_power_snapshot",
+        "quorune.creature_power_damage.validate_occurrence_power_snapshot",
+        "quorune.rules.stack_damage_sources.bound_stack_damage_source",
+        "quorune.creature_power_damage._source_value",
+        "quorune.rules.source_blocked_combat.blocked_damage_effect"
       ],
-      "implementation_mutation_rationale": "Focused shape and runtime mutation witnesses alter the Fight simultaneity, current-creature requirement, source incarnation, target domain, or canonical damage batch and are rejected by exact state and journal assertions. Omitting immediate-departure refresh repeats the supported Spikeshot source creation value instead of its changed power, controller and lifelink; the native witness detects it. Fresh original Gravitic Punch current-power and Venom Blast other-recipient witnesses reject a fixed wrong source power and a lost source exclusion.",
+      "implementation_mutation_rationale": "Focused shape and runtime mutation witnesses alter the Fight simultaneity, current-creature requirement, source incarnation, target domain, or canonical damage batch and are rejected by exact state and journal assertions. Omitting immediate-departure refresh repeats the supported Spikeshot source creation value instead of its changed power, controller and lifelink; the native witness detects it. Fresh original Gravitic Punch current-power and Venom Blast other-recipient witnesses reject a fixed wrong source power and a lost source exclusion. Freeze power before growth and compare the damaged creature's marks. Redirect a moved Aura's original dealer to expose wrong-incarnation power or assignment.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
         "test_actual_assert_preserves_legal_preparation_but_never_uses_an_illegal_source",
@@ -32333,7 +32345,13 @@
         "test_departure_power_refreshes_stack_and_waiting_frames_once_without_rebinding",
         "test_fight_requires_both_current_creatures_and_bite_revalidates_targets",
         "test_source_death_trigger_captures_power_and_damage_lki",
-        "test_source_must_be_controlled_and_only_current_flying_target_takes_damage"
+        "test_source_must_be_controlled_and_only_current_flying_target_takes_damage",
+        "test_rig_moves_but_both_controllers_keep_the_original_attacker_and_live_power",
+        "test_lost_target_leaves_normal_combat_and_blinked_attacker_uses_last_power",
+        "test_rig_cast_and_warrior_each_deal_power_before_combat_damage",
+        "test_titan_and_whelp_each_deal_exact_power_and_skip_assignment",
+        "test_returned_attacker_uses_last_public_power_without_disclosing_hand",
+        "test_prevented_blocked_damage_resumes_once_before_suppressing_assignment"
       ],
       "multiplayer_tests": [
         "test_actual_assert_preserves_legal_preparation_but_never_uses_an_illegal_source",
@@ -32345,7 +32363,8 @@
         "test_actual_gravitic_punch_uses_current_creature_power_lifelink_and_jump_start",
         "test_actual_punch_revalidates_a_departed_target_player",
         "test_actual_venom_blast_keeps_replaced_counters_at_zero_and_one_recipient",
-        "test_creature_power_damage_four_player_projection_and_replay"
+        "test_creature_power_damage_four_player_projection_and_replay",
+        "test_rig_moves_but_both_controllers_keep_the_original_attacker_and_live_power"
       ],
       "negative_tests": [
         "test_actual_assert_preserves_legal_preparation_but_never_uses_an_illegal_source",
@@ -32360,7 +32379,10 @@
         "test_departure_power_refreshes_stack_and_waiting_frames_once_without_rebinding",
         "test_fight_requires_both_current_creatures_and_bite_revalidates_targets",
         "test_unsupported_creature_power_wording_and_shape_mutations_fail_closed",
-        "test_verified_owner_withdrawal_blocks_new_domains_and_preserves_plain_preparation"
+        "test_verified_owner_withdrawal_blocks_new_domains_and_preserves_plain_preparation",
+        "test_lost_target_leaves_normal_combat_and_blinked_attacker_uses_last_power",
+        "test_blocked_damage_originals_bind_only_their_exact_attacker_and_result",
+        "test_blocked_power_owner_withdrawals_deny_compilation_and_stripped_bindings"
       ],
       "official_rules": [
         "107.2",
@@ -32377,7 +32399,12 @@
         "701.14a",
         "701.14b",
         "701.14c",
-        "701.14d"
+        "701.14d",
+        "118.12",
+        "120.2b",
+        "400.7",
+        "509.3c",
+        "609.3"
       ],
       "positive_tests": [
         "test_actual_assert_preserves_legal_preparation_but_never_uses_an_illegal_source",
@@ -32396,7 +32423,10 @@
         "test_preparation_and_announced_x_keep_the_same_source_and_optional_recipient",
         "test_prepared_fight_resolves_in_printed_order",
         "test_source_death_trigger_captures_power_and_damage_lki",
-        "test_source_must_be_controlled_and_only_current_flying_target_takes_damage"
+        "test_source_must_be_controlled_and_only_current_flying_target_takes_damage",
+        "test_rig_moves_but_both_controllers_keep_the_original_attacker_and_live_power",
+        "test_rig_cast_and_warrior_each_deal_power_before_combat_damage",
+        "test_titan_and_whelp_each_deal_exact_power_and_skip_assignment"
       ],
       "privacy_tests": [
         "test_actual_assert_preserves_legal_preparation_but_never_uses_an_illegal_source",
@@ -32408,7 +32438,8 @@
         "test_actual_gravitic_punch_uses_current_creature_power_lifelink_and_jump_start",
         "test_actual_punch_revalidates_a_departed_target_player",
         "test_actual_venom_blast_keeps_replaced_counters_at_zero_and_one_recipient",
-        "test_creature_power_damage_four_player_projection_and_replay"
+        "test_creature_power_damage_four_player_projection_and_replay",
+        "test_returned_attacker_uses_last_public_power_without_disclosing_hand"
       ],
       "replay_tests": [
         "test_actual_assert_preserves_legal_preparation_but_never_uses_an_illegal_source",
@@ -32426,7 +32457,12 @@
         "test_creature_power_damage_replacement_choice_save_load_and_replay",
         "test_native_power_departure_pin_omission_is_killed",
         "test_source_death_trigger_captures_power_and_damage_lki",
-        "test_source_must_be_controlled_and_only_current_flying_target_takes_damage"
+        "test_source_must_be_controlled_and_only_current_flying_target_takes_damage",
+        "test_rig_moves_but_both_controllers_keep_the_original_attacker_and_live_power",
+        "test_lost_target_leaves_normal_combat_and_blinked_attacker_uses_last_power",
+        "test_rig_cast_and_warrior_each_deal_power_before_combat_damage",
+        "test_returned_attacker_uses_last_public_power_without_disclosing_hand",
+        "test_prevented_blocked_damage_resumes_once_before_suppressing_assignment"
       ],
       "required_evidence": [
         "positive",
@@ -32442,7 +32478,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 3
+      "version": 4
     },
     {
       "applicability": {
@@ -39395,7 +39431,7 @@
       "applicability": {
         "exclusions": [
           "unproved pronouns",
-          "outgoing damage variants except the exact independently committed direct-player combat dealer toughness result",
+          "outgoing damage variants except the exact committed direct-player combat dealer toughness result and the exact version-three blocked-attacker bite",
           "multiple subscriptions/dealers",
           "random or unrepresented variable quantities"
         ],
@@ -39405,21 +39441,23 @@
           "actual current or predeparture damage source snapshot",
           "closed fixed or sealed committed-received amount",
           "one exact normalized direct-player combat damage occurrence from a controlled creature",
-          "version-two signed current-or-departure toughness in the same authenticated source receipt"
+          "version-two signed current-or-departure toughness in the same authenticated source receipt",
+          "A sealed public attacker identity and schema_version 1 occurrence_power_damage_lki snapshot for the exact schema_version 3 marked bite. Refresh the matching snapshot immediately before departure."
         ],
         "outputs": [
           "canonical damage with correct dealer/controller/keywords/colors",
           "unchanged ability-source targets and controller",
           "last-known original-incarnation damage after dealer departure",
-          "existing life-gain result takes strictly positive toughness from its authorized original combat dealer"
+          "existing life-gain result takes strictly positive toughness from its authorized original combat dealer",
+          "Use matching current public power and source characteristics or the same incarnation's retained departure facts. Never follow a moved Aura, expose the new hand incarnation or internal source snapshot or borrow a returned object's power."
         ],
-        "summary": "A closed single public occurrence identifies a damage dealer independently of the owning triggered ability. Version1 dealer references and information retain original incarnation, current or immediate departure damage facts, and the sealed received transaction/amount when applicable. Existing damage transactions, scalar quantities, target legality, optional choice and canonical stack/pending-frame updates keep their ownership. Ability-source protection and dealer-source damage prevention remain distinct; old self-source programs retain their lowering and wire shapes. One exact committed controlled-creature event that damages a player in combat may retain version-two signed toughness for its observing ability. The matched current dealer or its immediate departure snapshot supplies that value, and a later incarnation never participates."
+        "summary": "A closed single public occurrence identifies a damage dealer independently of the owning triggered ability. Version1 dealer references and information retain original incarnation, current or immediate departure damage facts, and the sealed received transaction/amount when applicable. Existing damage transactions, scalar quantities, target legality, optional choice and canonical stack/pending-frame updates keep their ownership. Ability-source protection and dealer-source damage prevention remain distinct; old self-source programs retain their lowering and wire shapes. One exact committed controlled-creature event that damages a player in combat may retain version-two signed toughness for its observing ability. The matched current dealer or its immediate departure snapshot supplies that value, and a later incarnation never participates. The blocked bite is a version-three instruction with a validated version-one occurrence-power snapshot. It is separate from version-one event-dealer references and version-two toughness. Its only dealer is the original blocked attacker, including when an Aura owns the trigger."
       },
       "blockers": [],
       "dependencies": [
         "damage.source.stack_current_or_lki"
       ],
-      "dependency_fail_closed_rationale": "Dealer payloads independently require their fine capability and matching unique public producer; missing or malformed event/quantity/identity data rejects binding or mutation.",
+      "dependency_fail_closed_rationale": "Dealer payloads independently require their fine capability and matching unique public producer; missing or malformed event/quantity/identity data rejects binding or mutation. The exact blocked consumer requires this dealer authority alongside the fixed occurrence result and independent power instruction. The stack snapshot dependency remains mandatory. Missing dealer authority must deny compilation and stripped binding.",
       "dependency_fail_closed_status": "passed",
       "id": "damage.source.event_object_current_or_lki",
       "implementation_components": [
@@ -39431,9 +39469,20 @@
         "quorune.rules.event_damage_sources.bind_event_damage_source",
         "quorune.rules.event_damage_sources.event_damage_departure_updates",
         "quorune.compiler.event_damage_source_templates.event_damage_source_template",
-        "quorune.rules.event_damage_sources.bind_combat_dealer_toughness_life"
+        "quorune.rules.event_damage_sources.bind_combat_dealer_toughness_life",
+        "quorune.rules.source_blocked_combat.blocked_damage_dependencies",
+        "quorune.rules.source_blocked_combat.blocked_damage_requirements",
+        "quorune.creature_power_damage.occurrence_power_trigger_context",
+        "quorune.creature_power_damage.occurrence_creature_power_snapshot",
+        "quorune.creature_power_damage.validate_occurrence_power_snapshot",
+        "quorune.rules.stack_damage_sources.pin_creature_power_damage_departures",
+        "quorune.rules.stack_damage_sources.bound_stack_damage_source",
+        "quorune.creature_power_damage._source_value",
+        "quorune.event_counter_reference.event_object_identity",
+        "quorune.creature_power_damage._source_lki_value",
+        "quorune.creature_power_damage.resolve_creature_power_damage"
       ],
-      "implementation_mutation_rationale": "A fresh immediate-departure information omission is killed by the dealer last controller instead of its queued or returned controller; real Oracle life/zone/target/replay witnesses retain the same boundary.",
+      "implementation_mutation_rationale": "A fresh immediate-departure information omission is killed by the dealer last controller instead of its queued or returned controller; real Oracle life/zone/target/replay witnesses retain the same boundary. Freeze the original power before a response or redirect the dealer to a moved Aura's new creature. Compare damage and assignment against the sealed original, including departure before resolution.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
         "test_actual_aether_charge_has_dead_zero_power_beast_deal_fixed_damage_with_last_known_lifelink",
@@ -39447,7 +39496,12 @@
         "test_actual_sunsteel_target_protection_uses_equipment_and_damage_prevention_uses_dead_creature",
         "test_post_received_departure_fault_rolls_back_damage_trigger_and_zone_information_then_retries",
         "test_referenced_dealer_authority_is_required_independently_of_payload_annotations",
-        "test_live_toughness_and_departure_lki_are_distinct_from_damage_or_reentry"
+        "test_live_toughness_and_departure_lki_are_distinct_from_damage_or_reentry",
+        "test_rig_moves_but_both_controllers_keep_the_original_attacker_and_live_power",
+        "test_lost_target_leaves_normal_combat_and_blinked_attacker_uses_last_power",
+        "test_rig_cast_and_warrior_each_deal_power_before_combat_damage",
+        "test_titan_and_whelp_each_deal_exact_power_and_skip_assignment",
+        "test_returned_attacker_uses_last_public_power_without_disclosing_hand"
       ],
       "multiplayer_tests": [
         "test_actual_aether_charge_has_dead_zero_power_beast_deal_fixed_damage_with_last_known_lifelink",
@@ -39461,7 +39515,8 @@
         "test_actual_sunsteel_target_protection_uses_equipment_and_damage_prevention_uses_dead_creature",
         "test_post_received_departure_fault_rolls_back_damage_trigger_and_zone_information_then_retries",
         "test_referenced_dealer_authority_is_required_independently_of_payload_annotations",
-        "test_live_toughness_and_departure_lki_are_distinct_from_damage_or_reentry"
+        "test_live_toughness_and_departure_lki_are_distinct_from_damage_or_reentry",
+        "test_rig_moves_but_both_controllers_keep_the_original_attacker_and_live_power"
       ],
       "negative_tests": [
         "test_all_originals_have_complete_normal_admission_and_source_spans",
@@ -39480,7 +39535,10 @@
         "test_verified_event_dealer_withdrawal_blocks_new_originals_and_keeps_self_reflection",
         "test_combat_dealer_program_requires_original_public_creature_subject",
         "test_signed_native_dealer_toughness_preserves_the_legacy_wire",
-        "test_mutating_the_live_incarnation_decision_is_killed"
+        "test_mutating_the_live_incarnation_decision_is_killed",
+        "test_lost_target_leaves_normal_combat_and_blinked_attacker_uses_last_power",
+        "test_blocked_damage_originals_bind_only_their_exact_attacker_and_result",
+        "test_blocked_power_owner_withdrawals_deny_compilation_and_stripped_bindings"
       ],
       "official_rules": [
         "113.7a",
@@ -39502,7 +39560,11 @@
         "702.16b",
         "702.16e",
         "120.2a",
-        "603.2"
+        "603.2",
+        "509.1h",
+        "509.3c",
+        "208.3",
+        "608.2b"
       ],
       "positive_tests": [
         "test_actual_aether_charge_has_dead_zero_power_beast_deal_fixed_damage_with_last_known_lifelink",
@@ -39528,7 +39590,10 @@
         "test_single_received_event_identity_uses_the_recipient_not_an_outgoing_source",
         "test_unproved_dealers_wrong_quantities_and_multiple_subscriptions_remain_residual",
         "test_verified_event_dealer_withdrawal_blocks_new_originals_and_keeps_self_reflection",
-        "test_live_toughness_and_departure_lki_are_distinct_from_damage_or_reentry"
+        "test_live_toughness_and_departure_lki_are_distinct_from_damage_or_reentry",
+        "test_rig_moves_but_both_controllers_keep_the_original_attacker_and_live_power",
+        "test_rig_cast_and_warrior_each_deal_power_before_combat_damage",
+        "test_titan_and_whelp_each_deal_exact_power_and_skip_assignment"
       ],
       "privacy_tests": [
         "test_actual_aether_charge_has_dead_zero_power_beast_deal_fixed_damage_with_last_known_lifelink",
@@ -39541,7 +39606,8 @@
         "test_actual_sunsteel_source_departure_keeps_dealer_reflection_and_lifelink",
         "test_actual_sunsteel_target_protection_uses_equipment_and_damage_prevention_uses_dead_creature",
         "test_post_received_departure_fault_rolls_back_damage_trigger_and_zone_information_then_retries",
-        "test_referenced_dealer_authority_is_required_independently_of_payload_annotations"
+        "test_referenced_dealer_authority_is_required_independently_of_payload_annotations",
+        "test_returned_attacker_uses_last_public_power_without_disclosing_hand"
       ],
       "replay_tests": [
         "test_actual_aether_charge_has_dead_zero_power_beast_deal_fixed_damage_with_last_known_lifelink",
@@ -39556,7 +39622,11 @@
         "test_post_received_departure_fault_rolls_back_damage_trigger_and_zone_information_then_retries",
         "test_referenced_dealer_authority_is_required_independently_of_payload_annotations",
         "test_live_toughness_and_departure_lki_are_distinct_from_damage_or_reentry",
-        "test_signed_native_dealer_toughness_preserves_the_legacy_wire"
+        "test_signed_native_dealer_toughness_preserves_the_legacy_wire",
+        "test_rig_moves_but_both_controllers_keep_the_original_attacker_and_live_power",
+        "test_lost_target_leaves_normal_combat_and_blinked_attacker_uses_last_power",
+        "test_rig_cast_and_warrior_each_deal_power_before_combat_damage",
+        "test_returned_attacker_uses_last_public_power_without_disclosing_hand"
       ],
       "required_evidence": [
         "positive",
@@ -39570,7 +39640,7 @@
       "supported_profiles": [
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -41378,10 +41448,10 @@
     {
       "applicability": {
         "exclusions": [
-          "optional costs, casting permissions, replacements, and static permissions",
+          "optional costs except the exact blocked-attacker power instruction chosen on resolution under CR 118.12, plus casting permissions, replacement effects as optional bodies, and static permissions",
           "may pay, may choose, unbound event pronouns, and player-relative choice wording",
-          "if-you-do linkages outside the represented fixed controller draw/discard pair; if-you-do-not, reflexive, delayed, modal, repeated, and conditional continuations",
-          "nested optional choices and multiple effects outside the represented fixed controller draw/discard pair or independently owned linked exile/return",
+          "if-you-do links outside the fixed controller draw/discard pair and exact blocked power instruction with turn assignment suppression. Other conditional, if-you-do-not, reflexive, delayed, modal and repeated continuations remain excluded.",
+          "nested optional choices and multiple effects outside the fixed controller draw/discard pair, independently owned linked exile/return or exact blocked power instruction with turn assignment suppression",
           "bodies without an independently exact capability-closed owner"
         ],
         "inputs": [
@@ -41391,7 +41461,8 @@
           "the resolving stack controller",
           "body-owned targets chosen before resolution",
           "the controller of the resolving stack object and its sealed third occurrence",
-          "one revalidated creature and the exact public Goblin count on the retained cycled ability"
+          "one revalidated creature and the exact public Goblin count on the retained cycled ability",
+          "One creature target chosen at trigger placement and revalidated before resolution. Losing the sole target ends the ability before acceptance. The controller may pay the exact resolution cost by choosing to perform the marked instruction."
         ],
         "outputs": [
           "one controller-scoped apply-or-decline choice",
@@ -41400,13 +41471,14 @@
           "exact continuation replay",
           "one closed optional count result preserves the printed target and the current public count through apply or decline",
           "one optional apply-or-decline choice and the existing replay continuation",
-          "ordinary apply or decline continuation followed separately by the cycling draw"
+          "ordinary apply or decline continuation followed separately by the cycling draw",
+          "Decline leaves combat unchanged. The choice to perform the action pays the resolution cost even at zero power or after prevention. The linked assignment prohibition requires no second choice or mana payment. Ordinary damage replacement and prevention decisions remain available."
         ],
-        "summary": "Compile and resolve one exact leading 'you may' around one independently represented atomic effect by issuing the resolving controller a choice before the ordinary typed effect resumes. Fixed controller draw-then-discard sequences are one optional acceptance followed by ordered mandatory instructions, including when the draw is replaced or prevented. Finite you may have this-source or target-subject deal/gain/get/lose clauses normalize to that same independently closed action; target selection still precedes resolution-time optional acceptance. Context-proven source-self events bind optional have-it results to their actual source before composing the existing target-first optional leaf; current/last-known source information and original source incarnation retain their owners. Fixed legacy library searches use the same independent battlefield/hand leaf shape validators before optional or paid execution. Marked fixed optional source-Cycling damage binds the card in its committed post-discard zone before target announcement, then uses current or immediate departure-LKI source facts; unmarked historical source frames retain their interpretation. An exact third activated ability resolution can offer its controller the optional fixed red bundle after the ordinary target effect. The exact cycled Goblin damage permits its controller to apply or decline the current typed count for its original creature target. For the exact source-entry optional named search, acceptance precedes any private search and alone permits a shuffle. An exact qualifying damage trigger can issue one private optional draw to the locked controller after its original source's untapped condition passes again. The exact opponent draw and controlled red permanent condition admits one optional source damage to the retained actual drawing player."
+        "summary": "Compile and resolve one exact leading 'you may' around one independently represented atomic effect by issuing the resolving controller a choice before the ordinary typed effect resumes. Fixed controller draw-then-discard sequences are one optional acceptance followed by ordered mandatory instructions, including when the draw is replaced or prevented. Finite you may have this-source or target-subject deal/gain/get/lose clauses normalize to that same independently closed action; target selection still precedes resolution-time optional acceptance. Context-proven source-self events bind optional have-it results to their actual source before composing the existing target-first optional leaf; current/last-known source information and original source incarnation retain their owners. Fixed legacy library searches use the same independent battlefield/hand leaf shape validators before optional or paid execution. Marked fixed optional source-Cycling damage binds the card in its committed post-discard zone before target announcement, then uses current or immediate departure-LKI source facts; unmarked historical source frames retain their interpretation. An exact third activated ability resolution can offer its controller the optional fixed red bundle after the ordinary target effect. The exact cycled Goblin damage permits its controller to apply or decline the current typed count for its original creature target. For the exact source-entry optional named search, acceptance precedes any private search and alone permits a shuffle. An exact qualifying damage trigger can issue one private optional draw to the locked controller after its original source's untapped condition passes again. The exact opponent draw and controlled red permanent condition admits one optional source damage to the retained actual drawing player. The blocked attacker or its attached Aura can offer its trigger controller one choice to have that attacker deal its power to a previously chosen creature. Acceptance also prevents that incarnation from assigning combat damage this turn, even at zero power or after prevention."
       },
       "blockers": [],
       "dependencies": [],
-      "dependency_fail_closed_rationale": "The wrapper shape receives no trust unless its nested body independently resolves to an existing capability-closed effect and its exact target schema; removing any body dependency returns the complete ability to a material residual.",
+      "dependency_fail_closed_rationale": "The wrapper shape receives no trust unless its nested body independently resolves to an existing capability-closed effect and its exact target schema; removing any body dependency returns the complete ability to a material residual. The marked wrapper requires the sealed attacker, revalidated creature, independent dealer and power suppliers and turn assignment owner. Withdrawing the wrapper or body must deny compilation and stripped runtime bindings.",
       "dependency_fail_closed_status": "passed",
       "id": "effect.choice.optional_fixed",
       "implementation_components": [
@@ -41422,9 +41494,15 @@
         "quorune.ability_resolution_ordinal.validate_third_ability_result",
         "quorune.compiler.library_search_templates.optional_literal_name_any_number_search_template",
         "quorune.rules.trigger_source_information.untapped_damage_draw_runtime_dependencies",
-        "quorune.semantic_choices.engine_coordination.SemanticChoiceCoordinationMixin._complete_registered_semantic_choice"
+        "quorune.semantic_choices.engine_coordination.SemanticChoiceCoordinationMixin._complete_registered_semantic_choice",
+        "quorune.rules.source_blocked_combat.blocked_damage_dependencies",
+        "quorune.rules.source_blocked_combat.blocked_damage_requirements",
+        "quorune.compiler.source_blocked_combat.blocked_extra_combat_node",
+        "quorune.rules.source_blocked_combat.blocked_damage_effect",
+        "quorune.semantic_choices.optional_effect.OptionalEffectHandler.complete",
+        "quorune.creature_power_damage.resolve_creature_power_damage"
       ],
-      "implementation_mutation_rationale": "Focused compiler, capability-shape, and handler mutations remove the wrapper, alter its chooser or continuation, or admit an unrepresented nested instruction and are rejected before trusted promotion or mutation.",
+      "implementation_mutation_rationale": "Focused compiler, capability-shape, and handler mutations remove the wrapper, alter its chooser or continuation, or admit an unrepresented nested instruction and are rejected before trusted promotion or mutation. Drop the accepted continuation in OptionalEffectHandler.complete and check for both missing damage and restored assignment. A suspended replacement must resume once.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
         "test_accepting_prevented_draw_still_discards_after_real_prior_draw",
@@ -41479,7 +41557,10 @@
         "test_optional_decline_and_accepted_zero_have_distinct_shuffle_and_search_results",
         "test_real_restrictions_prohibit_the_optional_search_or_limit_its_private_eligible_count",
         "test_actual_distinct_opposing_damage_offers_one_private_draw_each_and_ignores_own_damage",
-        "test_actual_departed_mask_uses_its_status_when_it_left_instead_of_at_damage"
+        "test_actual_departed_mask_uses_its_status_when_it_left_instead_of_at_damage",
+        "test_rig_moves_but_both_controllers_keep_the_original_attacker_and_live_power",
+        "test_accepting_zero_power_damage_still_skips_assignment_after_growth",
+        "test_prevented_blocked_damage_resumes_once_before_suppressing_assignment"
       ],
       "multiplayer_tests": [
         "test_actual_archon_and_orchard_optional_entry_values_use_buffed_departed_entrant_lki",
@@ -41528,7 +41609,9 @@
         "test_optional_decline_and_accepted_zero_have_distinct_shuffle_and_search_results",
         "test_real_restrictions_prohibit_the_optional_search_or_limit_its_private_eligible_count",
         "test_actual_distinct_opposing_damage_offers_one_private_draw_each_and_ignores_own_damage",
-        "test_actual_departing_owner_leaves_the_queued_draw_with_the_original_controller"
+        "test_actual_departing_owner_leaves_the_queued_draw_with_the_original_controller",
+        "test_blocked_power_damage_replaces_both_assignments_only_if_accepted",
+        "test_rig_moves_but_both_controllers_keep_the_original_attacker_and_live_power"
       ],
       "negative_tests": [
         "test_actual_archon_and_orchard_optional_entry_values_use_buffed_departed_entrant_lki",
@@ -41584,7 +41667,9 @@
         "test_closed_result_rejects_a_client_bound_unwrapped_search_and_alternate_actor",
         "test_real_restrictions_prohibit_the_optional_search_or_limit_its_private_eligible_count",
         "test_raw_program_cannot_drop_the_intervening_original_or_delegate_the_draw",
-        "test_actual_distinct_opposing_damage_offers_one_private_draw_each_and_ignores_own_damage"
+        "test_actual_distinct_opposing_damage_offers_one_private_draw_each_and_ignores_own_damage",
+        "test_blocked_power_damage_replaces_both_assignments_only_if_accepted",
+        "test_blocked_power_owner_withdrawals_deny_compilation_and_stripped_bindings"
       ],
       "official_rules": [
         "109.5",
@@ -41596,7 +41681,11 @@
         "702.29c",
         "113.7a",
         "603.3d",
-        "608.2h"
+        "608.2h",
+        "118.12",
+        "509.3c",
+        "608.2b",
+        "609.3"
       ],
       "positive_tests": [
         "test_actual_archon_and_orchard_optional_entry_values_use_buffed_departed_entrant_lki",
@@ -41657,7 +41746,8 @@
         "test_all_three_original_entry_triggers_register_and_preserve_the_printed_literal",
         "test_optional_decline_and_accepted_zero_have_distinct_shuffle_and_search_results",
         "test_original_is_an_intervening_condition_and_one_private_optional_draw",
-        "test_actual_distinct_opposing_damage_offers_one_private_draw_each_and_ignores_own_damage"
+        "test_actual_distinct_opposing_damage_offers_one_private_draw_each_and_ignores_own_damage",
+        "test_blocked_power_damage_replaces_both_assignments_only_if_accepted"
       ],
       "privacy_tests": [
         "test_actual_archon_and_orchard_optional_entry_values_use_buffed_departed_entrant_lki",
@@ -41696,7 +41786,8 @@
         "test_original_removal_offers_only_its_affected_controller_the_optional_search",
         "test_original_rig_selects_a_flying_target_before_apply_or_decline",
         "test_paid_original_can_find_more_than_ten_and_reveals_only_selected_cards",
-        "test_optional_decline_and_accepted_zero_have_distinct_shuffle_and_search_results"
+        "test_optional_decline_and_accepted_zero_have_distinct_shuffle_and_search_results",
+        "test_blocked_power_damage_replaces_both_assignments_only_if_accepted"
       ],
       "replay_tests": [
         "test_actual_archon_and_orchard_optional_entry_values_use_buffed_departed_entrant_lki",
@@ -41749,7 +41840,9 @@
         "test_real_restrictions_prohibit_the_optional_search_or_limit_its_private_eligible_count",
         "test_actual_distinct_opposing_damage_offers_one_private_draw_each_and_ignores_own_damage",
         "test_actual_departed_mask_uses_its_status_when_it_left_instead_of_at_damage",
-        "test_actual_departing_owner_leaves_the_queued_draw_with_the_original_controller"
+        "test_actual_departing_owner_leaves_the_queued_draw_with_the_original_controller",
+        "test_blocked_power_damage_replaces_both_assignments_only_if_accepted",
+        "test_prevented_blocked_damage_resumes_once_before_suppressing_assignment"
       ],
       "required_evidence": [
         "positive",
@@ -41765,7 +41858,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 12
+      "version": 13
     },
     {
       "applicability": {

@@ -58,7 +58,6 @@ from .characteristic_evaluation import (
 from .characteristic_evaluation_host import CharacteristicEvaluationHostMixin
 from .combat import (
     LIFELINK,
-    assigns_in_damage_step,
     first_strike_step_required,
     normalized_keywords,
     ordinary_second_step_combatants,
@@ -69,6 +68,7 @@ from .combat_damage_assignment import CombatDamageAssignmentError, build_combat_
 from .combat_damage_engine_adapter import (
     EngineCombatDamageQuery,
     current_combat_damage_actors,
+    current_combat_damage_eligibility,
     current_combat_damage_proposal,
     current_combat_damage_snapshot,
 )
@@ -4544,20 +4544,7 @@ class CommanderEngine(
         self,
         card: CardInstance,
     ) -> bool:
-        combat = self.state.combat
-        from .rules.source_blocked_combat import assignment_suppressed
-
-        if card.logical_object_id in combat.no_combat_damage_attackers or assignment_suppressed(card):
-            return False
-        return assigns_in_damage_step(
-            object_id=card.object_id,
-            current_keywords=self._combat_keywords(card),
-            step_index=combat.damage_step_index,
-            first_strike_step=combat.first_strike_step,
-            ordinary_second_step=frozenset(
-                combat.ordinary_second_damage_combatants
-            ),
-        )
+        return current_combat_damage_eligibility(self, card)
 
     def _source_colors_for_ref(self, source_ref: str | None) -> set[str]:
         data = source_characteristics_for_ref(self, source_ref)

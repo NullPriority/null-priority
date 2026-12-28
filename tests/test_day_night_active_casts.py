@@ -336,6 +336,39 @@ class DayNightToggleTests(InheritedNativeFixture, unittest.TestCase):
         record = self.db.lookup("Firmament Sage", fuzzy=False)
         self.assert_shared_capability_required(record.oracle_id, "trigger.event.normalized_public_action")
 
+    def test_toggle_effect_profiles_gate_lowering_and_recomputed_binding(self):
+        from quorune.day_night_model import DAY_TOGGLE_COUNTER_CAPABILITY
+
+        game = self.session(732362)
+        sources = [self.add(game.engine, name) for name, _, _ in self.OBSERVERS]
+        self.prepare(game)
+        for (name, _, _), source in zip(self.OBSERVERS, sources, strict=True):
+            record = self.db.lookup(name, fuzzy=False)
+            toggle, = (p for p in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                       if p.event == DAY_TOGGLE_EVENT)
+            for profile in ("commander_review", "commander_duel", "traditional"):
+                with self.subTest(observer=name, profile=profile):
+                    compiled = compile_oracle_card(record, capability_registry=self.registry, capability_profile=profile)
+                    closure = self.registry.closure(toggle.capability_dependencies, profile=profile)
+                    rebound = replace(toggle, capability_closure=closure.to_dict())
+                    bound = bind_semantic_program_runtime(rebound, capability_registry=self.registry, profile=profile)
+                    if profile == "commander_review":
+                        self.assertEqual("exact", compiled.status, compiled.material_residuals)
+                        self.assertTrue(bound["strict"], bound["blockers"])
+                        continue
+                    blocker = f"profile:day_night_toggle_effect:{profile}"
+                    self.assertNotEqual("exact", compiled.status)
+                    self.assertIn(blocker, {b for row in compiled.material_residuals for b in row.blockers})
+                    self.assertFalse(bound["strict"])
+                    self.assertIn(blocker, bound["blockers"])
+                    self.assertNotIn("capability:closure_binding_mismatch", bound["blockers"])
+                    declared = (*toggle.capability_dependencies, DAY_TOGGLE_COUNTER_CAPABILITY)
+                    forged = replace(toggle, capability_dependencies=declared,
+                                     capability_closure=self.registry.closure(declared, profile=profile).to_dict())
+                    denied = bind_semantic_program_runtime(forged, capability_registry=self.registry, profile=profile)
+                    self.assertFalse(denied["strict"])
+                    self.assertIn(blocker, denied["blockers"])
+
     def test_toggle_binding_rejects_wrong_event_missing_coverage_and_forged_condition(self):
         game = self.session(732361)
         sources = [self.add(game.engine, name) for name, _, _ in self.OBSERVERS]

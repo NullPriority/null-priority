@@ -96,6 +96,14 @@ def day_night_toggle_condition():
                     for before, after in (("day","night"),("night","day"))]}
 
 
+def day_night_toggle_profile_blocker(event, required, profile):
+    """Restrict the five additional outcomes, preserving the source counter."""
+    if (event == DAY_TOGGLE_EVENT and profile != "commander_review"
+            and DAY_TOGGLE_COUNTER_CAPABILITY not in required):
+        return f"profile:day_night_toggle_effect:{profile}"
+    return None
+
+
 def day_night_toggle_runtime_dependencies(program):
     if (program.event != DAY_TOGGLE_EVENT
             and DAY_TOGGLE_COUNTER_CAPABILITY not in program.capability_dependencies
@@ -133,11 +141,10 @@ def _toggle_result_dependencies(effect, target):
             return ("counter.producer.fixed_effect", "target.revalidate_resolution")
     if (target == {**permanent, "types_none": ["land"]}
             and effect.get("op") == "choose_option" and effect.get("player") == "$controller"):
-        from .rules.tap_state_capability_shapes import targeted_tap_state_node_capabilities
+        from .source_tap_effect import optional_target_tap_state_capabilities
 
-        return targeted_tap_state_node_capabilities(
-            effects=(effect,), target_schema=target, mechanic_ids=("tap-and-untap", "cr-115-targets"),
-        )
+        # The exact nonland target above has one negative type predicate.
+        return optional_target_tap_state_capabilities(effect, ("target.permanent.characteristic_predicate",))
     if target is not None:
         return ()
     if (effect == {"op": "draw", "player": "$controller", "count": 1, "private": True}

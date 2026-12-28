@@ -978,6 +978,13 @@ def _lower_trigger_node(
             *public_trigger_condition_capabilities(binding.public_state_condition, binding=binding),
         ),
     )
+    from ..day_night_model import day_night_toggle_profile_blocker
+
+    # Both the counter and typed-result lowerings pass the original binding.
+    if blocker := day_night_toggle_profile_blocker(
+        binding.event.value, binding.explicit_capabilities, capability_profile,
+    ):
+        gate = replace(gate, blockers=(*gate.blockers, blocker))
     # A mechanic allowlist alone cannot authorize this compound result.
     if (capability_registry is None and binding.event is FixedCounterTriggerEvent.PERMANENT_ENTER
             and len(effects) == 4 and effects[0].get("card") == "$event.entry_object"):
