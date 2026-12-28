@@ -6,10 +6,33 @@ from ..fixed_damage_role_model import FixedDamageRoleSpec,FIXED_DAMAGE_ROLE_FIEL
 from .damage_templates import FixedDamageEffectTemplate,fixed_damage_effect_template,source_pronoun_damage_effect_template
 
 
+def _controlled_creature_roles(source, body, card_name):
+    match = re.fullmatch(
+        r"(?P<player>[1-9][0-9]*) damage to target player and "
+        r"(?P<creatures>[1-9][0-9]*) damage to each creature that player controls", body, re.I,
+    )
+    if match is None:
+        return None
+    direct = fixed_damage_effect_template(
+        f"{source} deals {match['player']} damage to target player.", card_name=card_name,
+    )
+    if (not isinstance(direct, FixedDamageEffectTemplate) or direct.target_schema is None
+            or direct.source_kind not in {"named", "spell"}):
+        return None
+    from ..rules.controlled_creature_damage import split_effect
+
+    effect = split_effect(direct.amount, int(match["creatures"]))
+    return "damage-target-and-controlled-creatures-v2", (effect,), direct.target_schema, direct.mechanics
+
+
 def fixed_damage_role_template(text,*,card_name,source_is_permanent):
     material=' '.join(text.strip().split())
     match=re.fullmatch(r'(?P<source>.+?) deals (?P<body>.+)\.',material,re.I)
     if match is None:return None
+    if source_is_permanent is False:
+        controlled = _controlled_creature_roles(match["source"], match["body"], card_name)
+        if controlled is not None:
+            return controlled
     parts=re.split(r',\s*(?:and\s+)?(?=[1-9][0-9]* damage to )|\s+and\s+(?=[1-9][0-9]* damage to )',match['body'],flags=re.I)
     # One occurrence of "target" requires distinct choices (CR 115.3).
     pair = re.fullmatch(
