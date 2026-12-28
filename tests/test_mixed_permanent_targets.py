@@ -18,6 +18,7 @@ from quorune.targets import TargetGroup
 from test_fixed_direct_target_predicates import record
 from common import ROOT
 from fixture_db_support import assert_selected_card_matches_fixture, verified_original_fixture, write_fixture_card_subset
+from inherited_composition_fixture import SelectedCatalogFixture
 from quorune.attachments import attach_objects
 from scripts.build_test_database import build_fixture_database
 import test_life_gain_prohibitions as native
@@ -216,6 +217,7 @@ class MixedPermanentTargetModelTests(unittest.TestCase):
 
 
 class MixedPermanentTargetRuntimeTests(unittest.TestCase):
+    use_selected_catalog = SelectedCatalogFixture.use_selected_catalog
     register_fixture_cards_on_add=True
     session=native.LifeGainProhibitionRuntimeTests.session
     add=native.LifeGainProhibitionRuntimeTests.add
@@ -550,6 +552,7 @@ class MixedPermanentTargetRuntimeTests(unittest.TestCase):
         from quorune.compiler.query_characteristic_templates import query_characteristic_value
 
         assert_selected_card_matches_fixture(self, "Focus Fire")
+        self.use_selected_catalog()
         card = self.db.lookup("Focus Fire", fuzzy=False)
         self.assertEqual(("6c4514be-fda7-45e8-83fe-04d49e2b932c", "{W}", "Instant"),
                          (card.oracle_id, card.mana_cost, card.type_line))
@@ -581,23 +584,29 @@ class MixedPermanentTargetRuntimeTests(unittest.TestCase):
                 card, capability_registry=self.registry, capability_profile="commander_review").status)
 
     def test_spacecraft_union_live_damage_to_attacker_or_blocker_and_lost_target(self):
+        self.use_selected_catalog()
         for index, case in enumerate(("attacker", "blocker", "lost", "empty")):
             with self.subTest(case=case):
                 s = self.session(595250 + index)
+                self.assertIs(s.engine.card_db, self.db)
                 caster = "B" if case == "empty" else "A"
                 spell = self.add(s.engine, "Focus Fire", seat=caster, zone="hand")
-                private = self.add(s.engine, "Generic Bound Growth", seat="C", zone="hand")
+                private = self.add(s.engine, "Unsummon", seat="C", zone="hand", ref="union-private")
                 plains = self.add(s.engine, "Plains", seat=caster)
-                attacker = self.add(s.engine, "Generic Bound Body", ref="union-attacker")
+                attacker = self.add(s.engine, "Grizzly Bears", ref="union-attacker")
+                attacker.counters["+1/+1"] = 4
                 attacker.acquired_control_turn_count = -1
-                bystander = self.add(s.engine, "Generic Bound Body", ref="union-bystander")
-                craft = self.add(s.engine, "Generic Mixed Target Spacecraft")
-                dual = self.add(s.engine, "Generic Bound Body", ref="union-dual")
+                bystander = self.add(s.engine, "Grizzly Bears", ref="union-bystander")
+                craft = self.add(s.engine, "Sol Ring", ref="union-artifact")
+                craft.annotations["copy_overrides"] = {"type_line": "Artifact — Spacecraft"}
+                dual = self.add(s.engine, "Grizzly Bears", ref="union-dual")
                 dual.annotations["copy_overrides"] = {"type_line": "Artifact Creature — Spacecraft"}
-                self.add(s.engine, "Sol Ring")
+                self.add(s.engine, "Sol Ring", ref="union-ordinary-artifact")
                 if case != "empty":
-                    blocker = self.add(s.engine, "Generic Bound Body", seat="B", ref="union-blocker")
-                    self.add(s.engine, "Generic Mixed Target Spacecraft", seat="B", ref="union-opposing")
+                    blocker = self.add(s.engine, "Grizzly Bears", seat="B", ref="union-blocker")
+                    blocker.counters["+1/+1"] = 4
+                    opposing = self.add(s.engine, "Sol Ring", seat="B", ref="union-opposing")
+                    opposing.annotations["copy_overrides"] = {"type_line": "Artifact — Spacecraft"}
                     bounce = self.add(s.engine, "Unsummon", seat="B", zone="hand")
                     island = self.add(s.engine, "Island", seat="B")
                 target = blocker if case == "blocker" else attacker
@@ -626,6 +635,7 @@ class MixedPermanentTargetRuntimeTests(unittest.TestCase):
                     response_target = target if case == "lost" else bystander
                     self.pay_cast(s, bounce, [response_target.ref], payment={"U": 1}, seat="B")
                 s = self.resume(s)
+                self.assertIs(s.engine.card_db, self.db)
                 self.assertIsNone(self.settle(s))
                 if case != "empty":
                     self.assertEqual("hand", s.state.cards[response_target.object_id].zone)
@@ -634,7 +644,8 @@ class MixedPermanentTargetRuntimeTests(unittest.TestCase):
                 expected = {"lost": 0, "empty": 2, "attacker": 5, "blocker": 5}[case]
                 self.assertEqual(expected, s.state.cards[target.object_id].marked_damage)
                 self.assertEqual("graveyard", s.state.cards[spell.object_id].zone)
-                self.private_replay(s, private)
+                restored = self.private_replay(s, private)
+                self.assertIs(restored.engine.card_db, self.db)
 
     def test_roadside_uses_actual_target_discount_and_keeps_private_draw(self):
         for i,cheap in enumerate((False,True)):
