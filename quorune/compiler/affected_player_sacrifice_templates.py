@@ -153,6 +153,8 @@ def _predicate(phrase: str, *, count: int) -> ObjectQuerySpec | None:
         return ObjectQuerySpec(zones=("battlefield",))
     if normalized == "nonland permanent":
         return ObjectQuerySpec(zones=("battlefield",), excluded_types=("land",))
+    if normalized == "nonbasic land":
+        return ObjectQuerySpec(zones=("battlefield",), types_all=("land",), excluded_supertypes=("basic",))
     if normalized.startswith("non-") and normalized.endswith(" creature"):
         excluded = canonical_creature_subtype_surface(normalized.removeprefix("non-").removesuffix(" creature"))
         if excluded is not None:
@@ -252,6 +254,7 @@ _CLOSED_PREDICATES = frozenset(
         "nontoken creature or planeswalker",
         "nonartifact creature",
         "nonland permanent",
+        "nonbasic land",
         "creature with flying",
         *BASIC_LAND_MANA,
         "powerstone",

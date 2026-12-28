@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from common import ROOT
-from inherited_composition_fixture import InheritedNativeFixture
+from inherited_composition_fixture import InheritedNativeFixture, SelectedCatalogFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import TurnEntry
@@ -29,7 +29,7 @@ class OrdinaryScheduledSacrificeCompilerTests(unittest.TestCase):
         from quorune.semantics import SemanticRegistry
         from quorune.card_programs.adapters import compile_best_available_card_program
         from quorune.card_programs.binding import bind_card_program_runtime,bind_semantic_program_runtime
-        semantics=SemanticRegistry();cards=[self.db.lookup(n,fuzzy=False) for n in NAMES]
+        semantics=SemanticRegistry();cards=[self.db.lookup(n,fuzzy=False) for n in (*NAMES, "Destructive Flow")]
         register_generated_programs(self.db,semantics,cards,trust_level='provisional',capability_registry=self.registry,
             capability_profile='commander_review',promote_exact_runtime_handlers=True,promote_exact_trigger_programs=True,
             promote_exact_effect_programs=True,promote_exact_capability_declarations=True)
@@ -116,3 +116,104 @@ class OrdinaryScheduledSacrificeNativeTests(InheritedNativeFixture,unittest.Test
         self.until(s,lambda ss:ss.state.active_player=='B' and ss.state.phase=='beginning' and ss.state.step=='upkeep')
         s=self.choose(s,'B',selected);self.assertEqual('graveyard',s.state.cards[selected.object_id].zone)
         self.assertEqual('battlefield',s.state.cards[returned.object_id].zone);self.finish(s,private)
+
+
+class ScheduledLandSacrificeTests(SelectedCatalogFixture, unittest.TestCase):
+    reject = OrdinaryScheduledSacrificeNativeTests.reject
+    finish = OrdinaryScheduledSacrificeNativeTests.finish
+    choose = OrdinaryScheduledSacrificeNativeTests.choose
+
+    def setUp(self):
+        self.use_selected_catalog()
+
+    def test_nonbasic_land_requires_land_type_and_excludes_basic_supertype(self):
+        card = self.db.lookup("Destructive Flow", fuzzy=False)
+        self.assertEqual("f7544a96-46b3-4cdc-8b14-c7b6daecdabd", card.oracle_id)
+        options = dict(capability_registry=self.registry, capability_profile="commander_review")
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(card.oracle_text, card.oracle_text[node.span.start:node.span.end])
+        self.assertEqual("step.begin", node.event)
+        self.assertIsNone(node.target_schema)
+        effect, = node.effects
+        self.assertEqual(["$context.player"], list(effect["players"]))
+        self.assertEqual("sacrifice", effect["then"])
+        self.assertEqual(["land"], list(effect["predicate"]["types_all"]))
+        self.assertEqual(["basic"], list(effect["predicate"]["excluded_supertypes"]))
+        for variant in ("nonbasic land with a counter on it", "nonbasic land or creature"):
+            with self.subTest(variant=variant):
+                unsupported = replace(card, oracle_text=card.oracle_text.replace("nonbasic land", variant))
+                self.assertNotEqual("exact", compile_oracle_card(unsupported, **options).status)
+
+    def test_cast_flow_active_player_chooses_borrowed_dual_after_source_departure(self):
+        game = self.session(7132130)
+        source = self.add(game.engine, "Destructive Flow", zone="hand")
+        gift = self.add(game.engine, "Donate", zone="hand")
+        dual = self.add(game.engine, "Tundra")
+        other = self.add(game.engine, "Command Tower", seat="B", ref="own-nonbasic")
+        foreign = self.add(game.engine, "Command Tower", seat="C", ref="foreign-nonbasic")
+        unrelated = self.add(game.engine, "Fervor")
+        basic = self.add(game.engine, "Island", seat="B")
+        body = self.add(game.engine, "Grizzly Bears", seat="B")
+        removal = self.add(game.engine, "Disenchant", seat="B", zone="hand")
+        private = self.add(game.engine, "Counterspell", seat="C", zone="hand", ref="flow-private")
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"B": 1, "R": 1, "G": 1, "U": 1, "C": 2})
+        self.checkpoint(game)
+        self.cast_for(game, "A", source)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.cast_for(game, "A", gift, ["B", dual.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("B", game.state.cards[dual.object_id].controller)
+        self.until(game, lambda s: s.state.active_player == "B" and s.state.step == "upkeep")
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertEqual(0, self.trigger_count(game, unrelated))
+        self.assertEqual("A", game.state.stack[-1].controller)
+        self.cast_for(game, "B", removal, [game.state.cards[source.object_id].ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertEqual(1, self.trigger_count(game, source))
+        decision = self.resolve(game)
+        self.assertEqual("choice.apnap", decision.kind)
+        self.assertEqual(["B"], decision.actors)
+        options = game.packet("pilot:B", full=True)["decision"]["ctx"]["options"]
+        self.assertEqual({dual.ref, other.ref}, set(options))
+        self.reject(game, "B", {"action_id": "choose", "cards": []})
+        self.reject(game, "B", {"action_id": "choose", "cards": [dual.ref, other.ref]})
+        game = self.choose(game, "B", dual, excluded=(foreign, basic, body))
+        self.assertIn(dual.object_id, game.state.players["A"].zones["graveyard"])
+        self.assertNotIn(dual.object_id, game.state.players["B"].zones["graveyard"])
+        for survivor in (other, foreign, basic, body):
+            self.assertEqual("battlefield", game.state.cards[survivor.object_id].zone)
+        self.until(game, lambda s: s.state.active_player == "C" and s.state.phase == "precombat_main")
+        self.assertFalse(game.state.stack)
+        self.assertEqual("battlefield", game.state.cards[foreign.object_id].zone)
+        self.assertEqual("battlefield", game.state.cards[unrelated.object_id].zone)
+        self.finish(game, private)
+
+    def test_controller_upkeep_then_basic_only_upkeep_no_sacrifice(self):
+        game = self.session(7132131)
+        source = self.add(game.engine, "Destructive Flow")
+        tower = self.add(game.engine, "Command Tower")
+        dual = self.add(game.engine, "Tundra")
+        basic = self.add(game.engine, "Swamp", seat="B")
+        private = self.add(game.engine, "Counterspell", seat="C", zone="hand", ref="flow-controller-private")
+        game.state.current_turn = TurnEntry("flow-initial-D", "D")
+        game.state.last_normal_turn_player = "D"
+        self.assert_closed(game, source)
+        self.prepare(game, actor="D", active="D")
+        self.checkpoint(game)
+        self.until(game, lambda s: s.state.active_player == "A" and s.state.step == "upkeep")
+        self.assertEqual(1, self.trigger_count(game, source))
+        game = self.choose(game, "A", tower, excluded=(basic,))
+        self.assertEqual("graveyard", game.state.cards[tower.object_id].zone)
+        self.until(game, lambda s: s.state.active_player == "B" and s.state.step == "upkeep")
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(0, self.trigger_count(game, source))
+        for survivor in (basic, dual, source):
+            self.assertEqual("battlefield", game.state.cards[survivor.object_id].zone)
+        self.finish(game, private)
