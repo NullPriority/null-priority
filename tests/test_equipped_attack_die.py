@@ -7,7 +7,7 @@ from dataclasses import replace
 import unittest
 from unittest.mock import patch
 
-from inherited_composition_fixture import InheritedNativeFixture
+from inherited_composition_fixture import InheritedNativeFixture, SelectedCatalogFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
@@ -19,9 +19,10 @@ from test_controller_creature_keyword_absence import register_card
 
 
 WYLL = "Wyll, Blade of Frontiers"
+TRICKSTER = "Feywild Trickster"
 
 
-class RetainedDiceRuntimeTests(InheritedNativeFixture, unittest.TestCase):
+class RetainedDiceRuntimeTests(SelectedCatalogFixture, unittest.TestCase):
     setUpClass = native_database_setup(
         filename="retained-dice.sqlite3",
         sources=(
@@ -90,6 +91,129 @@ class RetainedDiceRuntimeTests(InheritedNativeFixture, unittest.TestCase):
             self.assertNotEqual("exact", compile_oracle_card(
                 original, capability_registry=self.registry, capability_profile="commander_review",
             ).status)
+
+    def test_retained_token_binds_only_controller_rolls_and_fixed_creation(self):
+        self.use_selected_catalog()
+        card = self.db.lookup(TRICKSTER, fuzzy=False)
+        self.assertEqual("b385edc3-c897-48e3-b251-242c77159fa0", card.oracle_id)
+        self.assertEqual(("{2}{U}", "Creature — Gnome Warlock", "2", "2"),
+                         (card.mana_cost, card.type_line, card.power, card.toughness))
+        self.assertFalse(card.faces)
+        self.assertEqual([], list(self.db.rulings(card)))
+        self.assertEqual("Whenever you roll one or more dice, create a 1/1 blue Faerie Dragon creature token "
+                         "with flying.", card.oracle_text)
+        options = dict(capability_registry=self.registry, capability_profile="commander_review")
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertFalse(ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(card.oracle_text, card.oracle_text[node.span.start:node.span.end])
+        self.assertEqual(RETAINED_EVENT, node.event)
+        self.assertTrue(node.lowerable)
+        binding, generated = register_card(self.db, self.registry, TRICKSTER)
+        self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+        self.assertEqual("capability_closed", binding["trust_basis"])
+        trigger, = (p for p in generated.programs_for_oracle(card.oracle_id) if p.event == RETAINED_EVENT)
+        self.assertEqual({"field": "player", "op": "eq", "value": "$source.controller"}, trigger.event_condition)
+        for capability in (TRIGGER_CAPABILITY, "token.creation.fixed_definition", "combat.block.flying"):
+            self.assertIn(capability, trigger.capability_dependencies)
+            self.assert_shared_capability_required(card.oracle_id, capability)
+        effect, = trigger.effects
+        for mutant in (replace(trigger, event_condition={"field": "player", "op": "eq", "value": "opponent"}),
+                       replace(trigger, effects=({**effect, "controller": "$opponent"},)),
+                       replace(trigger, effects=({**effect, "quantity": True},))):
+            self.assertFalse(bind_semantic_program_runtime(
+                mutant, capability_registry=self.registry, profile="commander_review",
+            )["strict"])
+        for text in (card.oracle_text.replace("you roll", "an opponent rolls"),
+                     card.oracle_text.replace("more dice", "more dice during combat"),
+                     card.oracle_text + " Then repeat this process."):
+            with self.subTest(text=text):
+                self.assertNotEqual("exact", compile_oracle_card(replace(card, oracle_text=text), **options).status)
+
+    def test_multiple_retained_faces_share_one_occurrence_for_the_current_controller(self):
+        from types import SimpleNamespace
+        from quorune.rules.retained_die_roll import publish_replaced_game_die
+
+        self.use_selected_catalog()
+        game = self.session(706150)
+        source = self.add(game.engine, TRICKSTER, seat="B", ref="borrowed-observer")
+        game.engine.change_control(source.object_id, "A", reason="Borrow before the roll")
+        self.assert_closed(game, source)
+        # Exercise the production occurrence boundary separately from the legal d20 game.
+        for actor, count in (("B", 0), ("A", 1), ("A", 2)):
+            item = SimpleNamespace(controller=actor, ref=f"multi-{actor}-{count}")
+            occurrence = plan_fixed_die_roll(6, seed=706150, instruction_key=f"{item.ref}|0",
+                                             seat=actor, rolls=2)
+            publish_replaced_game_die(game.engine, item, occurrence, instruction_pointer=0)
+            receipts = [e.details for e in game.state.events
+                        if e.code == "die.roll" and e.details["stack"] == item.ref]
+            self.assertEqual(2, len(receipts))
+            self.assertEqual(receipts[0]["batch_v1"], receipts[1]["batch_v1"])
+            pending = [entry for batch in game.state.pending_trigger_batches for entry in batch.items]
+            self.assertEqual([(source.object_id, "A")] * count,
+                             [(entry.source_object_id, entry.controller) for entry in pending])
+            self.assertFalse(any(card.is_token for card in game.state.cards.values()))
+
+    def test_cast_observer_then_resolve_one_flying_token_after_two_extra_dice(self):
+        from quorune.aerial_blocking import aerial_block_verdict
+        from quorune.keyword_abilities import normalized_effective_keywords
+
+        self.use_selected_catalog()
+        game = self.session(706151)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, TRICKSTER, zone="hand", ref="roller-observer")
+        foreign = self.add(game.engine, TRICKSTER, seat="B", ref="other-observer")
+        hidden = self.add(game.engine, TRICKSTER, zone="hand", ref="unused-observer")
+        guides = [self.add(game.engine, "Pixie Guide", ref=f"extra-{i}") for i in range(2)]
+        dragon = self.add(game.engine, "Ancient Silver Dragon")
+        dragon.acquired_control_turn_count = -1
+        scenario.prepare_checkpoint(self, game, source, dragon, *guides, mana={"U": 1, "C": 2})
+        observer, = (program for program in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                     if program.event == RETAINED_EVENT)
+        self.assertTrue(game.engine.semantic_program_is_current_trusted(observer))
+        self._act(game, "B", valid=False, action_id=f"cast:{source.ref}", pay="auto")
+        self.cast(game, "A", source)
+        self.resolve_top(game)
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self.attack(game, [(dragon, "D")])
+        self.until(game, lambda current: self.trigger_count(current, dragon) == 1)
+        roll, = game.state.stack
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.assertFalse(any(card.is_token for card in game.state.cards.values()))
+        expected = plan_fixed_die_roll(20, seed=706151, instruction_key=f"{roll.ref}|0", seat="A",
+                                       extra_rolls=2, ignore_lowest=2)
+        hand = len(game.state.players["A"].zones["hand"])
+        if expected.samples.count(expected.single_result) > 1:
+            self.until(game, lambda current: current.state.pending_decision.kind == "semantic.choice")
+            self.assertEqual(0, self.trigger_count(game, source))
+            self._act(game, action_id="choose", choice=f"die:{expected.samples.index(expected.single_result) + 1}")
+        else:
+            self.resolve_top(game)
+        self._roll_event(game, roll, sides=20, value=expected.single_result)
+        self.assertEqual(hand + expected.single_result, len(game.state.players["A"].zones["hand"]))
+        self.assertEqual([1, 0, 0], [self.trigger_count(game, card) for card in (source, foreign, hidden)])
+        trigger, = game.state.stack
+        self.assertEqual("A", trigger.controller)
+        self.assertFalse(any(card.is_token for card in game.state.cards.values()))
+        self.assertNotIn(hidden.ref, json.dumps(game.packet("pilot:B", full=True)))
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        token, = (card for card in game.state.cards.values() if card.is_token)
+        self.assertEqual(("Faerie Dragon Token", "battlefield", "A", "A", False),
+                         (token.printed_name, token.zone, token.owner, token.controller, token.tapped))
+        types, subtypes, _ = game.engine._effective_type_parts(token)
+        self.assertIn("creature", types)
+        self.assertEqual({"faerie", "dragon"}, set(subtypes))
+        self.assertEqual({"U"}, set(game.engine._effective_card_data(token)["colors"]))
+        self.assertEqual((1, 1), tuple(game.engine._numeric_stat(token.object_id, stat)
+                                      for stat in ("power", "toughness")))
+        keywords = normalized_effective_keywords(game.engine, token)
+        self.assertEqual({"flying"}, set(keywords))
+        self.assertFalse(aerial_block_verdict(keywords, frozenset()).allowed)
+        self.assertTrue(aerial_block_verdict(keywords, frozenset({"reach"})).allowed)
+        self.assertNotIn(hidden.ref, json.dumps(game.packet("pilot:B", full=True)))
+        self.replay(game, load=True)
 
     def test_native_d6_uses_both_controller_replacements_and_replays_explicit_tie(self):
         for seed in range(706100, 706116):

@@ -62,6 +62,31 @@ def class_dice_target_dependencies():
             *FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES["Menace"])
 
 
+def retained_token_dependencies(effects, target_schema, mechanics):
+    """One fixed creature definition per retained batch, never per individual die."""
+    from ..keyword_capability_model import FIXED_KEYWORD_CAPABILITIES
+    from ..replacement.immutable import thaw_value
+    from .token_creation_capability_shapes import fixed_token_creation_node_capabilities
+
+    if target_schema is not None or len(effects) != 1 or not isinstance(effects[0], Mapping):
+        return ()
+    effect = thaw_value(effects[0])
+    if (effect.get("op") != "create_token" or effect.get("controller") != "$controller"
+            or type(effect.get("quantity")) is not int or not isinstance(effect.get("characteristics"), Mapping)
+            or "Creature" not in str(effect["characteristics"].get("type_line", "")).split()):
+        return ()
+    required = fixed_token_creation_node_capabilities(
+        effects=(effect,), target_schema=None, mechanic_ids=set(mechanics) - {CURRENT_ABILITY_FRAGMENT_COVERAGE},
+    )
+    if not required:
+        return ()
+    keywords = effect["characteristics"].get("keywords", ())
+    if any(keyword not in FIXED_KEYWORD_CAPABILITIES for keyword in keywords):
+        return ()
+    intrinsic = (cap for keyword in keywords for cap in FIXED_KEYWORD_CAPABILITIES[keyword])
+    return tuple(dict.fromkeys((TRIGGER_CAPABILITY, "trigger.placement.apnap", *required, *intrinsic)))
+
+
 def retained_dice_runtime_dependencies(program):
     if program.event != RETAINED_EVENT and TRIGGER_CAPABILITY not in program.capability_dependencies:
         return ()
@@ -74,6 +99,8 @@ def retained_dice_runtime_dependencies(program):
             and FrozenMap(program.effects[0]) == FrozenMap(source_counter_effect())
             and type(program.effects[0]["amount"]) is int):
         return (TRIGGER_CAPABILITY, "counter.producer.fixed_effect", "trigger.placement.apnap")
+    if required := retained_token_dependencies(program.effects, program.target_schema, program.coverage):
+        return required
     schema, effects = class_dice_target_result()
     if (isinstance(program.target_schema, Mapping) and type(program.target_schema.get("count")) is int
             and FrozenMap(program.target_schema) == FrozenMap(schema)
@@ -81,7 +108,7 @@ def retained_dice_runtime_dependencies(program):
             and type(program.effects[0]["power"]) is int and type(program.effects[0]["toughness"]) is int
             and "permanent.class.fixed_lifecycle" in program.capability_dependencies):
         return class_dice_target_dependencies()
-    raise ValueError("The retained dice trigger requires one exact source counter or Class target result")
+    raise ValueError("The retained dice trigger requires a closed counter, creature token or Class result")
 
 
 @dataclass(frozen=True, slots=True)

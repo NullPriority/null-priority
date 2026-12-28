@@ -5,6 +5,7 @@ from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.retained_die_roll import (
     REPLACEMENT_CAPABILITY, REPLACEMENT_EVENT, RETAINED_EVENT, TRIGGER_CAPABILITY,
     TRIGGER_TEMPLATE, replacement_descriptor, source_counter_condition, source_counter_effect,
+    retained_token_dependencies,
     CLASS_DICE_TARGET_MECHANICS, CLASS_DICE_TARGET_TEMPLATE, class_dice_target_dependencies, class_dice_target_result,
 )
 from ..rules.source_references import SourceReferenceSpec
@@ -34,6 +35,19 @@ def retained_dice_counter_node(*, node_id, line, material_line, span, card_name,
         target_schema, effects = None, (source_counter_effect(),)
         mechanics = ("cr-603-handling-triggered-abilities",)
         required = (TRIGGER_CAPABILITY, "counter.producer.fixed_effect", "trigger.placement.apnap")
+    elif creation := re.fullmatch(r"Whenever you roll one or more dice, (create .+\.)",
+                                  material_line, re.IGNORECASE):
+        from .token_templates import fixed_token_creation_effect_template
+
+        token = fixed_token_creation_effect_template(creation[1])
+        if token is None or token.template_id != "create-fixed-creature-token-v2":
+            return None
+        template = "controller-retained-dice-fixed-creature-token-v1"
+        target_schema, effects = token.target_schema, (token.effect,)
+        mechanics = ("cr-603-handling-triggered-abilities", *token.mechanics)
+        required = retained_token_dependencies(effects, target_schema, mechanics)
+        if not required:
+            return None
     else:
         from ..native_rules import native
 
@@ -47,7 +61,7 @@ def retained_dice_counter_node(*, node_id, line, material_line, span, card_name,
         node_id=node_id, line=line, span=span, dependencies=required,
         capability_registry=capability_registry, capability_profile=capability_profile,
         residuals=residuals, event=RETAINED_EVENT,
-        reason="Retained dice require their exact occurrence and counter-placement authorities",
+        reason="Retained dice require the controller's occurrence and the complete triggered effect",
         template_id=template, effects=effects, event_condition=source_counter_condition(),
         target_schema=target_schema, mechanics=mechanics,
     )
