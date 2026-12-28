@@ -51,7 +51,7 @@ fn member(value: &Value<'_>, choices: &[&str]) -> PyResult<bool> {
 fn scalar_version(value: &Value<'_>) -> PyResult<u8> {
     if typed_int(value) {
         if let Ok(version) = value.extract::<u8>() {
-            if (1..=21).contains(&version) {
+            if (1..=22).contains(&version) {
                 return Ok(version);
             }
         }
@@ -354,6 +354,17 @@ fn validate_scalar(spec: &Value<'_>, history_facts: &Value<'_>) -> PyResult<()> 
         );
     }
 
+    valid_origin_version(
+        version,
+        22,
+        &origin,
+        &enumeration,
+        "TARGET_HAND_EXCESS",
+        "An opposing hand difference requires its explicit scalar version",
+    )?;
+    if version == 22 && !unscaled {
+        return fail(py, "An opposing hand difference must be unscaled and live");
+    }
     if matches!(version, 4 | 7) != origin.is(&enumeration.getattr("TARGET_HAND_COUNT")?) {
         return fail(py, "Target hand count requires its explicit scalar version");
     }

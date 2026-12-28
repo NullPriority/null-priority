@@ -8,6 +8,7 @@ from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..replacement.immutable import FrozenMap
 from ..scalar_effect_amount_model import (
     ScalarAmountOrigin, ScalarEffectAmountSpec, scalar_amount_specs, direct_player_amount_target_is_closed,
+    TARGET_HAND_EXCESS_VERSION,
     TARGET_HAND_COUNT_CAPABILITY,TARGET_HAND_COUNT_MECHANIC,SCALAR_AMOUNT_MECHANIC,SCALAR_AMOUNT_CAPABILITY,
 )
 from .rdup_5_common import controller_upkeep_condition
@@ -15,6 +16,19 @@ from .rdup_5_common import controller_upkeep_condition
 
 UPKEEP_TARGET_HAND_LIFE_VARIANT = "upkeep_target_opposing_hand_life"
 UPKEEP_TARGET_HAND_LIFE_TEMPLATE = "fixed-counter-upkeep-target-hand-life-v1"
+HAND_EXCESS_DRAW_TEMPLATE = "draw-opposing-hand-excess-v1"
+
+
+def hand_excess_draw_effect():
+    count = ScalarEffectAmountSpec(ScalarAmountOrigin.TARGET_HAND_EXCESS, schema_version=TARGET_HAND_EXCESS_VERSION)
+    return {"op": "draw", "player": "$controller", "count": count.to_dict(), "private": True}
+
+
+def _hand_excess_draw(effects, schema):
+    return (
+        direct_player_amount_target_is_closed(schema) and schema.get("player_relation") == "opponent"
+        and len(effects) == 1 and FrozenMap(effects[0]) == FrozenMap(hand_excess_draw_effect())
+    )
 
 
 def upkeep_target_hand_life_condition():
@@ -30,9 +44,17 @@ def upkeep_target_hand_life_effect():
             "delta": ScalarEffectAmountSpec(ScalarAmountOrigin.TARGET_HAND_COUNT, schema_version=4).to_dict()}
 
 
-def target_hand_count_dependencies(effects,target_schema,mechanics):
+def target_hand_count_dependencies(effects, target_schema, mechanics, *, program=None):
     specs=scalar_amount_specs(effects)
-    amounts=tuple(spec for spec in specs if spec.origin is ScalarAmountOrigin.TARGET_HAND_COUNT)
+    amounts = tuple(spec for spec in specs if spec.origin in (
+        ScalarAmountOrigin.TARGET_HAND_COUNT, ScalarAmountOrigin.TARGET_HAND_EXCESS,
+    ))
+    excess = any(spec.origin is ScalarAmountOrigin.TARGET_HAND_EXCESS for spec in amounts)
+    if program is not None and (excess or HAND_EXCESS_DRAW_TEMPLATE in str(
+            program.provenance.get("template_id") or "").split("+")):
+        if (not excess or (program.event, program.active_zone) != ("resolve", "stack")
+                or program.cost_schema is not None or program.handlers or program.event_condition):
+            raise ValueError("Opposing hand excess requires a resolving spell")
     if not amounts:
         if TARGET_HAND_COUNT_MECHANIC in mechanics:
             raise ValueError('Target hand count marker has no represented amount')
@@ -41,7 +63,12 @@ def target_hand_count_dependencies(effects,target_schema,mechanics):
             or not direct_player_amount_target_is_closed(target_schema)
             or len(amounts)!=len(specs)):
         raise ValueError('Target hand count requires one direct player target and its complete amount owner')
-    return (TARGET_HAND_COUNT_CAPABILITY,SCALAR_AMOUNT_CAPABILITY,'target.revalidate_resolution')
+    dependencies = (TARGET_HAND_COUNT_CAPABILITY, SCALAR_AMOUNT_CAPABILITY, "target.revalidate_resolution")
+    if excess:
+        if not _hand_excess_draw(effects, target_schema):
+            raise ValueError("Hand excess requires one opponent and a private controller draw")
+        return (*dependencies, "zone.draw.library_to_hand")
+    return dependencies
 
 
 def target_hand_count_draw_node_capabilities(*, effects, target_schema, cost_schema=None):
@@ -53,7 +80,7 @@ def target_hand_count_draw_node_capabilities(*, effects, target_schema, cost_sch
         "count": ScalarEffectAmountSpec(ScalarAmountOrigin.TARGET_HAND_COUNT, schema_version=4).to_dict(),
         "private": True,
     }
-    if FrozenMap(effects[0]) != FrozenMap(expected):
+    if FrozenMap(effects[0]) != FrozenMap(expected) and not _hand_excess_draw(effects, target_schema):
         return ()
     return (TARGET_HAND_COUNT_CAPABILITY, SCALAR_AMOUNT_CAPABILITY, "target.revalidate_resolution", "zone.draw.library_to_hand")
 
@@ -88,4 +115,4 @@ def target_hand_count_runtime_dependencies(program):
             raise ValueError("Upkeep hand-count life requires the original opposing target and controller")
         return (*target_hand_count_dependencies(program.effects, program.target_schema, program.coverage),
                 "life.change.effect", "trigger.effect.fixed_event", "trigger.placement.apnap")
-    return target_hand_count_dependencies(program.effects,program.target_schema,program.coverage)
+    return target_hand_count_dependencies(program.effects, schema, program.coverage, program=program)

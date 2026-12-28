@@ -29,7 +29,51 @@ import test_compound_damage_recipients as controls
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
+EXCESS_DRAW_TEXT = "If target opponent has more cards in hand than you, draw cards equal to the difference."
+EXCESS_DRAW_ID = "c57ee68e-6832-4d4c-b710-fc03a2c10a9c"
+
+
 class TargetHandCountModelTests(unittest.TestCase):
+    def test_opposing_hand_excess_native_wire_and_live_arithmetic(self):
+        from quorune.rules.target_hand_count_shapes import target_hand_count_draw_node_capabilities
+
+        ir = compile_oracle_card(record(EXCESS_DRAW_TEXT, "Sorcery"),
+                                 capability_registry=load_default_capability_registry(),
+                                 capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(EXCESS_DRAW_TEXT, node.text)
+        self.assertEqual(EXCESS_DRAW_TEXT, node.text[node.span.start:node.span.end])
+        self.assertEqual("opponent", node.target_schema["player_relation"])
+        effect, = node.effects
+        wire = effect["count"]
+        self.assertEqual((22, "target_opponent_hand_excess"), (wire["schema_version"], wire["origin"]))
+        self.assertEqual(wire, ScalarEffectAmountSpec.from_dict(wire).to_dict())
+        players = {s: SimpleNamespace(in_game=True, zones={"hand": []}) for s in "ABC"}
+        host = SimpleNamespace(state=SimpleNamespace(players=players))
+        item = SimpleNamespace(controller="A", targets=["B"], context={})
+        for own, opposing, expected in ((0, 0, 0), (0, 3, 3), (2, 5, 3), (5, 5, 0), (6, 1, 0)):
+            players["A"].zones["hand"] = list(range(own))
+            players["B"].zones["hand"] = list(range(opposing))
+            self.assertEqual(expected, resolve_scalar_effect_amount(host, wire, item))
+        for targets in ([], ["A"], ["B", "C"], ["missing"]):
+            with self.assertRaises(PublicQueryAmountError):
+                resolve_scalar_effect_amount(host, wire, SimpleNamespace(
+                    controller="A", targets=targets, context={}))
+        for change in ({"schema_version": 4}, {"origin": "target_player_hand_count"}, {"coefficient": 2},
+                       {"binding_id": "early"}, {"target_group": "target_0"}, {"coefficient": True}):
+            with self.assertRaises((TypeError, ValueError)):
+                ScalarEffectAmountSpec.from_dict({**wire, **change})
+        for schema, changed in (({**node.target_schema, "player_relation": "player"}, effect),
+                                (node.target_schema, {**effect, "private": False}),
+                                (node.target_schema, {**effect, "player": "$target.0"})):
+            self.assertEqual((), target_hand_count_draw_node_capabilities(effects=[changed], target_schema=schema))
+        for bad in ("target player", "each opponent", "two target opponents"):
+            text = EXCESS_DRAW_TEXT.replace("target opponent", bad)
+            self.assertNotEqual("exact", compile_oracle_card(record(text, "Sorcery"),
+                                capability_registry=load_default_capability_registry(),
+                                capability_profile="commander_review").status, text)
+
     def test_versioned_scalar_reads_target_current_count_and_binds_declarations_to_that_seat(self):
         spec=ScalarEffectAmountSpec(ScalarAmountOrigin.TARGET_HAND_COUNT,schema_version=4)
         self.assertEqual(spec,ScalarEffectAmountSpec.from_dict(spec.to_dict()))
@@ -91,6 +135,118 @@ class TargetHandCountRuntimeTests(unittest.TestCase):
         for seat in 'ACD':
             packet=json.dumps(session.packet('pilot:'+seat,full=True))
             for card in cards:self.assertNotIn(card.ref,packet)
+
+    def test_opposing_hand_excess_selected_source_and_strict_registration(self):
+        from common import resolve_pinned_card_db
+        from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime
+        from quorune.preflight import semantic_preflight
+        from quorune.semantics import SemanticRegistry
+
+        with CardDatabase(resolve_pinned_card_db()) as db:
+            card = db.lookup("Balance of Power", fuzzy=False)
+            self.assertEqual((EXCESS_DRAW_ID, "{3}{U}{U}", 5, "Sorcery", "normal", (), EXCESS_DRAW_TEXT),
+                             (card.oracle_id, card.mana_cost, card.mana_value, card.type_line, card.layout,
+                              card.faces, card.oracle_text))
+            ruling, = db.rulings(card)
+            self.assertEqual(("2004-10-04", "wotc", "The number of cards is counted during resolution."),
+                             (ruling.published_at, ruling.source, ruling.comment))
+            registry = SemanticRegistry()
+            deck = DeckDefinition("Hand comparison", [DeckEntry(card.name)], [])
+            row, = semantic_preflight(db, deck, registry=registry, collect_source_diagnostics=True,
+                                      capability_profile="commander_review")["cards"]
+            self.assertEqual(("fully_playable", [], True), (row["status"], row["unresolved"], row["source_hash_match"]))
+            card_program = registry.card_program_for_oracle(card.oracle_id)
+            self.assertEqual(card_program.fingerprint, row["card_program_fingerprint"])
+            binding = bind_card_program_runtime(card_program, capability_registry=self.registry, profile="commander_review")
+            self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+            spell, = registry.programs_for_oracle(card.oracle_id)
+            self.assertEqual(("resolve", "stack"), (spell.event, spell.active_zone))
+            for cap in (CAP, "quantity_expression.scalar_effect_amount", "target.revalidate_resolution",
+                        "zone.draw.library_to_hand"):
+                self.assertIn(cap, spell.capability_dependencies)
+                deps = tuple(c for c in spell.capability_dependencies if c != cap)
+                altered = replace(spell, capability_dependencies=deps,
+                                  capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+                self.assertFalse(bind_semantic_program_runtime(
+                    altered, capability_registry=self.registry, profile="commander_review")["strict"])
+
+    def test_target_opponent_hand_excess_at_resolution(self):
+        from common import resolve_pinned_card_db
+        from native_database_fixture import finish_native_database
+        from quorune.record import RECORD_SCHEMA_VERSION
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash as reject
+
+        self.assertEqual(3, RECORD_SCHEMA_VERSION)
+        finish_native_database(self, resolve_pinned_card_db(), deck_name="Opposing hand difference")
+        self.addCleanup(self.db.close)
+        # B casts Inspiration from hand in the response cases. A's sorcery
+        # has already left its hand. C has more cards than either player.
+        for index, (response, gap, draws) in enumerate((
+            ("B", 3, 4), ("A", 4, 1), ("B", 0, 1), (None, 2, 2),
+            (None, 0, 0), (None, -2, 0), ("counter", 3, 0), ("depart", 3, 0),
+        )):
+            with self.subTest(response=response, gap=gap):
+                game = self.session(729940 + index)
+                source = self.add(game.engine, "Balance of Power", zone="hand", ref="hand-comparison")
+                self.assertEqual(EXCESS_DRAW_ID, source.oracle_id)
+                reply = None
+                if response in ("A", "B", "counter"):
+                    counter = response == "counter"
+                    reply = self.add(game.engine, "Counterspell" if counter else "Inspiration",
+                                     seat="B", zone="hand", ref="response-spell")
+                    game.state.players["B"].mana_pool.update({"U": 2} if counter else {"U": 1, "C": 3})
+                hands = {s: game.state.players[s].zones["hand"] for s in "ABCD"}
+                own = max(len(hands["A"]) - 1, len(hands["B"]) - gap)
+                for seat, count in (("A", own + 1), ("B", own + gap), ("C", own + 6)):
+                    for i in range(len(hands[seat]), count):
+                        self.add(game.engine, "Plains", seat=seat, zone="hand", ref=f"held-{seat}-{i}")
+                mana = {"U": 2, "C": 3}
+                if index == 0:
+                    self.prepare(game, active="B", mana=mana)
+                    self.assertNotIn("cast:" + source.ref, [a["id"] for a in self.actions(game)])
+                scenario.prepare_checkpoint(self, game, mana=mana)
+                spell, = game.engine.semantics.programs_for_oracle(source.oracle_id)
+                self.assertTrue(game.engine.semantic_program_is_current_trusted(spell))
+                action = self.action(game, source)
+                self.assertCountEqual(["B", "C", "D"], action["target_schema"]["legal_refs"])
+                command = {"action_id": action["id"], "targets": ["B"], "pay": "auto"}
+                if index == 0:
+                    reject(self, game, "pilot:B", command)
+                    reject(self, game, "pilot:A", {**command, "targets": ["A"]})
+                    reject(self, game, "pilot:A", {**command, "action_id": "cast:" + reply.ref})
+                scenario.accepted_action(self, game.act, "pilot:A", command)
+                self.assertEqual(["B"], list(game.state.stack[-1].targets))
+                self.assertEqual(own, len(game.state.players["A"].zones["hand"]))
+                self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+                before = {s: set(game.state.players[s].zones["hand"]) for s in "ABCD"}
+                if reply:
+                    self.cast(game, "B", reply, [game.state.stack[-1].ref if response == "counter" else response])
+                elif response == "depart":
+                    for _ in range(8):
+                        if game.state.priority_player == "B":
+                            break
+                        scenario.accepted_action(self, game.act, game.pending_principals()[0], {"action_id": "pass"})
+                    scenario.accepted_action(self, game.act, "pilot:B",
+                                             {"action_id": "concede", "choices": {"confirm_concede": True}})
+                    self.assertFalse(game.state.players["B"].in_game)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+                after = {s: set(game.state.players[s].zones["hand"]) for s in "ABCD"}
+                self.assertEqual(draws + (2 if response == "A" else 0), len(after["A"]) - own)
+                self.assertTrue(before["A"] <= after["A"])
+                self.assertEqual((before["C"], before["D"]), (after["C"], after["D"]))
+                if response != "depart":
+                    self.assertEqual(own + gap - int(reply is not None) + (2 if response == "B" else 0),
+                                     len(after["B"]))
+                    packets = {s: json.dumps(game.packet("pilot:" + s, full=True)) for s in "ABCD"}
+                    for owner in "AB":
+                        for oid in after[owner]:
+                            ref = game.state.cards[oid].ref
+                            self.assertIn(ref, packets[owner])
+                            for viewer in set("ABCD") - {owner}:
+                                self.assertNotIn('"' + ref + '"', packets[viewer])
+                self.replay(game, load=True)
 
     def test_three_originals_damage_only_selected_player_by_current_public_hand_size(self):
         for name,mana in (('Sudden Impact',{'R':1,'C':3}),('Storm Seeker',{'G':1,'C':3}),
