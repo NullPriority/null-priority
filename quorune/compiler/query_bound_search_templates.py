@@ -37,6 +37,8 @@ def query_bound_library_search_template(text):
     else:return None
     if match['quantity'].casefold() == 'the greatest power among creatures you control':
         amount = controlled_creature_power_search_amount()
+    elif match['quantity'].casefold() == 'the number of different powers among creatures you control':
+        amount = controlled_creature_power_search_amount("distinct_count")
     elif match['quantity'].casefold() == 'your speed':
         amount = controller_speed_search_amount()
     else:

@@ -124,7 +124,8 @@ class TestP2SB127Registration(unittest.TestCase):
         handlers = load_p2_wire_spec_handlers()
         celebrate = [h for h in handlers if "Celebrate the Harvest" in h.face_names]
         judgment = [h for h in handlers if "Celestial Judgment" in h.face_names]
-        self.assertTrue(celebrate, "Celebrate the Harvest handler not loaded from wire specs")
+        # Historical operations stay readable, but new spells use the generic search compiler.
+        self.assertFalse(celebrate, "Legacy dispatch would shadow the query-bounded search")
         self.assertTrue(judgment, "Celestial Judgment handler not loaded from wire specs")
 
         spec_path = Path("quorune/compiler/p2_wire_specs/p2_b4_07.json")
@@ -152,6 +153,18 @@ class TestP2SB127Registration(unittest.TestCase):
         self.assertIsNotNone(rec_j)
         self.assertEqual(rec_c.oracle_id, CELEBRATE_THE_HARVEST_ORACLE_ID)
         self.assertEqual(rec_j.oracle_id, CELESTIAL_JUDGMENT_ORACLE_ID)
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.capabilities import load_default_capability_registry
+        from quorune.library_search_model import QUERY_BOUND_SEARCH_CAPABILITY
+
+        ir = compile_oracle_card(rec_c, capability_registry=load_default_capability_registry())
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertIn(QUERY_BOUND_SEARCH_CAPABILITY, node.capability_dependencies)
+        self.assertNotIn(CELEBRATE_THE_HARVEST_CAPABILITY, node.capability_dependencies)
+        effect, = node.effects
+        self.assertEqual("search", effect["op"])
+        self.assertEqual("distinct_count", effect["bound"]["aggregate"]["reduction"])
 
 
 class TestCelebrateTheHarvestP2SB127(unittest.TestCase):
