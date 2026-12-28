@@ -22,6 +22,8 @@ def public_zone_condition(text: str):
         fact = FixedPublicStateFact.OPPONENT_HAND_EMPTY
     elif normalized == 'an opponent owns a card in exile':
         fact = FixedPublicStateFact.OPPONENT_OWNS_EXILED_CARD
+    elif normalized == 'you own a card in exile':
+        fact = FixedPublicStateFact.CONTROLLER_OWNS_EXILED_CARD
     else:
         library = _LIBRARY_COUNT.fullmatch(normalized)
         graveyard = _GRAVEYARD_COUNT.fullmatch(normalized)

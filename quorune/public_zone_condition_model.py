@@ -7,7 +7,8 @@ PUBLIC_ZONE_CONDITION_CAPABILITY = 'state_query.public_zone.condition'
 _GRAVEYARD_COUNT_FACTS = frozenset({'any_graveyard_count_at_least', 'opponent_graveyard_count_at_least'})
 _COUNT_FACTS = frozenset({'any_library_count_at_most', *_GRAVEYARD_COUNT_FACTS})
 PUBLIC_ZONE_FACTS = frozenset({
-    'opponent_hand_empty', 'opponent_owns_exiled_card', 'controller_library_empty', *_COUNT_FACTS,
+    'opponent_hand_empty', 'opponent_owns_exiled_card', 'controller_owns_exiled_card',
+    'controller_library_empty', *_COUNT_FACTS,
 })
 
 
@@ -29,6 +30,9 @@ def public_zone_fact_value(state, source_controller: str, fact: str, parameter: 
         return None
     if fact == 'controller_library_empty':
         return int(not state.players[source_controller].zones['library'])
+    if fact == 'controller_owns_exiled_card':
+        return int(any(card.zone == 'exile' and card.owner == source_controller and card.is_card_object
+                       for card in state.cards.values()))
     seats = tuple(seat for seat in state.turn_order if state.players[seat].in_game)
     opponents = frozenset(seat for seat in seats if seat != source_controller)
     if fact == 'opponent_hand_empty':
