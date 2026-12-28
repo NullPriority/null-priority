@@ -24,11 +24,26 @@ def hand_excess_draw_effect():
     return {"op": "draw", "player": "$controller", "count": count.to_dict(), "private": True}
 
 
-def _hand_excess_draw(effects, schema):
-    return (
-        direct_player_amount_target_is_closed(schema) and schema.get("player_relation") == "opponent"
-        and len(effects) == 1 and FrozenMap(effects[0]) == FrozenMap(hand_excess_draw_effect())
-    )
+def _hand_draw_origin(effects, schema):
+    if len(effects) != 1 or not direct_player_amount_target_is_closed(schema):
+        return None
+    effect = effects[0]
+    if (not isinstance(effect, Mapping) or set(effect) != {"op", "player", "count", "private"}
+            or effect["op"] != "draw" or effect["player"] != "$controller" or effect["private"] is not True
+            or not isinstance(effect["count"], Mapping)
+            or effect["count"].get("origin") not in (
+                ScalarAmountOrigin.TARGET_HAND_COUNT, ScalarAmountOrigin.TARGET_HAND_EXCESS)):
+        return None
+    # Mapping equality alone treats True as 1 and integral floats as integers.
+    try:
+        count = ScalarEffectAmountSpec.from_dict(effect["count"])
+    except (TypeError, ValueError):
+        return None
+    if count.origin is ScalarAmountOrigin.TARGET_HAND_EXCESS and schema.get("player_relation") == "opponent":
+        return count.origin
+    if count == ScalarEffectAmountSpec(ScalarAmountOrigin.TARGET_HAND_COUNT, schema_version=4):
+        return count.origin
+    return None
 
 
 def upkeep_target_hand_life_condition():
@@ -65,22 +80,14 @@ def target_hand_count_dependencies(effects, target_schema, mechanics, *, program
         raise ValueError('Target hand count requires one direct player target and its complete amount owner')
     dependencies = (TARGET_HAND_COUNT_CAPABILITY, SCALAR_AMOUNT_CAPABILITY, "target.revalidate_resolution")
     if excess:
-        if not _hand_excess_draw(effects, target_schema):
+        if _hand_draw_origin(effects, target_schema) is not ScalarAmountOrigin.TARGET_HAND_EXCESS:
             raise ValueError("Hand excess requires one opponent and a private controller draw")
         return (*dependencies, "zone.draw.library_to_hand")
     return dependencies
 
 
 def target_hand_count_draw_node_capabilities(*, effects, target_schema, cost_schema=None):
-    if cost_schema is not None or len(effects) != 1 or not direct_player_amount_target_is_closed(target_schema):
-        return ()
-    expected = {
-        "op": "draw",
-        "player": "$controller",
-        "count": ScalarEffectAmountSpec(ScalarAmountOrigin.TARGET_HAND_COUNT, schema_version=4).to_dict(),
-        "private": True,
-    }
-    if FrozenMap(effects[0]) != FrozenMap(expected) and not _hand_excess_draw(effects, target_schema):
+    if cost_schema is not None or _hand_draw_origin(effects, target_schema) is None:
         return ()
     return (TARGET_HAND_COUNT_CAPABILITY, SCALAR_AMOUNT_CAPABILITY, "target.revalidate_resolution", "zone.draw.library_to_hand")
 

@@ -34,6 +34,20 @@ EXCESS_DRAW_ID = "c57ee68e-6832-4d4c-b710-fc03a2c10a9c"
 
 
 class TargetHandCountModelTests(unittest.TestCase):
+    def test_private_hand_draw_node_rejects_equal_but_mistyped_fields(self):
+        from quorune.rules.target_hand_count_shapes import target_hand_count_draw_node_capabilities
+
+        schema = {"zones": ["player"], "categories": ["player"], "count": 1, "player_relation": "opponent"}
+        for version, origin in ((4, ScalarAmountOrigin.TARGET_HAND_COUNT), (22, ScalarAmountOrigin.TARGET_HAND_EXCESS)):
+            count = ScalarEffectAmountSpec(origin, schema_version=version).to_dict()
+            effect = {"op": "draw", "player": "$controller", "private": True, "count": count}
+            self.assertIn(CAP, target_hand_count_draw_node_capabilities(effects=[effect], target_schema=schema))
+            for change in ({"private": 1}, {"count": {**count, "coefficient": True}},
+                           {"count": {**count, "schema_version": float(version)}}):
+                with self.subTest(version=version, change=change):
+                    self.assertEqual((), target_hand_count_draw_node_capabilities(
+                        effects=[{**effect, **change}], target_schema=schema))
+
     def test_opposing_hand_excess_native_wire_and_live_arithmetic(self):
         from quorune.rules.target_hand_count_shapes import target_hand_count_draw_node_capabilities
 
