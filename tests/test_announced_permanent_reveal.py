@@ -368,16 +368,27 @@ class AnnouncedArtifactRevealTests(SelectedCatalogFixture, unittest.TestCase):
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
         self.assertFalse(any(event.code == "library.reveal" for event in game.state.events))
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        shown = [c.ref for c in (lotus, ingot, creature, expensive, ring)]
-        offer = self.decision(game)["ctx"]
-        self.assertEqual(shown, offer["revealed"])
-        self.assertEqual([lotus.ref, ingot.ref, ring.ref], offer["legal_actions"][0]["choice_schema"]["legal_refs"])
+        shown = (lotus, ingot, creature, expensive, ring)
+        reveal, = [event for event in game.state.events if event.code == "library.reveal"]
+        self.assertEqual([{"ref": c.ref, "name": c.printed_name} for c in shown], reveal.details["cards"])
+        # Read each event tail before decision() advances B's cursor. Public previews
+        # identify the printed cards without exposing their physical library refs.
         for seat in "BCD":
-            public = json.dumps(game.packet("pilot:" + seat, full=True))
-            for ref in shown:
-                self.assertIn(ref, public)
+            packet = game.packet("pilot:" + seat, full=True)
+            self.assertIsNone(packet["decision"])
+            event, = [row for row in packet["events"] if row["c"] == "library.reveal"]
+            self.assertTrue(event["pub"])
+            self.assertEqual(reveal.event_id, event["id"])
+            self.assertEqual([(c.printed_name, c.oracle_id[:8]) for c in shown],
+                             [(row["n"], row["cid"]) for row in event["cards"]])
+            public = json.dumps(packet)
+            for card in shown:
+                self.assertNotIn(card.ref, public)
             self.assertNotIn(outside.ref, public)
             self.assertNotIn(hidden.ref, public)
+        offer = self.decision(game)["ctx"]
+        self.assertEqual([c.ref for c in shown], offer["revealed"])
+        self.assertEqual([lotus.ref, ingot.ref, ring.ref], offer["legal_actions"][0]["choice_schema"]["legal_refs"])
         before = authoritative_state_hash(game.state)
         for actor, refs in (("B", [ring.ref]), ("A", [creature.ref]), ("A", [expensive.ref]),
                             ("A", [outside.ref]), ("A", [lotus.ref, lotus.ref])):
@@ -393,6 +404,11 @@ class AnnouncedArtifactRevealTests(SelectedCatalogFixture, unittest.TestCase):
         self.assertLess(game.state.cards[ingot.object_id].zone_timestamp, game.state.cards[lotus.object_id].zone_timestamp)
         rest = (ring, expensive, creature)
         self.assertEqual({c.ref for c in rest}, set(self.decision(game)["ctx"]["legal_actions"][0]["choice_schema"]["legal_refs"]))
+        for seat in "BCD":
+            self.assertIsNone(game.packet("pilot:" + seat, full=True)["decision"])
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", {"action_id": "choose", "cards": [c.ref for c in rest]}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
         self.choose(game, rest)
         self.assertEqual([c.object_id for c in (*rest, spell)], game.state.players["A"].zones["graveyard"][-4:])
