@@ -33,6 +33,8 @@ class QualifiedDestructionCompilerTests(unittest.TestCase):
             ({**effect, "set": {**effect["set"], "target_ref": "$target.1"}}, schema),
             (effect, {key: value for key, value in schema.items() if key != "keywords_all"}),
             (effect, {**schema, "keywords_all": ["reach"]}),
+            (effect, {**schema, "count": True}),
+            (effect, {**schema, "count": 1.0}),
             (effect, {**schema, "count": 2}),
         ):
             with self.subTest(effect=malformed, target=target):

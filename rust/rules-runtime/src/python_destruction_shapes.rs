@@ -420,6 +420,7 @@ fn attached_checks<'py>(
         py.None().into_bound(py)
     };
     if !schema.eq(expected)?
+        || (targeted && !count_field(schema)?)
         || mechanics.contains(TARGETS) != targeted
         || (targeted && !spec.getattr("target_ref")?.eq("$target.0")?)
     {
