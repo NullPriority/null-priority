@@ -822,7 +822,8 @@ SumatraPDF executable. Put the configuration in
 
 The print controls appear on that loopback port. A session starts after the
 player explicitly authorizes the queue and ends when the player closes the
-session. Each button submits one side on US Letter at Actual Size. The
-remaining sheets require a confirmed test sheet. The selected queue's
-Windows Printing Preferences control media, quality, and color management.
+session. Each button submits one side at Actual Size on the paper selected
+for the session (US Letter by default, or A4). The remaining sheets require
+a confirmed test sheet. The selected queue's Windows Printing Preferences
+control media, quality, and color management.
 Remove the local profile file to disable direct printing.

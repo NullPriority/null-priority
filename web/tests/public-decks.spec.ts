@@ -298,7 +298,7 @@ test("@browser-lifecycle publishes creator notes and downloads an exact public r
   let continued = false;
   await viewer.route("**/api/v1/local-print", (route) => route.fulfill({ json: { printer: "Fixture ET-8550" } }));
   await viewer.route("**/api/v1/local-print/authorize", async (route) => {
-    expect(route.request().postDataJSON().sheets).toBe(12);
+    expect(route.request().postDataJSON()).toEqual({ sheets: 14, paper: "a4", layout: "2x4" });
     expect(submitted).toEqual([]);
     await route.fulfill({ json: { token: "fixture-local-print-permission", printer: "Fixture ET-8550" } });
   });
@@ -308,6 +308,7 @@ test("@browser-lifecycle publishes creator notes and downloads an exact public r
     const pdf = await PDFDocument.load(route.request().postDataBuffer()!);
     expect(pdf.getPageCount()).toBe(1);
     expect(pdf.catalog.getViewerPreferences()?.getDuplex()).toBe(Duplex.Simplex);
+    expect(pdf.getPage(0).getWidth()).toBeCloseTo(210 * 72 / 25.4);
     submitted.push(Number(page));
     await route.fulfill({ json: { next_page: Number(page) + 1, submitted: Number(page) } });
   });
@@ -400,7 +401,17 @@ test("@browser-lifecycle publishes creator notes and downloads an exact public r
     await print.getByRole("spinbutton", { name: /Goblin/ }).fill("8", { timeout: 10_000 });
     await expect(print.getByText("Token copies · 0 open on last sheet", { exact: true })).toBeVisible();
     await expect(print.getByText("108 cards · 12 sheets · 24 PDF pages", { exact: true })).toBeVisible();
+    await print.getByLabel("Sheet layout").selectOption("2x4");
+    await expect(print.getByRole("img", { name: /2 columns and 4 rows/ })).toBeVisible();
+    await expect(print.getByText("108 cards · 14 sheets · 28 PDF pages")).toBeVisible();
+    await expect(print.getByText("Token copies · 4 open on last sheet")).toBeVisible();
+    await print.getByLabel("Bleed per edge").fill("3.1");
+    await expect(print.getByRole("button", { name: "Download PDF" })).toBeDisabled();
+    await expect(print.getByRole("button", { name: "Direct print with manual flip" })).toBeDisabled();
+    await print.getByLabel("Bleed per edge").fill("2");
+    await print.getByLabel("Bleed fill").selectOption("black");
     await print.getByRole("checkbox", { name: "First sheet only" }).check();
+    await expect(print.getByText("8 cards · 1 sheet · 2 PDF pages")).toBeVisible();
     const downloadingPdf = viewer.waitForEvent("download");
     await print.getByRole("button", { name: "Download PDF", exact: true }).click();
     const downloadedPdf = await downloadingPdf;
@@ -410,6 +421,7 @@ test("@browser-lifecycle publishes creator notes and downloads an exact public r
     expect(pdf.catalog.getViewerPreferences()?.getPrintScaling()).toBe(PrintScaling.None);
     expect(pdf.catalog.getViewerPreferences()?.getDuplex()).toBe(Duplex.Simplex);
     expect(fullSizes.size).toBe(2);
+    await print.getByLabel("Paper").selectOption("a4");
     await print.getByRole("button", { name: "Direct print with manual flip", exact: true }).click();
     await print.getByRole("button", { name: "Allow direct printing for this deck" }).click();
     await expect(print.getByRole("button", { name: "Print test front", exact: true })).toBeVisible();

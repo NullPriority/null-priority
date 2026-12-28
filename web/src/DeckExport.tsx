@@ -4,6 +4,7 @@ import { ManualDeckPrint } from "./DeckManualPrint";
 import { deckEditorText, tokenFaceLabel, useRelatedDeckTokens } from "./DeckEditor";
 import type { PrintArtworkScope } from "./deckPrintImages";
 import type { PrintBack, PrintImage } from "./deckPrintPdf";
+import { sheetLayout, type SheetSettings } from "./deckPrintLayout";
 import { copyTextToClipboard } from "./clipboard";
 import "./deck-export.css";
 
@@ -78,10 +79,22 @@ export function DeckExport({ title, entries, details, artwork, origin, extraActi
     (maybeboard && board === "maybeboard")
   ));
   const printCount = [...printedEntries, ...tokens].reduce((sum, { quantity }) => sum + quantity, 0);
-  const openSlots = (9 - printCount % 9) % 9;
-  const sheets = Math.ceil(printCount / 9);
+  const [layout, setLayout] = useState<"3x3" | "2x4">("3x3");
+  const [paper, setPaper] = useState<"letter" | "a4">("letter");
+  const [bleed, setBleed] = useState("0");
+  const [bleedEdge, setBleedEdge] = useState<"mirror" | "black">("mirror");
+  const settings: SheetSettings = { layout, paper, bleedMm: bleed === "" ? NaN : Number(bleed), bleedEdge };
+  const sheet = sheetLayout(settings);
+  const cardsPerSheet = sheet.capacity;
+  const exportCount = firstSheet ? Math.min(cardsPerSheet, printCount) : printCount;
+  const sheets = Math.ceil(exportCount / cardsPerSheet);
+  const pages = sheets * (back === "none" ? 1 : 2);
+  const openSlots = sheets * cardsPerSheet - exportCount;
   const [offsetX, setOffsetX] = useState("0");
   const [offsetY, setOffsetY] = useState("0");
+  const backOffsetX = back === "none" ? 0 : Number(offsetX);
+  const backOffsetY = back === "none" ? 0 : Number(offsetY);
+  const problem = sheet.problem(backOffsetX, backOffsetY);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -124,18 +137,18 @@ export function DeckExport({ title, entries, details, artwork, origin, extraActi
 
   async function print() {
     if (active.current) return;
-    if (!chosenBack) return;
+    if (!chosenBack || problem) return;
     const controller = new AbortController();
     active.current = controller;
     setBusy(true);
     setError("");
     setStatus("Preparing full-size card images…");
     try {
-      const { createDeckPDF, cardsPerSheet } = await import("./deckPrintPdf");
+      const { createDeckPDF } = await import("./deckPrintPdf");
       const images = await prepare(controller.signal, firstSheet ? cardsPerSheet : undefined);
       const bytes = await createDeckPDF({
-        cards: images.cards, title, back: chosenBack, firstSheet, backFit,
-        backOffsetX: Number(offsetX), backOffsetY: Number(offsetY),
+        ...settings, cards: images.cards, title, back: chosenBack, firstSheet, backFit,
+        backOffsetX, backOffsetY,
       }, images.read, (count, total) => {
         if (!controller.signal.aborted) setStatus(`Adding card ${count} of ${total}…`);
       });
@@ -201,15 +214,59 @@ export function DeckExport({ title, entries, details, artwork, origin, extraActi
     </Container>
     <dialog className="deck-print-dialog" ref={dialog} aria-labelledby={heading} onClose={close}>
       <h3 id={heading}>Export print PDF</h3>
-      <p>US Letter · 63 × 88 mm cards · 2 mm gaps · Actual Size</p>
+      <p>{paper === "letter" ? "US Letter" : "A4"} · 63 × 88 mm trim · Actual Size</p>
       {manual && printer && chosenBack && chosenBack !== "none"
         ? <ManualDeckPrint printer={printer} title={title} back={chosenBack} backFit={backFit}
-          offsetX={Number(offsetX)} offsetY={Number(offsetY)} prepare={prepare} onClose={() => setManual(false)} />
+          settings={settings} offsetX={backOffsetX} offsetY={backOffsetY} prepare={prepare} onClose={() => setManual(false)} />
         : <form onSubmit={(event) => { event.preventDefault(); void print(); }}>
         <fieldset disabled={busy} className="deck-print-settings">
           <legend>Print options</legend>
+          <div className="deck-print-layout">
+            <div className="deck-print-paper">
+              <label>Paper
+                <select autoFocus value={paper} onChange={event => setPaper(event.target.value as typeof paper)}>
+                  <option value="letter">US Letter</option>
+                  <option value="a4">A4</option>
+                </select>
+              </label>
+              <label>Sheet layout
+                <select value={layout} onChange={event => setLayout(event.target.value as typeof layout)}>
+                  <option value="3x3">3 × 3 upright</option>
+                  <option value="2x4">2 × 4 sideways</option>
+                </select>
+              </label>
+              <label>Bleed per edge (mm)
+                <input type="number" min="0" max={sheet.maxBleed} step="0.1" required value={bleed}
+                  onChange={event => setBleed(event.target.value)} />
+              </label>
+              {sheet.bleedMm > 0 && <label>Bleed fill
+                <select value={bleedEdge} onChange={event => setBleedEdge(event.target.value as typeof bleedEdge)}>
+                  <option value="mirror">Mirror edges</option>
+                  <option value="black">Black</option>
+                </select>
+              </label>}
+            </div>
+            {!problem && <svg viewBox={`0 0 ${sheet.pageWidth} ${sheet.pageHeight}`} role="img"
+              aria-label={`First sheet, ${sheet.columns} columns and ${sheet.rows} rows, ${cardsPerSheet} cards per sheet`}>
+              {Array.from({ length: cardsPerSheet }, (_, index) => {
+                const { x, y, width, height } = sheet.slot(index);
+                const b = sheet.bleedMm;
+                return <g key={index} transform={`translate(${x} ${sheet.pageHeight - y - height})`}>
+                  {index < exportCount && b > 0 && <rect x={-b} y={-b} width={width + 2 * b}
+                    height={height + 2 * b} fill={bleedEdge === "black" ? "#09090c" : "#66ada0"} />}
+                  <rect width={width} height={height} stroke="#567167" fill={index < exportCount ? "#244d41" : "#fff"} />
+                  {index < exportCount && <text transform={`translate(${width / 2} ${height / 2}) rotate(${sheet.sideways ? 90 : 0})`}
+                    textAnchor="middle" dominantBaseline="central" fill="white" fontSize="24">{index + 1}</text>}
+                </g>;
+              })}
+            </svg>}
+          </div>
+          {problem ? <p role="alert">{problem}</p> : <small>
+            Bleed extends beyond the cut by up to {sheet.maxBleed} mm per edge. Cards have a {sheet.gap} mm gap between cut lines.
+            {sheet.bleedMm > 0 && " Check your printer margins on a test sheet."}
+          </small>}
           <label>Card back
-            <select autoFocus value={back} onChange={(event) => setBack(event.target.value as typeof back)}>
+            <select value={back} onChange={(event) => setBack(event.target.value as typeof back)}>
               <option value="none">Fronts only</option>
               <option value="proxying">Magic the Proxying</option>
               <option value="null-priority">Null Priority</option>
@@ -239,14 +296,16 @@ export function DeckExport({ title, entries, details, artwork, origin, extraActi
             </div>
           </details>}
           <label className="deck-print-check"><input type="checkbox" checked={firstSheet}
-            onChange={(event) => setFirstSheet(event.target.checked)} />First sheet only</label>
+            onChange={(event) => setFirstSheet(event.target.checked)} />First sheet only (PDF)</label>
           {entries.some(({ board }) => board === "sideboard") &&
             <label className="deck-print-check"><input type="checkbox" checked={extras}
               onChange={(event) => setExtras(event.target.checked)} />Include sideboard</label>}
           {entries.some(({ board }) => board === "maybeboard") &&
             <label className="deck-print-check"><input type="checkbox" checked={maybeboard}
               onChange={(event) => setMaybeboard(event.target.checked)} />Include Maybeboard</label>}
-          <p>{printCount} cards · {sheets} sheets · {sheets * (chosenBack && chosenBack !== "none" ? 2 : 1)} PDF pages</p>
+          <p aria-live="polite">
+            {exportCount} {exportCount === 1 ? "card" : "cards"} · {sheets} {sheets === 1 ? "sheet" : "sheets"} · {pages} PDF {pages === 1 ? "page" : "pages"}
+          </p>
           <details>
             <summary onClick={() => setLoadTokens(true)}>Token copies · {openSlots} open on last sheet</summary>
             {related.pending && <p role="status">Finding tokens for this deck…</p>}
@@ -273,12 +332,12 @@ export function DeckExport({ title, entries, details, artwork, origin, extraActi
         {status && <p role="status">{status}</p>}
         {error && <p role="alert">{error}</p>}
         <footer>
-          <button type="submit" disabled={busy || checkingBack || (back === "custom" && !backFile)}>
+          <button type="submit" disabled={busy || !!problem || checkingBack || (back === "custom" && !backFile)}>
             {busy ? "Building PDF…" : "Download PDF"}
           </button>
           {printer && <button type="button" className="secondary-button"
-            disabled={busy || !chosenBack || chosenBack === "none" || checkingBack}
-            onClick={() => { setStatus(""); setError(""); setManual(true); }}>Direct print with manual flip</button>}
+            disabled={busy || !!problem || !chosenBack || chosenBack === "none" || checkingBack}
+            onClick={event => { if (event.currentTarget.form?.reportValidity()) { setStatus(""); setError(""); setManual(true); } }}>Direct print with manual flip</button>}
           <button type="button" className="secondary-button" onClick={() => dialog.current?.close()}>
             {busy ? "Cancel export" : "Close"}
           </button>

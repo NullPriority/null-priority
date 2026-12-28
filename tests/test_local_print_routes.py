@@ -28,8 +28,8 @@ class LocalPrintRouteTests(unittest.TestCase):
         self.spool = self.enterContext(
             patch.object(
                 printing, "_spool_side",
-                side_effect=lambda profile, path: self.output.append(
-                    (profile, path.name, path.read_bytes())
+                side_effect=lambda profile, path, paper: self.output.append(
+                    (profile, path.name, path.read_bytes(), paper)
                 ),
             )
         )
@@ -66,8 +66,23 @@ class LocalPrintRouteTests(unittest.TestCase):
         self.assertEqual(self._submit_side(4, token).status_code, 200)
         self.assertEqual(self._submit_side(5, token).status_code, 409)
         self.assertEqual(self.output, [
-            (_PROFILE, f"Null-Priority-page-{page}.pdf", _PDF) for page in (1, 2, 3, 4)
+            (_PROFILE, f"Null-Priority-page-{page}.pdf", _PDF, "letter") for page in (1, 2, 3, 4)
         ])
+
+    def test_sheet_limit_and_paper_are_bound_at_authorization(self):
+        for invalid in ({"sheets": 57}, {"layout": "2x4", "sheets": 64},
+                        {"paper": "a4,duplex"}, {"layout": "4x2"}):
+            response = self.client.post(
+                _ROOT + "/authorize", headers=_HEADERS, json={"sheets": 1, **invalid}
+            )
+            self.assertEqual(response.status_code, 422)
+        response = self.client.post(
+            _ROOT + "/authorize", headers=_HEADERS, json={"layout": "2x4", "paper": "a4", "sheets": 63}
+        )
+        self.assertEqual(response.status_code, 200)
+        token = {**_HEADERS, "X-Print-Token": response.json()["token"]}
+        self.assertEqual(self._submit_side(1, token).status_code, 200)
+        self.assertEqual(self.output[0][-1], "a4")
 
     def test_print_permission_is_limited_to_the_configured_loopback_address(self):
         self.assertEqual(self.client.get(_ROOT).json(), {"printer": "Test Epson queue"})
@@ -110,3 +125,8 @@ class LocalPrintCommandTests(unittest.TestCase):
         args = run.call_args.args[0]
         self.assertEqual(args[1:3], ["-print-to", "Test Epson queue"])
         self.assertEqual(args[3:5], ["-print-settings", "1,1x,noscale,simplex,color,paper=letter,bin=261"])
+
+    def test_spool_uses_selected_a4_at_actual_size(self):
+        with patch.object(printing.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
+            printing._spool_side(_PROFILE, Path("side.pdf"), "a4")
+        self.assertEqual(run.call_args.args[0][4], "1,1x,noscale,simplex,color,paper=a4,bin=261")
