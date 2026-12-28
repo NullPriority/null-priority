@@ -59,9 +59,9 @@ export const flameProgram = {
       float rim=smoothstep(-.34,.05,fuel);
       vec3 color=mix(vec3(.62,.027,.003),vec3(1.56,.28,.013),body);
       color=mix(color,vec3(1.58,1.05,.30),core);
-      float alpha=(body*.84+rim*.18)*strength*amount;
-      alpha*=smoothstep(0.,.09,y)*(1.-smoothstep(.66,1.,y));
-      alpha*=1.-smoothstep(.81,1.,abs(uvFlame.x-.5)*2.);
+      float alpha=(body*.77+rim*.17)*strength*amount;
+      alpha*=smoothstep(.0,.16,y)*(1.-smoothstep(.57,.985,y));
+      alpha*=1.-smoothstep(.52,.99,abs(uvFlame.x-.5)*2.);
       gl_FragColor=vec4(color,alpha);
       #include <colorspace_fragment>
     }`,

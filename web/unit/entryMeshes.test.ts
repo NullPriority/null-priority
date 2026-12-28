@@ -1,6 +1,6 @@
 import { recipes } from "../src/tabletop/scene/entry/recipes.ts";
 import { impactField } from "../src/tabletop/scene/entry/impactField.ts";
-import { surfaceWave } from "../src/tabletop/scene/entry/pressure.ts";
+import { angularSamples, radialSteps, surfaceWave } from "../src/tabletop/scene/entry/pressure.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildEntry, freeEdges, manaSignature, motifs } from "../src/tabletop/scene/entry/aspects.ts";
@@ -71,12 +71,14 @@ test("every multicolor face produces a distinct continuous pressure surface root
     assert.equal(pulse.itemSize,4);
     assert.ok(pulse.array.every(Number.isFinite));
     assert.ok(surface.getIndex()!.count>4200);
-    for(let i=0;i<position.count;i+=19){
+    const stride=radialSteps+1;
+    assert.equal(position.count,(angularSamples+1)*stride);
+    for(let i=0;i<position.count;i+=stride){
       assert.ok(Math.abs(Math.max(Math.abs(position.getX(i)),Math.abs(position.getZ(i))/1.4)-.5)<.001);
       assert.equal(position.getY(i),0);
-      assert.equal(position.getY(i+18),1);
+      assert.equal(position.getY(i+radialSteps),1);
     }
-    const signal=Array.from({length:16},(_,i)=>pulse.getY(i*19*9).toFixed(3)).join(",");
+    const signal=Array.from({length:16},(_,i)=>pulse.getY(i*stride*(angularSamples/16)).toFixed(3)).join(",");
     shapes.add(signal);
     surface.dispose();
     source.dispose();

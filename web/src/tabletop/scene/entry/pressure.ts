@@ -2,8 +2,10 @@ import { BufferGeometry, Float32BufferAttribute } from "three";
 import { recipes } from "./recipes.ts";
 
 const tau = Math.PI * 2;
-const count = 144;
-const rows = 18;
+export const angularSamples = 240;
+export const radialSteps = 28;
+const count = angularSamples;
+const rows = radialSteps;
 
 // Project the hand-shaped gestures into a continuous pressure field. Their
 // footprints, height, handedness and timing drive the water, dust and heat.
@@ -18,7 +20,7 @@ export function surfaceWave(gesture: BufferGeometry, key: string, aspect: number
     const bx=pos.getX(i+2)-x, bz=pos.getZ(i+2)-z, bh=pos.getY(i+2)-h;
     const area=Math.hypot(az*bh-ah*bz,ah*bx-ax*bh,ax*bz-az*bx);
     const angle=Math.atan2((z+(az+bz)/3)/aspect,x+(ax+bx)/3)*count/tau;
-    const width=2.8+Math.min(5,area*160)+Math.max(0,h)*5;
+    const width=(2.8+Math.min(5,area*160)+Math.max(0,h)*5)*(count/176);
     const height=Math.max(h,pos.getY(i+1),pos.getY(i+2));
     for(let k=Math.floor(angle-width*2);k<=angle+width*2;k++){
       const j=(k+count)%count;
@@ -29,6 +31,12 @@ export function surfaceWave(gesture: BufferGeometry, key: string, aspect: number
     }
   }
   const max=Math.max(.00001,...field);
+  // A triangle can finish exactly between angular bins. Use a compact
+  // periodic filter so its contribution cannot form a hard radial seam.
+  const blend = (values: Float32Array, i: number) => {
+    const at = (k: number) => values[(i+k+count)%count];
+    return (at(-3)+3*at(-2)+6*at(-1)+8*at(0)+6*at(1)+3*at(2)+at(3))/28;
+  };
   const positions=[], params=[], indices=[];
   // Flow leaves the print along a changing, non-circular cross section.
   // Duplicate the seam only for interpolation of the unwrapped angle.
@@ -39,10 +47,11 @@ export function surfaceWave(gesture: BufferGeometry, key: string, aspect: number
     const drift=seed*2.8;
     const low=Math.sin(angle*3+drift)*.46+Math.cos(angle*2+seed*13)*.31;
     const fine=Math.sin(curls*angle+drift)*.24+.12*Math.sin(13*angle+drift);
-    const plume=Math.sqrt(field[j]/max);
+    const weight = blend(field,j);
+    const plume=Math.sqrt(weight/max);
     const impulse=Math.min(1.12,Math.max(.06,.22+plume*.77+low*.31+fine*.31));
-    const delay=field[j]>0?starts[j]/field[j]:.16;
-    const lift=field[j]>0?level[j]/field[j]:.03;
+    const delay=blend(starts,j)/(weight+.004*max);
+    const lift=blend(level,j)/(weight+.004*max);
     for(let row=0;row<=rows;row++){
       const u=row/rows;
       // Each vertex starts just behind the contact edge. The height field

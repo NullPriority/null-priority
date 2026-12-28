@@ -18,35 +18,36 @@ export const pressureShader = {
       float t=clamp((time-pulse.w*.19)/.96,0.,1.);
       float burst=1.-pow(1.-t,5.);
       float ebb=smoothstep(.46,1.,t);
-      float turn=flow.x*(.26*sin(a*3.+seed*8.-t*5.1)+.43*u)*burst;
-      vec2 dir=vec2(cos(a+turn),sin(a+turn));
-      float wind=.089*sin(flow.w*a+seed*13.-t*8.3)+.054*sin(17.*a+seed+u*3.2-t*6.);
-      float thrust=.64+.60*mass;
-      float front=(.105+.72*s+wind)*flow.z*thrust;
-      float advance=max(.035,front)*burst*(1.-ebb*.19);
-      vec2 root=position.xz;
-      vec2 outward=vec2(cos(a),sin(a));
-      // Let the pressure leave the printed corners. The crest curls
-      // freely instead of retaining four hard right angles all the way out.
-      vec2 rounded=outward*.5*vec2(1.,aspect)/pow(dot(outward*outward,outward*outward),.25);
-      root=mix(root,rounded,smoothstep(.05,.74,u)*burst);
-      vec2 localXZ=root*(.89+.11*u)+dir*(advance*u-.02);
-      localXZ.x*=mirror;
-      float edge=mix(space.x,space.y,step(0.,localXZ.x));
-      float sideCover=1.-smoothstep(aspect*.43,aspect*.57,abs(localXZ.y));
-      float bank=max(abs(localXZ.x)-.46,0.)*(1.-edge)*sideCover;
-      localXZ.x-=sign(localXZ.x)*bank;
-      float inlet=sin(a*3.+seed*7.+t*2.);
-      localXZ.y+=bank*.35*inlet;
-      float hump=exp(-pow(abs((u-.68-.09*sin(a*4.+seed))*3.7),2.));
+      // Radius only ever increases along a ray. Bending each successive
+      // ring by a different angle can fold translucent faces across one
+      // another, producing sharp triangles at the crest. Circulation now
+      // lives in the moving material and in a single rigid lean per ray.
+      vec2 ray=vec2(cos(a),sin(a));
+      float initial=.456/max(abs(ray.x),abs(ray.y));
+      float rounded=.54/pow(dot(ray*ray,ray*ray),.25);
+      float gust=.069*sin(flow.w*a+seed*13.-t*6.3)+.032*sin(13.*a+seed-t*4.1);
+      float reach=(.14+.74*s+gust)*flow.z*(.66+.56*mass)*burst*(1.-.18*ebb);
+      float extent=max(.096,rounded+reach-initial);
+      float room=ray.x*mirror<0.?space.x:space.y;
+      float shared=(1.-room)*(1.-smoothstep(.32,.74,abs(ray.y)));
+      float span=extent*(1.-.78*shared);
+      float r=initial+span*u;
+      vec2 localXZ=ray*r*vec2(mirror,aspect);
       float pressure=sin(3.14159*pow(t,.62));
-      float height=flow.y*hump*pressure*(.18+.68*s+pulse.z)*(.13+.83*u);
-      height*=.75+.35*sin(a*flow.w+u*5.-t*6.3);
-      height+=.011+bank*.16*pressure;
+      float crest=.62+.058*sin(4.*a+seed);
+      float height=flow.y*pressure*min(span,.74)*(.24+.54*s+.28*pulse.z);
+      height*=smoothstep(.06,crest,u)*(1.-smoothstep(crest,1.,u));
+      height*=.78+.19*sin(a*flow.w-t*4.8);
+      height+=.009;
       local=vec3(localXZ.x,height,localXZ.y);
       uvw=vec3(a,u,t);
       shape=vec2(s,pressure);
-      gl_Position=projectionMatrix*modelViewMatrix*vec4(local,1.);
+      // Keep the surface's actual depth, but ease the apparent rise on
+      // foreshortened jets so the far slope cannot hide the near slope.
+      vec4 raised=projectionMatrix*modelViewMatrix*vec4(local,1.);
+      vec4 floorPos=projectionMatrix*modelViewMatrix*vec4(local.x,.009,local.z,1.);
+      raised.xy=mix(floorPos.xy*(raised.w/floorPos.w),raised.xy,.30);
+      gl_Position=raised;
     }`,
   fragmentShader:`
     varying vec3 local, uvw;
@@ -88,9 +89,14 @@ export const pressureShader = {
       float eddy=noise(q*1.72+vec2(slow,-slow)*2.);
       float grain=noise(q*4.63+vec2(eddy,slow)*2.16);
       float fine=noise(q*10.3+grain);
+      // Extra high-frequency detail only when the footprint resolves it.
+      // This keeps highlights fine on desktop and stable on distant seats.
+      vec2 detailUV=q*18.6+vec2(fine,grain);
+      float detailGate=1.-smoothstep(.46,1.14,max(fwidth(detailUV.x),fwidth(detailUV.y)));
+      float fleck=(noise(detailUV)-.5)*detailGate;
       float cloud=.49*slow+.27*eddy+.18*grain+.06*fine;
       float wrinkle=(eddy-.5)*.28+(grain-.5)*.135+(fine-.5)*.066;
-      float wave=u+wrinkle;
+      float wave=u+wrinkle+.017*fleck;
       float head=.69+.08*sin(a*flow.w+t*7.)+.065*(s-.5);
       float light=ridge(wave-head,.036+.03*substance.z);
       float vein=0.;
@@ -100,7 +106,7 @@ export const pressureShader = {
         float aa=min(.13,max(.012,fwidth(gap)));
         vein=1.-smoothstep(.015,.039+aa,gap);
       }
-      float arch=smoothstep(.016,.19,u)*(1.-smoothstep(.73,1.,u));
+      float arch=smoothstep(.02,.23,u)*(1.-smoothstep(.61,.995,u));
       float erosion=cloud*.64+.38*s+.19*grain+.08*sin(6.*a+seed*41.);
       float coverage=smoothstep(.42,.82,erosion);
       float age=smoothstep(.42,1.,t);
@@ -132,6 +138,9 @@ export const pressureShader = {
       } else {
         ${elementalFlow}
       }
+      float edgeDetail=abs(fleck)*(.11+.18*light);
+      color*=.92+edgeDetail+fleck*.21;
+      color+=hotInk*smoothstep(.24,.45,fleck)*(.12+.15*light);
       float clear=max(abs(local.x)-.5,abs(local.z)-aspect*.5);
       float guard=smoothstep(-.045,.025,clear);
       float room=local.x<0.?space.x:space.y;
@@ -140,7 +149,11 @@ export const pressureShader = {
       float dissolve=1.-smoothstep(.39,.84,age+.3*(u-.5)-.53*(grain-.5));
       float present=smoothstep(.05,.47,s+.15*cloud-.074);
       float gaps=mix(.06,1.,coverage)*(.29+.71*present);
-      float alpha=arch*gaps*(.78+.34*coverage+.21*smoke)*density;
+      // Fade grazing fragments where a pixel spans a meaningful part
+      // of the wave. Keep the boundary soft even on a distant seat.
+      float footprint=max(.0001,fwidth(u));
+      float alpha=arch*gaps*(.88+.38*coverage+.18*smoke)*density;
+      alpha*=1.-smoothstep(.12,.52,footprint);
       alpha*=guard*surface*dissolve*smoothstep(.005,.098,t)*(1.-smoothstep(.79,.98,t));
       gl_FragColor=vec4(color,clamp(alpha,0.,.96));
       #include <colorspace_fragment>

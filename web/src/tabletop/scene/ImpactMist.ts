@@ -22,14 +22,17 @@ export const mistProgram = {
       rim.x*=mirror;
       float space=rim.x>0.?room.y:room.x;
       if(i<8.){
-        // At a shared edge vent through the free top and bottom lips.
-        rim=mix(vec2(rim.x*.42,sign(rim.y)*.51),rim,smoothstep(.25,.91,space));
+        // The foreground lip sits below printed stats. A shared edge
+        // vents upward from the far lip, clear of all neighboring prints.
+        float roominess=smoothstep(.28,.91,space);
+        rim=mix(vec2(.39*sin(2.42*i+seed),-.54-.085*r),rim,roominess);
+        haze*=mix(.47,1.,roominess);
       }
       vec4 anchor=modelViewMatrix*vec4(rim.x*width,2.,rim.y*depth,1.);
       haze*=mix(.66,1.51,lead)*mix(.68,1.,space);
       // Moving the quad's centre in view space keeps the mist upright
       // across the near and far banks of the perspective table.
-      float w=width*(.31+.19*q+.29*lead);
+      float w=width*(.27+.18*q+.26*lead);
       float h=width*(.38+.43*r+.52*lead)*(.48+.52*smoothstep(0.,.36,life));
       anchor.xy+=vec2((uv.x-.5)*w+sin(phase+life*5.)*.13*h*uv.y,uv.y*h);
       xy=uv;
@@ -56,7 +59,7 @@ export const mistProgram = {
       vec3 color=mix(vec3(.002,.001,.009),vec3(.093,.016,.146),plume*.81+vein*.19);
       color+=vec3(.23,.085,.60)*aura*flash+vec3(.45,1.04,.87)*core;
       float body=.84*plume+.28*vein+.74*aura+.41*core;
-      float alpha=haze*amount*smoothstep(0.,.08,y)*(1.-smoothstep(.71,.98,abs(p.x)));
+      float alpha=haze*amount*smoothstep(.0,.13,y)*(1.-smoothstep(.58,.98,abs(p.x)))*(1.-smoothstep(.73,.99,y));
       gl_FragColor=vec4(color,clamp(body,0.,1.)*alpha);
       #include <colorspace_fragment>
     }`,

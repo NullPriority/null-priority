@@ -1994,7 +1994,9 @@ test("each cart fills a three-pour crucible, with the belt still running on its 
 test("hardware keeps 4K native and software preserves the scene pixel budget", () => {
   assert.equal(boardPixelRatio(3840, 2160, false), 1);
   assert.equal(boardPixelRatio(3840, 2160, true), .625);
-  assert.equal(boardPixelRatio(1280, 720, false), 1.5);
+  assert.equal(boardPixelRatio(1280, 720, false), 2);
+  assert.equal(boardPixelRatio(1600, 900, false), Math.sqrt(4_000_000 / (1600 * 900)));
+  assert.equal(boardPixelRatio(2000, 2000, false), 1);
   assert.equal(boardPixelRatio(1280, 720, true), Math.sqrt(640_000 / (1280 * 720)));
   assert.equal(boardPixelRatio(360, 560, true), 1.5);
 });

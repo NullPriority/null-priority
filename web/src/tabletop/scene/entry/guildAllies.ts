@@ -24,8 +24,8 @@ export const guildAllies = `
     // Rakdos. A short flare tears into hot coals suspended in dark red smoke.
     float flare=1.-smoothstep(.19,.68,t);
     float burn=smoothstep(.36,.79,.52*eddy+.43*grain+.24*heat-.21*age);
-    float coal=smoothstep(.67,.89,fine+.13*grain)*smoothstep(.25,.51,u);
-    float lick=ridge(wave-.31-.46*eddy-.17*sin(9.*a+slow*4.-t*8.),.059);
+    float coal=smoothstep(.60,.95,fine*.76+.26*grain)*smoothstep(.25,.57,u);
+    float lick=ridge(wave-.28-.41*eddy-.105*sin(7.*a+slow*3.-t*7.),.096);
     color=mix(shadowInk*.68,bodyInk*1.39,burn);
     color+=vec3(.96,.021,.007)*(.86*lick+.46*burn*flare+.33*light);
     color+=edgeInk*(coal+.7*burn*lick)+hotInk*(coal+.72*sparkle)*(.48+.8*flare);

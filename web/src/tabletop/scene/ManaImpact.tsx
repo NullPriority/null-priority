@@ -54,7 +54,7 @@ export const impactProgram = {
    // of its print without hard clipping any of the free-side contours.
    float clearance=mix(room.x,room.y,step(0.,p.x));
    float margin=1.-smoothstep(.48+.03*clearance,.525+.62*clearance,abs(p.x));
-   float mask=smoothstep(-.033,.02,edge)*margin*fade;
+   float mask=smoothstep(-.033,.02,edge)*margin*fade*(1.-smoothstep(.77,1.11,edge));
    float pressureFront=(.08+reach*(.29+.21*pressure))*(.70+.33*b);
    float d=edge+warp;
    float wake=exp(-sq((d-pressureFront)*9.6))*(1.-smoothstep(.09,.44,t));
@@ -74,18 +74,18 @@ export const impactProgram = {
      // Asymmetric inlets in blue-black water. Preserve open stretches
      // of the tabletop instead of drawing an outline around the card.
      float theta=atan(p.y,p.x);
-     float current=sin(theta*3.1+seed*7.+t*1.1)+.51*sin(theta*6.8-3.9*t);
+     float current=sin(theta*3.+seed*7.+t*1.1)+.51*sin(theta*7.-3.9*t);
      float inlet=sin(theta*2.0+seed*4.+t*2.6);
      float pool=smoothstep(-.4,.51,current+.7*a+.37*inlet);
      float tide=.16+.57*reach*(.66+.48*b+.18*pool);
-     float shore=d+.09*inlet+.066*sin(p.x*9.-p.y*4.+t*4.);
-     float water=(1.-smoothstep(tide-.106,tide+.042,shore))*(.11+.89*pool);
+     float shore=mix(d,length(p*vec2(.92,.74))-.55,.72)+.09*inlet+.066*sin(p.x*9.-p.y*4.+t*4.);
+     float water=(1.-smoothstep(tide-.23,tide+.097,shore))*(.09+.88*pool);
      float reflection=smoothstep(.55,.92,b+.14*c+.07*sin(flow.y*31.-5.*t));
      float ripple=pow(.5+.5*cos(d*34.-t*15.+a*4.7),5.);
      col=mix(vec3(.001,.001,.003),vec3(.008,.038,.036),reflection);
      col+=vec3(.14,.021,.24)*ripple*reflection*pool;
-     float oil=exp(-sq((shore-tide+.085)*23.))*smoothstep(.58,.98,a+.21*c-.13*b);
-     col+=vec3(.023,.097,.072)*oil;
+     float oil=exp(-sq((shore-tide+.15)*9.))*smoothstep(.55,.91,c*.53+a*.54-.11*b);
+     col+=vec3(.015,.044,.036)*oil;
      col+=vec3(.47,.07,.96)*exp(-abs(edge)*16.)*pocket*(.6+shock*2.);
      col+=vec3(.053,.39,.28)*smoothstep(.81,.98,foam)*reflection*.63;
      alpha=water*(1.18-.36*t)+.19*wake*pool*reflection;
@@ -166,7 +166,7 @@ export function ManaImpact({cue,width,depth,ageRef,room}:{room:readonly [number,
  const swamp=natural && signature==="B";
  const plumes=useMemo(()=>({
    width:{value:width},depth:{value:depth},seed:{value:hash(seed)},time:{value:0},
-   amount:{value:crowded?.82:1}, mirror:{value:left>right?-1:1},room:{value:[left,right]}
+   amount:{value:crowded?.76:.92}, mirror:{value:left>right?-1:1},room:{value:[left,right]}
  }),[width,depth,seed,crowded,left,right]);
  const growth=useMemo(()=>{
    const gesture=buildEntry(motif,hash(seed),depth/width);

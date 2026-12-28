@@ -2131,7 +2131,7 @@ test("@browser-rules @T06 uses a visible canvas slab for a real action and keeps
       const pixels = board.clientWidth * board.clientHeight;
       const software = board.dataset.softwareRasterizer === "true";
       const budget = software ? 640_000 : 4_000_000;
-      const scale = Math.max(software ? .625 : 1, Math.min(1.5, Math.sqrt(budget / pixels)));
+      const scale = Math.max(software ? .625 : 1, Math.min(software ? 1.5 : 2, Math.sqrt(budget / pixels)));
       return pixels > 4_000_000 && Math.abs(board.width - board.clientWidth * scale) <= 1
         && Math.abs(board.height - board.clientHeight * scale) <= 1;
     })).toBe(true);

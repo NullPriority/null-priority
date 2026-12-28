@@ -8517,7 +8517,7 @@ test("@browser-lifecycle @T19 caps tabletop supersampling and applies the correc
   const matchesBudget = async (size: "desktop" | "large" | "mobile") => {
     const { css, backing, software } = await buffer();
     const pixels = css[0] * css[1];
-    const ratio = Math.max(software ? .625 : 1, Math.min(1.5, Math.sqrt((software ? 640_000 : 4_000_000) / pixels)));
+    const ratio = Math.max(software ? .625 : 1, Math.min(software ? 1.5 : 2, Math.sqrt((software ? 640_000 : 4_000_000) / pixels)));
     const resized = size === "mobile" ? css[0] <= 390 && css[1] <= 844
       : size === "large" ? pixels > 4_000_000 : css[0] > 390 && pixels <= 4_000_000;
     return pixels > 0 && resized &&

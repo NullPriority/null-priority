@@ -2,11 +2,12 @@ import { ShaderChunk, type Material } from "three";
 
 export const mainBoardTextureBudget = 256 * 1024 * 1024;
 
-// Hardware keeps at least one sample per CSS pixel. On CPU WebGL the
+// Hardware can resolve fine impact detail at 2x where the four-megapixel
+// budget allows. Larger boards stay at least native. On CPU WebGL the
 // DOM stays native while the scene may scale down to preserve input latency.
 export function boardPixelRatio(width: number, height: number, software: boolean) {
   const pixels = Math.max(1, width * height);
-  return Math.max(software ? .625 : 1, Math.min(1.5, Math.sqrt((software ? 640_000 : 4_000_000) / pixels)));
+  return Math.max(software ? .625 : 1, Math.min(software ? 1.5 : 2, Math.sqrt((software ? 640_000 : 4_000_000) / pixels)));
 }
 
 export function rgbaTextureBytes(width: number, height: number) {
