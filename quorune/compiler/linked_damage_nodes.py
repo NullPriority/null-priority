@@ -12,7 +12,14 @@ def linked_damage_node(*, node_id, line, material_line, span, card_name,
         r"(.+?) deals damage equal to that spell's mana value to that player or a planeswalker that player controls\.?",
         material_line, re.IGNORECASE)
     from ..rules.combat_damage_zones import FAMILIES
-    family = next((f for f in FAMILIES if material_line.casefold().rstrip(".").replace("’", "'") == f.text), None)
+    body = material_line.casefold().removesuffix(".").replace("’", "'")
+    if card_name and " deals combat damage to a player, " in body:
+        from .source_self_effect_templates import normalized_source_event_line
+
+        normalized = normalized_source_event_line(material_line, source_name=card_name, named_only=True)
+        if normalized:
+            body = normalized.casefold().removesuffix(".").replace("’", "'")
+    family = next((f for f in FAMILIES if body == f.text), None)
     if family:
         owner, event = family, family.event
     elif match and SourceReferenceSpec(card_name).matches(match[1]):

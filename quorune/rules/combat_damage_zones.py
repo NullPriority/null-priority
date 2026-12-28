@@ -4,18 +4,14 @@ native_closed_turn_result = native.native_closed_turn_result
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..replacement.immutable import FrozenMap
+from .artifact_graveyard_cast_activation import artifact_graveyard_cast_effect, artifact_graveyard_cast_target
 
 OPERATION = "combat_damage_zone_result"
 COMMON = ("trigger.event.normalized_damage", "trigger.placement.apnap", "zone.change.destination_replacement")
 
 
-class ExileAndRecruit:
-    text = ("whenever this creature deals combat damage to a player, exile the top seven cards of "
-            "that player's library, then put a creature card from among them onto the battlefield under your control")
-    TEMPLATE = "combat-player-exile-seven-recruit-v1"
+class SourceCombatHit:
     event, zone = "damage.dealt.self", "battlefield"
-    DEPENDENCIES = (*COMMON, "trigger.effect.fixed_event")
-    targets = None
 
     @staticmethod
     def condition():
@@ -23,9 +19,30 @@ class ExileAndRecruit:
                         {"field": "combat", "op": "truthy", "value": True},
                         {"field": "source_logical_object_id", "op": "eq", "value": "$source.logical_object_id"}]}
 
+
+class ExileAndRecruit(SourceCombatHit):
+    text = ("whenever this creature deals combat damage to a player, exile the top seven cards of "
+            "that player's library, then put a creature card from among them onto the battlefield under your control")
+    TEMPLATE = "combat-player-exile-seven-recruit-v1"
+    DEPENDENCIES = (*COMMON, "trigger.effect.fixed_event")
+    targets = None
+
     @staticmethod
     def effects():
         return ({"op": OPERATION, "action": "recruit", "count": 7},)
+
+
+class ArtifactGraveyardCast(SourceCombatHit):
+    text = ("whenever this creature deals combat damage to a player, choose target artifact card "
+            "in your graveyard. you may cast that card this turn")
+    TEMPLATE = "combat-player-graveyard-artifact-cast-turn-v1"
+    DEPENDENCIES = ("combat.damage.player_target_graveyard_artifact_cast_turn",
+                    "trigger.event.normalized_damage", "trigger.placement.apnap", "target.revalidate_resolution")
+    targets = artifact_graveyard_cast_target()
+
+    @staticmethod
+    def effects():
+        return ({"op": OPERATION, "action": "grant_artifact_cast"},)
 
 
 class GraveyardRetaliation:
@@ -46,7 +63,7 @@ class GraveyardRetaliation:
         return ({"op": OPERATION, "action": "destroy_attacker"}, {"op": OPERATION, "action": "return_source"})
 
 
-FAMILIES = (ExileAndRecruit, GraveyardRetaliation)
+FAMILIES = (ExileAndRecruit, GraveyardRetaliation, ArtifactGraveyardCast)
 
 
 def runtime_dependencies(program):
@@ -54,8 +71,10 @@ def runtime_dependencies(program):
             program.provenance.get("template_id") == family.TEMPLATE for family in FAMILIES):
         return ()
     for family in FAMILIES:
+        # Older combat results predate strict template provenance.
+        template = family.TEMPLATE if family is ArtifactGraveyardCast else None
         if native_closed_turn_result(program, ("trigger:", family.event, family.zone),
-                (family.effects(), family.targets, family.condition()), (CURRENT_ABILITY_FRAGMENT_COVERAGE,), None):
+                (family.effects(), family.targets, family.condition()), (CURRENT_ABILITY_FRAGMENT_COVERAGE,), template):
             return family.DEPENDENCIES
     raise ValueError("Combat zone result lost its event, zone or ordered instructions")
 
@@ -75,9 +94,15 @@ def bind(host, item, raw):
             or ctx.get("event") != program.event.removesuffix(".self") or ctx.get("currently_resolving") is not True
             or not any(FrozenMap(raw) == FrozenMap(row) for row in program.effects)):
         raise ValueError("Invalid combat damage result")
-    if raw["action"] == "recruit":
+    if raw["action"] in ("recruit", "grant_artifact_cast"):
         if ctx.get("combat") is not True or ctx.get("target_kind") != "player":
             raise ValueError("Expected a damaged player")
+        if raw["action"] == "grant_artifact_cast":
+            # Use the original hit even if the source has left before resolution.
+            if (len(item.targets) != 1 or not ctx.get("source") or not ctx.get("source_logical_object_id")
+                    or ctx.get("source_object_id") != item.source_object_id):
+                raise ValueError("Expected one announced artifact and the original combat source")
+            return {**artifact_graveyard_cast_effect(), "card": item.targets[0], "source": ctx["source"]}
         return recruit(host, item, raw["count"])
     source = host.state.cards.get(item.source_object_id)
     if (source is None or source.zone != "graveyard" or source.owner != item.controller
