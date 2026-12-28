@@ -16,6 +16,12 @@ def registered_component_capabilities(descriptor,registered):
     from ..semantic_runtime.cross_zone_type_additions import (
         CROSS_ZONE_TYPE_ADDITION_HANDLER, CrossZoneTypeAdditionHandler,
     )
+    from ..semantic_runtime.target_restrictions import TargetRestrictionHandler
+    from ..target_restrictions import TARGET_RESTRICTION_HANDLER
+
+    if descriptor.get("handler_id") == TARGET_RESTRICTION_HANDLER:
+        return TargetRestrictionHandler().required_capabilities(descriptor)
+
     if descriptor.get("handler_id") == CROSS_ZONE_TYPE_ADDITION_HANDLER:
         return CrossZoneTypeAdditionHandler().required_capabilities(descriptor)
 
