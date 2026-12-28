@@ -10,7 +10,8 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from inherited_composition_fixture import InheritedNativeFixture
+from inherited_composition_fixture import InheritedNativeFixture, SelectedCatalogFixture
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -23,7 +24,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.target_controller_information import occurrence_controller_reference
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
-from native_database_fixture import finish_bound_native_database
+from native_database_fixture import finish_bound_native_database, native_database_setup
 
 
 MACCREADY = 'MacCready, Lamplight Mayor'
@@ -259,6 +260,130 @@ class FixedPowerQualifiedAttackNativeTests(InheritedNativeFixture, unittest.Test
                 for name in names:
                     ready, _ = register_card(self.db, registry, name)
                     self.assertEqual(name != MACCREADY, ready['strict_capability_ready'], (name, ready['blockers']))
+
+
+class SourceAttackMenaceTests(SelectedCatalogFixture, unittest.TestCase):
+    name = "Courageous Goblin"
+    setUpClass = native_database_setup(
+        filename="source-attack-menace.sqlite3", sources=("declared-attacker-equal-stats-cards.json",),
+    )
+
+    def setUp(self):
+        self.use_selected_catalog()
+
+    def test_power_and_menace_are_one_exact_source_effect(self):
+        from quorune.native_rules import native
+
+        card = self.db.lookup(self.name, fuzzy=False)
+        self.assertEqual("c107e271-5741-4a84-bfc4-3bc322972d0d", card.oracle_id)
+        ir = compile_oracle_card(card, capability_registry=self.registry)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        ready, semantics = register_card(self.db, self.registry, self.name)
+        self.assertTrue(ready["strict_capability_ready"], ready)
+        program, = semantics.programs_for_oracle(card.oracle_id)
+        self.assertEqual(("creature.attacks", "battlefield", None),
+                         (program.event, program.active_zone, program.target_schema))
+        effect, = program.effects
+        self.assertEqual(("$source.zone_object", 1, 0, ["Menace"]),
+                         (effect["card"], effect["power"], effect["toughness"], list(effect["keywords"])))
+        self.assertTrue(native.source_attack_power_stat_is_closed(program.effects))
+        for fields in ({"keywords": ["Flying"]}, {"keywords": ["Menace", "Menace"]},
+                       {"keywords": []}, {"base_power": 1}, {"card": "$target.0"},
+                       {"power": True}, {"set_colors": ["R"]}, {"unknown": None}):
+            malformed = ({**effect, **fields},)
+            self.assertFalse(native.source_attack_power_stat_is_closed(malformed))
+            denied = bind_semantic_program_runtime(
+                replace(program, effects=malformed), capability_registry=self.registry, profile=PROFILE,
+            )
+            self.assertFalse(denied["strict"], denied)
+        for old, new in (("attacks while", "attacks after"), ("this creature gets", "another creature gets"),
+                         ("gains menace", "gains menace and draws a card")):
+            altered = replace(card, oracle_text=card.oracle_text.replace(old, new))
+            self.assertNotEqual("exact", compile_oracle_card(altered, capability_registry=self.registry).status)
+
+    def board(self, seed, *, qualifying=True):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, self.name, zone="hand")
+        haste = self.add(game.engine, "Fervor")
+        helper = self.add(game.engine, "Rumbling Baloth", seat="A" if qualifying else "C")
+        self.add(game.engine, "Centaur Courser")
+        self.add(game.engine, "Island", seat="B")
+        response = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        for ref in ("left-guard", "right-guard"):
+            self.add(game.engine, "Grizzly Bears", seat="B", ref=ref)
+        hidden = self.add(game.engine, "Counterspell", seat="D", zone="hand", ref="private-goblin-control")
+        scenario.prepare_checkpoint(self, game, source, haste, response, mana={"C": 1, "R": 1})
+        self.cast_for(game, "A", source)
+        self.resolve_top(game)
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+        self.check_bonus(game, source, False)
+        return game, game.state.cards[source.object_id], helper, response, hidden
+
+    def check_bonus(self, game, card, active):
+        current = game.state.cards[card.object_id]
+        self.assertEqual((3 if active else 2, 2), tuple(
+            game.engine._numeric_stat(current.object_id, stat) for stat in ("power", "toughness")
+        ))
+        self.assertEqual(active, "menace" in game.engine._combat_keywords(current))
+
+    def test_removed_qualifier_does_not_cancel_menace_and_only_two_can_block(self):
+        game, source, helper, response, hidden = self.board(122481)
+        self.attack(game, [(source, "B")])
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.check_bonus(game, source, False)
+        self.cast_for(game, "B", response, [helper.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[helper.object_id].zone)
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.check_bonus(game, source, True)
+        self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
+        one = {"action_id": "block", "blocks": {"left-guard": source.ref}}
+        both = {"action_id": "block", "blocks": {"left-guard": source.ref, "right-guard": source.ref}}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", one)
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", both)
+        scenario.accepted_action(self, game.act, "pilot:B", both)
+        self.assertEqual(2, len(game.state.combat.blockers[source.object_id]))
+        for viewer in ("pilot:A", "pilot:B", "pilot:C", "spectator"):
+            self.assertNotIn(hidden.ref, json.dumps(game.packet(viewer, full=True)))
+        self.replay(game, load=True)
+
+    def test_three_power_and_opponents_four_are_insufficient(self):
+        game, source, *_ = self.board(122482, qualifying=False)
+        self.attack(game, [(source, "B")])
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.check_bonus(game, source, False)
+        self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
+        scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "block", "blocks": {"left-guard": source.ref}})
+        self.replay(game, load=True)
+
+    def test_attack_bonus_expires_and_a_departed_source_is_not_modified(self):
+        for index, bounce in enumerate((False, True)):
+            with self.subTest(bounce=bounce):
+                game, source, _, response, _ = self.board(122483 + index)
+                self.attack(game, [(source, "B")])
+                self.assertEqual(1, self.trigger_count(game, source))
+                if bounce:
+                    self.cast_for(game, "B", response, [source.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("hand", game.state.cards[source.object_id].zone)
+                self.resolve_top(game)
+                if not bounce:
+                    self.check_bonus(game, source, True)
+                    turn = game.state.turn_sequence
+                    self.until(game, lambda s: s.state.turn_sequence > turn)
+                    self.assertEqual(37, game.state.players["B"].life)
+                self.check_bonus(game, source, False)
+                self.replay(game, load=True)
+
+    def test_another_declared_attacker_does_not_trigger_the_source(self):
+        game, source, helper, *_ = self.board(122485)
+        self.attack(game, [(helper, "B")])
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.check_bonus(game, source, False)
+        self.replay(game, load=True)
 
 
 class SourceAttackPublicPowerOccurrenceTests(InheritedNativeFixture, unittest.TestCase):

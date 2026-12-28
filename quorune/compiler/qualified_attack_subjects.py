@@ -211,13 +211,19 @@ def public_attack_binding_spec(material_line: str, *, card_name: str | None = No
         source_attack_power_stats_condition,
     )
 
-    parsed = native.parse_source_attack_power_stats(material_line)
+    # The power qualifier is checked at declaration. Keep the keyword on the
+    # same resolving source effect as the fixed stat change.
+    menace_suffix = " and gains menace until end of turn."
+    menace = material_line.endswith(menace_suffix)
+    stats_line = material_line.removesuffix(menace_suffix) + " until end of turn." if menace else material_line
+    parsed = native.parse_source_attack_power_stats(stats_line)
     if parsed is not None:
         source, result_source, minimum, power, toughness = parsed
         if (_source_subject(source, card_name=card_name)
                 and (_source_subject(result_source, card_name=card_name) or result_source.casefold() == "it")):
+            suffix = menace_suffix if menace else " until end of turn."
             return _spec(
-                "creature.attacks", "source_attacks", f"This creature gets {power:+d}/{toughness:+d} until end of turn.",
+                "creature.attacks", "source_attacks", f"This creature gets {power:+d}/{toughness:+d}{suffix}",
                 SOURCE_ATTACK_POWER_STATS_TEMPLATE, "trigger-event-normalized-public-action",
                 condition=source_attack_power_stats_condition(minimum), capabilities=SOURCE_ATTACK_POWER_STATS_DEPENDENCIES,
             )

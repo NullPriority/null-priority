@@ -67,16 +67,39 @@ fn source_attack_power_stat_is_closed(effects: &Bound<'_, PyAny>) -> PyResult<bo
         .extract::<Vec<String>>()?
         .into_iter()
         .collect::<BTreeSet<_>>();
-    let expected = ["op", "card", "power", "toughness"]
+    let mut expected = ["op", "card", "power", "toughness"]
         .into_iter()
         .map(str::to_owned)
         .collect::<BTreeSet<_>>();
-    if keys != expected
-        || !effect
-            .get_item("op")?
-            .eq("modify_stats_until_end_of_turn")?
-        || !effect.get_item("card")?.eq("$source.zone_object")?
-    {
+    if !expected.is_subset(&keys) || !effect.get_item("card")?.eq("$source.zone_object")? {
+        return Ok(false);
+    }
+    let op = effect.get_item("op")?;
+    if op.eq("apply_source_characteristics_until_end_of_turn")? {
+        let unchanged = [
+            "set_card_types",
+            "set_subtypes",
+            "set_colors",
+            "base_power",
+            "base_toughness",
+        ];
+        expected.extend(unchanged.into_iter().map(str::to_owned));
+        expected.insert("keywords".to_owned());
+        if keys != expected {
+            return Ok(false);
+        }
+        for field in unchanged {
+            if !effect.get_item(field)?.is_none() {
+                return Ok(false);
+            }
+        }
+        let Ok(keywords) = effect.get_item("keywords")?.extract::<Vec<String>>() else {
+            return Ok(false);
+        };
+        if keywords != ["Menace"] {
+            return Ok(false);
+        }
+    } else if keys != expected || !op.eq("modify_stats_until_end_of_turn")? {
         return Ok(false);
     }
     let power = effect.get_item("power")?;
