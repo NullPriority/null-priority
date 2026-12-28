@@ -318,7 +318,7 @@
       "first_id": "continuous.color.all_cards_spells_permanents_colorless",
       "last_id": "permanent.destroy.chosen_type_set",
       "path": "capability-registry-shards/shard-01.json",
-      "sha256": "4777e5e354f6561de160e6510b32eaa0d17d030a5d36656d214f748d9d5ed3db"
+      "sha256": "2925c48a871514b340884a8d35f7b1431fe64889e8be2896e38dc32afb5d0959"
     },
     {
       "count": 887,
@@ -339,7 +339,7 @@
       "first_id": "trigger.etb.secret_opponent_reveal_exile_attacker",
       "last_id": "zone.turn_history.permanent_death",
       "path": "capability-registry-shards/shard-04.json",
-      "sha256": "916af0c9ebf1a40ce6c7325aa30c3755ff41332d2b4de0cfd0f5993ec181778c"
+      "sha256": "1ea465da82a4cbae7ff6b2bf2cf4bac0e7885ec4321a57a96571bf66677b761b"
     }
   ],
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829"

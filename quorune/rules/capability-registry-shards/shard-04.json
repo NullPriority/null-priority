@@ -75407,7 +75407,7 @@
         "outputs": [
           "canonical tapped/untapped entry carrying counters before triggers and state-based actions"
         ],
-        "summary": "Explicit inner version-three source-self activation carries fixed +1/+1 counters through the canonical sealed graveyard entry intent. Counters participate in entry replacement ordering and are present before entry observation and state-based actions. Legacy versions retain their exact serialized shapes. No variable or linked counter result is admitted."
+        "summary": "The version-three graveyard self-move carries fixed +1/+1 counters or, on an untapped return, one finality counter. The finality payload separately requires counter.rule.finality. Entry replacements can modify or prevent placement before entry observations and state-based actions. Legacy shapes are unchanged. Variable and linked amounts are excluded."
       },
       "blockers": [],
       "dependencies": [
@@ -75430,7 +75430,8 @@
       "interaction_tests": [
         "test_actual_retrofitted_enters_tapped_with_counters_before_lethal_static_toughness",
         "test_actual_scales_modifies_entry_and_solemnity_prevents_entry_counters",
-        "test_actual_crypt_response_exiles_original_without_return_or_entry_counters"
+        "test_actual_crypt_response_exiles_original_without_return_or_entry_counters",
+        "test_finality_entry_death_removal_and_non_graveyard_move"
       ],
       "multiplayer_tests": [
         "test_actual_retrofitted_enters_tapped_with_counters_before_lethal_static_toughness",
@@ -75443,7 +75444,8 @@
         "test_counter_descriptor_and_spec_reject_boolean_amount_version_and_body_drift",
         "test_effect_shape_rejects_new_origin_other_recipient_and_ordinary_counter_instruction",
         "test_actual_crypt_response_exiles_original_without_return_or_entry_counters",
-        "test_payload_minimum_survives_coverage_removal_and_rejects_stripped_marker"
+        "test_payload_minimum_survives_coverage_removal_and_rejects_stripped_marker",
+        "test_withdrawing_finality_denies_only_the_finality_entry"
       ],
       "official_rules": [
         "109.5",
@@ -75459,7 +75461,8 @@
         "test_new_counter_data_cannot_change_legacy_or_followup_versions",
         "test_compiler_uses_counter_and_movement_authority_with_nearest_negative",
         "test_actual_retrofitted_enters_tapped_with_counters_before_lethal_static_toughness",
-        "test_actual_scales_modifies_entry_and_solemnity_prevents_entry_counters"
+        "test_actual_scales_modifies_entry_and_solemnity_prevents_entry_counters",
+        "test_finality_entry_death_removal_and_non_graveyard_move"
       ],
       "privacy_tests": [
         "test_actual_retrofitted_enters_tapped_with_counters_before_lethal_static_toughness",
@@ -75469,7 +75472,8 @@
       "replay_tests": [
         "test_actual_retrofitted_enters_tapped_with_counters_before_lethal_static_toughness",
         "test_actual_scales_modifies_entry_and_solemnity_prevents_entry_counters",
-        "test_actual_crypt_response_exiles_original_without_return_or_entry_counters"
+        "test_actual_crypt_response_exiles_original_without_return_or_entry_counters",
+        "test_source_incarnation_is_rechecked_but_delirium_is_an_activation_gate"
       ],
       "required_evidence": [
         "positive",

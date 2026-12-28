@@ -61988,14 +61988,15 @@
         "inputs": [
           "one original currently legal typed permanent target",
           "captured current names, controller and incarnation before the ordinary exile",
-          "actual authorized searcher and target controller zones"
+          "actual authorized searcher and target controller zones",
+          "selection quantity from the trusted resolving spell with its original target and actor"
         ],
         "outputs": [
           "ordinary target exile and one replacement-aware search move batch",
           "actor-private authorized hand/library view and optional matching hidden selection",
-          "mandatory public graveyard matches and shuffle of the captured controller"
+          "all public graveyard matches for all, or only chosen public matches for any number of, followed by the captured controller’s shuffle"
         ],
-        "summary": "Use a legal battlefield target’s original current rules names and controller, exile the target, then search that controller’s graveyard, hand, and permitted library window. Exile mandatory public matches and the authorized actor’s optional hidden matches, then shuffle the captured controller’s library."
+        "summary": "Capture the legal target’s current rules names and controller before exiling it. Search that controller’s graveyard, hand and permitted library window. All requires every matching graveyard card. Any number of on a nonbasic land allows leaving any matches in place. Hidden matches are optional in both cases. Shuffle the captured controller’s library even if no cards were found."
       },
       "blockers": [],
       "dependencies": [
@@ -62019,15 +62020,18 @@
       "implementation_mutation_status": "killed",
       "interaction_tests": [
         "test_actual_coated_creature_uses_effective_name_without_matching_card_type",
-        "test_actual_mindlock_orb_suppresses_library_search_but_not_the_shuffle"
+        "test_actual_mindlock_orb_suppresses_library_search_but_not_the_shuffle",
+        "test_any_number_lost_target_cancels_search_before_any_hidden_information"
       ],
       "multiplayer_tests": [
-        "test_actual_control_change_searches_and_shuffles_controller_not_owner"
+        "test_actual_control_change_searches_and_shuffles_controller_not_owner",
+        "test_any_number_includes_public_matches_and_preserves_private_unselected_cards"
       ],
       "negative_tests": [
         "test_actual_four_spells_exile_required_public_matches_and_only_chosen_hidden_match",
         "test_actual_face_down_eradicate_target_has_no_matches_but_controller_shuffles",
-        "test_four_complete_originals_require_exact_target_and_search_authority"
+        "test_four_complete_originals_require_exact_target_and_search_authority",
+        "test_any_number_countered_spell_does_not_exile_search_or_shuffle"
       ],
       "official_rules": [
         "201.2a",
@@ -62041,14 +62045,17 @@
         "708.9"
       ],
       "positive_tests": [
-        "test_actual_four_spells_exile_required_public_matches_and_only_chosen_hidden_match"
+        "test_actual_four_spells_exile_required_public_matches_and_only_chosen_hidden_match",
+        "test_any_number_includes_public_matches_and_preserves_private_unselected_cards"
       ],
       "privacy_tests": [
-        "test_actual_four_spells_exile_required_public_matches_and_only_chosen_hidden_match"
+        "test_actual_four_spells_exile_required_public_matches_and_only_chosen_hidden_match",
+        "test_any_number_includes_public_matches_and_preserves_private_unselected_cards"
       ],
       "replay_tests": [
         "test_actual_control_change_searches_and_shuffles_controller_not_owner",
-        "test_actual_mindlock_orb_suppresses_library_search_but_not_the_shuffle"
+        "test_actual_mindlock_orb_suppresses_library_search_but_not_the_shuffle",
+        "test_any_number_includes_public_matches_and_preserves_private_unselected_cards"
       ],
       "required_evidence": [
         "positive",
