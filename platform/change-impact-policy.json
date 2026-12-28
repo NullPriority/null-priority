@@ -3786,6 +3786,7 @@
         "quorune/control_effects.py",
         "quorune/card_programs/runtime_requirements.py",
         "tests/test_permanent_control_exchange.py",
+        "tests/test_activated_control_exchange.py",
         "tests/fixtures/permanent-control-exchange-cards.json",
         "quorune/compiler/activated_mana_nodes.py",
         "tests/test_recipient_control.py",
@@ -3806,6 +3807,7 @@
       ],
       "test_modules": [
         "test_permanent_control_exchange",
+        "test_activated_control_exchange",
         "test_recipient_control",
         "test_spree_mode_costs",
         "test_splice",

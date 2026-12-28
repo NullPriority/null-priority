@@ -4338,6 +4338,7 @@
       "test_a290_2_test_budgeted_resolving_cast",
       "test_a290_5_forecast_native",
       "test_a290_9_test_mulligan_and_turns",
+      "test_activated_control_exchange",
       "test_activated_self_transform",
       "test_activated_tap_cost_target",
       "test_activation_view_equivalence",
