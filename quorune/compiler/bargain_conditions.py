@@ -1,5 +1,6 @@
 """Complete same-target Bargain result replacement or appended keyword clauses."""
 from copy import deepcopy
+from functools import partial
 from . import regex_working_set as re
 from ..bargain_model import BARGAIN_INSTANCE
 from ..declared_cast_cost_model import DECLARED_CAST_COST_MECHANIC, DeclaredCastCostKind
@@ -31,6 +32,8 @@ def bargain_private_search_template(text):
 
 
 def bargain_same_target_template(text, *, source_name, compile_component):
+    if damage := _bargain_announced_damage(text, source_name, compile_component):
+        return damage
     targeted = _bargain_additional_target(text, compile_component)
     if targeted is not None:
         return targeted
@@ -51,6 +54,37 @@ def bargain_same_target_template(text, *, source_name, compile_component):
     if other[0] is None or other[2] != schema:return None
     effects = other[1] if replacement else (*normal[1], *other[1])
     ids = other[3] if replacement else tuple(dict.fromkeys((*normal[3], *other[3])))
+    return _same_target_branches(normal, effects, ids)
+
+
+def _bargain_announced_damage(text, source_name, compile_component):
+    from ..rules.source_references import SourceReferenceSpec
+    from .declared_effect_amounts import declared_effect_amount_template
+
+    # The contextual atomic compiler binds this flag from the printed casting cost.
+    if not isinstance(compile_component, partial) or compile_component.keywords.get("cast_x_available") is not True:
+        return None
+    match = re.fullmatch(
+        r"(?P<source>.+?) deals X damage to target creature or planeswalker\. "
+        r"If this spell was bargained, it deals twice X damage to that permanent instead\.",
+        " ".join(text.split()), re.I,
+    )
+    if match is None or not SourceReferenceSpec(source_name).matches(match["source"]):
+        return None
+    normal, doubled = (
+        declared_effect_amount_template(
+            f"{match['source']} deals {amount} damage to target creature or planeswalker.",
+            source_name=source_name, compile_fixed=compile_component, cast_x_available=True,
+        )
+        for amount in ("X", "twice X")
+    )
+    if not normal or not doubled or normal[2] != doubled[2]:
+        return None
+    return _same_target_branches(normal, doubled[1], doubled[3])
+
+
+def _same_target_branches(normal, effects, ids):
+    schema = normal[2]
     wrapper = {'op': 'apply_if_public_condition', 'schema_version': 12, 'player': '$controller',
         'condition': DeclaredCastCostCondition(DeclaredCastCostKind.BARGAIN, BARGAIN_INSTANCE).to_dict(),
         'cast_fact': '$context.declared_cast_costs', 'effects': deepcopy(list(effects)), 'mechanic_ids': list(ids),

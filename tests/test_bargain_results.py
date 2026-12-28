@@ -4,6 +4,155 @@ import bargain_fixture as fixtures
 from quorune.record import authoritative_state_hash
 
 
+class StonesplitterBoltTests(fixtures.BargainFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from common import resolve_pinned_card_db
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+
+        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Bargain damage", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_bargain_preserves_one_target_and_sealed_x_branches(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.declared_cost_conditions import validate_declared_cost_instruction
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.query_effect_amount_model import DECLARED_AMOUNT_CAPABILITY
+        from quorune.replacement.immutable import thaw_value
+        from test_controller_creature_keyword_absence import register_card_record
+
+        card = self.db.lookup("Stonesplitter Bolt", fuzzy=False)
+        self.assertEqual("1322734c-3c3e-4885-a6d2-d6460a16fca2", card.oracle_id)
+        self.assertEqual("{X}{R}", card.mana_cost)
+        self.assertEqual(5, len(self.db.rulings(card)))
+        profile = "commander_review"
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile=profile)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        for altered in (replace(card, mana_cost="{1}{R}"),
+                        replace(card, oracle_text=card.oracle_text.replace("that permanent", "that player")),
+                        replace(card, oracle_text=card.oracle_text.replace("twice X", "three times X"))):
+            other = compile_oracle_card(altered, capability_registry=self.registry, capability_profile=profile)
+            self.assertNotEqual("exact", other.status)
+        binding, semantics = register_card_record(self.db, self.registry, card)
+        self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+        program, = [p for p in semantics.programs_for_oracle(card.oracle_id) if p.event == "resolve"]
+        self.assertEqual(["creature", "planeswalker"], list(program.target_schema["types_any"]))
+        self.assertEqual(1, program.target_schema["count"])
+        wrapper = thaw_value(program.effects[0])
+        self.assertEqual([1, 2], [wrapper[k][0]["amount"]["coefficient"] for k in ("otherwise_effects", "effects")])
+        for field, value in (("target", "$target.1"), ("source", "$target.0"), ("amount", 7),
+                             ("amount", wrapper["otherwise_effects"][0]["amount"])):
+            changed = {**wrapper, "effects": [{**wrapper["effects"][0], field: value}]}
+            with self.assertRaises(ValueError):
+                validate_declared_cost_instruction(changed)
+        self.assertIn(DECLARED_AMOUNT_CAPABILITY, program.capability_dependencies)
+        kept = tuple(k for k in program.capability_dependencies if k != DECLARED_AMOUNT_CAPABILITY)
+        for malformed in (
+            replace(program, target_schema={**program.target_schema, "count": 2}),
+            replace(program, capability_dependencies=kept,
+                    capability_closure=self.registry.closure(kept, profile=profile).to_dict()),
+        ):
+            self.assertFalse(bind_semantic_program_runtime(
+                malformed, capability_registry=self.registry, profile=profile,
+            )["strict"])
+
+    def scene(self, seed):
+        from common import resolve_pinned_card_db
+
+        game = self.session(seed)
+        self.assertIs(game.engine.card_db, self.db)
+        self.assertTrue(self.db.path.samefile(resolve_pinned_card_db()))
+        game.state.config.semantic_policy = "trusted_only"
+        bolt = self.add(game.engine, "Stonesplitter Bolt", zone="hand")
+        self.assertEqual("1322734c-3c3e-4885-a6d2-d6460a16fca2", bolt.oracle_id)
+        self.assert_closed(game, bolt)
+        body = self.add(game.engine, "Gigantosaurus", seat="B", ref="bolt-target")
+        return game, bolt, body
+
+    def test_x_and_double_x_include_zero_and_sacrifice_is_a_cast_cost(self):
+        for index, (x, paid) in enumerate(((0, False), (0, True), (3, False), (3, True))):
+            with self.subTest(x=x, paid=paid):
+                game, bolt, body = self.scene(702166400 + index)
+                price = self.add(game.engine, "Darksteel Relic")
+                ordinary = self.add(game.engine, "Grizzly Bears")
+                foreign = self.add(game.engine, "Fervor", seat="C")
+                self.ready(game, {"R": 1, "C": x})
+                action, option = self.bargain_action(game, bolt, paid)
+                command = {"action_id": action["id"], "cost_option": option["id"], "pay": "auto",
+                           "x": x, "targets": [body.ref]}
+                if paid:
+                    command["sacrifice_cards"] = [price.ref]
+                invalid = [{"targets": ["B"]}, {"targets": [body.ref, ordinary.ref]}, {"x": x + 1}]
+                if paid:
+                    invalid.extend({"sacrifice_cards": refs} for refs in
+                                   ([], [ordinary.ref], [foreign.ref], [price.ref, price.ref]))
+                for changes in invalid:
+                    before = authoritative_state_hash(game.state)
+                    self.assertFalse(game.act("pilot:A", {**command, **changes}).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                self.cast_bargain(game, bolt, price, [body.ref], chosen=paid, x=x)
+                self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+                self.assertEqual("graveyard" if paid else "battlefield", game.state.cards[price.object_id].zone)
+                self.assertEqual(0, game.state.cards[body.object_id].marked_damage)
+                game = self.replay(game, load=True)
+                self.assertIs(self.db, game.engine.card_db)
+                self.settle(game)
+                self.assertEqual(2 * x if paid else x, game.state.cards[body.object_id].marked_damage)
+                self.assertEqual("graveyard", game.state.cards[bolt.object_id].zone)
+                self.private(game)
+                self.replay(game, load=True)
+
+    def test_bargained_copy_retains_x_and_can_target_a_planeswalker(self):
+        game, bolt, body = self.scene(702166406)
+        walker = self.add(game.engine, "Jace Beleren", seat="C")
+        walker.counters["loyalty"] = 3
+        walker.annotations["loyalty_initialized"] = True
+        price = self.add(game.engine, "Fervor")
+        copy = self.add(game.engine, "Twincast", zone="hand")
+        self.ready(game, {"R": 1, "C": 1, "U": 2})
+        self.cast_bargain(game, bolt, price, [body.ref], x=1, reserve={"U": 2})
+        self.cast(game, "A", copy, [game.state.stack[-1].ref])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.choose_as(game, "A", targets=[walker.ref])
+        game = self.replay(game, load=True)
+        self.settle(game)
+        self.assertEqual(1, game.state.cards[walker.object_id].counters["loyalty"])
+        self.assertEqual(2, game.state.cards[body.object_id].marked_damage)
+        self.assertEqual("graveyard", game.state.cards[price.object_id].zone)
+        self.assertEqual(2, len(game.engine._current_turn_history("spell_cast")))
+        self.replay(game, load=True)
+
+    def test_token_paid_and_target_removed_before_resolution(self):
+        game, bolt, body = self.scene(702166407)
+        ref, = game.engine.create_token("A", name="Soldier Token", characteristics={
+            "type_line": "Token Creature — Soldier", "power": "1", "toughness": "1",
+        }, reason="Bargain payment")
+        token = game.engine._resolve_object("A", ref)
+        bounce = self.add(game.engine, "Unsummon", zone="hand", seat="B")
+        self.add(game.engine, "Island", seat="B")
+        self.ready(game, {"R": 1, "C": 2})
+        self.cast_bargain(game, bolt, token, [body.ref], x=2)
+        self.cast(game, "B", bounce, [body.ref])
+        game = self.replay(game, load=True)
+        self.settle(game)
+        self.assertEqual("hand", game.state.cards[body.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[bolt.object_id].zone)
+        self.assertNotIn(token.object_id, game.state.players["A"].zones["battlefield"])
+        self.assertEqual(40, game.state.players["B"].life)
+        self.replay(game, load=True)
+
+
 class BargainResultTests(fixtures.BargainFixture, unittest.TestCase):
     def test_actual_ordinary_clone_does_not_inherit_another_permanents_bargain_declaration(self):
         s = self.session(702166130)

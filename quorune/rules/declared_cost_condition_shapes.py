@@ -1,6 +1,6 @@
 """Keep both branches of a linked declaration independently capability-bound."""
 from ..declared_cast_cost_model import DECLARED_CAST_COST_CAPABILITY, DECLARED_CAST_COST_MECHANIC
-from ..declared_cost_conditions import validate_declared_cost_instruction
+from ..declared_cost_conditions import bargain_announced_damage, validate_declared_cost_instruction
 from ..resolution_conditions import RESOLUTION_CONDITION_CAPABILITY, RESOLUTION_CONDITION_MECHANIC
 
 
@@ -16,7 +16,12 @@ def declared_cost_condition_capabilities(*, effects, target_schema, mechanic_ids
     try:validate_declared_cost_instruction(wrapper)
     except (ValueError, TypeError):return ()
     if wrapper['player'] != '$controller' or wrapper['cast_fact'] != '$context.declared_cast_costs':return ()
-    if target_schema is not None and (target_schema.get('types_any') != ['creature'] or target_schema.get('count') != 1):return ()
+    if bargain_announced_damage(wrapper):
+        if (target_schema != {"zones": ["battlefield"], "categories": ["permanent"],
+                              "types_any": ["creature", "planeswalker"], "count": 1}
+                or type(target_schema["count"]) is not int):
+            return ()
+    elif target_schema is not None and (target_schema.get('types_any') != ['creature'] or target_schema.get('count') != 1):return ()
     required = {DECLARED_CAST_COST_CAPABILITY, RESOLUTION_CONDITION_CAPABILITY}
     for branch, ids in ((wrapper['effects'], wrapper['mechanic_ids']), (wrapper['otherwise_effects'], wrapper['otherwise_mechanic_ids'])):
         if not set(ids) <= set(mechanic_ids):return ()
