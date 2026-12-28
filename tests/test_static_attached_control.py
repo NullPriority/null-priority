@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from dataclasses import replace
 import tempfile
@@ -7,7 +8,9 @@ import unittest
 from unittest.mock import patch
 from types import SimpleNamespace
 
-from common import ROOT
+from common import ROOT, resolve_pinned_card_db
+from inherited_composition_fixture import SelectedCatalogFixture
+import scenario_protocol_fixture as scenario
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.oracle_ir import compile_oracle_card
@@ -18,7 +21,7 @@ from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
-from native_database_fixture import native_database_teardown, finish_bound_native_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database, finish_native_database
 from tests.engine_card_fixture_support import bind_witness_methods
 
 
@@ -295,6 +298,133 @@ class StaticAttachedControlRuntimeTests(unittest.TestCase):
         self.assertFalse(any(e.effect_id=='control-origin:'+session.state.cards[body.object_id].logical_object_id for e in session.state.continuous_effects))
         self.assertEqual('graveyard',session.state.cards[aura.object_id].zone)
         self.replay(session)
+
+
+class TypedAttachedControlTests(SelectedCatalogFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        finish_native_database(cls, resolve_pinned_card_db(), deck_name="Typed Aura control")
+
+    tearDownClass = native_database_teardown(temporary_attribute=None)
+
+    def setUp(self):
+        self.assertTrue(self.db.path.samefile(resolve_pinned_card_db()))
+
+    def test_artifact_creature_control_has_two_exact_clauses(self):
+        card = self.db.lookup("Domineer", fuzzy=False)
+        self.assertEqual("ca283839-864f-4252-8452-480e3ba29b20", card.oracle_id)
+        self.assertEqual("{1}{U}{U}", card.mana_cost)
+        self.assertEqual("Enchant artifact creature\nYou control enchanted artifact creature.", card.oracle_text)
+        self.assertTrue(any("must be both an artifact and a creature" in r.comment for r in self.db.rulings(card)))
+        options = dict(capability_registry=self.registry, capability_profile="commander_review")
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        enchant, control = ir.faces[0].nodes
+        self.assertEqual(card.oracle_text.splitlines(), [
+            card.oracle_text[node.span.start:node.span.end] for node in (enchant, control)
+        ])
+        self.assertEqual(AttachedControlSpec().to_descriptor(), dict(control.handlers[0]))
+        self.assertIn("continuous.control.attached_source", control.capability_dependencies)
+        for suffix in ("artifact or creature.", "artifact creature until end of turn."):
+            changed = replace(card, oracle_text="Enchant artifact creature\nYou control enchanted " + suffix)
+            self.assertNotEqual("exact", compile_oracle_card(changed, **options).status)
+
+    def test_artifact_creature_control_requires_both_types_and_the_attached_source(self):
+        game = self.session(303021)
+        aura = self.add(game.engine, "Domineer", zone="hand")
+        body = self.add(game.engine, "Memnite", seat="B")
+        other = self.add(game.engine, "Memnite", seat="C", ref="other-artifact-creature")
+        artifact = self.add(game.engine, "Sol Ring", seat="B")
+        creature = self.add(game.engine, "Grizzly Bears", seat="C")
+        removal = self.add(game.engine, "Disenchant", zone="hand")
+        second = self.add(game.engine, "Disenchant", zone="hand", ref="second-removal")
+        private = self.add(game.engine, "Unsummon", seat="D", zone="hand", ref="unseen-response")
+        scenario.prepare_checkpoint(self, game, aura, mana={"C": 3, "U": 2, "W": 2})
+        programs = game.engine.semantics.programs_for_oracle(aura.oracle_id)
+        self.assertTrue(programs)
+        self.assertTrue(all(game.engine.semantic_program_is_current_trusted(p) for p in programs))
+        offer = self.action(game, "A", aura)
+        self.assertEqual({body.ref, other.ref}, set(offer["target_schema"]["legal_refs"]))
+        before = authoritative_state_hash(game.state)
+        for pilot, target in (("B", body), ("A", creature), ("A", artifact)):
+            scenario.rejected_action(self, game.act, "pilot:" + pilot, {
+                "action_id": offer["id"], "targets": [target.ref], "pay": "auto",
+            })
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        scenario.accepted_action(self, game.act, "pilot:A", {
+            "action_id": offer["id"], "targets": [body.ref], "pay": "manual", "payment": {"C": 1, "U": 2},
+        })
+        self.assertEqual(4, sum(game.state.players["A"].mana_pool.values()))
+        self.assertEqual("B", game.state.cards[body.object_id].controller)
+        self.assertEqual("stack", game.state.cards[aura.object_id].zone)
+        self.assertIsNone(self.resolve(game))
+        attached = game.state.cards[aura.object_id]
+        self.assertEqual(("battlefield", body.object_id), (attached.zone, attached.attached_to))
+        current = game.state.cards[body.object_id]
+        self.assertEqual(("A", "B"), (current.controller, current.owner))
+        self.assertEqual("C", game.state.cards[other.object_id].controller)
+        for seat in "ABC":
+            self.assertNotIn(private.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+        game = self.replay(game, load=True)
+        # Destroying an unrelated artifact cannot terminate this Aura's effect.
+        self.cast_for(game, "A", removal, [artifact.ref], reserve={"W": 1})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[artifact.object_id].zone)
+        self.assertEqual("A", game.state.cards[body.object_id].controller)
+        self.cast_for(game, "A", second, [game.state.cards[aura.object_id].ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[aura.object_id].zone)
+        self.assertEqual("B", game.state.cards[body.object_id].controller)
+        self.replay(game, load=True)
+
+    def test_artifact_creature_control_rechecks_target_before_attachment(self):
+        game = self.session(303022)
+        aura = self.add(game.engine, "Domineer", zone="hand")
+        body = self.add(game.engine, "Memnite", seat="B")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        self.add(game.engine, "Island", seat="B")
+        scenario.prepare_checkpoint(self, game, aura, mana={"C": 1, "U": 2})
+        self.cast_for(game, "A", aura, [body.ref])
+        self.cast_for(game, "B", bounce, [body.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[body.object_id].zone)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[aura.object_id].zone)
+        self.assertIsNone(game.state.cards[aura.object_id].attached_to)
+        self.replay(game, load=True)
+
+    def test_artifact_creature_control_ends_on_loss_of_either_type_at_cleanup(self):
+        from optional_result_followup_fixture import OptionalResultFollowupFixture
+
+        for index, lost in enumerate(("artifact", "creature")):
+            with self.subTest(lost=lost):
+                game = self.session(303023 + index)
+                aura = self.add(game.engine, "Domineer", zone="hand")
+                bear = self.add(game.engine, "Grizzly Bears", seat="B")
+                source = self.add(game.engine, "Liquimetal Coating" if lost == "artifact" else "Sky Skiff", seat="B")
+                target = bear if lost == "artifact" else source
+                payment = {"targets": [bear.ref], "pay": "auto"} if lost == "artifact" else {"cost_cards": [bear.ref]}
+                scenario.prepare_checkpoint(self, game, aura, source, mana={"C": 1, "U": 2})
+                self.priority(game, "B")
+                actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+                activation, = (row for row in actions if row["id"].startswith("activate:" + source.ref + ":"))
+                scenario.accepted_action(self, game.act, "pilot:B", {"action_id": activation["id"], **payment})
+                self.assertIsNone(self.resolve(game))
+                current = game.state.cards[target.object_id]
+                types = game.engine._effective_type_parts(current)[0]
+                self.assertEqual({"artifact", "creature"}, types)
+                self.cast_for(game, "A", aura, [target.ref])
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("A", game.state.cards[target.object_id].controller)
+                self.assertEqual(target.object_id, game.state.cards[aura.object_id].attached_to)
+                OptionalResultFollowupFixture.finish_turn(self, game)
+                current = game.state.cards[target.object_id]
+                self.assertEqual(("battlefield", "B"), (current.zone, current.controller))
+                remaining = game.engine._effective_type_parts(current)[0]
+                self.assertEqual({"artifact", "creature"} - {lost}, remaining)
+                self.assertEqual("graveyard", game.state.cards[aura.object_id].zone)
+                self.assertIsNone(game.state.cards[aura.object_id].attached_to)
+                self.replay(game, load=True)
 
 
 if __name__=='__main__':unittest.main()
