@@ -328,7 +328,9 @@ def _controlled_nonflying_death_return(binding, body):
 
 def entry_creature_pump_binding(material_line, *, card_name=None):
     from .fixed_public_event_trigger_bindings import _spec
-    from ..rules.entry_and_death_characteristics import CREATURE_ENTRY_PUMP_VARIANT, creature_entry_pump_condition
+    from ..rules.entry_and_death_characteristics import (
+        CREATURE_ENTRY_PUMP_VARIANT, creature_entry_pump_condition, creature_entry_pump_controlled_condition,
+    )
 
     from ..rules.entrant_power_branch import (
         ENTRANT_COMPARE_SOURCE_COUNTER_TEMPLATE, ENTRANT_COMPARE_SOURCE_COUNTER_VARIANT,
@@ -355,14 +357,16 @@ def entry_creature_pump_binding(material_line, *, card_name=None):
                          condition=entrant_source_power_counter_condition())
 
     pump = re.fullmatch(
-        r"Whenever another creature you control enters, (?P<body>(?:it|that creature) gets "
-        r"(?:\+[1-9][0-9]*/\+0 and gains haste|\+[0-9]+/\+[0-9]+) until end of turn\.)",
+        r"Whenever (?P<subject>a|another) creature you control enters, (?P<body>(?:it|that creature) gets "
+        r"(?:\+[1-9][0-9]*/\+0 and gains haste|(?!\+0+/\+0+ )\+[0-9]+/\+[0-9]+) until end of turn\.)",
         material_line, re.I,
     )
     if pump is not None:
+        condition = (creature_entry_pump_condition() if pump["subject"].casefold() == "another"
+                     else creature_entry_pump_controlled_condition())
         return _spec("creature.enter", CREATURE_ENTRY_PUMP_VARIANT, pump["body"],
                      "fixed-other-controlled-entry-creature-pump-v1", "trigger-event-normalized-zone-change",
-                     condition=creature_entry_pump_condition())
+                     condition=condition)
     from ..rules.entry_and_death_characteristics import (
         creature_entry_pump_self_or_other_condition,
     )
