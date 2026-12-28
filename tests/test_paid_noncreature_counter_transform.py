@@ -216,6 +216,11 @@ class PaidNoncreatureCounterTransformTests(SelectedCatalogFixture, unittest.Test
         self.assertTrue(haste.lowerable and trigger.lowerable)
         self.assertEqual(("spell.cast", "battlefield", None),
                          (trigger.event, trigger.active_zone, trigger.target_schema))
+        creation, = trigger.effects
+        self.assertEqual(("create_token", "$controller", "Treasure Token", 1),
+                         (creation["op"], creation["controller"], creation["name"], creation["quantity"]))
+        self.assertEqual("Token Artifact — Treasure", creation["characteristics"]["type_line"])
+        self.assertEqual("tap_sac_any_color_mana_v1", creation["characteristics"]["activated_ability_profile"])
         for changed in ("four mana|five mana", "a Treasure token|two Treasure tokens",
                         "you cast|an opponent casts", "noncreature spell|creature spell"):
             with self.subTest(change=changed):
@@ -272,7 +277,8 @@ class PaidNoncreatureCounterTransformTests(SelectedCatalogFixture, unittest.Test
         self.assertEqual(before, len(game.state.players["A"].zones["hand"]))
         token, = self._tokens(game)
         data = game.engine._effective_card_data(token)
-        self.assertEqual(("A", "A", False, "Treasure Token", "Token Artifact — Treasure"),
+        self.assertIs(token.is_token, True)
+        self.assertEqual(("A", "A", False, "Treasure Token", "Artifact — Treasure"),
                          (token.controller, token.owner, token.tapped, data["name"], data["type_line"]))
         self.assertFalse(data.get("colors"))
         self.priority(game, "A")
