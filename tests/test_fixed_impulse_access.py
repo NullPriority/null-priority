@@ -1572,10 +1572,40 @@ class ControlledDeathCastTests(InheritedNativeFixture, unittest.TestCase):
     def test_death_cast_no_free_mana_and_next_turn_expiry(self):
         from quorune.impulse_access import current_temporary_play_permission
 
+        from quorune.errors import GameRuleError
+        from quorune.impulse_access_model import GOBLIN_DEATH_CAST_VERSION, ImpulseAccessDuration
+        from quorune.rules import impulse_spawn_settlement as settlement
+        from quorune.rules.committed_quantity_followups import CommittedQuantityFollowup
+        from quorune.semantic_runtime.permanent_and_zone_intents import ImpulseAccessIntent
+
         game = self.session(999301)
         source = self.add(game.engine, self.SOURCE)
         top = self.add(game.engine, "Raging Goblin", zone="library", ref="next-turn-top")
-        self._death(game, source)
+        resolve = settlement.resolve_impulse_intent_with_delayed_settlement
+        detached = ImpulseAccessIntent(
+            actor="A", player="A", count=1, duration=ImpulseAccessDuration.END_OF_NEXT_TURN,
+            reason="death without a resolving trigger", schema_version=GOBLIN_DEATH_CAST_VERSION,
+        )
+        before = authoritative_state_hash(game.state)
+        with self.assertRaisesRegex(GameRuleError, "resolving graveyard occurrence"):
+            resolve(game.engine, detached)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+        committed = []
+
+        def observe(host, intent):
+            player, result = resolve(host, intent)
+            if intent.schema_version == GOBLIN_DEATH_CAST_VERSION:
+                committed.append((player, result))
+            return player, result
+
+        with patch.object(settlement, "resolve_impulse_intent_with_delayed_settlement", observe):
+            self._death(game, source)
+        self.assertEqual(1, len(committed))
+        player, result = committed[0]
+        self.assertEqual("A", player)
+        self.assertIsInstance(result, CommittedQuantityFollowup)
+        self.assertEqual((), result.effects)
         cast = {"action_id": "cast:" + top.ref, "pay": "auto"}
         self._reject(game, "A", cast)
         arrived = game.state.cards[top.object_id]

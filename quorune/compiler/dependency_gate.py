@@ -139,9 +139,11 @@ def dependency_gate(
     if capability_registry is None and capabilities:
         from ..bounded_hand_cast_model import HIDDEN_HAND_GUESS_CAPABILITY
         from ..public_zone_moves import TARGET_PLAYER_COMMANDER_RETURN_CAPABILITY
+        from ..rules.controller_private_top_exile_model import EACH_PRIVATE_TOP_MECHANIC
         from ..rules.directional_control import DONATION_CAPABILITY, DONATION_MECHANIC
 
-        if DONATION_MECHANIC in mechanic_ids and DONATION_CAPABILITY in capabilities:
+        if (EACH_PRIVATE_TOP_MECHANIC in mechanic_ids
+                or (DONATION_MECHANIC in mechanic_ids and DONATION_CAPABILITY in capabilities)):
             missing = explicit_capabilities_gate(
                 capabilities, capability_registry=None, capability_profile=capability_profile,
             )

@@ -3,7 +3,7 @@ from collections.abc import Mapping
 
 from ..impulse_access_model import (
     LOYALTY_REMOVAL_IMPULSE_VERSION, POWER_COUNTED_IMPULSE_VERSION, SPAWN_SETTLEMENT_IMPULSE_VERSION,
-    UPKEEP_EXILE_TYPE_TOKENS_VERSION,
+    GOBLIN_DEATH_CAST_VERSION, UPKEEP_EXILE_TYPE_TOKENS_VERSION,
     spawn_settlement_impulse_effect, upkeep_exile_type_tokens_effect,
 )
 from ..opponent_library_top_model import OPPONENT_NEXT_TURN_TOP_EXILE_VERSION
@@ -224,6 +224,23 @@ def resolve_impulse_intent_with_delayed_settlement(host, intent):
                     )
         return intent.player, result.exiled_refs
 
+    if intent.schema_version == GOBLIN_DEATH_CAST_VERSION:
+        from .impulse_access_capability_shapes import goblin_death_cast_dependencies
+
+        item = host.state.stack[-1] if host.state.stack else None
+        if (item is None or item.kind not in {"triggered_ability", "triggered_ability_copy"}
+                or item.controller != intent.actor or item.context.get("currently_resolving") is not True
+                or item.context.get("event") != "permanent.graveyard"
+                or item.context.get("from") != "battlefield" or item.context.get("to") != "graveyard"
+                or not item.context.get("card_object_identity")):
+            raise GameRuleError("Death exile lost its resolving graveyard occurrence")
+        program = host.semantics.get(item.semantic_key)
+        try:
+            if (program is None or not host.semantic_program_is_current_trusted(program)
+                    or not goblin_death_cast_dependencies(program)):
+                raise ValueError("Death exile lost its exact trusted program")
+        except (TypeError, ValueError, KeyError) as exc:
+            raise GameRuleError(str(exc)) from exc
     optional_free = False
     if intent.schema_version == GRAVEYARD_PRICE_VERSION:
         source = host.state.stack[-1] if host.state.stack else None
@@ -254,7 +271,7 @@ def resolve_impulse_intent_with_delayed_settlement(host, intent):
         graveyard_price=optional_free,
     ), replacement_selections=intent.replacement_selections)
     if intent.schema_version in {LOYALTY_REMOVAL_IMPULSE_VERSION, OPPONENT_NEXT_TURN_TOP_EXILE_VERSION,
-                                  GRAVEYARD_PRICE_VERSION}:
+                                  GRAVEYARD_PRICE_VERSION, GOBLIN_DEATH_CAST_VERSION}:
         from .committed_quantity_followups import CommittedQuantityFollowup
 
         return intent.player, CommittedQuantityFollowup(())
