@@ -132,7 +132,11 @@ class IntrinsicPublicCastConditionNativeTests(InheritedNativeFixture, unittest.T
 
     def test_new_compiler_keeps_adjacent_history_and_functional_conditions_material(self):
         base = self.db.lookup('Grim Wanderer')
-        for clause in ("Cast this spell only if you've cast another green spell this turn.",
+        green = "Cast this spell only if you've cast another green spell this turn."
+        self.assertEqual("exact", compile_oracle_card(
+            replace(base, oracle_text="Flash\n" + green), capability_registry=self.registry,
+            capability_profile="commander_review").status)
+        for clause in (green.replace("green spell", "green creature spell"),
                 'Cast this spell only if you control a snow creature.',
                 'Cast this spell only if a creature died last turn.',
                 'Cast this spell only if an opponent controls two or more Vampires.',

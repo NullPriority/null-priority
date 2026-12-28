@@ -13,7 +13,7 @@ from ..continuous_conditions import (
     FixedPublicStateConditionSpec,
     block_declaration_timing_condition,
 )
-from ..public_history_query_model import opponent_life_loss_including_departed_query
+from ..public_history_query_model import controller_spell_color_query, opponent_life_loss_including_departed_query
 from ..rules.combat_window import combat_condition
 from ..rules.source_references import SourceReferenceSpec
 from ..semantic_runtime.self_cast_restrictions import SelfCastRestrictionHandler
@@ -84,6 +84,9 @@ def self_cast_restriction_nodes(*, node_id, line, material_line, span, source_na
     elif surface == "cast this spell only during combat on your turn":
         condition = ControllerCombatCastWindow()
         version = 5
+    elif surface == "cast this spell only if you've cast another green spell this turn":
+        condition = history_count_condition(controller_spell_color_query("G"))
+        version = 2
     elif (condition := _opponent_life_loss_cast_condition(material, source_name=source_name)) is not None:
         version = 2
     elif surface == "cast this spell only during the declare blockers step":
