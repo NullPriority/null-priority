@@ -294,7 +294,7 @@
       "mechanic_id": "vanishing"
     }
   ],
-  "capability_count": 4435,
+  "capability_count": 4436,
   "effective_date": "2026-11-06",
   "format": "sharded-v1",
   "profiles": [
@@ -307,11 +307,11 @@
   "shard_count": 5,
   "shards": [
     {
-      "count": 887,
+      "count": 888,
       "first_id": "ability.grant.attack_double_source_counter_power_draw",
       "last_id": "continuous.characteristics.self_chosen_creature_type_addition",
       "path": "capability-registry-shards/shard-00.json",
-      "sha256": "1e97e50124ee7f749fcaf5b793c379d1f705d0f6ec12c24a994bbfee9a6ef416"
+      "sha256": "1970af9329df14f29236d36277b7cd041b94c2f78c9c4d5c1eaaf2707cc0559f"
     },
     {
       "count": 887,

@@ -24452,6 +24452,90 @@
     {
       "applicability": {
         "exclusions": [
+          "Restrictions imposed by unattached sources or affecting lands, players or noncreature objects",
+          "Equipment, Fortification or arbitrary attachment prevention",
+          "Other abilities or conditional target qualities, global exclusions, and mixed prohibition lists",
+          "No standalone extension of v1 targeting, base Enchant grammar, protection or hexproof"
+        ],
+        "inputs": [
+          "Current trusted static ability with one attached creature spell restriction and an explicit v2 other-Aura exclusion",
+          "Candidate Aura and creature with current reciprocal source and host identities"
+        ],
+        "outputs": [
+          "Exclude only other Auras on the affected creature during attachment selection and revalidation",
+          "An existing illegal Aura is put into its owner graveyard by the normal state-based action"
+        ],
+        "summary": "A live reciprocal attachment to a creature carries one closed v2 spell-target prohibition with explicit exclusion of other Auras. The current attached source remains legal. Other Auras cannot be attached by nontargeted entry or retained by state-based checks. Revalidation follows the current source incarnation. The grant ends on detachment or departure."
+      },
+      "blockers": [],
+      "dependencies": [
+        "attachment.aura.simple_object",
+        "target.prohibition.fixed_source_quality"
+      ],
+      "dependency_fail_closed_rationale": "The bound version-two descriptor independently requires live exclusion authority. Removing it denies this program while ordinary Auras retain their existing authority.",
+      "dependency_fail_closed_status": "passed",
+      "id": "attachment.aura.excludes_other_auras",
+      "implementation_components": [
+        "quorune.compiler.target_restriction_nodes.target_restriction_node",
+        "quorune.target_restrictions.TargetRestrictionSpec",
+        "quorune.semantic_runtime.target_restrictions.TargetRestrictionHandler",
+        "quorune.semantic_runtime.target_restrictions.TargetRestrictionHandler.required_capabilities",
+        "quorune.rules.keyword_runtime_requirements.registered_component_capabilities",
+        "quorune.target_restrictions.other_aura_prohibited",
+        "quorune.aura.runtime.legal_aura_target_refs",
+        "quorune.aura.runtime.simple_aura_attachment_is_legal"
+      ],
+      "implementation_mutation_rationale": "tests.test_target_restrictions.ExclusiveAuraTests.test_omitted_live_attachment_check_is_detected_by_an_existing_aura",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_non_targeted_return_excludes_the_bearer_or_stays_in_the_graveyard",
+        "test_flicker_rebinds_the_exclusion_and_invalidates_a_spell_already_on_stack"
+      ],
+      "multiplayer_tests": [
+        "test_other_aura_falls_off_both_players_spells_fail_and_abilities_remain_legal"
+      ],
+      "negative_tests": [
+        "test_original_binds_both_clauses_and_rejects_partial_restrictions",
+        "test_live_attachment_authority_is_required_by_the_bound_program",
+        "test_verified_live_attachment_withdrawal_preserves_ordinary_auras"
+      ],
+      "official_rules": [
+        "115.1b",
+        "303.4",
+        "303.4c",
+        "303.4f",
+        "303.4g",
+        "608.2b",
+        "611.3a",
+        "611.3b",
+        "704.5m"
+      ],
+      "positive_tests": [
+        "test_original_binds_both_clauses_and_rejects_partial_restrictions"
+      ],
+      "privacy_tests": [
+        "test_other_aura_falls_off_both_players_spells_fail_and_abilities_remain_legal"
+      ],
+      "replay_tests": [
+        "test_flicker_rebinds_the_exclusion_and_invalidates_a_spell_already_on_stack"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Different return recipients or Enchant restrictions",
           "Departed or reentered original source",
           "Attachment to unrelated creature",
@@ -64942,25 +65026,37 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "A different damage source, noncombat damage or a nonplayer recipient",
+          "A foreign graveyard, a new target incarnation, playing a land or a free cast supplied by this permission",
+          "Partner eligibility, commander tax and deathtouch are separate contracts. The legacy residual rewrite does not provide the live permission."
         ],
         "inputs": [
-          "Compiled card program node gated by combat.damage.player_target_graveyard_artifact_cast_turn and its trusted dependencies."
+          "The original combat source and its positive combat damage to a player",
+          "One legal artifact card in the trigger controller's graveyard at targeting and resolution"
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_deathtouch_saboteur_all_six_exact_under_reg_with_caps, test_p2_wire_deathtouch_saboteur_node_contracts_and_sorted_deps, test_p2_wire_deathtouch_saboteur_fail_closed_without_cap_or_registry, test_p2_wire_deathtouch_saboteur_ruling_silas_timing_persistence_and_no_land."
+          "A spell-only permission for the trigger controller through this turn, bound to the targeted incarnation",
+          "The ordinary cast checks still determine timing, costs and payment. The permission event is visible to the grantee and analyst."
         ],
-        "summary": "Hub-verified P2 wiring capability combat.damage.player_target_graveyard_artifact_cast_turn (P2_wire_deathtouch_saboteur_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "A positive combat hit on a player lets the trigger controller target one artifact card in the trigger controller's graveyard and cast that incarnation this turn under ordinary timing and cost rules. The grant survives the damage source leaving play."
       },
       "blockers": [],
       "dependencies": [
         "trigger.event.normalized_damage",
-        "trigger.placement.apnap"
+        "trigger.placement.apnap",
+        "target.revalidate_resolution"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (trigger.event.normalized_damage, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_deathtouch_saboteur_capabilities.json.",
+      "dependency_fail_closed_rationale": "The current combat trigger requires normalized damage, APNAP placement and explicit target revalidation. Missing revalidation or a substituted event, target or price fails strict binding.",
       "dependency_fail_closed_status": "passed",
       "id": "combat.damage.player_target_graveyard_artifact_cast_turn",
       "implementation_components": [
+        "quorune.compiler.linked_damage_nodes.linked_damage_node",
+        "quorune.rules.combat_damage_zones.ArtifactGraveyardCast",
+        "quorune.rules.combat_damage_zones.runtime_dependencies",
+        "quorune.rules.combat_damage_zones.bind",
+        "quorune.rules.artifact_graveyard_cast_activation.artifact_graveyard_cast_target",
+        "quorune.rules.artifact_graveyard_cast_activation.artifact_graveyard_cast_effect",
+        "quorune.impulse_access.apply_single_card_cast_permission",
         "quorune.rules.p2_deathtouch_saboteur.silas_target_candidates",
         "quorune.rules.p2_deathtouch_saboteur.grant_silas_artifact_cast_permission",
         "quorune.rules.p2_deathtouch_saboteur.consume_silas_cast_permission",
@@ -64969,13 +65065,17 @@
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_deathtouch_saboteur_fail_closed_without_cap_or_registry) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_deathtouch_saboteur_ruling_silas_timing_persistence_and_no_land"
+        "test_p2_wire_deathtouch_saboteur_ruling_silas_timing_persistence_and_no_land",
+        "test_combat_grant_revalidates_original_artifact_even_after_return"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_deathtouch_saboteur_ruling_silas_timing_persistence_and_no_land"
+        "test_p2_wire_deathtouch_saboteur_ruling_silas_timing_persistence_and_no_land",
+        "test_combat_grant_uses_controllers_target_after_source_removal_and_normal_costs"
       ],
       "negative_tests": [
-        "test_p2_wire_deathtouch_saboteur_fail_closed_without_cap_or_registry"
+        "test_p2_wire_deathtouch_saboteur_fail_closed_without_cap_or_registry",
+        "test_targeted_artifact_permission_requires_exact_combat_and_graveyard_scope",
+        "test_combat_grant_preserves_timing_and_expires_without_land_play"
       ],
       "official_rules": [
         "510.1",
@@ -64986,15 +65086,18 @@
       "positive_tests": [
         "test_p2_wire_deathtouch_saboteur_all_six_exact_under_reg_with_caps",
         "test_p2_wire_deathtouch_saboteur_node_contracts_and_sorted_deps",
-        "test_p2_wire_deathtouch_saboteur_ruling_silas_timing_persistence_and_no_land"
+        "test_p2_wire_deathtouch_saboteur_ruling_silas_timing_persistence_and_no_land",
+        "test_combat_grant_uses_controllers_target_after_source_removal_and_normal_costs"
       ],
       "privacy_tests": [
-        "test_p2_wire_deathtouch_saboteur_fail_closed_without_cap_or_registry"
+        "test_p2_wire_deathtouch_saboteur_fail_closed_without_cap_or_registry",
+        "test_combat_grant_uses_controllers_target_after_source_removal_and_normal_costs"
       ],
       "replay_tests": [
         "test_p2_wire_deathtouch_saboteur_all_six_exact_under_reg_with_caps",
         "test_p2_wire_deathtouch_saboteur_node_contracts_and_sorted_deps",
-        "test_p2_wire_deathtouch_saboteur_ruling_silas_timing_persistence_and_no_land"
+        "test_p2_wire_deathtouch_saboteur_ruling_silas_timing_persistence_and_no_land",
+        "test_combat_grant_uses_controllers_target_after_source_removal_and_normal_costs"
       ],
       "required_evidence": [
         "positive",
