@@ -19,7 +19,41 @@
       "color_identity": ["W"],
       "keywords": ["Flashback"],
       "produced_mana": [],
-      "legalities": {"commander": "legal", "duel": "legal"},
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "all_parts": [
+        {
+          "component": "token",
+          "id": "b7667345-e11b-4cad-ac4c-84eb1c5656c5",
+          "name": "Human",
+          "object": "related_card",
+          "type_line": "Token Creature \u2014 Human",
+          "uri": "https://api.scryfall.com/cards/b7667345-e11b-4cad-ac4c-84eb1c5656c5"
+        }
+      ],
       "faces": [],
       "cmc": 5.0
     },
