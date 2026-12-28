@@ -11,7 +11,6 @@ from ..next_turn_effect import NEXT_TURN_EFFECT_FIELD, next_turn_effect_dependen
 OPERATION='apply_source_characteristics_until_end_of_turn'
 MECHANIC='fixed-temporary-keyword-removal'
 CAPABILITY='continuous.resolution.fixed_keyword_removal'
-DEFENDER_SUBTYPE_MECHANIC = 'temporary-defender-subtype-replacement'
 SUBTYPE_FIELD = 'set_creature_subtypes'
 OPPONENT_PERMANENT_KEYWORD_REMOVAL_CAPABILITY = 'continuous.resolution.opponent_permanent_keyword_removal'
 _OPPONENT_PERMANENT_REMOVALS = ('Hexproof', 'Indestructible')
@@ -174,9 +173,14 @@ def temporary_keyword_removal_capabilities(*,effects,target_schema,mechanic_ids)
     mechanics=set(mechanic_ids)
     if MECHANIC not in mechanics or 'cr-611-continuous-effects' not in mechanics:
         return ()
-    if DEFENDER_SUBTYPE_MECHANIC in mechanics or any(
+    from ..compiler.fixed_target_effect_sequences import (
+        FIXED_SOURCE_CHARACTERISTIC_CAPABILITY, FIXED_SOURCE_CHARACTERISTIC_MECHANIC,
+    )
+
+    source_characteristics = FIXED_SOURCE_CHARACTERISTIC_MECHANIC in mechanics
+    if source_characteristics or any(
             isinstance(effect, Mapping) and SUBTYPE_FIELD in effect for effect in effects):
-        if (len(effects) != 1 or target_schema is not None or DEFENDER_SUBTYPE_MECHANIC not in mechanics
+        if (len(effects) != 1 or target_schema is not None or not source_characteristics
                 or not isinstance(effects[0], Mapping) or SUBTYPE_FIELD not in effects[0]
                 or effects[0].get('card') != '$source.zone_object'):
             return ()
@@ -211,6 +215,8 @@ def temporary_keyword_removal_capabilities(*,effects,target_schema,mechanic_ids)
     except (ValueError,TypeError,KeyError):return ()
     dependencies={CAPABILITY,'continuous.resolution.fixed_characteristics_until_end_of_turn',
                   *damage_dependencies, *next_turn_effect_dependencies(effects[0])}
+    if source_characteristics:
+        dependencies.add(FIXED_SOURCE_CHARACTERISTIC_CAPABILITY)
     if (PAIR_FIELD in effects[0]) != (PAIR_MECHANIC in mechanics):
         return ()
     if PAIR_FIELD in effects[0]:

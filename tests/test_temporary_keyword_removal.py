@@ -527,6 +527,9 @@ class TemporaryDefenderSubtypeTests(SelectedCatalogFixture, unittest.TestCase):
 
     def test_fixed_self_subtype_and_defender_loss_require_the_whole_instruction(self):
         from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.compiler.fixed_target_effect_sequences import (
+            FIXED_SOURCE_CHARACTERISTIC_CAPABILITY, FIXED_SOURCE_CHARACTERISTIC_MECHANIC,
+        )
         from quorune.replacement.immutable import thaw_value
         from quorune.rules.temporary_keyword_removal import temporary_keyword_removal_runtime_dependencies
 
@@ -566,7 +569,18 @@ class TemporaryDefenderSubtypeTests(SelectedCatalogFixture, unittest.TestCase):
         self.assertFalse(program.requires_arbiter)
         binding = bind_semantic_program_runtime(program, capability_registry=self.registry, profile="commander_review")
         self.assertTrue(binding["strict"], binding["blockers"])
-        self.assertIn(CAPABILITY, temporary_keyword_removal_runtime_dependencies(program))
+        required = temporary_keyword_removal_runtime_dependencies(program)
+        for owner in (CAPABILITY, FIXED_SOURCE_CHARACTERISTIC_CAPABILITY):
+            with self.subTest(owner=owner):
+                self.assertIn(owner, activation.capability_dependencies)
+                self.assertIn(owner, required)
+                self.assertIn(owner, program.capability_dependencies)
+                self.assert_shared_capability_required(card.oracle_id, owner)
+        self.assertIn(FIXED_SOURCE_CHARACTERISTIC_MECHANIC, program.coverage)
+        with self.assertRaises(ValueError):
+            temporary_keyword_removal_runtime_dependencies(replace(
+                program, coverage=tuple(m for m in program.coverage if m != FIXED_SOURCE_CHARACTERISTIC_MECHANIC),
+            ))
         raw = thaw_value(program.effects[0])
         for changes in ({"card": "$target.0"}, {"power": 1}, {"keywords": ["Flying"]},
                         {"set_creature_subtypes": ["human", "merfolk"]}, {"until_controller_next_turn": True}):
@@ -576,7 +590,6 @@ class TemporaryDefenderSubtypeTests(SelectedCatalogFixture, unittest.TestCase):
         del omitted["set_creature_subtypes"]
         with self.assertRaises(ValueError):
             temporary_keyword_removal_runtime_dependencies(replace(program, effects=(omitted,)))
-        self.assert_shared_capability_required(card.oracle_id, CAPABILITY)
 
     def _assert_form(self, game, source, *, human):
         live = game.state.cards[source.object_id]
