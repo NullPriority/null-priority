@@ -736,3 +736,253 @@ class DefenderDiscardStatTests(InheritedNativeFixture, unittest.TestCase):
         ], [solo, solo])
         with self.assertRaises(CommanderPairingError):
             validated_commander_counts(self.db, registry, bad, draft_pool=unpaired)
+
+
+class AttackCountEvasionTests(InheritedNativeFixture, unittest.TestCase):
+    NAME = "Invisible Woman"
+    ORACLE_ID = "085016ee-4429-453f-b7f3-d61065f1214e"
+
+    @classmethod
+    def setUpClass(cls):
+        import os
+
+        from native_database_fixture import finish_bound_native_database
+        from scripts.build_test_database import export_fixture
+        from scripts.compact_ci_dependencies import read_card_fixture
+
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        catalog = read_card_fixture(FIXTURES / "pinned-ci-backfill-part-01-cards.json")
+        card, = [row for row in catalog["cards"] if row["oracle_id"] == cls.ORACLE_ID]
+        records = {**catalog, "cards": [card], "rulings": [
+            row for row in catalog["rulings"] if row["oracle_id"] == cls.ORACLE_ID
+        ]}
+        selected = folder / "observer.json"
+        if os.environ.get("QUORUNE_PINNED_CARD_DB"):
+            export_fixture(resolve_pinned_card_db(), selected, [], [cls.NAME])
+            original = read_card_fixture(selected)
+            if any(original[key] != records[key] for key in ("cards", "rulings")):
+                raise ValueError("Pinned attack observer and compact record disagree")
+        else:
+            selected.write_text(json.dumps(records), encoding="utf-8")
+        db = folder / "attack-count.sqlite3"
+        build_fixture_database([FIXTURES / "bound-effect-program-cards.json",
+                                FIXTURES / "attached-cast-restriction-cards.json", selected], db)
+        finish_bound_native_database(cls, db, deck_name="Reflexive combat")
+
+    def test_attack_payment_owns_both_results_and_refuses_forged_programs(self):
+        from fixture_db_support import assert_selected_card_matches_fixture
+
+        assert_selected_card_matches_fixture(self, self.NAME)
+        from quorune.replacement.immutable import thaw_value
+        from quorune.rules.reflexive_payment_shapes import ATTACK_COUNT_EVASION_CAPABILITY, reflexive_payment_parts
+
+        record = self.db.lookup(self.NAME, fuzzy=False)
+        self.assertEqual(self.ORACLE_ID, record.oracle_id)
+        self.assertEqual([], self.db.rulings(record))
+        result = self.assert_shared_capability_required(self.ORACLE_ID, ATTACK_COUNT_EVASION_CAPABILITY)
+        step, attack = result.faces[0].nodes
+        self.assertEqual(("step.begin", "creature.attacks"), (step.event, attack.event))
+        self.assertTrue(step.lowerable and attack.lowerable)
+        self.assertIsNone(attack.target_schema)
+        self.assertTrue({REFLEXIVE_PAYMENT_CAPABILITY, PUBLIC_QUERY_AMOUNT_CAPABILITY,
+                         "continuous.resolution.declaration_rules_until_end_of_turn",
+                         "target.revalidate_resolution"}.issubset(attack.capability_dependencies))
+        price, child = reflexive_payment_parts(attack.effects[0])
+        self.assertEqual({"R": 1, "G": 1, "W": 1, "U": 1}, {k: v for k, v in price.requirements.items() if v})
+        self.assertEqual(["modify_stats_until_end_of_turn", "grant_declaration_restriction_until_end_of_turn"],
+                         [effect["op"] for effect in child.effects])
+        self.assertEqual("unblockable", child.effects[1]["restriction"])
+        ready, semantics = register_card(self.db, self.registry, self.NAME)
+        self.assertTrue(ready["strict_capability_ready"], ready)
+        program, = [p for p in semantics.programs_for_oracle(self.ORACLE_ID) if p.event == "creature.attacks"]
+        wrong_price = thaw_value(program.effects[0])
+        wrong_price["cost"]["R"] = wrong_price["payment"]["requirements"]["R"] = 2
+        partial = thaw_value(program.effects[0])
+        partial["reflexive_program"]["effects"].pop()
+        for variant, changes in (
+            ("price", {"effects": [wrong_price]}),
+            ("missing_child_effect", {"effects": [partial]}),
+            ("parent_target", {"target_schema": child.target_schema}),
+            ("attack_controller", {"event_condition": None}),
+            ("batch", {"coverage": [v for v in program.coverage if v != "one_or_more_event_batch"]}),
+        ):
+            with self.subTest(variant=variant):
+                binding = bind_semantic_program_runtime(replace(program, **changes), capability_registry=self.registry,
+                                                       profile=PROFILE)
+                self.assertFalse(binding["strict"], binding)
+        with patch("quorune.compiler.reflexive_payment_templates.bound_attack_count_evasion_result", return_value=None):
+            altered = compile_oracle_card(record, capability_registry=self.registry, capability_profile=PROFILE)
+            self.assertNotEqual("exact", altered.status)
+
+    def test_only_an_own_noncreature_cast_before_own_combat_creates_the_wall(self):
+        from quorune.haste import normalized_effective_keywords
+
+        for index, (active, caster, spell_name, creates) in enumerate((
+            ("A", "A", "Shock", True), ("A", "B", "Shock", False),
+            ("B", "A", "Shock", False), ("A", "A", "Fugitive Wizard", False),
+        )):
+            with self.subTest(active=active, caster=caster, spell=spell_name):
+                game = self.session(6031280 + index)
+                source = self.add(game.engine, self.NAME)
+                spell = self.add(game.engine, spell_name, seat=caster, zone="hand")
+                body = self.add(game.engine, "Grizzly Bears", seat=active)
+                body.acquired_control_turn_count = -1
+                shock = spell_name == "Shock"
+                scenario.prepare_checkpoint(self, game, source, actor=caster, active=active,
+                                            mana={"R" if shock else "U": 1})
+                self.cast_for(game, caster, spell, ["D"] if shock else [])
+                self.resolve_top(game)
+                self.until(game, lambda s: s.state.step == "beginning_combat")
+                self.assertEqual(int(creates), self.trigger_count(game, source))
+                if creates:
+                    self.resolve_top(game)
+                walls = [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"]
+                self.assertEqual(int(creates), len(walls))
+                if creates:
+                    wall, = walls
+                    data = game.engine._effective_card_data(wall)
+                    self.assertEqual("A", wall.controller)
+                    self.assertIn("Wall", data["type_line"])
+                    self.assertFalse(data["colors"])
+                    self.assertEqual((0, 3), self._stats(game, wall))
+                    self.assertEqual({"defender", "reach"}, normalized_effective_keywords(game.engine, wall))
+                self.replay(game, load=True)
+
+    @staticmethod
+    def _stats(game, card):
+        return tuple(game.engine._numeric_stat(card.object_id, field) for field in ("power", "toughness"))
+
+    @staticmethod
+    def _unblockable(game):
+        from quorune.rules.temporary_declaration_restrictions import current_declaration_restrictions
+
+        return {row.source.ref for row in current_declaration_restrictions(game.engine)
+                if row.template.template_id == "intrinsic-unblockable-v1"}
+
+    def _attack_offer(self, game, *, missing_blue=False):
+        source = self.add(game.engine, self.NAME)
+        attackers = [self.add(game.engine, "Grizzly Bears", ref=f"attacker-{i}") for i in range(2)]
+        for body in attackers:
+            body.acquired_control_turn_count = -1
+        lands = [self.add(game.engine, name) for name in ("Mountain", "Forest", "Plains", "Island")
+                 if name != "Island" or not missing_blue]
+        scenario.prepare_checkpoint(self, game, source)
+        self.attack(game, [(card, "B") for card in attackers])
+        parent, = game.state.stack
+        self.assertEqual(source.object_id, parent.source_object_id)
+        self.assertFalse(parent.targets)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertFalse(self._unblockable(game))
+        return parent.ref, source, attackers, lands
+
+    def test_decline_and_insufficient_color_never_request_a_target(self):
+        for missing in (False, True):
+            with self.subTest(missing_blue=missing):
+                game = self.session(6031290 + missing)
+                _, _, attackers, lands = self._attack_offer(game, missing_blue=missing)
+                pay = {"action_id": "choose", "pay": True}
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:B", pay)
+                if missing:
+                    assert_rejected_action_preserves_state_hash(self, game, "pilot:A", pay)
+                scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": False})
+                self.assertIsNone(self.resolve(game))
+                self.assertFalse(game.state.stack)
+                self.assertFalse(any(game.state.cards[land.object_id].tapped for land in lands))
+                self.assertFalse(self._unblockable(game))
+                self.assertEqual((2, 2), self._stats(game, attackers[0]))
+                self.replay(game, load=True)
+
+    def test_payment_survives_departure_of_the_only_creature_before_the_offer(self):
+        game = self.session(6031295)
+        source = self.add(game.engine, self.NAME)
+        source.acquired_control_turn_count = -1
+        lands = [self.add(game.engine, name) for name in ("Mountain", "Forest", "Plains", "Island")]
+        self.add(game.engine, "Island", seat="B", ref="bounce-land")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        scenario.prepare_checkpoint(self, game, source)
+        self.attack(game, [(source, "B")])
+        self.cast_for(game, "B", bounce, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": True})
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(game.state.stack)
+        self.assertTrue(all(game.state.cards[land.object_id].tapped for land in lands))
+        self.assertFalse(self._unblockable(game))
+        self.replay(game, load=True)
+
+    def test_pay_once_then_target_and_lock_the_live_count_through_combat(self):
+        for index, outcome in enumerate(("live", "removed", "foreign")):
+            with self.subTest(outcome=outcome):
+                game = self.session(6031300 + index)
+                blocker = self.add(game.engine, "Fugitive Wizard", seat="B")
+                answers = {}
+                for seat in "BC":
+                    self.add(game.engine, "Island", seat=seat, ref=f"blue-{seat}")
+                    answers[seat] = self.add(game.engine, "Unsummon", seat=seat, zone="hand", ref=f"answer-{seat}")
+                parent, source, attackers, lands = self._attack_offer(game)
+                for principal in ("pilot:A", "pilot:B", "pilot:D", "spectator"):
+                    self.assertNotIn(answers["C"].ref, json.dumps(game.packet(principal, full=True)))
+                game = self.replay(game, load=True)
+                scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": True})
+                self.assertTrue(all(game.state.cards[land.object_id].tapped for land in lands))
+                self.assertEqual("semantic.target", game.state.pending_decision.kind)
+                child, = game.state.stack
+                self.assertEqual(parent, child.context["reflexive_parent"])
+                self.assertNotEqual(parent, child.ref)
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:A",
+                    {"action_id": "choose", "targets": [lands[0].ref]})
+                target = blocker if outcome == "foreign" else attackers[0]
+                self.target(game, "A", [target.ref])
+                if outcome == "foreign":
+                    self.resolve_top(game)
+                    self.assertEqual((4, 1), self._stats(game, blocker))
+                    self.assertEqual({blocker.ref}, self._unblockable(game))
+                else:
+                    bounced = target if outcome == "removed" else source
+                    self.cast_for(game, "B", answers["B"], [bounced.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("hand", game.state.cards[bounced.object_id].zone)
+                    self.resolve_top(game)
+                    if outcome == "removed":
+                        self.assertFalse(self._unblockable(game))
+                        self.assertEqual((2, 2), self._stats(game, attackers[1]))
+                    else:
+                        self.assertEqual((4, 2), self._stats(game, target))
+                        self.assertEqual({target.ref}, self._unblockable(game))
+                        # Keep the second Bear in a replay fork so B has a real block decision.
+                        blocks = self.replay(game, load=True)
+                        self.until(blocks, lambda s: s.state.pending_decision.kind == "combat.blockers")
+                        legal = blocks.packet("pilot:B", full=True)["decision"]["ctx"]["legal_blocks"]
+                        self.assertEqual([attackers[1].ref], legal[blocker.ref])
+                        assert_rejected_action_preserves_state_hash(self, blocks, "pilot:B",
+                            {"action_id": "block", "blocks": {blocker.ref: target.ref}})
+                        scenario.accepted_action(self, blocks.act, "pilot:B", {"action_id": "block", "blocks": {}})
+                        self.replay(blocks, load=True)
+
+                        # On the original line C removes the last blockable attacker before blocks.
+                        self.cast_for(game, "C", answers["C"], [attackers[1].ref])
+                        self.resolve_top(game)
+                        self.assertEqual("hand", game.state.cards[attackers[1].object_id].zone)
+                        self.assertEqual((4, 2), self._stats(game, target))
+                        self.assertEqual({target.ref}, self._unblockable(game))
+                        turn = game.state.turn_sequence
+                        self.until(game, lambda s: s.state.pending_decision.kind == "cleanup.discard")
+                        self.assertEqual(turn, game.state.turn_sequence)
+                        block, = [e for e in game.state.events if e.code == "combat.block" and e.actor == "B"]
+                        self.assertIs(block.details["automatic"], True)
+                        self.assertEqual({}, block.details["blocks"])
+                        self.assertEqual(36, game.state.players["B"].life)
+                        self.assertEqual((4, 2), self._stats(game, target))
+                        self.assertEqual({target.ref}, self._unblockable(game))
+                        cleanup = game.packet("pilot:A", full=True)["decision"]["ctx"]
+                        self.assertEqual(len(game.state.players["A"].zones["hand"]) - 7, cleanup["count"])
+                        cards = [row["id"] for row in cleanup["hand"][:cleanup["count"]]]
+                        scenario.accepted_action(self, game.act, "pilot:A", {"a": "discard", "cards": cards})
+                        self.until(game, lambda s: s.state.turn_sequence > turn)
+                        self.assertEqual(36, game.state.players["B"].life)
+                        self.assertEqual((2, 2), self._stats(game, target))
+                        self.assertFalse(self._unblockable(game))
+                self.replay(game, load=True)

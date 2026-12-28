@@ -144,6 +144,27 @@ def bound_discard_defender_stat_result(binding, body):
     return (BOUND_DISCARD_DEFENDER_STAT_TEMPLATE, *result[1:]) if result is not None else None
 
 
+def bound_attack_count_evasion_result(binding, body):
+    """The attack creates an untargeted offer. Only payment creates the creature target."""
+    from ..rules.reflexive_payment_shapes import ATTACK_COUNT_EVASION_TEMPLATE, attack_count_evasion_child
+
+    if (binding.variant != "controller_attack_batch" or binding.event.value != "creature.attacks"
+            or binding.active_zone != "battlefield" or binding.body != body
+            or binding.event_condition != {"field": "controller", "op": "eq", "value": "$source.controller"}):
+        return None
+    text = " ".join(body.replace("’", "'").split()).casefold()
+    offer, _, result = text.partition(". when you do, ")
+    if (offer != "you may pay {r}{g}{w}{u}"
+            or result != "target creature gets +1/+0 until end of turn for each creature you control "
+                         "and can't be blocked this turn."):
+        return None
+    payment = fixed_effect_payment_spec(offer.removeprefix("you may ").upper())
+    if payment is None:
+        return None
+    result = _payment_result(payment, attack_count_evasion_child())
+    return (ATTACK_COUNT_EVASION_TEMPLATE, *result[1:]) if result is not None else None
+
+
 def bound_energy_attack_angel_result(binding, text):
     from ..rules.reflexive_payment_shapes import (
         BOUND_ENERGY_ATTACK_ANGEL_MECHANICS, BOUND_ENERGY_ATTACK_ANGEL_TEMPLATE, bound_energy_attack_angel_child,

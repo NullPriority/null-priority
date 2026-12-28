@@ -479,6 +479,12 @@ def bind_semantic_program_runtime(
     # Use the independent shape-derived minimum, never the caller's declarations.
     if blocker := day_night_toggle_profile_blocker(program.event, required, profile):
         blockers.add(blocker)
+    if profile != "commander_review":
+        from ..rules.target_player_sequences import comparison_profile_blocker
+
+        template = (getattr(program, "provenance", None) or {}).get("template_id")
+        if blocker := comparison_profile_blocker(program.target_schema, profile, template=template):
+            blockers.add(blocker)
     _add_program_specific_dependencies(program, required, blockers)
     from ..rules.recruit import recruit_program_dependencies
     try:

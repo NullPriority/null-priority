@@ -1195,6 +1195,10 @@ class TargetSelectionOwnerMixin:
             source_ref=source_ref,
             acting_source=acting_source,
         )
+        if announcing_targets and "activation_opponent_comparison" in schema:
+            from ..rules.target_player_sequences import filter_compared_opponents
+
+            filter_compared_opponents(self, controller, schema, candidates)
         if plan.shared_permanent_type_pair is not None:
             candidates = shared_type_pair_candidates(self, plan.shared_permanent_type_pair, candidates)
         if not self._target_plan_feasible(plan, candidates):
@@ -1372,6 +1376,10 @@ class TargetSelectionOwnerMixin:
                 acting_source=acting_source,
                 record_optimization=record_optimization,
             )
+            if announcing_targets and "activation_opponent_comparison" in schema:
+                from ..rules.target_player_sequences import filter_compared_opponents
+
+                filter_compared_opponents(self, controller, schema, candidates)
             if lookup is not plan:
                 for group in plan.groups:
                     if group not in lookup.groups:

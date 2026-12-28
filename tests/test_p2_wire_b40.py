@@ -12,8 +12,6 @@ PRIMORDIAL_MIST_CAPABILITY = 'permanent.manifest.end_step_optional_and_exile_pla
 PRIMORDIAL_MIST_CAPS = ('keyword_action.manifest.card', 'permanent.exile.effect', 'permanent.manifest.end_step_optional_and_exile_play', 'trigger.placement.apnap', 'zone.change.destination_replacement')
 PROFESSOR_HOJO_CAPABILITY = 'creature.activated_target.first_discount_and_once_turn_draw'
 PROFESSOR_HOJO_CAPS = ('creature.activated_target.first_discount_and_once_turn_draw', 'trigger.placement.apnap')
-PROGENITORS_ICON_CAPABILITY = 'artifact.chosen_type.next_spell_flash_grant'
-PROGENITORS_ICON_CAPS = ('artifact.chosen_type.next_spell_flash_grant', 'casting.permission.classic_flash_cleanup')
 REAPERS_SCYTHE_CAPABILITY = 'equipment.end_step.soul_counter_per_player_life_loss'
 REAPERS_SCYTHE_CAPS = ('equipment.end_step.soul_counter_per_player_life_loss', 'trigger.placement.apnap')
 REEF_WORM_CAPABILITY = 'trigger.death.token_chain_fish_whale_kraken'
@@ -25,7 +23,6 @@ REJOIN_THE_FIGHT_CAPS = ('spell.mill.opponent_distinct_graveyard_creature_return
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_b40 import (
-    FAMILY_CARDS,
     ManifestedPermanent,
     activate_primordial_mist_exile,
     activate_progenitors_icon_flash,
@@ -64,11 +61,6 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         "Professor Hojo",
         PROFESSOR_HOJO_CAPABILITY,
         tuple(c for c in PROFESSOR_HOJO_CAPS if c != PROFESSOR_HOJO_CAPABILITY),
-    ),
-    (
-        "Progenitor's Icon",
-        PROGENITORS_ICON_CAPABILITY,
-        tuple(c for c in PROGENITORS_ICON_CAPS if c != PROGENITORS_ICON_CAPABILITY),
     ),
     (
         "Reaper's Scythe",
@@ -123,7 +115,7 @@ class P2WireB40CompilerTests(unittest.TestCase):
     def test_p2_wire_b40_handlers_auto_discovered(self) -> None:
         handlers = [h for h in discover_p2_face_handlers(refresh=True) if h.source == "p2_wire_b40"]
         claimed = {name for h in handlers for name in h.face_names}
-        self.assertEqual(claimed, set(FAMILY_CARDS))
+        self.assertEqual(claimed, {name for name, _, _ in _WIRED_CAP_SPECS})
 
     def test_p2_wire_b40_all_cards_exact_with_caps(self) -> None:
         for card_name, cap_id, _ in _WIRED_CAP_SPECS:
@@ -190,8 +182,8 @@ class P2WireB40CompilerTests(unittest.TestCase):
         self.assertEqual(len(icon_nodes), 3)
         self.assertEqual(icon_nodes[0].template_id, "intrinsic-entry-designation-v1")
         self.assertEqual(icon_nodes[1].template_id, "activated-mana-fixed-output-v1")
-        self.assertEqual(icon_nodes[2].template_id, "p2-b40-progenitors-icon-flash-grant-v1")
-        self.assertFalse(icon_nodes[2].lowerable)
+        self.assertTrue(icon_nodes[2].lowerable)
+        self.assertEqual("next_chosen_type", icon_nodes[2].effects[0]["temporary_cast_timing"])
 
         scythe_card = self.db.lookup("Reaper's Scythe")
         scythe_ir = compile_oracle_card(

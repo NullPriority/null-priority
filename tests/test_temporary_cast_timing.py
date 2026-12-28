@@ -3,6 +3,7 @@
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
+import json
 import unittest
 from unittest.mock import patch
 
@@ -38,12 +39,31 @@ class TemporaryCastTimingTests(unittest.TestCase):
     action = native.EventSpellCopyNativeTests.action
     finish = native.EventSpellCopyNativeTests.finish
 
-    setUpClass = native_fixture.native_database_setup(
-        filename='temporary-cast-timing.sqlite3',
-        sources=('bound-effect-program-cards.json', 'event-spell-copy-cards.json', 'temporary-cast-timing-cards.json'),
-        deck_name='Temporary cast timing',
-        land='Generic Bound Plains',
-    )
+    @classmethod
+    def setUpClass(cls):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from common import ROOT
+        from fixture_db_support import write_fixture_card_subset
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        sources = [fixtures / name for name in (
+            "bound-effect-program-cards.json", "event-spell-copy-cards.json", "temporary-cast-timing-cards.json",
+        )]
+        for filename, name in (
+            ("characteristic-query-union-cards.json", "Universal Automaton"),
+            ("shared-type-library-cards.json", "Maskwood Nexus"),
+            ("qualified-return-cost-cards.json", "Ghostly Flicker"),
+            ("fixed-triggered-mana-cards.json", "Mishra's Workshop"),
+        ):
+            sources.append(write_fixture_card_subset(fixtures, folder, filename, {name}))
+        path = folder / "temporary-cast-timing.sqlite3"
+        build_fixture_database(sources, path)
+        native_fixture.finish_native_database(cls, path, deck_name="Temporary cast timing", land="Generic Bound Plains")
 
     tearDownClass = native_database_teardown()
 
@@ -81,6 +101,338 @@ class TemporaryCastTimingTests(unittest.TestCase):
         with patch("quorune.compiler.temporary_player_rule_templates._temporary_cast_timing_template", return_value=None):
             changed = replace(record, oracle_id="temporary-cast-timing-mutation-probe")
             self.assertNotEqual("exact", compile_oracle_card(changed, **options).status)
+
+    def _tap_modes(self, session, source):
+        self.priority(session, "A")
+        rows = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        modes = [row for row in rows if row.get("source") == source.ref and row.get("action") == "activate"]
+        mana, = [row for row in modes if row.get("mana_ability")]
+        timing, = [row for row in modes if not row.get("mana_ability")]
+        self.assertNotEqual(mana["id"], timing["id"])
+        return mana["id"], timing["id"]
+
+    def test_chosen_type_activation_uses_retained_entry_choice_after_source_removal(self):
+        session = self.session(70208101)
+        engine = session.engine
+        source = self.add(engine, "Progenitor's Icon", zone="hand")
+        bear = self.add(engine, "Grizzly Bears", zone="hand", ref="chosen-bear")
+        later = self.add(engine, "Grizzly Bears", zone="hand", ref="private-later-bear")
+        baloth = self.add(engine, "Durkwood Baloth", zone="hand")
+        destroy = self.add(engine, "Disenchant", seat="B", zone="hand")
+        bolt = self.add(engine, "Lightning Bolt", seat="B", zone="hand")
+        session.state.players["B"].mana_pool.update({"C": 1, "W": 1, "R": 1})
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 12, "G": 4})
+        self.cast_for(session, "A", source, reserve={"G": 4})
+        self.assertEqual("replacement.order", self.resolve(session).kind)
+        session = self.replay(session, load=True)
+        options = session.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        selected, = [option["id"] for option in options if option["id"].endswith(":bear")]
+        response = {"action_id": "choose", "choices": {"replacement": selected}}
+        assert_rejected_action_preserves_state_hash(self, session, "pilot:B", response)
+        scenario.accepted_action(self, session.act, "pilot:A", response)
+        self.assertEqual("bear", session.state.cards[source.object_id].annotations["chosen_creature_type"])
+        _, timing = self._tap_modes(session, source)
+        scenario.accepted_action(self, session.act, "pilot:A", {"action_id": timing, "pay": "auto"})
+        self.assertTrue(session.state.cards[source.object_id].tapped)
+        self.assertEqual("activated_ability", session.state.stack[-1].kind)
+        self.assertNotIn(TEMPORARY_CAST_TIMING_FIELD, session.state.players["A"].stats)
+        self.cast_for(session, "B", destroy, [source.ref], reserve={"R": 1})
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual("graveyard", session.state.cards[source.object_id].zone)
+        self.cast_for(session, "B", bolt, ["D"])
+        self.assertIsNone(self.offer(session, "A", baloth, "cast"))
+        self.assertIsNotNone(self.offer(session, "A", bear, "cast"))
+        self.assertNotIn(later.ref, json.dumps(session.packet("pilot:B", full=True)))
+        assert_rejected_action_preserves_state_hash(
+            self, session, "pilot:A", {"action_id": "cast:" + bear.ref, "pay": "manual", "payment": {}},
+        )
+        self.assertIsNotNone(self.offer(session, "A", bear, "cast"))
+        self.cast_for(session, "A", bear, reserve={"G": 1})
+        self.assertNotIn(TEMPORARY_CAST_TIMING_FIELD, session.state.players["A"].stats)
+        self.assertIsNone(self.offer(session, "A", later, "cast"))
+        self.assertIsNone(self.resolve(session))
+        self.replay(session, load=True)
+
+    def test_chosen_type_timing_regular_cast_consumes_matching_grants_only(self):
+        session = self.session(70208102)
+        engine = session.engine
+        sources = []
+        for index, subtype in enumerate(("bear", "bear", "beast")):
+            source = self.add(engine, "Progenitor's Icon", ref=f"timing-provider-{index}")
+            source.annotations["chosen_creature_type"] = subtype
+            sources.append(source)
+        first = self.add(engine, "Grizzly Bears", zone="hand", ref="ordinary-bear")
+        second = self.add(engine, "Grizzly Bears", zone="hand", ref="second-bear")
+        other = self.add(engine, "Durkwood Baloth", zone="hand")
+        bolt = self.add(engine, "Lightning Bolt", seat="B", zone="hand")
+        unrelated = self.add(engine, "Lightning Bolt", zone="hand", ref="unrelated-bolt")
+        session.state.players["B"].mana_pool["R"] = 1
+        scenario.prepare_checkpoint(self, session, *sources, mana={"C": 8, "G": 4, "R": 1})
+        for source in sources:
+            _, timing = self._tap_modes(session, source)
+            scenario.accepted_action(self, session.act, "pilot:A", {"action_id": timing})
+            self.assertIsNone(self.resolve(session))
+        self.cast_for(session, "A", unrelated, ["D"])
+        self.assertIsNotNone(self.offer(session, "A", first, "cast"))
+        self.assertIsNone(self.resolve(session))
+        self.cast_for(session, "A", first, reserve={"G": 3})
+        self.assertIsNone(self.resolve(session))
+        self.cast_for(session, "B", bolt, ["C"])
+        self.assertIsNone(self.offer(session, "A", second, "cast"))
+        self.assertIsNotNone(self.offer(session, "A", other, "cast"))
+        self.assertIsNone(self.resolve(session))
+        turn = session.state.turn_sequence
+        self.until(session, lambda game: game.state.turn_sequence > turn and game.state.pending_decision is not None)
+        self.assertNotIn(TEMPORARY_CAST_TIMING_FIELD, session.state.players["A"].stats)
+        self.until(session, lambda game: game.state.active_player == "A" and game.state.phase == "precombat_main"
+                   and game.state.pending_decision is not None and game.state.pending_decision.kind == "priority")
+        self.assertFalse(session.state.cards[sources[0].object_id].tapped)
+        _, timing = self._tap_modes(session, sources[0])
+        scenario.accepted_action(self, session.act, "pilot:A", {"action_id": timing})
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual(["next_chosen_type:bear"], session.state.players["A"].stats[TEMPORARY_CAST_TIMING_FIELD]["scopes"])
+        self.replay(session, load=True)
+
+    def test_chosen_type_unset_timing_does_nothing_but_mana_still_works(self):
+        for index, color in enumerate("WUBRG"):
+            with self.subTest(color=color):
+                session = self.session(70208110 + index)
+                engine = session.engine
+                mana_source = self.add(engine, "Progenitor's Icon", ref="mana-source")
+                absent = self.add(engine, "Progenitor's Icon", ref="unset-source")
+                bear = self.add(engine, "Grizzly Bears", zone="hand")
+                scenario.prepare_checkpoint(self, session, mana_source, absent, active="B", mana={"G": 1, "C": 1})
+                _, timing = self._tap_modes(session, absent)
+                scenario.accepted_action(self, session.act, "pilot:A", {"action_id": timing})
+                self.assertIsNone(self.resolve(session))
+                self.assertTrue(session.state.cards[absent.object_id].tapped)
+                self.assertNotIn(TEMPORARY_CAST_TIMING_FIELD, session.state.players["A"].stats)
+                self.assertIsNone(self.offer(session, "A", bear, "cast"))
+                mana, other = self._tap_modes(session, mana_source)
+                before = session.state.players["A"].mana_pool.get(color, 0)
+                scenario.accepted_action(self, session.act, "pilot:A", {"action_id": mana, "mana_choice": color})
+                self.assertFalse(session.state.stack)
+                self.assertEqual(before + 1, session.state.players["A"].mana_pool[color])
+                self.assertTrue(session.state.cards[mana_source.object_id].tapped)
+                assert_rejected_action_preserves_state_hash(self, session, "pilot:A", {"action_id": other})
+                self.replay(session, load=True)
+
+    def test_chosen_type_changeling_consumes_each_matching_grant(self):
+        game = self.session(70208201)
+        sources = []
+        for index, choice in enumerate(("bear", "elf")):
+            source = self.add(game.engine, "Progenitor's Icon", ref=f"provider-{index}")
+            source.annotations["chosen_creature_type"] = choice
+            sources.append(source)
+        changeling = self.add(game.engine, "Universal Automaton", zone="hand")
+        other = self.add(game.engine, "Grizzly Bears", zone="hand")
+        game.state.config.semantic_policy = "trusted_only"
+        scenario.prepare_checkpoint(self, game, *sources, changeling, active="B", mana={"C": 3, "G": 1})
+        self.assertIsNone(self.offer(game, "A", changeling, "cast"))
+        for source in sources:
+            _, timing = self._tap_modes(game, source)
+            scenario.accepted_action(self, game.act, "pilot:A", {"action_id": timing})
+            self.assertIsNone(self.resolve(game))
+        self.assertEqual(["next_chosen_type:bear", "next_chosen_type:elf"],
+                         game.state.players["A"].stats[TEMPORARY_CAST_TIMING_FIELD]["scopes"])
+        self.assertIsNotNone(self.offer(game, "A", changeling, "cast"))
+        self.cast_for(game, "A", changeling, reserve={"G": 1})
+        spell, = game.state.stack
+        self.assertEqual(changeling.object_id, spell.card_object_id)
+        self.assertTrue({"bear", "elf"} <= game.engine._effective_type_parts(game.state.cards[changeling.object_id])[1])
+        self.assertNotIn(TEMPORARY_CAST_TIMING_FIELD, game.state.players["A"].stats)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.offer(game, "A", other, "cast"))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[changeling.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_chosen_type_cast_consumes_the_effective_stack_type_before_a_response(self):
+        from inherited_composition_fixture import InheritedNativeFixture
+
+        game = self.session(70208202)
+        source = self.add(game.engine, "Progenitor's Icon")
+        source.annotations["chosen_creature_type"] = "elf"
+        nexus = self.add(game.engine, "Maskwood Nexus")
+        bear = self.add(game.engine, "Grizzly Bears", zone="hand")
+        remove = self.add(game.engine, "Disenchant", seat="B", zone="hand")
+        game.state.players["B"].mana_pool.update({"C": 1, "W": 1})
+        game.state.config.semantic_policy = "trusted_only"
+        scenario.prepare_checkpoint(self, game, source, nexus, bear, remove, active="B", mana={"C": 1, "G": 1})
+        self.assertIsNone(self.offer(game, "A", bear, "cast"))
+        _, timing = self._tap_modes(game, source)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": timing})
+        self.assertIsNone(self.resolve(game))
+        self.cast_for(game, "A", bear)
+        spell, = game.state.stack
+        self.assertEqual(bear.object_id, spell.card_object_id)
+        self.assertIn("elf", game.engine._effective_type_parts(game.state.cards[bear.object_id])[1])
+        self.assertNotIn(TEMPORARY_CAST_TIMING_FIELD, game.state.players["A"].stats)
+        self.cast_for(game, "B", remove, [nexus.ref])
+        game = self.replay(game, load=True)
+        InheritedNativeFixture.resolve_top(self, game)
+        self.assertEqual("graveyard", game.state.cards[nexus.object_id].zone)
+        self.assertEqual(spell.ref, game.state.stack[-1].ref)
+        current = game.state.cards[bear.object_id]
+        self.assertEqual("stack", current.zone)
+        self.assertEqual({"bear"}, game.engine._effective_type_parts(current)[1])
+        self.assertNotIn(TEMPORARY_CAST_TIMING_FIELD, game.state.players["A"].stats)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[bear.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_chosen_type_timing_cannot_spend_artifact_mana_on_a_bear(self):
+        game = self.session(70208203)
+        source = self.add(game.engine, "Progenitor's Icon")
+        source.annotations["chosen_creature_type"] = "bear"
+        workshop = self.add(game.engine, "Mishra's Workshop")
+        plains = self.add(game.engine, "Generic Bound Plains")
+        bear = self.add(game.engine, "Grizzly Bears", zone="hand")
+        game.state.config.semantic_policy = "trusted_only"
+        scenario.prepare_checkpoint(self, game, source, workshop, bear, active="B", mana={"G": 1})
+        _, timing = self._tap_modes(game, source)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": timing})
+        self.assertIsNone(self.resolve(game))
+        action = self.offer(game, "A", bear, "cast")
+        self.assertIsNotNone(action)
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {
+            "action_id": action["id"], "pay": "manual", "payment": {"C": 1, "G": 1},
+            "mana": [{"source": workshop.ref, "bundle": {"C": 3}}],
+        })
+        self.assertFalse(game.state.cards[workshop.object_id].tapped)
+        self.assertIn(TEMPORARY_CAST_TIMING_FIELD, game.state.players["A"].stats)
+        game = self.replay(game, load=True)
+        self.cast_for(game, "A", bear)
+        self.assertTrue(game.state.cards[plains.object_id].tapped)
+        self.assertFalse(game.state.cards[workshop.object_id].tapped)
+        self.assertNotIn(TEMPORARY_CAST_TIMING_FIELD, game.state.players["A"].stats)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[bear.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_chosen_type_old_activation_keeps_its_choice_after_flicker(self):
+        game = self.session(70208204)
+        source = self.add(game.engine, "Progenitor's Icon")
+        source.annotations["chosen_creature_type"] = "bear"
+        plains = self.add(game.engine, "Generic Bound Plains")
+        flicker = self.add(game.engine, "Ghostly Flicker", zone="hand")
+        bear = self.add(game.engine, "Grizzly Bears", zone="hand")
+        beast = self.add(game.engine, "Durkwood Baloth", zone="hand")
+        game.state.config.semantic_policy = "trusted_only"
+        scenario.prepare_checkpoint(self, game, source, flicker, active="B", mana={"C": 10, "U": 1, "G": 3})
+        original = source.logical_object_id
+        _, timing = self._tap_modes(game, source)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": timing})
+        activation, = game.state.stack
+        self.assertEqual(original, activation.context["source_logical_object_id"])
+        self.cast_for(game, "A", flicker, [source.ref, plains.ref], reserve={"G": 3})
+        self.assertEqual("replacement.order", self.resolve(game).kind)
+        game = self.replay(game, load=True)
+        options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        choice, = [row["id"] for row in options if row["id"].endswith(":beast")]
+        scenario.accepted_action(self, game.act, "pilot:A", {
+            "action_id": "choose", "choices": {"replacement": choice},
+        })
+        self.assertIsNone(self.resolve(game))
+        current = game.state.cards[source.object_id]
+        self.assertNotEqual(original, current.logical_object_id)
+        self.assertEqual("beast", current.annotations["chosen_creature_type"])
+        self.assertEqual(["next_chosen_type:bear"],
+                         game.state.players["A"].stats[TEMPORARY_CAST_TIMING_FIELD]["scopes"])
+        self.assertIsNone(self.offer(game, "A", beast, "cast"))
+        self.assertIsNotNone(self.offer(game, "A", bear, "cast"))
+        _, new_timing = self._tap_modes(game, current)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": new_timing})
+        self.assertIsNone(self.resolve(game))
+        self.cast_for(game, "A", bear, reserve={"G": 2})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(["next_chosen_type:beast"],
+                         game.state.players["A"].stats[TEMPORARY_CAST_TIMING_FIELD]["scopes"])
+        self.assertIsNotNone(self.offer(game, "A", beast, "cast"))
+        self.replay(game, load=True)
+
+    def test_chosen_type_unused_permission_expires_before_the_next_turn(self):
+        from common import pass_current
+
+        game = self.session(70208205)
+        source = self.add(game.engine, "Progenitor's Icon")
+        source.annotations["chosen_creature_type"] = "bear"
+        bear = self.add(game.engine, "Grizzly Bears", zone="hand")
+        self.add(game.engine, "Generic Bound Plains")
+        self.add(game.engine, "Forest")
+        game.state.config.semantic_policy = "trusted_only"
+        scenario.prepare_checkpoint(self, game, source, bear, active="B")
+        turn = game.state.turn_sequence
+        _, timing = self._tap_modes(game, source)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": timing})
+        self.assertIsNone(self.resolve(game))
+        self.assertIsNotNone(self.offer(game, "A", bear, "cast"))
+        game = self.replay(game, load=True)
+        for _ in range(100):
+            game.engine.pump()
+            if game.state.turn_sequence != turn:
+                break
+            if game.state.pending_decision.kind == "combat.attackers":
+                scenario.accepted_action(self, game.act, game.pending_principals()[0],
+                                         {"action_id": "attack", "attackers": {}})
+            else:
+                self.assertEqual("priority", game.state.pending_decision.kind)
+                pass_current(game)
+        self.assertGreater(game.state.turn_sequence, turn)
+        self.assertNotIn(TEMPORARY_CAST_TIMING_FIELD, game.state.players["A"].stats)
+        self.assertIsNone(self.offer(game, "A", bear, "cast"))
+        self.replay(game, load=True)
+
+    def test_chosen_type_runtime_requires_both_entry_and_timing_authority(self):
+        session = self.session(70208103)
+        source = self.add(session.engine, "Progenitor's Icon")
+        self.assert_closed(session, source)
+        program, = [p for p in session.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if TEMPORARY_CAST_TIMING_CAPABILITY in p.capability_dependencies]
+        for capability in (TEMPORARY_CAST_TIMING_CAPABILITY, "zone.entry.public_designation"):
+            with self.subTest(capability=capability):
+                deps = tuple(cap for cap in program.capability_dependencies if cap != capability)
+                changed = replace(program, capability_dependencies=deps,
+                                  capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+                bound = bind_semantic_program_runtime(changed, capability_registry=self.registry,
+                                                      profile="commander_review")
+                self.assertFalse(bound["strict"])
+                self.assertIn("capability:undeclared_runtime_dependency:" + capability, bound["blockers"])
+
+    def test_chosen_type_spell_scope_preserves_kindred_and_rejects_unlinked_or_forged_choices(self):
+        from fixture_db_support import assert_selected_card_matches_fixture
+
+        assert_selected_card_matches_fixture(self, "Progenitor's Icon")
+        from quorune.rules.temporary_cast_timing import ChosenTypeTiming, chosen_type_timing_instruction
+
+        record = self.db.lookup("Progenitor's Icon")
+        self.assertEqual("747f6d0f-3c10-4fef-b7ae-f578c8964ab5", record.oracle_id)
+        self.assertEqual(["If Progenitor's Icon is somehow on the battlefield without a chosen type, "
+                          "its last ability won't do anything."], [row.comment for row in self.db.rulings(record)])
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(record, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        entry, mana, activation = ir.faces[0].nodes
+        self.assertEqual(("intrinsic-entry-designation-v1", "activated-mana-fixed-output-v1"),
+                         (entry.template_id, mana.template_id))
+        self.assertEqual(record.oracle_text.splitlines(), [node.text for node in (entry, mana, activation)])
+        self.assertEqual("activate", activation.event)
+        self.assertIn("zone.entry.public_designation", activation.capability_dependencies)
+        self.assertIn(TEMPORARY_CAST_TIMING_CAPABILITY, activation.capability_dependencies)
+        for text in (record.oracle_text.splitlines()[-1], record.oracle_text.replace("creature type", "color"),
+                     record.oracle_text.replace("this turn", "next turn")):
+            altered = replace(record, oracle_id="unlinked-timing-probe", oracle_text=text)
+            self.assertNotEqual("exact", compile_oracle_card(altered, **options).status)
+        effect = chosen_type_timing_instruction()
+        self.assertIs(TemporaryCastTimingScope.NEXT_CHOSEN_TYPE, temporary_cast_timing_effect_scope(effect))
+        for forged in ({"schema_version": 1}, {"predicate": "bear"}, {"player": "A"}, {"subtype": "elf"}):
+            with self.assertRaises(ValueError):
+                temporary_cast_timing_effect_scope({**effect, **forged})
+        self.assertTrue(ChosenTypeTiming("elf").matches("Kindred Enchantment — Elf"))
+        self.assertTrue(ChosenTypeTiming("elf").matches("Artifact Creature — Elf Warrior"))
+        self.assertFalse(ChosenTypeTiming("dryad").matches("Land Creature — Forest Dryad"))
+        with self.assertRaises(ValueError):
+            ChosenTypeTiming("vehicle")
 
     def test_quicken_suspends_without_consumption_and_normal_cast_exhausts_both_grants(self):
         session = self.session(70208002)

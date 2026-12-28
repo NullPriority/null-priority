@@ -1027,49 +1027,6 @@
       "source": "p2_wire_sa_22"
     },
     {
-      "handler_id": "sa-22-helmut-zemo-mastermind",
-      "card_name": "Helmut Zemo, Mastermind",
-      "face_name": "Helmut Zemo, Mastermind",
-      "expected_node_count": 1,
-      "nodes": [
-        {
-          "match": {
-            "equals": "Whenever Helmut Zemo attacks, you may cast target instant or sorcery card with mana value less than or equal to his power from your graveyard. If that spell would be put into your graveyard, exile it instead. If you cast a spell this way, put a +1/+1 counter on Helmut Zemo."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "creature.attacks",
-          "template_id": "p2-sa-22-helmut-zemo-attack-v1",
-          "effects": [
-            {
-              "op": "p2_sa_22_helmut_zemo_attack_trigger",
-              "p2_sa_22_version": 1
-            }
-          ],
-          "mechanics": [
-            "p2-sa-22-helmut-zemo-graveyard-cast-exile-rider",
-            "cr-601-3-permission-to-cast",
-            "cr-614-1a-exile-instead"
-          ],
-          "capability_deps": [
-            "counter.producer.fixed_effect",
-            "trigger.attack.graveyard_cast_mv_le_power_exile_rider_counter",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap"
-          ],
-          "lowerable": false,
-          "reason": "Helmut Zemo, Mastermind requires attack-triggered permission to cast a targeted instant or sorcery with MV <= power from graveyard, exile rider, and a +1/+1 counter if cast.",
-          "node_index": 0,
-          "preserve_fields": [
-            "cost",
-            "event_condition",
-            "target_schema"
-          ]
-        }
-      ],
-      "source": "p2_wire_sa_22"
-    },
-    {
       "handler_id": "sa-22-hercules-olympian-hero",
       "card_name": "Hercules, Olympian Hero",
       "face_name": "Hercules, Olympian Hero",
@@ -1226,54 +1183,6 @@
         }
       ],
       "source": "p2_wire_sa_22"
-    },
-    {
-      "handler_id": "sa-23-invisible-woman",
-      "card_name": "Invisible Woman",
-      "face_name": "Invisible Woman",
-      "expected_node_count": 2,
-      "require_siblings_exact": true,
-      "nodes": [
-        {
-          "match": {
-            "equals": "Whenever you attack, you may pay {R}{G}{W}{U}. When you do, target creature gets +1/+0 until end of turn for each creature you control and can't be blocked this turn."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "player.attacks",
-          "template_id": "p2-sa-23-invisible-woman-attack-v1",
-          "effects": [
-            {
-              "op": "p2_sa_23_invisible_woman_attack",
-              "p2_sa_23_version": 1
-            }
-          ],
-          "mechanics": [
-            "p2-sa-23-invisible-woman-reflexive-pump-unblockable",
-            "cr-509-1b-cant-be-blocked",
-            "cr-603-12-reflexive-triggered-ability",
-            "cr-611-2c-locked-value"
-          ],
-          "capability_deps": [
-            "trigger.attack.optional_pay_rgwu_reflexive_pump_unblockable",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap"
-          ],
-          "lowerable": false,
-          "reason": "Invisible Woman requires an optional {R}{G}{W}{U} attack payment with a reflexive trigger granting +X/+0 and unblockable until end of turn.",
-          "node_index": 1,
-          "preserve_fields": [
-            "cost",
-            "target_schema"
-          ],
-          "event_condition": {
-            "field": "player",
-            "op": "eq",
-            "value": "$source.controller"
-          }
-        }
-      ],
-      "source": "p2_wire_sa_23"
     },
     {
       "handler_id": "sa-23-jocasta-automaton-avenger",

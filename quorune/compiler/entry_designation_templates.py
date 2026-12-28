@@ -70,7 +70,7 @@ def scope_entry_designation_faces(
         from .entry_pay_life_counters import linked_life_face_nodes
         face = linked_life_face_nodes(face)
         face = _scope_chosen_entry_token_copy(_scope_entry_number_cast_pair(face))
-        face = _scope_anchor_choices(face)
+        face = _scope_chosen_type_timing(_scope_anchor_choices(face))
         duplicates = _colliding_designations(
             descriptor["designation"]
             for node in face.nodes
@@ -338,6 +338,25 @@ def _scope_resolving_land_name(face: OracleFaceIR) -> OracleFaceIR:
         replace(node, runtime_coverage=(*node.runtime_coverage, MECHANIC))
         if node in restrictions and node.exact else node for node in scoped.nodes
     ))
+
+
+def _scope_chosen_type_timing(face):
+    from ..rules.temporary_cast_timing import chosen_type_timing_instruction
+
+    instruction = chosen_type_timing_instruction()
+    consumers = [node for node in face.nodes if instruction in node.effects]
+    if not consumers:
+        return face
+    choices = [node for node in face.nodes for descriptor in node.handlers
+               if descriptor.get("handler_id") == ENTRY_DESIGNATION_HANDLER_ID
+               and descriptor.get("designation") == "creature_type"]
+    return _scope_linked_entry_pair(
+        face, choices, consumers,
+        complete=all(node.kind == "activated_ability" and node.active_zone == "battlefield"
+                     and len(node.effects) == 1 and node.target_schema is None for node in consumers),
+        reason="Next chosen-type spell timing requires a linked creature-type choice and a battlefield activation",
+        blocker="linked entry creature type ownership",
+    )
 
 
 def _scope_chosen_entry_token_copy(face):

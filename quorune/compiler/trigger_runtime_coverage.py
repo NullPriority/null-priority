@@ -72,9 +72,11 @@ def fixed_typed_result_requires_current_ability(binding, template, required):
         DECLARED_ATTACK_DAMAGE_TEMPLATE, OPPONENT_DEATH_EXILE_COUNTER_TEMPLATE,
     }:
         return True
-    from ..rules.reflexive_payment_shapes import BOUND_DISCARD_DEFENDER_STAT_TEMPLATE, BOUND_ENERGY_ATTACK_ANGEL_TEMPLATE
+    from ..rules.reflexive_payment_shapes import (
+        ATTACK_COUNT_EVASION_TEMPLATE, BOUND_DISCARD_DEFENDER_STAT_TEMPLATE, BOUND_ENERGY_ATTACK_ANGEL_TEMPLATE,
+    )
 
-    if template in {BOUND_DISCARD_DEFENDER_STAT_TEMPLATE, BOUND_ENERGY_ATTACK_ANGEL_TEMPLATE}:
+    if template in {ATTACK_COUNT_EVASION_TEMPLATE, BOUND_DISCARD_DEFENDER_STAT_TEMPLATE, BOUND_ENERGY_ATTACK_ANGEL_TEMPLATE}:
         return True
     from ..rules.keep_three_sacrifice import KEEP_UP_TO_TWO_TEMPLATE
     from ..rules.combat_keyword_share import (

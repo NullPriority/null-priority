@@ -284,7 +284,8 @@ def _binding_reflexive_payment_fallback(binding, _allow_payment, body, card_name
     if result[0][0] is not None or not _allow_payment:
         return result
     from .reflexive_payment_templates import (
-        binding_aware_reflexive_payment_template, bound_discard_defender_stat_result, bound_energy_attack_angel_result,
+        binding_aware_reflexive_payment_template, bound_attack_count_evasion_result,
+        bound_discard_defender_stat_result, bound_energy_attack_angel_result,
     )
 
     from .entry_opponents_destroy_reflexive import entry_opponents_destroy_result
@@ -293,6 +294,8 @@ def _binding_reflexive_payment_fallback(binding, _allow_payment, body, card_name
         return entry
     if defender := bound_discard_defender_stat_result(binding, body):
         return defender, True
+    if evasion := bound_attack_count_evasion_result(binding, body):
+        return evasion, True
     if angel := bound_energy_attack_angel_result(binding, body):
         return angel, True
     return binding_aware_reflexive_payment_template(

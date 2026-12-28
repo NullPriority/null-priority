@@ -12996,6 +12996,24 @@
       "source": "wotc"
     },
     {
+      "comment": "An effect that changes a permanent’s colors overwrites all its old colors unless it specifically says “in addition to its other colors.” For example, after Cerulean Wisps resolves, the affected creature will just be blue. It doesn’t matter what colors it used to be (even if, for example, it used to be blue and black).",
+      "oracle_id": "db951ec2-d751-479d-af1f-885d3cf50027",
+      "published_at": "2008-05-01",
+      "source": "wotc"
+    },
+    {
+      "comment": "Colorless is not a color.",
+      "oracle_id": "db951ec2-d751-479d-af1f-885d3cf50027",
+      "published_at": "2008-05-01",
+      "source": "wotc"
+    },
+    {
+      "comment": "Changing a permanent’s color won’t change its text. If you turn Wilt-Leaf Liege blue, it will still affect green creatures and white creatures.",
+      "oracle_id": "db951ec2-d751-479d-af1f-885d3cf50027",
+      "published_at": "2008-05-01",
+      "source": "wotc"
+    },
+    {
       "comment": "If you activate this multiple times in a row so the stack has more than one of this ability on it, the abilities will still resolve even if Goblin Festival leaves the battlefield or leaves your control before they resolve. For example, if activate the ability twice, and after the first flip you lose control of it because you lost the toss, or it leaves the battlefield, then you still flip for the second ability.",
       "oracle_id": "de21b90f-a268-46d6-b977-d5b0856176f3",
       "published_at": "2004-10-04",

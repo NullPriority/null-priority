@@ -286,3 +286,29 @@ def write_fixture_card_subset(
     path = Path(folder) / basename
     path.write_text(json.dumps(data), encoding="utf-8")
     return path
+
+
+def assert_selected_card_matches_fixture(test_case, name):
+    """Compare the exercised record and all rulings with the selected catalog, when provided."""
+    import os
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    from scripts.build_test_database import export_fixture
+    from scripts.compact_ci_dependencies import read_card_fixture
+
+    with TemporaryDirectory() as temp:
+        for key in ("MTG_CARD_DB", "QUORUNE_PINNED_CARD_DB"):
+            if source := os.environ.get(key):
+                selected = Path(temp) / (key + ".json")
+                export_fixture(Path(source), selected, deck_paths=[], extra_names=[name])
+                actual = read_card_fixture(selected)
+                from scripts.build_test_database import _card_payload
+
+                card = test_case.db.lookup(name, fuzzy=False)
+                test_case.assertEqual([_card_payload(card)], actual["cards"], key)
+                rulings = [
+                    {"oracle_id": row.oracle_id, "comment": row.comment, "source": row.source,
+                     "published_at": row.published_at}
+                    for row in test_case.db.rulings(card)
+                ]
+                test_case.assertCountEqual(rulings, actual["rulings"], key)

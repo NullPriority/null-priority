@@ -32,6 +32,57 @@ _BOUND_DISCARD_ATTACK_DEPS = (
 )
 
 
+ATTACK_COUNT_EVASION_CAPABILITY = "trigger.attack.optional_pay_rgwu_reflexive_pump_unblockable"
+ATTACK_COUNT_EVASION_TEMPLATE = "attack-reflexive-creature-count-unblockable-v1"
+
+
+def attack_count_evasion_child():
+    """One recipient, one count at child resolution, two effects expiring at cleanup."""
+    from ..characteristic_fragments import CharacteristicQuantityScope, CharacteristicQuantitySpec
+    from ..query_effect_amount_model import PublicQueryAmountSpec
+    from .temporary_declaration_restrictions import temporary_declaration_restriction
+
+    quantity = CharacteristicQuantitySpec(
+        CharacteristicQuantityScope.CONTROLLER_ZONE,
+        query=ObjectQuerySpec(zones=("battlefield",), types_all=("creature",)),
+    )
+    restriction = temporary_declaration_restriction("unblockable")
+    return ReflexiveTriggerProgram(
+        schema_version=BOUND_REFLEXIVE_PROGRAM_VERSION,
+        effects=(
+            {"op": "modify_stats_until_end_of_turn", "card": "$target.0",
+             "power": PublicQueryAmountSpec(quantity).to_dict(), "toughness": 0},
+            {"op": "grant_declaration_restriction_until_end_of_turn", "card": "$target.0",
+             "restriction": "unblockable"},
+        ),
+        target_schema={"zones": ["battlefield"], "categories": ["permanent"], "count": 1,
+                       "types_any": ["creature"]},
+        mechanic_ids=tuple(dict.fromkeys(("cr-115-targets", "cr-611-continuous-effects",
+                                          "public-query-effect-amount", *restriction.mechanics))),
+    )
+
+
+def _attack_count_evasion_capabilities(program):
+    if (len(program.effects) != 2 or program.effects[0].get("op") != "modify_stats_until_end_of_turn"
+            or program.effects[1].get("op") != "grant_declaration_restriction_until_end_of_turn"):
+        return ()
+    from ..query_effect_amount_model import public_query_amount_runtime_dependencies
+    from ..util import stable_json
+    from .node_capability_shapes import temporary_declaration_restriction_node_capabilities
+
+    if stable_json(program.to_dict()) != stable_json(attack_count_evasion_child().to_dict()):
+        return ()
+    restriction = temporary_declaration_restriction_node_capabilities(
+        effects=(thaw_value(program.effects[1]),), target_schema=thaw_value(program.target_schema),
+        mechanic_ids=program.mechanic_ids,
+    )
+    if not restriction:
+        return ()
+    return (ATTACK_COUNT_EVASION_CAPABILITY, "continuous.resolution.fixed_characteristics_until_end_of_turn",
+            "target.ability_source.current_or_lki", *restriction,
+            *public_query_amount_runtime_dependencies(program.effects[0]["power"]))
+
+
 BOUND_ENERGY_ATTACK_ANGEL_CAPABILITY = "trigger.reflexive.energy_attacking_angel_result"
 BOUND_ENERGY_ATTACK_ANGEL_TEMPLATE = "fixed-attack-energy-angel-reflexive-v1"
 BOUND_ENERGY_ATTACK_ANGEL_MECHANICS = ("cr-122-counters", "cr-115-targets", "flying", "cr-611-continuous-effects")
@@ -144,6 +195,12 @@ def reflexive_payment_parts(effect):
         raise ValueError('Reflexive payment mana identity changed')
     program = ReflexiveTriggerProgram.from_dict(effect['reflexive_program'])
     if program.schema_version == BOUND_REFLEXIVE_PROGRAM_VERSION:
+        if _attack_count_evasion_capabilities(program):
+            expected = FrozenMap({"GENERIC": 0, "W": 1, "U": 1, "B": 0, "R": 1, "G": 1, "C": 0})
+            if (payment != FixedEffectPaymentSpec("mana", requirements=expected)
+                    or not isinstance(effect["cost"], Mapping)
+                    or any(type(value) is not int for value in effect["cost"].values())):
+                raise ValueError("The creature-count evasion result requires its original four-color payment")
         if _bound_energy_attack_angel_capabilities(program) and (payment.kind != "energy" or payment.amount != 3):
             raise ValueError("The attacking Angel result requires its exact three-energy payment")
         defender_stats = is_discard_defender_stat_child(program)
@@ -211,6 +268,8 @@ def reflexive_program_capabilities(program):
                 "trigger.effect.fixed_event", "zone.discard.typed_cause", "target.ability_source.current_or_lki",
                 "target.revalidate_resolution", "continuous.resolution.fixed_characteristics_until_end_of_turn",
                 *public_query_amount_runtime_dependencies(program.effects[0]["power"]))
+    if evasion := _attack_count_evasion_capabilities(program):
+        return evasion
     if angel := _bound_energy_attack_angel_capabilities(program):
         return angel
     from .entry_opponents_destroy_reflexive import entry_opponents_destroy_child_capabilities
@@ -358,10 +417,12 @@ def validate_reflexive_paid_power_scope(effects, values, required_capabilities):
 def reflexive_payment_runtime_dependencies(program):
     """Independently bind the cost and later effect of a reflexive instruction."""
     effects = program.effects
-    defender_stats = BOUND_DISCARD_DEFENDER_STAT_CAPABILITY in getattr(program, "capability_dependencies", ())
+    dependencies = getattr(program, "capability_dependencies", ())
+    defender_stats = BOUND_DISCARD_DEFENDER_STAT_CAPABILITY in dependencies
+    attack_evasion = ATTACK_COUNT_EVASION_CAPABILITY in dependencies
     if not any(effect.get('op') == 'offer_optional_mana_payment' and effect.get('schema_version') == 4 for effect in effects):
-        if defender_stats:
-            raise ValueError("Defender stat authority lost its original reflexive payment")
+        if defender_stats or attack_evasion:
+            raise ValueError("Attack result authority lost its original reflexive payment")
         return ()
     owned = reflexive_payment_node_capabilities(
         effects=effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
@@ -393,14 +454,16 @@ def reflexive_payment_runtime_dependencies(program):
             or program.active_zone != 'battlefield' or program.handlers or program.cost_schema is not None
             or program.event_condition != {'field': 'controller', 'op': 'eq', 'value': '$source.controller'}):
         raise ValueError('A bound attack discard requires its original controller attack declaration')
-    if BOUND_ENERGY_ATTACK_ANGEL_CAPABILITY in owned:
+    if attack_evasion and ATTACK_COUNT_EVASION_CAPABILITY not in owned:
+        raise ValueError("Creature-count evasion requires the original reflexive child")
+    if {BOUND_ENERGY_ATTACK_ANGEL_CAPABILITY, ATTACK_COUNT_EVASION_CAPABILITY}.intersection(owned):
         from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 
         if ((program.event, program.active_zone) != ("creature.attacks", "battlefield")
                 or thaw_value(program.event_condition) != {"field": "controller", "op": "eq", "value": "$source.controller"}
                 or program.handlers or program.cost_schema is not None or program.trigger_limit is not None
                 or not {"one_or_more_event_batch", CURRENT_ABILITY_FRAGMENT_COVERAGE} <= set(program.coverage)):
-            raise ValueError("The attacking Angel result requires the original controller attack declaration")
+            raise ValueError("The paid result requires the original controller attack declaration")
     if payment.source_ref == GRANTING_ATTACHMENT_SACRIFICE_REF and (
         program.provenance.get('granted_only') is not True or program.event != 'creature.attacks'
         or program.event_condition != {'field': 'card', 'op': 'eq', 'value': '$source.ref'}

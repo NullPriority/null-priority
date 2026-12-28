@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
-from enum import StrEnum
-from typing import Any, TypeVar
+from typing import Any, Protocol, TypeVar
 
-ScopeT = TypeVar("ScopeT", bound=StrEnum)
+
+class _StoredScope(Protocol):
+    @property
+    def value(self) -> str: ...
+
+
+ScopeT = TypeVar("ScopeT", bound=_StoredScope)
 
 __all__ = [
     "card_by_id_or_ref",
@@ -20,13 +25,13 @@ __all__ = [
 
 def decode_enum_scopes(
     raw: Any,
-    scope_type: type[ScopeT],
+    scope_type: Callable[[str], ScopeT],
     *,
     error_message: str,
     require_sorted: bool = False,
     require_unique: bool = False,
 ) -> tuple[ScopeT, ...]:
-    """Validate and decode a non-empty sequence of ``StrEnum`` scope names."""
+    """Validate and decode a non-empty sequence of serialized scope names."""
     if not isinstance(raw, (list, tuple)) or not raw or any(type(value) is not str for value in raw):
         raise ValueError(error_message)
     if require_sorted:
@@ -64,7 +69,7 @@ def load_turn_scopes(
 def store_turn_scopes(
     stats: dict[str, Any],
     turn_sequence: int,
-    scopes: Iterable[StrEnum],
+    scopes: Iterable[_StoredScope],
     *,
     field: str,
     sort: bool = False,

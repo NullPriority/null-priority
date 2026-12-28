@@ -24,6 +24,7 @@ from ..rules.subtype_graveyard_play import FIELD as SUBTYPE_PLAY, subtype_play_p
 from ..selection.target_query import target_identity_matches_snapshot
 from ..targeted_graveyard_cast_model import (
     GRAVEYARD_CAST_CAPABILITY, GRAVEYARD_CAST_FIELDS, GRAVEYARD_CAST_OPERATION,
+    PAID_RELATIVE_CAST, PAID_RELATIVE_CAST_REWARD,
     GRAVEYARD_CAST_MAXIMUM, PAID_ATTACK_CAST, GraveyardCastIntent, graveyard_cast_options_fingerprint,
     is_bounded_graveyard_cast, validate_graveyard_cast_effect,
     FIRST_PAID_GRAVEYARD_CAST_FIELD, first_paid_graveyard_cast,
@@ -79,6 +80,9 @@ def _live_target(host, *, item, actor, effect):
     if (program is None or not host.semantic_program_is_current_trusted(program)
             or not any(row == {**effect, "card": "$target.0", "player": "$controller"} for row in program.effects)):
         raise GameRuleError("The current program does not authorize this graveyard cast")
+    if PAID_RELATIVE_CAST in effect and (
+            item.kind != "triggered_ability" or not targeted_graveyard_cast_runtime_dependencies(program)):
+        raise GameRuleError("The paid graveyard cast requires its original attack trigger")
     if OWNED_ENTRY_INSTANT_CAST_FIELD in effect and not type_line_has_card_type(
             host._effective_card_data(card)["type_line"], "instant"):
         raise GameRuleError("The original graveyard target must remain an owned instant card")
@@ -100,9 +104,15 @@ def _instant_or_sorcery(type_line):
     return any(type_line_has_card_type(type_line, card_type) for card_type in ("instant", "sorcery"))
 
 
+def _requires_payment(effect):
+    return (first_paid_graveyard_cast(effect) or any_type_paid_graveyard_cast(effect)
+            or PAID_ATTACK_CAST in effect or PAID_RELATIVE_CAST in effect)
+
+
 def _option_pairs(host, *, actor, card, effect):
     first_paid = first_paid_graveyard_cast(effect)
     any_type = any_type_paid_graveyard_cast(effect)
+    paid = _requires_payment(effect)
     if first_paid and public_history_query_value(host.state, actor, PublicHistoryQuerySpec("spell_cast")) != 0:
         return ()
     record = host.card_record(card)
@@ -126,7 +136,7 @@ def _option_pairs(host, *, actor, card, effect):
             resolving_graveyard_mana_permission(host, actor, card) if any_type else nullcontext()
         ):
             result = build_cast_offer(host, actor, card, face_name=face_name,
-                                      resolving_payment="paid" if first_paid or any_type else "free",
+                                      resolving_payment="paid" if paid else "free",
                                       resolving_origin="graveyard")
         if result.offer is None:
             continue
@@ -278,7 +288,7 @@ def execute_targeted_graveyard_cast(host, intent, *, assist_choice=None, assist_
     effect = thaw_value(intent.effect)
     first_paid = first_paid_graveyard_cast(effect)
     any_type = any_type_paid_graveyard_cast(effect)
-    paid = first_paid or any_type or PAID_ATTACK_CAST in effect
+    paid = _requires_payment(effect)
     if is_bounded_graveyard_cast(effect) or "per_opponent_cast" in effect:
         card, pairs = _bounded_cast_after_choice(host, item=item, actor=actor, effect=effect, intent=intent)
     else:
@@ -390,7 +400,7 @@ class TargetedGraveyardCastChoiceHandler:
                                             GRAVEYARD_CAST_MAXIMUM, FIRST_PAID_GRAVEYARD_CAST_FIELD,
                                             ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD, OWNED_ENTRY_INSTANT_CAST_FIELD,
                                             OWNED_TRIGGER_CAST_FIELD, SUBTYPE_PLAY, "per_opponent_cast",
-                                            DEFENDER_CAST, PAID_ATTACK_CAST, *_CONTINUATION_FIELDS)
+                                            DEFENDER_CAST, PAID_ATTACK_CAST, PAID_RELATIVE_CAST, *_CONTINUATION_FIELDS)
     private_data: tuple[str, ...] = ()
     projected_fields: tuple[str, ...] = ("prompt", "card", "cast_options", "legal_actions.choice_schema")
     mutation_path: tuple[str, ...] = ("GraveyardCastIntent", "commit_resolving_cast")
@@ -413,8 +423,7 @@ class TargetedGraveyardCastChoiceHandler:
         if card is None or not card.logical_object_id:
             raise SemanticChoiceError("The graveyard choice lost its target")
         return requested_preparation(
-            prompt=("Cast the targeted card and pay its costs?" if (
-                first_paid_graveyard_cast(effect) or any_type_paid_graveyard_cast(effect))
+            prompt=("Cast the targeted card and pay its costs?" if _requires_payment(effect)
                     else "Play the targeted card without paying its mana cost?" if SUBTYPE_PLAY in effect
                     else "Cast the targeted card without paying its mana cost?"),
             choice=CastOrDeclineChoice(options),
@@ -435,6 +444,8 @@ class TargetedGraveyardCastChoiceHandler:
             expected = (expected - {GRAVEYARD_CAST_MAXIMUM}) | {"per_opponent_cast"}
         if PAID_ATTACK_CAST in effect:
             expected = (expected - {GRAVEYARD_CAST_MAXIMUM}) | {PAID_ATTACK_CAST}
+        if not bounded and PAID_RELATIVE_CAST in effect:
+            expected = expected | {PAID_RELATIVE_CAST}
         if not bounded and first_paid_graveyard_cast(effect):
             expected = expected | {FIRST_PAID_GRAVEYARD_CAST_FIELD}
         if not bounded and any_type_paid_graveyard_cast(effect):
@@ -475,4 +486,8 @@ class TargetedGraveyardCastChoiceHandler:
             raise SemanticChoiceError(str(exc)) from exc
         if "per_opponent_cast" in effect:
             return intent_completion(intent=intent, prepend_effects=(FrozenMap(_instruction(effect)),))
+        if PAID_RELATIVE_CAST in effect:
+            # Queue the counter behind the committed cast and before priority.
+            # Resolve the original source incarnation again after paying costs.
+            return intent_completion(intent=intent, prepend_effects=(PAID_RELATIVE_CAST_REWARD,))
         return intent_completion(intent=intent)

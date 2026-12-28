@@ -1747,47 +1747,6 @@
       ]
     },
     {
-      "handler_id": "b40-progenitor-s-icon",
-      "card_name": "Progenitor's Icon",
-      "face_name": "Progenitor's Icon",
-      "source": "p2_wire_b40",
-      "expected_node_count": 3,
-      "nodes": [
-        {
-          "match": {
-            "exact_material": "{T}: The next spell of the chosen type you cast this turn can be cast as though it had flash."
-          },
-          "kind": "activated_ability",
-          "active_zone": "battlefield",
-          "template_id": "p2-b40-progenitors-icon-flash-grant-v1",
-          "effects": [
-            {
-              "op": "p2_b40_progenitors_icon_flash",
-              "p2_b40_version": 1
-            }
-          ],
-          "capability_deps": [
-            "artifact.chosen_type.next_spell_flash_grant",
-            "casting.permission.classic_flash_cleanup"
-          ],
-          "reason": "Progenitor's Icon requires granting flash to the next spell of the chosen creature type cast this turn (no-op if no type was chosen).",
-          "event": "ability.activated",
-          "mechanics": [
-            "p2-b40-progenitors-icon",
-            "cr-702-8-flash-grant",
-            "cr-601-3-next-spell-permission"
-          ],
-          "node_id": "front:n3",
-          "node_index": 2,
-          "preserve_fields": [
-            "cost",
-            "event_condition",
-            "target_schema"
-          ]
-        }
-      ]
-    },
-    {
       "handler_id": "b40-reaper-s-scythe",
       "card_name": "Reaper's Scythe",
       "face_name": "Reaper's Scythe",

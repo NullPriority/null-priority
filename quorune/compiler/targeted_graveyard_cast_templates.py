@@ -16,7 +16,7 @@ from ..rules.target_graveyard_flashback import (
 )
 from ..targeted_graveyard_cast_model import (
     GRAVEYARD_CAST_MECHANIC,
-    GRAVEYARD_CAST_OPERATION,
+    GRAVEYARD_CAST_OPERATION, paid_relative_cast_effect,
     any_type_paid_graveyard_cast_effect, owned_entry_instant_cast_effect,
     surveil_graveyard_cast_effects,
 )
@@ -27,6 +27,13 @@ _SPEC = _json.loads(
 _TEXTS = _SPEC["texts"]
 _INSTRUCTION = re.compile(_SPEC["regexes"]["instruction"], re.IGNORECASE)
 _SOURCE_POWER_INSTRUCTION = re.compile(_SPEC["regexes"]["source_power_instruction"], re.IGNORECASE)
+_PAID_POWER_CAST_WITH_COUNTER = re.compile(
+    r"You may cast target instant or sorcery card with mana value less than or equal to "
+    r"(?:his|her|its|their|(?P<power_source>.+?)['’]s) power from your graveyard\. "
+    r"If that spell would be put into your graveyard, exile it instead\. "
+    r"If you cast a spell this way, put a \+1/\+1 counter on (?P<recipient>.+?)\.",
+    re.IGNORECASE,
+)
 _SURVEIL_AND_CAST = re.compile(_SPEC["regexes"]["surveil_and_cast"], re.IGNORECASE)
 _FLASHBACK_GRANT = re.compile(_SPEC["regexes"]["flashback_grant"], re.IGNORECASE)
 
@@ -43,7 +50,14 @@ def equipped_surveil_graveyard_cast_template(binding, body):
 def relative_graveyard_cast_template(text, *, card_name):
     if not text.casefold().startswith("you may cast target "):
         return None
-    match = _SOURCE_POWER_INSTRUCTION.fullmatch(" ".join(text.split()))
+    normalized = " ".join(text.split())
+    if paid := _PAID_POWER_CAST_WITH_COUNTER.fullmatch(normalized):
+        if (not matches_source_power_reference(paid["recipient"], card_name)
+                or paid["power_source"] and not matches_source_power_reference(paid["power_source"], card_name)):
+            return None
+        return ("attack-paid-relative-graveyard-cast-counter-v1", (paid_relative_cast_effect(),),
+                targeted_graveyard_cast_instruction_schema("you"), (GRAVEYARD_CAST_MECHANIC, "cr-115-targets"))
+    match = _SOURCE_POWER_INSTRUCTION.fullmatch(normalized)
     if match is None or not matches_source_power_reference(match["source"], card_name):
         return None
     return _cast_result("you", True)

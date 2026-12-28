@@ -7,7 +7,6 @@ import unittest
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 INVISIBLE_WOMAN_CAPABILITY = 'trigger.attack.optional_pay_rgwu_reflexive_pump_unblockable'
-INVISIBLE_WOMAN_CAPS: tuple[str, ...] = ('trigger.attack.optional_pay_rgwu_reflexive_pump_unblockable', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 IRON_MAN_CAPABILITY = 'trigger.attack.other_attacking_modified_creatures_gain_flying'
 IRON_MAN_CAPS: tuple[str, ...] = ('combat.block.flying', 'trigger.attack.other_attacking_modified_creatures_gain_flying', 'trigger.event.normalized_self_attack', 'trigger.placement.apnap')
 IRON_MONGER_CAPABILITY = 'trigger.connive.controlled_creature_counters_each_villain'
@@ -48,12 +47,6 @@ _DEFAULT_REGISTRY_PATH = (
 )
 
 _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
-    (
-        "Invisible Woman",
-        INVISIBLE_WOMAN_CAPABILITY,
-        tuple(c for c in INVISIBLE_WOMAN_CAPS if c != INVISIBLE_WOMAN_CAPABILITY),
-        ("508.1", "509.1b", "603.2", "603.12", "608.2", "611.2c", "613.4c"),
-    ),
     (
         "Iron Man, Armored Avenger",
         IRON_MAN_CAPABILITY,
@@ -148,6 +141,30 @@ def _registry_without_cap(missing_cap_id: str) -> CapabilityRegistry:
 
 
 class P2WireSa23CompilerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Migrated triggers require the selected registry's real dependency graph.
+        # The historical wire fixture only supplies the remaining fragment cases.
+        cls.registry = load_default_capability_registry()
+
+    def _assert_migrated_attack(self, card_name, ir, programs):
+        attack, = [node for node in ir.faces[0].nodes if node.event == "creature.attacks"]
+        program, = [p for p in programs if p.event == "creature.attacks"]
+        self.assertTrue(attack.exact and attack.lowerable)
+        self.assertIsNone(program.target_schema)
+        self.assertIn("one_or_more_event_batch", program.coverage)
+        effect, = program.effects
+        self.assertEqual(card_name, "Invisible Woman")
+        owner = INVISIBLE_WOMAN_CAPABILITY
+        self.assertEqual(("front:n2", "battlefield"), (attack.node_id, program.active_zone))
+        self.assertEqual("offer_optional_mana_payment", effect["op"])
+        self.assertEqual({"R": 1, "G": 1, "W": 1, "U": 1},
+                         {key: n for key, n in effect["cost"].items() if n})
+        self.assertEqual(["modify_stats_until_end_of_turn", "grant_declaration_restriction_until_end_of_turn"],
+                         [child["op"] for child in effect["reflexive_program"]["effects"]])
+        self.assertIn(owner, attack.capability_dependencies)
+        self.assertIn(owner, program.capability_dependencies)
+
     def test_p2_wire_sa_23_handlers_discovered(self) -> None:
         handlers = [h for h in discover_p2_face_handlers(refresh=True) if h.source == "p2_wire_sa_23"]
         covered_faces = {face for h in handlers for face in h.face_names}
@@ -155,21 +172,24 @@ class P2WireSa23CompilerTests(unittest.TestCase):
         self.assertNotIn("Kang Prime", covered_faces)
         self.assertNotIn("Iron Monger, Sadistic Tycoon", covered_faces)
         self.assertEqual(covered_faces, set(RESIDUAL_CARDS) - {
-            "Iron Man, Armored Avenger", "Iron Monger, Sadistic Tycoon", "Kang Prime",
+            "Invisible Woman", "Iron Man, Armored Avenger", "Iron Monger, Sadistic Tycoon", "Kang Prime",
         })
         self.assertEqual(set(FAMILY_CARDS), set(RESIDUAL_CARDS))
 
     def test_p2_wire_sa_23_all_cards_exact_with_caps(self) -> None:
         db = CardDatabase(_PINNED_DB)
-        reg = _registry_with_fragment_caps()
+        self.addCleanup(db.close)
+        fragments = _registry_with_fragment_caps()
         for card_name in RESIDUAL_CARDS:
+            migrated = card_name == "Invisible Woman"
+            reg = self.registry if migrated else fragments
             card = db.lookup(card_name)
             ir = compile_oracle_card(
                 card,
                 capability_registry=reg,
                 capability_profile="commander_review",
             )
-            self.assertEqual(ir.status, "exact", f"{card_name} should be exact with fragment caps: {ir.faces}")
+            self.assertEqual(ir.status, "exact", f"{card_name} should be exact with selected capabilities: {ir.material_residuals}")
             self.assertEqual(sum(len(f.residuals) for f in ir.faces), 0)
             programs = generated_programs(
                 db,
@@ -178,6 +198,8 @@ class P2WireSa23CompilerTests(unittest.TestCase):
                 capability_profile="commander_review",
             )
             self.assertIsInstance(programs, list)
+            if migrated:
+                self._assert_migrated_attack(card_name, ir, programs)
             for prog in programs:
                 self.assertTrue(prog.key)
             for face in ir.faces:
@@ -232,6 +254,13 @@ class P2WireSa23CompilerTests(unittest.TestCase):
                 b for f in ir_missing.faces for r in f.residuals for b in r.blockers
             }
             self.assertIn(f"capability:missing:{cap_id}", blockers_missing)
+            if card_name == "Invisible Woman":
+                attack, = [n for n in ir_missing.faces[0].nodes if n.event == "creature.attacks"]
+                self.assertFalse(attack.exact)
+                self.assertTrue(all(n.exact for n in ir_missing.faces[0].nodes if n is not attack))
+                self.assertIn(f"capability:missing:{cap_id}", {
+                    b for r in ir_missing.material_residuals if r.residual_id in attack.residual_ids for b in r.blockers
+                })
 
             ir_none = compile_oracle_card(
                 card,
@@ -242,7 +271,11 @@ class P2WireSa23CompilerTests(unittest.TestCase):
             blockers_none = {
                 b for f in ir_none.faces for r in f.residuals for b in r.blockers
             }
-            if card_name == "Kang Prime":
+            if card_name == "Invisible Woman":
+                attack, = [n for n in ir_none.faces[0].nodes if n.event == "creature.attacks"]
+                self.assertFalse(attack.exact)
+                self.assertIn("mechanic:fixed-typed-event-effect-trigger", blockers_none)
+            elif card_name == "Kang Prime":
                 self.assertTrue(blockers_none)
                 node, = [n for n in ir_none.faces[0].nodes if n.event == "permanent.enter"]
                 self.assertFalse(node.exact)

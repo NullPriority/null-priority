@@ -453,6 +453,10 @@ def _compile_fixed_or_announced_activation(ability, source_name, text, compile_f
         has_vehicle_component_cost, token_effect, validate_closed_ability,
     )
 
+    from .target_player_sequences import compared_opponent_activation
+
+    if compared := compared_opponent_activation(ability, text, public_timing=public_timing):
+        return compared
     if has_vehicle_component_cost(ability):
         validate_closed_ability(ability)
         return VEHICLE_TOKEN_TEMPLATE, (token_effect(),), None, (VEHICLE_TOKEN_MECHANIC,)
@@ -712,6 +716,10 @@ def _late_mechanic_activation_gate(scope):
 
 def activation_result_dependency_gate(**scope):
     """Resolve explicit activation result gates that inspect the original price."""
+    from .target_player_sequences import compared_opponent_gate
+
+    if compared := compared_opponent_gate(**scope):
+        return compared
     from ..rules.fate_sweep import FIELD, DEPENDENCIES, validate_pair, price_matches
     if any(FIELD in row for row in scope["effects"]):
         try:

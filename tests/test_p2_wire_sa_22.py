@@ -112,6 +112,7 @@ class P2WireSa22CompilerTests(unittest.TestCase):
         }
         self.assertEqual(claimed, set(RESIDUAL_CARDS))
         self.assertNotIn("Hawkeye, Avenging Archer", claimed)
+        self.assertNotIn("Helmut Zemo, Mastermind", claimed)
 
     def test_p2_wire_sa_22_all_cards_exact_with_caps(self) -> None:
         assert_p2_wire_all_cards_exact_with_caps(

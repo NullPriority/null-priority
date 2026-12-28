@@ -3,7 +3,6 @@
 Cards covered with residual baseline IR (wired via ``quorune.compiler.p2_wire_sa_22``):
 - Glorious Purpose (front:n1 connive trigger; front:n2 sixth plan counter sacrifice & exile 4 free cast)
 - Heart-Shaped Herb (front:n2 activated sac self, optional sac creature, return w/ 3 +1/+1 counters & become monarch; front:n1 prevention preserved)
-- Helmut Zemo, Mastermind (front:n1 attack trigger GY cast MV<=power, exile rider, +1/+1 counter)
 - Hercules, Olympian Hero (front:n1 attack +1/+1 & indestructible; front:n2 first damage each turn +N +1/+1 counters)
 - Human Torch (front:n1 BoC noncreature cast -> flying, double strike, haste; front:n2 attack pay {R}{G}{W}{U} -> splash combat damage)
 
@@ -29,12 +28,11 @@ FAMILY_ID = "sa-22"
 RESIDUAL_CARDS: tuple[str, ...] = (
     "Glorious Purpose",
     "Heart-Shaped Herb",
-    "Helmut Zemo, Mastermind",
     "Hercules, Olympian Hero",
     "Human Torch",
 )
 
-ALREADY_EXACT_CARDS: tuple[str, ...] = ("Hawkeye, Avenging Archer",)
+ALREADY_EXACT_CARDS: tuple[str, ...] = ("Hawkeye, Avenging Archer", "Helmut Zemo, Mastermind")
 
 FAMILY_CARDS: tuple[str, ...] = tuple(sorted((*RESIDUAL_CARDS, *ALREADY_EXACT_CARDS)))
 

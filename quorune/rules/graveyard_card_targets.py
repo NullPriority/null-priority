@@ -699,6 +699,16 @@ def targeted_graveyard_cast_node_capabilities(*, effects, target_schema, mechani
                 "mana.spending.as_though", "target.revalidate_resolution",
                 "casting.payment.assist.resolving_targeted_graveyard")
     from ..relative_power_target import MANA_VALUE_POWER_CAPABILITY
+    from ..targeted_graveyard_cast_model import (
+        PAID_RELATIVE_CAST, PAID_RELATIVE_CAST_CAPABILITY, PAID_RELATIVE_CAST_REWARD,
+    )
+    if PAID_RELATIVE_CAST in effect:
+        from .committed_quantity_followups import fixed_followup_capabilities
+
+        if type(target_schema.get("count")) is not int:
+            return ()
+        return (GRAVEYARD_CAST_CAPABILITY, PAID_RELATIVE_CAST_CAPABILITY, MANA_VALUE_POWER_CAPABILITY,
+                "target.revalidate_resolution", *fixed_followup_capabilities(PAID_RELATIVE_CAST_REWARD))
     return (
         GRAVEYARD_CAST_CAPABILITY, "target.revalidate_resolution",
         *((MANA_VALUE_POWER_CAPABILITY,) if effect["owner_relation"] == "you" and not owned_instant else ()),
@@ -743,6 +753,13 @@ def targeted_graveyard_cast_runtime_dependencies(program):
     if OPPONENT_CAST_CAPABILITY in deps or contains_nested_key(nested, "per_opponent_cast"):
         if not (single_cast and "per_opponent_cast" in effects[0] and _is_unmodified_entry_trigger(program, require_no_limit=True)):
             raise GraveyardCardTargetError("Opponent graveyard casts require an unmodified entry trigger")
+    from ..targeted_graveyard_cast_model import PAID_RELATIVE_CAST, PAID_RELATIVE_CAST_CAPABILITY
+
+    if PAID_RELATIVE_CAST_CAPABILITY in deps or contains_nested_key(nested, PAID_RELATIVE_CAST):
+        if (not single_cast or PAID_RELATIVE_CAST not in effects[0] or program.cost_schema is not None
+                or program.handlers or program.trigger_limit is not None):
+            raise GraveyardCardTargetError("A paid relative graveyard cast requires the unmodified attack trigger")
+        _require_relative_graveyard_attack(program)
     marked_paid = FIRST_PAID_GRAVEYARD_CAST_CAPABILITY in deps or contains_nested_key(nested, FIRST_PAID_GRAVEYARD_CAST_FIELD)
     if marked_paid and (len(effects) != 1 or not first_paid_graveyard_cast(effects[0])):
         raise GraveyardCardTargetError("First paid graveyard casting requires its complete resolving instruction")

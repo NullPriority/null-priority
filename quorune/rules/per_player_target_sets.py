@@ -137,6 +137,12 @@ def per_player_target_runtime_dependencies(program):
             raise ValueError("The per-controller destruction requires the original first chapter")
     if not constrained(schema) and not announced_copy and not announced_exile and not draw_outcome:
         return ()
+    # One linked creature retains its announced controller without selecting
+    # a set per player. Validate the entire activation, including both groups.
+    from .target_player_sequences import COMPARISON_FIELD, target_player_sequence_runtime_dependencies
+
+    if isinstance(schema, Mapping) and COMPARISON_FIELD in schema:
+        return target_player_sequence_runtime_dependencies(program)
     if draw_outcome and (
         len(program.effects) != 1 or OPPONENT_EXILE_DRAW_FIELD not in program.effects[0]
         or handlers or getattr(program, "cost_schema", None) is not None
