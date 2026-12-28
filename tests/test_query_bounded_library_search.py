@@ -287,7 +287,7 @@ class QueryBoundSearchRuntimeTests(unittest.TestCase):
         self.check_live_power_search('Traverse the Outlands', 927931, mana=5, maximum=4, prefix='')
 
     def test_distinct_powers_count_at_resolution_and_resume_private_tapped_arrival(self):
-        assert_selected_card_matches_fixture(self, CELEBRATE)
+        assert_selected_card_matches_fixture(self, 'Celebrate the Harvest')
         # Three 2/2 creatures become 4/4, 2/2, 2/2 after the response.
         self.check_live_power_search(CELEBRATE, 927951, mana=4, maximum=2, prefix='distinct-')
 
