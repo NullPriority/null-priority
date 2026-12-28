@@ -11,6 +11,8 @@ from ..next_turn_effect import NEXT_TURN_EFFECT_FIELD, next_turn_effect_dependen
 OPERATION='apply_source_characteristics_until_end_of_turn'
 MECHANIC='fixed-temporary-keyword-removal'
 CAPABILITY='continuous.resolution.fixed_keyword_removal'
+DEFENDER_SUBTYPE_MECHANIC = 'temporary-defender-subtype-replacement'
+SUBTYPE_FIELD = 'set_creature_subtypes'
 OPPONENT_PERMANENT_KEYWORD_REMOVAL_CAPABILITY = 'continuous.resolution.opponent_permanent_keyword_removal'
 _OPPONENT_PERMANENT_REMOVALS = ('Hexproof', 'Indestructible')
 PROTECTION_FROM_BLACK='Protection from Black'
@@ -60,11 +62,25 @@ def paired_prohibition(actor='$controller'):
             'keywords': [], PAIR_FIELD: True}
 
 
+def defender_subtype_effect(card='$source.zone_object'):
+    return {'op': OPERATION, 'schema_version': 11, 'card': card, 'power': 0, 'toughness': 0,
+            'remove_keywords': ['Defender'], 'keywords': [], SUBTYPE_FIELD: ['human']}
+
+
 def temporary_keyword_removal_instruction(effect, *, actor='$controller'):
     fields={'op','schema_version','power','toughness','remove_keywords','keywords'}
     if not isinstance(effect, Mapping):
         raise ValueError('Temporary keyword removal has a closed selection/result schema')
     effect, next_turn = split_next_turn_effect(effect)
+    if SUBTYPE_FIELD in effect:
+        from ..replacement.immutable import FrozenMap
+
+        card = effect.get('card')
+        if (next_turn or type(card) is not str
+                or (card.startswith('$') and card != '$source.zone_object')
+                or FrozenMap(effect) != FrozenMap(defender_subtype_effect(card))):
+            raise ValueError('Expected a source-only defender removal and creature subtype replacement')
+        fields.add(SUBTYPE_FIELD)
     if PAIR_FIELD in effect:
         from ..replacement.immutable import thaw_value
         if (next_turn or effect[PAIR_FIELD] is not True
@@ -158,6 +174,12 @@ def temporary_keyword_removal_capabilities(*,effects,target_schema,mechanic_ids)
     mechanics=set(mechanic_ids)
     if MECHANIC not in mechanics or 'cr-611-continuous-effects' not in mechanics:
         return ()
+    if DEFENDER_SUBTYPE_MECHANIC in mechanics or any(
+            isinstance(effect, Mapping) and SUBTYPE_FIELD in effect for effect in effects):
+        if (len(effects) != 1 or target_schema is not None or DEFENDER_SUBTYPE_MECHANIC not in mechanics
+                or not isinstance(effects[0], Mapping) or SUBTYPE_FIELD not in effects[0]
+                or effects[0].get('card') != '$source.zone_object'):
+            return ()
     damage_dependencies = ()
     if len(effects) == 2:
         from ..target_combat_damage_multiplier_model import turn_multiplier_instruction
@@ -397,7 +419,12 @@ def apply_temporary_keyword_removal(host,effect,*,actor,reason):
                 operation = ContinuousOperation('remove_ability', keyword)
             operations.append(operation)
         operations.extend(ContinuousOperation('add_ability', value) for value in instruction['keywords'])
-        components=[ResolutionContinuousComponent(Layer.ABILITY,'6',tuple(operations))]
+        components = []
+        if SUBTYPE_FIELD in instruction:
+            # CR 205.1a, 613.1d/f: replace creature types before losing defender.
+            subtype = ContinuousOperation('set_creature_subtypes', tuple(instruction[SUBTYPE_FIELD]))
+            components.append(ResolutionContinuousComponent(Layer.TYPE, '4', (subtype,)))
+        components.append(ResolutionContinuousComponent(Layer.ABILITY, '6', tuple(operations)))
         if instruction['power'] or instruction['toughness']:
             components.append(ResolutionContinuousComponent(Layer.POWER_TOUGHNESS,'7c',(
                 ContinuousOperation('modify_power_toughness',(instruction['power'],instruction['toughness'])),)))
