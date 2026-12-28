@@ -4,6 +4,26 @@
   "source": "Scryfall Oracle subset for typed Flashback tests",
   "cards": [
     {
+      "oracle_id": "ef47c447-bd7f-43c6-b4db-4a848c39820c",
+      "name": "Visions of Glory",
+      "mana_cost": "{4}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Create a 1/1 white Human creature token for each creature you control.\nFlashback {8}{W}{W}. This spell costs {X} less to cast this way, where X is the greatest mana value of a commander you own on the battlefield or in the command zone. (You may cast this card from your graveyard for its flashback cost. Then exile it.)",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "layout": "normal",
+      "released_at": "2021-09-24",
+      "colors": ["W"],
+      "color_identity": ["W"],
+      "keywords": ["Flashback"],
+      "produced_mana": [],
+      "legalities": {"commander": "legal", "duel": "legal"},
+      "faces": [],
+      "cmc": 5.0
+    },
+    {
       "oracle_id": "4f65e6a9-0d90-44b9-9b76-00814db2dbd8",
       "name": "Laughing Mad",
       "mana_cost": "{2}{R}",
@@ -394,6 +414,42 @@
     }
   ],
   "rulings": [
+    {
+      "oracle_id": "ef47c447-bd7f-43c6-b4db-4a848c39820c",
+      "published_at": "2021-09-24",
+      "source": "wotc",
+      "comment": "You can cast a spell using flashback even if it was somehow put into your graveyard without having been cast."
+    },
+    {
+      "oracle_id": "ef47c447-bd7f-43c6-b4db-4a848c39820c",
+      "published_at": "2021-09-24",
+      "source": "wotc",
+      "comment": "\"Flashback [cost]\" means \"You may cast this card from your graveyard by paying [cost] rather than paying its mana cost\" and \"If the flashback cost was paid, exile this card instead of putting it anywhere else any time it would leave the stack.\""
+    },
+    {
+      "oracle_id": "ef47c447-bd7f-43c6-b4db-4a848c39820c",
+      "published_at": "2021-09-24",
+      "source": "wotc",
+      "comment": "If a card with flashback is put into your graveyard during your turn, you can cast it if it's legal to do so before any other player can take any actions."
+    },
+    {
+      "oracle_id": "ef47c447-bd7f-43c6-b4db-4a848c39820c",
+      "published_at": "2021-09-24",
+      "source": "wotc",
+      "comment": "You must still follow any timing restrictions and permissions, including those based on the card's type. For instance, you can cast a sorcery using flashback only when you could normally cast a sorcery."
+    },
+    {
+      "oracle_id": "ef47c447-bd7f-43c6-b4db-4a848c39820c",
+      "published_at": "2021-09-24",
+      "source": "wotc",
+      "comment": "A spell cast using flashback will always be exiled afterward, whether it resolves, is countered, or leaves the stack in some other way."
+    },
+    {
+      "oracle_id": "ef47c447-bd7f-43c6-b4db-4a848c39820c",
+      "published_at": "2021-09-24",
+      "source": "wotc",
+      "comment": "To determine the total cost of a spell, start with the mana cost or alternative cost (such as a flashback cost) you're paying, add any cost increases, then apply any cost reductions. The mana value of the spell is determined only by its mana cost, no matter what the total cost to cast the spell was."
+    },
     {
       "oracle_id": "2bb2eda7-3b38-4c56-870f-c3218a1056f5",
       "published_at": "2021-03-19",

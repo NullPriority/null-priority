@@ -49,7 +49,9 @@ FLASHBACK_RUNTIME_EVENT = "cast.cost"
 _ABILITY_ID = re.compile(r"^ab[1-9][0-9]*$")
 _ORDINARY_COST = r"(?:\{(?:0|[1-9]\d*|[WUBRGC])\})+"
 _FIXED_FLASHBACK = re.compile(
-    rf"^Flashback(?:\s+(?P<mana_only>{_ORDINARY_COST})|"
+    rf"^Flashback(?:\s+(?P<mana_only>{_ORDINARY_COST})"
+    r"(?P<commander>\. This spell costs \{X\} less to cast this way, where X is the greatest "
+    r"mana value of a commander you own on the battlefield or in the command zone)?|"
     rf"[—–]\s*(?P<mana_life>{_ORDINARY_COST}),\s*"
     r"Pay (?P<life>[1-9]\d*) life)"
     r"\.?(?:\s+\(.*\))?\.?$",
@@ -81,6 +83,7 @@ class FixedManaFlashbackSpec:
     mana_cost: FrozenMap
     life_payment: int | None = None
     schema_version: int = 1
+    owned_commander_reduction: bool = False
 
     def __post_init__(self) -> None:
         if type(self.schema_version) is not int or self.schema_version != 1:
@@ -99,6 +102,8 @@ class FixedManaFlashbackSpec:
         oracle_match = _FIXED_FLASHBACK.fullmatch(self.oracle_line.strip())
         if oracle_match is None:
             raise FlashbackError("Flashback Oracle line is outside the closed grammar")
+        if self.owned_commander_reduction is not bool(oracle_match.group("commander")):
+            raise FlashbackError("Flashback reduction does not match its Oracle line")
         if (
             type(self.cost_text) is not str
             or re.fullmatch(_ORDINARY_COST, self.cost_text) is None
@@ -146,6 +151,8 @@ class FixedManaFlashbackSpec:
             "mana_cost",
             "life_payment",
         }
+        if isinstance(value, Mapping) and value.get("owned_commander_reduction") is True:
+            expected.add("owned_commander_reduction")
         if not isinstance(value, Mapping) or set(value) != expected:
             raise FlashbackError("Fixed-mana Flashback descriptors have a closed schema")
         mana_cost = value["mana_cost"]
@@ -159,6 +166,7 @@ class FixedManaFlashbackSpec:
             mana_cost=FrozenMap(mana_cost),
             life_payment=value["life_payment"],
             schema_version=value["schema_version"],
+            owned_commander_reduction=value.get("owned_commander_reduction", False),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -170,6 +178,7 @@ class FixedManaFlashbackSpec:
             "cost_text": self.cost_text,
             "mana_cost": thaw_value(self.mana_cost),
             "life_payment": self.life_payment,
+            **({"owned_commander_reduction": True} if self.owned_commander_reduction else {}),
         }
 
     def cast_cost_option(self) -> dict[str, Any]:
@@ -186,6 +195,8 @@ class FixedManaFlashbackSpec:
             "source_zone": "graveyard",
             "x_value_policy": "zero",
         }
+        if self.owned_commander_reduction:
+            option["_flashback_owned_commander_reduction"] = True
         if self.life_payment is not None:
             option["_additional_option_costs"] = [
                 FixedLifePaymentAdditionalCost(
@@ -330,6 +341,7 @@ def compile_fixed_mana_flashback(
         cost_text=cost_text,
         mana_cost=FrozenMap(mana),
         life_payment=(int(match.group("life")) if match.group("life") else None),
+        owned_commander_reduction=bool(match.group("commander")),
     )
 
 

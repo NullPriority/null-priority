@@ -85,6 +85,16 @@ def apply_static_reductions(
     from .blitz import battlefield_blitz_reduction
 
     fixed_reduction += option.pop(SACRIFICE_CREDIT_AMOUNT, 0) + battlefield_blitz_reduction(host, seat, option)
+    if option.pop("_flashback_owned_commander_reduction", False):
+        from ...commander import current_commander_objects
+        from ...public_quantity_reductions import public_mana_value
+
+        # CR 601.2f: credit the total, including increases, only on this alternate price.
+        fixed_reduction += max((
+            public_mana_value(host._effective_card_data(commander))
+            for zone in ("command", "battlefield")
+            for commander in current_commander_objects(host.state, seat, zone=zone)
+        ), default=0)
     _apply_fixed_generic_increases(option, public_modifiers)
     colored_increases: dict[str, int] = {}
     colored_reductions: dict[str, int] = {}
