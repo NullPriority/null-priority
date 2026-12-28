@@ -2,6 +2,7 @@
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
+from copy import deepcopy
 from dataclasses import replace
 import json
 from pathlib import Path

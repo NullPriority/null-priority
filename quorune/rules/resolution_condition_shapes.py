@@ -829,6 +829,7 @@ _PROGRAM_DEPENDENCY_ROUTES = (
     (".activated_draw_loss_empty_library_win", "program_dependencies"),
     (".announced_x_token_threshold", "announced_x_token_threshold_program_dependencies"),
     (".announced_x_control_copy", "runtime_dependencies"),
+    (".declared_cost_condition_shapes", "bargain_announced_damage_runtime_dependencies"),
     (".landmark_counter_transform", "program_dependencies"),
     (None, _end_step_reward_program_dependencies),
     (".ordered_upkeep_power_results", "ordered_upkeep_power_program_dependencies"),
