@@ -111,11 +111,17 @@ class PublicDamageLinksTests(SelectedCatalogFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_combat_grant_preserves_timing_and_expires_without_land_play(self):
-        for i, name in enumerate(("Seat of the Synod", "Memnite", "Tormod's Crypt")):
+        for i, name in enumerate(("Seat of the Synod", "Memnite", "Tormod's Crypt", "Sol Ring")):
             with self.subTest(name=name):
-                game, source = self.combat_grant(821512 + i)
+                game, source = self.combat_grant(821519 if name == "Sol Ring" else 821512 + i)
                 card = self.add(game.engine, name, zone="graveyard")
-                self.add(game.engine, "Sol Ring", zone="graveyard")
+                if name == "Sol Ring":
+                    self.add(game.engine, "Tormod's Crypt", zone="graveyard")
+                    fist = self.add(game.engine, "Fist of Suns")
+                    self.assert_closed(game, fist)
+                    lands = [self.add(game.engine, basic) for basic in ("Plains", "Island", "Swamp", "Mountain", "Forest")]
+                else:
+                    self.add(game.engine, "Sol Ring", zone="graveyard")
                 scenario.prepare_checkpoint(self, game, source)
                 turn = game.state.turn_sequence
                 self.attack(game, [(source, "B")])
@@ -132,6 +138,28 @@ class PublicDamageLinksTests(SelectedCatalogFixture, unittest.TestCase):
                     self.reject_unchanged(game, "A", action_id="cast:" + card.ref, pay="auto")
                 elif i == 1:
                     self.assertEqual("cast:" + card.ref, self.action(game, "A", card)["id"])
+                elif name == "Sol Ring":
+                    # CR 118.9. Permission changes the casting zone, leaving the price optional.
+                    offer = self.action(game, "A", card)
+                    prices = offer["cost_options"]
+                    self.assertTrue(any(row["requirements"].get("GENERIC") == 1 for row in prices))
+                    alternative, = [row for row in prices if row["id"].startswith("battlefield-alternative:")]
+                    self.assertEqual({color: 1 for color in "WUBRG"},
+                                     {k: v for k, v in alternative["requirements"].items() if v})
+                    self.reject_unchanged(game, "A", action_id=offer["id"], pay="auto",
+                                          cost_option=alternative["id"] + "-stale")
+                    scenario.accepted_action(self, game.act, "pilot:A", {
+                        "action_id": offer["id"], "cost_option": alternative["id"], "pay": "auto",
+                    })
+                    self.assertTrue(all(game.state.cards[land.object_id].tapped for land in lands))
+                    self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+                    self.assertEqual("stack", game.state.cards[card.object_id].zone)
+                    game = self.replay(game, load=True)
+                    self.resolve_top(game)
+                    self.assertEqual("battlefield", game.state.cards[card.object_id].zone)
+                    self.assertNotIn("temporary_play_permission", game.state.cards[card.object_id].annotations)
+                    self.replay(game, load=True)
+                    continue
                 else:
                     self.cast(game, "A", card)
                     self.resolve_top(game)
