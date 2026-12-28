@@ -219,9 +219,14 @@ class PersonalModels:
                 raise StoreForbidden("The personal seat is no longer available.")
             if d.seat or d.task:
                 raise StoreConflict("Finish or disconnect the previous task first.")
-            if any(other.seat and other.seat.room == binding.room and other.seat.seat == binding.seat
-                   for other in self.devices.values()):
-                raise StoreConflict("Disconnect the previous pilot first.")
+            for other in self.devices.values():
+                previous = other.seat
+                if previous and previous.room == binding.room and previous.seat == binding.seat:
+                    if previous.participant == binding.participant:
+                        raise StoreConflict("Disconnect the previous pilot first.")
+                    # A removed system participant's ticket cannot follow a
+                    # replacement or block its independent owner's assignment.
+                    other.seat = None
             d.seat = binding
 
     def set_task(self, d: Device, task: PersonalTask) -> None:

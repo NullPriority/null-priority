@@ -97,13 +97,18 @@ def project_room(
     seat_payloads: list[dict[str, Any]] = []
     needs_replacement = False
     for row in seats:
-        mine = not spectator and row["guest_id"] == guest_id
-        pilot = pilots.get(row["seat"])
+        personal = row["model"] == PERSONAL_MODEL
+        mine = not personal and not spectator and row["guest_id"] == guest_id
+        pilot = pilots.get(row["seat"]) if personal else None
+        if pilot and (pilot.room != room_id or pilot.seat != row["seat"] or
+                      pilot.participant != row["guest_id"] or pilot.submitted != row["deck_id"]):
+            pilot = None
         controls_pilot = bool(pilot and pilot.owner == guest_id)
         # Preserve occupancy and game controls without publishing a service identity.
         anonymous = bool(row["is_system_account"]) and not mine
         deck_payload = None
-        if row["deck_id"] is not None and (not redact_spectator or controls_pilot) and not row["deleted"]:
+        if (row["deck_id"] is not None and (not redact_spectator or controls_pilot)
+                and (not personal or pilot is not None) and not row["deleted"]):
             try:
                 preflight = json.loads(str(row["preflight_json"] or "{}"))
             except json.JSONDecodeError:

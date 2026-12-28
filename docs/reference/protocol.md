@@ -126,7 +126,9 @@ as a spectator. `POST /reclaim` takes `room_id`, `seat` and `submitted`
 `/reconnect` accepts a room and seat for the assigning player’s pilot.
 The room marks these seats with `personal_pilot`, a replacement with
 `personal_delegated`, and only the assigning player’s view with
-`personal_mine`. Their local speed
+`personal_mine`. The room reads membership, seats and assignments in a
+single snapshot. If an assignment cannot be verified, the seat remains
+occupied with no deck details or personal controls. Their local speed
 controls are absent. The client passes the browser's task ticket to
 `next_task`. For a pending decision, `play` accepts its opaque `turn`,
 zero-based `action_index` and `choices_json`. The actor validates the

@@ -434,6 +434,9 @@ def set_table_map(store: ServerStore, room_id: str, guest_id: str, environment: 
 def room(store: ServerStore, room_id: str, guest_id: str) -> dict[str, Any]:
     now = lobby_time()
     with store._connection() as connection:
+        # Membership, participant and assignment must describe one roster, even
+        # if another connection removes and refills a seat during this read.
+        connection.execute("BEGIN")
         member = connection.execute(
             "SELECT spectator FROM room_members WHERE room_id = ? AND guest_id = ?",
             (room_id, guest_id),

@@ -55,6 +55,7 @@ def room_artwork_decks(store: ServerStore, room: str) -> dict[str, ArtworkDeck]:
 
 def _artwork_decks(store: ServerStore, *, game: str | None = None, room: str | None = None) -> dict[str, ArtworkDeck]:
     with store._connection() as db:
+        db.execute("BEGIN")
         if room is None:
             saved = db.execute("SELECT room_id FROM games WHERE game_id=?", (game,)).fetchone()
             if not saved:

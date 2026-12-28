@@ -308,6 +308,84 @@ class PersonalModelTests(TestCase):
                                                json={"room_id": room, "seat": "B"}).status_code)
         self.assertNotEqual(self.owner, room_artwork_decks(self.store, room)["B"].owner)
 
+    def test_interleaved_personal_room_turnover_selects_one_snapshot(self):
+        from server.store_rooms import room_seat_rows
+
+        room, _ = self.lobby()
+        host_model = self.pair_as(self.browser)
+        original_model = self.pair_as(self.friend)
+        host_deck = self.save(self.owner)
+        placed = self.delegate(self.friend, room, "B", self.save(self.other)).json()
+        prior = placed["room"]["seats"][1]
+        # Allow an independent writer to finish between the two reads. The
+        # WAL is confined to this test's disposable database.
+        with self.store._connection() as db:
+            self.assertEqual("wal", db.execute("PRAGMA journal_mode=WAL").fetchone()[0])
+        changed = False
+
+        def turn_over(db, selected):
+            nonlocal changed
+            rows = room_seat_rows(db, selected)
+            if not changed:
+                changed = True
+                self.store.remove_seat(room, self.owner, "B")
+                assigned = self.client.post(_BASE + "/seats", headers=self.browser, json={
+                    "room_id": room, "seat": "B", "deck_id": host_deck,
+                })
+                self.assertEqual(200, assigned.status_code, assigned.text)
+            return rows
+
+        with patch("server.store_rooms.room_seat_rows", side_effect=turn_over):
+            old = self.store.room(room, self.owner)["seats"][1]
+        self.assertTrue(changed and old["personal_delegated"])
+        self.assertEqual(prior["deck"]["deck_id"], old["deck"]["deck_id"])
+        self.assertNotIn("personal_mine", old)
+        self.assertNotIn("deck_list_fingerprint", old["deck"])
+        current = self.store.room(room, self.owner)["seats"][1]
+        self.assertTrue(current["personal_mine"])
+        self.assertNotEqual(prior["deck"]["deck_id"], current["deck"]["deck_id"])
+        self.assertIn("deck_list_fingerprint", current["deck"])
+        self.model = original_model
+        self.tool("next_task", ticket=placed["ticket"], bad=True)
+        self.assertIsNone(self.client.get(_BASE, headers=self.friend).json()["ticket"])
+        other_session = self.issue(self.owner, uuid4().hex)
+        self.pair_as(other_session)
+        occupied = self.client.post(_BASE + "/reconnect", headers=other_session, json={"room_id": room, "seat": "B"})
+        self.assertEqual(409, occupied.status_code)
+        old_ticket = self.client.get(_BASE, headers=self.browser).json()["ticket"]
+        self.client.delete(_BASE + "/tasks/" + old_ticket, headers=self.browser).raise_for_status()
+        fresh = self.client.post(_BASE + "/reconnect", headers=other_session, json={"room_id": room, "seat": "B"})
+        self.assertEqual(200, fresh.status_code)
+        self.assertNotEqual(old_ticket, fresh.json()["ticket"])
+        self.model = host_model
+        self.tool("next_task", ticket=old_ticket, bad=True)
+        self.tool("next_task", ticket=fresh.json()["ticket"], bad=True)
+
+    def test_stale_or_orphaned_pilot_keeps_occupancy_without_private_deck_or_controls(self):
+        from dataclasses import replace
+        from server.personal_seats import personal_seats
+
+        room, _ = self.lobby()
+        self.pair_as(self.friend)
+        self.delegate(self.friend, room, "B", self.save(self.other)).raise_for_status()
+        with self.store._connection() as db:
+            pilot, = personal_seats(db, room=room)
+
+        def check():
+            row = self.store.room(room, self.owner)["seats"][1]
+            self.assertTrue(row["personal_pilot"])
+            self.assertIsNone(row["deck"])
+            self.assertNotIn("personal_mine", row)
+            self.assertNotIn("personal_delegated", row)
+
+        for mismatch in ("participant", "submitted", "room"):
+            stale = replace(pilot, owner=self.owner, **{mismatch: uuid4().hex})
+            with self.subTest(field=mismatch), patch("server.store_rooms.personal_seats", return_value=[stale]):
+                check()
+        with self.store._connection(write=True) as db:
+            db.execute("DELETE FROM room_members WHERE room_id=? AND guest_id=?", (room, self.other))
+        check()
+
     def test_eligibility_session_scope_and_mcp_auth(self):
         guest, token = self.store.create_guest("Unlinked")
         for headers in [_auth(token), self.friend]:
