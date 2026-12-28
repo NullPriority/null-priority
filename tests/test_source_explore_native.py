@@ -45,6 +45,11 @@ class SourceExploreNativeTests(fixtures.SourceExploreFixture, SelectedCatalogFix
                 self.resolve_top(game)
                 self.assertEqual(1, self.trigger_count(game, source))
                 self.assertEqual(1, len(game.state.stack))
+                item, = game.state.stack
+                self.assertEqual(("A", source.object_id, []), (item.controller, item.source_object_id, item.targets))
+                bound = game.engine.semantics.get(item.semantic_key)
+                self.assertIn("keyword_action.explore.ordered_source_pair", bound.capability_dependencies)
+                self.assertEqual(2, len(bound.effects))
                 incarnation = game.state.cards[source.object_id].logical_object_id
                 if mode in ("depart", "noncreature"):
                     self.cast_for(game, "B", removal if mode == "depart" else song, [source.ref])
@@ -68,6 +73,7 @@ class SourceExploreNativeTests(fixtures.SourceExploreFixture, SelectedCatalogFix
                         packet = json.dumps(game.packet("pilot:" + seat, full=True))
                         self.assertIn(revealed.ref, packet)
                         self.assertNotIn(hidden.ref, packet)
+                        self.assertIsNone(game.packet("pilot:" + seat, full=True)["decision"])
                         if mode != "land":
                             self.assertNotIn(below.ref, packet)
                     assert_rejected_action_preserves_state_hash(self, game, "pilot:B",
@@ -75,6 +81,8 @@ class SourceExploreNativeTests(fixtures.SourceExploreFixture, SelectedCatalogFix
                     if mode in ("keep", "replace_top"):
                         game = self.explore_choice(game, "A", "top" if mode == "keep" else "graveyard")
                         self.assertEqual("semantic.choice", game.state.pending_decision.kind)
+                        self.assertEqual(["A"], game.state.pending_decision.actors)
+                        self.private(game)
                         self.assertEqual(1, sum(e.code == "explore.complete" for e in game.state.events))
                         if mode == "replace_top":
                             self.assertEqual("graveyard", game.state.cards[top.object_id].zone)

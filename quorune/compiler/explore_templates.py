@@ -4,14 +4,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from . import regex_working_set as re
-from typing import TYPE_CHECKING, Any, Mapping
+from typing import Any, Mapping
 from .effect_template_result import EffectTemplate
-
-if TYPE_CHECKING:
-    from .fixed_effect_clause_sequences import FixedEffectClauseSequenceTemplate
 
 
 EXPLORE_MECHANIC_ID = "explore"
+ORDERED_SOURCE_EXPLORE_TEMPLATE = "ordered-source-explore-pair-v1"
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,7 +24,7 @@ def single_explore_effect_template(
     text: str,
     *,
     allow_source_pronoun: bool = False,
-) -> ExploreEffectTemplate | FixedEffectClauseSequenceTemplate | None:
+) -> ExploreEffectTemplate | None:
     """Lower one Explore action or an explicitly ordered pair on the same source.
 
     ``it explores`` is accepted only when the caller has already bound the
@@ -62,11 +60,14 @@ def single_explore_effect_template(
         )
 
         # Each instruction must read the library after the preceding choice commits.
-        return FixedEffectClauseSequenceTemplate(
+        sequence = FixedEffectClauseSequenceTemplate(
             component_template_ids=(single.template_id, single.template_id),
             _effects=(single.effects[0], dict(single.effects[0])),
             _target_schema=None,
             mechanic_ids=(FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC, *single.mechanics),
+        )
+        return ExploreEffectTemplate(
+            ORDERED_SOURCE_EXPLORE_TEMPLATE, sequence.effects, sequence.target_schema, sequence.mechanic_ids,
         )
     if re.fullmatch(
         r"target creature you control explores\.?",
