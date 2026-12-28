@@ -1,11 +1,11 @@
-"""Native witnesses for fixed private top-card take, graveyard, and keep choices."""
+"""Native witnesses for private top-card selection and its alternative destinations."""
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 import unittest
 
-from inherited_composition_fixture import InheritedNativeFixture
+from inherited_composition_fixture import SelectedCatalogFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.linked_library_imprint_model import uses_library_imprint_selection
@@ -20,7 +20,7 @@ from runtime_assertion_support import assert_rejected_action_preserves_state_has
 PROFILE = "commander_review"
 
 
-class PrivateFixedTopTakeOrGraveyardTests(InheritedNativeFixture, unittest.TestCase):
+class PrivateFixedTopTakeOrGraveyardTests(SelectedCatalogFixture, unittest.TestCase):
     setUpClass = native_database_setup(
         filename="private-fixed-top-take-or-graveyard.sqlite3",
         sources=("private-fixed-top-take-or-graveyard-cards.json",),
@@ -87,6 +87,121 @@ class PrivateFixedTopTakeOrGraveyardTests(InheritedNativeFixture, unittest.TestC
         self.assertEqual("library", game.state.cards[top.object_id].zone)
         self.assertEqual(top.object_id, game.state.players["A"].zones["library"][-1])
         self.assert_hidden_from_opponents(game, top)
+
+    def test_mandatory_bottom_is_distinct_from_an_optional_graveyard_or_keep(self):
+        self.use_selected_catalog()
+        card = self.db.lookup("Vivien's Grizzly", fuzzy=False)
+        self.assertEqual("6dbd0764-4bfe-4a58-905d-aeee70ceb798", card.oracle_id)
+        for options in ({}, {"capability_profile": PROFILE}):
+            ir = compile_oracle_card(card, capability_registry=self.registry, **options)
+            self.assertEqual("exact", ir.status)
+            self.assertFalse(ir.material_residuals)
+            activation, = (node for node in ir.faces[0].nodes if node.event == "activate")
+            self.assertEqual(card.oracle_text, activation.text)
+            self.assertIn("library.select.fixed_controller", activation.capability_dependencies)
+            effect, = activation.effects
+            self.assertEqual(("fixed_library_selection", 1, False, True, "up_to_matching", 0, 1,
+                              "library_bottom", "chosen"),
+                             tuple(effect[key] for key in ("op", "look_count", "public_reveal",
+                                   "selected_reveal", "selection_policy", "minimum", "maximum",
+                                   "remainder_destination", "remainder_order")))
+        for old, new in (("put it on the bottom", "you may put it on the bottom"),
+                         ("put it on the bottom", "put it on the top"),
+                         ("your library", "their library"), ("you may reveal", "you must reveal")):
+            with self.subTest(changed=new):
+                changed = replace(card, oracle_text=card.oracle_text.replace(old, new))
+                self.assertTrue(compile_oracle_card(changed, capability_registry=self.registry,
+                                                    capability_profile=PROFILE).material_residuals)
+
+    def activation_actions(self, game, source):
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        return [row["id"] for row in actions if row["id"].startswith("activate:" + source.ref + ":")]
+
+    def test_paid_singleton_selection_and_mandatory_bottom_are_private_and_replayable(self):
+        self.use_selected_catalog()
+        for index, (name, take) in enumerate((("Grizzly Bears", True), ("Jace Beleren", True),
+                                              ("Grizzly Bears", False), ("Forest", False), (None, False))):
+            with self.subTest(top=name, take=take):
+                game = self.session(61598010 + index)
+                source = self.add(game.engine, "Vivien's Grizzly")
+                other = self.add(game.engine, "Grizzly Bears", ref="other-source")
+                if name is None:
+                    for oid in tuple(game.state.players["A"].zones["library"]):
+                        game.engine.move_card(oid, "graveyard", reason="Prepare empty-library boundary",
+                                              log=False, semantic_events=False)
+                else:
+                    below = self.add(game.engine, "Grizzly Bears", zone="library", ref="below-singleton")
+                    top = self.add(game.engine, name, zone="library", ref="private-singleton")
+                    for hidden in (below, top):
+                        hidden.known_to = []
+                        hidden.revealed_to = []
+                response = self.add(game.engine, "Murder", seat="B", zone="hand")
+                self.begin(game, source, response, mana={"A": {"G": 1, "C": 3}, "B": {"B": 2, "C": 1}})
+                before = list(game.state.players["A"].zones["library"])
+                hand = list(game.state.players["A"].zones["hand"])
+                action, = self.activation_actions(game, source)
+                command = {"action_id": action, "pay": "auto"}
+                self.reject(game, "B", command)
+                self.reject(game, "A", {**command, "action_id": action.replace(source.ref, other.ref)})
+                self.act(game, "A", command)
+                self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+                self.assertFalse(game.state.cards[source.object_id].tapped)
+                ability, = game.state.stack
+                self.assertEqual(("activated_ability", source.object_id, "A", []),
+                                 (ability.kind, ability.source_object_id, ability.controller, ability.targets))
+                self.assertEqual(before, game.state.players["A"].zones["library"])
+                self.priority(game, "A")
+                self.assertFalse(self.activation_actions(game, source))
+                self.reject(game, "A", command)
+                if name is None:
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual([], game.state.players["A"].zones["library"])
+                    self.assertEqual(hand, game.state.players["A"].zones["hand"])
+                    self.replay(game, load=True)
+                    continue
+                self.assertNotIn(top.ref, json.dumps(game.packet("pilot:A", full=True)))
+                self.cast_for(game, "B", response, [source.ref])
+                self.resolve_top(game)
+                self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+                self.assertEqual(before, game.state.players["A"].zones["library"])
+                pending = self.resolve(game)
+                self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+                game = self.replay(game, load=True)
+                visible = game.packet("pilot:A", full=True)["decision"]
+                looked, = visible["ctx"]["objects"]
+                self.assertEqual((top.ref, name), (looked["id"], looked["name"]))
+                self.assertNotIn(below.ref, json.dumps(visible))
+                self.assert_hidden_from_opponents(game, top)
+                for seat in "BCD":
+                    self.assertIsNone(game.packet("pilot:" + seat, full=True)["decision"])
+                select = {"action_id": "choose", "cards": {"hand": [top.ref], "bottom": []}}
+                bottom = {"action_id": "choose", "cards": {"hand": [], "bottom": [top.ref]}}
+                self.reject(game, "B", bottom)
+                self.reject(game, "A", {**select, "cards": {"hand": [below.ref], "bottom": []}})
+                self.reject(game, "A", {**select, "cards": {"hand": [], "bottom": []}})
+                if name == "Forest":
+                    self.reject(game, "A", select)
+                self.act(game, "A", select if take else bottom)
+                self.assertIsNone(self.resolve(game))
+                if take:
+                    self.assert_take(game, top)
+                    self.assertEqual(before[:-1], game.state.players["A"].zones["library"])
+                else:
+                    self.assertEqual(hand, game.state.players["A"].zones["hand"])
+                    self.assertEqual([top.object_id, *before[:-1]], game.state.players["A"].zones["library"])
+                    self.assert_hidden_from_opponents(game, top)
+                self.replay(game, load=True)
+
+    def test_private_top_activation_requires_the_full_colored_price(self):
+        self.use_selected_catalog()
+        for pool in ({"C": 4}, {"G": 1, "C": 2}):
+            with self.subTest(pool=pool):
+                game = self.session(61598015)
+                source = self.add(game.engine, "Vivien's Grizzly")
+                self.begin(game, source, mana={"A": pool})
+                self.assertFalse(self.activation_actions(game, source))
+                self.assertFalse(game.state.stack)
+                self.replay(game, load=True)
 
     def test_actual_artifact_entry_can_reveal_land_or_put_it_into_graveyard_unrevealed(self):
         for choice in ("reveal_and_take", "put_into_graveyard"):
