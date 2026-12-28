@@ -220,7 +220,7 @@ class P2WireDeathtouchSaboteurTests(unittest.TestCase):
                               "artifact": True, "count": 1}, trigger.target_schema)
             self.assertTrue(set(SILAS_DEPENDENCIES) | {"target.revalidate_resolution"}
                             <= set(trigger.capability_dependencies))
-        ready, semantics = register_card(self.db, self.reg_with_caps, SILAS_NAME)
+        ready, semantics = register_card(self.db, self.reg_with_caps, "Silas Renn, Seeker Adept")
         self.assertTrue(ready["strict_capability_ready"], ready)
         ability, = (p for p in semantics.programs_for_oracle(record.oracle_id) if p.event == "damage.dealt.self")
         deps = tuple(cap for cap in ability.capability_dependencies if cap != "target.revalidate_resolution")

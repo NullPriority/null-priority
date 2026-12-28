@@ -17,7 +17,7 @@ EVENTS = ("spell.cast", "creature.attacks")
 
 
 class SharedCastDeathTokenTests(SelectedCatalogFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(filename="cast-death-token.sqlite3", sources=(FIXTURE,))
+    setUpClass = native_fixture.native_database_setup(filename="cast-death-token.sqlite3", sources=("source-cast-attack-optional-removal-cards.json",))
     name = "Eldrazi Repurposer"
 
     def setUp(self):
