@@ -170,6 +170,7 @@ export function resolutionPlan(previous: BoardMotion, current: BoardMotion, slot
   }
   if (
     !result.length && !ended.length && !life.length &&
+    !(publicRows.some(e => e.c === "combat.damage") && publicRows.some(e => e.c === "state.creatures_died")) &&
     !publicRows.some((e) => e.departure_cues || record(e.motion).kind === "depart" || e.c === "life.gain" || e.c === "counter.add")
   )
     return [];

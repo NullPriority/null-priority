@@ -4,6 +4,7 @@ import { scenario } from "./cardMotionScenarios.ts";
 const library = "Library and hand", field = "Battlefield", stack = "Stack", piles = "Public zones";
 const examples = [
   [library, "draw", "Draw three into your hand"],
+  [library, "ponder", "Ponder draws one and leaves two known cards"],
   [library, "remote-draw", "Opponent draws under sleeves"],
   [library, "mill", "Mill three cards"],
   [library, "top-exile", "Exile the top card"],
@@ -71,7 +72,7 @@ const examples = [
 export const cardMotionCases = examples.map(([group, id, title]) => ({
   group, id, title, durationMs: id === "grave-exile-many" ? 4100 :
     ["search-shuffle", "put-back-shuffle", "destroy", "exile", "counter", "sweep", "banish",
-      "commander", "search", "battle", "quick", "raise", "blink", "death", "restore", "life-permanent", "life-fallback"].includes(id) ? 2650 : 1900,
+      "commander", "search", "battle", "quick", "raise", "blink", "ponder", "death", "restore", "life-permanent", "life-fallback"].includes(id) ? 2650 : 1900,
 }));
 
 // Build two projected observations. No effects, audio, or DOM are invoked
@@ -79,9 +80,23 @@ export const cardMotionCases = examples.map(([group, id, title]) => ({
 export function cardMotionFrames(id: string, base: ProjectedView): [ProjectedView, ProjectedView] {
   const { before, after, player, rows, set, add, take, libraryDelta, event, motion, entry,
     greaves, bears, plains, battle, reverse, swords, cards, creature, unit, spell, resolve, grenzo,
-    tokens, copy, counter, removal, bulkGraveyard, printed, combatDeath, lifeChange,
+    tokens, copy, counter, removal, bulkGraveyard, printed, combatDeath, blast, lifeChange,
   } = scenario(base, id, examples.find(row => row[1] === id)?.[2]);
   switch (id) {
+    case "ponder": {
+      // The pilot has already reordered three cards and declines to shuffle.
+      // Other seats see only the draw and the public spell resolution.
+      const pilot = before.principal === "pilot:A";
+      if (pilot) {
+        set(before, "known_top", cards.slice(0, 3));
+        set(after, "known_top", cards.slice(1, 3));
+        add(after, "hand", cards[0]);
+      } else player(after).hand_n = Number(player(before).hand_n) + 1;
+      libraryDelta(1);
+      event("card.draw", motion("draw", { count: 1, ...(pilot ? { ref: cards[0].id } : {}) }));
+      resolve(printed("Ponder", "02090581", "A986"), "gy");
+      break;
+    }
     case "remote-draw":
     case "draw": {
       const seat = id === "draw" ? "A" : "B";
@@ -115,6 +130,7 @@ export function cardMotionFrames(id: string, base: ProjectedView): [ProjectedVie
     case "tuck":
       take(after, "bf", unit);
       libraryDelta(-1);
+      if (before.principal === "pilot:A") set(after, "known_top", [unit]);
       event("zone.move", motion("tuck", { seat: "A", ref: unit.id }));
       break;
     case "shuffle-remote":
@@ -231,6 +247,14 @@ export function cardMotionFrames(id: string, base: ProjectedView): [ProjectedVie
       const target = rows(after, "bf").find(c => c.id === unit.id)!;
       if (id === "enhance") {
         target.ctr = { ...record(unit.ctr), "+1/+1": Number(record(unit.ctr)["+1/+1"] ?? 0) + 1 };
+        // The dungeon capture has no printed stats in its definition row.
+        if (unit.n === "Aarakocra Sneak") for (const view of [before, after]) {
+          const cid = String(unit.cid);
+          view.definitions[cid] = { ...view.definitions[cid], cid, n: unit.n, p: "1", q: "4" };
+        }
+        for (const stat of ["p", "q"]) {
+          if (Number.isFinite(Number(unit[stat]))) target[stat] = Number(unit[stat]) + 1;
+        }
         event("counter.add");
       } else {
         unit.tap = Number(id === "untap");
@@ -316,6 +340,8 @@ export function cardMotionFrames(id: string, base: ProjectedView): [ProjectedVie
       event("permanent.return_to_owner_hand", { return_cues: { v: 1, cards: [{ ref: card.id, seat }] } });
       break;
     }
+    case "blast": blast(); break;
+    case "combat-death":
     case "death": combatDeath(); break;
     case "sacrifice":
       take(after, "bf", unit);

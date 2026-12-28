@@ -36,6 +36,11 @@ export function ResolutionEffects({ acts, textures, cards, kit, shadow }: FaceDe
     if (wave) {
       canvas.dataset.sweepSize = String(plan.total);
       canvas.dataset.sweepSlots = String(marks.length);
+      if (plan.family === "blast") {
+        const cards = marks.filter(m => m.kind === "card" && m.amount);
+        canvas.dataset.blastHits = String(cards.length);
+        canvas.dataset.blastSurvivors = String(cards.filter(m => !m.to).length);
+      }
     }
     if (routes.groups.length) canvas.dataset.wipePiles = String(routes.groups.length);
     return () => {
@@ -47,6 +52,8 @@ export function ResolutionEffects({ acts, textures, cards, kit, shadow }: FaceDe
       delete canvas.dataset.spellStrike;
       delete canvas.dataset.sweepSize;
       delete canvas.dataset.sweepSlots;
+      delete canvas.dataset.blastHits;
+      delete canvas.dataset.blastSurvivors;
       delete canvas.dataset.wipePiles;
       delete canvas.dataset.wipePhase;
     };
@@ -66,7 +73,7 @@ function Choreography({ act, textures, cards, kit, shadow }: FaceDetails & { act
   const world = canvas.ownerDocument.defaultView!;
   const pickupPrints = useMemo(() => [
     sceneArtworkKey(act.hero?.image.card),
-    ...act.marks.filter(m => m.pickup).map(m => sceneArtworkKey(m.picture?.image.card)),
+    ...act.marks.filter(m => m.pickup || act.clash).map(m => sceneArtworkKey(m.picture?.image.card)),
   ], [act]);
   const clock = useRef({ time: 0, previous: -1, done: false });
   const elapsed = () => clock.current.time;

@@ -23,6 +23,7 @@ DECKS = {
 }
 MOVEMENT = [
     "Ornithopter", "Staunch Throneguard", "Kozilek, Butcher of Truth", "Blightsteel Colossus", "Jodah, the Unifier",
+    "Primordial Hydra", "Ponder",
     "Grenzo, Dungeon Warden", "Darksteel Myr", "Zulaport Cutthroat",
     "Invasion of Zendikar // Awakened Skyclave", "Lightning Greaves", "Swords to Plowshares",
     "Wrath of God", "Farewell", "Lightning Bolt", "Lightning Helix", "Shock", "Doom Blade",

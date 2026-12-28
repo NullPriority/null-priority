@@ -1,3 +1,4 @@
+import { groupIdenticalCards, spreadTokenLanes } from "./tokenLanes.ts";
 import { choicePage, chooseLane, upperKinds, type ChoiceNavigation } from "./choiceNavigation.ts";
 import type { BattlefieldAbilityBadge } from "../../CardConditions";
 import { battlefieldFootprint, groupBattlefieldLands, laneLabels, layoutBattlefieldLane, type BattlefieldItem, type BattlefieldLaneKind, type RelatedPosition } from "../battlefieldLayout.ts";
@@ -28,6 +29,8 @@ export type SceneCard = Omit<BattlefieldItem, "related"> & Readonly<{
   }>;
   abilities?: readonly BattlefieldAbilityBadge[];
   stats?: string;
+  baseStats?: string;
+  token?: boolean;
   loyalty?: number;
   defense?: number;
   counters?: readonly (readonly [name: string, count: number])[];
@@ -354,8 +357,10 @@ function arrangeBoard(
       landTrim += extra;
     }
 
-    for (const { kind, groups } of visible) {
-      const laneWidth = (available - sideWidth) * weights[kind] / totalWeight;
+    const spread = mode === "normal" && size.width >= 800 && !sideBySide
+      ? spreadTokenLanes(visible, available, laneHeight, own, permanentHeight, weights, choice) : undefined;
+    for (const [index, { kind, groups }] of (spread ?? visible).entries()) {
+      const laneWidth = spread?.[index].width ?? (available - sideWidth) * weights[kind] / totalWeight;
       addLane(seat, kind, { x: cursor, y: start, width: laneWidth, height: laneHeight }, own, permanentHeight, groups, undefined, picker);
       cursor += laneWidth;
     }
@@ -480,21 +485,6 @@ function arrangeBoard(
       if (attached) result.cards.push(attached);
     }
   }
-}
-
-function groupIdenticalCards(cards: readonly SceneCard[]) {
-  const groups: SceneCard[][] = [];
-  const byKey = new Map<string, SceneCard[]>();
-  for (const card of cards) {
-    const existing = card.stackKey && byKey.get(card.stackKey);
-    if (existing) existing.push(card);
-    else {
-      const group = [card];
-      if (card.stackKey) byKey.set(card.stackKey, group);
-      groups.push(group);
-    }
-  }
-  return groups;
 }
 
 function placeRelated(parent: CardPlacement, host: SceneCard, placement: RelatedPosition,

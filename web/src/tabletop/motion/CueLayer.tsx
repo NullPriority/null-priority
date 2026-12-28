@@ -176,6 +176,9 @@ export default function CueLayer({
         }
         amount.hidden = false;
         node.dataset.damageShownAt = String(owner.performance.now());
+        if (cue.recipient.kind === "seat") {
+          field.dispatchEvent(new CustomEvent("meridian-combat-readout", { detail: cue.key }));
+        }
         owner.clearTimeout(mounted.expire);
         mounted.expire = owner.setTimeout(expireCue, cueLifetime);
       };

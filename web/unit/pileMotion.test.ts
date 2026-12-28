@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { JsonValue } from "../src/generated/protocol.ts";
 import type { BoardMotion } from "../src/tabletop/motion/planCues.ts";
-import { changedFaces } from "../src/tabletop/motion/outcomeMotion/pileFaces.ts";
+import { changedFaces, pileSides } from "../src/tabletop/motion/outcomeMotion/pileFaces.ts";
 
 function frame(row: Record<string, JsonValue>, principal = "pilot:A"): BoardMotion {
   return { scope: "game", view: {
@@ -34,5 +34,25 @@ test("mill and exile use the newly public set, ignoring deck and private preview
     assert.deepEqual(delta([one, two, { ...three, fd: true }]), []);
     assert.deepEqual(delta([one, two, { ...three, n: "?" }]), []);
     assert.deepEqual(delta([one, two]), []);
+  }
+});
+
+test("pile surfaces switch only when the card is edge-on, including bottom extractions", () => {
+  const path = [{ offset: 0, transform: "rotateY(180deg)" }, { offset: 1, transform: "rotateY(0deg)" }];
+  for (const [open, landed, edge] of [
+    [false, true, .46], [true, false, .46], [false, false, .46], [true, true, .46],
+    [false, true, .475], [false, true, .66],
+  ] as const) {
+    const frames = pileSides(path, open, landed, edge);
+    assert.deepEqual(frames.filter(frame => frame.transform), path);
+    const sides = frames.filter(frame => frame["--np-pile-face"]);
+    assert.deepEqual(sides.map(frame => frame.offset), open === landed ? [0, 1] : [0, edge, edge, 1]);
+    for (const frame of sides) {
+      assert.notEqual(frame["--np-pile-face"], frame["--np-pile-sleeve"]);
+    }
+    for (const time of [0, edge - .001, edge + .001, 1]) {
+      const frame = sides.filter(f => (f.offset ?? 0) <= time).at(-1)!;
+      assert.equal(frame["--np-pile-face"] === "visible", time < edge ? open : landed);
+    }
   }
 });

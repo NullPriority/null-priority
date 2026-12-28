@@ -2,6 +2,23 @@ import type { Vector3 } from "three";
 import { ease } from "../scene/atlas/motionMath.ts";
 import type { ResolutionDrawer, ResolutionParts } from "../scene/resolutionDraw.ts";
 
+type Point = { x: number; y: number };
+
+// Draw in the source-to-row coordinate system. Two quadratic edges share
+// their endpoints, giving one continuous ribbon that tapers at both ends.
+export function activationPath(from: Point, to: Point) {
+  const dx = to.x - from.x, dy = to.y - from.y;
+  const length = Math.hypot(dx, dy);
+  if (length < 2) return;
+  const rise = Math.min(112, .2 * length, Math.max(0, (from.y + to.y) / 2 - 10));
+  const bend = -rise * dx / length;
+  const center = Math.ceil(Math.abs(bend) / 2) + 15;
+  const width = Math.min(2.5, length / 40);
+  const d = `M0 ${center} Q${length / 2} ${center + bend - width} ${length} ${center} `
+    + `Q${length / 2} ${center + bend + width} 0 ${center} Z`;
+  return { d, length, center, angle: Math.atan2(dy, dx) };
+}
+
 export const fizzleLight = "#c18aff";
 const violet = "#913bff";
 

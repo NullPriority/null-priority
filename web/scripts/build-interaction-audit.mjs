@@ -28,6 +28,7 @@ const art = withArt ? await optionalInput("art.json") : {};
 const index = withArt ? (await optionalInput("art-index.json")).cards : {};
 const adjacentImages = new Set();
 const faces = {};
+const tokenPrints = {};
 const output = path.dirname(path.resolve(destination));
 if (withArt) {
   if (!Object.keys(art).length || !index) throw Error("Expected the verified offline artwork export");
@@ -50,6 +51,11 @@ for (const [key, url] of Object.entries(art)) {
     throw Error("Unverified offline print face " + key);
   }
   faces[key] = bytes.toString("base64");
+  const card = tables.cards?.[evidence.name];
+  if (card && /\bToken\b/.test(card.t) && card.printing?.scryfall_id === evidence.scryfall_id &&
+      card.cid === evidence.oracle_id?.slice(0, 8)) {
+    tokenPrints[key] = { cid: card.cid, name: card.n };
+  }
 }
 // file:// images taint WebGL textures. Keep a content-addressed local cache
 // beside the runtime images, outside the HTML, Git and application builds.
@@ -104,11 +110,17 @@ for (const name of await readdir(folder)) {
 // This helper is injected into the offline bundle only. Missing, hidden,
 // generated and unknown cards retain the production no-art presentation.
 function auditImage(card, printing, face) {
-  if (!card.n || card.n === "?" || card.fd || card.tok || card.hidden || card.placeholder ||
+  if (!card.n || card.n === "?" || card.fd || card.hidden || card.placeholder ||
       !card.cid || /^0+$/.test(String(card.cid).replaceAll("-", "")) || !Number.isSafeInteger(face) || face < 0 ||
       typeof printing.scryfall_id !== "string") return undefined;
   const key = printing.scryfall_id.toLowerCase() + "/" + face;
   if (!__AUDIT_ART__[key]) return undefined;
+  // A roster token can have its own verified print. A generated token
+  // cannot borrow its creator's printing or look up an image by name.
+  if (card.tok) {
+    const token = __AUDIT_TOKENS__[key];
+    if (!token || token.cid !== card.cid || token.name !== card.n) return undefined;
+  }
   const data = window.parent.__auditFaces?.[key];
   if (!data) return undefined;
   if (!auditImageCache.has(key)) {
@@ -151,7 +163,7 @@ const result = await build({
     __QUORUNE_CLIENT_BUILD__: JSON.stringify("offline-interaction-review"),
     __NP_ANIMATION_REVIEW__: JSON.stringify(animations),
     __NP_LOCAL_MUSIC__: JSON.stringify(music),
-    __AUDIT_ART__: JSON.stringify(art),
+    __AUDIT_ART__: JSON.stringify(art), __AUDIT_TOKENS__: JSON.stringify(tokenPrints),
     __AUDIT_TABLES__: JSON.stringify(tables), __AUDIT_NATIVE__: JSON.stringify(native), __AUDIT_SHAPES__: JSON.stringify(shapes),
     __AUDIT_SCREENSHOTS__: JSON.stringify(screenshots), __AUDIT_DESCRIPTIONS__: JSON.stringify(descriptions),
     "process.env.NODE_ENV": JSON.stringify("production"), "import.meta.url": JSON.stringify("file:///offline/preview.html"),

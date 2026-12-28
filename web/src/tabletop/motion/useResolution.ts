@@ -310,8 +310,8 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
         }
       }
       if (plan.source && !hero) continue;
-      const pair = !hero && !wide && pairs.find(p => plan.targets.some(t =>
-        t.effect === "destroy" && (t.ref === p.attacker || t.ref === p.blocker)));
+      const pair = plan.combat && pairs.find(p => plan.targets.some(t =>
+        t.to?.zone === "gy" && (t.ref === p.attacker || t.ref === p.blocker)));
       const clash = pair ? clashGeometry(pair, old.layout, size) : undefined;
       const opponents = plan.family === "pulse" || plan.family === "drain";
       const controller = layout.seats.find(s => s.seat.id === plan.seat);

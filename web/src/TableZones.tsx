@@ -6,6 +6,8 @@ import type { JsonValue, LegalAction } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
 import type { TableObjectSelection } from "./PublicActionDraft";
 import { SeatLabel } from "./SeatLabel";
+import { knownTopCards } from "./tabletop/motion/knownTop";
+import witness from "./tabletop/libraryWitness.module.css";
 
 const labels = { known_top: "Library", gy: "Graveyard", ex: "Exile", known_hand: "Revealed hand" } as const;
 export type TableZone = keyof typeof labels;
@@ -15,6 +17,7 @@ const zones = ["known_top", "gy", "ex"] as const;
 const dockZones = ["ex", "known_top", "gy"] as const;
 
 function zoneCards(player: Record<string, JsonValue>, zone: TableZone) {
+  if (zone === "known_top") return knownTopCards(player[zone]);
   const cards = asList(player[zone]);
   return zone === "gy" ? [...cards].reverse() : cards;
 }
@@ -152,7 +155,7 @@ export function ZoneBrowser({ dialogRef, onClose, ...content }: ZoneBrowserCards
         <div>
           <SeatLabel seat={seat} /><h2 id="zone-browser-title">{title} · {count}</h2>
           {zone === "known_hand" && typeof player.hand_n === "number" && <p>{count} known of {player.hand_n} cards</p>}
-          {zone === "known_top" && cards.length > 0 && <p>Visible top cards</p>}
+          {zone === "known_top" && cards.length > 0 && <p>Visible top cards{cards.length > 1 && " · Top first"}</p>}
         </div>
         <button type="button" className="secondary-button" onClick={onClose}>{canChoose ? "Back to table" : "Close"}</button>
       </header>
@@ -182,15 +185,26 @@ export function ZoneBrowserCards({ opened: { seat, zone }, player, view, selecti
   const projected = player[zone];
   const cards = useMemo(() => zoneCards({ [zone]: projected }, zone), [projected, zone]);
   const [previewRef, setPreviewRef] = useState("");
-  const currentPreview = cards.find((card) => asRecord(card).id === previewRef) ?? cards[0] ?? null;
+  const preview = cards.find(card => asRecord(card).id === previewRef);
+  if (zone === "known_top" && previewRef && !preview) setPreviewRef("");
+  const currentPreview = preview ?? cards[0] ?? null;
   const warmArtwork = useCardArtworkWarmup(view);
   return <div className="zone-browser-layout">
     <CardPages items={cards} className={`zone-card-pages ${zone === "gy" ? "graveyard" : zone === "ex" ? "exile" : "library"}-pages`}
       label={labels[zone]} trackClassName="zone-card-grid" layout="grid" portraitGrid
-      artwork={(card) => warmArtwork(card, "normal")} render={(card, index) => <ZoneCardTile key={String(asRecord(card).id ?? index)}
-        card={card} view={view} ownZone={Boolean(allowVisibleOffers || view.principal === `pilot:${seat}`)} onPreview={setPreviewRef}
-        selection={selection} selectedCardRef={selectedCardRef} actionDisabled={actionDisabled} actionsForCard={actionsForCard}
-        onIntent={onIntent} />} />
+      artwork={(card) => warmArtwork(card, "normal")} render={(card, index) => {
+        const key = String(asRecord(card).id ?? index);
+        const tile = <ZoneCardTile key={key}
+          card={card} view={view} ownZone={Boolean(allowVisibleOffers || view.principal === `pilot:${seat}`)} onPreview={setPreviewRef}
+          selection={selection} selectedCardRef={selectedCardRef} actionDisabled={actionDisabled} actionsForCard={actionsForCard}
+          onIntent={onIntent} />;
+        if (zone !== "known_top" || cards.length < 2) return tile;
+        return <div key={key} className={witness.position} role="group"
+          aria-label={index === 0 ? "Top card" : "Card " + (index + 1) + " from the top"}>
+          {tile}
+          <span aria-hidden="true">{index === 0 ? "1 · Top" : index + 1}</span>
+        </div>;
+      }} />
     <CardInspector value={currentPreview} view={view} imageSize="normal" expanded />
   </div>;
 }

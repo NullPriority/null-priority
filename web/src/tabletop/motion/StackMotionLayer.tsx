@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { consecutiveMotion, type BoardMotion } from "./planCues";
 import { planStackCues, type StackCue } from "./planStackMotion";
+import { activationPath } from "./stackRelease";
 import { zoneShowsTransferCard } from "./planOutcomeMotion";
 import styles from "./stackMotion.module.css";
 import { prefersReducedMotion, reducedMotionQuery } from "../../reducedMotion";
@@ -11,6 +12,7 @@ type Presented = { motion: BoardMotion; slots: Map<string, StackSlot> };
 type Landing = { anchor: HTMLElement; box: Box };
 type Mounted = {
   cue: StackCue; slot?: StackSlot; landing?: Landing; node: HTMLElement; timer: number; flight?: Animation;
+  from?: ReturnType<typeof point>;
 };
 const stackList = "[data-meridian-activity-slot] .stack-items";
 
@@ -56,21 +58,21 @@ function point(box: Box) {
 }
 
 function energy(node: HTMLElement, from: ReturnType<typeof point>, to: ReturnType<typeof point>) {
-  const rise = Math.min(135, .24 * Math.hypot(to.x - from.x, to.y - from.y));
-  const midY = Math.max(12, (from.y + to.y) / 2 - rise);
-  const path = `path("M ${from.x} ${from.y} Q ${(from.x + to.x) / 2} ${midY} ${to.x} ${to.y}")`;
-  const ring = node.ownerDocument.createElement("span");
-  ring.className = styles.pulse;
-  Object.assign(ring.style, { left: from.x + "px", top: from.y + "px" });
-  node.append(ring);
-  for (let i = 7; i >= 0; i--) {
-    const light = node.ownerDocument.createElement("span");
-    light.className = styles.spark;
-    light.style.offsetPath = path;
-    light.style.animationDelay = 55 + i * 12 + "ms";
-    light.style.scale = String(1 - i * .095);
-    node.append(light);
-  }
+  const arc = activationPath(from, to);
+  if (!arc) return;
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = node.ownerDocument.createElementNS(ns, "svg");
+  svg.classList.add(styles.energy);
+  svg.dataset.stackEnergy = "";
+  Object.assign(svg.style, {
+    left: from.x + "px", top: from.y - arc.center + "px",
+    width: arc.length + "px", height: arc.center * 2 + "px",
+    transform: "rotate(" + arc.angle + "rad)",
+  });
+  const path = node.ownerDocument.createElementNS(ns, "path");
+  path.setAttribute("d", arc.d);
+  svg.append(path);
+  node.append(svg);
 }
 
 function sourcePoint(root: HTMLElement, origin: DOMRect, ref: string) {
@@ -106,6 +108,13 @@ function sameBox(a: Box, b: Box | undefined) {
   return b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 }
 
+function stillAligned(item: Mounted, root: HTMLElement, origin: DOMRect, slot?: StackSlot) {
+  if (!item.from) return true;
+  const live = item.cue.source && sourcePoint(root, origin, item.cue.source);
+  return live && slot && item.slot && Math.hypot(live.x - item.from.x, live.y - item.from.y) < 1
+    && sameBox(item.slot.artwork ?? item.slot.box, slot.artwork ?? slot.box);
+}
+
 function remove(owner: Window, item: Mounted) {
   owner.clearTimeout(item.timer);
   item.flight?.cancel();
@@ -118,12 +127,10 @@ function mount(layer: HTMLElement, owner: Window, root: HTMLElement, origin: DOM
   node.className = styles.effect;
   node.dataset.stackCue = cue.kind;
   node.dataset.stackCueRef = cue.ref;
-  if (slot && cue.source && !reduced) {
-    const from = sourcePoint(root, origin, cue.source);
-    if (from) {
-      node.dataset.stackCueOrigin = cue.source;
-      energy(node, from, point(slot.artwork ?? slot.box));
-    }
+  const from = slot && cue.source && !reduced ? sourcePoint(root, origin, cue.source) : undefined;
+  if (slot && from) {
+    node.dataset.stackCueOrigin = cue.source;
+    energy(node, from, point(slot.artwork ?? slot.box));
   }
   if (slot) {
     const frame = owner.document.createElement("span");
@@ -157,7 +164,7 @@ function mount(layer: HTMLElement, owner: Window, root: HTMLElement, origin: DOM
   }
   const duration = reduced ? 320 : node.dataset.stackCueOrigin ? 785 : cue.kind === "enter" ? 245 : landing ? 200 : 140;
   const timer = owner.setTimeout(() => { flight?.cancel(); node.remove(); done(); }, duration);
-  return { cue, slot, landing, node, timer, flight };
+  return { cue, slot, landing, node, timer, flight, from };
 }
 
 export function StackMotionLayer({ motion, renderer, motionEnabled }: {
@@ -182,18 +189,28 @@ export function StackMotionLayer({ motion, renderer, motionEnabled }: {
     }
     function remeasure(event?: Event) {
       const prior = presented.current;
-      if (prior) presented.current = { ...prior, slots: stackSlots(root!, root!.getBoundingClientRect()) };
+      const origin = root!.getBoundingClientRect();
+      if (prior) presented.current = { ...prior, slots: stackSlots(root!, origin) };
       for (const [ref, item] of active.current) {
         // Opening the rail can resize the panel on the first frame. Keep
         // a just-measured activation when its endpoint is already correct.
-        if (!event && item.node.dataset.stackCueOrigin && item.slot
-          && sameBox(item.slot.box, presented.current?.slots.get(ref)?.box)) continue;
+        const slot = presented.current?.slots.get(ref);
+        if (!event && item.from && item.slot && sameBox(item.slot.box, slot?.box)
+          && stillAligned(item, root!, origin, slot)) continue;
         remove(owner!, item);
         active.current.delete(ref);
       }
     }
     const observer = new ResizeObserver(() => remeasure());
     observer.observe(root);
+    const field = root.querySelector("#meridian-battlefield");
+    const camera = new MutationObserver(() => {
+      for (const [ref, item] of active.current) if (item.from) {
+        remove(owner, item);
+        active.current.delete(ref);
+      }
+    });
+    if (field) camera.observe(field, { attributeFilter: ["data-field-camera"] });
     const panel = root.querySelector("[data-meridian-activity-slot]");
     if (panel) observer.observe(panel);
     root.addEventListener("scroll", remeasure, true);
@@ -203,6 +220,7 @@ export function StackMotionLayer({ motion, renderer, motionEnabled }: {
     media.addEventListener("change", remeasure);
     return () => {
       observer.disconnect();
+      camera.disconnect();
       root.removeEventListener("scroll", remeasure, true);
       owner.document.removeEventListener("visibilitychange", clear);
       media.removeEventListener("change", remeasure);
@@ -242,7 +260,6 @@ export function StackMotionLayer({ motion, renderer, motionEnabled }: {
     }
 
     for (const [ref, item] of active.current) {
-      const source = item.node.dataset.stackCueOrigin;
       const slot = slots.get(ref);
       const anchored = item.cue.kind === "enter" ? item.slot && sameBox(item.slot.box, slot?.box) : !slot;
       const arrival = item.cue.arrival;
@@ -250,7 +267,7 @@ export function StackMotionLayer({ motion, renderer, motionEnabled }: {
       const target = arrival && landing && landingBox(root, origin, arrival);
       const arrived = !landing || (arrival && target?.anchor === landing.anchor && sameBox(landing.box, target.box)
         && zoneShowsTransferCard(motion.view.state.players, arrival, arrival.ref));
-      if (anchored && arrived && (!source || sourcePoint(root, origin, source))) continue;
+      if (anchored && arrived && stillAligned(item, root, origin, slot)) continue;
       remove(owner, item);
       active.current.delete(ref);
     }

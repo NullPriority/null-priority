@@ -1,5 +1,6 @@
 import type { Vector3 } from "three";
 import { drawLifeChange } from "./lifeEffects.ts";
+import { damageHoldMs, dissolveMs } from "../motion/wipePaths.ts";
 import { pacing } from "../motion/effectLibrary.ts";
 import { drawFizzle, fizzleLight } from "../motion/stackRelease.ts";
 import type { Act } from "../motion/useResolution.ts";
@@ -228,6 +229,34 @@ export function drawMarkEffects(
       }
     }
     const gathering = act.routes.byRef.has(m.ref);
+    if (isDamage && m.kind === "card" && effect !== "exile") {
+      // Every confirmed body catches the same front. Only a departing body
+      // sheds a second plume as the lit edge rises through the print.
+      const elapsed = age - hit;
+      const duration = damageHoldMs + (gathering ? dissolveMs : 0);
+      if (elapsed >= duration) continue;
+      const flash = 1 - soft(elapsed / damageHoldMs);
+      const burn = gathering ? soft((elapsed - damageHoldMs) / dissolveMs) : 0;
+      const flame = Math.sin(Math.PI * burn);
+      glow(target, size * 1.68 * Math.sqrt(flash), haze, .83 * flash);
+      const sparks = Math.min(12, Math.max(4, Math.floor(150 / marks.length)));
+      for (let i = 0; i < sparks; i++) {
+        const seed = nonce + j * 37 + i;
+        const s = noise(seed);
+        const angle = tau * (i + s * .56) / sparks;
+        const rise = (elapsed / (213 + 133 * s) + noise(seed + 11)) % 1;
+        const energy = Math.sin(Math.PI * rise) * (flash + .9 * flame);
+        const reach = size * (.39 + .22 * s) * (1 - burn * .74);
+        a.set(target.x + Math.cos(angle) * reach, target.y + size * (.04 + rise * .64),
+          target.z + Math.sin(angle) * reach * 1.23);
+        b.copy(a);
+        b.y += size * energy * (.08 + .15 * s);
+        b.x += size * .08 * Math.sin(angle + rise * 5.);
+        beam(a, b, size * .026 * energy, i % 3 ? light : hot, .88 * energy);
+        glow(b, size * .38 * energy, i % 2 ? haze : light, .82 * energy);
+      }
+      continue;
+    }
     const k = clamp((age - hit) / (gathering ? 244 : 650)),
       pulse = Math.sin(Math.PI * Math.sqrt(k)),
       fade = (1 - k) ** 1.4;
@@ -243,7 +272,7 @@ export function drawMarkEffects(
         a.z -= size * 0.44 * Math.sin(pitch);
         glow(a, size * (1.16 + 0.74 * pulse), haze, 0.78 * fade);
       } else {
-        const gain = wide ? isDamage ? 0.72 : 0.47 : 1;
+        const gain = wide ? 0.47 : 1;
         const footprint = gathering ? size * (1 - soft(k)) : size;
         glow(target, footprint * (1.16 + 0.89 * pulse), haze, 0.79 * gain * fade);
         glow(target, footprint * (0.41 + 0.8 * pulse), light, 0.56 * gain * fade);

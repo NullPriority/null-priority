@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { JsonValue } from "../src/generated/protocol.ts";
 import { budget, planAudio, type Hearing } from "../src/tabletop/audio/planAudio.ts";
+import { knownTopCards, observeTop } from "../src/tabletop/motion/knownTop.ts";
 import { libraryShuffles, pileTravelMs, riffleStart } from "../src/tabletop/motion/libraryShuffle.ts";
 
 type Row = Record<string, JsonValue>;
@@ -61,4 +62,32 @@ test("no shuffle from counts, loss of top knowledge, private or malformed receip
   assert.deepEqual(libraryShuffles(frame(1, [shuffle]).board, after.board), []);
   after.board.view.fullSnapshot = true;
   assert.deepEqual(libraryShuffles(before.board, after.board), []);
+});
+
+test("only the currently projected, contiguous top cards have positions", () => {
+  const cards = ["A", "B", "C", "D", "E", "F"].map(id => ({ id, n: "Example " + id }));
+  assert.deepEqual(knownTopCards(cards), cards.slice(0, 5));
+  for (const gap of [null, { id: "X", n: "?" }, { id: "X", n: "Secret", fd: true }, { n: "Unknown" }]) {
+    assert.deepEqual(knownTopCards([cards[0], gap, cards[1]]), [cards[0]]);
+  }
+  const ordered = [cards[2], cards[1], cards[0]];
+  assert.deepEqual(knownTopCards(ordered), ordered);
+  const first = observeTop({ lib_n: 30, known_top: ordered });
+  assert.deepEqual(first, { id: "C", known: 3, count: 30, open: false, seen: false, flip: undefined });
+  const next = observeTop({ lib_n: 29, known_top: ordered.slice(1) }, first, 2);
+  assert.deepEqual(next, { id: "B", known: 2, count: 29, open: false, seen: false, flip: 2 });
+  assert.equal(observeTop({ lib_n: 29 }, next), undefined);
+  assert.equal(observeTop({ lib_n: 0, known_top: ordered }, first), undefined);
+});
+
+test("known top returns and continuing public reveals never create visibility without a current projection", () => {
+  const known_top = [{ id: "R", n: "Example" }];
+  const returned = { lib_n: 4, known_top };
+  const known = observeTop(returned, undefined, 3);
+  assert.equal(known?.seen, false);
+  const open = observeTop({ ...returned, public_top: true }, known, 4);
+  assert.equal(open?.open, true);
+  assert.equal(observeTop(returned, open)?.seen, true);
+  assert.equal(observeTop({ lib_n: 4 }, open), undefined);
+  assert.equal(observeTop(returned)?.seen, false);
 });

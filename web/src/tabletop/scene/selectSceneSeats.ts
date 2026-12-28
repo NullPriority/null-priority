@@ -1,5 +1,6 @@
 import type { JsonValue } from "../../generated/protocol";
 import type { ProjectedView } from "../../protocol";
+import { printedStats } from "./statReadout.ts";
 import { dungeonVisit } from "../../dungeonVisit.ts";
 import type { attachedBattlefieldCards } from "../../PlayerBoard";
 import type { HandZoneOffer } from "../../handZoneOffers";
@@ -189,6 +190,7 @@ function selectSceneSeats(
     const defense = typeof row.protect==="string" && typeof counters.defense==="number" ? counters.defense : undefined;
     const faceDown = Boolean(row.fd || row.n === "?");
     return {
+      baseStats: printedStats(value, view), token: Boolean(row.tok && !faceDown),
       id: row.id, tapped: Boolean(row.tap), faceDown, playable: canPlay(row.id),
       name: faceDown ? "Face-down card" : String(row.n ?? "Card"),
       art: visibleCardImageUrl(value, "png", view, 976),

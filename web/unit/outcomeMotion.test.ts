@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { JsonValue } from "../src/generated/protocol.ts";
 import { exileStepMs, planOutcomeCues } from "../src/tabletop/motion/planOutcomeMotion.ts";
+import { combatReadouts, publicClashes, attackerBreak, blockerBreak, clashClearance } from "../src/tabletop/motion/combatClash.ts";
+import { contactArrival, contactPress, contactLength } from "../src/tabletop/motion/contactPose.ts";
+import { resolutionPlan } from "../src/tabletop/motion/resolutionPlan.ts";
 import type { BoardMotion } from "../src/tabletop/motion/planCues.ts";
 
 const card = { id: "A1", n: "Unit", cid: "unit", owner: "A" };
@@ -61,4 +64,46 @@ test("exiling a large graveyard shortens each step but keeps each face on screen
   const cues = planOutcomeCues(frame(1, { gy: cards }), frame(2, { ex: cards }, [receipt]));
   assert.equal(cues.length, 85);
   assert.ok(cues.every(c => c.kind === "transfer"));
+});
+
+test("combat life waits only for launched hits and each step reveals its own subtotal", () => {
+  const hit = (step: number, amount: number) => ({ c: "combat.damage", motion: {
+    kind: "hits", v: 1, step, firstStrike: step === 1, turn: 7, hits: [{
+      source: { kind: "card", ref: "B1" }, recipient: { kind: "seat", ref: "A" }, amount,
+    }],
+  } });
+  const old = frame(1, { life: 40 }), next = frame(2, { life: 31 }, [hit(1, 5), hit(2, 4)]);
+  next.view.state.turn = { seq: 7 };
+  next.view.state.players = { A: { life: 31 }, B: { bf: [{ id: "B1", n: "Unit" }] } };
+  const keys = new Set(["1/0", "2/0"]);
+  const pending = combatReadouts(old, next, keys).get("A")!;
+  const shown = () => 31 + [...pending.values()].reduce((sum, amount) => sum + amount, 0);
+  assert.equal(shown(), 40);
+  pending.delete("1/0");
+  assert.equal(shown(), 35);
+  pending.delete("2/0");
+  assert.equal(shown(), 31);
+  assert.equal(combatReadouts(old, next, new Set()).size, 0);
+  assert.equal(combatReadouts(old, { ...next, scope: "elsewhere" }, keys).size, 0);
+  next.view.state.players = { A: { life: 32 } };
+  assert.equal(combatReadouts(old, next, keys).size, 0);
+});
+
+test("a lethal clash follows public blocked combat, even when departed recipients have no hits", () => {
+  const attacker = { ...card, p: 5, q: 4 }, blocker = { id: "B1", n: "Blocker", cid: "blocker", p: 2, q: 2 };
+  const old = frame(1, {}), live = frame(2, {}, [
+    { c: "combat.damage", cards: [attacker, blocker] },
+    { c: "state.creatures_died", cards: [blocker] },
+  ]);
+  old.view.state.combat = { atk: { A1: "B" }, blk: { A1: ["B1"] } };
+  old.view.state.players = { A: { bf: [attacker] }, B: { bf: [blocker] } };
+  live.view.state.players = { A: { bf: [attacker] }, B: { gy: [blocker] } };
+  assert.deepEqual(publicClashes(old, live), [{ attacker: "A1", blocker: "B1", event: 1 }]);
+  assert.equal(resolutionPlan(old, live)[0]?.combat, true);
+  assert.ok(blockerBreak >= contactArrival + contactPress + 150);
+  assert.ok(attackerBreak >= contactLength && clashClearance > attackerBreak);
+  old.view.state.combat = { atk: { A1: "B" }, blk: { A1: ["B1", "B2"] } };
+  assert.deepEqual(publicClashes(old, live), []);
+  live.view.events[0].pub = false;
+  assert.deepEqual(publicClashes(old, live), []);
 });

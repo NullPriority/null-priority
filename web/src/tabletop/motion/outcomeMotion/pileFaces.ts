@@ -46,3 +46,16 @@ export function publicFace(motion: BoardMotion, seat: string, zone: "gy" | "ex" 
   const card = ref ? cards.find(c => c.id === ref) : zone === "gy" ? cards.at(-1) : cards.find(c => !c.fd);
   return card && visible(card) ? card : undefined;
 }
+
+// An unregistered CSS variable interpolates discretely. Both surfaces share
+// one animation clock, with a hard switch exactly at the edge-on pose.
+// A late print update must never make the reverse side show a second face.
+export function pileSides(path: Keyframe[], open: boolean, landed: boolean, edge = .46): Keyframe[] {
+  const side = (offset: number, face: boolean) => ({
+    offset,
+    "--np-pile-face": face ? "visible" : "hidden",
+    "--np-pile-sleeve": face ? "hidden" : "visible",
+  });
+  const sides = open === landed ? [] : [side(edge, open), side(edge, landed)];
+  return [side(0, open), ...path, ...sides, side(1, landed)].sort((a, b) => (a.offset ?? 0) - (b.offset ?? 0));
+}

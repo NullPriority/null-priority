@@ -33,7 +33,7 @@ const looks: MotionCase[] = slots.flatMap(([key,slot,group]) => allowed[slot].ma
 })));
 export const allCases: MotionCase[] = [...cards, ...entryCases, ...combat, ...looks, ...gestures];
 export const shortList = [
-  "card/draw","card/cast-remote","card/discard-many","card/put-back","card/search-shuffle","card/top-exile","card/top-exile-many","card/grave-exile","card/battle","card/siege-exile",
+  "card/draw","card/ponder","card/cast-remote","card/discard-many","card/put-back","card/search-shuffle","card/top-exile","card/top-exile-many","card/grave-exile","card/battle","card/siege-exile",
   "card/siege-cast","card/siege-return","card/ability","card/copy","card/tokens","card/equip","card/commander","card/cast","card/control",
   "entry/green","entry/commander-green","entry/mana-0","entry/mana-10","entry/style-frost",
   "effect/blocked","effect/first-strike","effect/combat-death","card/restore","card/life-permanent","card/life-fallback","card/counter","card/resolve",
@@ -68,8 +68,9 @@ function fxFrames(key: string, table: ProjectedView): [ProjectedView, ProjectedV
   function replaceBody(card: Row, face: Row) {
     for (const key of Object.keys(card)) delete card[key];
     Object.assign(card, face);
+    before.definitions[String(face.cid)] = { cid: face.cid, n: face.n, p: face.p, q: face.q };
   }
-  if (key==="first-strike" || key==="combat-death") {
+  if (key==="first-strike") {
     replaceBody(attacker,reviewFace("Jor Kadeen, the Prevailer",attacking));
   } else if (key==="commander-hit") {
     const seat = player(before,"A");
@@ -81,54 +82,50 @@ function fxFrames(key: string, table: ProjectedView): [ProjectedView, ProjectedV
   }
   delete attacker.summoning_sick;
   // Aarakocra Sneak flies, so the blocking creature needs reach.
-  if (["block","blocked","combat-death","damage"].includes(key)) {
+  if (["block","blocked","damage"].includes(key)) {
     replaceBody(defender,reviewFace("Dwynen, Gilt-Leaf Daen",blocking,"B"));
   }
-  const isCombat=["attack","block","unblocked","blocked","first-strike","commander-hit","combat-death"].includes(key);
-  const isMass=key==="blast";
-  const isBlocked=["block","blocked","combat-death"].includes(key);
-  const spell = isCombat ? undefined : reviewFace(isMass ? "Blasphemous Act" : "Lightning Bolt", "A969");
-  if (spell && key!=="pulse") before.state.stack=[{...spell,id:"S970",kind:"spell",ctl:"A"}];
+  const isCombat=["attack","block","unblocked","blocked","first-strike","commander-hit"].includes(key);
+  const isBlocked=["block","blocked"].includes(key);
+  const spell = isCombat || key==="pulse" ? undefined : reviewFace("Lightning Bolt", "A969");
+  if (spell) before.state.stack=[{...spell,id:"S970",kind:"spell",ctl:"A",targets:[key==="bolt"?"B":blocking]}];
   if (isCombat) {
     before.state.turn={seq:7,number:7,phase:"combat",step:key==="attack"?"declare_attackers":
-      key==="block"?"declare_blockers":"combat_damage",active:"A",priority:"A"};
+      "declare_blockers",active:"A",priority:"A"};
     if(key==="commander-hit") attacker.cmd=1;
     if(key!=="attack") {
-      attacker.attacking="B"; attacker.tap=1;
-      before.state.combat={atk:{[attacking]:"B"},blk:isBlocked && key!=="block"?{[blocking]:[attacking]}:{}};
+      attacker.atk="B"; attacker.tap=1;
+      before.state.combat={atk:{[attacking]:"B"},blk:isBlocked && key!=="block"?{[attacking]:[blocking]}:{},
+        damage_step:0,first_strike_step:0};
     }
   }
   const after=structuredClone(before);
   after.fullSnapshot=false;after.packetNumber++;after.viewRevision++;after.baseViewHash=before.viewHash;after.viewHash="end-"+key;
   const emit=(code:string,fields:Row={},seat="A")=>after.events.push({c:code,id:after.events.length+1,pub:true,a:seat,s:code,...fields});
   function hurt(seat:string,amt:number) {const p=player(after,seat);p.life=Number(p.life)-amt;}
-  function remove(card: Row,seat:string,zone:string) {
-    const p=player(after,seat);
-    p.bf=(p.bf as Row[]).filter(c=>c.id!==card.id);
-    const list=[...(p[zone] as Row[]??[]),{...card,incarnation:Number(card.incarnation??1)+1}];
-    p[zone]=list; p[zone+"_n"]=list.length;
-  }
   const motion=(kind:string,fields:Row)=>({motion:{kind,v:1,...fields}});
   if(isCombat){
     if(key==="attack" || key==="block"){
       const block=key==="block";
-      after.state.combat={atk:{[attacking]:"B"},blk:block?{[blocking]:[attacking]}:{}};
+      after.state.combat={atk:{[attacking]:"B"},blk:block?{[attacking]:[blocking]}:{},damage_step:0,first_strike_step:0};
       const changed=units(after,block?"B":"A")[0];
-      if(block) changed.blocking=[attacking];else {changed.attacking="B"; changed.tap=1;}
-      emit(block?"combat.block":"combat.attack",{cards:[changed]},block?"B":"A");
+      if(!block) {changed.atk="B"; changed.tap=1;}
+      emit(block?"combat.block":"combat.attack",{cards:block?[changed,attacker]:[changed]},block?"B":"A");
     }else{
       const amount=Number(attacker.p)||3;
       const target=isBlocked?{kind:"card",ref:blocking}:{kind:"seat",ref:"B"};
-      const first=key==="first-strike" || key==="combat-death";
+      const first=key==="first-strike";
       const hits = [{source:{kind:"card",ref:attacking},recipient:target,amount}];
       if (isBlocked && !first) {
         const damage=Number(defender.p);
         hits.push({source:{kind:"card",ref:blocking},recipient:{kind:"card",ref:attacking},amount:damage});
         units(after,"A")[0].dmg=damage;
       }
-      emit("combat.damage",motion("hits",{turn:7,step:first?1:2,firstStrike:first,hits}));
+      object(after.state.turn).step="combat_damage";
+      Object.assign(object(after.state.combat),{damage_step:1,first_strike_step:Number(first)});
+      emit("combat.damage",{a:null,cards:isBlocked?[attacker,defender]:[attacker],
+        ...motion("hits",{turn:7,step:1,firstStrike:first,hits})});
       if(!isBlocked)hurt("B",amount);
-      else if(key==="combat-death") {remove(defender,"B","gy");emit("state.creatures_died",{cards:[defender]},"B");}
       else units(after,"B")[0].dmg=amount;
       if(key==="commander-hit")player(after,"B").cmd_dmg=[{cid:attacker.cid,owner:"A",n:attacker.n,amount}];
     }
@@ -138,22 +135,9 @@ function fxFrames(key: string, table: ProjectedView): [ProjectedView, ProjectedV
     emit("effect.damage",motion("effect_damage",{hits,each_opponent:true}));
   }else if(spell){
     const source={v:1,kind:"spell",label:spell.n};
-    if(isMass){
-      const hits:Row[]=[];
-      for(const seat of actors) for(const card of units(before,seat)) {
-        remove(card,seat,"gy");
-        hits.push({recipient:{kind:"card",ref:card.id},amount:13});
-        emit("zone.move",{...motion("depart",{ref:card.id,seat,to:"gy"}),source});
-      }
-      if(hits.length) {
-        emit("effect.damage.fixed_set",{...motion("effect_damage",{hits}),source});
-        emit("state.creatures_died",{cards:actors.flatMap(seat=>units(before,seat))});
-      }
-    } else {
-      const to=key==="bolt"?{kind:"seat",ref:"B"}:{kind:"card",ref:blocking};
-      emit("effect.damage",{...motion("effect_damage",{hits:[{recipient:to,amount:3}]}),source});
-      if(key==="bolt")hurt("B",3);else units(after,"B")[0].dmg=3;
-    }
+    const to=key==="bolt"?{kind:"seat",ref:"B"}:{kind:"card",ref:blocking};
+    emit("effect.damage",{...motion("effect_damage",{hits:[{recipient:to,amount:3}]}),source});
+    if(key==="bolt")hurt("B",3);else units(after,"B")[0].dmg=3;
     const a=player(after,"A");
     a.gy=[...(a.gy as Row[]??[]),spell];a.gy_n=(a.gy as Row[]).length;
     after.state.stack=[];
@@ -165,7 +149,8 @@ function fxFrames(key: string, table: ProjectedView): [ProjectedView, ProjectedV
 export function animationFrames(item: MotionCase, base: ProjectedView) {
   if (item.kind==="Players") return [base,base] as const;
   if (item.kind==="Entries") return entryFrames(item.key,base).map(normalizeCardFaces);
-  const pair=item.kind==="Effects" && item.key!=="drain" && (combat.some(c=>c.key===item.key)||["blast","damage","bolt"].includes(item.key))
+  const pair=item.kind==="Effects" && !["drain","combat-death"].includes(item.key)
+    && (combat.some(c=>c.key===item.key)||["damage","bolt"].includes(item.key))
     ? fxFrames(item.key,base) : cardMotionFrames(item.key,base);
   return pair.map(normalizeCardFaces);
 }

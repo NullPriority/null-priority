@@ -12,15 +12,15 @@ import {
   type Texture,
   Color,
 } from "three";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { useRef, useMemo, useEffect } from "react";
 import { clashKick, clashPose } from "../motion/combatClash";
-import { contactLength, contactRecoil } from "../motion/contactPose";
+import { contactArrival, contactLength, contactRecoil } from "../motion/contactPose";
 import { pitch, sceneArtworkKey } from "./boardLayout";
 import { publicSpellTitle } from "../motion/publicSpellTitle";
 import { pacing } from "../motion/effectLibrary";
 import { usePrintOcclusion } from "./usePrintOcclusion";
-import { dissolveMs } from "../motion/wipePaths";
+import { damageHoldMs, dissolveMs } from "../motion/wipePaths";
 import { SlabStats } from "./SlabStats";
 import { Pucks, type usePuckKit } from "./PermanentBody";
 import type { Act } from "../motion/useResolution";
@@ -68,7 +68,7 @@ const fragment = `
  varying vec2 uvFace;
  varying float entropy;
  uniform sampler2D image;
- uniform float alpha,fracture,erase,hasPrint,charge,rift,aspect;
+ uniform float alpha,fracture,erase,hasPrint,charge,rift,aspect,scorch;
  uniform vec3 glow;
  void main(){
   vec2 p=uvFace;
@@ -97,13 +97,24 @@ const fragment = `
   float ring=length(p-.5);
   float n=.5+.25*sin(51.*p.y+cos(38.*p.x))+.25*cos(57.*p.x+sin(33.*p.y));
   float u=.71*p.y+.24*ring+.08*n+.022*sin(p.x*24.+p.y*5.);
-  if(erase>0. && u<erase)discard;
-  float fire=erase>0.?1.-smoothstep(.0,.095,abs(u-erase)):0.;
+  // Lethal spell damage consumes a continuous print from bottom to top.
+  // A rolling hot edge fades into wisps without breaking the slab apart.
+  if(scorch>.5){
+    float x=p.x*17.+sin(p.y*8.+erase*4.);
+    float curls=sin(x+erase*5.)+.55*sin(2.7*x-erase*4.)+.21*sin(5.4*x);
+    u=.11+.77*p.y+.056*curls+.018*n;
+  }
+  float edge=u-erase;
+  float aa=max(.008,fwidth(edge));
+  float paper=scorch>.5 ? smoothstep(-aa,aa,edge) : step(0.,edge);
+  if(erase>0. && paper<=0.)discard;
+  float fire=erase>0.?1.-smoothstep(.0,.095,abs(edge)):0.;
+  if(scorch>.5)fire*=smoothstep(.0,.13,erase)*(1.+exp(-45.*abs(edge)));
   vec3 base=texture2D(image,p,-.8).rgb;
   vec3 outCol=mix(vec3(.032,.064,.077),base,hasPrint);
   float trim=1.-smoothstep(0.,.04,min(.49-abs(p.x-.5),.49-abs(p.y-.5)));
   outCol+=glow*(charge*(.8*trim+.035)+fire*1.65+fracture*(.11+.46*entropy));
-  gl_FragColor=vec4(outCol,alpha*(1.-smoothstep(.58,.97,fracture)));
+  gl_FragColor=vec4(outCol,alpha*paper*(1.-smoothstep(.58,.97,fracture)));
   #include <colorspace_fragment>
  }
 `;
@@ -172,6 +183,16 @@ function Piece({
   const flatWidth = old?.width ?? 0;
   const flatDepth = (old?.height ?? 0) / Math.cos(pitch);
   const badges = useRef<Group>(null);
+  const normalStats = useRef<Group>(null), lethalStats = useRef<Group>(null);
+  const lethalCombat = !!act.clash && !!mark && mark.to?.zone === "gy" &&
+    (mark.ref === act.clash.blocker || mark.ref === act.clash.attacker);
+  const lethalSpell = !plan.combat && !!mark?.amount && mark.to?.zone === "gy";
+  const lethal = lethalCombat || lethalSpell;
+  const marked = lethalSpell ? (old?.card?.damage ?? 0) + mark!.amount! : undefined;
+  const canvas = useThree(state => state.gl.domElement);
+  useEffect(() => () => {
+    if (mark && canvas.dataset.lethalContact === mark.ref) delete canvas.dataset.lethalContact;
+  }, [canvas, mark]);
   const shade = useRef<Mesh>(null);
   const turn = old?.card?.landscape ? -Math.PI / 2 : mark?.tapped ? Math.PI / 2 : 0;
   const picture = (mark ? mark.picture : act.hero)!;
@@ -194,6 +215,7 @@ function Piece({
       glow: { value: new Color(plan.family === "fizzle" ? fizzleLight : palette.light) },
       hasPrint: { value: 0 },
       charge: { value: 0 },
+      scorch: { value: 0 },
       fracture: { value: 0 },
       power: { value: 0.98 },
       erase: { value: 0 },
@@ -216,7 +238,8 @@ function Piece({
     const g = group.current,
       face = front.current.uniforms;
     const age = elapsed(),
-      hit = age - impact;
+      rawHit = age - impact,
+      hit = rawHit - (lethalSpell ? damageHoldMs : 0);
     const texture = title ?? (print ? textures.get(print)?.texture : null);
     if (!texture) {
       g.visible = false;
@@ -232,7 +255,7 @@ function Piece({
     const suspended = pickupWidth !== undefined;
     const approach = !mark ? spellApproach(act, age)
       : entry ? soft((age - 74) / pacing.takeoff) : 1;
-    const isBroken = interrupted || (kind === "destroy" && !plan.combat);
+    const isBroken = interrupted || (kind === "destroy" && !plan.combat && !lethalSpell);
     const released = mark || interrupted || kind === "fizzle";
     const fizzle = kind === "fizzle" ? fizzlePhase(hit) : undefined;
     const retreat = route ? 0 : fizzle ? fizzle.travel : plan.combat ? soft((hit - 54) / 505)
@@ -308,14 +331,25 @@ function Piece({
     }
     const alpha = route ? 1 - soft((dissolved - .88) / .12) : landing.alpha;
     face.alpha.value = alpha;
-    face.fracture.value = route && !rift ? .82 * dissolved : burst * landing.fracture;
+    const shatter = route && !rift && !lethalSpell;
+    face.scorch.value = lethalSpell ? 1 : 0;
+    face.fracture.value = shatter ? .82 * dissolved : burst * landing.fracture;
     face.rift.value = rift ? 1 : 0;
     face.aspect.value = h / w;
-    face.collapse.value = route && !rift ? soft((dissolved - .32) / .68) : 0;
-    face.erase.value = rift ? dissolved : fizzle ? fizzle.erase
+    face.collapse.value = shatter ? soft((dissolved - .32) / .68) : 0;
+    face.erase.value = rift || lethalSpell ? dissolved : fizzle ? fizzle.erase
       : phase * landing.erase + (!top && kind === "resolve" ? 0.064 * soft((age - 1200) / 240) : 0);
-    face.charge.value = entry ? spark + angular * 0.44 : plan.combat || (route && hit < 0) ? 0 : Math.max(0, 1 - Math.abs(hit) / 120);
+    face.charge.value = lethalSpell ? (rawHit < 0 ? 0 : 1 - soft(rawHit / damageHoldMs))
+      : entry ? spark + angular * 0.44 : plan.combat || (route && hit < 0) ? 0 : Math.max(0, 1 - Math.abs(hit) / 120);
     back.current.visible = route ? hit <= 0 : phase < 0.01 && burst < 0.002 && alpha > 0.99;
+    // Projected hits omit dead recipients. Switch to a lethal indicator
+    // on the exact presented impact frame without guessing damage from power.
+    if (lethal && normalStats.current && lethalStats.current) {
+      const struck = lethalCombat ? age >= contactArrival : rawHit >= 0;
+      if (struck && !lethalStats.current.visible && mark) canvas.dataset.lethalContact = mark.ref;
+      normalStats.current.visible = !struck;
+      lethalStats.current.visible = struck;
+    }
     // Badges clear at contact and never ride the light to the pile.
     if (badges.current) {
       const scale = 1 - (route ? soft(hit / 115) : plan.combat ? soft(retreat / .84) : soft(hit / 275));
@@ -346,7 +380,12 @@ function Piece({
         <group scale={[1 / (mark.width - 3), 1 / (mark.depth - 3), .5]}>
           <group rotation={[0, 0, -turn]}>
             <group ref={badges} rotation={[Math.PI / 2, 0, 0]}>
-              {old.card.stats && <SlabStats card={old.card} width={flatWidth} depth={flatDepth} />}
+              {old.card.stats && (lethal ? <>
+                <group ref={normalStats}><SlabStats card={old.card} width={flatWidth} depth={flatDepth} /></group>
+                <group ref={lethalStats} visible={false}>
+                  <SlabStats card={old.card} width={flatWidth} depth={flatDepth} damage={marked} lethal />
+                </group>
+              </> : <SlabStats card={old.card} width={flatWidth} depth={flatDepth} />)}
               <Pucks row={old} kit={kit} width={flatWidth} depth={flatDepth} />
             </group>
           </group>

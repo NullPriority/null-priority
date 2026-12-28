@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { BoardMotion } from "../src/tabletop/motion/planCues.ts";
 import { advanceArrival, arrivalContact, splashProgress, tokenContact, type ArrivalClock } from "../src/tabletop/motion/planPermanentArrivals.ts";
 import { entryPose, tokenOrigins } from "../src/tabletop/motion/reflowStarts.ts";
-import type { CardPlacement } from "../src/tabletop/scene/boardLayout.ts";
+import { layoutBoard, layoutPlayerBoard, type SceneSeat, type CardPlacement } from "../src/tabletop/scene/boardLayout.ts";
 
 test("mana is visible at contact, expands continuously and keeps the full tail", () => {
   for (const lifetime of [1030, 1480, 1560]) {
@@ -78,4 +78,41 @@ test("ambiguous, hidden and uncorroborated sources never direct a spawn", () => 
   live.view.events[0].pub = true;
   live.view.events[0].source = { v: 1, kind: "ability", label: "Other" };
   assert.equal(find().size, 0);
+});
+
+function tokenTable(count: number, width: number, selected?: string) {
+  const soldiers = Array.from({ length: count }, (_, i) =>
+    ({ id: "T" + i, name: "Soldier", token: true, stackKey: "soldier" }));
+  const seat: SceneSeat = {
+    id: "A", name: "Seat A", life: 40, accent: "#8ea", hand: 7,
+    zones: { cmd: { count: 0 }, lib: { count: 70 }, gy: { count: 0 }, ex: { count: 0 } },
+    lanes: { lands: [], creatures: [{ id: "other", name: "Scout" }, ...soldiers],
+      support: [{ id: "relic", name: "Relic" }], planeswalkers: [{ id: "source", name: "Elspeth Tirel" }] },
+  };
+  if (width < 800) return layoutPlayerBoard({ width, height: 850 }, [seat], "A", { "A:creatures": 1 }, true, 64, false);
+  return layoutBoard({ width, height: 850 }, [seat], "A", {}, true, width, 64, 0,
+    selected ? { selected: new Set([selected]), eligible: new Set(), payment: false } : undefined);
+}
+
+test("roomy lanes share their spare width and expose each token without a vacant group slot", () => {
+  const board = tokenTable(3, 1100);
+  const creatures = board.cards.filter(row => row.lane === "creatures");
+  assert.deepEqual(creatures.map(row => row.key), ["other", "T0", "T1", "T2"]);
+  assert.ok(creatures.every(row => row.stack?.length === 1 && row.y === creatures[0].y));
+  assert.ok(board.lanes.every(lane => lane.pages <= 1));
+  for (const row of board.cards.filter(row => row.lane)) {
+    const lane = board.lanes.find(lane => lane.key === row.laneKey)!;
+    assert.ok(row.x >= lane.x && row.x + row.width <= lane.x + lane.width);
+  }
+  const widthOf = (key: string) => board.lanes.find(l => l.key === "A:" + key)!.width;
+  assert.ok(widthOf("creatures") > widthOf("support"));
+});
+
+test("compact, crowded and selected token groups retain their single occupied stack", () => {
+  for (const [board, count] of [[tokenTable(3, 390), 3], [tokenTable(36, 1100), 36],
+    [tokenTable(3, 1100, "T1"), 3]] as const) {
+    const soldiers = board.cards.filter(row => row.card?.token);
+    assert.equal(soldiers.length, 1);
+    assert.equal(soldiers[0].stack?.length, count);
+  }
 });

@@ -25,7 +25,7 @@ function expectedEffect(id: string) {
   if (id === "tokens") return "token-arrival:true";
   if (id === "equip") return "attachment-placement:side";
   if (id === "tap" || id === "untap") return "turning:";
-  if (id === "draw") return "zone-cue:draw";
+  if (id === "draw" || id === "ponder") return "zone-cue:draw";
   if (id === "remote-draw") return "draw-sleeve:";
   if (id === "life-permanent" || id === "drain") return "life-origin:permanent";
   if (id === "life-fallback") return "life-origin:health";
@@ -34,7 +34,7 @@ function expectedEffect(id: string) {
   if (id === "copy") return "tableau-ref:S971";
   if (id.startsWith("cast") || id === "siege-cast") return "flight-ref:";
   if (id === "bounce" || id === "remote-bounce") return "outcome:return";
-  if (id === "death") return "state-death:";
+  if (id === "death") return "resolution:leave";
   if (id === "grave-exile" || id === "grave-exile-many") return "exile-series:";
   if (id === "siege-exile") return "resolution:exile";
   if (["enhance", "restore", "resolve", "counter", "fizzle", "destroy", "sweep", "exile", "banish"].includes(id)) return "resolution:" + id;
@@ -65,7 +65,8 @@ test("offline card review plays the selected table transitions", async ({ page }
     const markers = ["zone-cue", "outcome", "outcome-travel", "exile-series", "stack-cue", "turning", "arrival-mode",
       "resolution", "physical-drop", "attachment-placement", "flight-ref", "tableau-ref", "landing", "state-death", "token-arrival",
       "stack-cue-origin", "library-shuffle", "draw-sleeve", "library-sleeve", "express-cast", "siege-flip",
-      "wipe-phase", "wipe-piles", "spell-pickup", "cause", "outcome-ref", "outcome-count", "mana-impact", "life-origin", "impact-mana", "impact-ref", "arrival-style", "commander-slam", "mana-value", "shake"];
+      "wipe-phase", "wipe-piles", "spell-pickup", "cause", "outcome-ref", "outcome-count", "mana-impact", "life-origin", "impact-mana", "impact-ref", "arrival-style", "commander-slam", "mana-value", "shake",
+      "lethal-contact", "life-contact", "before-hit", "damage-shown-at", "blast-hits", "blast-survivors", "library-reveal", "known-top-count"];
     const attrs = markers.map(key => "data-" + key);
     const selector = attrs.map(key => "[" + key + "]").join(",");
     const note = (element: Element, proof: Proof) => {

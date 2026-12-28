@@ -1,6 +1,8 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { Color, DoubleSide, Object3D, type Group, type InstancedMesh, type ShaderMaterial } from "three";
+import { flameProgram } from "./ImpactFire";
+import { mistProgram } from "./ImpactMist";
 import { arrivalLifetime, arrivalContact, splashProgress } from "../motion/planPermanentArrivals";
 import type { ActiveArrival } from "../motion/usePermanentArrivals";
 import { cedarChip, growIvy, growthProgram } from "./ImpactGrowth";
@@ -111,12 +113,12 @@ export const impactProgram = {
        a=(.88*slab+.6*heat+.57*crack)*smoothstep(-.065,.08,rim)+.29*light;
      }else if(id==3.){
        // Cinder: forked tongues, hottest where the gas escapes the slab.
-       float split=sin(42.*lane+3.1*sin(8.*q.x-12.*t)+.93*grain);
+       float split=sin(24.*lane+3.1*sin(6.*q.x-10.*t)+1.8*grain+2.1*eddy);
        float heat=wet*(.85+.31*split)+light*(.7+.4*grain)+grit;
        float flame=smoothstep(.16,.83,heat);
        c=mix(vec3(.56,.012,.001),vec3(1.46,.25,.009),flame);
        c+=vec3(1.,.75,.18)*smoothstep(.56,1.04,heat)+vec3(1.,.26,.04)*core;
-       a=smoothstep(.045,.34,heat)+core;
+       a=.82*smoothstep(.055,.38,heat)+.53*core;
      }else if(id==1.){
        // A breaking wave. Fine foam traces the crest while it rolls back.
        float curl=lip+.095*sin(8.*q.x-5.*t+seed*9.);
@@ -134,16 +136,26 @@ export const impactProgram = {
        c+=vec3(.39,.54,.023)*smoothstep(.49,.8,crown)+vec3(.2,.39,.03)*soft(pad,.029)*.43;
        a=1.-smoothstep(.016,.105,pad)+.25*light;
      }else if(id==2.){
-       // Ink floods broken stone. Fine violet fractures and pale splinters
-       // travel in the dark tide instead of revolving around the card.
-       float fault=lip+.115*(grain-.5)+.044*sin(q.x*9.+3.*t);
-       float vein=stroke(fault,.009,aa)*sweep*smoothstep(-.17,.03,q.x);
-       float branch=stroke(fault-.17*q.x+.072*eddy,.004,aa)*sweep;
-       float ink=wet+light*.84+.12*grain-.075*fine;
-       float amethyst=smoothstep(.09,.64,ink)*(.51+.49*cos(28.*fault+grain*3.-t*7.));
-       c=mix(vec3(.006,.001,.018),vec3(.31,.009,.67),amethyst);
-       c+=vec3(.47,.067,.91)*(wet*wet+light*.54)+vec3(.83,.49,1.)*(vein+crack+.63*branch*jet);
-       a=smoothstep(.038,.235,ink)+vein+crack+.25*core;
+       // A viscous, irregular pool with soft reflections and receding
+       // ripples. Black mana has a luminous crest rather than lightning.
+       vec2 rim=max(q,vec2(0.));
+       float radial=length(p*vec2(.93,.71))-.57;
+       float theta=atan(p.y,p.x);
+       float swirl=.047*sin(theta*5.+seed*9.-3.6*t)+.031*cos(theta*9.+t*2.4);
+       float shore=mix(length(rim)+min(edge,0.),radial,.69)+.19*(eddy-.5)+.093*(grain-.5)+swirl;
+       float ooze=(.14+.47*f)*drive*(.89+.36*eddy)*(1.-.45*t);
+       float basin=1.-smoothstep(ooze-.084,ooze+.034,shore);
+       float pulse=1.-smoothstep(.025,.235,t);
+       float swell=stroke(shore-ooze*.88,.014,aa+.009);
+       float ripple=pow(.5+.5*cos(shore*39.-t*17.+eddy*3.1),6.);
+       float sheen=smoothstep(.37,.89,grain*.45+eddy*.55+.091*sin(flow.y*27.-t*4.8));
+       float glint=smoothstep(.72,.97,fine)*sheen;
+       c=mix(vec3(.0007,.0003,.0018),vec3(.021,.004,.028),grain);
+       c+=vec3(.008,.049,.034)*sheen;
+       c+=vec3(.34,.046,.68)*(ripple*.56*(.12+.88*sheen)+swell*(.30+.68*sheen));
+       c+=vec3(.66,.16,1.07)*soft(edge,.061)*(.38+1.42*pulse);
+       c+=vec3(.41,.99,.78)*glint*(.75+.66*pulse);
+       a=basin*(.95+.16*sheen)+swell*.43;
      }else if(id==0.){
        float shaft=soft(lane,.056)*sweep*smoothstep(-.34,.0,q.x);
        float plume=stroke(lane+.096,.006,aa)*sweep*smoothstep(-.2,.04,q.x);
@@ -207,6 +219,13 @@ export function ManaImpact({cue,width,depth,ageRef}:{cue:ActiveArrival;width:num
  const {mana,commander,power}=cue.landing!;
  const seed=cue.seed%347;
  const green=mana.includes("G");
+ const flames=useRef<ShaderMaterial>(null),mist=useRef<ShaderMaterial>(null);
+ const fire=mana.includes("R")&&cue.style!=="shatter"&&cue.style!=="frost";
+ const swamp=mana.includes("B")&&cue.style!=="shatter"&&cue.style!=="frost";
+ const plumes=useMemo(()=>({
+   width:{value:width},depth:{value:depth},seed:{value:hash(seed)},time:{value:0},
+   amount:{value:mana.length===1?1:.56}
+ }),[width,depth,seed,mana.length]);
  const growth=useMemo(()=>green?{
    chips:cedarChip(),ivy:growIvy(seed,depth/width,mana.length>1),uniforms:{time:{value:0}}
  }:undefined,[green,seed,width,depth,mana.length]);
@@ -237,6 +256,8 @@ export function ManaImpact({cue,width,depth,ageRef}:{cue:ActiveArrival;width:num
      c.dataset.impactRef=cue.ref;c.dataset.impactMana=mana.join("");
    }
    floor.current.uniforms.time.value=t;
+   if(flames.current)flames.current.uniforms.time.value=t;
+   if(mist.current)mist.current.uniforms.time.value=t;
    const {temp,color}=cache;
    const wood=timber.current;
    if(stems.current)stems.current.uniforms.time.value=t;
@@ -281,9 +302,16 @@ export function ManaImpact({cue,width,depth,ageRef}:{cue:ActiveArrival;width:num
      temp.position.set(sx*x*width,1.5+lift,sz*z*depth);
      if(tone==="R")temp.position.y+=width*u*.44;
      if(tone==="G")temp.position.y*=.39;
-     const spark=tone==="R"||tone==="W"||tone==="B"&&!soot;
+     if(tone==="B"){
+       // Round black droplets make a short splash and fall back into the pool.
+       temp.position.x=sx*width*(.49+cast*.46);
+       temp.position.y=width*(.11+.24*j)*arc;
+       temp.position.z=sz*depth*(.22+.22*slope+.13*u);
+     }
+     const spark=tone==="R"||tone==="W";
      temp.rotation.set(j+u*2,-Math.atan2(vertical?sz:sz*.39,sx),spark?Math.atan2((1-2*u)*k,1):k+.37*arc,"YXZ");
      temp.scale.set(scale*(spark?2.6+j*3.3:1.5+j),scale*(tone==="U"||soot?1.81:.97),scale*.84);
+     if(tone==="B")temp.scale.setScalar(scale*(1.01+.48*j));
      temp.updateMatrix();
      batch.setMatrixAt(i,temp.matrix);
      const hue=soot?"#1e1027":commander&&i%4===0?"#ffdf78":hues[tone][Math.floor(i/mana.length)%3];
@@ -298,6 +326,14 @@ export function ManaImpact({cue,width,depth,ageRef}:{cue:ActiveArrival;width:num
      <planeGeometry args={[width*3.8,depth*2.9]}/>
      <shaderMaterial ref={floor} {...impactProgram} uniforms={cache.uniforms} transparent depthWrite={false} toneMapped={false}/>
    </mesh>
+   {swamp&&<instancedMesh args={[undefined,undefined,12]} frustumCulled={false} renderOrder={4} raycast={()=>undefined}>
+     <planeGeometry args={[1,1]}/>
+     <shaderMaterial ref={mist} {...mistProgram} uniforms={plumes} transparent depthWrite={false} toneMapped={false}/>
+   </instancedMesh>}
+   {fire&&<instancedMesh args={[undefined,undefined,15]} frustumCulled={false} renderOrder={4} raycast={()=>undefined}>
+     <planeGeometry args={[1,1]}/>
+     <shaderMaterial ref={flames} {...flameProgram} uniforms={plumes} transparent depthWrite={false} toneMapped={false}/>
+   </instancedMesh>}
    {growth&&<>
      <mesh geometry={growth.ivy} raycast={()=>undefined} frustumCulled={false} scale={[width,1,width]} position={[0,.28,0]} renderOrder={3}>
        <shaderMaterial ref={stems} {...growthProgram} uniforms={growth.uniforms} side={DoubleSide} transparent depthWrite={false} toneMapped={false} forceSinglePass/>

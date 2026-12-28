@@ -3,6 +3,7 @@ import test from "node:test";
 import { list, record } from "../src/choices.ts";
 import type { ProjectedView } from "../src/protocol.ts";
 import { cardMotionCases, cardMotionFrames } from "../src/tabletop/dev/cardMotionCases.ts";
+import { publicClashes } from "../src/tabletop/motion/combatClash.ts";
 import { libraryShuffles } from "../src/tabletop/motion/libraryShuffle.ts";
 import { planOutcomeCues } from "../src/tabletop/motion/planOutcomeMotion.ts";
 import { resolutionPlan } from "../src/tabletop/motion/resolutionPlan.ts";
@@ -135,4 +136,68 @@ test("the same trigger can gain life after its source has left play", () => {
       for (const view of [a, b]) assert.equal(field(view).find(c => c.id === ref)?.n, trigger.n);
     }
   }
+});
+
+test("Ponder leaves the next two cards in order only for the pilot who reordered them", () => {
+  const [old, live] = pair("ponder");
+  const ordered = list(player(old.view).known_top).map(record);
+  assert.equal(ordered.length, 3);
+  assert.equal(stack(old.view)[0].n, "Ponder");
+  assert.equal(record(list(player(live.view).hand).at(-1)).id, ordered[0].id);
+  assert.deepEqual(player(live.view).known_top, ordered.slice(1));
+  assert.equal(player(live.view).lib_n, 74);
+  assert.deepEqual(libraryShuffles(old, live), []);
+  for (const principal of ["pilot:B", "spectator"]) {
+    const other = structuredClone(base);
+    other.principal = principal;
+    delete player(other).hand;
+    const [before, after] = cardMotionFrames("ponder", other);
+    for (const view of [before, after]) {
+      assert.equal(player(view).known_top, undefined);
+      assert.equal(player(view).hand, undefined);
+      assert.equal(player(view).public_top, undefined);
+    }
+    assert.equal(record(after.events[0].motion).ref, undefined);
+    assert.equal(player(after).hand_n, 2);
+  }
+});
+
+test("Blasphemous Act marks the surviving 20/20 and deals the same damage to every casualty", () => {
+  const [old, live] = pair("blast");
+  const [action] = resolutionPlan(old, live);
+  assert.equal(action.family, "blast");
+  assert.equal(action.source?.n, "Blasphemous Act");
+  const bodies = [..."ABCD"].flatMap(seat => field(old.view, seat));
+  assert.equal(action.total, bodies.length);
+  const [batch, release, ...deaths] = live.view.events;
+  assert.equal(batch.c, "effect.damage.fixed_set");
+  assert.equal(release.c, "stack.resolve");
+  assert.deepEqual(list(record(batch.motion).hits), bodies.map(card => ({
+    recipient: { kind: "card", ref: card.id }, amount: 13,
+  })));
+  const survivors = [..."ABCD"].flatMap(seat => field(live.view, seat));
+  assert.equal(survivors.length, 1);
+  const [hydra] = survivors;
+  assert.equal(hydra.n, "Primordial Hydra");
+  assert.deepEqual([hydra.p, hydra.q, hydra.dmg], [20, 20, 13]);
+  assert.equal(record(hydra.ctr)["+1/+1"], 20);
+  const gone = deaths.filter(event => event.c === "permanent.destroyed");
+  assert.deepEqual(gone.map(event => record(event.motion).ref), bodies.filter(c => c.id !== hydra.id).map(c => c.id));
+  assert.equal(deaths.at(-1)?.c, "state.creatures_died");
+});
+
+test("first strike destroys the assigned blocker without a fabricated hit on a departed card", () => {
+  const [old, live] = pair("death");
+  const [clash] = publicClashes(old, live);
+  const attacker = field(old.view).find(c => c.id === clash.attacker)!;
+  const blocker = field(old.view, "B").find(c => c.id === clash.blocker)!;
+  assert.ok(list(attacker.k).includes("First strike"));
+  assert.ok(Number(attacker.p) >= Number(blocker.q));
+  const combat = record(old.view.state.combat);
+  assert.deepEqual(record(combat.blk)[clash.attacker], [clash.blocker]);
+  assert.equal(record(combat.atk)[clash.attacker], "B");
+  assert.equal(record(live.view.state.combat).first_strike_step, 1);
+  assert.equal(record(live.view.events[0]).motion, undefined);
+  assert.equal(record(list(player(live.view, "B").gy)[0]).id, clash.blocker);
+  assert.equal(resolutionPlan(old, live)[0].combat, true);
 });

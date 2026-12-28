@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { consecutiveMotion, departedRef, recentPublicEvents, type BoardMotion } from "./planCues";
 import { departureNotice, planOutcomeCues, zoneShowsTransferCard, type OutcomeCue } from "./planOutcomeMotion";
+import { combatReadouts } from "./combatClash";
 import { captureFans } from "./fanTravel";
 import { planZoneCues } from "./planZoneMotion";
 import { pacing } from "./effectLibrary";
@@ -192,6 +193,13 @@ export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, pr
         }
       }
     }
+    // CueLayer owns the signed hit at contact. Do not also paint an
+    // immediate net life or marked-damage badge over the same target.
+    const activeHits = reduced ? [] : [...root.querySelectorAll<HTMLElement>(
+      '[data-combat-cue][data-damage-revision="' + motion.view.viewRevision + '"]:not([data-contact-mode="amount"])',
+    )];
+    const held = combatReadouts(previous.motion, motion, new Set(activeHits.map(node => node.dataset.combatCue!)));
+    const recipients = new Set(activeHits.map(node => node.dataset.damageRecipient));
     const aggregate = departureNotice(cues);
     if (reduced) for (const cue of cues) if (cue.kind === "return") notices.push("Card returned to Seat " + cue.seat + "’s hand.");
     const occupied = cues.some(cue => cue.kind === "destroy" || cue.kind === "leave")
@@ -218,8 +226,17 @@ export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, pr
       group.push(cue);
       exiles.set(cue.to.seat, group);
     }
-    for (const cue of cues) {
+    for (let cue of cues) {
       if (rendered >= 12) break;
+      if (cue.kind === "values" && !cue.damage) {
+        const duplicate = cue.ref ? recipients.has(cue.ref) && "marked damage"
+          : held.has(cue.seat) && (cue.commander ? "commander damage" : "life");
+        if (duplicate) {
+          const changes = cue.changes.filter(change => change.name !== duplicate);
+          if (!changes.length) continue;
+          cue = { ...cue, changes };
+        }
+      }
       if ((cue.kind === "destroy" || cue.kind === "leave") && carried.has(cue.ref)) continue;
       const group = cue.kind === "transfer" && exiles.get(cue.to.seat);
       let started: Array<[string, Effect]>;

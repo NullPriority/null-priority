@@ -7,7 +7,7 @@ export const entries = {
   neutral: { name: "Card colors", line: "Follow the permanent’s visible colors.", tint: "#e9c98f", mana: [] },
   sun: { name: "Daybreak", line: "Golden shafts slip from the edges of the card.", tint: "#ffe6ac", mana: ["W"] },
   river: { name: "Riptide", line: "Silver crests ripple out in blue glass.", tint: "#68dfff", mana: ["U"] },
-  night: { name: "Vortex", line: "A violet current twists into the dark.", tint: "#c999ff", mana: ["B"] },
+  night: { name: "Mire", line: "Violet wisps rise from a pool of black water.", tint: "#c999ff", mana: ["B"] },
   cinder: { name: "Firebrand", line: "Hot embers lift from forked flames.", tint: "#ff8245", mana: ["R"] },
   grove: { name: "Wildwood", line: "Ivy unfurls through a spray of bark.", tint: "#9dec79", mana: ["G"] },
   gear: { name: "Clockwork", line: "Brass and steel teeth slide apart.", tint: "#b8e3ff", mana: ["C"] },

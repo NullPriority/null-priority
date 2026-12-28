@@ -9,7 +9,7 @@ import { recentPublicEvents, type BoardMotion } from "../planCues";
 import { bottomArrivalMs, type BottomMove, type OutcomeCue } from "../planOutcomeMotion";
 import outcome from "../outcomeMotion.module.css";
 import { box, cardAnchor, seatAnchor, shell, type Effect, type Matched, type Previous, type PublicPrints } from "./outcomeDom";
-import { changedFaces, player, publicFace, visiblePermanent, type Face } from "./pileFaces";
+import { changedFaces, pileSides, player, publicFace, visiblePermanent, type Face } from "./pileFaces";
 import styles from "./pileFlight.module.css";
 
 type Cue = Extract<OutcomeCue, { kind: "pile" | "mill" | "tuck" | "bottom" }>;
@@ -26,6 +26,8 @@ function artwork(card: Face, motion: BoardMotion, prints: PublicPrints, matched?
 function element(parent: HTMLElement, css: string) {
   const part = parent.ownerDocument.createElement("div");
   part.className = css;
+  if (css === styles.face) part.dataset.pileSide = "face";
+  if (css === styles.back) part.dataset.pileSide = "sleeve";
   parent.append(part);
   return part;
 }
@@ -50,6 +52,7 @@ function paint(front: HTMLElement, card: Face, src?: string) {
 const width = 192, height = width * 1.396;
 function movingCard(node: HTMLElement, sleeve: string) {
   const card = element(node, styles.card);
+  card.dataset.pileCardMotion = "";
   Object.assign(card.style, { left: "0", top: "0", width: width + "px", height: height + "px" });
   const back = element(card, styles.back);
   back.style.backgroundImage = url(sleeve);
@@ -81,7 +84,7 @@ function flight(table: DOMRect, pose: Pose, end: DOMRect, startOpen: boolean, en
   const sign = Math.sign(end.x - start.x) || 1;
   const spread = (index - (total - 1) / 2) * Math.min(56, start.width * .61);
   const lift = inward * Math.min(table.height * .17, Math.max(start.height, end.height) * .86);
-  return Array.from({ length: 17 }, (_, i) => {
+  const path = Array.from({ length: 17 }, (_, i) => {
     const t = i / 16, u = t * t * (3 - 2 * t);
     const p = Math.max(0, Math.min(1, (t - .18) / .56));
     const flip = p * p * (3 - 2 * p);
@@ -92,6 +95,7 @@ function flight(table: DOMRect, pose: Pose, end: DOMRect, startOpen: boolean, en
     if (fromHand && i > 0 && i < 16) rect.y -= Math.min(rect.y - table.top, air * (1 - t) * start.height * .78);
     return frame(table, rect, t, roll * 180, pose.angle * (1 - u) + sign * air * 9, -8 * air);
   });
+  return pileSides(path, startOpen, endOpen);
 }
 
 function bottom(node: HTMLElement, root: HTMLElement, previous: Previous, current: BoardMotion,
@@ -131,7 +135,7 @@ function bottom(node: HTMLElement, root: HTMLElement, previous: Previous, curren
     path.push(frame(table, between(table, grave, rect, u, -grave.height * .74),
       .69 + .31 * t, 0, -6 * air, -8 * air));
   }
-  // The reverse sleeve is upright after both rotations. Clip the part
+  // The mirrored sleeve is upright on the turned plane. Clip the part
   // still underneath the deck, without narrowing or stretching the card.
   const clip = (p: number, offset: number) => ({ offset, clipPath: sign > 0
     ? "inset(0 0 0 " + p + "%)" : "inset(0 " + p + "% 0 0)" });
@@ -143,7 +147,7 @@ function bottom(node: HTMLElement, root: HTMLElement, previous: Previous, curren
     { offset: .25, transform: "translateY(-12px) rotate(" + -sign * 7 + "deg)" },
     { offset: .7, transform: "translateY(-12px) rotate(" + -sign * 7 + "deg)" }, { transform: "none" }], 440) : undefined;
   if (!flat) lift(440);
-  const animation = card.animate(path, timing);
+  const animation = card.animate(pileSides(path, false, true, (.32 + contact) / 2), timing);
   const uncover = !rise && anchor.dataset.cardRef === ref ? cover(anchor, node) : undefined;
   return [["bottom:" + ref, { node, animation, anchor, rect, refresh,
     transfer: { kind: "transfer", ref, from: { seat, zone: "gy" }, to: { seat, zone: destination } },

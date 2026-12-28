@@ -178,26 +178,58 @@ export function scenario(base: ProjectedView, id: string, title?: string) {
       ref: "S970", ...(instant ? { arrival: { seat: "A", zone: "gy", ref: card.id } } : {}),
     }) });
   }
-  function combatDeath() {
-    const attacker = { ...bears, id: "A984" };
-    const blocker = { ...printed("Dwynen, Gilt-Leaf Daen", "30d0d75f", "B985", "B"), id: "B985", p: 3, q: 4 };
-    const atk = { [attacker.id]: "B" };
-    for (const frame of [before, after]) {
-      frame.state.turn = { seq: 7, number: 7, phase: "combat", step: "combat_damage", active: "A", priority: "A" };
-    }
-    before.state.combat = { atk, blk: { [blocker.id]: [attacker.id] } };
-    after.state.combat = { atk: {}, blk: {} };
-    add(before, "bf", { ...attacker, tap: 1, attacking: "B" });
-    add(before, "bf", { ...blocker, blocking: [attacker.id] }, "B");
-    add(after, "bf", { ...blocker, dmg: 2 }, "B");
-    add(after, "gy", attacker);
-    const hit = (from: Row, to: Row) => ({
-      source: { kind: "card", ref: from.id }, recipient: { kind: "card", ref: to.id }, amount: from.p,
+  const publicFace = ({ id, n, cid, printing }: Row) => ({ id, n, cid, ...(printing ? { printing } : {}) });
+  function lethal(card: Row, seat: string, attacker?: Row) {
+    take(after, "bf", card, seat);
+    add(after, "gy", { ...card, incarnation: Number(card.incarnation ?? 1) + 1 }, seat);
+    event("permanent.destroyed", {
+      a: null, cards: (attacker ? [card, attacker] : [card]).map(publicFace),
+      ...motion("depart", { ref: card.id, seat, to: "gy" }),
     });
-    event("combat.damage", motion("hits", {
-      turn: 7, step: 2, firstStrike: false, hits: [hit(attacker, blocker), hit(blocker, attacker)],
-    }));
-    event("state.creatures_died", { cards: [attacker] });
+  }
+  function combatDeath() {
+    const attacker: Row = { ...printed("Jor Kadeen, the Prevailer", "7c4dbaa8", "A984"),
+      p: 5, q: 4, k: ["Metalcraft", "First strike"], atk: "B", tap: 1 };
+    const blocker = { ...bears, id: "B985", owner: "B", ctl: "B" };
+    permanent(attacker);
+    permanent(blocker, "B");
+    const turn = { seq: 7, number: 7, phase: "combat", active: "A", priority: "A" };
+    before.state.turn = { ...turn, step: "declare_blockers" };
+    after.state.turn = { ...turn, step: "combat_damage" };
+    const atk = { A984: "B" };
+    before.state.combat = { atk, blk: { A984: [blocker.id] }, damage_step: 0, first_strike_step: 0 };
+    after.state.combat = { atk, blk: { A984: [] }, damage_step: 1, first_strike_step: 1 };
+    // The sole recipient died. The projector names both participants but
+    // cannot issue a hits receipt for a card that has left the battlefield.
+    event("combat.damage", { a: null, cards: [attacker, blocker].map(publicFace),
+      s: "Grizzly Bears took 5 combat damage." });
+    lethal(blocker, "B", attacker);
+    event("state.creatures_died", { a: null, cards: [publicFace(blocker)] });
+  }
+  function blast() {
+    const act = printed("Blasphemous Act", "7a2484a9", "A969");
+    const hydra = printed("Primordial Hydra", "1c36ed3a", "C986", "C");
+    for (const view of [before, after]) {
+      view.definitions[String(hydra.cid)] = { cid: hydra.cid, n: hydra.n, p: "0", q: "0" };
+      add(view, "bf", { ...hydra, t: "Creature — Hydra", p: 20, q: 20, ctr: { "+1/+1": 20 },
+        k: ["Double", "Trample"], ...(view === after ? { dmg: 13 } : {}) }, "C");
+    }
+    // The Elf fixture has two Elves on the field and none in the graveyard.
+    const abomination = rows(before, "bf", "B").find(card => card.n === "Abomination of Llanowar");
+    if (abomination) abomination.p = abomination.q = 2;
+    const bodies = ["A", "B", "C", "D"].flatMap(seat => rows(before, "bf", seat)
+      .filter(card => String(card.t).includes("Creature")).map(card => ({ seat, card })));
+    const hits = bodies.map(({ card }) => ({ recipient: { kind: "card", ref: card.id }, amount: 13 }));
+    const source = { v: 1, kind: "spell", label: act.n };
+    before.state.stack = [spell(act)];
+    add(after, "gy", act);
+    event("effect.damage.fixed_set", { source, ...motion("effect_damage", { hits }) });
+    event("stack.resolve", { source, ...motion("stack", {
+      ref: "S970", arrival: { seat: "A", zone: "gy", ref: act.id },
+    }) });
+    const dead = bodies.filter(({ card }) => card.id !== hydra.id);
+    for (const { seat, card } of dead) lethal(card, seat);
+    event("state.creatures_died", { a: null, cards: dead.slice(0, 4).map(({ card }) => publicFace(card)) });
   }
   function removal() {
     const mass = id === "sweep" || id === "banish";
@@ -235,5 +267,5 @@ export function scenario(base: ProjectedView, id: string, title?: string) {
   }
   return { before, after, player, rows, set, add, take, libraryDelta, event, motion, entry, greaves, bears,
     plains, battle, reverse, swords, cards, creature, unit, spell, resolve, grenzo, tokens, copy, counter,
-    removal, bulkGraveyard, printed, combatDeath, lifeChange };
+    removal, bulkGraveyard, printed, combatDeath, blast, lifeChange };
 }

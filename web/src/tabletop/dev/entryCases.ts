@@ -14,7 +14,7 @@ type Entry = {
 const natural = [
   ["white", "Daybreak · White", "Serra Angel"],
   ["blue", "Riptide · Blue", "Curator of Mysteries"],
-  ["black", "Vortex · Black", "Dusk Mangler"],
+  ["black", "Mire · Black", "Dusk Mangler"],
   ["red", "Firebrand · Red", "Demanding Dragon"],
   ["green", "Wildwood · Green", "Dwynen, Gilt-Leaf Daen"],
   ["colorless", "Clockwork · Colorless", "Universal Automaton"],

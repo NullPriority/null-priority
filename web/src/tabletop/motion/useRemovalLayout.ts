@@ -9,10 +9,12 @@ import { equipmentPath, attachmentLifts, type Origin } from "./equipmentPath";
 import { entryDuration, entryPose, reflowStarts, spaceDuration, tokenOrigins } from "./reflowStarts";
 import { newEntrySlots } from "./planPermanentArrivals";
 import { clashClearance, publicClashes } from "./combatClash";
+import { contactArrival } from "./contactPose";
 import { pacing } from "./effectLibrary";
+import { damageHoldMs, dissolveMs } from "./wipePaths";
 import { resolutionPlan } from "./resolutionPlan";
 
-type Hold = { target: BoardLayout; starts: Map<string, Origin>; progress: number; until: number;
+type Hold = { impacts: Map<string, { hold: number; started?: number }>; target: BoardLayout; starts: Map<string, Origin>; progress: number; until: number;
   elapsed: number; origins: Map<string, Point>; slots: Set<string> };
 const none = new Map<string, number>();
 const noContacts = new Set<string>();
@@ -68,24 +70,57 @@ export function useRemovalLayout(layout: BoardLayout, motion: BoardMotion | unde
       const point = { x: card.x + card.width / 2 - bounds.x, y: card.y + card.height / 2 - bounds.y };
       return perspective ? unprojectPoint(point, bounds, faceHeight) : point;
     });
-    const wave = timed.find(c => c.family === "sweep" || c.family === "banish");
-    const delay = !timed.length ? 0 : publicClashes(old.motion, motion).length ? clashClearance
-      : wave ? (wave.source ? pacing.sweepStart : 82) + pacing.propagation + 145
-      : timed.some(c => !!c.source) ? pacing.impact + 448 : 675;
-    const until = carry?.until ?? start + delay;
+    const impacts: Hold["impacts"] = carry?.impacts ?? new Map();
+    const clashes = timed.some(c => c.combat) ? publicClashes(old.motion, motion) : [];
+    const delay = Math.max(0, ...timed.map(plan => {
+      if (plan.combat && clashes.length) {
+        for (const pair of clashes) impacts.set("clash-" + pair.event, { hold: clashClearance - contactArrival });
+        return clashClearance;
+      }
+      const wide = plan.family === "sweep" || plan.family === "banish" || plan.family === "blast";
+      const impact = wide ? (plan.source ? pacing.sweepStart : 82) : plan.source ? pacing.impact : 142;
+      if (plan.targets.some(t => t.kind === "card" && t.to?.zone === "gy" && t.amount)) {
+        const hold = (wide ? pacing.propagation : (plan.targets.length - 1) * pacing.spacing) + damageHoldMs + dissolveMs;
+        impacts.set(plan.key, { hold });
+        return impact + hold;
+      }
+      return wide ? impact + pacing.propagation + 145 : plan.source ? pacing.impact + 448 : 675;
+    }));
+    let until = carry?.until ?? start + delay;
     const duration = layout.cards.some(row => {
       const origin = starts.get(row.key);
       return origin && (row.relation?.placement === "side" || ("sideHost" in origin && origin.sideHost));
     }) ? 840 : spaceDuration;
     const end = slots.size ? Math.max(duration, entryDuration(slots.size - 1)) : duration;
-    const cue = { target:layout, starts, slots, origins, progress:carry?.progress ?? 0, until, elapsed:carry?.elapsed ?? 0 };
+    const cue = { impacts, target:layout, starts, slots, origins, progress:carry?.progress ?? 0, until, elapsed:carry?.elapsed ?? 0 };
     current.current = cue;
     setHold(cue);
     let frame = 0, elapsed = cue.elapsed, last = Math.max(start, until);
+    const root = field?.current;
+    // A cold texture can delay impact. Preserve the full on-screen hold
+    // from the renderer's contact signal, including across priority packets.
+    function presented(event: Event) {
+      const { key, phase } = (event as CustomEvent).detail;
+      const marker = impacts.get(key);
+      if (!marker || elapsed > 0) return;
+      if (phase === "start") { marker.started = performance.now(); return; }
+      if (phase === "impact") {
+        until = Math.max(until, performance.now() + marker.hold);
+        current.current = { ...cue, until };
+      }
+      impacts.delete(key);
+    }
+    if (impacts.size) root?.addEventListener("meridian-resolution-marker", presented, true);
     function step() {
       // Artwork uploads or a newly compiled shader can consume a complete
       // wall-clock tween. Advance on painted frames, even on a cold table.
       const now = performance.now();
+      if (now < until || [...impacts.values()].some(m => m.started !== undefined && now - m.started < 2400)) {
+        last = Math.max(until, now);
+        frame = requestAnimationFrame(step);
+        return;
+      }
+      if (!elapsed) root?.removeEventListener("meridian-resolution-marker", presented, true);
       elapsed += Math.max(0, Math.min(36, now - last));
       last = now;
       const t = Math.min(1, elapsed / duration);
@@ -94,12 +129,13 @@ export function useRemovalLayout(layout: BoardLayout, motion: BoardMotion | unde
         setHold(undefined);
         return;
       }
-      current.current = { ...cue, elapsed, progress: t * t * (3 - 2 * t) };
+      current.current = { ...cue, until, elapsed, progress: t * t * (3 - 2 * t) };
       setHold(current.current);
       frame = requestAnimationFrame(step);
     }
     const timer = window.setTimeout(step, Math.max(0, until - start));
     function clear() {
+      root?.removeEventListener("meridian-resolution-marker", presented, true);
       current.current = undefined;
       window.clearTimeout(timer);
       cancelAnimationFrame(frame);
@@ -109,6 +145,7 @@ export function useRemovalLayout(layout: BoardLayout, motion: BoardMotion | unde
     media.addEventListener("change", clear);
     return () => {
       clearTimeout(timer);
+      root?.removeEventListener("meridian-resolution-marker", presented, true);
       cancelAnimationFrame(frame);
       document.removeEventListener("visibilitychange", clear);
       media.removeEventListener("change", clear);

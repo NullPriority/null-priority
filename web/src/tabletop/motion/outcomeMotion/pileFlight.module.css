@@ -3,7 +3,7 @@
 }
 .card {
   position: absolute;
-  transform-style: preserve-3d;
+  transform-style: flat;
   transform-origin: center;
 }
 .face, .back, .under {
@@ -11,7 +11,7 @@
   inset: 0;
   display: grid;
   place-items: center;
-  backface-visibility: hidden;
+  backface-visibility: visible;
   background: #142530 center / 100% 100% no-repeat;
   border-radius: 5%;
   box-shadow: 0 4px 10px #0009, 0 0 0 1px #c9b391;
@@ -21,7 +21,13 @@
   overflow-wrap: anywhere;
   overflow: hidden;
 }
-.back { transform: rotateY(180deg); }
+/* Mirror the sleeve within the plane. The plane itself turns through
+   180 degrees. Do not rely on nested backface culling through a clip. */
+.face { visibility: var(--np-pile-face, hidden); }
+.back {
+  visibility: var(--np-pile-sleeve, visible);
+  transform: scaleX(-1);
+}
 .face img, .under img {
   position: absolute;
   inset: 0;

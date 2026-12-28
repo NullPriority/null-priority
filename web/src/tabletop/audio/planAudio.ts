@@ -116,6 +116,15 @@ export function planAudio(before: Hearing, next: Hearing, now: number): Cue[] {
         s.source ? (wide ? pacing.sweepStart : pacing.impact) : (wide ? 82 : 142);
       const delay = s.copy ? nominal / pacing.copySpeed : nominal;
       const contact = animated ? "effect:" + s.key : undefined;
+      // A dead recipient is absent from motion.hits. Use the physical
+      // departure sound at clash contact without inventing a damage value.
+      if (s.combat && !out.some(cue => cue.bus === "combat")) {
+        const pair = publicClashes(previous, current).find(p =>
+          s.targets.some(t => t.ref === p.attacker || t.ref === p.blocker));
+        if (pair) out.push({ bus: "cards", action: "leave", pan: pan(pair.blocker),
+          delay: animated && contacts ? contactArrival : 0,
+          ...(animated && contacts ? { contact: "effect:clash-" + pair.event } : {}) });
+      }
       if (s.family === "drain") spell("drain", delay, target.ref, target.loss, s.seat, contact);
       else if (s.family === "pulse") spell("pulse", delay, s.seat, target.amount, target.ref, contact);
       else if (s.family !== "leave") spell(s.family, delay, target?.ref ?? s.seat, target?.amount ?? s.total, undefined, contact);
@@ -149,6 +158,7 @@ export function planAudio(before: Hearing, next: Hearing, now: number): Cue[] {
       } else if (item.kind === "destroy" && !covered.has(item.ref)) {
         crushed.push(item.ref);
       } else if (item.kind === "leave" && item.pile === "gy") {
+        if (sequences.some(s => s.combat && s.targets.some(t => t.ref === item.ref))) continue;
         if (item.sacrifice) sacrifice ??= item.ref;
         left.push(item.ref);
       } else if (item.kind === "leave" && item.pile === "ex" && !covered.has(item.ref)) {

@@ -1,10 +1,14 @@
 import { Vector3 } from "three";
 
 export const dissolveMs = 366;
+// Lethal damage first lands on the intact body. Only the confirmed
+// graveyard transfer waits for the damage readout.
+export const damageHoldMs = 275;
 
 export type WipeGroup = {
   key: string;
   exile: boolean;
+  damage: boolean;
   center: Vector3;
   end: Vector3;
   merge: number;
@@ -19,6 +23,7 @@ type Departure = {
   position: Vector3;
   width: number;
   delay: number;
+  amount?: number;
   picture?: { end: Vector3; to?: { seat: string; zone: string } };
 };
 
@@ -30,16 +35,18 @@ export function wipeGroups(marks: readonly Departure[], impact: number) {
   for (const m of marks) {
     const to = m.picture?.to;
     if (m.kind !== "card" || !m.picture || !to || (to.zone !== "ex" && to.zone !== "gy")) continue;
+    const damage = to.zone === "gy" && !!m.amount;
     const key = to.seat + "/" + to.zone;
     let group = groups.get(key);
     if (!group) {
-      group = { key, exile: to.zone === "ex", center: new Vector3(), end: m.picture.end.clone(), count: 0, width: 0, merge: 0, land: 0 };
+      group = { key, damage, exile: to.zone === "ex", center: new Vector3(), end: m.picture.end.clone(), count: 0, width: 0, merge: 0, land: 0 };
       groups.set(key, group);
     }
+    group.damage &&= damage;
     group.center.add(m.position);
     group.width += m.width;
     group.count++;
-    group.merge = Math.max(group.merge, impact + m.delay + dissolveMs);
+    group.merge = Math.max(group.merge, impact + m.delay + (damage ? damageHoldMs : 0) + dissolveMs);
     byRef.set(m.ref, group);
   }
   for (const group of groups.values()) {

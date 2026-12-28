@@ -1,12 +1,12 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { list, record } from "../choices";
-import { consecutiveMotion, type BoardMotion } from "./motion/planCues";
+import { record } from "../choices";
+import { consecutiveMotion, recentPublicEvents, type BoardMotion } from "./motion/planCues";
 import { perspectiveBounds, perspectivePoint, placementFace, type CardPlacement, type Size } from "./scene/boardLayout";
 import styles from "./libraryWitness.module.css";
 import type { Sleeve } from "./sleeveArt";
 import { SleeveLight } from "./SleeveLight";
+import { observeTop, type Observation } from "./motion/knownTop";
 
-type Observation = { id: string; count: number; open: boolean; seen: boolean; flip?: number };
 export type Witness = { top?: Observation; light?: Sleeve; animate: boolean; projection?: Size };
 
 // Project the rectangular artwork into the same four corners as the upper
@@ -33,18 +33,18 @@ export function useLibraryHistory(motion?: BoardMotion) {
   const rows = new Map<string, Observation>();
   const same = before && motion && before.motion.scope === motion.scope && before.motion.view === motion.view;
   const follows = before && motion && (same || consecutiveMotion(before.motion, motion));
+  const shuffled = new Set<string>();
+  if (before && motion && follows && !same) for (const event of recentPublicEvents(before.motion, motion)) {
+    const receipt = record(event.motion);
+    if (event.c === "library.shuffle" && receipt.v === 1 && receipt.kind === "shuffle"
+      && typeof receipt.seat === "string") shuffled.add(receipt.seat);
+  }
   if (motion) for (const [seat, row] of Object.entries(record(motion.view.state.players))) {
-    const player = record(row), top = record(list(player.known_top)[0]);
-    if (typeof top.id !== "string" || typeof top.n !== "string" || top.n === "?" || top.fd
-      || typeof player.lib_n !== "number" || player.lib_n <= 0) continue;
-    const prev = follows ? before?.rows.get(seat) : undefined;
-    if (same && prev) { rows.set(seat, prev); continue; }
-    const open = player.public_top === true;
-    const retained = prev?.id === top.id && prev.count === player.lib_n && prev.seen;
+    const prev = follows && !shuffled.has(seat) ? before?.rows.get(seat) : undefined;
     const fresh = motion.view.receivedAt === undefined || performance.now() - motion.view.receivedAt <= 400;
-    const flip = follows && fresh && !document.hidden && (prev?.id !== top.id || open && !prev.open)
-      ? motion.view.packetNumber : undefined;
-    rows.set(seat, { id: top.id, count: player.lib_n, open, seen: open || retained, flip });
+    const flip = follows && fresh && !document.hidden && !shuffled.has(seat) ? motion.view.packetNumber : undefined;
+    const top = same && prev ? prev : observeTop(row, prev, flip);
+    if (top) rows.set(seat, top);
   }
   useLayoutEffect(() => { last.current = motion && { motion, rows }; });
   return rows;
@@ -56,17 +56,32 @@ export function visibleTop(row: CardPlacement, witness?: Witness) {
   return top.open ? "Revealed" : top.seen ? "Previously revealed" : "Known";
 }
 
-export function LibraryWitness({ row, witness, sleeve }: { row: CardPlacement; witness: Witness; sleeve: string }) {
+export function LibraryWitness({ row, witness, sleeve, traveling }: {
+  row: CardPlacement; witness: Witness; sleeve: string; traveling?: boolean;
+}) {
   const label = visibleTop(row, witness);
   const [done, finish] = useState<number>();
   const [failed, mark] = useState<string[]>([]);
+  const [landed, setLanded] = useState(false);
   const flip = witness.top?.flip;
-  const turning = label && row.card?.artKey !== "waiting-for-print" && row.card?.artKey !== "withheld-print"
+  useLayoutEffect(() => {
+    if (!label || !witness.animate || document.hidden) setLanded(false);
+    else if (traveling) setLanded(true);
+  }, [traveling, label, witness.animate]);
+  if (traveling) return null;
+  // The destination already paints the viewer's actual print in either
+  // renderer. Dissolve the incoming sleeve over it without a second flip.
+  const reveal = landed && label && witness.animate && !document.hidden;
+  const known = witness.top?.known ?? 0;
+  const turning = !reveal && label && row.card?.artKey !== "waiting-for-print" && row.card?.artKey !== "withheld-print"
     && witness.animate && flip !== undefined && done !== flip;
   const prior = label === "Previously revealed";
-  const projection = (turning || prior || witness.light) ? { transformOrigin:"0 0", transform:faceTransform(row,witness.projection) } : undefined;
+  const projection = (reveal || turning || prior || witness.light) ? { transformOrigin:"0 0", transform:faceTransform(row,witness.projection) } : undefined;
   const source = [row.card?.art, row.card?.fallbackArt].find(src => src && !failed.includes(src));
   return <>
+    {reveal && <img alt="" draggable={false} src={sleeve} style={projection} className={styles.reveal}
+      data-library-reveal={label} aria-hidden="true" data-waiting={row.card?.artKey === "waiting-for-print" || undefined}
+      onAnimationEnd={() => { finish(flip); setLanded(false); }} />}
     {turning && <span style={projection} className={styles.under} aria-hidden="true" data-library-turn={label} key={flip}
       onAnimationEnd={() => finish(flip)}>
       <img alt="" draggable={false} className={styles.underlay} src={sleeve}/>
@@ -80,11 +95,13 @@ export function LibraryWitness({ row, witness, sleeve }: { row: CardPlacement; w
       <img className={styles.underlay} alt="" src={sleeve} draggable={false}/>
       <span>{row.card?.name}</span>
     </span>}
-    {label && <span className={styles.eye} data-library-visibility={label} title={label + " · " + row.card?.name} aria-hidden="true">
+    {label && <span className={styles.eye} data-library-visibility={label} data-known-top-count={known}
+      title={label + " · " + row.card?.name + (known > 1 ? " · Inspect top " + known : "")} aria-hidden="true">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
         <path d="M2 12Q12 -2 22 12Q12 26 2 12Z"/><circle cx="12" cy="12" r="3.2"/>
         {prior && <path d="M3 3L21 21" />}
       </svg>
+      {known > 1 && <span>{known}</span>}
     </span>}
     {witness.light && witness.animate && !row.card && Boolean(row.count) &&
       <span key={row.count} style={projection} className={styles.glint} aria-hidden="true"><SleeveLight sleeve={witness.light}/></span>}

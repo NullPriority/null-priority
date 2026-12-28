@@ -47,29 +47,15 @@
 .effect[data-stack-cue-origin] .frame {
   opacity: 0;
   animation: enter 290ms 485ms ease-out forwards;
-  box-shadow: inset 0 0 15px #ffda8e99, 0 0 14px #ffcd7366;
+  box-shadow: inset 0 0 10px #ffda8e55;
 }
 
-.pulse {
+.energy {
   position: absolute;
-  width: 52px;
-  aspect-ratio: 1;
-  translate: -50% -50%;
-  border-radius: 50%;
-  border: 2px solid #fff4c7;
-  box-shadow: 0 0 12px #ffb044, inset 0 0 15px #ffd583;
-  animation: radiate 365ms ease-out both;
-}
-
-.spark {
-  position: absolute;
-  inset: 0 auto auto 0;
-  width: 23px;
-  height: 9px;
-  border-radius: 50%;
-  background: #fffad4;
-  box-shadow: 0 0 6px 3px #ffd48c, 0 0 14px 6px #ff991cb3;
-  animation: approach 490ms cubic-bezier(.42, .07, .46, .97) both;
+  transform-origin: left center;
+  fill: #ffebbc;
+  filter: drop-shadow(0 0 3px #ffc777);
+  animation: approach 745ms ease-in-out both;
 }
 
 .announcement {
@@ -81,14 +67,9 @@
 }
 
 @keyframes approach {
-  from { offset-distance: 0%; opacity: 0; }
-  8%, 93% { opacity: 1; }
-  to { offset-distance: 100%; opacity: 0; }
-}
-
-@keyframes radiate {
-  from { scale: .28; opacity: 1; }
-  to { scale: 1.65; opacity: 0; }
+  from { clip-path: inset(0 100% 0 0); opacity: .38; }
+  65% { clip-path: inset(0); opacity: .9; }
+  to { clip-path: inset(0 0 0 100%); opacity: 0; }
 }
 
 @keyframes enter {
@@ -103,4 +84,5 @@
 
 @media (prefers-reduced-motion: reduce) {
   .layer .effect .frame { animation: none; }
+  .energy { animation: none; display: none; }
 }

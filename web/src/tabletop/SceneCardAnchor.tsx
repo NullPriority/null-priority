@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent } from "react";
+import { lethalWash, statInk, statReadout } from "./scene/statReadout";
 import { placementHasAction, sceneArtworkKey, zoneNames, type CardPlacement, type SceneCard } from "./scene/boardLayout";
 import { meridianCardBackImage } from "./cardBack";
 import { faceTransform, LibraryWitness, visibleTop, type Witness } from "./LibraryWitness";
@@ -107,14 +108,33 @@ export function SceneCardAnchor({ row, sleeve, library, projection, style, tabIn
   const counters = !zone && !row.relation ? row.card?.counters ?? [] : [];
   const damage = !zone && !row.relation ? row.card?.damage : undefined;
   const actualStats = !zone ? row.card?.stats : undefined;
-  const numeric = damage && actualStats?.match(/^(-?\d+)\/(-?\d+)$/);
-  const remaining = numeric ? Math.max(0,Number(numeric[2])-Number(damage)) : undefined;
-  const stats = numeric ? numeric[1]+"/"+remaining : actualStats;
+  const baseStats = actualStats ? row.card?.baseStats : undefined;
+  const plate = actualStats ? statReadout(actualStats, baseStats, damage) : undefined;
+  const stats = plate?.text;
+  const marked = plate?.remaining !== undefined;
+  const statDetails = [
+    actualStats && "Power and toughness " + actualStats,
+    baseStats && "Base " + baseStats,
+    damage && damage + " damage marked",
+    marked && plate?.remaining + " remaining",
+  ].filter(Boolean).join(" · ");
   // Below the 9px minimum text size, keep the digits at full height and
   // use the already projected width. A CSS-only fit must not read layout
   // while a board resize or regroup is in flight.
   const width = typeof style?.width === "number" ? style.width : row.width;
   const statFit = stats && width <= 74 ? Math.min(1, Math.max(1, width - 7) / (5.4 * stats.length)) : 1;
+  const statBadge = plate && <span key={"stats:" + stats} className={styles.stats}
+    data-slab-stats={!flat && !row.card?.pendingAttack || undefined} aria-hidden="true"
+    data-power-toughness="" data-current-stats={actualStats} data-base-stats={baseStats} title={statDetails}
+    style={{ "--stat-length": plate.text.length, "--stat-fit": statFit } as CSSProperties}>
+    <span>
+      <span data-power-tone={plate.powerTone} style={{ color: statInk[plate.powerTone] }}>{plate.left}</span>
+      {plate.slash}
+      <span data-toughness-tone={plate.toughnessTone} data-remaining-toughness={marked ? "" : undefined}
+        style={{ color: statInk[plate.toughnessTone], background: plate.toughnessTone === "lethal" ? lethalWash : undefined,
+          textDecoration: marked ? "underline" : undefined }}>{plate.right}</span>
+    </span>
+  </span>;
   const stackCount = row.stack?.length ?? 0;
   const height = typeof style?.height === "number" ? style.height : row.height;
   // A sideways card has space for a single row above its stats. Reserve
@@ -123,15 +143,19 @@ export function SceneCardAnchor({ row, sleeve, library, projection, style, tabIn
   // Dense rails also need room for the overflow label.
   const compact = width < (counters.length > 2 ? 120 : 88) || short;
   const shown = compact && counters.length > 1 && (short || counters.length > 2) ? 1 : 2;
-  const top = visibleTop(row, library);
+  const top = !traveling && visibleTop(row, library);
+  const known = top ? library?.top?.known : undefined;
   const description = [
     top && top + " · " + row.card?.name,
+    known && known > 1 && "Inspect " + known + " known cards in order from the top",
     combat ? "Combat assignment available" : playable ? "Action available" : "",
     stackCount > 1 ? `${stackCount} copies` : "",
     actualStats ? "Power and toughness " + actualStats : "",
     damage ? `${damage} damage marked` : "",
     row.card?.defense!==undefined ? `${row.card.defense} defense` : "",
     ...counters.map(counterDescription),
+    baseStats && "Base " + baseStats,
+    marked && plate?.remaining + " remaining",
   ].filter(Boolean).join(". ");
   const label = zone ? zoneNames[zone] + " " + (row.count ?? 0)
     : "Inspect " + (row.card?.name ?? "card") + (row.card?.tapped ? ", tapped" : "")
@@ -161,13 +185,12 @@ export function SceneCardAnchor({ row, sleeve, library, projection, style, tabIn
       tabIndex={tabIndex} data-board-nav-key={row.key} data-entering-attacker={card.id}
       data-tapped={card.tapped || undefined} data-sideways={card.tapped || undefined}
       data-assigned-target={pending.target} data-fan-occluder="" disabled={!pending.enabled}
-      aria-label={["Attacker " + pending.number, name, stats, card.tapped && "Tapped", action].filter(Boolean).join(" · ")}
+      aria-label={["Attacker " + pending.number, name, statDetails, card.tapped && "Tapped", action].filter(Boolean).join(" · ")}
       title={name + " · " + action} aria-pressed={pending.active}
       onClick={event => choose(row, event.currentTarget, false, event.detail)}>
       <span className="attacker-card" aria-hidden="true">
         <FlatCardFace card={card} key={card.art ?? card.id} />
-        {stats && <span className={styles.stats} data-power-toughness=""
-          style={{ "--stat-length": stats.length, "--stat-fit": statFit } as CSSProperties}><span>{stats}</span></span>}
+        {statBadge}
       </span>
     </button>;
   }
@@ -176,6 +199,7 @@ export function SceneCardAnchor({ row, sleeve, library, projection, style, tabIn
     tabIndex={tabIndex} data-board-nav-key={row.key}
     data-testid={zone ? "zone-" + row.seat + "-" + zoneNames[zone].toLowerCase() : undefined}
     data-zone-plane={projection && faceTransform(row, projection)}
+    aria-haspopup={known ? "dialog" : undefined}
     data-library-plane={library?.animate ? faceTransform(row, library.projection) : undefined}
     data-card-ref={row.card?.id} data-tapped={row.card?.tapped || undefined} data-marked-damage={damage}
     data-sideways={(row.card?.tapped || row.card?.landscape) && !zone && !row.relation || undefined}
@@ -211,7 +235,8 @@ export function SceneCardAnchor({ row, sleeve, library, projection, style, tabIn
       <img className={styles.libraryBack} src={sleeve ?? meridianCardBackImage()} alt="" draggable={false} />}
     {!flat && !traveling && needsName(row.card) && <CardNameFace name={row.card.name} />}
     {!flat && needsName(row.partner) && <CardNameFace name={row.partner.name} className={styles.partnerArt} />}
-    {library && !traveling && <LibraryWitness row={row} witness={library} sleeve={sleeve ?? meridianCardBackImage()} />}
+    {library && <LibraryWitness key={library.top?.id} row={row} witness={library} traveling={traveling}
+      sleeve={sleeve ?? meridianCardBackImage()} />}
     {zoneLabel && <span className={styles.zoneLabel} aria-hidden="true" data-short={shortZone}>{zoneLabel}</span>}
     {row.relation?.placement === "under" && <span className={styles.linkedExileLabel} aria-hidden="true">Exile</span>}
     {showCount && (!flat && (zone === "ex" || zone === "gy")
@@ -249,9 +274,8 @@ export function SceneCardAnchor({ row, sleeve, library, projection, style, tabIn
         +{counters.length - shown}{!compact && (counters.length === 3 ? " type" : " types")}
       </b>}
     </span>}
-    {damage && !numeric && <span data-damage-badge="" className={styles.markedDamage} aria-hidden="true" title={`${damage} damage marked`}>{compactCount(damage)}</span>}
-    {stats && <span key={"stats:" + stats} className={styles.stats} data-slab-stats={!flat && !zone || undefined} aria-hidden="true" data-power-toughness=""
-      style={{ "--stat-length": stats.length, "--stat-fit": statFit } as CSSProperties}><span>{numeric ? <>{numeric[1]}/<b data-remaining-toughness="">{remaining}</b></> : stats}</span></span>}
+    {damage && !marked && <span data-damage-badge="" className={styles.markedDamage} aria-hidden="true" title={`${damage} damage marked`}>{compactCount(damage)}</span>}
+    {statBadge}
     {!zone && row.card?.defense !== undefined && <span key={"defense:" + row.card.defense} data-stat-shield="" className={styles.defense}><DefenseIcon value={row.card.defense} /></span>}
     {!zone && row.card?.loyalty !== undefined && <span key={"loyalty:" + row.card.loyalty} data-stat-shield="" className={styles.loyalty}><LoyaltyIcon value={row.card.loyalty} current /></span>}
     {stackCount > 1 && <b className={styles.stack} aria-hidden="true" title={`${stackCount} copies`}>×{compactCount(stackCount)}</b>}
