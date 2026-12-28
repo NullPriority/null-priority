@@ -241,6 +241,9 @@ def commit_started_game(
             raise StoreNotFound("Room not found")
         if token is not None:
             _store.require_session(connection, room["owner_guest_id"], token)
+            store.personal_models.require_roster(
+                connection, room["owner_guest_id"], room_id, _store.token_hash(token),
+            )
             if _store._read_codex_seats(connection, room_id):
                 store._require_codex_permission(connection, room["owner_guest_id"])
         if room["status"] != "open":

@@ -22,6 +22,7 @@ import { readableLabel } from "./formatLabel.ts";
 import type { SavedDeckSelection } from "./PlayLibrary";
 import { RoomCoverage, RoomGameSetup } from "./RoomGameSetup";
 import { CodexSeatForm } from "./CodexSeatForm";
+import { PersonalSeat } from "./PersonalModels";
 import { CodexSpeedControls } from "./CodexSpeedControls";
 import { RoomPlayerInvites } from "./RoomSocialViews";
 import { RoomRules } from "./RoomRuleZero";
@@ -126,7 +127,7 @@ export function RoomView({
   const allowsSpectators = room.visibility === "public";
   const canCloseLobby = owner && room.status === "open" && !room.game_id
     && occupiedSeats.every((seat) => seat.mine || seat.codex);
-  const hasCodex = occupiedSeats.some((seat) => seat.codex);
+  const hasCodex = occupiedSeats.some((seat) => seat.codex && !seat.personal_pilot);
   const codexSpeeds = owner ? occupiedSeats.flatMap(({ seat, codex_speed }) => codex_speed ? [{ seat, ...codex_speed }] : []) : [];
   const openCodexSeats = room.seats.filter((seat) => !seat.mine && !seat.codex && seat.guest_id === null)
     .map((seat) => seat.seat);
@@ -574,7 +575,7 @@ export function RoomView({
 
   const codexSetup = owner && room.status === "open" && !room.game_id && (openCodexSeats.length > 0 || ownCodexSeat || hasCodex) && (
         <CodexSeatForm key={room.room_id} roomId={room.room_id} openSeats={openCodexSeats} ownSeat={ownCodexSeat}
-          canSetUpCodexTable={Boolean(ownCodexSeat) && room.seats.every((seat) => seat.mine || seat.codex || !seat.guest_id)}
+          canSetUpCodexTable={Boolean(ownCodexSeat) && room.seats.every((seat) => !seat.personal_pilot && (seat.mine || seat.codex || !seat.guest_id))}
           library={library} target={codexTarget} onAvailableChange={setCodexAvailable} disabled={busy} refreshConnection={codexConnectionRefresh} backfillVacancies={meridian}
           onPendingChange={setCodexSetupBusy}
           onAdded={(updated, seats) => {
@@ -680,6 +681,8 @@ export function RoomView({
       />
       <div className={meridian ? "meridian-room-seating" : "classic-room-seating"}>
         {seating}
+        {owner && room.status === "open" && !room.game_id &&
+          <PersonalSeat room={room} decks={savedDecks} disabled={busy} onChange={setRoom} />}
         {codexSetup}
         {!meridian && <>{owner && <RoomCoverage room={room} />}{rules}</>}
         {owner && room.status === "open" && !room.game_id && Boolean(room.join_requests?.length) && (

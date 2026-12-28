@@ -25,6 +25,7 @@ from quorune import CardDatabase, DeckDefinition, deck_list_fingerprint
 from quorune.deck import DeckEntry
 from quorune.card_printing import CardPrinting
 from scripts.build_test_database import build_fixture_database
+from artwork_authorization import grant_artwork
 from server.artwork_studio_layers import (
     _composite, _image_layer, _reveal_source, _respect_glass_panel, _rigid_highlight, apply_registered_lettering,
 )
@@ -343,6 +344,7 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         catalog = self.enterContext(CardDatabase(DB_PATH))
         store = ServerStore(self.root / "server.sqlite3")
         owner, token = store.create_guest("Type designer")
+        grant_artwork(store, owner["guest_id"])
         deck = DeckDefinition("Proof", [DeckEntry("Forest", quantity=2), DeckEntry("Forest"), DeckEntry("Sol Ring")], [])
         saved = store.save_library_deck(owner["guest_id"], deck, fingerprint=deck_list_fingerprint(deck), previous_id=None)
         key = ArtworkDeck.from_deck(owner["guest_id"], saved["id"], deck)
@@ -680,6 +682,7 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         catalog = self.enterContext(CardDatabase(DB_PATH))
         store = ServerStore(self.root / "server.sqlite3")
         owner, token = store.create_guest("Recipe concurrency fixture")
+        grant_artwork(store, owner["guest_id"])
         deck = DeckDefinition("Concurrent recipe", [DeckEntry(name) for name in ("Forest", "Sol Ring", "Counterspell")], [])
         saved = store.save_library_deck(owner["guest_id"], deck, fingerprint=deck_list_fingerprint(deck), previous_id=None)
         key = ArtworkDeck.from_deck(owner["guest_id"], saved["id"], deck)
@@ -855,6 +858,7 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         catalog = self.enterContext(CardDatabase(catalog_path))
         store = ServerStore(self.root / "server.sqlite3")
         owner, token = store.create_guest("Inscribed art reviewer")
+        grant_artwork(store, owner["guest_id"])
         definition = DeckDefinition("Inscription proof", [DeckEntry.from_dict({"name": "Forest"})], [])
         saved = store.save_library_deck(owner["guest_id"], definition, fingerprint=deck_list_fingerprint(definition), previous_id=None)
         key = ArtworkDeck.from_deck(owner["guest_id"], saved["id"], definition)
@@ -909,6 +913,7 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         catalog = self.enterContext(CardDatabase(catalog_path))
         store = ServerStore(self.root / "server.sqlite3")
         owner, token = store.create_guest("Portrait correction artist")
+        grant_artwork(store, owner["guest_id"])
         definition = DeckDefinition("Portrait correction", [DeckEntry.from_dict({"name": "Forest"})], [])
         saved = store.save_library_deck(owner["guest_id"], definition, fingerprint=deck_list_fingerprint(definition), previous_id=None)
         key = ArtworkDeck.from_deck(owner["guest_id"], saved["id"], definition)
@@ -968,6 +973,7 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         catalog = self.enterContext(CardDatabase(catalog_path))
         store = ServerStore(self.root / "server.sqlite3")
         owner, token = store.create_guest("Original printing artist")
+        grant_artwork(store, owner["guest_id"])
         deck = DeckDefinition("Printing reference", [DeckEntry.from_dict({
             "name": "Forest", "printing": {"set_code": "m21", "collector_number": "274"},
         })], [])
@@ -1088,6 +1094,7 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         catalog = self.enterContext(CardDatabase(catalog_path))
         store = ServerStore(self.root / "server.sqlite3")
         owner, token = store.create_guest("Artist correcting an existing card")
+        grant_artwork(store, owner["guest_id"])
         deck = DeckDefinition("Corrections", [DeckEntry("Forest")], [])
         saved = store.save_library_deck(owner["guest_id"], deck, fingerprint=deck_list_fingerprint(deck), previous_id=None)
         app = FastAPI()
@@ -1258,6 +1265,7 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         catalog = self.enterContext(CardDatabase(catalog_path))
         store = ServerStore(self.root / "server.sqlite3")
         owner, token = store.create_guest("Studio owner")
+        grant_artwork(store, owner["guest_id"])
         _, foreign = store.create_guest("Another user")
         deck = DeckDefinition("Studio", [DeckEntry("Forest", board="commander")], ["Forest"])
         saved = store.save_library_deck(
@@ -1529,6 +1537,7 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         catalog = self.enterContext(CardDatabase(catalog_path))
         store = ServerStore(self.root / "server.sqlite3")
         owner, token = store.create_guest("Artwork owner")
+        grant_artwork(store, owner["guest_id"])
         _, outsider_token = store.create_guest("Other viewer")
         auth = {"Authorization": f"Bearer {token}"}
         outsider = {"Authorization": f"Bearer {outsider_token}"}
@@ -1725,6 +1734,7 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         catalog = self.enterContext(CardDatabase(catalog_path))
         store = ServerStore(self.root / "server.sqlite3")
         owner, token = store.create_guest("Theme revision owner")
+        grant_artwork(store, owner["guest_id"])
         auth = {"Authorization": f"Bearer {token}"}
         canonical = "Arjun, the Shifting Flame"
         deck = DeckDefinition("Theme revision", [DeckEntry(canonical, 1, "commander"), DeckEntry("Forest", 99)], [canonical])
@@ -1969,6 +1979,7 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         catalog = self.enterContext(CardDatabase(catalog_path))
         store = ServerStore(self.root / "server.sqlite3")
         owner, token = store.create_guest("Artwork editor")
+        grant_artwork(store, owner["guest_id"])
         _, outsider_token = store.create_guest("Other viewer")
         auth = {"Authorization": f"Bearer {token}"}
         outsider = {"Authorization": f"Bearer {outsider_token}"}

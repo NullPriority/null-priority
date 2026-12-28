@@ -1,3 +1,4 @@
+import { allowArtwork } from "./support/personalModel";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -14,6 +15,7 @@ test("saves and reloads editable deck direction and a private reference without 
     return route.abort();
   });
   await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
+  await allowArtwork(page);
   await page.goto("/");
   await page.getByTestId("display-name").fill("Private reference editor");
   await page.getByTestId("create-guest").click();

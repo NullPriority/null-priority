@@ -1,3 +1,4 @@
+import { allowArtwork } from "./support/personalModel";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -89,6 +90,7 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
     }
   });
 
+  await allowArtwork(page);
   await page.goto("/#/decks/" + deckId + "/artwork");
   blank = await page.evaluate(() => {
     const canvas = document.createElement("canvas");
@@ -493,9 +495,12 @@ test("mobile template administration dispatches every source and approves an upl
 
 test("the public template gallery works without signing in", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("link", { name: "Artwork gallery", exact: true }).click();
+  await expect(page.getByTestId("display-name")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Artwork gallery", exact: true })).toHaveCount(0);
+  await page.goto("/artwork/templates/");
   await expect(page).toHaveURL(/\/artwork\/templates\/$/);
   await expect(page.getByRole("heading", { name: "Artwork template gallery" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "My templates" })).toHaveCount(0);
   await page.route("**/api/v1/**", route => route.abort());
   await page.goto("/artwork/templates/?collection=Inscribed+legends");
   await expect(page.getByRole("heading", { name: "Artwork template gallery" })).toBeVisible();
@@ -660,6 +665,7 @@ test("deck rail keeps independent renders across navigation and applies the revi
   } }));
   const url = "/#/decks/" + deckId + "/artwork";
   await page.clock.setFixedTime(new Date(1700000165000));
+  await allowArtwork(page);
   await page.goto(url);
   const studio = page.getByTestId("deck-artwork");
   const rail = studio.getByRole("region", { name: "Deck cards" });
@@ -981,6 +987,7 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
       default: return reply({}, 404);
     }
   });
+  await allowArtwork(page);
   await page.goto("/#/decks/" + deckId + "/artwork");
   const panel = page.getByTestId("deck-artwork");
   const rail = panel.getByRole("region", { name: "Deck cards", exact: true });
@@ -1089,6 +1096,7 @@ test("@browser-lifecycle Generate again sends a correction for the exact draft",
         return json({}, 404);
     }
   });
+  await allowArtwork(page);
   await page.goto("/#/decks/" + deckId + "/artwork");
   const rail = page.getByRole("region", { name: "Deck cards", exact: true });
   const again = rail.getByRole("button", { name: "Refine artwork for " + thalia.name });
@@ -1182,6 +1190,7 @@ test("@browser-lifecycle approves seventeen separate land slots without loading 
     }
     return route.fulfill({ status: 404, json: {} });
   });
+  await allowArtwork(page);
   await page.goto("/#/decks/" + deckId + "/artwork");
   const rail = page.getByRole("region", { name: "Deck cards" });
   await expect(rail.getByRole("button", { name: /^Select Swamp · Copy/ })).toHaveCount(8);
@@ -1246,6 +1255,7 @@ test("@browser-lifecycle deck typography persists and a single explicit approval
       default: return route.fulfill({ status: 404, json: { detail: "Fixture route unavailable." } });
     }
   });
+  await allowArtwork(page);
   await page.goto("/#/decks/" + deckId + "/artwork");
   const panel = page.locator(".artwork-ingredient-editor .deck-typography");
   await panel.locator("summary").click();
@@ -1362,6 +1372,7 @@ test("creator gallery opens a deck and saves a new sample only after public cons
     }
     return reply({}, 404);
   });
+  await allowArtwork(page);
   await page.goto("/artwork/templates/");
   await page.getByRole("button", { name: "Community", exact: true }).click();
   await page.getByRole("button", { name: "View Paper city" }).click();
@@ -1396,6 +1407,10 @@ test("My templates keeps private samples out of Community until confirmed", asyn
     shared = route.request().postDataJSON().public;
     return route.fulfill({ json: { public: shared } });
   });
+  await allowArtwork(page);
+  await page.route("**/api/v1/me", route => route.fulfill({ json: {
+    guest: { guest_id: "a".repeat(32), display_name: "Creator", expires_at: "2099-01-01" },
+  } }));
   await page.goto("/artwork/templates/");
   const mine = page.getByRole("button", { name: "My templates", exact: true });
   const community = page.getByRole("button", { name: "Community", exact: true });
@@ -1486,6 +1501,7 @@ test("@browser-lifecycle approve current artwork in bulk and requeue only missin
       default: return reply({ detail: "Fixture route unavailable" }, 404);
     }
   });
+  await allowArtwork(page);
   await page.goto("/#/decks/" + deckId + "/artwork");
   const rail = page.getByRole("region", { name: "Deck cards" });
   await rail.getByRole("button", { name: "Discard draft for Discarded" }).click();
@@ -1580,6 +1596,7 @@ test("@browser-lifecycle reviews 71 flagged drafts in one confirmation while ano
       default: return reply({}, 404);
     }
   });
+  await allowArtwork(page);
   await page.goto("/#/decks/" + deckId + "/artwork");
   const rail = page.getByRole("region", { name: "Deck cards" });
   await expect(rail.getByText(/Current run.*0 ready.*1 left/)).toBeVisible();

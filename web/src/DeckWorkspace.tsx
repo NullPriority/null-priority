@@ -1,5 +1,6 @@
 import { SaveVisibilityDialog } from "./SaveVisibilityDialog";
 import { DeckTabs } from "./DeckTabs";
+import { PersonalDeckTools, usePersonalModel } from "./PersonalModels";
 import { type RefObject, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   api, errorMessage, type ArtworkCarryOutcome, type DeckBracket, type DeckCardSummary, type EditableDeckEntry, type SavedDeck,
@@ -144,7 +145,9 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
   const publicationDirty = publication.kind !== (revision?.publication?.kind ?? null)
     || publication.note !== (revision?.publication?.note ?? "");
   const access = useDeckAdviceAccess(guestId + ":" + (revision?.id ?? "new"));
-  const showPrimer = Boolean(access?.primer || savedPrimer.markdown.trim() || primer.markdown.trim());
+  const model = usePersonalModel();
+  const canEditPrimer = Boolean(access?.primer || model.paired);
+  const showPrimer = Boolean(canEditPrimer || savedPrimer.markdown.trim() || primer.markdown.trim());
   const primerDirty = primer.markdown !== savedPrimer.markdown || primer.visibility !== savedPrimer.visibility;
   const transferDirty = Boolean(transfer.link.trim() || (transfer.text.trim()
     && (!transfer.editingCurrentText || transfer.text !== deckEditorText(entries))));
@@ -587,7 +590,7 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
           onClick={() => removalDialog.current?.close()}>Cancel</button>
       </div>
     </dialog>
-    {!sharing && carryChoice && <label className="deck-artwork-check deck-artwork-carry">
+    {model.artwork && !sharing && carryChoice && <label className="deck-artwork-check deck-artwork-carry">
       <input type="checkbox" checked={carryEnabled} disabled={locked} onChange={(event) => {
         setExcludedArtwork(event.target.checked ? undefined : carryChoice.artwork_revision);
       }} />
@@ -636,10 +639,10 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
           selectionStorageKey={initial && !archived ? "quorune:deck-selection:v1:" + guestId + ":" + initial.summary.id : undefined}
           rulesReviewRows={rulesReviewRows} rulesFocus={rulesFocus?.snapshot === snapshot ? rulesFocus : undefined}
           onRulesFocused={() => setRulesFocus(undefined)}
-          rowArtwork={rowArtwork} onArtwork={contentDirty ? undefined : openRowArtwork}
+          rowArtwork={rowArtwork} onArtwork={contentDirty || !model.artwork ? undefined : openRowArtwork}
           reviewTags={assignedTags}
           onSuggestReplacement={commanderFormat && access?.review && !archived ? (row, name) => setReplacement({ row, name, snapshot }) : undefined}
-          onSelectArtwork={!contentDirty && artwork?.deckRevision ? async (oracle, face, candidate) => {
+          onSelectArtwork={model.artwork && !contentDirty && artwork?.deckRevision ? async (oracle, face, candidate) => {
             setArtwork(await selectDeckArtworkFace(artwork, oracle, face, candidate));
             artSession.invalidate(artwork.deckId);
           } : undefined}
@@ -681,9 +684,15 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
     </fieldset>
     {view === "visual" && revision && !archived && !contentDirty &&
       <DeckPerformancePanel key={"performance:" + revision.id} deckId={revision.id} />}
-    {showPrimer && <DeckPrimerEditor key={access?.primer ? "editor" : "reader"} deckId={revision?.id} publicDraft={revision ? Boolean(revision.public) : publicDraft}
-      value={primer} saved={!access?.primer && !savedPrimer.markdown.trim() ? primer : savedPrimer} editingOnMount={Boolean(access?.primer && restored && primerDirty)} generated={generatedPrimer}
-      dirty={primerDirty} saving={primerSaving} locked={locked} archived={archived || !access?.primer}
+    {revision && !archived && !contentDirty && <PersonalDeckTools key={revision.id} deckId={revision.id} disabled={locked}
+      onPrimer={markdown => {
+        if (primer.markdown.trim() && !window.confirm("Replace your existing primer draft? The saved primer stays unchanged until you save.")) return;
+        setPrimer(current => ({ ...current, markdown, visibility: "private" }));
+        setGeneratedPrimer(value => value + 1);
+      }} />}
+    {showPrimer && <DeckPrimerEditor key={canEditPrimer ? "editor" : "reader"} deckId={revision?.id} publicDraft={revision ? Boolean(revision.public) : publicDraft}
+      value={primer} saved={!canEditPrimer && !savedPrimer.markdown.trim() ? primer : savedPrimer} editingOnMount={Boolean(canEditPrimer && restored && primerDirty)} generated={generatedPrimer}
+      dirty={primerDirty} saving={primerSaving} locked={locked} archived={archived || !canEditPrimer}
       unknown={archived && !initial?.primer} onChange={setPrimer} onSave={() => void savePrimer()} />}
     {commanderFormat && entries.length > 0 && <DeckComboPanel entries={entries} />}
     <CodexDeckTools access={access} key={"codex:" + (revision?.id ?? "new")} guestId={guestId} draft={draft}

@@ -1,6 +1,7 @@
 import { readPng, readIllustration } from "./artworkUploadImage";
 import { type Profile } from "./DeckTypography";
 import { ArtworkUpload } from "./ArtworkUpload";
+import { PersonalDeckTools } from "./PersonalModels";
 import { DeckTabs } from "./DeckTabs";
 import { ArtworkRenderTime } from "./ArtworkRenderTime";
 import { useEffect, useRef, useState, type RefObject } from "react";
@@ -544,6 +545,22 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
     });
   }
 
+  function importIllustration(id: string, index: number, png: string) {
+    return run(async () => {
+      const target = data?.cards.find(item => item.oracle === id);
+      if (!target) throw new Error("Select a card from this deck.");
+      const { candidate, face: imported = index } = await write<{ candidate: string; face?: number }>("/candidates/import", "POST", {
+        oracle: id, face: index, png, kind: "illustration", display_name: null,
+      });
+      setOracle(id);
+      setFace(imported);
+      setKind("illustration");
+      setPreview(undefined);
+      setStudioPage("advanced");
+      await readPreview("/candidates/" + candidate + "/image", { oracle: id, face: imported, name: target.faces[imported], candidate });
+    });
+  }
+
   function importFile() {
     if (!file || !card) return;
     void run(async () => {
@@ -683,6 +700,10 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
     {!data && !error && <p role="status">Loading artwork…</p>}
     {error && <p role="alert" className="error-banner">{error}</p>}
     {data && <>
+      <PersonalDeckTools deckId={deckId} disabled={busy} art={{
+        cards: data.cards, focused: designOracle ?? focusedOracle ?? oracle,
+        importImage: importIllustration,
+      }} />
       {!data.selected_revision && <small>Applying approved art shows it to deck viewers. Unapplied drafts stay private.</small>}
       {data.previous_selection && <div className="deck-artwork-actions">
         <button type="button" className="secondary-button" disabled={busy}
@@ -696,19 +717,7 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
       </div>}
       {recovered && <p role="status">{recovered}</p>}
       {studioPage === "upload" && <ArtworkUpload cards={data.cards} onDirty={setUnimportedCrop} initialOracle={designOracle ?? focusedOracle ?? oracle} busy={busy}
-        onImport={(id, index, png) => run(async () => {
-          const target = data.cards.find((item) => item.oracle === id);
-          if (!target) throw new Error("Select a card from this deck.");
-          const { candidate, face: imported = index } = await write<{ candidate: string; face?: number }>("/candidates/import", "POST", {
-            oracle: id, face: index, png, kind: "illustration", display_name: null,
-          });
-          setOracle(id);
-          setFace(imported);
-          setKind("illustration");
-          setPreview(undefined);
-          setStudioPage("advanced");
-          await readPreview("/candidates/" + candidate + "/image", { oracle: id, face: imported, name: target.faces[imported], candidate });
-        })} />}
+        onImport={importIllustration} />}
       {studioPage === "cards" && <ArtworkRailWorkbench typographyVersion={typographyVersion} onTypographySaved={() => setTypographyVersion((v) => v + 1)} key={data.deck_revision} path={path} workspace={data} focusedOracle={focusedOracle}
           ingredients={library.data.ingredients} saveIngredient={library.saveIngredient}
           onUnsaved={setUnapplied} deckRunDraft={deckRunDraft}

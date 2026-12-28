@@ -69,12 +69,11 @@ from .artwork_template_routes import (
     _register_template_revisions,
 )
 from .artwork_typography import TypographyProfile
-from .codex_artwork_auth import CodexArtworkPairing
+from .codex_artwork_auth import CodexArtworkPairing, artwork_generation_allowed
 from .deck_artwork import ArtworkStorageBusy, ArtworkStore
 from .deck_artwork_faces import artwork_creation_fields
 from .deck_artwork_media import MAX_ARTWORK_BYTES, clean_artwork_png, fit_generated_portrait
 from .deck_artwork_queue import ArtworkRenderQueue, retry_storage, run_recipe_workers
-from .permissions import has_permission
 from .request_auth import RequestRuntime, _guest, _runtime, private_json as _private
 
 _LOG = logging.getLogger(__name__)
@@ -270,8 +269,8 @@ def register_artwork_template_management(
                                runtime: RequestRuntime = Depends(_runtime)) -> JSONResponse:
         _manager(request, guest, runtime)
         available = queue is not None and callable(edit_portrait)
-        if available and pairing is not None:
-            available = has_permission(runtime.store, guest["guest_id"], "deck.codex_artwork")
+        if available:
+            available = artwork_generation_allowed(runtime.store, guest["guest_id"], pairing)
         return _private({"run": _queue_status(library), **templates(True), "generation_available": available})
 
     @admin.get("/showcase")

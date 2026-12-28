@@ -27,7 +27,7 @@ from .artwork_recipe_library import register_recipe_library
 from .artwork_frames import ArtworkCrop
 from .artwork_studio_direction import ARTWORK_DIRECTION_PRIORITY, ArtworkDirection
 from .artwork_studio_layers import LAYER_ROLES, apply_registered_lettering
-from .codex_artwork_auth import CodexArtworkPairing, _codex_authorizer
+from .codex_artwork_auth import CodexArtworkPairing, _codex_authorizer, artwork_generation_allowed
 from .deck_artwork import (
     ARTWORK_TEXT_LIMIT, ARTWORK_THEME_LENGTH_LIMIT, ArtworkCarry, ArtworkConflict, ArtworkDeck, ArtworkImage,
     ArtworkNotFound, ArtworkPresentation, ArtworkStorageBusy, ArtworkStore,
@@ -69,7 +69,6 @@ from .deck_artwork_publication import (
 )
 from .deck_tokens import artwork_deck_definition
 from .openai_artwork_provider import ArtworkGenerationDeclined
-from .permissions import has_permission
 from .request_auth import (
     _csrf, _guest, _runtime, _translate_store_error,
     private_json as _private, private_no_store as _private_no_store,
@@ -924,18 +923,18 @@ def _artwork_workspace_payload(
     represented = {index for card in cards for index in card["entry_indices"]}
     unresolved_tokens = [entry.name for index, entry in enumerate(owned.definition.entries)
                          if entry.board == "tokens" and index not in represented]
+    allowed = provider is not None and artwork_generation_allowed(runtime.store, owned.key.owner, codex_pairing)
     workspace = {
         **data, "cards": cards, "unresolved_tokens": list(dict.fromkeys(unresolved_tokens)),
-        "generation_available": provider is not None,
+        "generation_available": allowed,
         "full_card_verification_available": read_portrait is not None or (owned.key.deck_id, owned.key.digest) in reviewed_decks,
-        "full_card_generation_available": read_portrait is not None and generate_portrait is not None,
-        "manual_card_generation_available": callable(generate_portrait),
+        "full_card_generation_available": allowed and read_portrait is not None and generate_portrait is not None,
+        "manual_card_generation_available": allowed and callable(generate_portrait),
         "parallel_artwork_limit": _artwork_queue_limit(runtime, owned.key.owner),
         "publication": artwork_publication_status(runtime.store, owned.key),
     }
     if codex_pairing is not None:
-        allowed = bool(codex_pairing.key) and has_permission(runtime.store, owned.key.owner, "deck.codex_artwork")
-        workspace.update(generation_provider="codex", generation_available=provider is not None and allowed)
+        workspace["generation_provider"] = "codex"
     elif provider is not None:
         workspace["generation_provider"] = "openai"
     workspace["editing_available"] = workspace["generation_available"] and callable(getattr(provider, "edit_illustration", None))

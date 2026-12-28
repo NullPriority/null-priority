@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, type Guest } from "../api";
+import { PersonalModelSettings } from "../PersonalModels";
 import { DiscordSignIn, SignInMethods, type useSignInMethods } from "../DiscordSignIn";
 import { isConflict, linkedMethods } from "./auth";
 import { useProfileEditor } from "../profile/ProfileHost";
@@ -220,6 +221,7 @@ export function AccountSettings({ methods, showDiscordShortcut, guest, returnSlo
               : "Link a method to recover your decks and settings after signing out, clearing cookies or changing devices."}</p>
           </div>
           <SignInMethods methods={methods} guest={guest} disabled={disabled || signingOut} />
+          {linked.includes("discord") && <PersonalModelSettings />}
           {linked.includes("discord") && <DiscordSocial key={guest.guest_id} disabled={busy} />}
           <footer>
             <p>To switch accounts, sign out first. Your saved decks stay with this account.

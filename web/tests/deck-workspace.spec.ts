@@ -1,3 +1,4 @@
+import { allowArtwork } from "./support/personalModel";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
@@ -844,6 +845,7 @@ test("@browser-lifecycle creates and revokes a read-only share of the settled re
 
 test("@browser-lifecycle automatically shares and revokes selected artwork on one public revision", async ({ page, browser }) => {
   await abortDeckEditorMedia(page);
+  await allowArtwork(page);
   await page.goto("/");
   await page.getByTestId("display-name").fill("Public artwork browser owner");
   await page.getByTestId("create-guest").click();
@@ -996,6 +998,7 @@ test("@browser-lifecycle reopens a portable file and keeps its printing through 
 test("@browser-lifecycle reviews and saves a complete portrait artwork card", async ({ page }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await abortDeckEditorMedia(page);
+  await allowArtwork(page);
   await page.goto("/");
   await page.getByTestId("display-name").fill("Artwork playtester");
   await page.getByTestId("create-guest").click();
@@ -1501,6 +1504,7 @@ test("@browser-lifecycle discovers exact token variants and saves a chosen print
     ] } });
   });
   await abortCardImages(page);
+  await allowArtwork(page);
   await page.goto("/#/decks/new");
   await page.getByTestId("display-name").fill("Token printing reviewer");
   await page.getByTestId("create-guest").click();

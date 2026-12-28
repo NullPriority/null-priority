@@ -1,6 +1,7 @@
 import { lazy, Suspense, type ReactNode, useEffect, useRef, useState } from "react";
 import { api, ApiError, errorMessage, type Guest, type Room, type SystemStatus } from "./api";
 import { inviteStorageKey, RoomView } from "./RoomView";
+import { PersonalModelScope } from "./PersonalModels";
 import { SetupScreen } from "./SetupScreen";
 import { Lobby, Welcome } from "./Lobby";
 import { ProfileHost } from "./profile/ProfileHost";
@@ -204,6 +205,7 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
     if (roomSwitch.current) roomSwitch.current(next);
     else enterRoom(next);
   }}>
+    <PersonalModelScope>
     <AccountTableScope guestId={guest.guest_id} roomScope={tableSettingsScope}
       roomEntryGeneration={roomEntryGeneration}>{(accountTable) => {
       if (screen === "lobby") return <ProfileHost guest={guest} meridian={meridian} onChange={setGuest}>
@@ -218,5 +220,6 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
         guest={guest} system={system} onExit={leaveRoomScreen} onRoom={enterRoom} />;
       return null;
     }}</AccountTableScope>
+    </PersonalModelScope>
   </RoomSocialScope>;
 }

@@ -1,3 +1,4 @@
+import { allowArtwork } from "./support/personalModel";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { projectedPacket } from "./support/playtest.ts";
@@ -29,6 +30,7 @@ test("uses a live Codex grant to generate artwork for the saved card face", asyn
   let provider: "codex" | "openai" = "codex";
 
   await abortDeckEditorMedia(page);
+  await allowArtwork(page);
   await page.goto("/");
   await page.getByTestId("display-name").fill("Codex artwork reviewer");
   await page.getByTestId("create-guest").click();
@@ -160,6 +162,7 @@ test("@browser-lifecycle opens the exact saved row and carries selected artwork 
   const deckName = "Saved alternate row";
   const artRevisionName = "Moonlit edition";
   await abortDeckEditorMedia(page);
+  await allowArtwork(page);
   await page.goto("/");
   await page.getByTestId("display-name").fill("Saved artwork reviewer");
   await page.getByTestId("create-guest").click();
@@ -429,6 +432,7 @@ test("@browser-lifecycle opens the exact saved row and carries selected artwork 
 
 test("@browser-lifecycle cancels remaining deck artwork and resumes with the approved sample", async ({ page }) => {
   await abortDeckEditorMedia(page);
+  await allowArtwork(page);
   await page.goto("/");
   await page.getByTestId("display-name").fill("Themed artwork owner");
   await page.getByTestId("create-guest").click();
@@ -567,6 +571,7 @@ test("@browser-lifecycle cancels remaining deck artwork and resumes with the app
 
 test("@browser-lifecycle uses the theme example and revises the commander sample from its preview", async ({ page }) => {
   await abortDeckEditorMedia(page);
+  await allowArtwork(page);
   await page.goto("/");
   await page.getByTestId("display-name").fill("Named sample playtester");
   await page.getByTestId("create-guest").click();
@@ -788,6 +793,7 @@ test("@browser-lifecycle uses the theme example and revises the commander sample
 test("@browser-lifecycle the approved frame, crop and title carry into a real match card viewer", async ({ page, browser, baseURL }) => {
   test.setTimeout(150_000);
   await abortCardImages(page);
+  await allowArtwork(page);
   await page.goto("/");
   await page.getByTestId("display-name").fill("Framed match owner");
   await page.getByTestId("create-guest").click();
@@ -950,6 +956,7 @@ test("@browser-lifecycle the approved frame, crop and title carry into a real ma
 test("revises the same complete-card draft with Codex before allowing approval", async ({ page }) => {
   const canonical = "Yargle and Multani", title = "The Copper Lantern";
   await abortCardImages(page);
+  await allowArtwork(page);
   await page.goto("/");
   await page.getByTestId("display-name").fill("Card edit reviewer");
   await page.getByTestId("create-guest").click();

@@ -32,6 +32,10 @@ class _CredentialAccessFilter(logging.Filter):
         path = args[2].partition("?")[0]
         if path.startswith("/api/v1/operator"):
             path = "/api/v1/operator/[redacted]"
+        elif path.startswith("/api/v1/me/personal-models"):
+            path = "/api/v1/me/personal-models/[redacted]"
+        elif path.startswith("/api/v1/mcp"):
+            path = "/api/v1/mcp"
         elif _SHARED_DECK_TOKEN_PATH.fullmatch(path):
             path = "/shared-deck/[redacted]"
         elif path.rstrip("/") == "/api/v1/system/restart":

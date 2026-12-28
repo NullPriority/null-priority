@@ -1,3 +1,4 @@
+import { allowArtwork } from "./support/personalModel";
 import { readFile, writeFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { chooseManaOutline } from "../src/overartFinish.ts";
@@ -75,6 +76,7 @@ test("extends the selected Yu-Gi-Oh! source and applies the pinned MTG face", as
   const blankFile = process.env.QUORUNE_OVERART_PROOF_BLANK;
   const extendedFile = process.env.QUORUNE_OVERART_PROOF_EXTENDED;
   await page.route("**/api/v1/cards/*/image?*", route => route.abort());
+  await allowArtwork(page);
   await page.goto("/");
   await page.getByTestId("display-name").fill("Overart reviewer");
   await page.getByTestId("create-guest").click();

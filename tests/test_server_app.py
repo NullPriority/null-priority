@@ -1301,6 +1301,8 @@ class ServerApplicationTests(unittest.TestCase):
 
         restart()
         owner = self.client.post("/api/v1/guests", json={"display_name": "Artwork owner"}).json()
+        from artwork_authorization import grant_artwork
+        grant_artwork(self.client.app.state.runtime.store, owner["guest"]["guest_id"])
         auth = self.auth(owner["access_token"])
         room = self.client.post("/api/v1/rooms", headers=auth, json={}).json()["room"]
         commander = "Arjun, the Shifting Flame"
@@ -1462,6 +1464,8 @@ class ServerApplicationTests(unittest.TestCase):
             self.restart_client()
 
         owner = self.client.post("/api/v1/guests", json={"display_name": "Art owner"}).json()
+        from artwork_authorization import grant_artwork
+        grant_artwork(self.client.app.state.runtime.store, owner["guest"]["guest_id"])
         auth = self.auth(owner["access_token"])
         room = self.client.post("/api/v1/rooms", headers=auth, json={}).json()["room"]
         card = self.client.app.state.runtime.card_db.lookup("Valakut Awakening // Valakut Stoneforge", fuzzy=False)

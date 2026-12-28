@@ -31,7 +31,8 @@ export function RoomSeats({ seats, count, meridian, localFigure, busy, onAdd, on
             : <div className="seat-letter">{seat.seat}</div>}
           <div className="seat-identity">
             <strong title={seat.display_name ?? undefined}>{seat.display_name ?? (seat.codex ? "Codex" : "Open seat")}</strong>
-            {seat.codex && <span className="codex-seat-badge">{seat.codex_replaceable ? "Codex · open to players" : "Codex player"}</span>}
+            {seat.codex && <span className="codex-seat-badge">{seat.personal_pilot ? "Host’s AI"
+              : seat.codex_replaceable ? "Codex · open to players" : "Codex player"}</span>}
             {(!meridian || seat.deck) && <small title={seat.deck?.name}>{seat.deck?.name ?? "No deck submitted"}</small>}
           </div>
           <div className="seat-footer">

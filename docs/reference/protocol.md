@@ -93,6 +93,48 @@ other players' IDs return 404. Room admission checks still apply.
 clears its matching browser cookies. Cookie-authenticated callers submit the
 normal CSRF header. Logout preserves the player's identity and owned records.
 
+### Personal model access
+
+The authenticated browser uses `/api/v1/me/personal-models`. Cookie writes
+require the normal CSRF header. `GET` lists the account's devices, current
+task and reconnectable personal seats. Only the current sign-in can use
+its paired device. `POST` accepts a device name and returns a private
+bearer credential once. The server keeps a hash in memory. To finish,
+the client calls `connect` and the browser posts the returned six-digit
+code to `/{device_id}/confirm` within five minutes. Five failed attempts
+invalidate setup. `DELETE /{device_id}` revokes an owned device from
+any active sign-in. Signing out or losing the original session, Discord
+link or account eligibility ends access. A restart clears all grants.
+The configured Discord-linked bootstrap administrator uses local Codex.
+
+The client sends authenticated JSON-RPC 2.0 requests to `POST /api/v1/mcp`
+using Streamable HTTP and its private `Authorization: Bearer` credential.
+Supported versions are `2025-03-26`, `2025-06-18` and `2025-11-25`.
+There is no event stream. Browser cookies, player credentials and task
+IDs cannot authenticate MCP calls. The tools are `connect`, `next_task`,
+`play` and `return_work`. No tool selects a deck or seat.
+
+The browser posts `room_id`, `seat`, an owned `deck_id` and optional
+`replace_own_seat` to `/seats`. Only the host can assign a pilot. Each
+room has at most one personal pilot and each device handles one task at a time.
+`/reconnect` accepts a room and seat for an existing personal pilot.
+The room marks these seats with `personal_pilot`. Their local speed
+controls are absent. The client passes the browser's task ticket to
+`next_task`. For a pending decision, `play` accepts its opaque `turn`,
+zero-based `action_index` and `choices_json`. The actor validates the
+current seat, decision and capability. Local Codex receives no calls for
+these seats, including after restore.
+
+`POST /tasks` accepts an owned saved `deck_id`, `kind` (`review`, `primer`
+or `artwork`), optional `brief` and, for an illustration, `oracle` and
+`face`. The client returns text or a bounded base64 PNG with `return_work`.
+`GET /tasks/{ticket}` returns a private result to the browser. Deck tasks
+expire after 30 minutes. `DELETE /tasks/{ticket}` clears a task or
+disconnects a pilot without deleting the seat. Saving and publishing
+still require the ordinary player actions.
+
+### Account and room access
+
 `GET /api/v1/me/permissions` describes the caller's effective permissions.
 An optional match ID adds the relevant match-scoped grants to the result.
 Administrative role writes and account actions recheck the current credential
@@ -477,7 +519,10 @@ one immutable artwork revision from the finished batch and retains existing
 approved faces. All write routes require the current saved deck digest and
 normal request authorization. Generation sends the theme and original art
 direction based on the printed card name, type, and role to the configured
-provider. Codex generation also checks the caller's live artwork permission.
+provider. Server generation and editing require a live `deck.codex_artwork`
+grant for both Codex and the separately configured OpenAI provider. The
+bootstrap administrator can generate only through local Codex. Pairing a
+personal model never grants access to either server provider.
 Complete-card recipe runs use each card's saved printing, including at New
 scene and Interpretive distances. Explicit per-face printings override the
 saved printings. At higher distances the reference supplies subject cues and

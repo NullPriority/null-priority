@@ -72,7 +72,7 @@ test("@browser-lifecycle @T21 keeps four isolated lobby seats with Meridian room
     await expect(lobby.getByText("Guest", { exact: true })).toBeVisible();
     await expect(lobby.getByRole("link", { name: "Decks", exact: true })).toBeVisible();
     await lobby.locator(".np-more > summary").click();
-    await expect(lobby.getByRole("link", { name: "Artwork gallery" })).toBeVisible();
+    await expect(lobby.getByRole("link", { name: "Artwork gallery" })).toHaveCount(0);
     await host.keyboard.press("Escape");
     await expect(classic.locator("[data-meridian-lobby]")).toHaveCount(0);
     await screenshot(host, "meridian-lobby");

@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from common import DB_PATH
+from artwork_authorization import grant_artwork
 from quorune import CardDatabase, DeckDefinition, deck_list_fingerprint
 from quorune.carddb import PrintedCardFace
 from quorune.deck import DeckEntry
@@ -38,6 +39,7 @@ class MissingArtworkTests(unittest.TestCase):
         storage = ServerStore(self.root / "server.sqlite3")
         owner, token = storage.create_guest("Artwork owner")
         peer, foreign = storage.create_guest("Other player")
+        grant_artwork(storage, owner["guest_id"])
         names = ("Forest", "Sol Ring", "Counterspell")
         definition = DeckDefinition("Artwork tests", [DeckEntry(name) for name in names], [])
         saved = storage.save_library_deck(owner["guest_id"], definition,
@@ -124,6 +126,7 @@ class MissingArtworkTests(unittest.TestCase):
         apply = base + "/selection/ready-drafts"
         self.assertEqual(404, client.put(apply, headers=stranger, json=body).status_code)
         # Even identical deck lists and face slots must resolve through their own owner.
+        grant_artwork(storage, peer["guest_id"])
         other = storage.save_library_deck(peer["guest_id"], definition,
                                           fingerprint=deck_list_fingerprint(definition), previous_id=None)
         other_key = ArtworkDeck.from_deck(peer["guest_id"], other["id"], definition)

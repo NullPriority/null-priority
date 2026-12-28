@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { DiscordSignIn, type useSignInMethods } from "./DiscordSignIn";
 import { api, type Guest } from "./api";
 import { accountLabel } from "./account/auth";
+import { usePersonalModel } from "./PersonalModels";
 import { ARTWORK_GALLERY_PATH, isDeckRoute, type LobbyRoute } from "./lobbyRoutes";
 import { InvitationAvailability } from "./RoomSocial";
 import nullMark from "../../docs/design/tabletop-ui-v2/null-mark.svg";
@@ -88,6 +89,7 @@ type Props = {
 };
 
 export function LobbyNavigation({ community, guest, route, admin, title, onWarmDecks, children }: Props) {
+  const { artwork } = usePersonalModel();
   const header = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const previous = useRef(route.kind);
@@ -151,7 +153,7 @@ export function LobbyNavigation({ community, guest, route, admin, title, onWarmD
             <a href="#/practice" aria-current={route.kind === "practice" ? "page" : undefined}>Practice</a>
             <a href="#/inbox" aria-current={route.kind === "inbox" ? "page" : undefined}>Inbox</a>
             <a href="#/profiles" aria-current={people ? "page" : undefined}>Find players</a>
-            <a href={ARTWORK_GALLERY_PATH} aria-current={route.kind === "gallery" ? "page" : undefined}>Artwork gallery</a>
+            {artwork && <a href={ARTWORK_GALLERY_PATH} aria-current={route.kind === "gallery" ? "page" : undefined}>Artwork gallery</a>}
             {admin && <><strong>Manage</strong><a href="#/admin">Administration</a></>}
           </div>
         </details>

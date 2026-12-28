@@ -1,3 +1,4 @@
+import { allowArtwork } from "./support/personalModel";
 import { expect, test } from "@playwright/test";
 
 test("published thumbnail failures fall back and uploads use the selected face without generation", async ({ page }) => {
@@ -39,6 +40,7 @@ test("published thumbnail failures fall back and uploads use the selected face w
       default: return route.fulfill({status:404,json:{}});
     }
   });
+  await allowArtwork(page);
   await page.goto("/#/decks/" + deckId + "/artwork");
   await expect.poll(()=>missed).toBe(true);
   await expect.poll(()=>page.locator(".artwork-template-tile img").first().evaluate(el=>(el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);

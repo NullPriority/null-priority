@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { allowArtwork } from "./support/personalModel";
 
 test("Meridian navigation keeps core actions reachable on a phone and desktop", async ({page}) => {
   const dir = process.env.MTG_NAV_EVIDENCE;
@@ -24,6 +25,7 @@ test("Meridian navigation keeps core actions reachable on a phone and desktop", 
   await page.reload();
   await expect(page.getByTestId("display-name")).toBeVisible();
   await expect(discord).toHaveCount(0);
+  await allowArtwork(page);
   await page.getByTestId("display-name").fill("Cedar Woods");
   await page.getByTestId("create-guest").click();
   const bar = page.locator(".np-bar");

@@ -14,6 +14,7 @@ import uuid
 from quorune import DeckDefinition, deck_list_fingerprint
 from quorune.persistence import initialize_sqlite
 from . import release_runtime
+from .personal_models import PERSONAL_MODEL, PersonalModels
 
 from .account_identities import (
     AccountIdentityStore, cancel_tab_attempts, create_linked_guest, initialize_account_identities, issue_linked_session,
@@ -102,7 +103,8 @@ def _read_codex_seats(
     connection: sqlite3.Connection, room_id: str,
 ) -> dict[str, CodexSeatConfig]:
     rows = connection.execute(
-        "SELECT * FROM room_codex_seats WHERE room_id = ? ORDER BY seat", (room_id,),
+        "SELECT * FROM room_codex_seats WHERE room_id = ? AND model <> ? ORDER BY seat",
+        (room_id, PERSONAL_MODEL),
     )
     return {row["seat"]: CodexSeatConfig.from_row(row) for row in rows}
 
@@ -170,6 +172,7 @@ class ServerStore(DeckLibraryStore, AccountIdentityStore):
 
         self.path = Path(path).resolve()
         self.admin_guest_id = admin_guest_id
+        self.personal_models = PersonalModels(self)
         # One process-local cache owned by this application. It starts empty.
         self.discord_presence = Presence()
         if release_runtime.managed(self.path) is not None:
@@ -280,6 +283,8 @@ class ServerStore(DeckLibraryStore, AccountIdentityStore):
                 _revoke_session(connection, token_hash(token))
             if discord_tab_id is not None:
                 cancel_tab_attempts(connection, discord_tab_id)
+        if token:
+            self.personal_models.revoke_session(token_hash(token))
 
     def discord_linked(self, guest_id: str) -> bool:
         with self._connection() as connection:

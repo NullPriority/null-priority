@@ -67,6 +67,7 @@ from .bug_reports import publish_pending_bug_reports, register_bug_report_routes
 from .ai_match_history import register_ai_match_history_routes
 from .codex_artwork_provider import CodexArtworkProvider, CodexArtworkSettings
 from .codex_lobby import CodexLobby, CodexLobbySettings, register_codex_lobby_routes
+from .personal_model_routes import register_personal_model_routes
 from .community_games import describe_game_open_status, warm_game_list_availability
 from .community_routes import register_community_routes
 from .decision_bookmark_routes import register_decision_bookmark_routes
@@ -1294,6 +1295,7 @@ def _build_lifespan(
                             runtime.spawn(prepare_first_duel(runtime), name="prepare-first-duel")
                         runtime.spawn(send_discord_invites(runtime.store), name="discord-invites")
                         runtime.spawn(maintain_lobby_leases(runtime.store), name="room-lobby-leases")
+                        runtime.spawn(runtime.store.personal_models.maintain(), name="personal-model-expiry")
                         runtime.spawn(publish_pending_bug_reports(runtime.store), name="player-bug-reports")
                         runtime.spawn(maintain_unused_artwork(get_artwork_store()), name="artwork-retention")
                         runtime.spawn(runtime.recover_shortcut_reviews(), name="shortcut-review-recovery")
@@ -1373,6 +1375,7 @@ def _register_app_routes(
     register_profile_social_routes(app, metric_keys=PROFILE_METRIC_KEYS)
     register_room_presence_routes(app)
     register_codex_lobby_routes(app)
+    register_personal_model_routes(app)
     register_rewind_routes(app)
     register_room_routes(app)
     register_room_deck_routes(app)

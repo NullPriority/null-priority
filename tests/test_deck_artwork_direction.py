@@ -16,6 +16,7 @@ import zlib
 from fastapi.testclient import TestClient
 
 from common import DB_PATH
+from artwork_authorization import grant_artwork
 from server import ServerSettings, create_app
 from server.codex_artwork_provider import CodexArtworkProvider, CodexArtworkSettings
 from server.deck_artwork_media import clean_artwork_png
@@ -203,6 +204,8 @@ class ArtworkDirectionTests(unittest.TestCase):
             app = create_app(settings)
         with TestClient(app) as self.client:
             owner = self.guest("Sample owner")
+            store = self.client.app.state.runtime.store
+            grant_artwork(store, store.authenticate(owner)["guest_id"])
             _, path, revision, workspace = self.saved_deck(owner)
             direction = path + "/theme/direction"
             self.assertTrue(workspace["generation_available"])
@@ -306,6 +309,8 @@ class ArtworkDirectionTests(unittest.TestCase):
             app = create_app(settings)
         with TestClient(app) as self.client:
             owner = self.guest("Sample cancellation owner")
+            store = self.client.app.state.runtime.store
+            grant_artwork(store, store.authenticate(owner)["guest_id"])
             _, path, revision, _ = self.saved_deck(owner)
             self.request("PUT", path + "/theme", token=owner, body={**revision, "theme": "A dark garden"})
             self.request("PUT", path + "/theme/direction/reference", token=owner,

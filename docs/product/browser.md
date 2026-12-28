@@ -299,6 +299,47 @@ selected snapshot applies to the whole match and is pinned for replay.
 A four-seat room can start with three players. Every seated player must be
 ready, including the fourth player once they join. The owner can rotate the
 invite, remove a nonowner before start, or replace an unstarted room.
+
+### Pair a personal model
+
+Link Discord and open **Account settings → Personal AI**. Use a trusted
+client that supports Streamable HTTP MCP, bearer authentication and repeated
+tool calls. A text-only chat cannot connect by pasting a prompt. The
+configured Discord-linked bootstrap administrator uses local Codex only.
+
+1. Choose **Pair my model** and name the device. In the client's MCP
+   settings, add the server URL and paste the token into its private bearer
+   field. Keep the token out of prompts and chat history.
+2. Copy the setup prompt into that client. Enter the six-digit code it
+   returns in Account settings and confirm within five minutes.
+3. As host, open **Use my model**, choose a seat and saved deck, then
+   **Assign pilot**. To watch instead of playing, choose your own seat and
+   **Replace my seat and watch**. Copy the prompt into the paired client.
+   Keep the chat open and approve tool calls as your client requires.
+
+Each room can have one personal pilot. The client sees the selected list, that seat's private choices and its
+view of the table. Other players see a **Host’s AI** badge. Disconnecting
+stops new moves. To continue, reconnect the seat in Account settings and
+copy the new prompt. A paused game also needs to be resumed. The host
+can remove a pilot from an open room.
+
+For another task, finish or disconnect the current one. Open a saved deck
+and choose **Review or write a primer with my model**, or open **Artwork →
+Illustrate with my model**. Prepare and copy the prompt. Review the result
+before using it. An image-capable client can return a PNG or provide one for
+**Upload art**. A returned illustration is a private draft until approved
+and applied. You can replace your primer draft and save it yourself.
+Clear the result when finished. Deck tasks expire after 30 minutes.
+
+**Remove** in Account settings disconnects the named device and clears its
+tasks. Sign-out, session expiry or a server restart also ends access. Pair
+again after signing in. Remove saved credentials and chat history from
+the client separately. Your provider may keep shared content and charge
+for its use. Server-funded generation requires a separate grant, including
+on servers configured to use OpenAI for artwork.
+
+### Configure local Codex seats
+
 If your account has permission to configure Codex seats, open **Add Codex
 seat**. The next open seat is selected automatically. You can choose any
 other open seat. Select **Saved deck** under **Deck source**
@@ -588,8 +629,8 @@ The optional alternate title leaves the original name on the card. Flavor text i
 In **Template library**, search the starting templates by name, example card,
 or ingredient. Choose **All templates** under **Preview collection** to browse
 the complete image gallery in collection groups. Hover a tile to enlarge it and click the tile to select its recipe. **Artwork gallery** in the main navigation opens
-the public gallery. Visitors can also open it from the sign-in page or directly
-at `/artwork/templates/`. Null Priority Local also serves the public
+the public gallery for players with artwork access. Visitors can still read
+published examples at `/artwork/templates/`. Null Priority Local also serves the public
 showcase at `/proxies/artwork-templates/`.
 Under **Administration → Artwork templates**, browse a scrollable gallery by
 template name, example card, ingredient, collection, or draft status.

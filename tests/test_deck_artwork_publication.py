@@ -805,7 +805,7 @@ class GalleryArtworkReviewTests(unittest.TestCase):
         manager, key = store.create_guest("Template manager")
         with store._connection(write=True) as db:
             db.execute("INSERT INTO access_roles VALUES (?, ?, ?)", (
-                "a" * 32, "Template management", '["artwork.manage_templates"]',
+                "a" * 32, "Template management", '["artwork.manage_templates", "deck.codex_artwork"]',
             ))
             db.execute("INSERT INTO access_grants (guest_id, role_id) VALUES (?, ?)",
                        (manager["guest_id"], "a" * 32))

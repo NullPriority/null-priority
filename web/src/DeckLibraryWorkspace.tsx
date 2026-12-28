@@ -10,6 +10,7 @@ import {
   type SavedDeckWorkspace,
 } from "./api";
 import { ArtworkSession, useArtworkSession } from "./ArtworkSession";
+import { usePersonalModel } from "./PersonalModels";
 import type { DeckArtworkRows } from "./deckArtworkWorkspace";
 import { PublicDeckDetail } from "./DeckDiscovery";
 import { PreconBrowser, PreconDetail } from "./PreconLibrary";
@@ -61,6 +62,7 @@ function DeckLibraryContent({ meridian = false, guest, route, tableSize, navigat
   const cache = useRef<WorkspaceCache>(new Map());
   const activeOwned = route.kind === "deck" || route.kind === "deck-artwork" ? route.deckId : undefined;
   const artSession = useArtworkSession();
+  const model = usePersonalModel();
   useEffect(() => {
     if (route.kind !== "deck" || !activeOwned || !decks?.some(deck => deck.id === activeOwned && !deck.archived)) return;
     void import("./DeckArtwork").catch(() => {});
@@ -289,6 +291,9 @@ function DeckLibraryContent({ meridian = false, guest, route, tableSize, navigat
           {selectedProblem ? <p role="alert">{selectedProblem}</p> : <p role="status">Opening saved deck…</p>}
           {selectedProblem && <a href="#/decks/owned">Your decks</a>}
         </section>
+        : isArtwork && selected && !model.artwork
+          ? <section className="panel deck-workspace-pending"><p>This tool requires a paired model or artwork access.</p>
+            <a href={savedDeckPath(selected.summary.id)}>Return to deck</a></section>
         : isArtwork && selected && !selected.summary.archived
           ? <section className="panel deck-artwork-page" aria-label="Saved deck artwork">
             <Suspense fallback={<p role="status">Opening alternate artwork…</p>}>

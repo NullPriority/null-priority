@@ -2,6 +2,7 @@ from __future__ import annotations
 
 """Codex seat assignment, permission, reservation, and thread tracking helpers extracted from ServerStore."""
 
+from contextlib import ExitStack
 import json
 import secrets
 import sqlite3
@@ -14,6 +15,7 @@ from .codex_seat_config import CodexCallReservation, CodexSeatConfig
 from .deck_follows import SharedDeckSource
 from .deck_readiness import has_integrity_blocker
 from .lobby_lifecycle import lobby_is_active, lobby_time
+from .personal_models import PERSONAL_MODEL, Device, SeatBinding
 from .room_codex_backfill import has_backfills, place_prepared_codex, restore_codex_backfill
 from .store_errors import StoreConflict, StoreForbidden, StoreNotFound
 
@@ -33,6 +35,7 @@ def _validate_codex_seat_target(
     source_deck_id: str | None,
     token: str | None,
     backfill: bool,
+    device: Device | None,
 ) -> None:
     from . import store as _store
 
@@ -46,7 +49,14 @@ def _validate_codex_seat_target(
         raise StoreForbidden("Only the host can assign a seat to Codex")
     if token is not None:
         _store.require_session(connection, owner_guest_id, token)
-        store._require_codex_permission(connection, owner_guest_id)
+        if device is None:
+            store._require_codex_permission(connection, owner_guest_id)
+        elif device.owner != owner_guest_id or device.session != _store.token_hash(token):
+            raise StoreForbidden("Pair your own model before assigning this seat.")
+        elif connection.execute(
+            "SELECT 1 FROM room_codex_seats WHERE room_id = ? AND model = ?", (room_id, PERSONAL_MODEL),
+        ).fetchone():
+            raise StoreConflict("Reconnect or remove the existing personal pilot first.")
     if room["status"] != "open" or not lobby_is_active(connection, room_id, lobby_time()):
         raise StoreConflict("Codex seats can only be assigned before the game starts")
     target = connection.execute(
@@ -104,13 +114,14 @@ def _insert_codex_assignment(
 
     # The roster reuses the normal participant foreign key. Codex never
     # has a browser membership or a usable login credential.
+    label = "Personal pilot" if config.model == PERSONAL_MODEL else "Codex"
     connection.execute(
         """
         INSERT INTO guest_sessions(guest_id, token_hash, display_name, created_at, expires_at, revoked_at,
                                    is_system_account)
         VALUES (?, ?, ?, ?, ?, ?, 1)
         """,
-        (guest_id, _store.token_hash(secrets.token_urlsafe(32)), f"Codex {seat}", now, now, now),
+        (guest_id, _store.token_hash(secrets.token_urlsafe(32)), f"{label} {seat}", now, now, now),
     )
     connection.execute(
         """
@@ -157,14 +168,19 @@ def assign_codex_seat(
     token: str | None = None,
     backfill: bool = False,
     shared_source: SharedDeckSource | None = None,
+    device: Device | None = None,
 ) -> str:
     from . import store as _store
 
+    if (device is not None) != (config.model == PERSONAL_MODEL) or (
+        device is not None and (not token or backfill or shared_source or not source_deck_id)
+    ):
+        raise StoreForbidden("A personal pilot requires a paired device and an owned deck.")
     if backfill and (token is None or replace_own_seat or source_deck_id is None or has_integrity_blocker(preflight)):
         raise StoreForbidden("A replaceable Codex seat requires the host's permission and a reviewed saved deck.")
     now = _store.utc_now()
     guest_id, deck_id = uuid.uuid4().hex, uuid.uuid4().hex
-    with store._connection(write=True) as connection:
+    with ExitStack() as binding, store._connection(write=True) as connection:
         _validate_codex_seat_target(
             store,
             connection,
@@ -176,6 +192,7 @@ def assign_codex_seat(
             source_deck_id=source_deck_id,
             token=token,
             backfill=backfill,
+            device=device,
         )
         if shared_source is not None:
             preflight = shared_source.bind_submission(connection, owner_guest_id, preflight)
@@ -193,6 +210,11 @@ def assign_codex_seat(
             backfill=backfill,
             now=now,
         )
+        if device is not None:
+            # The grant and roster must become visible together. A concurrent
+            # status read cannot mistake the uncommitted seat for a removal.
+            binding.enter_context(store.personal_models.lock)
+            store.personal_models.bind(connection, device, SeatBinding(room_id, seat, guest_id))
     return deck_id
 
 
@@ -303,8 +325,8 @@ def set_codex_speed(
         if game_id is not None and (room["game_id"] != game_id or room["game_status"] not in {"active", "paused"}):
             raise StoreConflict("Codex speed can only change during an unfinished match")
         seat_row = connection.execute(
-            "SELECT ultrafast_available FROM room_codex_seats WHERE room_id = ? AND seat = ?",
-            (room_id, seat),
+            "SELECT ultrafast_available FROM room_codex_seats WHERE room_id = ? AND seat = ? AND model <> ?",
+            (room_id, seat, PERSONAL_MODEL),
         ).fetchone()
         if seat_row is None:
             raise StoreNotFound("Codex seat not found")

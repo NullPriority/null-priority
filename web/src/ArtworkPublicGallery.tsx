@@ -1,4 +1,5 @@
 import { CreatorGallery, type CreatorRecipe } from "./CreatorTemplates";
+import { usePersonalModel } from "./PersonalModels";
 import { ServiceNotices } from "./ServiceNotices";
 import { useEffect, useRef, useState } from "react";
 import { ArtworkTemplateRecipe } from "./ArtworkTemplateRecipe";
@@ -18,7 +19,9 @@ export default function ArtworkPublicGallery({ onChoose, onCreator, onClose, emb
     const requested = onChoose ? "" : new URLSearchParams(window.location.search).get("collection");
     return recipeFamilies.find(collection => collection === requested) ?? "";
   });
-  const [section, setSection] = useState<"curated" | "community" | "mine">("curated");
+  const { artwork } = usePersonalModel();
+  const [selected, setSection] = useState<"curated" | "community" | "mine">("curated");
+  const section = selected === "mine" && !artwork ? "curated" : selected;
   const [activeId, setActiveId] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
   const { presets, rows } = useArtworkGalleryCatalog();
@@ -67,7 +70,7 @@ export default function ArtworkPublicGallery({ onChoose, onCreator, onClose, emb
       <p>Browse {presets.length} curated treatments or discover recipes from other creators in Community.</p>
     </header>
     <nav className="creator-tabs" aria-label="Template collections">
-      {(["curated", "community", "mine"] as const).map(value =>
+      {(["curated", "community", "mine"] as const).map(value => (value !== "mine" || artwork) &&
         <button key={value} type="button" aria-pressed={section === value} className={section === value ? "" : "secondary-button"}
           onClick={() => setSection(value)}>{value === "curated" ? "Curated" : value === "community" ? "Community" : "My templates"}</button>)}
     </nav>

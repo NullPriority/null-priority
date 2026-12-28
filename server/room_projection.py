@@ -10,6 +10,7 @@ from quorune.deck import DeckDefinition
 
 from .deck_readiness import compact_deck_preflight
 from .lobby_lifecycle import RoomRuleZero, removal_token
+from .personal_models import PERSONAL_MODEL
 
 
 _READ_ONLY_DECK_SOURCES = {
@@ -73,7 +74,7 @@ def room_seat_rows(connection: sqlite3.Connection, room_id: str) -> list[sqlite3
                g.revoked_at IS NOT NULL AND g.is_system_account = 0 AS deleted,
                d.deck_id, d.name AS deck_name,
                d.deck_list_fingerprint, d.preflight_json, a.seat AS codex_seat,
-               a.ultrafast, a.ultrafast_available, b.bot_id = s.guest_id AS replaceable, m.joined_at, reentry.seat_token
+               a.model, a.ultrafast, a.ultrafast_available, b.bot_id = s.guest_id AS replaceable, m.joined_at, reentry.seat_token
         FROM room_seats s
         LEFT JOIN guest_sessions g ON g.guest_id = s.guest_id
         LEFT JOIN decks d ON d.deck_id = s.deck_id
@@ -139,7 +140,8 @@ def project_room(
             {
                 "seat": str(row["seat"]),
                 "guest_id": None if anonymous or redact_spectator or row["codex_seat"] or row["deleted"] else row["guest_id"],
-                "display_name": (f"Codex {row['seat']}" if row["codex_seat"] else
+                "display_name": (f"Personal pilot {row['seat']}" if row["model"] == PERSONAL_MODEL else
+                                 f"Codex {row['seat']}" if row["codex_seat"] else
                                  f"Seat {row['seat']}" if anonymous else row["display_name"]),
                 "ready": bool(row["ready"]),
                 "deck": deck_payload,
@@ -147,11 +149,12 @@ def project_room(
                 **({"removal_token": removal_token(room_id, row["guest_id"], row["joined_at"], row["seat_token"])}
                    if requests is not None and row["guest_id"] is not None and not mine else {}),
                 **({"codex": True} if row["codex_seat"] else {}),
+                **({"personal_pilot": True} if row["model"] == PERSONAL_MODEL else {}),
                 **({"codex_replaceable": True} if row["replaceable"] and room["status"] == "open" else {}),
                 **({"codex_speed": {
                     "ultrafast": bool(row["ultrafast"]),
                     "ultrafast_available": bool(row["ultrafast_available"]),
-                }} if row["codex_seat"] and room["owner_guest_id"] == guest_id else {}),
+                }} if row["codex_seat"] and row["model"] != PERSONAL_MODEL and room["owner_guest_id"] == guest_id else {}),
             }
         )
     show_rule_zero = bool(

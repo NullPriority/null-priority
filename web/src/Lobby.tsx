@@ -16,7 +16,8 @@ import { ProfileDirectory, PublicPlayerProfile } from "./ProfileCommunity";
 import { InvitationInbox } from "./RoomSocial";
 import { PublicRooms } from "./RoomSocialViews";
 import { BuildIdentity } from "./GameMenu";
-import { ARTWORK_GALLERY_PATH, PUBLIC_GALLERY_PATH, isDeckRoute, parseLobbyRoute, readInviteCode, type LobbyNavigationGuard, type LobbyRoute } from "./lobbyRoutes";
+import { ARTWORK_GALLERY_PATH, isDeckRoute, parseLobbyRoute, readInviteCode, type LobbyNavigationGuard, type LobbyRoute } from "./lobbyRoutes";
+import { usePersonalModel } from "./PersonalModels";
 import { RecentGames, type SavedDeckSelection } from "./PlayLibrary";
 import { ReplayChapterPage } from "./ReplayClipPanel";
 import { ReplayPlaylists, SharedReplayPlaylist } from "./ReplayPlaylists";
@@ -59,6 +60,7 @@ export function Lobby({ guest, dismissReturn, system, onRoom, onGame, onSignOut,
   onSignOut: () => void;
 }) {
   const [route, setRoute] = useState(() => parseLobbyRoute(window.location.hash));
+  const { artwork } = usePersonalModel();
   const { access, refresh: refreshAccess } = useAdministrationAccess(guest.guest_id);
   const [invite, setInvite] = useState(() => route.kind === "invite" ? route.code : "");
   const [visibility, setVisibility] = useState<TableVisibility>("public");
@@ -375,7 +377,7 @@ export function Lobby({ guest, dismissReturn, system, onRoom, onGame, onSignOut,
         </a>
         <a href="#/decks" aria-current={browsingDecks ? "page" : undefined}
           onPointerEnter={warmDeckLibrary} onFocus={warmDeckLibrary}>Decks</a>
-        <a href={ARTWORK_GALLERY_PATH} aria-current={route.kind === "gallery" ? "page" : undefined}>Artwork gallery</a>
+        {artwork && <a href={ARTWORK_GALLERY_PATH} aria-current={route.kind === "gallery" ? "page" : undefined}>Artwork gallery</a>}
         <a href="#/practice" aria-current={route.kind === "practice" ? "page" : undefined}>Practice</a>
         <a href="#/inbox" aria-current={route.kind === "inbox" ? "page" : undefined}>Inbox</a>
         <a href="#/profile" aria-current={route.kind === "profile" ? "page" : undefined}>Your profile</a>
@@ -474,7 +476,6 @@ export function Welcome({ onReady, meridian = false }: { onReady: (guest: Guest)
             : playlist ? "Sign in to open the shared replay playlist."
             : <>Play Magic: The Gathering Commander online in a duel or with three friends.{" "}
               <a className="np-gallery-link" href="/guide.html">Player guide</a></>}</p>
-          {!meridian && <a href={PUBLIC_GALLERY_PATH}>Artwork gallery</a>}
         </div>
         <div className="stack-form entry-form">
           <SignInMethods methods={methods} disabled={joining} />
@@ -502,7 +503,6 @@ export function Welcome({ onReady, meridian = false }: { onReady: (guest: Guest)
             </button>
             {error && <div className="error-banner" role="alert">{error}</div>}
           </form>
-          {meridian && <a className="np-gallery-link" href={PUBLIC_GALLERY_PATH}>Artwork gallery</a>}
           <ServiceNotices entry />
         </div>
       </section>

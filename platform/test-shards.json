@@ -1851,6 +1851,7 @@
       "test_paid_color_entry",
       "test_permanent_composition",
       "test_permissions_projection",
+      "test_personal_models",
       "test_player_life_exchange",
       "test_power_up",
       "test_priority_concession_stabilization",
