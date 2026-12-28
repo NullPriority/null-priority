@@ -311,9 +311,19 @@ def optional_source_damage_runtime_dependencies(program):
             raise ValueError("Milled mana-value damage requires its complete source-entry trigger")
     elif (program.event, program.active_zone) != expected_event:
         raise ValueError("Optional source damage requires its original resolution event and zone")
-    if sacrificed and (not _source_sacrifice_only(program.cost_schema)
-                       or program.event_condition is not None or program.handlers):
-        raise ValueError("Optional creature damage requires its source-sacrifice activation")
+    if sacrificed:
+        from ..semantic_runtime.activated_abilities import (
+            ACTIVATED_ABILITY_CATALOG_HANDLER_ID, activated_abilities_from_descriptors,
+        )
+
+        if (not _source_sacrifice_only(program.cost_schema) or program.event_condition is not None
+                or len(program.handlers) != 1
+                or program.handlers[0].get("handler_id") != ACTIVATED_ABILITY_CATALOG_HANDLER_ID):
+            raise ValueError("Optional creature damage requires its source-sacrifice activation")
+        ability, = activated_abilities_from_descriptors(program.handlers)
+        if (program.ability_id != f"ability:{ability.ability_id}" or ability.sacrifice_source is not True
+                or ability.tap_source is not False or ability.cost_text != program.cost_schema["text"]):
+            raise ValueError("Optional creature damage lost its original sacrifice payment")
     if granted and (program.provenance.get("template_id") != OPTIONAL_GRANTED_CREATURE_DAMAGE_TEMPLATE
                     or (program.cost_schema or {}).get("tap_source") is not True):
         raise ValueError("Optional damage to a granted creature requires its original tap activation")

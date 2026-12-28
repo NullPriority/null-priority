@@ -448,6 +448,9 @@ class DwarvenScorcherTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIn(dependency, program.capability_dependencies)
         kept = tuple(key for key in program.capability_dependencies if key != dependency)
         for malformed in (
+            replace(program, handlers=()),
+            replace(program, handlers=(*program.handlers, *program.handlers)),
+            replace(program, ability_id="ability:wrong"),
             replace(program, cost_schema={**program.cost_schema, "sacrifice_source": False}),
             replace(program, cost_schema={**program.cost_schema, "tap_source": True}),
             replace(program, cost_schema={**program.cost_schema, "life_payment": 1}),
