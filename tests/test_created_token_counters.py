@@ -11,7 +11,6 @@ from common import ROOT
 from quorune.oracle_ir import compile_oracle_card
 from scripts.build_test_database import build_fixture_database
 import test_token_article_composition as controls
-import test_compiled_reviewed_trigger_consumers as native
 from tests.engine_card_fixture_support import bind_witness_methods
 from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
@@ -516,12 +515,25 @@ class CreatedTokenCounterTests(unittest.TestCase):
 
 
 @bind_witness_methods(
-    native.CompiledReviewedTriggerConsumerTests,
-    "session", "add", "prepare", "checkpoint", "ready", "priority", "actions",
-    "binding", "reject", "settle", "replay", "advance", "cast",
+    controls.TokenArticleCompositionTests,
+    "session", "add", "prepare", "checkpoint", "priority", "resolve",
+    "binding", "reject", "settle", "replay", "advance",
 )
 class DistinctArtifactTokenCounterTests(unittest.TestCase):
     register_fixture_cards_on_add = True
+
+    def ready(self, game, mana):
+        game.state.players["A"].land_plays_remaining = 1
+        scenario.prepare_checkpoint(self, game, mana=mana)
+
+    def cast(self, game, source, targets=(), *, seat="A"):
+        self.priority(game, seat)
+        actions = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
+        row = next(action for action in actions if action.get("card") == source.ref)
+        self.assertTrue(self.binding(game, source)["strict_capability_ready"])
+        command = {"action_id": row["id"], "targets": list(targets), "pay": "auto"}
+        self.reject(game, command, "pilot:D")
+        scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def setUp(self):
         from common import resolve_pinned_card_db
