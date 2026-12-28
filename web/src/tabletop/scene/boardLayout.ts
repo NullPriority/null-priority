@@ -1,4 +1,4 @@
-import { groupIdenticalCards, spreadTokenLanes } from "./tokenLanes.ts";
+import { compactCreatureLine, fitCreatureLanes, groupIdenticalCards, spreadTokenLanes } from "./tokenLanes.ts";
 import { choicePage, chooseLane, upperKinds, type ChoiceNavigation } from "./choiceNavigation.ts";
 import type { BattlefieldAbilityBadge } from "../../CardConditions";
 import { battlefieldFootprint, groupBattlefieldLands, laneLabels, layoutBattlefieldLane, type BattlefieldItem, type BattlefieldLaneKind, type RelatedPosition } from "../battlefieldLayout.ts";
@@ -188,9 +188,14 @@ function stationCells(size: Size, count: number, perspective: boolean, bottom: n
       guides.push({ from: divider, to: { x: divider.x + divider.width, y: divider.y }, tone: "brass" });
     }
     const across = Math.min(columns, count - cells.length);
-    const width = band.width / across;
+    const equal = band.width / across;
+    // A short landscape pair has only one line above the hand. Give
+    // the pilot more space without shifting either station on a draw.
+    const extra = pair && across === 2 && band.height < 170
+      ? Math.min(equal * .18, Math.max(0, equal - 243)) : 0;
     for (let col = 0; col < across; col++) {
-      const x = band.x + col * width;
+      const width = equal + (col ? -extra : extra);
+      const x = band.x + col * equal + (col ? extra : 0);
       cells.push({ ...band, x, width });
       if (col) guides.push({ from: { x, y: band.y }, to: { x, y: band.y + band.height }, tone: "muted" });
     }
@@ -259,7 +264,9 @@ function arrangeBoard(
     const rows = square ? 2 : 3;
     // Allow the life plinth and anonymous hand to clear even the first
     // opponent's projected command zone on a compact phone.
-    const wellLimit = (height - avatarSize - (own ? 55 : 66) - (rows - 1) * space) / (1.38 * rows);
+    // In a landscape pair the two wells must clear the plinth by
+    // the same 59px used by the beside/below decision below.
+    const wellLimit = (height - avatarSize - (own ? mode === "pair" ? 59 : 55 : 66) - (rows - 1) * space) / (1.38 * rows);
     const well = Math.floor(Math.max(20, Math.min(width * (own && !grid ? 0.075 : 0.155), wellLimit, own ? 102 : 79)));
     const wellHeight = Math.floor(well * 1.38);
     // Keep the near divider and zone wells fixed. Only tighten the
@@ -331,13 +338,23 @@ function arrangeBoard(
     const shallow = player && height < 170 && available > 100;
     const sideBySide = lanes.length > 0 && (focused && height < 300 && available >= 300 || shallow);
     const noLandRow = sideBySide && shallow && !seat.lanes.lands.length;
-    const sideWidth = sideBySide && !noLandRow ? Math.round(available * (lanes.length > 1 ? .34 : .42)) : 0;
+    // Leave room for four 30px prints beside the landscape land
+    // column. Its compact pager still needs 70px on smaller fields.
+    const sideLimit = shallow && own && mode === "pair" ? Math.min(94, Math.max(70, available - 150)) : available;
+    const sideWidth = sideBySide && !noLandRow
+      ? Math.min(Math.round(available * (lanes.length > 1 ? .34 : .42)), sideLimit) : 0;
     let laneHeight = sideBySide ? contentHeight : contentHeight - landHeight - clearance + landTrim;
     let cursor = right + mapSpace;
     const weights = own ? localWeights : opponentWeights;
-    const picker = player && lanes.length > 1 && (available-sideWidth) < 77 * lanes.length
+    const usable = laneHeight - (player ? 31 : desktopPilot ? 24 : 28);
+    const dense = own && (player || mode === "normal" && (size.width < 800 || laneHeight < 148))
+      ? fitCreatureLanes(lanes, available-sideWidth, usable, permanentHeight) : undefined;
+    const picker = !dense && player && lanes.length > 1 && ((available-sideWidth) < 77 * lanes.length ||
+      (own && (shallow || usable < 90) && lanes.some(l => l.kind === "creatures" && l.groups.length >= 4)
+        && lanes.every(l => l.kind === "creatures" || l.groups.length === 1)))
       ? chooseLane(seat, pages, choice) : undefined;
     const visible = picker ? lanes.filter(lane => lane.kind === picker.current.kind) : lanes;
+    const packed = dense ?? (own && picker ? fitCreatureLanes(visible, available-sideWidth, usable, permanentHeight) : undefined);
     const totalWeight = visible.reduce((sum, { kind }) => sum + weights[kind], 0);
     // Leave the fan clearance intact. Borrow only land height that buys
     // a third row of full-size targets, and only on a crowded near board.
@@ -357,11 +374,11 @@ function arrangeBoard(
       landTrim += extra;
     }
 
-    const spread = mode === "normal" && size.width >= 800 && !sideBySide
+    const spread = !dense && mode === "normal" && size.width >= 800 && !sideBySide
       ? spreadTokenLanes(visible, available, laneHeight, own, permanentHeight, weights, choice) : undefined;
     for (const [index, { kind, groups }] of (spread ?? visible).entries()) {
-      const laneWidth = spread?.[index].width ?? (available - sideWidth) * weights[kind] / totalWeight;
-      addLane(seat, kind, { x: cursor, y: start, width: laneWidth, height: laneHeight }, own, permanentHeight, groups, undefined, picker);
+      const laneWidth = packed?.widths[index] ?? spread?.[index].width ?? (available - sideWidth) * weights[kind] / totalWeight;
+      addLane(seat, kind, { x: cursor, y: start, width: laneWidth, height: laneHeight }, own, permanentHeight, groups, undefined, picker, packed?.size);
       cursor += laneWidth;
     }
     if (noLandRow) continue;
@@ -394,9 +411,15 @@ function arrangeBoard(
   return result;
 
   function addLane(seat: SceneSeat, kind: BattlefieldLaneKind, bounds: Rect, own: boolean, preferred: number,
-    groups = groupIdenticalCards(seat.lanes[kind]), side?: "untapped" | "tapped", picker?: LanePlacement["picker"]) {
+    groups = groupIdenticalCards(seat.lanes[kind]), side?: "untapped" | "tapped", picker?: LanePlacement["picker"], fitSize?: number) {
     const key = seat.id + ":" + kind + (side ? ":" + side : "");
     const label = side === "tapped" ? "Tapped lands" : side === "untapped" ? "Untapped lands" : laneLabels[kind];
+    // In a very shallow pair the type picker leaves a single line.
+    // Fill its first page from the tail of the projected lane to keep
+    // freshly appended cards together. Preserve order within each page.
+    const line = picker && own && kind === "creatures" && !fitSize
+      ? compactCreatureLine(groups, bounds.width - 10, bounds.height - 31) : undefined;
+    if (line) groups = line.groups;
     const representatives = groups.map(group => group[0]);
     // Reserve a second line only for a narrow lane that actually pages.
     // The local lane needs the same clearance as an opponent's lane.
@@ -410,8 +433,8 @@ function arrangeBoard(
     // a creature. Keep two rows possible and avoid moving the cards when
     // their power changes. Land and support capacity are independent.
     const compactHeight = Math.min(52, Math.floor((usableHeight - 6) / 2));
-    const preferredHeight = player && kind !== "lands" ? Math.max(preferred, 42, compactHeight)
-      : own && kind === "creatures" && size.width < 650 ? Math.max(preferred, compactHeight) : preferred;
+    const preferredHeight = fitSize ?? line?.size ?? (player && kind !== "lands" ? Math.max(preferred, 42, compactHeight)
+      : own && kind === "creatures" && size.width < 650 ? Math.max(preferred, compactHeight) : preferred);
     let fits = layoutBattlefieldLane(representatives, kind, laneWidth, usableHeight, own, preferredHeight);
     // A few pixels of browser chrome can leave the lane just shy of two
     // 66px cards. Fit the second row only if it replaces a page, keeping

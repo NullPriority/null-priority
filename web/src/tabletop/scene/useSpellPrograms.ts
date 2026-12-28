@@ -8,6 +8,7 @@ import { spellFaceProgram } from "./ResolutionCards";
 import { sweepProgram } from "./SweepFront";
 import { streakFragment, streakVertex } from "./arrivalShaders";
 import { growthProgram } from "./ImpactGrowth";
+import { pressureShader } from "./entry/pressureShader";
 import { flameProgram } from "./ImpactFire";
 import { mistProgram } from "./ImpactMist";
 import { impactProgram } from "./ManaImpact";
@@ -34,6 +35,7 @@ function effectMaterials() {
     }
   }
   {
+    add(new ShaderMaterial({ ...pressureShader, side: DoubleSide, transparent: true, forceSinglePass: true, depthWrite: false, toneMapped: false }), false, false, growth);
     add(new ShaderMaterial({ ...growthProgram, side: DoubleSide, transparent: true, forceSinglePass: true, depthWrite: false, toneMapped: false }), false, false, growth);
     add(new MeshStandardMaterial({ vertexColors:true, side:DoubleSide, flatShading:true }),true,false);
     add(new ShaderMaterial({ ...mistProgram, transparent: true, depthWrite: false, toneMapped: false }), true, false);

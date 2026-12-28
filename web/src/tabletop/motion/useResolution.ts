@@ -288,13 +288,29 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
       return { slot, source, sourceWidth };
     };
     const batch: Act[] = [];
+    const resolvedEntries = new Set(recentPublicEvents(old.motion, motion).flatMap(event => {
+      const receipt = record(event.motion), entries = record(event.entry_cues);
+      if (event.c !== "stack.resolve" || receipt.v !== 1 || receipt.kind !== "stack" ||
+          typeof receipt.ref !== "string" || entries.v !== 1 || list(entries.cards).length > 64) return [];
+      return list(entries.cards).map(record).some(({ ref, seat }) => typeof ref === "string" &&
+        typeof seat === "string" && rowAt(ref, layout, true)?.seat === seat) ? [receipt.ref] : [];
+    }));
     for (const plan of choices) {
       let hero = picture(plan.source, plan.to, plan.sourceRef);
       const { slot, source, sourceWidth } = pickup(plan.sourceRef);
       const near = layout.seats.find((s) => s.seat.id === plan.seat)?.local;
       const marks: Mark[] = [];
       const wide = plan.family === "sweep" || plan.family === "banish" || plan.family === "blast";
-      const focus = place(
+      // Keep a spell that brings permanents into play on the side of its
+      // destination pile. Its retreat stays outside the arriving card row.
+      const side = hero && plan.family === "resolve" && resolvedEntries.has(plan.sourceRef)
+        ? rectCenter(hero.image) : undefined;
+      const heroScale = side ? scale * .64 : scale;
+      const focus = side ? place(
+        Math.max(size.width * .115, Math.min(size.width * .885, side.x)),
+        size.height * (side.y > size.height / 2 ? .27 : .64),
+        heroScale * .68,
+      ) : place(
         size.width * (plan.family === "counter" && plan.targets.length ? 0.666 : slot?.width && slot.x>size.width*.59 ? 0.47 : 0.535),
         size.height * (wide ? 0.49 : near ? 0.55 : 0.44),
         scale * 0.68,
@@ -393,7 +409,7 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
         marks,
         source,
         sourceWidth,
-        scale,
+        scale: heroScale,
         focus,
         lifeOrigin,
         nonce: motion.view.viewRevision,

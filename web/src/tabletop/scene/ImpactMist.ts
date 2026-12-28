@@ -2,7 +2,8 @@
 // exposed rim of the card and meanders upward as the light gutters out.
 export const mistProgram = {
   vertexShader: `
-    uniform float time,seed,width,depth;
+    uniform float time,seed,width,depth,mirror;
+    uniform vec2 room;
     varying vec2 xy;
     varying float haze,phase,dance;
     float rnd(float i){return fract(sin(72.1*i+seed*91.)*1731.817);}
@@ -16,11 +17,20 @@ export const mistProgram = {
       phase=r*6.28318;
       vec2 rim=i<8.?vec2(side*(.556+.081*r),-.43+.244*floor(i*.5)+.04*q)
                       :vec2((i-9.5)*.29,-.56);
+      float lead=1.-step(.5,i);
+      rim=mix(rim,vec2(.73,.26),lead);
+      rim.x*=mirror;
+      float space=rim.x>0.?room.y:room.x;
+      if(i<8.){
+        // At a shared edge vent through the free top and bottom lips.
+        rim=mix(vec2(rim.x*.42,sign(rim.y)*.51),rim,smoothstep(.25,.91,space));
+      }
       vec4 anchor=modelViewMatrix*vec4(rim.x*width,2.,rim.y*depth,1.);
+      haze*=mix(.66,1.51,lead)*mix(.68,1.,space);
       // Moving the quad's centre in view space keeps the mist upright
       // across the near and far banks of the perspective table.
-      float w=width*(.27+.18*q);
-      float h=width*(.37+.44*r)*(.38+.62*smoothstep(0.,.45,life));
+      float w=width*(.31+.19*q+.29*lead);
+      float h=width*(.38+.43*r+.52*lead)*(.48+.52*smoothstep(0.,.36,life));
       anchor.xy+=vec2((uv.x-.5)*w+sin(phase+life*5.)*.13*h*uv.y,uv.y*h);
       xy=uv;
       gl_Position=projectionMatrix*anchor;
@@ -32,9 +42,10 @@ export const mistProgram = {
     void main(){
       vec2 p=vec2(2.*xy.x-1.,xy.y);
       float y=p.y;
-      float drift=.24*sin(6.*y-4.8*dance+phase)+.12*sin(13.*y-5.*dance+phase);
+      float drift=.31*sin(9.*y-5.*dance+phase)+.12*sin(14.*y-6.*dance+phase);
+      float hazeEdge=sin(15.*y+4.*p.x+phase-6.*dance);
       float wick=p.x-drift;
-      float plume=exp(-5.8*wick*wick)*(1.-smoothstep(.1,.99,y));
+      float plume=exp(-4.8*wick*wick)*(1.-smoothstep(.37,.99,y))*(.93+.15*hazeEdge);
       float vein=exp(-44.*wick*wick)*(.4+.6*sin(y*9.-dance*13.+phase));
       float rise=.15+.53*dance+.06*sin(phase+dance*7.);
       vec2 orb=vec2(wick*.91,(y-rise)*2.86);
@@ -44,7 +55,7 @@ export const mistProgram = {
       float flash=.7+.3*cos(10.*dance+phase);
       vec3 color=mix(vec3(.002,.001,.009),vec3(.093,.016,.146),plume*.81+vein*.19);
       color+=vec3(.23,.085,.60)*aura*flash+vec3(.45,1.04,.87)*core;
-      float body=.79*plume+.19*vein+1.3*aura+.64*core;
+      float body=.84*plume+.28*vein+.74*aura+.41*core;
       float alpha=haze*amount*smoothstep(0.,.08,y)*(1.-smoothstep(.71,.98,abs(p.x)));
       gl_FragColor=vec4(color,clamp(body,0.,1.)*alpha);
       #include <colorspace_fragment>

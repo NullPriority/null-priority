@@ -242,5 +242,5 @@ export function planPermanentArrivals(previous: BoardMotion, current: BoardMotio
     groups.set(groupKey, group);
   }
   return [...groups.values()].flatMap(({ count, visible: [first, ...companions] }) =>
-    first ? [{ ...first, count, ...(companions.length ? { companions } : {}) }] : []).slice(0, 2);
+    first ? [{ ...first, count, ...(companions.length ? { companions } : {}) }] : []).slice(0, 4);
 }

@@ -112,21 +112,21 @@ export function usePermanentArrivals(field: RefObject<HTMLDivElement | null>, mo
     });
   }, [enabled, field, layout, motion, paused, renderer, style, prints]);
 
-  // The scene and the accessible labels share reflow geometry. Use its
-  // actual contact frame for sound and sparks, even after a slow upload.
+  // Reflow owns both tokens and newly materialising groups without a
+  // public travel receipt. Each visible slab has its own contact frame.
   useLayoutEffect(() => {
     if (!spawning.size) return;
     let waiting = false;
     for (const cue of active) {
-      if (cue.still || !cue.token || !spawning.has(cue.row.key)) continue;
-      if (!cue.awaitingContact && cue.delay > 0) waiting = true;
+      if (cue.still || cue.clock?.hit || !spawning.has(cue.row.key)) continue;
+      if (!cue.awaitingContact) waiting = true;
       if (cue.awaitingContact && landed.has(cue.row.key)) {
         field.current?.dispatchEvent(new CustomEvent("meridian-touchdown", { detail: cue.ref }));
       }
     }
     if (waiting) setActive(current => current.map(cue =>
-      cue.token && !cue.still && !cue.awaitingContact && cue.delay > 0 && spawning.has(cue.row.key)
-        ? { ...cue, awaitingContact: true, started: performance.now() + 6400 } : cue));
+      !cue.still && !cue.clock?.hit && !cue.awaitingContact && spawning.has(cue.row.key)
+        ? { ...cue, awaitingContact: true, started: performance.now() + landArtWait + 1400 } : cue));
   }, [active, field, spawning, landed]);
 
   useLayoutEffect(() => {

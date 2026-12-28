@@ -116,3 +116,49 @@ test("compact, crowded and selected token groups retain their single occupied st
     assert.equal(soldiers[0].stack?.length, count);
   }
 });
+
+function returnTable(width: number, height: number, pages: Record<string, number> = {}, desktop = false) {
+  const creatures = ["Aarakocra Sneak", "Underdark Explorer", "Grizzly Bears", "Zulaport Cutthroat",
+    "Emmara, Soul of the Accord", "Azorius Guildmage"].map((name, i) => ({ id: i < 2 ? name : "A" + (979 + i), name }));
+  const pilot: SceneSeat = {
+    id: "A", name: "Seat A", life: 40, hand: 7, accent: "#82e5d0",
+    zones: { cmd: { count: 1 }, lib: { count: 78 }, gy: { count: 1 }, ex: { count: 0 } },
+    lanes: { creatures, support: [{ id: "signet", name: "Arcane Signet" }], planeswalkers: [],
+      lands: Array.from({ length: 4 }, (_, i) => ({ id: "land" + i, name: "Land" })) },
+  };
+  const opponent = { ...pilot, id: "B", lanes: { ...pilot.lanes, creatures: creatures.slice(0,2) } };
+  const pair = width > height;
+  const clearance = pair ? Math.min(Math.max(50, height - 113), 110, Math.max(94, Math.round(height * .28))) : 112;
+  return desktop ? layoutBoard({ width, height }, [pilot, opponent], "A", pages, true, width * .85, 0, 0, undefined, true)
+    : layoutPlayerBoard({ width, height }, [pilot, opponent], "A", pages, true, clearance, pair);
+}
+
+test("four returning creatures share the first page with existing creatures and the Signet stays accessible", () => {
+  const sizes = [[390,585],[620,360],[750,390],[840,430],[940,420],[1080,460],[864,410],[854,205],[1040,417],[960,317]];
+  for (const [width,height] of [...sizes,[724,519],[1366,500]]) {
+    const field = returnTable(width,height,{},width === 724 || width === 1366);
+    const rows = field.cards.filter(row => row.seat === "A" && (row.lane === "creatures" || row.lane === "support"));
+    const context = width + "x" + height;
+    assert.equal(rows.length, 7, context);
+    assert.equal(rows.filter(row => /^A98[1-4]$/.test(row.key)).length, 4, context);
+    assert.ok(rows.some(row => row.key === "signet"), context);
+    for (const row of rows) {
+      const lane = field.lanes.find(lane => lane.key === row.laneKey)!;
+      assert.equal(lane.pages, 1, context);
+      assert.ok(row.width >= 28 && row.x >= lane.x && row.x + row.width <= lane.x + lane.width + 1e-6, context);
+      assert.ok(row.y + row.height <= lane.y + lane.height, context);
+      assert.ok(!rows.some(other => row !== other && row.x < other.x + other.width &&
+        other.x < row.x + row.width && row.y < other.y + other.height && other.y < row.y + row.height), context);
+    }
+  }
+});
+
+test("one-line compact station keeps the returning batch together and both controls navigable", () => {
+  for (const height of [180, 205, 217]) {
+    const active = (pages = {}) => returnTable(667,height,pages).cards.filter(c => c.seat === "A" && c.lane !== "lands" && !c.zone);
+    assert.deepEqual(active().map(c => c.key), ["A981","A982","A983","A984"]);
+    assert.ok(active().every(c => c.width >= 30));
+    assert.deepEqual(active({ "A:creatures": 1 }).map(c => c.key), ["Aarakocra Sneak","Underdark Explorer"]);
+    assert.deepEqual(active({ "A:types": 1 }).map(c => c.key), ["signet"]);
+  }
+});

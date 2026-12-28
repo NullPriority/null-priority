@@ -233,7 +233,12 @@ treatment. **Mana value** keeps the colorless look constant while the
 impact builds up to its cap at ten mana. A commander has its own weight
 and crown. **Entry styles** plays the available deck presets on the same
 print without changing your saved look. **Card colors** follows the
-permanent's visible colors, including mixed costs.
+permanent's visible colors. Filter by **Two colors**, **Three colors**,
+**Four colors** or **Five colors** to compare how the impact spreads and
+settles. The viewer uses a real printed face in each example. **Other
+arrivals** includes four creatures returning together. Try it at a short
+window height to check the creature row, the transfer from the graveyard
+and access to other permanents.
 
 Use `preview-3d.html` for the decision controls. Copy a link to keep the
 selected case, phase, viewport and board density. **Issue notes** records

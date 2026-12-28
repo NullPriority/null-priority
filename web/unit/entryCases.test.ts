@@ -7,7 +7,7 @@ import { landingFor } from "../src/tabletop/motion/landingWeight.ts";
 test("entry examples cover the available presets and compare the same legend in both roles", () => {
   assert.equal(new Set(entryCases.map(row => row.id)).size, entryCases.length);
   assert.deepEqual(new Set(entryCases.map(row => row.arrival)), new Set(arrivalStyles));
-  const natural = entryCases.filter(row => row.group === "Card colors");
+  const natural = entryCases.filter(row => row.group === "Card colors" || row.key.startsWith("mix-"));
   for (const row of entryCases.filter(row => row.commander)) {
     assert.ok(natural.some(baseline => baseline.card === row.card && !baseline.commander));
   }

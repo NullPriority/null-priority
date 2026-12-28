@@ -6,6 +6,7 @@ import {
 } from "three";
 import frost from "../../assets/tabletop/arrival-frost.webp";
 import shatter from "../../assets/tabletop/arrival-shatter.webp";
+import { freeEdges } from "./entry/aspects";
 import { advanceArrival, arrivalContact, arrivalDuration, sampleArrivalPose } from "../motion/planPermanentArrivals";
 import { entries, type ArrivalStyle } from "../arrivalAppearance";
 import type { ActiveArrival } from "../motion/usePermanentArrivals";
@@ -70,7 +71,9 @@ const fragmentShader = `
     vec4 image = texture2D(decal, p / 1.6 + .5);
     float reveal = 1. - smoothstep(spread - .12, spread + .06, edge);
     float cover = textured * image.a * reveal * .8;
-    float alpha = max(rim * .46, cover) * fade;
+    // The running permanent shader owns its illumination at contact.
+    // Keep the rectangular corner highlights only for the land skid.
+    float alpha = max(landAge >= 0. ? rim * .46 : 0., cover) * fade;
     vec3 color = mix(tint, image.rgb, cover);
     if (landAge > 0. && landAge < 1. && edge >= .625) {
       vec2 light = skid(p, landAge, pixel);
@@ -103,7 +106,8 @@ function useDecal(style: ArrivalStyle) {
   return loaded?.style === style ? loaded.texture : undefined;
 }
 
-function ArrivalBurst({ cue, size, texture, geometry, slabs }: {
+function ArrivalBurst({ cue, size, texture, geometry, slabs, room }: {
+  room: readonly [number, number];
   cue: ActiveArrival;
   size: Size;
   texture?: Texture;
@@ -128,7 +132,7 @@ function ArrivalBurst({ cue, size, texture, geometry, slabs }: {
   }), [cue.style, land, cue.seed, cue.landing?.tint]);
   const center = screenToWorld(rectCenter(row), size, placementFace(row));
   const width = row.width, depth = row.height / Math.cos(pitch);
-  const count = cue.style === "shatter" ? 16 : cue.style === "frost" ? 11 : cue.token ? 14 : cue.landing?.kind === "permanent" ? 0 : 13;
+  const count = cue.landing?.kind === "permanent" ? 0 : cue.token ? 9 : 13;
   // Placement dimensions already include the tapped orientation.
 
   useLayoutEffect(() => {
@@ -194,7 +198,7 @@ function ArrivalBurst({ cue, size, texture, geometry, slabs }: {
   }, -1);
 
   return <group position={[center[0], .12, center[2]]}>
-    {cue.landing?.kind==="permanent"&&<ManaImpact ageRef={ageRef} cue={cue} width={width} depth={depth}/>}
+    {cue.landing?.kind==="permanent"&&<ManaImpact room={room} ageRef={ageRef} cue={cue} width={width} depth={depth}/>}
     <mesh rotation={[-Math.PI / 2, 0, 0]} raycast={neverHit}>
       <planeGeometry args={[width * span, depth * span]} />
       <shaderMaterial ref={shader} uniforms={uniform} vertexShader={vertexShader} fragmentShader={fragmentShader}
@@ -209,7 +213,9 @@ function ArrivalBurst({ cue, size, texture, geometry, slabs }: {
   </group>;
 }
 
-export function ArrivalEffects({ active, size, style, slabs }: {
+export function ArrivalEffects({ active, size, style, slabs, placements = [] }: {
+  // Deck preview contains one unopposed card. The game supplies every occupied slot.
+  placements?: readonly ActiveArrival["row"][];
   active: readonly ActiveArrival[];
   size: Size;
   style: ArrivalStyle;
@@ -222,6 +228,7 @@ export function ArrivalEffects({ active, size, style, slabs }: {
     frost: new OctahedronGeometry(1),
   }), []);
   useEffect(() => () => { Object.values(geometry).forEach(asset => asset.dispose()); }, [geometry]);
-  return <>{active.filter(cue => !cue.still).map(cue => <ArrivalBurst key={cue.key} cue={cue} size={size}
+  const occupied = active.length ? placements.filter(row => row.card && !row.relation).map(row => ({row})) : [];
+  return <>{active.filter(cue => !cue.still).map(cue => <ArrivalBurst key={cue.key} cue={cue} size={size} room={freeEdges(cue.row, occupied)}
     texture={texture} slabs={slabs} geometry={geometry[cue.style === "shatter" || cue.style === "frost" ? cue.style : "neutral"]} />)}</>;
 }

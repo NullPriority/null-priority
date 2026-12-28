@@ -1,7 +1,7 @@
 import type { RefObject } from "react";
 import type { ThreeEvent } from "@react-three/fiber";
 import { Matrix4, type Mesh } from "three";
-import type { CanvasTexture, Group, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry } from "three";
+import type { WebGLRenderer, CanvasTexture, Group, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry } from "three";
 import type { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import type { TableObjectSelection } from "../../../PublicActionDraft";
 import type { EntryPlacement } from "../../motion/reflowStarts";
@@ -32,6 +32,7 @@ import {
   type SceneCard,
   type Size,
 } from "../boardLayout";
+import { slabPainted } from "../../motion/outcomeMotion/slabHandoff";
 import { noPicking, skipMeasurement } from "./geometry";
 
 type BoardCardSlabsProps = {
@@ -232,7 +233,12 @@ export function BoardCardSlabs({
                 </group>;
               })}
               <group position={[0, elevation + lift, 0]}>
-                <mesh rotation={faceRotation} raycast={noPicking} onAfterRender={split ? noReceipt : paintedFirst}
+                <mesh rotation={faceRotation} raycast={noPicking} onAfterRender={split ? noReceipt : (renderer: WebGLRenderer) => {
+                  paintedFirst?.();
+                  if (face && !row.zone && !row.relation && row.card && !row.card.faceDown) {
+                    slabPainted(renderer.domElement, row.card.id, row.card.name);
+                  }
+                }}
                   onBeforeRender={function(this: Mesh) {
                     if (row.zone || row.relation || !row.card || row.card.faceDown) return;
                     const last = resolved.poses.get(row);

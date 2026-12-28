@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { ReviewTable } from "./AuditGame";
 import { auditExamples } from "./auditExamples";
 import { allCases, animationFrames, reviewBase, shortList, type MotionCase } from "./animationCases";
-import { entryCaption } from "./entryCases";
+import { canonicalEntryId, entryCaption } from "./entryCases";
 import { playerMotionCue } from "./playerMotionCases";
 import { type Preset, presets } from "../motion/figureCatalog";
 import type { SeatEmote } from "../motion/seatAvatarMotion";
@@ -21,7 +21,7 @@ type Mode = "loading" | "ready" | "playing" | "ended" | "unavailable";
 
 function readRoute() {
   const search = new URLSearchParams(window.location.hash.slice(1));
-  const entry = index.get(search.get("id") ?? "") ?? index.get("card/battle")!;
+  const entry = index.get(canonicalEntryId(search.get("id") ?? "")) ?? index.get("card/battle")!;
   const map = worldIds.find(w => w === search.get("world")) ?? "forge";
   return { entry, map };
 }

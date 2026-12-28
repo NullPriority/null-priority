@@ -6,6 +6,9 @@ import { captureFans } from "./fanTravel";
 import { planZoneCues } from "./planZoneMotion";
 import { pacing } from "./effectLibrary";
 import { carriesDeparture, resolutionPlan } from "./resolutionPlan";
+import { record } from "../../choices";
+import { awaitSlab } from "./outcomeMotion/slabHandoff";
+import { publicFace } from "./outcomeMotion/pileFaces";
 import { playPile } from "./outcomeMotion/pileFlight";
 import { exileSeries, playReturn, playTransfer } from "./outcomeMotion/publicTransfer";
 import styles from "./outcomeMotion.module.css";
@@ -166,11 +169,14 @@ export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, pr
       return;
     }
     const departures = new Set(advanced ? recentPublicEvents(previous.motion, motion).map(departedRef) : []);
-    if (advanced || previous.layout !== layout) for (const [key, effect] of effects.current) {
+    for (const [key, effect] of effects.current) {
       const departed = effect.node.dataset.outcome === "values" && effect.node.dataset.outcomeRef
         && departures.has(effect.node.dataset.outcomeRef);
       const transfer = effect.transfer;
-      const revoked = (transfer && !zoneShowsTransferCard(motion.view.state.players, transfer.to, transfer.ref))
+      const print = transfer?.to.zone === "bf" ? matched?.get(transfer.ref) : undefined;
+      const withheld = print?.pending && "withheld" in print && print.withheld;
+      if (!advanced && previous.layout === layout && !withheld) continue;
+      const revoked = withheld || (transfer && !zoneShowsTransferCard(motion.view.state.players, transfer.to, transfer.ref))
         || (effect.valid && !effect.valid(motion));
       if (!departed && !revoked && anchored(effect)) continue;
       discard(effect);
@@ -248,15 +254,33 @@ export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, pr
         cue.kind === "values" && !cue.damage && !cue.ref && !cue.commander ? lifeContact.get(cue.seat) : undefined);
       for (const [key, effect] of started) {
         const old = effects.current.get(key);
-        if (old) discard(old);
+        if (old) { discard(old); effects.current.delete(key); }
         if (effects.current.size >= 16 && !old) {
           discard(effect);
           continue;
         }
         const masks = new Set(effect.masks);
+        let landingName: string | undefined;
+        let unmask: (() => void) | undefined;
+        let cancelHandoff: (() => void) | undefined;
         if (!reduced && effect.transfer && (effect.node.dataset.outcome === "bottom" || effect.node.dataset.printFlight)) {
           const { ref, to } = effect.transfer;
           if (to.zone === "bf" && effect.anchor) {
+            const card = publicFace(motion, to.seat, "bf", ref);
+            const print = matched?.get(ref);
+            if (!card || (print?.pending && "withheld" in print && print.withheld)) {
+              discard(effect);
+              continue;
+            }
+            const { n, cid, face, incarnation } = card;
+            landingName = n;
+            const turn = record(motion.view.state.turn).seq;
+            const valid = effect.valid;
+            effect.valid = next => {
+              const live = publicFace(next, to.seat, "bf", ref);
+              return !!live && live.n === n && live.cid === cid && live.face === face && live.incarnation === incarnation
+                && record(next.view.state.turn).seq === turn && (!valid || valid(next));
+            };
             effect.anchor.dataset.bottomArrival = ref;
             effect.node.dataset.landingDestination = ref;
           }
@@ -267,8 +291,8 @@ export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, pr
           for (const ref of masks) counts.set(ref, (counts.get(ref) ?? 0) + 1);
           onZoneFlights(new Set(counts.keys()));
           const release = effect.release;
-          effect.release = () => {
-            release?.();
+          unmask = () => {
+            unmask = undefined;
             for (const ref of masks) {
               const remaining = (counts.get(ref) ?? 1) - 1;
               if (remaining) counts.set(ref, remaining);
@@ -276,18 +300,29 @@ export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, pr
             }
             onZoneFlights(new Set(counts.keys()));
           };
+          effect.release = () => { cancelHandoff?.(); release?.(); unmask?.(); };
         }
         effects.current.set(key, effect);
-        const finish = () => {
+        const finish = (painted: boolean) => {
           if (effects.current.get(key) === effect) {
             const landed = effect.node.dataset.landingDestination;
             releaseArrival(effect);
-            if (landed) root.dispatchEvent(new CustomEvent("meridian-touchdown", { detail: landed }));
+            if (landed && painted) root.dispatchEvent(new CustomEvent("meridian-touchdown", { detail: landed }));
             effects.current.delete(key);
           }
           effect.node.remove();
         };
-        effect.animation.onfinish = finish;
+        effect.animation.onfinish = () => {
+          if (effects.current.get(key) !== effect) return;
+          const ref = effect.node.dataset.landingDestination;
+          const canvas = ref && renderer === "scene" &&
+            root.querySelector<HTMLCanvasElement>("[data-field-paint] canvas:not([data-terrain-bridge])");
+          if (!canvas || !ref || !landingName) { finish(true); return; }
+          if (!anchored(effect)) { finish(false); return; }
+          effect.node.dataset.awaitingSlab = ref;
+          cancelHandoff = awaitSlab(canvas, ref, landingName, finish);
+          unmask?.();
+        };
       }
       if (!started.length) continue;
       rendered++;

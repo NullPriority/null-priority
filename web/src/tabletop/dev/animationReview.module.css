@@ -77,3 +77,23 @@
   .root > footer span:last-child{display:none}
   .root > footer{padding:0 10px;font-size:11px}
 }
+
+/* Give short landscape screens back the table height used by the footnote. */
+@media(max-height:600px) and (orientation:landscape) {
+  .root {grid-template:44px minmax(0,1fr)/1fr;}
+  .root > footer, .brand, .title small {display:none}
+  .bar {padding:2px 7px;gap:7px;flex-wrap:nowrap}
+  .bar .open {display:block}
+  .title h1 {font-size:15px}
+  .controls {gap:4px;flex:0 0 auto}
+  .controls button,.controls button[aria-label],.mix summary,.bar .open {padding:6px 8px;min-height:36px}
+  .controls .play {min-width:61px}
+  .sidebar {position:absolute;z-index:67;inset:44px auto 0 0;width:min(340px,96vw)}
+  .sidebar:not([data-open]) {display:none}
+  .playhead {bottom:0}
+}
+@media(max-width:610px) and (orientation:landscape) {
+  .title {display:none}
+  .bar {justify-content:space-between}
+  .controls .loop {display:none}
+}

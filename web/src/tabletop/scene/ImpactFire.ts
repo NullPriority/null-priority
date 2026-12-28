@@ -4,6 +4,7 @@
 export const flameProgram = {
   vertexShader: `
     uniform float time,seed,width,depth;
+    uniform vec2 room;
     varying vec2 uvFlame;
     varying float phase,strength;
     float hash(float x){return fract(sin(x*73.53+17.07)*411.847);}
@@ -20,6 +21,7 @@ export const flameProgram = {
       bool rear=i>=10.;
       vec2 foot=rear?vec2((i-12.)*.19,-.524):
         vec2(side*(.506+.032*q),-.43+.194*floor(i*.5)+.04*q);
+      if(!rear)strength*=smoothstep(.12,.65,side<0.?room.x:room.y);
       vec3 origin=vec3(foot.x*width,1.6,foot.y*depth);
       vec4 anchor=modelViewMatrix*vec4(origin,1.);
       float h=width*(.22+.36*r)*(.28+.78*heat)*(1.+.097*sin(time*19.+phase));

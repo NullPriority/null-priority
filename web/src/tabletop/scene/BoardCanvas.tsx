@@ -276,7 +276,7 @@ function Field({ size, candidates, payment, volley, sleeves, world, effects, mat
     {contacts}
     <ResolutionEffects acts={resolved.acts} textures={textures} cards={rig.cards} kit={kit} shadow={materials.shadow} />
     <FaceClearance />
-    <ArrivalEffects active={arrivals} size={size} style={arrivalStyle} slabs={arrivalSlabs} />
+    <ArrivalEffects placements={layout.cards} active={arrivals} size={size} style={arrivalStyle} slabs={arrivalSlabs} />
     <BoardCardSlabs
       layout={layout}
       size={size}

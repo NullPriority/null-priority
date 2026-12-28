@@ -66,7 +66,7 @@ test("offline card review plays the selected table transitions", async ({ page }
       "resolution", "physical-drop", "attachment-placement", "flight-ref", "tableau-ref", "landing", "state-death", "token-arrival",
       "stack-cue-origin", "library-shuffle", "draw-sleeve", "library-sleeve", "express-cast", "siege-flip",
       "wipe-phase", "wipe-piles", "spell-pickup", "cause", "outcome-ref", "outcome-count", "mana-impact", "life-origin", "impact-mana", "impact-ref", "arrival-style", "commander-slam", "mana-value", "shake",
-      "lethal-contact", "life-contact", "before-hit", "damage-shown-at", "blast-hits", "blast-survivors", "library-reveal", "known-top-count"];
+      "lethal-contact", "life-contact", "before-hit", "damage-shown-at", "blast-hits", "blast-survivors", "library-reveal", "known-top-count", "arrival-ref", "impact-form"];
     const attrs = markers.map(key => "data-" + key);
     const selector = attrs.map(key => "[" + key + "]").join(",");
     const note = (element: Element, proof: Proof) => {
@@ -140,6 +140,8 @@ test("offline card review plays the selected table transitions", async ({ page }
     expect.soft(proof.doubled, id + " zone captions").toBe(0);
     if (entry) {
       expect.soft(proof.marks["arrival-style:" + entry.arrival], id + " appearance").toBeDefined();
+      if (entry.key.startsWith("mix-")) expect.soft(proof.marks["impact-form:" + entry.key.slice(4).toUpperCase()], entry.title).toBeDefined();
+      if (entry.key === "multiple") expect.soft(Object.keys(proof.marks).filter(k => k.startsWith("arrival-ref:")), entry.title).toHaveLength(4);
       if (entry.commander) expect.soft(proof.marks["commander-slam:true"], id + " crest").toBeDefined();
       if (entry.group === "Mana value") {
         const mana = Number(entry.key.slice(5));

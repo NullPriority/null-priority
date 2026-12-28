@@ -23,6 +23,11 @@ DECKS = {
 }
 MOVEMENT = [
     "Ornithopter", "Staunch Throneguard", "Kozilek, Butcher of Truth", "Blightsteel Colossus", "Jodah, the Unifier",
+    "Azorius Guildmage", "Coiling Oracle", "Rafiq of the Many", "Sedris, the Traitor King",
+    "Kresh the Bloodbraided", "Mayael the Anima", "Anafenza, the Foremost", "Narset, Enlightened Master",
+    "Sidisi, Brood Tyrant", "Zurgo Helmsmasher", "Surrak Dragonclaw", "Breya, Etherium Shaper",
+    "Yidris, Maelstrom Wielder", "Saskia the Unyielding", "Kynaios and Tiro of Meletis",
+    "Atraxa, Praetors' Voice", "Return to the Ranks",
     "Primordial Hydra", "Ponder",
     "Grenzo, Dungeon Warden", "Darksteel Myr", "Zulaport Cutthroat",
     "Invasion of Zendikar // Awakened Skyclave", "Lightning Greaves", "Swords to Plowshares",

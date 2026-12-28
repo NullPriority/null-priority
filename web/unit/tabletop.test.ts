@@ -1561,7 +1561,7 @@ test("permanent arrivals keep the four beats and coalesce real token counts", ()
   };
   const layout = layoutBoard(laptop, [seat], "A", {});
   assert.deepEqual(planPermanentArrivals(before, after, layout).map(({ count, delay, ref }) => [count, delay, ref]),
-    [[36, 0, "T0"], [1, 504, relic.id]]);
+    [[36, 0, "T0"], [1, 504, relic.id], [1, 0, more.id]]);
   assert.deepEqual(planPermanentArrivals(after, after, layout), []);
   assert.deepEqual(planPermanentArrivals(before, { ...after, view: { ...after.view, viewRevision: 7 } }, layout), []);
   assert.deepEqual(planPermanentArrivals(before, { ...after, view: { ...after.view, fullSnapshot: true } }, layout), []);
