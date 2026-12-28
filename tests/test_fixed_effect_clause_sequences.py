@@ -14,7 +14,7 @@ from unittest.mock import patch
 from common import reset_rules_fixture_session
 from common import DB_PATH, assert_fixture_replays, keep_all, load_assets, make_session
 from common import minimal_card_record
-from inherited_composition_fixture import InheritedNativeFixture
+from inherited_composition_fixture import InheritedNativeFixture, SelectedCatalogFixture
 from native_database_fixture import native_database_setup, native_database_teardown
 from quorune.card_programs.adapters import compile_card_program
 from quorune.carddb import CardDatabase, CardRecord
@@ -693,7 +693,7 @@ class FixedEffectClauseSequenceRuntimeTests(unittest.TestCase):
         )
 
 
-class CounterPlacementSequenceTests(InheritedNativeFixture, unittest.TestCase):
+class CounterPlacementSequenceTests(SelectedCatalogFixture, unittest.TestCase):
     setUpClass = native_fixture.bound_native_database_setup(
         filename="counter-placement-sequence.sqlite3",
         sources=("bound-effect-program-cards.json", "fixed-effect-clause-sequence-cards.json"),
@@ -708,6 +708,7 @@ class CounterPlacementSequenceTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.object_predicate import PermanentStatePredicateSpec
 
         assert_selected_card_matches_fixture(self, "The Doctor, EMH")
+        self.use_selected_catalog()
         card = self.db.lookup("The Doctor, EMH", fuzzy=False)
         self.assertEqual(("{3}{G/W}{G/W}", "3", "3"), (card.mana_cost, card.power, card.toughness))
         self.assertEqual("Legendary Artifact Creature — Illusion Doctor", card.type_line)
@@ -757,6 +758,7 @@ class CounterPlacementSequenceTests(InheritedNativeFixture, unittest.TestCase):
     def test_entry_rechecks_the_target_then_counts_current_controlled_creatures_once(self):
         from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
+        self.use_selected_catalog()
         for index, case in enumerate(("own", "opponent", "self", "lost_target", "lost_source")):
             with self.subTest(case=case):
                 game = self.session(60877740 + index)
@@ -765,17 +767,27 @@ class CounterPlacementSequenceTests(InheritedNativeFixture, unittest.TestCase):
                 marked = self.add(game.engine, "Grizzly Bears", ref="marked-bear")
                 marked.counters["charge"] = 2
                 marked.counters["lore"] = 1
-                land = self.add(game.engine, "Generic Bound Plains", ref="marked-land")
+                land = self.add(game.engine, "Plains", ref="marked-land")
+                land.tapped = True
                 land.counters["charge"] = 1
                 enemy = self.add(game.engine, "Grizzly Bears", seat="B", ref="opposing-bear")
                 enemy.counters["charge"] = 1
                 bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
-                secret = self.add(game.engine, "Generic Bound Growth", seat="C", zone="hand")
+                secret = self.add(game.engine, "Unsummon", seat="C", zone="hand", ref="unrelated-private-spell")
                 self.assert_closed(game, source)
                 self.prepare(game, mana={"C": 3, "G": 1, "W": 1})
                 game.state.players["B"].mana_pool["U"] = 1
                 self.checkpoint(game)
-                self.cast_for(game, "A", source)
+                offer = self.action(game, "A", source)
+                price, = (option for option in offer["cost_options"]
+                          if {key: n for key, n in option["requirements"].items() if n}
+                          == {"GENERIC": 3, "G": 1, "W": 1})
+                command = {"action_id": offer["id"], "cost_option": price["id"], "targets": [],
+                           "pay": "manual", "payment": {"C": 3, "G": 1, "W": 1}}
+                assert_rejected_action_preserves_state_hash(
+                    self, game, "pilot:A", {**command, "payment": {"C": 2, "G": 1, "W": 1}})
+                scenario.accepted_action(self, game.act, "pilot:A", command)
+                self.assertFalse(any(game.state.players["A"].mana_pool.values()))
                 self.assertFalse(game.state.stack[-1].targets)
                 self.resolve_top(game)
                 self.assertEqual("semantic.target", game.state.pending_decision.kind)
