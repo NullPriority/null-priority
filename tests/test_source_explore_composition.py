@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 from common import ROOT
+from inherited_composition_fixture import SelectedCatalogFixture
 import source_explore_fixture as fixtures
 import test_explore_rules as explore_fixtures
 from test_qualified_zone_event_queries import query_record
@@ -15,7 +16,33 @@ from quorune.semantic_choices.library_and_hand import ExploreChoiceHandler
 from quorune.semantic_runtime.intents import PlaceCountersIntent, ExploreCompletedIntent
 
 
-class SourceExploreCompositionTests(fixtures.SourceExploreFixture, unittest.TestCase):
+class SourceExploreCompositionTests(fixtures.SourceExploreFixture, SelectedCatalogFixture, unittest.TestCase):
+    def test_ordered_explores_require_a_bound_source_and_one_complete_trigger(self):
+        from quorune.rules.fixed_effect_clause_shapes import FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY
+        from quorune.compiler.explore_templates import single_explore_effect_template
+
+        self.use_selected_catalog()
+        row = self.db.lookup("Jadelight Ranger", fuzzy=False)
+        self.assertEqual("0b5d174c-7d4d-4c31-a582-8169d3bc932a", row.oracle_id)
+        for options in ({}, {"capability_profile": "commander_review"}):
+            ir = compile_oracle_card(row, capability_registry=self.registry, **options)
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            node, = ir.faces[0].nodes
+            self.assertEqual(row.oracle_text, row.oracle_text[node.span.start:node.span.end])
+            self.assertEqual("permanent.enter.self", node.event)
+            self.assertIsNone(node.target_schema)
+            self.assertEqual(({"op": "explore", "player": "$source.controller", "card": "$source"},) * 2,
+                             tuple(node.effects))
+            self.assertIn("keyword_action.explore.single", node.capability_dependencies)
+            self.assertIn(FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY, node.capability_dependencies)
+        self.assertIsNone(single_explore_effect_template("It explores, then it explores again."))
+        for text in ("When another creature enters, it explores, then it explores again.",
+                     "When this creature enters, it explores, then another creature explores again.",
+                     "When this creature enters, it explores, then it explores again. Rewrite history."):
+            with self.subTest(text=text):
+                changed = replace(row, oracle_text=text)
+                self.assertNotEqual("exact", compile_oracle_card(changed, capability_registry=self.registry).status)
+
     def test_source_explore_named_and_self_heads_keep_identity_and_ambiguous_receivers_residual(self):
         from quorune.compiler.source_self_effect_templates import normalized_source_event_line
         vehicle = 'Whenever this Vehicle attacks, it gets +1/+1 and gains trample until end of turn.'

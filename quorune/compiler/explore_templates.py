@@ -1,16 +1,14 @@
 from __future__ import annotations
 
-"""Closed compiler grammar for one permanent exploring once.
-
-The templates in this module intentionally exclude repeated, simultaneous,
-and replacement-style Explore wording.  Runtime execution owns CR 701.44;
-the compiler only proves the small Oracle sentence shapes represented here.
-"""
+"""Explore instructions, including ordered source actions and simultaneous sets."""
 
 from dataclasses import dataclass
 from . import regex_working_set as re
-from typing import Any, Mapping
+from typing import TYPE_CHECKING, Any, Mapping
 from .effect_template_result import EffectTemplate
+
+if TYPE_CHECKING:
+    from .fixed_effect_clause_sequences import FixedEffectClauseSequenceTemplate
 
 
 EXPLORE_MECHANIC_ID = "explore"
@@ -28,23 +26,24 @@ def single_explore_effect_template(
     text: str,
     *,
     allow_source_pronoun: bool = False,
-) -> ExploreEffectTemplate | None:
-    """Lower only an unmodified, single Explore instruction.
+) -> ExploreEffectTemplate | FixedEffectClauseSequenceTemplate | None:
+    """Lower one Explore action or an explicitly ordered pair on the same source.
 
     ``it explores`` is accepted only when the caller has already bound the
     pronoun to the source permanent through a closed trigger grammar.
     """
 
     normalized = " ".join(text.strip().split())
+    repeated = allow_source_pronoun and normalized.casefold() == "it explores, then it explores again."
     if re.fullmatch(
         r"this (?:artifact|creature|enchantment|land|permanent) explores\.?",
         normalized,
         re.IGNORECASE,
     ) or (
         allow_source_pronoun
-        and re.fullmatch(r"it explores\.?", normalized, re.IGNORECASE)
+        and (repeated or re.fullmatch(r"it explores\.?", normalized, re.IGNORECASE))
     ):
-        return ExploreEffectTemplate(
+        single = ExploreEffectTemplate(
             template_id="explore-source-permanent-once-v1",
             effects=(
                 {
@@ -55,6 +54,19 @@ def single_explore_effect_template(
             ),
             target_schema=None,
             mechanics=(EXPLORE_MECHANIC_ID,),
+        )
+        if not repeated:
+            return single
+        from .fixed_effect_clause_sequences import (
+            FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC, FixedEffectClauseSequenceTemplate,
+        )
+
+        # Each instruction must read the library after the preceding choice commits.
+        return FixedEffectClauseSequenceTemplate(
+            component_template_ids=(single.template_id, single.template_id),
+            _effects=(single.effects[0], dict(single.effects[0])),
+            _target_schema=None,
+            mechanic_ids=(FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC, *single.mechanics),
         )
     if re.fullmatch(
         r"target creature you control explores\.?",
