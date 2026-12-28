@@ -139,6 +139,7 @@ def _host(
             "unblocked_attacker_event_version": CURRENT_UNBLOCKED_ATTACKER_EVENT_VERSION,
             "declare_attack_cast_version": None,
             "initiative": None,
+            "monarch": None,
         },
         event_sources_all_cards=True,
         copy_event_ctx=True,

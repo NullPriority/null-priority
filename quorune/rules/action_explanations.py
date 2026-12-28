@@ -34,6 +34,33 @@ def _land_message(reason: str, *, active: str | None) -> str:
     )
 
 
+def _hand_area(host: ActionCatalogHost, seat: str, card: Any, faces: list) -> str | None:
+    """Current access to this visible incarnation, independent of mana or priority.
+
+    This display hint has no action, cost or capability. The live action catalog
+    remains the only source of selectable commands.
+    """
+    from ..adventure import adventure_cast_permission
+    from ..cast_lifecycles import current_fixed_zone_cast_designation
+    from .activation.query import activation_actor_allowed
+    from .casting.face_queries import candidate_zone_cast_permission
+
+    if card.zone == _EXILE_ZONE:
+        designation = current_fixed_zone_cast_designation(card) if card.owner == seat else None
+        if designation is not None:
+            return designation.kind.value
+        if adventure_cast_permission(host, seat, card):
+            return "adventure"
+    if (candidate_zone_cast_permission(host, seat, card)
+            or any(host._compiled_land_play_permission(seat, card, land_face=face) for face in faces)
+            or (card.owner == seat and any(
+                activation_actor_allowed(host, seat, card, ability)
+                for ability in host._activated_abilities(card)
+            ))):
+        return card.zone
+    return None
+
+
 def projected_action_explanations(
     host: ActionCatalogHost,
     seat: str,
@@ -97,6 +124,20 @@ def projected_action_explanations(
                     active=host.state.active_player,
                 ),
             )
+    # Never reuse a prior decision here. Revocation can occur without the
+    # object moving, and a concealed card cannot disclose even a hint.
+    for owner in host.state.players.values():
+        for zone in ("graveyard", _EXILE_ZONE):
+            for object_id in owner.zones[zone]:
+                card = host.state.cards[object_id]
+                if card.face_down and (zone != _EXILE_ZONE or seat not in face_down_exile_viewers(host.state, card)):
+                    continue
+                record = host.card_record(card)
+                if record is None or card.is_token:
+                    continue
+                area = _hand_area(host, seat, card, host._land_play_faces(record))
+                if area:
+                    result.setdefault(card.ref, {})["hand_area"] = area
     for object_id in player.zones["battlefield"]:
         card = host.state.cards[object_id]
         if card.controller != seat:

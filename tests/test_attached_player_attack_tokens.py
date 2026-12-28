@@ -39,7 +39,7 @@ class AttachedPlayerAttackTokenShapeTests(unittest.TestCase):
             "event": DIRECT_PLAYER_ATTACK_EVENT, "active_zone": "battlefield", "effects": (first, second),
             "event_condition": direct_player_attack_condition(ATTACHED_PLAYER_ATTACK_VARIANT),
             "target_schema": None, "cost_schema": None, "handlers": (), "coverage": (),
-            "capability_dependencies": (),
+            "capability_dependencies": (), "provenance": {}, "trigger_limit": None, "destination": None,
         }
         self.assertIn(ATTACKING_OPPONENT_TOKEN_CAPABILITY,
                       qualified_attack_batch_runtime_dependencies(SimpleNamespace(**exact)))
@@ -121,15 +121,22 @@ class AttachedPlayerAttackTokenNativeTests(InheritedNativeFixture, unittest.Test
         self.assertFalse(dependencies("fixed-optional-effect-choice"))
         wrapper, = attacker_offer_effects()
         token, = wrapper["effects"]
+        program = SimpleNamespace(
+            event=DIRECT_PLAYER_ATTACK_EVENT, active_zone="battlefield",
+            event_condition=direct_player_attack_condition(ATTACHED_PLAYER_ATTACK_VARIANT),
+            effects=(wrapper,), target_schema=None, cost_schema=None, handlers=(), coverage=(),
+            capability_dependencies=(), provenance={}, trigger_limit=None, destination=None,
+        )
+        expected = ("trigger.event.direct_player_attack", "effect.choice.optional_fixed")
+        self.assertEqual(expected, qualified_attack_batch_runtime_dependencies(program))
         for change in ({"tapped": False}, {"controller": "$controller"}, {"quantity": True}):
-            program = SimpleNamespace(
-                event=DIRECT_PLAYER_ATTACK_EVENT, active_zone="battlefield",
-                event_condition=direct_player_attack_condition(ATTACHED_PLAYER_ATTACK_VARIANT),
-                effects=({**wrapper, "effects": [{**token, **change}]},),
-                target_schema=None, cost_schema=None, handlers=(), coverage=(), capability_dependencies=(),
-            )
-            with self.assertRaises(ValueError):
-                qualified_attack_batch_runtime_dependencies(program)
+            effects = ({**wrapper, "effects": [{**token, **change}]},)
+            altered = SimpleNamespace(**{**vars(program), "effects": effects})
+            with self.assertRaisesRegex(
+                ValueError, "^Attached-player attack creation requires the original two untargeted instructions$",
+            ):
+                qualified_attack_batch_runtime_dependencies(altered)
+        self.assertEqual(expected, qualified_attack_batch_runtime_dependencies(program))
         cap = "effect.choice.optional_fixed"
         record = self.db.lookup("Curse of Shallow Graves")
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")

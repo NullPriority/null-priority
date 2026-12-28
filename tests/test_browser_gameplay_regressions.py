@@ -377,6 +377,41 @@ class BrowserGameplayRegressionTests(unittest.TestCase):
         clear_engine_priority(engine, clear_passes=True)
         engine._prepare_stack_resolution()
 
+    def test_hand_zone_hints_follow_visible_permission_not_priority(self):
+        from quorune.impulse_access import grant_temporary_cast_permission
+        from quorune.impulse_access_model import ImpulseAccessDuration, TemporaryCastPermissionGrant
+
+        session = self.make_session(9101)
+        engine = session.engine
+        seat = "pilot:A"
+        def hints(principal):
+            return {ref: row["hand_area"] for ref, row in session.projector._snapshot(principal)
+                    .get("action_explanations", {}).items() if "hand_area" in row}
+
+        cards = [self.add_card(engine, "A", "Orcish Bowmasters", zone) for zone in ("graveyard", "exile")]
+        self.assertEqual(hints(seat), {})
+        for card in cards:
+            grant_temporary_cast_permission(engine, card=card, reason="Review external card",
+                grant=TemporaryCastPermissionGrant("A", ImpulseAccessDuration.END_OF_TURN, None, False, "fixture"))
+        expected = {card.ref: card.zone for card in cards}
+        for priority in ("A", "B", None):
+            engine.state.priority_player = priority
+            self.assertEqual(hints(seat), expected)
+            self.assertEqual(hints("spectator"), {})
+            self.assertEqual(hints("pilot:B"), {})
+            self.assertIsNone(engine.state.pending_decision)
+        hidden = cards[1]
+        hidden.face_down = True
+        hidden.known_to = []
+        hidden.revealed_to = []
+        self.assertNotIn(hidden.ref, hints(seat))
+        hidden.face_down = False
+        self.assertEqual(hints(seat), expected)
+        engine.move_card(cards[0].object_id, "hand", log=False)
+        self.assertEqual(hints(seat), {hidden.ref: "exile"})
+        engine.state.turn_sequence += 1
+        self.assertEqual(hints(seat), {})
+
     def test_active_player_must_explicitly_end_each_main_phase(self):
         session = self.make_session(9101)
         engine = session.engine

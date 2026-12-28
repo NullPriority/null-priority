@@ -461,12 +461,20 @@ def _unresolved_source_materials(
     return tuple(unresolved), frozenset(legacy_coverage), source_lines, activation_lines, native_activation_slots, land
 
 
+def _trigger_subscription_json(condition, limit) -> str:
+    """Compare the same typed data across frozen IR and ordinary program containers."""
+    from .replacement.immutable import freeze_value, thaw_value
+    from .util import stable_json
+
+    # Thawing a plain dict alone leaves any frozen descendants untouched.
+    return stable_json(thaw_value(freeze_value((condition, limit))))
+
+
 def _generated_trigger_mismatches(oracle_ir: OracleCardIR, programs) -> Iterator[str]:
     """A retained same-key trigger must still be discoverable in its compiled role."""
     from .ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from .compiler.generated_program_identity import generated_ability_id
     from .compiler.program_composition import _resolution_destination
-    from .util import stable_json
 
     current = {
         program.key: program for program in programs
@@ -501,8 +509,8 @@ def _generated_trigger_mismatches(oracle_ir: OracleCardIR, programs) -> Iterator
                 or program.provenance.get("granted_only", False) is not granted
                 or set(program.coverage) != coverage
                 or program.destination != _resolution_destination(node, node.mechanics)
-                or stable_json(program.event_condition) != stable_json(node.event_condition)
-                or stable_json(program.trigger_limit) != stable_json(node.trigger_limit)
+                or _trigger_subscription_json(program.event_condition, program.trigger_limit)
+                != _trigger_subscription_json(node.event_condition, node.trigger_limit)
             ):
                 yield f"triggered_ability:{ability_id}:source_mismatch"
 

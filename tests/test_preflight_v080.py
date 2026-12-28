@@ -43,6 +43,24 @@ class SemanticPreflightV2Tests(unittest.TestCase):
 
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
+    def test_trigger_subscription_preserves_typed_values_across_frozen_containers(self):
+        from quorune.preflight_coverage import _trigger_subscription_json
+        from quorune.replacement.immutable import FrozenMap
+
+        first = {"field": "opponent", "op": "eq", "value": True}
+        second = {"field": "count", "op": "eq", "value": 1}
+        condition = {"all": [first, second]}
+        limit = {"schema_version": 1, "kind": "once_per_turn"}
+        expected = _trigger_subscription_json(condition, limit)
+        self.assertEqual(expected, _trigger_subscription_json(FrozenMap(condition), FrozenMap(limit)))
+        mixed = {"all": [FrozenMap(first), second]}
+        self.assertEqual(expected, _trigger_subscription_json(mixed, limit))
+        self.assertIsInstance(mixed["all"][0], FrozenMap)
+        self.assertNotEqual(expected, _trigger_subscription_json({"all": [second, first]}, limit))
+        self.assertNotEqual(expected, _trigger_subscription_json({"all": [{**first, "value": 1}, second]}, limit))
+        self.assertNotEqual(expected, _trigger_subscription_json(condition, FrozenMap({**limit, "schema_version": True})))
+        self.assertNotEqual(_trigger_subscription_json(None, {}), _trigger_subscription_json({}, None))
+
     def test_seeded_trigger_roles_require_current_printed_source(self):
         from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE as fragment
         from server.deck_readiness import programs_ready

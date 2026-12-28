@@ -203,7 +203,7 @@ class QualifiedAttackBatchCompilerTests(unittest.TestCase):
             return (), ()
 
         host = SimpleNamespace(
-            state=SimpleNamespace(cards=cards, players={}), seats=seats,
+            state=SimpleNamespace(cards=cards, players={}, monarch=None), seats=seats,
             semantics=SimpleNamespace(programs_for_event=lambda event: ()),
             _next_ref=next_ref, _stable_runtime_id=lambda kind, ref: kind + ref,
             _dispatch_semantic_event=dispatch, _log=lambda *args, **kwargs: None,
@@ -421,6 +421,7 @@ class QualifiedAttackBatchCompilerTests(unittest.TestCase):
             coverage.append("one_or_more_event_batch")
         return SimpleNamespace(
             key="on-source-attack", event=binding.event, active_zone=binding.active_zone,
+            provenance={},
             event_condition=binding.condition, coverage=tuple(coverage), capability_dependencies=binding.capabilities,
             effects=({"op": "draw", "player": "$controller", "count": 1, "private": True},),
             target_schema=None, cost_schema=None, handlers=(), trigger_limit=None,
@@ -631,7 +632,7 @@ class QualifiedAttackBatchCompilerTests(unittest.TestCase):
             return ()
 
         host = SimpleNamespace(
-            state=SimpleNamespace(cards=cards, players={}, active_player="A"), seats=seats,
+            state=SimpleNamespace(cards=cards, players={}, active_player="A", monarch=None), seats=seats,
             semantics=SimpleNamespace(programs_for_event=lambda event: (binding,) if event == DIRECT_PLAYER_ATTACK_EVENT else ()),
             _dispatch_semantic_event=dispatch, _log=lambda *args, **kwargs: None,
         )

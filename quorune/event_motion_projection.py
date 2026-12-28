@@ -442,7 +442,8 @@ def attach_permanent_entries(
             if ((move.code == "zone.move" and details.get("object") == card.ref
                  and details.get("from") == "library" and details.get("to") == "battlefield")
                     or (move.code == "library.search" and not details.get("searched_zones")
-                        and card.ref in (details.get("objects") or ()))):
+                        and (card.ref in (details.get("objects") or ())
+                             or (len(move.changed_objects) == 1 and details.get("object") == card.ref)))):
                 library.add(oid)
     arrivals: dict[str, dict[str, str]] = {}
     for fact in recent:
@@ -646,6 +647,37 @@ def _attach_departure_set(
             row["departure_cues"] = {"v": 1, "cards": cards}
 
 
+def _attach_library_batch(
+    state: GameState, row: dict[str, Any], event: Event,
+    previous: Mapping[str, PublicZonePosition], current: Mapping[str, PublicZonePosition],
+) -> None:
+    count = event.details.get("count")
+    if (type(count) is not int or not 0 < count == len(event.changed_objects) <= 128
+            or len(set(event.changed_objects)) != count or event.details.get("searched_zones")
+            or any(oid in previous for oid in event.changed_objects)):
+        return
+    if event.code == "library.search" and event.details.get("destination") == "hand":
+        if event.actor in state.players and all(
+            oid in state.players[event.actor].zones["hand"] for oid in event.changed_objects
+        ):
+            row["motion"] = {"v": 1, "kind": "pile_move", "seat": event.actor,
+                             "from": "lib", "to": "hand", "count": count}
+        return
+    if event.code == "library.search" and event.details.get("destination") != "exile":
+        return
+    refs = event.details.get("objects")
+    if not isinstance(refs, (tuple, list)) or len(refs) != count:
+        return
+    seats: dict[str, int] = {}
+    for oid in event.changed_objects:
+        live = current.get(oid)
+        if not live or live.zone != "exile" or live.ref not in refs or live.seat not in event.changed_players:
+            return
+        seats[live.seat] = seats.get(live.seat, 0) + 1
+    # Never correlate a public exile face to a position in the library.
+    row["motion"] = {"v": 1, "kind": "library_exile", "counts": dict(sorted(seats.items()))}
+
+
 def attach_public_zone_transfers(
     state: GameState, rows: list[dict[str, Any]],
     previous: Mapping[str, PublicZonePosition], current: Mapping[str, PublicZonePosition],
@@ -656,13 +688,59 @@ def attach_public_zone_transfers(
         if row.get("pub") is True and code in {"effect.public_zone_move_set", "effect.permanent.destroy_set"}:
             _attach_departure_set(state, row, previous, current)
             continue
-        if row.get("pub") is not True or "motion" in row or code not in {"zone.move", "state.commander_zone"}:
+        if row.get("pub") is True and code in {"library.search", "library.opponents_exile_top"} and "motion" not in row:
+            if batch := _committed_motion_event(state, row):
+                _attach_library_batch(state, row, batch, previous, current)
+            continue
+        if row.get("pub") is not True or "motion" in row or code not in {
+            "zone.move", "card.discard", "state.commander_zone", "control.change",
+        }:
             continue
         event = _committed_motion_event(state, row)
         if event is None or len(event.changed_objects) != 1:
             continue
         object_id = event.changed_objects[0]
         origin, destination = previous.get(object_id), current.get(object_id)
+        if code == "control.change":
+            if (origin and destination and origin.zone == destination.zone == "battlefield"
+                    and origin.counter == destination.counter and origin.seat != destination.seat
+                    and origin.ref == destination.ref == event.details.get("object")
+                    and event.details.get("from") == origin.seat and event.details.get("to") == destination.seat):
+                row["motion"] = {"v": 1, "kind": "transfer", "ref": destination.ref,
+                                 "from": {"seat": origin.seat, "zone": "bf"},
+                                 "to": {"seat": destination.seat, "zone": "bf"}}
+            continue
+        # A public move can animate a sleeve without associating an event
+        # number with a printed card (in particular, the order of a library
+        # exiled as an unordered set). Never identify a private hand slot.
+        if code in ("zone.move", "card.discard") and origin is None and destination is not None:
+            source = event.details.get("from")
+            if (source in ("library", "hand") and destination.zone in ("graveyard", "exile")
+                    and (source != "library" or destination.zone != "graveyard")
+                    and event.details.get("object") == destination.ref
+                    and event.details.get("to") == destination.zone):
+                row["motion"] = {"v": 1, "kind": "pile_move", "seat": destination.seat,
+                                 "from": "lib" if source == "library" else "hand",
+                                 "to": _MOTION_TRANSFER_ZONES[destination.zone]}
+                continue
+        if code == "card.discard":
+            continue
+        if (code == "zone.move" and destination is None and (card := state.cards.get(object_id))
+                and card.owner in state.players and card.owner in event.changed_players
+                and card.zone == event.details.get("to") and card.zone in ("library", "hand")
+                and object_id in state.players[card.owner].zones[card.zone]):
+            if (origin is None and event.details.get("from") == "hand" and card.zone == "library"):
+                row["motion"] = {"v": 1, "kind": "pile_move", "seat": card.owner, "from": "hand", "to": "lib"}
+            if (origin and origin.zone == "battlefield" and card.zone == "library"
+                    and event.details.get("from") == "battlefield" and event.details.get("object") == origin.ref
+                    and card.zone_change_counter == origin.counter + 1):
+                row["motion"] = {"v": 1, "kind": "tuck", "seat": card.owner, "ref": origin.ref}
+            if (origin and origin.zone in _MOTION_PUBLIC_PILES and event.details.get("object") == origin.ref
+                    and event.details.get("from") == origin.zone and card.owner == origin.seat
+                    and card.zone_change_counter == origin.counter + 1):
+                row["motion"] = {"v": 1, "kind": "pile_move", "seat": origin.seat,
+                                 "from": _MOTION_TRANSFER_ZONES[origin.zone], "to": "hand" if card.zone == "hand" else "lib"}
+            continue
         if (code == "zone.move" and origin is None and destination and event.details.get("from") == "library"
                 and event.details.get("object") == destination.ref and event.details.get("to") == "graveyard"
                 and destination.zone in {"graveyard", "battlefield"}):
