@@ -95,6 +95,10 @@ def treasure_count_win_condition() -> FixedPublicStateConditionSpec:
     return _victory.treasure_count_win_condition()
 
 
+def empty_hand_and_no_other_permanents_condition() -> FixedPublicStateConditionSpec:
+    return _victory.empty_hand_and_no_other_permanents_condition()
+
+
 def upkeep_game_win_capabilities(condition: FixedPublicStateConditionSpec) -> tuple[str, ...]:
     return _victory.upkeep_game_win_capabilities(condition)
 

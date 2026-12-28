@@ -10,8 +10,11 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
-from inherited_composition_fixture import InheritedNativeFixture
+from common import ROOT, resolve_pinned_card_db
+from inherited_composition_fixture import InheritedNativeFixture, SelectedCatalogFixture
+from public_state_action_support import PublicStateActionFixture
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.engine import TURN_STEPS
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry
@@ -446,6 +449,182 @@ class MatchOutcomeRulesTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertNotEqual("exact", compile_oracle_card(
                         altered, capability_registry=self.registry, capability_profile="commander_review",
                     ).status)
+
+
+class EmptyResourceUpkeepWinTests(SelectedCatalogFixture, unittest.TestCase):
+    begin_upkeep = MatchOutcomeRulesTests.begin_upkeep
+    clear_initial_hand = PublicStateActionFixture.clear_initial_hand
+    witnessed_match = MatchOutcomeRulesTests.witnessed_match
+
+    @classmethod
+    def setUpClass(cls):
+        native_fixture.finish_native_database(cls, resolve_pinned_card_db(), deck_name="Empty resources")
+
+    tearDownClass = native_fixture.native_database_teardown(temporary_attribute=None)
+
+    def setUp(self):
+        self.assertTrue(self.db.path.samefile(resolve_pinned_card_db()))
+
+    def test_empty_resources_require_the_exact_two_live_conditions(self):
+        from quorune.replacement.immutable import thaw_value
+        from quorune.rules.upkeep_game_win import upkeep_game_win_runtime_dependencies
+
+        card = self.db.lookup("Barren Glory", fuzzy=False)
+        self.assertEqual("e0523435-bf0b-4568-879c-cb5dce5e0bc1", card.oracle_id)
+        text = ("At the beginning of your upkeep, if you control no permanents other than this enchantment "
+                "and have no cards in hand, you win the game.")
+        self.assertEqual(text, card.oracle_text)
+        ruling, = self.db.rulings(card)
+        self.assertEqual("2007-05-01", ruling.published_at)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        actual = compile_oracle_card(card, **options)
+        self.assertEqual("exact", actual.status, actual.material_residuals)
+        node, = actual.faces[0].nodes
+        self.assertTrue(node.lowerable)
+        self.assertEqual(text, text[node.span.start:node.span.end])
+        self.assertEqual(("step.begin", "battlefield"), (node.event, node.active_zone))
+        self.assertIn(PLAYER_WIN_CAPABILITY, node.capability_dependencies)
+        for old, new in (("and have", "or have"), ("your upkeep", "each upkeep"),
+                         ("no permanents", "no creatures"), ("you control", "you own")):
+            with self.subTest(new=new):
+                changed = replace(card, oracle_text=text.replace(old, new))
+                self.assertNotEqual("exact", compile_oracle_card(changed, **options).status)
+
+        game = self.witnessed_match(10400390)
+        source = self.add(game.engine, card.name)
+        self.assert_closed(game, source)
+        program, = (p for p in game.engine.semantics.programs_for_oracle(card.oracle_id) if p.event == "step.begin")
+        self.assertEqual("trusted", program.trust_level)
+        self.assertFalse(program.requires_arbiter)
+        bound = bind_semantic_program_runtime(program, capability_registry=self.registry, profile="commander_review")
+        self.assertTrue(bound["strict"], bound["blockers"])
+        self.assertIn(PLAYER_WIN_CAPABILITY, upkeep_game_win_runtime_dependencies(program))
+        for case in ("other", "hand", "source"):
+            with self.subTest(case=case):
+                altered = thaw_value(program.event_condition)
+                others, hand = altered["all"][1]["condition"]["terms"]
+                if case == "source":
+                    others["quantity"]["exclude_source"] = False
+                else:
+                    (others if case == "other" else hand)["amount"] = 1
+                with self.assertRaises(ValueError):
+                    upkeep_game_win_runtime_dependencies(replace(program, event_condition=altered))
+        self.assert_shared_capability_required(card.oracle_id, PLAYER_WIN_CAPABILITY)
+
+    def test_legal_last_card_cast_waits_for_own_upkeep(self):
+        game = self.witnessed_match(10400391)
+        self.clear_initial_hand(game)
+        source = self.add(game.engine, "Barren Glory", zone="hand")
+        permission = self.add(game.engine, "Vedalken Orrery")
+        removal = self.add(game.engine, "Disenchant", seat="B", zone="hand")
+        game.state.players["B"].mana_pool.update({"W": 1, "C": 1})
+        scenario.prepare_checkpoint(self, game, source, permission, removal, active="D", actor="A",
+                                    mana={"W": 2, "C": 4})
+        command = {"action_id": "cast:" + source.ref, "pay": "auto"}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
+        self.cast(game, "A", source)
+        self.resolve_top(game)
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self.assertFalse(game.state.players["A"].zones["hand"])
+        self.cast(game, "B", removal, [permission.ref])
+        self.resolve_top(game)
+        self.assertFalse(game.state.game_over)
+        self.assertFalse(game.state.stack)
+        self.until(game, lambda s: s.state.active_player == "A" and s.state.step == "upkeep")
+        trigger, = game.state.stack
+        self.assertEqual(("A", source.object_id), (trigger.controller, trigger.source_object_id))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("A", game.state.winner)
+        self.replay(game, load=True)
+
+    def test_empty_resource_trigger_checks_hand_other_permanent_zone_and_upkeep(self):
+        for index, case in enumerate(("hand", "land", "other upkeep", "graveyard")):
+            with self.subTest(case=case):
+                game = self.witnessed_match(10400400 + index)
+                self.clear_initial_hand(game)
+                source = self.add(game.engine, "Barren Glory", zone="graveyard" if case == "graveyard" else "battlefield")
+                self.assert_closed(game, source)
+                if case == "hand":
+                    hidden = self.add(game.engine, "Sol Ring", zone="hand", ref="private-ring")
+                if case == "land":
+                    self.add(game.engine, "Plains")
+                self.begin_upkeep(game, "B" if case == "other upkeep" else "A")
+                self.assertEqual(0, self.trigger_count(game, source))
+                self.assertFalse(game.state.game_over)
+                if case == "hand":
+                    for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                        self.assertNotIn(hidden.ref, json.dumps(game.packet(viewer, full=True)))
+                self.replay(game, load=True)
+
+    def test_empty_resource_recheck_after_removal_blink_draw_and_control_change(self):
+        responses = (
+            ("Disenchant", {"W": 1, "C": 1}, "graveyard", True),
+            ("Boomerang", {"U": 2}, "hand", False),
+            ("Flicker of Fate", {"W": 1, "C": 1}, "battlefield", False),
+            ("Inspiration", {"U": 1, "C": 3}, "battlefield", False),
+            ("Steal Enchantment", {"U": 2}, "battlefield", True),
+        )
+        for index, (name, payment, zone, wins) in enumerate(responses):
+            with self.subTest(response=name):
+                game = self.witnessed_match(10400410 + index)
+                self.clear_initial_hand(game)
+                source = self.add(game.engine, "Barren Glory")
+                original = source.logical_object_id
+                answer = self.add(game.engine, name, seat="B", zone="hand")
+                self.assert_closed(game, source)
+                self.assert_closed(game, answer)
+                if name == "Steal Enchantment":
+                    self.add(game.engine, "Vedalken Orrery", seat="B")
+                game.state.players["B"].mana_pool.update(payment)
+                self.begin_upkeep(game, "A")
+                self.assertEqual(1, self.trigger_count(game, source))
+                self.cast(game, "B", answer, ["A" if name == "Inspiration" else source.ref])
+                self.resolve_top(game)
+                current = game.state.cards[source.object_id]
+                self.assertEqual(zone, current.zone)
+                if name == "Flicker of Fate":
+                    self.assertNotEqual(original, current.logical_object_id)
+                if name == "Steal Enchantment":
+                    self.assertEqual("B", current.controller)
+                if name == "Inspiration":
+                    cards = game.state.players["A"].zones["hand"]
+                    self.assertEqual(2, len(cards))
+                    for viewer in ("pilot:B", "spectator"):
+                        public = json.dumps(game.packet(viewer, full=True))
+                        for oid in cards:
+                            self.assertNotIn(game.state.cards[oid].ref, public)
+                self.assertEqual(1, self.trigger_count(game, source))
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(("A" if wins else None, wins), (game.state.winner, game.state.game_over))
+                self.replay(game, load=True)
+
+    def test_other_permanent_matters_only_at_trigger_and_resolution(self):
+        for remove in (False, True):
+            with self.subTest(remove=remove):
+                game = self.witnessed_match(10400420 + remove)
+                self.clear_initial_hand(game)
+                source = self.add(game.engine, "Barren Glory")
+                self.assert_closed(game, source)
+                self.add(game.engine, "Vedalken Orrery", seat="B")
+                ring = self.add(game.engine, "Sol Ring", seat="B")
+                gift = self.add(game.engine, "Donate", seat="B", zone="hand")
+                removal = self.add(game.engine, "Disenchant", seat="C", zone="hand")
+                game.state.players["B"].mana_pool.update({"U": 1, "C": 2})
+                game.state.players["C"].mana_pool.update({"W": 1, "C": 1})
+                self.begin_upkeep(game, "A")
+                self.assertEqual(1, self.trigger_count(game, source))
+                self.cast(game, "B", gift, ["A", ring.ref])
+                self.resolve_top(game)
+                self.assertEqual("A", game.state.cards[ring.object_id].controller)
+                if remove:
+                    self.cast(game, "C", removal, [ring.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("graveyard", game.state.cards[ring.object_id].zone)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("A" if remove else None, game.state.winner)
+                self.replay(game, load=True)
 
 
 class ArtifactControlAndUpkeepWinTests(InheritedNativeFixture, unittest.TestCase):

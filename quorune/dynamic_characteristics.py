@@ -300,7 +300,19 @@ def _reduce_characteristic_collection(host, source, quantity, zone, object_ids, 
         if quantity.literal_name is not None and candidate.face_down:
             continue
         if quantity.exclude_source and candidate.ref == source.ref:
-            continue
+            if getattr(source, "zone", None) != "departed":
+                continue
+            # A departed intervening-if source retains its original incarnation.
+            # A returned permanent can share its physical ref, but is another
+            # permanent for an unqualified count of other permanents (CR 400.7).
+            from .object_predicate import ObjectQuerySpec
+
+            other_permanents = CharacteristicQuantitySpec(
+                CharacteristicQuantityScope.CONTROLLER_ZONE,
+                query=ObjectQuerySpec(zones=("battlefield",)), exclude_source=True,
+            )
+            if quantity != other_permanents or candidate.logical_object_id == source.logical_object_id:
+                continue
         if (
             quantity.exclude_attached_object
             and candidate.object_id == getattr(source, "attached_to", None)
