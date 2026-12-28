@@ -8,7 +8,7 @@ native_saga_grant_quote = native.native_saga_grant_quote
 
 from ..read_ahead import saga_chapter_line
 from ..rules.saga_chapter_grants import (
-    SAGA_CHAPTER_GRANT_MECHANIC, SAGA_CHAPTER_COMBAT_LOSS_GRANT_VERSION, saga_chapter_grant_effect,
+    COHORT_CAPABILITY, SAGA_CHAPTER_GRANT_MECHANIC, SAGA_CHAPTER_COMBAT_LOSS_GRANT_VERSION, saga_chapter_grant_effect,
     saga_combat_loss_child_is_closed, saga_cohort_instruction, saga_cohort_dependencies,
 )
 from . import regex_working_set as re
@@ -200,7 +200,15 @@ def compile_early_material_nodes_with_saga_grants(*, type_line: str, **values):
         trusted_mechanics=values["trusted_mechanics"], capability_registry=values["capability_registry"],
         capability_profile=values["capability_profile"], chapters=chapter.chapters, child_denials=child_denials,
     )
-    if child_denials and values["capability_registry"] is not None and tuple(values["saga_chapters"]) == (1, 2, 3):
+    cohort = grant is not None and grant[0][0] == "controlled-creature-chapter-grant-v1"
+    if values["capability_registry"] is None and (cohort or child_denials):
+        # Keep a recognized cohort non-executable, including when its quoted mana child was denied.
+        append_residual(
+            child_denials, kind="dependency_contract", text=values["line"], span=values["span"],
+            reason="A creature cohort grant requires its chapter capability.",
+            blockers=(f"capability:{COHORT_CAPABILITY}",),
+        )
+    if child_denials and tuple(values["saga_chapters"]) == (1, 2, 3):
         # The quotation was compiled in isolation. Allocate fresh face-local
         # residual IDs and associate them with the non-executable chapter.
         ids = tuple(append_residual(
@@ -211,9 +219,8 @@ def compile_early_material_nodes_with_saga_grants(*, type_line: str, **values):
             node_id=values["node_id"], kind="triggered_ability", text=values["line"], span=values["span"],
             active_zone="battlefield", event="unresolved", lowerable=False, exact=False, residual_ids=ids,
         ),)
-    if grant is not None and grant[0][0] == "controlled-creature-chapter-grant-v1":
-        if values["capability_registry"] is None or tuple(values["saga_chapters"]) != (1, 2, 3):
-            grant = None
+    if cohort and tuple(values["saga_chapters"]) != (1, 2, 3):
+        grant = None
     if grant is None:
         grant = _saga_token_chapter_plan(chapter, values)
     if grant is None:
