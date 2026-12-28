@@ -2,6 +2,8 @@ import type { JsonValue } from "../../generated/protocol.ts";
 import type { ProjectedView } from "../../protocol.ts";
 import { allowed, themes, type Loadout, type StyleSlot } from "../motion/effectLibrary.ts";
 import { cardMotionCases, cardMotionFrames } from "./cardMotionCases.ts";
+import { entryCases, entryFrames } from "./entryCases.ts";
+import type { ArrivalStyle } from "../arrivalAppearance";
 import { playerMotionCases } from "./playerMotionCases";
 import { normalizeCardFaces, reviewFace, supplementTable } from "./fixtureRoster.ts";
 
@@ -9,7 +11,7 @@ type Row = Record<string, JsonValue>;
 const object = (v: JsonValue): Row => v && typeof v === "object" && !Array.isArray(v) ? v : {};
 export type MotionCase = {
   id: string; group: string; title: string; durationMs: number; figure?: typeof playerMotionCases[number]["figure"];
-  gesture?: string; key: string; effects?: Loadout; kind: "Cards" | "Players" | "Effects";
+  gesture?: string; key: string; effects?: Loadout; arrival?: ArrivalStyle; kind: "Cards" | "Entries" | "Players" | "Effects";
 };
 const cards: MotionCase[] = cardMotionCases.map(item => ({...item, key: item.id, id:"card/"+item.id, kind:"Cards"}));
 const gestures: MotionCase[] = playerMotionCases.map(item => ({...item,key:item.id,gesture:item.name,kind:"Players"}));
@@ -29,10 +31,11 @@ const looks: MotionCase[] = slots.flatMap(([key,slot,group]) => allowed[slot].ma
   key, group, title:group+" · "+themes[skin].label, id:"effect/"+key+"/"+skin, kind:"Effects" as const,
   durationMs: ["blast","sweep","banish"].includes(key)?3150:2650, effects:{[slot]:skin},
 })));
-export const allCases: MotionCase[] = [...cards, ...combat, ...looks, ...gestures];
+export const allCases: MotionCase[] = [...cards, ...entryCases, ...combat, ...looks, ...gestures];
 export const shortList = [
   "card/draw","card/cast-remote","card/discard-many","card/put-back","card/search-shuffle","card/top-exile","card/top-exile-many","card/grave-exile","card/battle","card/siege-exile",
   "card/siege-cast","card/siege-return","card/ability","card/copy","card/tokens","card/equip","card/commander","card/cast","card/control",
+  "entry/green","entry/commander-green","entry/mana-0","entry/mana-10","entry/style-frost",
   "effect/blocked","effect/first-strike","effect/combat-death","card/restore","card/life-permanent","card/life-fallback","card/counter","card/resolve",
   "card/destroy","card/grave-exile-many","effect/blast/flame","effect/sweep/stone","effect/banish/star","effect/pulse","effect/drain",
   "player/keeper/hello","player/ram/cameo","player/moth/celebrate","player/golem/visitor",
@@ -161,6 +164,7 @@ function fxFrames(key: string, table: ProjectedView): [ProjectedView, ProjectedV
 
 export function animationFrames(item: MotionCase, base: ProjectedView) {
   if (item.kind==="Players") return [base,base] as const;
+  if (item.kind==="Entries") return entryFrames(item.key,base).map(normalizeCardFaces);
   const pair=item.kind==="Effects" && item.key!=="drain" && (combat.some(c=>c.key===item.key)||["blast","damage","bolt"].includes(item.key))
     ? fxFrames(item.key,base) : cardMotionFrames(item.key,base);
   return pair.map(normalizeCardFaces);

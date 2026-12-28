@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { ReviewTable } from "./AuditGame";
 import { auditExamples } from "./auditExamples";
 import { allCases, animationFrames, reviewBase, shortList, type MotionCase } from "./animationCases";
+import { entryCaption } from "./entryCases";
 import { playerMotionCue } from "./playerMotionCases";
 import { type Preset, presets } from "../motion/figureCatalog";
 import type { SeatEmote } from "../motion/seatAvatarMotion";
@@ -14,7 +15,7 @@ import logo from "../../../../docs/design/tabletop-ui-v2/null-mark.svg";
 import styles from "./animationReview.module.css";
 
 const index = new Map(allCases.map(row => [row.id, row]));
-const categories = ["Highlights", "Cards", "Effects", "Players", "All"] as const;
+const categories = ["Highlights", "Cards", "Entries", "Effects", "Players", "All"] as const;
 type Category = typeof categories[number];
 type Mode = "loading" | "ready" | "playing" | "ended" | "unavailable";
 
@@ -170,7 +171,7 @@ function Studio() {
     <header className={styles.bar}>
       <button className={styles.open} onClick={()=>expand(!expanded)} aria-expanded={expanded}>Browse</button>
       <div className={styles.brand}><img src={logo} alt=""/><span>Null Priority</span></div>
-      <div className={styles.title}><small>{entry.kind} · {entry.group}</small><h1>{title}</h1></div>
+      <div className={styles.title}><small>{entry.kind} · {entry.kind === "Entries" ? entryCaption(before,entry.key) : entry.group}</small><h1>{title}</h1></div>
       <div className={styles.controls}>
         <button type="button" title="Previous animation" aria-label="Previous animation" disabled={!matches.length} onClick={()=>step(-1)}>‹</button>
         <button type="button" className={styles.play} data-testid="play-animation" onClick={play}
@@ -211,7 +212,7 @@ function Studio() {
     </aside>
     <div ref={stage} className={styles.stage}>
       <ReviewTable scene motion resetKey={resetKey} view={changed?after:before}
-        figure={entry.figure} effects={entry.effects} world={map} emotes={emotes} id={entry.id}/>
+        figure={entry.figure} effects={entry.effects} arrival={entry.arrival ?? "neutral"} world={map} emotes={emotes} id={entry.id}/>
       <div className={styles.playhead} key={resetKey} aria-hidden="true" style={{
         animationDuration: entry.durationMs+"ms",animationName:mode==="playing"?styles.progress:"none",
       }} />

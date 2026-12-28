@@ -220,13 +220,20 @@ design-only mechanics. Neither a fixture nor a handler certifies a playable card
 ### Reusable animation and decision reviews
 
 Open the prepared `animations.html` to play one movement on the game table.
-Choose **Highlights** for common paths or **Cards**, **Effects** or **Players**
+Choose **Highlights** for common paths or **Cards**, **Entries**, **Effects** or **Players**
 to filter the full catalog. Selecting a row replays it. Use **Play** or Space
 to replay it again, or enable **Loop**. Choose a table to hear that map’s score.
 Click inside the viewer to enable game audio. The mixer affects this preview
 only. Keep hardware acceleration on for 3D and turn off reduced motion when
 reviewing the full movement. The viewer uses consecutive fixture projections
 and the client’s normal motion planners. It does not issue gameplay commands.
+
+In **Entries**, compare the same legend with and without its commander
+treatment. **Mana value** keeps the colorless look constant while the
+impact builds up to its cap at ten mana. A commander has its own weight
+and crown. **Entry styles** plays the available deck presets on the same
+print without changing your saved look. **Card colors** follows the
+permanent's visible colors, including mixed costs.
 
 Use `preview-3d.html` for the decision controls. Copy a link to keep the
 selected case, phase, viewport and board density. **Issue notes** records

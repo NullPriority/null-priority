@@ -1,11 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
+import { entryCases } from "../src/tabletop/dev/entryCases";
 import { cardMotionCases } from "../src/tabletop/dev/cardMotionCases";
 
 const explorer = process.env.NP_ANIMATION_EXPLORER;
 const selection = new Set(process.env.NP_CARD_CASES?.split(",").filter(Boolean));
-const examples = [...cardMotionCases, {id: "drain"}].filter(({ id }) => !selection.size || selection.has(id));
+const examples = [...cardMotionCases, {id: "drain"}, ...entryCases].filter(({ id }) => !selection.size || selection.has(id));
 
 type Proof = {
   marks: Record<string, number>;
@@ -17,6 +18,8 @@ type Proof = {
 type Observed = Window & { activity?: Proof };
 
 function expectedEffect(id: string) {
+  if (id === "entry/tokens") return "token-arrival:true";
+  if (id.startsWith("entry/")) return id === "entry/land" ? "physical-drop:" : "impact-ref:";
   if (["battle", "land", "land-top", "land-remote", "commander", "search", "quick", "siege-return"].includes(id)) return "physical-drop:";
   if (id === "bottom" || id === "bottom-rise") return "outcome:bottom";
   if (id === "tokens") return "token-arrival:true";
@@ -62,7 +65,7 @@ test("offline card review plays the selected table transitions", async ({ page }
     const markers = ["zone-cue", "outcome", "outcome-travel", "exile-series", "stack-cue", "turning", "arrival-mode",
       "resolution", "physical-drop", "attachment-placement", "flight-ref", "tableau-ref", "landing", "state-death", "token-arrival",
       "stack-cue-origin", "library-shuffle", "draw-sleeve", "library-sleeve", "express-cast", "siege-flip",
-      "wipe-phase", "wipe-piles", "spell-pickup", "cause", "outcome-ref", "outcome-count", "mana-impact", "life-origin"];
+      "wipe-phase", "wipe-piles", "spell-pickup", "cause", "outcome-ref", "outcome-count", "mana-impact", "life-origin", "impact-mana", "impact-ref", "arrival-style", "commander-slam", "mana-value", "shake"];
     const attrs = markers.map(key => "data-" + key);
     const selector = attrs.map(key => "[" + key + "]").join(",");
     const note = (element: Element, proof: Proof) => {
@@ -102,7 +105,8 @@ test("offline card review plays the selected table transitions", async ({ page }
   const ready = page.locator('[data-animation-state="ready"]');
   const play = page.getByTestId("play-animation");
   for (const { id } of examples) await test.step(id, async () => {
-    const route = (id === "drain" ? "effect/" : "card/") + id;
+    const entry = entryCases.find(row => row.id === id);
+    const route = entry ? id : (id === "drain" ? "effect/" : "card/") + id;
     await page.goto(root + "#" + new URLSearchParams({ id: route }));
     await expect(page.locator("[data-animation-id]")).toHaveAttribute("data-animation-id", route);
     await expect(ready).toBeVisible({ timeout: 30_000 });
@@ -115,7 +119,7 @@ test("offline card review plays the selected table transitions", async ({ page }
     const expected = expectedEffect(id);
     await page.waitForFunction(marker => Object.keys((window as Observed).activity?.marks ?? {}).some(key => key.startsWith(marker))
       || document.querySelector('[data-animation-state="ended"]') !== null, expected);
-    await info.attach(id + "-table", { body: await page.screenshot({ type: "jpeg", quality: 88 }), contentType: "image/jpeg" });
+    await info.attach(id.replace("/", "-") + "-table", { body: await page.screenshot({ type: "jpeg", quality: 88 }), contentType: "image/jpeg" });
     await expect(page.locator('[data-animation-state="ended"]')).toBeVisible();
     const proof = await page.evaluate(() => {
       const host = window as Observed;
@@ -128,11 +132,20 @@ test("offline card review plays the selected table transitions", async ({ page }
         doubled: doubled.length, protector: document.querySelector("[data-scene-key='A980']")?.closest<HTMLElement>("[data-seat]")?.dataset.seat,
         canvasScale: canvas && canvas.width / canvas.getBoundingClientRect().width };
     });
-    await info.attach(id + "-proof", { body: JSON.stringify(proof), contentType: "application/json" });
+    await info.attach(id.replace("/", "-") + "-proof", { body: JSON.stringify(proof), contentType: "application/json" });
     console.log(id, JSON.stringify(proof));
     expect.soft(Object.keys(proof.marks).some(key => key.startsWith(expected)), id + " " + expected).toBeTruthy();
     expect.soft(proof.sounds.some(duration => duration < 2000), id + " sound effect").toBeTruthy();
     expect.soft(proof.doubled, id + " zone captions").toBe(0);
+    if (entry) {
+      expect.soft(proof.marks["arrival-style:" + entry.arrival], id + " appearance").toBeDefined();
+      if (entry.commander) expect.soft(proof.marks["commander-slam:true"], id + " crest").toBeDefined();
+      if (entry.group === "Mana value") {
+        const mana = Number(entry.key.slice(5));
+        expect.soft(proof.marks["mana-value:" + mana], entry.title).toBeDefined();
+        expect.soft(Object.keys(proof.marks).some(k => k.startsWith("shake:")), id).toBeTruthy();
+      }
+    }
     if (id === "battle") expect.soft(proof.protector).toBe("B");
     if (id === "restore") expect.soft(proof.marks["life-origin:spell"]).toBeDefined();
     if (id === "drain") expect.soft(proof.marks["resolution:drain"]).toBeDefined();

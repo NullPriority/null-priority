@@ -139,7 +139,9 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
   const tableWorld = review?.world ?? worldFor(lifecycle?.room_id || boardSeed,
     deviceOptions.environment === "random" ? hostMap : deviceOptions.environment);
   useTableArrival(tabletop && !review, deviceOptions.scene, tableWorld);
-  const arrivalAppearance = useArrivalAppearance(deckLook?.entry);
+  const appearance = useArrivalAppearance(deckLook?.entry);
+  // A local review can compare presets without overwriting the player's deck or device selection.
+  const arrivalAppearance = review?.arrival ? { style: review.arrival, select: () => {} } : appearance;
   const boardAttachments = useMemo(() => attachedBattlefieldCards(asRecord(view?.state.players)), [view?.state.players]);
   const relatedCards = useMemo(() => tabletop && view ? relatedCardIndex(view, boardAttachments) : undefined, [tabletop, view, boardAttachments]);
   const viewRef = useRef<ProjectedView | null>(null);

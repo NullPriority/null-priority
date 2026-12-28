@@ -53,6 +53,7 @@ export type SessionReview = {
   world?: import("../tabletop/scene/worlds").World;
   figure?: import("../tabletop/motion/figureCatalog").Figure;
   effects?: import("../tabletop/motion/effectLibrary").Loadout;
+  arrival?: import("../tabletop/arrivalAppearance").ArrivalStyle;
   emotes?: readonly import("../tabletop/motion/seatAvatarMotion").SeatEmote[];
   resetKey: string;
   actionId?: string;

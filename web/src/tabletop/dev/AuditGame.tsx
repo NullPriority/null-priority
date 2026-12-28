@@ -14,6 +14,7 @@ import styles from "./auditGame.module.css";
 
 type TableProps = {
   view: ProjectedView; scene: boolean; motion: boolean; resetKey: string;
+  arrival?: SessionReview["arrival"];
   effects?: SessionReview["effects"]; emotes?: SessionReview["emotes"];
   figure?: Figure; world?: World; onCommand?: (envelope: CommandEnvelope) => void;
   actionId?: string; phase?: Phase; id?: string;
@@ -22,7 +23,7 @@ type TableProps = {
 // Never remount the session for packet, principal or scenario changes. A
 // sequence shares one review key, with real revision and event transitions.
 export function ReviewTable({ view, scene, motion, resetKey, figure, world = "tide", id, phase,
-  onCommand, actionId, effects, emotes }: TableProps) {
+  onCommand, actionId, effects, emotes, arrival }: TableProps) {
   const accountTable = useReviewPreferences();
   const attempted = useRef<string | undefined>(undefined);
   const [receipt, setReceipt] = useState<{ key: string; action: string }>();
@@ -32,7 +33,7 @@ export function ReviewTable({ view, scene, motion, resetKey, figure, world = "ti
   }), [view, resetKey]);
   const lifecycle = useMemo(() => lifecycleFor(projected), [projected]);
   const review: SessionReview = {
-    view: projected, lifecycle, scene, motion, world, figure, resetKey, actionId, effects, emotes,
+    view: projected, lifecycle, scene, motion, world, figure, resetKey, actionId, effects, emotes, arrival,
     command: async (_, envelope) => {
       if (phase === "Reconnect" && attempted.current !== resetKey) {
         attempted.current = resetKey;
