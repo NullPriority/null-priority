@@ -435,20 +435,28 @@ class TargetedGraveyardCastRuntimeTests(InheritedNativeFixture, unittest.TestCas
         self.assertEqual({"B": 1, "GENERIC": 1}, {k: v for k, v in option["requirements"].items() if v})
         self._accept(game, choice="cast", cast={"cost_option": option["id"], "targets": [victims[0].ref],
                                                 "sacrifice_cards": [artifact.ref]})
-        for _ in range(2):
-            self.assertEqual("replacement.order", game.state.pending_decision.kind)
-            self.assertEqual(["pilot:A"], game.pending_principals())
-            self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
-            self.assertEqual("battlefield", game.state.cards[artifact.object_id].zone)
-            self.assertFalse(any(game.state.cards[c.object_id].tapped for c in lands))
-            self.assertEqual(0, game.state.cards[source.object_id].counters.get("+1/+1", 0))
-            self.assertNotIn(CAST_GRANT_RIDER_FIELD, game.state.cards[spell.object_id].annotations)
-            game = self.replay(game, load=True)
-            replacement = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"][0]["id"]
-            assert_rejected_action_preserves_state_hash(self, game, "pilot:B", {
-                "action_id": "choose", "replacement": replacement,
+        # The two Voidwalkers compete for one sacrifice. Unlike Memory
+        # Plunder, the resolving attack trigger has no card to move afterward.
+        decision = game.state.pending_decision
+        self.assertEqual("replacement.order", decision.kind)
+        self.assertEqual(["pilot:A"], game.pending_principals())
+        self.assertEqual("semantic_intent_completion", decision.continuation["replacement_resume_kind"])
+        self.assertEqual(parent.ref, decision.continuation["semantic_intent"]["stack_ref"])
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        self.assertEqual("battlefield", game.state.cards[artifact.object_id].zone)
+        self.assertFalse(any(game.state.cards[c.object_id].tapped for c in lands))
+        self.assertEqual(0, game.state.cards[source.object_id].counters.get("+1/+1", 0))
+        self.assertNotIn(CAST_GRANT_RIDER_FIELD, game.state.cards[spell.object_id].annotations)
+        game = self.replay(game, load=True)
+        choices = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        self.assertEqual(2, len(choices))
+        replacement = choices[0]["id"]
+        for actor, selection in (("pilot:B", replacement), ("pilot:A", "unissued-replacement")):
+            assert_rejected_action_preserves_state_hash(self, game, actor, {
+                "action_id": "choose", "replacement": selection,
             })
-            self._accept(game, replacement=replacement)
+        self._accept(game, replacement=replacement)
+        self.assertEqual("priority", game.state.pending_decision.kind)
         pending, = game.state.stack
         self.assertEqual(spell.object_id, pending.card_object_id)
         self.assertEqual("exile", game.state.cards[artifact.object_id].zone)
@@ -461,7 +469,10 @@ class TargetedGraveyardCastRuntimeTests(InheritedNativeFixture, unittest.TestCas
         self.assertEqual(1, game.state.cards[source.object_id].counters["+1/+1"])
         game = self.replay(game, load=True)
         # The surviving Voidwalker and the grant both propose replacing the spell's departure.
-        self.assertEqual("replacement.order", self.resolve(game).kind)
+        departure = self.resolve(game)
+        self.assertEqual("replacement.order", departure.kind)
+        self.assertEqual("resolving_entry", departure.continuation["replacement_resume_kind"])
+        self.assertEqual(pending.ref, departure.continuation["stack_ref"])
         choices = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
         selected, = [row["id"] for row in choices if row["id"].startswith("cast-grant:graveyard_exile:")]
         self._accept(game, replacement=selected)

@@ -114,6 +114,16 @@ class SemanticChoiceRegistry:
                 f"Unknown semantic choice operation {operation!r}"
             ) from exc
 
+    def describe_exact_choice(self, expected: SemanticChoiceHandler) -> dict[str, Any]:
+        """Require matching dispatch and continuation owners before binding a choice."""
+        handler = self.handler_for_operation(expected.operation)
+        if (type(handler) is not type(expected) or handler != expected
+                or type(handler.schema_version) is not int
+                or self._by_id.get(expected.handler_id) is not handler
+                or not callable(handler.prepare) or not callable(handler.complete)):
+            raise SemanticChoiceError("Choice owner differs from its registered contract")
+        return describe_choice_passthrough(handler)
+
     def requires_object_rows(self, effect: Mapping[str, Any]) -> bool:
         """Use complete object facts unless the typed choice owner opts out."""
 

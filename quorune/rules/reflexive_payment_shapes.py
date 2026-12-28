@@ -62,14 +62,16 @@ def attack_count_evasion_child():
     )
 
 
+def uses_attack_count_evasion_choice(effect):
+    """Recognize the closed child even when caller-supplied declarations are missing."""
+    child = effect.get("reflexive_program")
+    return (effect.get("op") == "offer_optional_mana_payment" and isinstance(child, Mapping)
+            and FrozenMap(child) == FrozenMap(attack_count_evasion_child().to_dict()))
+
+
 def attack_count_evasion_profile_blocker(effects, profile):
-    """Match the specific typed child, not other schema-four payment choices."""
-    if profile != "commander_review":
-        for effect in effects:
-            child = effect.get("reflexive_program")
-            if (effect.get("op") == "offer_optional_mana_payment" and isinstance(child, Mapping)
-                    and FrozenMap(child) == FrozenMap(attack_count_evasion_child().to_dict())):
-                return f"profile:attack_count_evasion:{profile}"
+    if profile != "commander_review" and any(uses_attack_count_evasion_choice(e) for e in effects):
+        return f"profile:attack_count_evasion:{profile}"
     return None
 
 

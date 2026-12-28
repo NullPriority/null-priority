@@ -461,6 +461,10 @@ def needs_live_choice_binding(effect) -> bool:
     operation = effect.get("op")
     if operation in ("choose_creature_mana_parity_exile", "cast_paid_attack_graveyard_spell"):
         return True
+    if operation == "offer_optional_mana_payment":
+        from ..rules.reflexive_payment_shapes import uses_attack_count_evasion_choice
+
+        return uses_attack_count_evasion_choice(effect)
     if operation != "exile_all":
         return False
     from ..rules.exile_count_reveal import IMMEDIATE_FIELD

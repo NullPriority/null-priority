@@ -307,6 +307,21 @@ def _spacecraft_anthem_requirements(program):
     return capability, "continuous.power_toughness.fixed_anthem"
 
 
+def _attack_evasion_choice_descriptor():
+    from ..semantic_choices.defaults import default_semantic_choice_registry
+    from ..semantic_choices.payment_handlers import _build_optional_fixed_effect_handler
+    from ..semantic_choices.payments import FixedEffectOptionalPaymentHandler
+
+    from ..semantic_choices.registry import SemanticChoiceRegistry
+
+    expected = _build_optional_fixed_effect_handler(FixedEffectOptionalPaymentHandler)
+
+    choices = default_semantic_choice_registry()
+    if type(choices) is not SemanticChoiceRegistry:
+        raise ValueError("Expected the semantic choice registry")
+    return choices.describe_exact_choice(expected)
+
+
 def _bind_program_effects(
     program: Any,
     semantic_handlers: Any,
@@ -356,6 +371,14 @@ def _bind_program_effects(
             from ..linked_exile_return_model import CONDITIONAL_EXILE_CAPABILITY
             required.add(CONDITIONAL_EXILE_CAPABILITY)
         descriptor = semantic_handlers.describe(operation)
+        if operation == "offer_optional_mana_payment" and needs_live_choice_binding(effect):
+            try:
+                if descriptor is not None:
+                    raise ValueError("Attack payment cannot bypass its choice owner")
+                descriptor = _attack_evasion_choice_descriptor()
+            except (AttributeError, KeyError, TypeError, ValueError) as exc:
+                blockers.add(f"runtime_attack_evasion:choice:{exc}")
+                continue
         if operation == "cast_paid_attack_graveyard_spell":
             from ..semantic_choices.defaults import default_semantic_choice_registry
             from ..semantic_choices.registry import describe_choice_passthrough

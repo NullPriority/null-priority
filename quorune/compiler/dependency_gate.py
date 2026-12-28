@@ -151,10 +151,12 @@ def dependency_gate(
         from ..rules.source_counter_distribution import LIFE_GAINED_COUNTER_CAPABILITY
         from ..rules.monarch_capability_shapes import CONTROLLER_MONARCH_UPKEEP_TOKEN_CAPABILITY
         from ..rules.temporary_copy_subject import REVEALED_TOP_COPY_CAPABILITY
+        from ..targeted_graveyard_cast_model import PAID_RELATIVE_CAST_CAPABILITY
         from ..turn_skip_model import UPKEEP_SKIP_CAPABILITY
 
         if (CLASH_CAPABILITY in capabilities or LIFE_GAINED_COUNTER_CAPABILITY in capabilities
                 or UPKEEP_SKIP_CAPABILITY in capabilities
+                or PAID_RELATIVE_CAST_CAPABILITY in capabilities
                 or CONTROLLER_MONARCH_UPKEEP_TOKEN_CAPABILITY in capabilities
                 or REVEALED_TOP_COPY_CAPABILITY in capabilities
                 or HIDDEN_HAND_GUESS_CAPABILITY in capabilities

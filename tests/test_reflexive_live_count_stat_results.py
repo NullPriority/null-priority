@@ -912,10 +912,106 @@ class AttackCountEvasionTests(InheritedNativeFixture, unittest.TestCase):
                 prior = selected.lookup("Guide of Souls", fuzzy=False)
                 self.assertEqual("b304ac72-7f40-40de-b8d6-6392909b6029", prior.oracle_id)
                 self.assertEqual(11, len(list(selected.rulings(prior))))
+                from quorune.card_programs.runtime_requirements import needs_live_choice_binding
+
+                _, prior_programs = register_card(selected, self.registry, prior.name)
+                guide, = (p for p in prior_programs.programs_for_oracle(prior.oracle_id)
+                          if BOUND_ENERGY_ATTACK_ANGEL_CAPABILITY in p.capability_dependencies)
+                self.assertEqual("offer_optional_mana_payment", guide.effects[0]["op"])
+                self.assertFalse(needs_live_choice_binding(guide.effects[0]))
                 assert_effect_profile_boundary(
                     self, name=self.NAME, owner=ATTACK_COUNT_EVASION_CAPABILITY, marker="attack_count_evasion",
                     prior_name="Guide of Souls", prior_owner=BOUND_ENERGY_ATTACK_ANGEL_CAPABILITY, prior_db=selected,
                 )
+
+    def test_attack_evasion_choice_requires_current_owner_on_cold_and_warm_bindings(self):
+        from dataclasses import fields
+        from quorune.card_programs import binding
+        from quorune.card_programs.runtime_requirements import deck_requirement_snapshot, needs_live_choice_binding
+        from quorune.semantic_choices.defaults import default_semantic_choice_registry
+        from quorune.semantic_choices.payments import FixedEffectOptionalPaymentHandler, OptionalPaymentHandler
+        from quorune.semantic_choices.registry import SemanticChoiceRegistry
+
+        ready, semantics = register_card(self.db, self.registry, self.NAME)
+        self.assertTrue(ready["strict_capability_ready"], ready["blockers"])
+        programs = semantics.programs_for_oracle(self.ORACLE_ID)
+        attack, = (p for p in programs if p.event == "creature.attacks")
+        wall, = (p for p in programs if p.event == "step.begin")
+        operation = "offer_optional_mana_payment"
+        handler_id = "choice.payment.optional-fixed-effect.v1"
+        capability = "effect.choice.optional_fixed_mana_payment"
+        expected = {"operation": operation, "handler_id": handler_id, "schema_version": 1,
+                    "capability_dependencies": [capability]}
+        owner = default_semantic_choice_registry().handler_for_operation(operation)
+        self.assertIs(type(owner), FixedEffectOptionalPaymentHandler)
+        self.assertTrue(needs_live_choice_binding(attack.effects[0]))
+        self.assertFalse(needs_live_choice_binding(wall.effects[0]))
+
+        def bind(program):
+            return bind_semantic_program_runtime(program, capability_registry=self.registry, profile=PROFILE)
+
+        def execution():
+            return binding.semantic_program_execution_provenance(
+                attack, None, capability_registry=self.registry, profile=PROFILE)
+
+        def denied():
+            result = bind(attack)
+            self.assertFalse(result["strict"])
+            self.assertTrue(any(b.startswith("runtime_attack_evasion:choice:") for b in result["blockers"]), result)
+            self.assertNotIn(handler_id, [h["handler_id"] for h in result["semantic_handlers"]])
+            observed = execution()
+            self.assertEqual(result["fingerprint"], observed["runtime_binding_fingerprint"])
+            self.assertNotIn(handler_id, observed["semantic_handler_ids"])
+
+        lookup = "quorune.semantic_choices.defaults.default_semantic_choice_registry"
+        with patch(lookup, return_value=SemanticChoiceRegistry().freeze()):
+            denied()
+            self.assertTrue(bind(wall)["strict"])
+
+        with binding.deck_component_binding_snapshot(), deck_requirement_snapshot():
+            real = bind(attack)
+            self.assertTrue(real["strict"], real["blockers"])
+            self.assertEqual([expected], real["semantic_handlers"])
+            self.assertEqual([], real["unregistered_legacy_operations"])
+            self.assertIn(capability, real["required_registered_capabilities"])
+            warm = execution()
+            self.assertEqual([handler_id], warm["semantic_handler_ids"])
+            self.assertEqual(real["fingerprint"], warm["runtime_binding_fingerprint"])
+            wrong_type = OptionalPaymentHandler(**{f.name: getattr(owner, f.name) for f in fields(owner)})
+            inconsistent = SemanticChoiceRegistry((owner,))
+            inconsistent._by_id.clear()  # A private registry with a missing continuation route.
+            for variant, replacement in (
+                ("absent", SemanticChoiceRegistry()),
+                ("same_metadata_wrong_class", SemanticChoiceRegistry((wrong_type,))),
+                ("wrong_id", SemanticChoiceRegistry((replace(owner, handler_id="choice.payment.substitute"),))),
+                ("wrong_schema", SemanticChoiceRegistry((replace(owner, schema_version=2),))),
+                ("missing_capability", SemanticChoiceRegistry((replace(owner, capability_dependencies=()),))),
+                ("wrong_mode", SemanticChoiceRegistry((replace(owner, mode="counter"),))),
+                ("missing_continuation", inconsistent),
+            ):
+                with self.subTest(variant=variant), patch(lookup, return_value=replacement.freeze()):
+                    denied()
+                    self.assertTrue(bind(wall)["strict"])
+            self.assertEqual(warm, execution())
+            self.assertEqual(real, bind(attack))
+
+    def test_attack_evasion_rejects_shadowing_direct_effect_handler(self):
+        from quorune.card_programs import binding
+        from quorune.semantic_runtime import SemanticHandlerRegistry
+
+        _, semantics = register_card(self.db, self.registry, self.NAME)
+        attack, = (p for p in semantics.programs_for_oracle(self.ORACLE_ID) if p.event == "creature.attacks")
+        handlers = SemanticHandlerRegistry()
+        shadow = {"operation": "offer_optional_mana_payment", "handler_id": "choice.payment.optional-fixed-effect.v1",
+                  "schema_version": 1, "capability_dependencies": ["effect.choice.optional_fixed_mana_payment"]}
+        with patch.object(handlers, "describe", return_value=shadow) as describe, patch.object(
+                binding, "default_semantic_handler_registry", return_value=handlers):
+            denied = bind_semantic_program_runtime(attack, capability_registry=self.registry, profile=PROFILE)
+        describe.assert_any_call("offer_optional_mana_payment")
+        self.assertFalse(denied["strict"])
+        self.assertIn("runtime_attack_evasion:choice:Attack payment cannot bypass its choice owner",
+                      denied["blockers"])
+        self.assertEqual([], denied["semantic_handlers"])
 
     def test_attack_evasion_each_result_requires_independent_authority(self):
         from quorune.rules.reflexive_payment_shapes import ATTACK_COUNT_EVASION_CAPABILITY

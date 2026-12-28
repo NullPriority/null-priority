@@ -501,8 +501,10 @@ class TemporaryCastTimingTests(unittest.TestCase):
         partial = card_program_from_semantic_programs((program,))
         result = bind_card_program_runtime(partial, capability_registry=self.registry, profile="commander_review")
         self.assertIn("runtime_chosen_type_timing:incomplete_pair", result["blockers"])
+        with self.assertRaisesRegex(ValueError, "Runtime handler event must match its semantic program"):
+            replace(program, event="spell.cast")
         for malformed in (replace(program, cost_schema={**program.cost_schema, "tap_source": False}),
-                          replace(program, event="spell.cast"), replace(program, handlers=())):
+                          replace(program, handlers=())):
             denied = bind_semantic_program_runtime(malformed, capability_registry=self.registry, profile="commander_review")
             self.assertFalse(denied["strict"], denied)
             self.assertTrue(any(b.startswith("runtime_chosen_type_timing:invalid:") for b in denied["blockers"]))
