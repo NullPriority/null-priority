@@ -10878,6 +10878,7 @@
     "tests/fixtures/madness-sacrifice-life-cards.json",
     "tests/fixtures/magewright-stone-target-cards.json",
     "tests/fixtures/main-phase-trigger-cards.json",
+    "tests/fixtures/mana-battery-cards.json",
     "tests/fixtures/mana-color-result-cards.json",
     "tests/fixtures/mana-component-composition-cards.json",
     "tests/fixtures/mana-contribution-draw-cards.json",

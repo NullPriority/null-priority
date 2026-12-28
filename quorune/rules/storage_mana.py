@@ -6,9 +6,65 @@ from ..errors import GameRuleError
 from .activation_counter_cost import SourceCounterRemovalCost, announced_named_counter_cost, named_counter_x
 
 CAPABILITY = "mana.activated.storage_split"
+CHARGE_CAPABILITY = "mana.activated.charge_counter_bonus"
 HANDLER = "ability.activated.mana.storage-split.v1"
 PREFIX = "storage_split:"
 ORDER = "WUBRGC"
+CHARGE_COST = "{T}, Remove any number of charge counters from this artifact"
+
+
+def is_charge_output(output):
+    """The single printed color distinguishes base-plus-charge from a storage split."""
+    return isinstance(output, str) and output.startswith(PREFIX) and len(output) == len(PREFIX) + 1
+
+
+def charge_output_admitted(host, source, ability, *, as_donor=False):
+    """Require a current printed activation or a currently derived grant of it."""
+    if not is_charge_output(ability.dynamic_mana_output):
+        return True
+    from dataclasses import replace
+    from ..card_program_faces import normalized_program_face_id, selected_face_id
+    from ..card_programs.admission import program_has_complete_card_program_admission
+    from ..semantic_runtime.activated_abilities import activated_abilities_from_descriptors
+    from ..util import stable_json
+    from .activation.query import current_charge_grant
+    from .activation_counter_cost import ANNOUNCED_NAMED_COUNTER_CAPABILITY
+
+    live = host.state.cards.get(source.object_id)
+    if (live is None or live.logical_object_id != source.logical_object_id or type(ability.line_index) is not int
+            or (not as_donor and (live.zone != "battlefield" or live.phased_out))):
+        return False
+    source = live
+    program = host.semantics.get(host._semantic_key_for_ability(source, ability))
+    if (program is None or program.event != "activate" or program.active_zone != "battlefield"
+            or not {CAPABILITY, ANNOUNCED_NAMED_COUNTER_CAPABILITY, CHARGE_CAPABILITY}.issubset(
+                program.capability_dependencies)
+            or (program.capability_closure or {}).get("trusted") is not True
+            or len(program.handlers) != 2 or not any(row.get("handler_id") == HANDLER for row in program.handlers)
+            or not program_has_complete_card_program_admission(program)
+            or not host.semantic_program_is_current_trusted(program)):
+        return False
+    try:
+        printed, = activated_abilities_from_descriptors(program.handlers)
+        if program.ability_id != "ability:" + printed.ability_id or printed.builtin_semantic_key != program.key:
+            return False
+        if ability.ability_id == printed.ability_id:
+            record = host.card_record(source)
+            if (record is None or record.oracle_id != program.oracle_id
+                    or selected_face_id(record, source) != normalized_program_face_id(record, program)):
+                return False
+        else:
+            if not current_charge_grant(host, source, ability, as_donor=as_donor):
+                return False
+            # Only the occurrence and its display order change during rebinding.
+            ability = replace(ability, ability_id=printed.ability_id, line_index=printed.line_index)
+        return stable_json(ability.to_dict()) == stable_json(printed.to_dict())
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def charge_effect(color):
+    return f"Add {{{color}}}, then add an additional {{{color}}} for each charge counter removed this way."
 
 
 def colors(ability):
@@ -31,11 +87,18 @@ def colors(ability):
         ability.exile_library_top, ability.library_search_types, ability.exert_source, ability.discard_hand, ability.source_library_bottom,
         ability.source_hand_return, ability.loyalty_x, ability.announced_energy_reanimation,
     )) or (
-        cost is None or cost.counter_name != "storage" or not ability.mana_ability
+        cost is None or cost.counter_name != ("charge" if len(pair) == 1 else "storage") or not ability.mana_ability
         or ability.zones != ("battlefield",)
         or ability.announced_x_symbols is not None or ability.loyalty_delta is not None
         or ability.sorcery_speed or ability.waterbend or ability.random_discard_payment
     )
+    if len(pair) == 1:
+        if (common_invalid or pair not in "WUBRG" or not ability.tap_source
+                or any(ability.mana.values()) or ability.mana_spend_restriction
+                or " ".join(ability.cost_text.split()) != CHARGE_COST
+                or " ".join(ability.effect_text.split()) != charge_effect(pair)):
+            raise ValueError("Invalid charge-counter mana activation")
+        return pair
     if pair == "WUBRG":
         effect_text = " ".join(ability.effect_text.split())
         valid_effect = (
@@ -80,6 +143,10 @@ def split(pair, x, output):
             or set(output).difference(ORDER)
             or any(type(n) is not int or n < 0 for n in output.values())):
         raise GameRuleError("Storage mana requires an integer split")
+    if len(pair) == 1 and pair in "WUBRG":
+        if output:
+            raise GameRuleError("The announced charge count fixes the mana output")
+        return {symbol: x + 1 if symbol == pair else 0 for symbol in ORDER}
     try:
         amounts = storage_split(pair, x, tuple(output.get(c, 0) for c in ORDER))
     except OverflowError as exc:
@@ -91,6 +158,17 @@ def split(pair, x, output):
 
 def modes(source, ability, pair):
     maximum = named_counter_x(source, announced_named_counter_cost(ability))
+    if len(pair) == 1:
+        from ..mana import ManaMode
+
+        # Tapping alone produces one mana. Only the additional units cost counters.
+        for x in range(maximum + 1):
+            effects = ()
+            if x:
+                cost = SourceCounterRemovalCost("charge", x)
+                effects = ({"op": "remove_source_counters", "cost": cost.to_dict()},)
+            yield ManaMode(split(pair, x, {}), tap_source=True, side_effects=effects)
+        return
     tap_source = bool(ability.tap_source)
     restriction = ability.mana_spend_restriction or ""
     if pair == "WUBRG":
@@ -134,7 +212,8 @@ def payable_modes(host, seat, source, output=None):
     result = []
     for ability in host._activated_abilities(source):
         pair = colors(ability)
-        if not pair or current_activation_prohibitions(host, source, ability, actor=seat):
+        # Single-color charge output already uses the ordinary tap budget.
+        if not pair or len(pair) == 1 or current_activation_prohibitions(host, source, ability, actor=seat):
             continue
         if ability.tap_source and source.tapped:
             continue

@@ -70223,6 +70223,118 @@
     {
       "applicability": {
         "exclusions": [
+          "Other counter names, borrowed counters, additional prices, multiple colors, output selections, spending restrictions, nonmana counter placement and storage-land splits."
+        ],
+        "inputs": [
+          "One controller, untapped battlefield source, explicit integer N between zero and its current charge balance, or the corresponding automatic tap mode.",
+          "For a granted ability, require the current recipient, a live donor and the exact authenticated occurrence."
+        ],
+        "outputs": [
+          "Immediate production of N plus one mana, exact removal of N charge counters on that source, no second withdrawal budget.",
+          "A granted activation taps and debits only its recipient. The donor pays nothing."
+        ],
+        "summary": "Tap and remove N charge counters from this artifact for one mana plus N additional mana of its single printed color."
+      },
+      "blockers": [],
+      "dependencies": [
+        "activation.source_counter_removal.announced_named",
+        "mana.activated.storage_split"
+      ],
+      "dependency_fail_closed_rationale": "Withdraw each reachable supplier alone on a reverified graph. Require a named refusal and preserve the independent placement sibling when withdrawing a direct mana supplier. Strip each direct declaration with fresh closure and reject stale charge versions.",
+      "dependency_fail_closed_status": "passed",
+      "id": "mana.activated.charge_counter_bonus",
+      "implementation_components": [
+        "quorune.compiler.activated_counter_costs.storage_activation",
+        "quorune.compiler.activated_counter_costs.storage_node",
+        "quorune.rules.storage_mana.is_charge_output",
+        "quorune.rules.storage_mana.colors",
+        "quorune.rules.storage_mana.split",
+        "quorune.rules.storage_mana.modes",
+        "quorune.semantic_runtime.mana_abilities.charge_mana_runtime_dependencies",
+        "quorune.rules.activation.counter_costs.plan_source_counter_removal_payment",
+        "quorune.rules.activation.proposal._activation_intrinsic_choice_schema",
+        "quorune.mana_source_discovery.mana_plan_abilities",
+        "quorune.rules.storage_mana.charge_output_admitted",
+        "quorune.rules.activation.proposal._validate_activation_cost_contract",
+        "quorune.rules.activation.query.current_charge_grant",
+        "quorune.rules.activation.query.represented_donor_activation_catalog",
+        "quorune.mana_activation.complete_mana_plan_activations"
+      ],
+      "implementation_mutation_rationale": "Require a matching positive controller action before omitting the base unit or skipping, misnaming or redirecting the charge debit. Check exact output and source balances for manual and automatic debits.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_battlefield_grant_preserves_trazyn_charge_lineage",
+        "test_charge_mana_automatic_empty_source",
+        "test_charge_mana_automatic_generic_payment_each_color",
+        "test_charge_mana_automatic_payment",
+        "test_marvin_charge_automatic_requires_each_grant_owner",
+        "test_marvin_duplicate_charge_donors_rebind_after_reentry",
+        "test_trazyn_charge_transfer_replaces_old_grant",
+        "test_trazyn_charge_uses_recipient_for_explicit_and_automatic_mana"
+      ],
+      "multiplayer_tests": [
+        "test_charge_mana_rejects_invalid_payment_and_reuse",
+        "test_trazyn_charge_transfer_replaces_old_grant"
+      ],
+      "negative_tests": [
+        "test_announced_charge_mana_requires_matching_counter_and_color",
+        "test_charge_gate_isolated_from_storage",
+        "test_charge_mana_base_unit_mutation",
+        "test_charge_mana_capability_withdrawal",
+        "test_charge_mana_debit_mutation",
+        "test_charge_mana_rejects_invalid_payment_and_reuse",
+        "test_charge_mana_rejects_mixed_counter_sources",
+        "test_charge_runtime_requires_declared_extension",
+        "test_legacy_charge_descriptor_cannot_use_only_storage_authority",
+        "test_marvin_charge_automatic_requires_each_grant_owner",
+        "test_marvin_duplicate_charge_remaining_donor_funds_automatic_payment",
+        "test_trazyn_charge_grant_withdrawal_and_stale_donor",
+        "test_unqualified_charge_denies_direct_and_automatic_payment"
+      ],
+      "official_rules": [
+        "107.5",
+        "118.3",
+        "122.1",
+        "400.7",
+        "601.2h",
+        "602.2b",
+        "605.1a",
+        "605.3b"
+      ],
+      "positive_tests": [
+        "test_charge_mana_any_number_including_zero",
+        "test_charge_mana_automatic_empty_source",
+        "test_charge_mana_automatic_generic_payment_each_color"
+      ],
+      "privacy_tests": [
+        "test_charge_mana_any_number_including_zero",
+        "test_trazyn_charge_uses_recipient_for_explicit_and_automatic_mana",
+        "test_unqualified_charge_denies_direct_and_automatic_payment"
+      ],
+      "replay_tests": [
+        "test_charge_mana_any_number_including_zero",
+        "test_charge_mana_automatic_payment",
+        "test_marvin_duplicate_charge_donors_rebind_after_reentry",
+        "test_marvin_duplicate_charge_remaining_donor_funds_automatic_payment",
+        "test_trazyn_charge_uses_recipient_for_explicit_and_automatic_mana"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "different subtypes and unsupported spending contexts"
         ],
         "inputs": [

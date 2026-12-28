@@ -294,7 +294,7 @@
       "mechanic_id": "vanishing"
     }
   ],
-  "capability_count": 4426,
+  "capability_count": 4427,
   "effective_date": "2026-11-06",
   "format": "sharded-v1",
   "profiles": [
@@ -302,7 +302,7 @@
     "commander_duel",
     "commander_review"
   ],
-  "registry_version": 1496,
+  "registry_version": 1500,
   "schema_version": 1,
   "shard_count": 5,
   "shards": [
@@ -314,11 +314,11 @@
       "sha256": "e4faba4cb0096f6ef1db3eb93c29a5a6a5389a859f07a754359f5f9bab324578"
     },
     {
-      "count": 885,
+      "count": 886,
       "first_id": "continuous.characteristics.station_symbols",
       "last_id": "permanent.destroy.attached_set",
       "path": "capability-registry-shards/shard-01.json",
-      "sha256": "ef74e6db8de090d875a5729cb0384c132e0a0a4df25a69dc90acf5822f089c99"
+      "sha256": "cab5689535506b786b1a4e207036d515206daf94868b7c312ce0a8d4d0f2d1ae"
     },
     {
       "count": 885,

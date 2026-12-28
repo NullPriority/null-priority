@@ -133,6 +133,19 @@ class FixedSourceCounterCostCompilerTests(unittest.TestCase):
                     ActivatedAbility.from_dict(ability.to_dict()),
                 )
 
+    def test_announced_charge_mana_requires_matching_counter_and_color(self):
+        cost = "{T}, Remove any number of charge counters from this artifact"
+        effect = "Add {U}, then add an additional {U} for each charge counter removed this way."
+        for price, result in (
+            (cost, effect.replace("additional {U}", "additional {G}")),
+            (cost, effect.replace("charge", "storage")),
+            (cost.replace("this artifact", "an artifact you control"), effect),
+            (cost, effect + " Draw a card."),
+        ):
+            with self.subTest(price=price, result=result):
+                record = fixture_card("Counter Source", f"{price}: {result}")
+                self.assertNotEqual("exact", self.compile(record).status)
+
     def test_open_and_non_source_counter_costs_remain_residual(self):
         unsupported = (
             "Remove X charge counters from this artifact",

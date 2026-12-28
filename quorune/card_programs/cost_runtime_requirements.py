@@ -19,7 +19,7 @@ def _cost_metric_runtime_requirements(program):
     from ..rules.paid_sacrifice_copy import paid_sacrifice_copy_runtime_dependencies
     from ..semantic_runtime.mana_abilities import (
         exert_mana_runtime_dependencies, fixed_mana_life_runtime_dependencies,
-        next_cast_library_mana_runtime_dependencies,
+        charge_mana_runtime_dependencies, next_cast_library_mana_runtime_dependencies,
     )
 
     from ..rules.announced_subtype_sacrifice import announced_subtype_activation_runtime_dependencies
@@ -29,6 +29,7 @@ def _cost_metric_runtime_requirements(program):
         (graveyard_batch_dependencies, "runtime_graveyard_exile_counter_batch"),
         (announced_subtype_activation_runtime_dependencies, "runtime_announced_subtype_sacrifice"),
         (announced_hand_discard_activation_dependencies, "runtime_announced_hand_discard"),
+        (charge_mana_runtime_dependencies, "runtime_charge_mana"),
         (fixed_mana_life_runtime_dependencies, "runtime_fixed_mana_life"),
         (next_cast_library_mana_runtime_dependencies, "runtime_next_cast_library_mana"),
         (exert_mana_runtime_dependencies, "runtime_exert_mana"),

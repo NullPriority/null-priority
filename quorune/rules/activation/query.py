@@ -198,11 +198,30 @@ def _current_builtin_donor(host, donor, ability):
     return False
 
 
+def current_charge_grant(host, recipient, ability, *, as_donor):
+    """Authenticate a rebound occurrence without accepting a caller-supplied grant ID."""
+    from .battlefield_grants import battlefield_creature_activated_abilities, graveyard_creature_activated_abilities
+
+    if recipient.zone != "battlefield" or recipient.phased_out:
+        return False
+    data = read_characteristic_fields(host, recipient, ("ability_fragments",))
+    fragments = canonical_ability_fragments(data.get("ability_fragments", ()))
+    if ability in graveyard_creature_activated_abilities(host, recipient, fragments):
+        return True
+    # The battlefield evaluator is already collecting its inputs in the donor
+    # path. It adds subsequent grants itself in layer dependency order.
+    return not as_donor and ability in battlefield_creature_activated_abilities(host, recipient, data)
+
+
 def represented_donor_activation_catalog(host, donor, abilities, *, types, subtypes):
     """Keep only current battlefield costs and independently executable donor programs."""
+    from ..storage_mana import charge_output_admitted
+
     intrinsic = intrinsic_land_mana_abilities(types, subtypes)
     for ability in abilities:
         if not ability.compiled_cost or 'battlefield' not in ability.zones:
+            continue
+        if not charge_output_admitted(host, donor, ability, as_donor=True):
             continue
         key = host._semantic_key_for_ability(donor, ability)
         program = host.semantics.get(key)

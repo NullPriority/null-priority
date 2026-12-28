@@ -231,6 +231,10 @@ def _validate_activation_cost_contract(
             reason="source_zone",
         )
     validate_activation_price(source, ability)
+    from ..storage_mana import charge_output_admitted
+
+    if not charge_output_admitted(host, source, ability):
+        raise ActivationProposalError("Unverified charge mana", status="unresolved", reason="charge_mana_unverified")
     from ...granted_activation_model import GRANTING_ATTACHMENT_PAYMENT_FIELD
     payment = ability.granting_attachment_payment
     program = host.semantics.get(host._semantic_key_for_ability(source, ability))
@@ -895,6 +899,9 @@ def _activation_intrinsic_choice_schema(
                                 "allowed_colors": list(PAID_X_COLORS), "single_color": False}}
     from ..storage_mana import colors as storage_colors
     if pair := storage_colors(ability):
+        if len(pair) == 1:
+            # The announced counter count fixes both amount and color.
+            return None
         return {"mana_output": {"type": "mana_bundle", "label": "Distribute X mana",
                                 "count_parameter": "x",
                                 "allowed_colors": list(pair), "single_color": False}}
@@ -1012,7 +1019,9 @@ def _activation_announced_cost_choices(host, seat, source, selected, hint, publi
         x_choice = announced_activation_choice(public_schema)
         from ..storage_mana import colors as storage_colors
         if storage_colors(selected):
-            x_choice["maximum"] = source.counters.get("storage", 0)
+            from ..activation_counter_cost import named_counter_x
+
+            x_choice["maximum"] = named_counter_x(source, selected.source_counter_removal_cost)
         from ...activation_x import activation_x_minimum
         # A target can require a larger payment than the printed lower bound.
         minimum = max(x_choice["minimum"], activation_x_minimum(selected))

@@ -21,12 +21,19 @@ from ..rules.activation_counter_cost import SourceCounterRemovalCost
 
 def storage_activation(ability):
     from ..rules.activation_counter_cost import ANNOUNCED_NAMED_COUNTER_COST_VERSION
-    from ..rules.storage_mana import PREFIX
+    from ..rules.storage_mana import CHARGE_COST, PREFIX, charge_effect
 
     if len(ability.uncompiled_costs) != 1 or ability.source_counter_removal_cost is not None:
         return None
     cost_text = " ".join(ability.cost_text.split())
     effect_text = " ".join(ability.effect_text.split())
+    if cost_text == CHARGE_COST:
+        color = next((symbol for symbol in "WUBRG" if effect_text == charge_effect(symbol)), None)
+        if color is None:
+            return None
+        return replace(ability, uncompiled_costs=(), dynamic_mana_output=PREFIX + color,
+                       source_counter_removal_cost=SourceCounterRemovalCost(
+                           "charge", 0, ANNOUNCED_NAMED_COUNTER_COST_VERSION))
     if cost_text == "{1}, Remove X storage counters from this land":
         match = re.fullmatch(
             r"Add X mana in any combination of \{([WUBRG])\} and/or \{([WUBRG])\}[.]?",
@@ -55,7 +62,7 @@ def storage_activation(ability):
 
 
 def storage_node(ability, node_id, line, span, capability_registry, capability_profile, residuals):
-    from ..rules.storage_mana import CAPABILITY, HANDLER
+    from ..rules.storage_mana import CAPABILITY, CHARGE_CAPABILITY, HANDLER, is_charge_output
     from .activated_costs import activated_ability_cost, activated_ability_cost_capabilities
     from .gated_node import build_gated_mana_node
 
@@ -67,11 +74,14 @@ def storage_node(ability, node_id, line, span, capability_registry, capability_p
         return None
     if bound is None:
         return None
+    dependencies = (CAPABILITY, *activated_ability_cost_capabilities(bound))
+    if is_charge_output(bound.dynamic_mana_output):
+        dependencies += (CHARGE_CAPABILITY,)
     return bound, build_gated_mana_node(
         node_id=node_id,
         line=line,
         span=span,
-        dependencies=(CAPABILITY, *activated_ability_cost_capabilities(bound)),
+        dependencies=dependencies,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
         residuals=residuals,
