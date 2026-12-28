@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from inherited_composition_fixture import InheritedNativeFixture
+from inherited_composition_fixture import InheritedNativeFixture, SelectedCatalogFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -27,6 +27,32 @@ PROFILE = 'commander_review'
 
 
 CORNUCOPIA = "Ancient Cornucopia"
+CRYSTAL = "Crystal, Inhuman Princess"
+
+
+def _cast_damage_fixture(folder):
+    import json
+    import os
+    from scripts.build_test_database import export_fixture
+    from scripts.compact_ci_dependencies import read_card_fixture
+
+    path = folder / "cast-spell-color-damage.json"
+    names = [CRYSTAL, "Turn Against", "Giant Spider"]
+    if "QUORUNE_PINNED_CARD_DB" in os.environ:
+        export_fixture(Path(os.environ["QUORUNE_PINNED_CARD_DB"]), path, [], names)
+        return path
+    rows, rulings = [], []
+    for name, base in zip(names, ("pinned-ci-backfill-part-01", "recipient-control", "attacking-player-quantity"),
+                          strict=True):
+        data = read_card_fixture(ROOT / "tests/fixtures" / (base + "-cards.json"))
+        card, = (row for row in data["cards"] if row["name"] == name)
+        rows.append(card)
+        rulings.extend(row for row in data.get("rulings", ()) if row["oracle_id"] == card["oracle_id"])
+    path.write_text(json.dumps({
+        "schema_version": 1, "fixture_kind": "public_exact-list_card_data",
+        "source": "Original cast-color damage interactions", "cards": rows, "rulings": rulings,
+    }), encoding="utf-8")
+    return path
 
 
 def _fixture_cards(folder, basename, *names):
@@ -250,7 +276,7 @@ class LegendaryCastCounterCohortTests(InheritedNativeFixture, unittest.TestCase)
                 self.replay(game)
 
 
-class OriginalCastColorCounterTests(InheritedNativeFixture, unittest.TestCase):
+class OriginalCastColorCounterTests(SelectedCatalogFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         import json
@@ -294,7 +320,7 @@ class OriginalCastColorCounterTests(InheritedNativeFixture, unittest.TestCase):
         fixture.write_text(json.dumps(records), encoding="utf-8")
         path = folder / "original-cast-color.sqlite3"
         build_fixture_database([
-            original, fixture, ROOT / "tests/fixtures/ardbert-cards.json",
+            original, fixture, _cast_damage_fixture(folder), ROOT / "tests/fixtures/ardbert-cards.json",
             _fixture_cards(folder, "pinned-ci-backfill-part-01", CORNUCOPIA),
             _fixture_cards(folder, "darksteel-reactor", "Stifle"),
             _fixture_cards(folder, "fathom-feeder", "Fathom Feeder"),
@@ -381,10 +407,10 @@ class OriginalCastColorCounterTests(InheritedNativeFixture, unittest.TestCase):
             with self.assertRaises(AssertionError):
                 self._original_changes_color(countered=True)
 
-    def _color_game(self, seed, *names, guests=(), mana=None):
+    def _color_game(self, seed, *names, guests=(), mana=None, observer=CORNUCOPIA):
         game = self.session(seed)
         game.state.config.semantic_policy = "trusted_only"
-        source = self.add(game.engine, CORNUCOPIA)
+        source = self.add(game.engine, observer)
         spells = [self.add(game.engine, name, ref=f"prism-{i}", zone="hand") for i, name in enumerate(names)]
         others = [self.add(game.engine, name, seat=seat, zone=zone, ref=f"guest-{i}")
                   for i, (name, seat, zone) in enumerate(guests)]
@@ -788,4 +814,438 @@ class OriginalCastColorCounterTests(InheritedNativeFixture, unittest.TestCase):
         _apply_life(self, game)
         self.assertEqual(44, game.state.players["A"].life)
         self.assertEqual([source.logical_object_id], [e.object_incarnation for e in _uses(game)])
+        self.replay(game, load=True)
+
+    def test_spell_color_damage_profile_denials(self):
+        self.use_selected_catalog()
+        from quorune.oracle_ir import generated_programs
+
+        record = self.db.lookup(CRYSTAL, fuzzy=False)
+        provisional, = (
+            p for p in generated_programs(
+                self.db, record, capability_registry=self.registry, capability_profile=PROFILE,
+            ) if p.ability_id == "trigger:front:n2"
+        )
+        self.assertEqual("provisional", provisional.trust_level)
+        self.assertTrue(provisional.requires_arbiter)
+        refused = bind_semantic_program_runtime(
+            provisional, capability_registry=self.registry, profile=PROFILE,
+        )
+        self.assertFalse(refused["strict"])
+        self.assertIn(
+            "runtime_event_subscriptions:invalid:Cast-color damage requires one controlled "
+            "noncreature cast and its untargeted source",
+            refused["blockers"],
+        )
+        self.assert_review_trigger_scope(CRYSTAL, {
+            "front:n2": "trigger.cast.noncreature_damage_each_opponent_spell_colors.current_or_last_known",
+        })
+
+    def test_noncreature_cast_color_damage_source_and_dependencies(self):
+        self.use_selected_catalog()
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.rules.capabilities import read_capability_registry_document
+        from quorune.rules.evidence_storage import read_evidence_document
+        from scripts.update_capability_evidence import discover_tests
+
+        record = self.db.lookup(CRYSTAL, fuzzy=False)
+        self.assertEqual("32c14d7f-fdaa-4340-af94-1f10bf064f51", record.oracle_id)
+        self.assertEqual(("{1}{R}{G}", "Legendary Creature — Inhuman Noble Hero", "2", "3", "normal", ()),
+                         (record.mana_cost, record.type_line, record.power, record.toughness, record.layout, record.faces))
+        self.assertEqual([], self.db.rulings(record))
+        self.assertEqual([
+            "Flying",
+            "Whenever you cast a noncreature spell, Crystal deals X damage to each opponent, "
+            "where X is the number of colors that spell is.",
+            "{T}: Add {R}, {G}, {W}, or {U}.",
+        ], record.oracle_text.splitlines())
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile=PROFILE)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        flying, damage, mana = ir.faces[0].nodes
+        self.assertTrue(all(n.lowerable for n in (flying, damage, mana)))
+        self.assertEqual(record.oracle_text.splitlines(), [record.oracle_text[n.span.start:n.span.end]
+                                                          for n in (flying, damage, mana)])
+        self.assertEqual(("spell.cast", "battlefield", None), (damage.event, damage.active_zone, damage.target_schema))
+        self.assertEqual("mana_ability", mana.kind)
+        self.assertIn("combat.block.flying", flying.capability_dependencies)
+        expected = {"trigger.cast.noncreature_damage_each_opponent_spell_colors.current_or_last_known", "trigger.event.normalized_spell_cast",
+                    "trigger.placement.apnap", "damage.amount.positive", "damage.result.player_life",
+                    "damage.source.stack_current_or_lki"}
+        self.assertEqual(expected, set(damage.capability_dependencies))
+        game, source = self._color_game(119600, observer=CRYSTAL)
+        program, = (p for p in game.engine.semantics.programs_for_oracle(source.oracle_id) if p.event == "spell.cast")
+        self.assertTrue(bind_semantic_program_runtime(program, capability_registry=self.registry, profile=PROFILE)["strict"])
+        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
+        discovered = set(discover_tests(ROOT).values())
+        for owner in sorted(expected):
+            with self.subTest(owner=owner):
+                raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+                row = next(c for c in raw["capabilities"] if c["id"] == owner)
+                self.assertEqual("trusted", row["status"])
+                row.update(status="blocked", blockers=["Cast color damage dependency withheld"])
+                registry = build_verified_capability_registry(
+                    raw, declaration_source=declarations, discovered_test_ids=discovered)
+                denied = compile_oracle_card(record, capability_registry=registry, capability_profile=PROFILE)
+                first, affected, third = denied.faces[0].nodes
+                self.assertTrue(first.exact and third.exact)
+                self.assertFalse(affected.exact)
+                blockers = {b for r in denied.material_residuals if r.residual_id in affected.residual_ids
+                            for b in r.blockers}
+                self.assertIn("capability:status:" + owner + ":blocked", blockers)
+                self.assertFalse(any("evidence_index:unverified" in b for b in blockers))
+                deps = tuple(c for c in program.capability_dependencies if c != owner)
+                altered = replace(program, capability_dependencies=deps,
+                                  capability_closure=self.registry.closure(deps, profile=PROFILE).to_dict())
+                binding = bind_semantic_program_runtime(altered, capability_registry=self.registry, profile=PROFILE)
+                self.assertFalse(binding["strict"])
+                self.assertIn("capability:undeclared_runtime_dependency:" + owner, binding["blockers"])
+        for old, new in (("Crystal deals", "that spell deals"), ("colors that spell is", "colors spent to cast it"),
+                         ("you cast", "a player casts"), ("each opponent", "each creature")):
+            with self.subTest(replacement=new):
+                altered = replace(record, oracle_text=record.oracle_text.replace(old, new))
+                self.assertNotEqual("exact", compile_oracle_card(
+                    altered, capability_registry=self.registry, capability_profile=PROFILE,
+                ).status)
+
+    def test_cast_color_damage_actual_cast_flying_and_mana(self):
+        self.use_selected_catalog()
+        game = self.session(119601)
+        source = self.add(game.engine, CRYSTAL, zone="hand")
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 1, "R": 1, "G": 1})
+        self.cast_for(game, "A", source)
+        self.assertFalse(self.trigger_count(game, source))
+        self.resolve_top(game)
+        current = game.state.cards[source.object_id]
+        self.assertIn("flying", game.engine._combat_keywords(current))
+        self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+        self.assertFalse(any(row["id"].startswith("activate:" + current.ref + ":")
+                             for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]))
+        self.replay(game, load=True)
+        for color in "RGWU":
+            with self.subTest(color=color):
+                game = self.session(119602 + ord(color))
+                source = self.add(game.engine, CRYSTAL)
+                source.acquired_control_turn_count = -1
+                self.add(game.engine, "Sol Ring", zone="hand")
+                scenario.prepare_checkpoint(self, game, source, mana={})
+                row = _activation(game, source)
+                self.assertTrue(row["mana_ability"])
+                command = {"action_id": row["id"], "mana_choice": color}
+                before = authoritative_state_hash(game.state)
+                scenario.rejected_action(self, game.act, "pilot:B", command)
+                scenario.rejected_action(self, game.act, "pilot:A", {**command, "mana_choice": "B"})
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                scenario.accepted_action(self, game.act, "pilot:A", command)
+                self.assertEqual({color: 1}, {k: n for k, n in game.state.players["A"].mana_pool.items() if n})
+                self.assertTrue(game.state.cards[source.object_id].tapped)
+                self.assertFalse(game.state.stack)
+                self.replay(game, load=True)
+
+    def test_cast_color_damage_copy_retains_spell_and_tap_cannot_repeat(self):
+        self.use_selected_catalog()
+        game = self.session(119639)
+        source = self.add(game.engine, CRYSTAL)
+        source.acquired_control_turn_count = -1
+        spell = self.add(game.engine, "Reach Through Mists", zone="hand")
+        resonator = self.add(game.engine, "Strionic Resonator")
+        scenario.prepare_checkpoint(self, game, source, spell, resonator, mana={"C": 2})
+        command = {"action_id": _activation(game, source)["id"], "mana_choice": "U"}
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertEqual(1, game.state.players["A"].mana_pool["U"])
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertFalse(game.state.stack)
+        before = authoritative_state_hash(game.state)
+        scenario.rejected_action(self, game.act, "pilot:A", command)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.cast_for(game, "A", spell, reserve={"C": 2})
+        cast, original = game.state.stack
+        self.priority(game, "A")
+        scenario.accepted_action(self, game.act, "pilot:A", {
+            "action_id": _activation(game, resonator)["id"], "targets": [original.ref], "pay": "auto",
+        })
+        self.resolve_top(game)
+        self.assertEqual(3, len(game.state.stack))
+        copied = game.state.stack[-1]
+        self.assertEqual(original.ref, copied.context["copied_from_stack"])
+        self.assertNotEqual(original.ref, copied.ref)
+        self.assertEqual(cast.ref, copied.context["stack"])
+        self.assertEqual(source.object_id, copied.source_object_id)
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertEqual([40, 39, 39, 39], [game.state.players[s].life for s in "ABCD"])
+        self.assertEqual([cast.ref, original.ref], [i.ref for i in game.state.stack])
+        self.resolve_top(game)
+        self.assertEqual([40, 38, 38, 38], [game.state.players[s].life for s in "ABCD"])
+        self.assertEqual([cast.ref], [i.ref for i in game.state.stack])
+        self.assertIsNone(self.resolve(game))
+        self.replay(game, load=True)
+
+    def test_cast_color_damage_colorless_floor_mutant_is_detected(self):
+        self.use_selected_catalog()
+        from quorune.rules import cast_spell_color_counters as owner
+
+        game, source, spell = self._color_game(119640, "Sol Ring", observer=CRYSTAL)
+        self.cast_for(game, "A", spell)
+        self.assertEqual(1, self.trigger_count(game, source))
+        changed = self.replay(game, load=True)
+
+        def witness(session):
+            self.resolve_top(session)
+            self.assertEqual([40] * 4, [session.state.players[s].life for s in "ABCD"],
+                             "colorless cast dealt damage")
+            self.assertFalse(any(e.code == "effect.damage" for e in session.state.events))
+
+        witness(game)
+        with patch.object(owner, "_original_spell_colors", return_value=("R",)) as force_color:
+            with self.assertRaisesRegex(AssertionError, "colorless cast dealt damage"):
+                witness(changed)
+        self.assertEqual(owner.DAMAGE_CAPABILITY, force_color.call_args.args[-1])
+        self.assertEqual([40, 39, 39, 39], [changed.state.players[s].life for s in "ABCD"])
+        self.assertEqual("spell", changed.state.stack[-1].kind)
+
+    def test_color_damage_flying_blocks(self):
+        self.use_selected_catalog()
+        game = self.session(119611)
+        source = self.add(game.engine, CRYSTAL)
+        source.acquired_control_turn_count = -1
+        ground = self.add(game.engine, "Grizzly Bears", seat="B")
+        reach = self.add(game.engine, "Giant Spider", seat="B")
+        scenario.prepare_checkpoint(self, game, source)
+        self.attack(game, [(source, "B")])
+        self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
+        before = authoritative_state_hash(game.state)
+        scenario.rejected_action(self, game.act, "pilot:B", {"action_id": "block", "blocks": {ground.ref: source.ref}})
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "block", "blocks": {reach.ref: source.ref}})
+        self.assertEqual([reach.object_id], game.state.combat.blockers[source.object_id])
+        self.replay(game, load=True)
+
+    def test_cast_color_damage_each_distinct_color_and_zero(self):
+        for index, (name, count) in enumerate([
+            ("Fading Lantern", 0), ("Repeated Light", 1), ("Dawn and Dusk", 2),
+            ("Prism 3", 3), ("Prism 4", 4), ("Prism 5", 5),
+        ]):
+            with self.subTest(spell=name):
+                game, source, spell = self._color_game(119620 + index, name, observer=CRYSTAL)
+                self.cast_for(game, "A", spell)
+                cast, trigger = game.state.stack
+                self.assertEqual((source.object_id, cast.ref, []),
+                                 (trigger.source_object_id, trigger.context["stack"], trigger.targets))
+                self.resolve_top(game)
+                self.assertEqual([40, 40 - count, 40 - count, 40 - count],
+                                 [game.state.players[seat].life for seat in "ABCD"])
+                batches = [e.details["damage_events"] for e in game.state.events if e.code == "effect.damage"]
+                self.assertEqual(int(count > 0), len(batches))
+                if count:
+                    hits, = batches
+                    self.assertEqual(3, len(hits))
+                    self.assertEqual(set("BCD"), {h["target"] for h in hits})
+                    self.assertTrue(all(h["amount"] == count and not h["combat"]
+                                        and h["source_object_id"] == source.object_id for h in hits))
+                self.assertEqual([cast.ref], [row.ref for row in game.state.stack])
+                self.assertIsNone(self.resolve(game))
+                self.replay(game, load=True)
+
+    def test_cast_color_damage_rejects_creature_opponent_and_uncast_copy(self):
+        self.use_selected_catalog()
+        game, source, creature, instant, copy, other = self._color_game(
+            119627, "Grizzly Bears", "Reach Through Mists", "Twincast", observer=CRYSTAL,
+            guests=[("Reach Through Mists", "B", "hand")],
+        )
+        for seat, spell in (("B", other), ("A", creature)):
+            self.cast_for(game, seat, spell)
+            self.assertEqual(0, self.trigger_count(game, source))
+            self.assertIsNone(self.resolve(game))
+        self.cast_for(game, "A", instant)
+        original, _ = game.state.stack
+        self.cast_for(game, "A", copy, [original.ref])
+        self.assertEqual(2, self.trigger_count(game, source))
+        self.resolve_top(game)
+        self.resolve_top(game)
+        if game.state.pending_decision.kind == "semantic.choice":
+            scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose"})
+        self.assertEqual("spell_copy", game.state.stack[-1].kind)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([40, 38, 38, 38], [game.state.players[s].life for s in "ABCD"])
+        self.replay(game, load=True)
+
+    def test_cast_color_damage_live_and_last_known(self):
+        self.use_selected_catalog()
+        for i, (change, countered, count) in enumerate((
+            ("Thoughtlace", False, 1), ("Thoughtlace", True, 1), ("Moonlace", True, 0),
+        )):
+            with self.subTest(change=change, countered=countered):
+                game, source, spell, wash, counter = self._color_game(
+                    119630 + i, "Lightning Helix", observer=CRYSTAL,
+                    guests=[(change, "B", "hand"), ("Counterspell", "C", "hand")],
+                )
+                self.cast_for(game, "A", spell, ["B"])
+                original, trigger = game.state.stack
+                self.assertEqual({"W", "R"}, set(trigger.context["colors"]))
+                self.cast_for(game, "B", wash, [original.ref])
+                self.resolve_top(game)
+                self.assertEqual(1, self.trigger_count(game, source))
+                if countered:
+                    self.cast_for(game, "C", counter, [original.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+                    self.assertEqual(["U"] if count else [], game.state.stack[-1].context["last_known_cast_spell_colors"])
+                game = self.replay(game, load=True)
+                self.resolve_top(game)
+                self.assertEqual([40, *([40 - count] * 3)], [game.state.players[s].life for s in "ABCD"])
+                self.replay(game, load=True)
+
+    def test_cast_color_damage_mutant_uses_printed_cast_colors(self):
+        self.use_selected_catalog()
+        from quorune.rules import cast_spell_color_counters as owner
+
+        game, _, spell, wash, counter = self._color_game(
+            119634, "Lightning Helix", observer=CRYSTAL,
+            guests=[("Thoughtlace", "B", "hand"), ("Counterspell", "C", "hand")],
+        )
+        self.cast_for(game, "A", spell, ["B"])
+        original, _ = game.state.stack
+        self.cast_for(game, "B", wash, [original.ref])
+        self.resolve_top(game)
+        self.cast_for(game, "C", counter, [original.ref])
+        self.resolve_top(game)
+        mutant = self.replay(game, load=True)
+        reached = []
+
+        def cast_colors(host, item, raw, capability):
+            reached.append(capability)
+            return item.context["event_context"]["colors"]
+
+        def witness(session):
+            self.resolve_top(session)
+            self.assertEqual([40, 39, 39, 39], [session.state.players[s].life for s in "ABCD"])
+
+        witness(game)
+        with patch.object(owner, "_original_spell_colors", new=cast_colors), self.assertRaises(AssertionError):
+            witness(mutant)
+        self.assertEqual([owner.DAMAGE_CAPABILITY], reached)
+        self.assertEqual([40, 38, 38, 38], [mutant.state.players[s].life for s in "ABCD"])
+
+    def test_cast_color_damage_departure_and_privacy(self):
+        self.use_selected_catalog()
+        import json
+
+        game, source, spell, answer, hidden = self._color_game(
+            119635, "Lightning Helix", observer=CRYSTAL,
+            guests=[("Unsummon", "B", "hand"), ("Sol Ring", "D", "hand")],
+        )
+        self.cast_for(game, "A", spell, ["B"])
+        initial = source.logical_object_id
+        helix, _ = game.state.stack
+        self.cast_for(game, "B", answer, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        game = self.replay(game, load=True)
+        self.assertIn(hidden.ref, json.dumps(game.packet("pilot:D", full=True)))
+        for seat in "ABC":
+            self.assertNotIn(hidden.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+        self.priority(game, "C")
+        scenario.accepted_action(self, game.act, "pilot:C", {
+            "action_id": "concede", "choices": {"confirm_concede": True},
+        })
+        self.resolve_top(game)
+        self.assertEqual([helix.ref], [item.ref for item in game.state.stack])
+        self.assertEqual([40, 38, 38], [game.state.players[s].life for s in "ABD"])
+        event, = [e for e in game.state.events if e.code == "effect.damage"]
+        hits = event.details["damage_events"]
+        self.assertEqual({"B", "D"}, {h["target"] for h in hits})
+        self.assertEqual({initial}, {h["source_logical_object_id"] for h in hits})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([43, 35, 38], [game.state.players[s].life for s in "ABD"])
+        self.replay(game, load=True)
+
+    def test_cast_color_damage_rejects_malformed_occurrences(self):
+        self.use_selected_catalog()
+        from copy import deepcopy
+        from quorune.rules import cast_spell_color_counters as owner
+
+        game, source, spell, counter = self._color_game(
+            119636, "Reach Through Mists", observer=CRYSTAL, guests=[("Counterspell", "B", "hand")],
+        )
+        self.cast_for(game, "A", spell)
+        original, trigger = game.state.stack
+        program = game.engine.semantics.get(trigger.semantic_key)
+        for altered in (replace(program, event="spell.copy"), replace(program, active_zone="graveyard"),
+                        replace(program, event_condition=owner.condition()),
+                        replace(program, effects=({**owner.damage_effect(), owner.DAMAGE_FIELD: True},)),
+                        replace(program, effects=({**owner.damage_effect(), "amount": 5},))):
+            with self.assertRaises(ValueError):
+                owner.runtime_dependencies(altered)
+        before = authoritative_state_hash(game.state)
+        for field, value in (("logical_object_id", source.logical_object_id), ("controller", "C"),
+                             ("types", ["creature"]), ("colors", ["G"]), (owner.LAST_COLORS, ["B"])):
+            frame = deepcopy(trigger)
+            frame.context.update({"currently_resolving": True, field: value})
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                owner.bind_cast_spell_color_damage(game.engine, frame, owner.damage_effect())
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.cast_for(game, "B", counter, [original.ref])
+        self.resolve_top(game)
+        before = authoritative_state_hash(game.state)
+        for stale in (None, "U", ["Q"], ["R", "R"]):
+            frame = deepcopy(game.state.stack[-1])
+            frame.context.update({"currently_resolving": True, owner.LAST_COLORS: stale})
+            with self.subTest(stale=stale), self.assertRaises(ValueError):
+                owner.bind_cast_spell_color_damage(game.engine, frame, owner.damage_effect())
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.resolve_top(game)
+        self.assertEqual([40, 39, 39, 39], [game.state.players[s].life for s in "ABCD"])
+        self.replay(game, load=True)
+
+    def test_cast_color_damage_batch_rollback(self):
+        self.use_selected_catalog()
+        from quorune.effect_runtime import damage_life_and_turns
+        from quorune.errors import GameRuleError
+
+        game, _, spell = self._color_game(119637, "Lightning Helix", observer=CRYSTAL)
+        self.cast_for(game, "A", spell, ["B"])
+        for _ in range(3):
+            scenario.accepted_action(self, game.act, game.pending_principals()[0], {"action_id": "pass"})
+        game = self.replay(game, load=True)
+        before = authoritative_state_hash(game.state)
+        actor, = game.pending_principals()
+        scenario.rejected_action(self, game.act, "pilot:A" if actor != "pilot:A" else "pilot:B", {"action_id": "pass"})
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        original = damage_life_and_turns.resolve_damage_batch
+        seen = []
+
+        def fail_after_damage(host, proposals, **kwargs):
+            original(host, proposals, **kwargs)
+            seen.append([host.state.players[s].life for s in "ABCD"])
+            raise GameRuleError("Injected failure after opponent damage")
+
+        with patch.object(damage_life_and_turns, "resolve_damage_batch", new=fail_after_damage):
+            scenario.rejected_action(self, game.act, actor, {"action_id": "pass"})
+        self.assertEqual([[40, 38, 38, 38]], seen)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        scenario.accepted_action(self, game.act, actor, {"action_id": "pass"})
+        self.assertEqual([40, 38, 38, 38], [game.state.players[s].life for s in "ABCD"])
+        self.replay(game, load=True)
+
+    def test_cast_color_damage_ignores_red_identity_and_countered_trigger(self):
+        self.use_selected_catalog()
+        game, source, devoid, instant, body, stifle = self._color_game(
+            119638, "Turn Against", "Reach Through Mists", observer=CRYSTAL,
+            guests=[("Grizzly Bears", "B", "battlefield"), ("Stifle", "C", "hand")],
+        )
+        record = self.db.lookup("Turn Against")
+        self.assertIn("R", record.color_identity)
+        self.assertFalse(record.colors)
+        self.cast_for(game, "A", devoid, [body.ref])
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("A", game.state.cards[body.object_id].controller)
+        self.cast_for(game, "A", instant)
+        original, trigger = game.state.stack
+        self.cast_for(game, "C", stifle, [trigger.ref])
+        self.resolve_top(game)
+        self.assertEqual([original.ref], [item.ref for item in game.state.stack])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([40] * 4, [game.state.players[s].life for s in "ABCD"])
         self.replay(game, load=True)

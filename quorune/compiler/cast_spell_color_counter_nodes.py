@@ -10,7 +10,28 @@ from .gated_node import build_gated_triggered_node
 
 def cast_spell_color_counter_node(*, node_id, line, material_line, span, card_name,
                                  capability_registry, capability_profile, residuals):
-    subject = native.parse_cast_color_counter_subject(" ".join(material_line.split()))
+    normalized = " ".join(material_line.split())
+    prefix = "whenever you cast a noncreature spell, "
+    suffix = " deals x damage to each opponent, where x is the number of colors that spell is."
+    if normalized.casefold().startswith(prefix) and normalized.casefold().endswith(suffix):
+        if capability_profile != "commander_review":
+            return None
+        from ..rules.cast_spell_color_counters import (
+            DAMAGE_DEPENDENCIES, DAMAGE_TEMPLATE, damage_condition, damage_effect,
+        )
+
+        subject = normalized[len(prefix):-len(suffix)]
+        if not (source_self_permanent_type(subject) or SourceReferenceSpec(card_name).matches(subject)):
+            return None
+        return build_gated_triggered_node(
+            node_id=node_id, line=line, span=span, dependencies=DAMAGE_DEPENDENCIES,
+            capability_registry=capability_registry, capability_profile=capability_profile,
+            residuals=residuals, event="spell.cast", event_condition=damage_condition(),
+            reason="Opponent damage needs the original noncreature spell's current or last known colors",
+            template_id=DAMAGE_TEMPLATE, effects=(damage_effect(),),
+            mechanics=("cr-603-handling-triggered-abilities", "cr-120-damage"),
+        )
+    subject = native.parse_cast_color_counter_subject(normalized)
     if subject is None or not (source_self_permanent_type(subject) or SourceReferenceSpec(card_name).matches(subject)):
         return None
     return build_gated_triggered_node(

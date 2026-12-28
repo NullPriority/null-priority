@@ -113,6 +113,7 @@ class P2FaceHandler:
     compile_fn: CompileFacesFn
     source: str = "manual"
     required_capabilities: tuple[str, ...] = ()
+    recognition_profiles: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         norm_faces = _normalize_face_names(self.face_names)
@@ -120,6 +121,8 @@ class P2FaceHandler:
             raise TypeError(f"P2 face handler compile_fn must be callable (source={self.source!r})")
         if not isinstance(self.source, str) or not self.source.strip():
             raise ValueError("P2 face handler source must be a non-empty string")
+        if self.recognition_profiles not in ((), ("traditional", "commander_duel")):
+            raise ValueError("Recognition-only profiles must be Traditional and Commander Duel")
         norm_caps = _normalize_capabilities(self.required_capabilities)
         object.__setattr__(self, "face_names", norm_faces)
         object.__setattr__(self, "required_capabilities", norm_caps)
@@ -135,6 +138,7 @@ def _coerce_handler_entry(entry: Any, *, source: str) -> P2FaceHandler:
                 compile_fn=entry.compile_fn,
                 source=source,
                 required_capabilities=entry.required_capabilities,
+                recognition_profiles=entry.recognition_profiles,
             )
         )
     if isinstance(entry, tuple):
@@ -487,7 +491,8 @@ def _load_builtin_face_handlers() -> tuple[P2FaceHandler, ...]:
 def _build_spec_capability_index(spec_handlers: Sequence[P2FaceHandler]) -> _SpecCapabilityIndex:
     buckets: dict[str, set[str]] = {}
     for handler in spec_handlers:
-        if not handler.required_capabilities:
+        # The printed-name lookup is a runtime affordance. Recognition alone supplies none.
+        if handler.recognition_profiles or not handler.required_capabilities:
             continue
         for face_name in handler.face_names:
             buckets.setdefault(face_name, set()).update(handler.required_capabilities)
@@ -875,6 +880,8 @@ def dispatch_face_handlers(
     expected_names = tuple(face.face_name for face in faces)
     current = faces
     for handler in matching:
+        if handler.recognition_profiles and capability_profile not in handler.recognition_profiles:
+            continue
         result = handler.compile_fn(
             current,
             material_line_for=material_line_for,

@@ -75,6 +75,15 @@ def bind_defending_player_damage(
         or thaw_value(program.effects[0]) != raw
     ):
         raise ValueError(f"{label} requires its admitted attack trigger")
+    _, defender = resolving_attack_defender(host, item, label)
+    if defender not in host.active_seats:
+        return None
+    count = count_for_defender(host, item, defender)
+    return {"op": "damage", "source": "$source", "target": defender, "amount": count} if count else None
+
+
+def resolving_attack_defender(host, item, label):
+    """Validate the occurrence and follow the original attacker if combat was redirected."""
     transition = AttackTransitionEvent.from_dict(item.context.get("attack_transition"))
     attacker = next((row for row in transition.participants if row.object_id == item.source_object_id), None)
     assignment = next(
@@ -90,24 +99,39 @@ def bind_defending_player_damage(
         or assignment.recipient.defending_player != item.context.get("defending_player")
     ):
         raise ValueError(f"{label} lost its original defending player")
-    defender = assignment.recipient.defending_player
+    from ..combat_relationship_state import AttackDeclarationAssignment
+
     state = host.state
-    source = state.cards.get(attacker.object_id)
+    if state.phase != "combat" or state.turn_sequence != transition.turn_sequence:
+        raise ValueError(f"{label} lost its combat")
+    oid = attacker.object_id
+    source = state.cards.get(oid)
+    target = state.combat.attackers.get(oid)
     if (
-        source is not None
+        target is not None
+        and source is not None
         and source.zone == "battlefield"
         and not source.phased_out
         and source.logical_object_id == attacker.logical_object_id
-        and state.phase == "combat"
-        and state.turn_sequence == transition.turn_sequence
     ):
-        attack_target = state.combat.attackers.get(source.object_id)
-        if attack_target is not None:
-            defender = host._defending_player_for_attacker(source.object_id, attack_target)
-    if defender not in host.active_seats:
-        return None
-    count = count_for_defender(host, item, defender)
-    return {"op": "damage", "source": "$source", "target": defender, "amount": count} if count else None
+        defender = host._defending_player_for_attacker(oid, target)
+        if defender is None:
+            raise ValueError(f"{label} lost its current defending player")
+        return attacker, defender
+
+    # CR 508.5. Removal ends the live edge. A blink also replaces the card's
+    # identity, so validate history against the attack event, never the new card.
+    last = state.combat.last_attacks.get(oid)
+    if not isinstance(last, dict) or last.get("attacker") != attacker.logical_object_id:
+        raise ValueError(f"{label} lost its last attack")
+    previous = AttackDeclarationAssignment(
+        oid, last.get("target"), last.get("kind"), last.get("defending_player"),
+        last.get("logical_object_id"),
+    )
+    if (last != {"attacker": attacker.logical_object_id, **previous.target_context}
+            or previous.defending_player not in state.players):
+        raise ValueError(f"{label} lost its last defending player")
+    return attacker, previous.defending_player
 
 
 def validate_single_effect_branch(

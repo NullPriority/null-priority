@@ -3,161 +3,6 @@
     {
       "applicability": {
         "exclusions": [
-          "Ambiguous P/T placement or malformed symbols",
-          "Unrepresented child abilities",
-          "Unowned characteristic applicability cycles",
-          "Arbitrary text-changing Station symbols"
-        ],
-        "inputs": [
-          "Typed source incarnation and current charge counters",
-          "Source-spanned symbol membership and fixed P/T box metadata",
-          "Existing effective static component presence"
-        ],
-        "outputs": [
-          "Ordinary source-bound type, ability and base P/T layer operations",
-          "Current conditional child ability membership"
-        ],
-        "summary": "One or two increasing printed Station symbols with cumulative independently closed children and an explicit pinned P/T-box threshold."
-      },
-      "blockers": [],
-      "dependencies": [],
-      "dependency_fail_closed_rationale": "Verified withdrawal of the Station-symbol owner keeps complete Station cards residual while unrelated draw remains supported. Independently compiled children keep their own dependencies.",
-      "dependency_fail_closed_status": "passed",
-      "id": "continuous.characteristics.station_symbols",
-      "implementation_components": [
-        "quorune.station_symbol_model.StationSymbolSpec",
-        "quorune.station_symbol_model.StationSymbolsSpec",
-        "quorune.compiler.station_context_nodes.station_source_context",
-        "quorune.compiler.station_context_nodes.apply_station_context",
-        "quorune.semantic_runtime.station_symbols.StationSymbolsHandler",
-        "quorune.rules.station_symbols.compiled_station_symbols",
-        "quorune.ability_fragment_host.AbilityFragmentHostMixin._compiled_base_characteristics",
-        "quorune.ability_fragments.StaticComponentScopeSpec",
-        "quorune.characteristic_evaluation_host.CharacteristicEvaluationHostMixin._effective_static_component_key_map"
-      ],
-      "implementation_mutation_rationale": "Omitting the charge threshold is killed by explicit boundary observations before type, keyword and P/T grants. Native exact threshold actions and counter loss protect composition.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_actual_clone_copies_station_symbols_without_counters_and_humility_restores_after_removal",
-        "test_actual_dirgecraft_apnap_sacrifices_exclude_tokens_then_station_animates",
-        "test_actual_elevator_preserves_unconditional_mana_and_threshold_color_output",
-        "test_actual_ev_end_o_and_uthros_pay_input_then_produce_current_public_quantity",
-        "test_actual_kavaron_sacrifices_a_land_before_stacked_robot_and_haste_result",
-        "test_actual_lumen_cumulative_anthem_animation_counter_loss_and_pending_replay",
-        "test_actual_rammer_greenhouse_sweeper_and_scanship_keep_complete_entry_results",
-        "test_actual_sawship_attack_legality_changes_at_exact_station_threshold_on_cast_turn",
-        "test_actual_seedship_and_infinite_station_keep_threshold_attack_children_private_and_counted",
-        "test_actual_skiff_return_and_seriema_legend_search_keep_scope_then_animate",
-        "test_station_symbols_emit_cumulative_members_and_separate_type_ability_base_layers"
-      ],
-      "multiplayer_tests": [
-        "test_actual_clone_copies_station_symbols_without_counters_and_humility_restores_after_removal",
-        "test_actual_dirgecraft_apnap_sacrifices_exclude_tokens_then_station_animates",
-        "test_actual_elevator_preserves_unconditional_mana_and_threshold_color_output",
-        "test_actual_ev_end_o_and_uthros_pay_input_then_produce_current_public_quantity",
-        "test_actual_kavaron_sacrifices_a_land_before_stacked_robot_and_haste_result",
-        "test_actual_lumen_cumulative_anthem_animation_counter_loss_and_pending_replay",
-        "test_actual_rammer_greenhouse_sweeper_and_scanship_keep_complete_entry_results",
-        "test_actual_sawship_attack_legality_changes_at_exact_station_threshold_on_cast_turn",
-        "test_actual_seedship_and_infinite_station_keep_threshold_attack_children_private_and_counted",
-        "test_actual_skiff_return_and_seriema_legend_search_keep_scope_then_animate"
-      ],
-      "negative_tests": [
-        "test_actual_clone_copies_station_symbols_without_counters_and_humility_restores_after_removal",
-        "test_actual_dirgecraft_apnap_sacrifices_exclude_tokens_then_station_animates",
-        "test_actual_elevator_preserves_unconditional_mana_and_threshold_color_output",
-        "test_actual_ev_end_o_and_uthros_pay_input_then_produce_current_public_quantity",
-        "test_actual_kavaron_sacrifices_a_land_before_stacked_robot_and_haste_result",
-        "test_actual_lumen_cumulative_anthem_animation_counter_loss_and_pending_replay",
-        "test_actual_rammer_greenhouse_sweeper_and_scanship_keep_complete_entry_results",
-        "test_actual_sawship_attack_legality_changes_at_exact_station_threshold_on_cast_turn",
-        "test_actual_seedship_and_infinite_station_keep_threshold_attack_children_private_and_counted",
-        "test_actual_skiff_return_and_seriema_legend_search_keep_scope_then_animate",
-        "test_station_activation_body_and_catalog_agree_while_spans_retain_original_row",
-        "test_station_activation_parse_prefix_mutant_is_killed",
-        "test_station_activation_unknown_cost_result_and_unvalidated_prefix_remain_residual",
-        "test_station_symbols_emit_cumulative_members_and_separate_type_ability_base_layers",
-        "test_station_symbols_preserve_spans_and_members_without_promoting_unknown_children",
-        "test_station_symbols_roundtrip_reject_ambiguous_boxes_members_and_counter_facts",
-        "test_station_symbols_verified_owner_withdrawal_blocks_whole_source",
-        "test_station_threshold_predicate_mutant_is_killed"
-      ],
-      "official_rules": [
-        "702.184b",
-        "722.1",
-        "722.2",
-        "722.2a",
-        "722.2b",
-        "722.2c",
-        "722.4",
-        "613.1d",
-        "613.1f",
-        "613.4b",
-        "613.6"
-      ],
-      "positive_tests": [
-        "test_actual_clone_copies_station_symbols_without_counters_and_humility_restores_after_removal",
-        "test_actual_dirgecraft_apnap_sacrifices_exclude_tokens_then_station_animates",
-        "test_actual_elevator_preserves_unconditional_mana_and_threshold_color_output",
-        "test_actual_ev_end_o_and_uthros_pay_input_then_produce_current_public_quantity",
-        "test_actual_kavaron_sacrifices_a_land_before_stacked_robot_and_haste_result",
-        "test_actual_lumen_cumulative_anthem_animation_counter_loss_and_pending_replay",
-        "test_actual_rammer_greenhouse_sweeper_and_scanship_keep_complete_entry_results",
-        "test_actual_sawship_attack_legality_changes_at_exact_station_threshold_on_cast_turn",
-        "test_actual_seedship_and_infinite_station_keep_threshold_attack_children_private_and_counted",
-        "test_actual_skiff_return_and_seriema_legend_search_keep_scope_then_animate",
-        "test_station_activation_body_and_catalog_agree_while_spans_retain_original_row",
-        "test_station_activation_parse_prefix_mutant_is_killed",
-        "test_station_activation_unknown_cost_result_and_unvalidated_prefix_remain_residual",
-        "test_station_symbols_emit_cumulative_members_and_separate_type_ability_base_layers",
-        "test_station_symbols_preserve_spans_and_members_without_promoting_unknown_children",
-        "test_station_symbols_roundtrip_reject_ambiguous_boxes_members_and_counter_facts",
-        "test_station_symbols_verified_owner_withdrawal_blocks_whole_source",
-        "test_station_threshold_predicate_mutant_is_killed"
-      ],
-      "privacy_tests": [
-        "test_actual_clone_copies_station_symbols_without_counters_and_humility_restores_after_removal",
-        "test_actual_dirgecraft_apnap_sacrifices_exclude_tokens_then_station_animates",
-        "test_actual_elevator_preserves_unconditional_mana_and_threshold_color_output",
-        "test_actual_ev_end_o_and_uthros_pay_input_then_produce_current_public_quantity",
-        "test_actual_kavaron_sacrifices_a_land_before_stacked_robot_and_haste_result",
-        "test_actual_lumen_cumulative_anthem_animation_counter_loss_and_pending_replay",
-        "test_actual_rammer_greenhouse_sweeper_and_scanship_keep_complete_entry_results",
-        "test_actual_sawship_attack_legality_changes_at_exact_station_threshold_on_cast_turn",
-        "test_actual_seedship_and_infinite_station_keep_threshold_attack_children_private_and_counted",
-        "test_actual_skiff_return_and_seriema_legend_search_keep_scope_then_animate"
-      ],
-      "replay_tests": [
-        "test_actual_clone_copies_station_symbols_without_counters_and_humility_restores_after_removal",
-        "test_actual_dirgecraft_apnap_sacrifices_exclude_tokens_then_station_animates",
-        "test_actual_elevator_preserves_unconditional_mana_and_threshold_color_output",
-        "test_actual_ev_end_o_and_uthros_pay_input_then_produce_current_public_quantity",
-        "test_actual_kavaron_sacrifices_a_land_before_stacked_robot_and_haste_result",
-        "test_actual_lumen_cumulative_anthem_animation_counter_loss_and_pending_replay",
-        "test_actual_rammer_greenhouse_sweeper_and_scanship_keep_complete_entry_results",
-        "test_actual_sawship_attack_legality_changes_at_exact_station_threshold_on_cast_turn",
-        "test_actual_seedship_and_infinite_station_keep_threshold_attack_children_private_and_counted",
-        "test_actual_skiff_return_and_seriema_legend_search_keep_scope_then_animate"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 3
-    },
-    {
-      "applicability": {
-        "exclusions": [
           "Mana costs, color identity, copiable values and card types"
         ],
         "inputs": [
@@ -81410,6 +81255,93 @@
         "test_actual_strip_bare_uses_current_attachments_after_a_real_squire_move",
         "test_actual_strip_bare_allows_empty_set_and_rechecks_anchor_hexproof",
         "test_actual_competing_replacements_retain_the_new_set_identity_through_pending_replay"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Multiple choosers, additional effect clauses, regeneration prohibition, targeted destruction, noncreature permanents, and duration or designation choices"
+        ],
+        "inputs": [
+          "one authentic resolving item and its controller",
+          "one canonical creature subtype",
+          "the effective type parts of phased-in battlefield creatures"
+        ],
+        "outputs": [
+          "a recorded subtype choice",
+          "an ordinary simultaneous creature destruction",
+          "the existing regeneration, indestructible, and zone-change behavior",
+          "exact v3 choice and result replay"
+        ],
+        "summary": "The resolving controller chooses one existing creature type, then applies ordinary simultaneous destruction to current battlefield creatures of that type or its complement."
+      },
+      "blockers": [],
+      "dependencies": [
+        "permanent.destroy.fixed_set"
+      ],
+      "dependency_fail_closed_rationale": "Only the exact typed untargeted choice and two closed result scopes return the independent destruction capability. Malformed dependencies and unsupported neighbors fail before mutation.",
+      "dependency_fail_closed_status": "passed",
+      "id": "permanent.destroy.chosen_creature_type_set",
+      "implementation_components": [
+        "quorune.compiler.destruction_templates.destruction_effect_template",
+        "quorune.rules.destruction_result_model.ChosenCreatureTypeDestruction",
+        "quorune.semantic_choices.scalar.ChooseCreatureTypeHandler",
+        "quorune.rules.destruction_regeneration_capability_shapes.mass_destruction_node_capabilities",
+        "quorune.destruction_sets.resolve_destruction_set"
+      ],
+      "implementation_mutation_rationale": "Omitting the exact compiler grammar restores the sole material spell residual on both complete originals.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_extinction_destroys_matching_players_creatures_and_regeneration_applies",
+        "test_actual_kindred_dominance_uses_live_creature_types_and_one_choice_before_death_triggers"
+      ],
+      "multiplayer_tests": [
+        "test_actual_extinction_destroys_matching_players_creatures_and_regeneration_applies",
+        "test_actual_kindred_dominance_uses_live_creature_types_and_one_choice_before_death_triggers"
+      ],
+      "negative_tests": [
+        "test_wire_is_one_closed_creature_choice_and_ordinary_simultaneous_set",
+        "test_actual_kindred_dominance_uses_live_creature_types_and_one_choice_before_death_triggers"
+      ],
+      "official_rules": [
+        "117.2e",
+        "205.3e",
+        "205.3m",
+        "608.2c",
+        "608.2d",
+        "613.1d",
+        "701.8a",
+        "701.8c",
+        "702.12b",
+        "702.26b",
+        "702.73a"
+      ],
+      "positive_tests": [
+        "test_complete_originals_bind_their_own_match_and_complement_with_no_targets",
+        "test_actual_extinction_destroys_matching_players_creatures_and_regeneration_applies",
+        "test_actual_kindred_dominance_uses_live_creature_types_and_one_choice_before_death_triggers"
+      ],
+      "privacy_tests": [
+        "test_actual_kindred_dominance_uses_live_creature_types_and_one_choice_before_death_triggers"
+      ],
+      "replay_tests": [
+        "test_actual_extinction_destroys_matching_players_creatures_and_regeneration_applies",
+        "test_actual_kindred_dominance_uses_live_creature_types_and_one_choice_before_death_triggers"
       ],
       "required_evidence": [
         "positive",

@@ -124,6 +124,38 @@ def qualified_attack_batch_binding_spec(text):
         capabilities=(QUALIFIED_ATTACK_BATCH_CAPABILITY,))
 
 
+def higher_life_player_attack_node(*, node_id, line, material_line, span, card_name,
+                                  capability_registry, capability_profile, residuals):
+    if capability_profile != "commander_review":
+        return None
+    match = re.fullmatch(
+        r"Whenever (?P<subject>.+?) attacks a player who has more life than you, "
+        r"other creatures you control attacking that player get \+2/\+0 until end of turn\.",
+        " ".join(material_line.split()), re.I,
+    )
+    if match is None:
+        return None
+    from .public_event_binding_spec import public_event_source_subject
+    if not public_event_source_subject(match["subject"], card_name=card_name):
+        return None
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..rules.declared_attack_stats import (
+        OTHER_ATTACKERS_TEMPLATE, other_attackers_condition, other_attackers_instruction, node_capabilities,
+    )
+    from .gated_node import build_gated_triggered_node
+
+    effects = (other_attackers_instruction(),)
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=node_capabilities(effects, None),
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        event="creature.attacks", active_zone="battlefield", effects=effects,
+        event_condition=other_attackers_condition(), template_id=OTHER_ATTACKERS_TEMPLATE,
+        reason="The higher-life player attack needs a live set of other attackers at resolution",
+        mechanics=("cr-603-handling-triggered-abilities", "cr-611-continuous-effects"),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "fixed_typed_event_effect_trigger"),
+    )
+
+
 def source_commander_attack_node(*, node_id, line, material_line, span, card_name,
                                  capability_registry, capability_profile, residuals):
     from ..native_rules import native

@@ -224,7 +224,7 @@ class P2WireSA19CompilerTests(unittest.TestCase):
             for n in compile_oracle_card(
                 self.db.lookup("Crystal, Inhuman Princess"),
                 capability_registry=self.reg_with_caps,
-                capability_profile="commander_review",
+                capability_profile="traditional",
             ).faces[0].nodes
         }
         self.assertEqual(crystal_nodes["front:n1"].template_id, "printed-keyword-list-v1")
@@ -260,10 +260,11 @@ class P2WireSA19CompilerTests(unittest.TestCase):
             with self.subTest(card=card_name, cap_id=cap_id):
                 record = self.db.lookup(card_name)
                 reg_missing = registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id)
+                profile = "traditional" if cap_id == CRYSTAL_NONCREATURE_DAMAGE_CAPABILITY else "commander_review"
                 ir_missing = compile_oracle_card(
                     record,
                     capability_registry=reg_missing,
-                    capability_profile="commander_review",
+                    capability_profile=profile,
                 )
                 self.assertNotEqual(ir_missing.status, "exact")
                 missing_blockers = {
@@ -274,7 +275,7 @@ class P2WireSA19CompilerTests(unittest.TestCase):
                 ir_none = compile_oracle_card(
                     record,
                     capability_registry=None,
-                    capability_profile="commander_review",
+                    capability_profile=profile,
                 )
                 self.assertNotEqual(ir_none.status, "exact")
                 none_blockers = {

@@ -393,6 +393,12 @@ def _damaged_player_artifact_observation(event, context):
 
 
 def damaged_player_artifact_treasure_context(program, event, context):
+    from .defending_artifact_damage import SACRIFICE_CAPABILITY, combat_artifact_dependencies
+
+    if SACRIFICE_CAPABILITY in program.capability_dependencies:
+        combat_artifact_dependencies(program)
+        observed = _damaged_player_artifact_observation(event, context)
+        return {"combat_sacrifice_observation": observed.to_dict()}
     if DAMAGED_PLAYER_ARTIFACT_TREASURE_CAPABILITY not in program.capability_dependencies:
         return {}
     damaged_player_artifact_treasure_runtime_dependencies(program)

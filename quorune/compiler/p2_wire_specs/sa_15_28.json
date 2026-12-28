@@ -398,7 +398,11 @@
           ]
         }
       ],
-      "source": "p2_wire_sa_19"
+      "source": "p2_wire_sa_19",
+      "recognition_profiles": [
+        "traditional",
+        "commander_duel"
+      ]
     },
     {
       "handler_id": "sa-19-damocles-base-sword-of-kang",
@@ -1363,7 +1367,11 @@
           ]
         }
       ],
-      "source": "p2_wire_sa_23"
+      "source": "p2_wire_sa_23",
+      "recognition_profiles": [
+        "traditional",
+        "commander_duel"
+      ]
     },
     {
       "handler_id": "sa-24-klaw-master-of-sound",
@@ -1814,7 +1822,11 @@
           ]
         }
       ],
-      "source": "p2_wire_sa_26"
+      "source": "p2_wire_sa_26",
+      "recognition_profiles": [
+        "traditional",
+        "commander_duel"
+      ]
     },
     {
       "handler_id": "sa-26-negative-zone-portal",

@@ -131,6 +131,84 @@ class CardProgramFingerprintAuditTests(unittest.TestCase):
 
 
 class CardProgramTrustTests(unittest.TestCase):
+    def test_profile_scoped_recognition_keeps_unexecuted_attack_and_cast_effects_visible(self):
+        from quorune.compiler.p2_face_registry import lookup_spec_capabilities
+        from quorune.card_programs.adapters import deferred_effect_residuals
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.preflight import semantic_preflight
+        from quorune.semantic_runtime.context import card_has_semantic_capability
+        from server.deck_readiness import programs_ready
+
+        subjects = (
+            (self.db.lookup("Crystal, Inhuman Princess", fuzzy=False), (
+                ("front:n2", "p2-sa-19-crystal-noncreature-damage-v1",
+                 "trigger.cast.noncreature_damage_each_opponent_spell_colors", ".current_or_last_known"),
+            )),
+            (self.db.lookup("Killmonger, Ruthless Usurper", fuzzy=False), (
+                ("front:n2", "p2-sa-23-killmonger-attack-v1",
+                 "trigger.attack.self_power_per_defending_artifact", ".at_resolution"),
+                ("front:n3", "p2-sa-23-killmonger-combat-damage-v1",
+                 "trigger.combat_damage.player_sacrifice_artifact_treasure", ".ordered"),
+            )),
+            (self.db.lookup("Namor, Atlantean King", fuzzy=False), (
+                ("front:n3", "p2-sa-26-namor-attack-more-life-pump-v1",
+                 "trigger.attack_player_more_life.other_attackers_same_player_plus2_0", ".at_resolution"),
+            )),
+        )
+        for card, specs in subjects:
+            for profile in ("traditional", "commander_duel"):
+                with self.subTest(name=card.name, profile=profile):
+                    ir = compile_oracle_card(card, capability_registry=self.capabilities, capability_profile=profile)
+                    self.assertEqual("exact", ir.status)
+                    self.assertFalse(ir.material_residuals)
+                    nodes = {n.node_id: n for n in ir.faces[0].nodes}
+                    self.assertEqual({"front:n1", "front:n2", "front:n3"}, set(nodes))
+                    gaps = {row.residual_id: row for _, row in deferred_effect_residuals(ir)}
+                    self.assertEqual({"unlowered:" + item[0] for item in specs}, set(gaps))
+                    semantics = SemanticRegistry()
+                    report = semantic_preflight(
+                        self.db, DeckDefinition("Profile coverage", [DeckEntry(card.name)], []),
+                        registry=semantics, capability_profile=profile,
+                    )
+                    row, = report["cards"]
+                    self.assertIn("program_lowering", row["unresolved"])
+                    self.assertFalse(programs_ready(report))
+                    self.assertFalse(row["card_program_strict_capability_ready"])
+                    self.assertFalse(report["card_rules_ready"])
+                    self.assertFalse(report["trusted_only_ready"])
+                    programs = semantics.programs_for_oracle(card.oracle_id)
+                    for node_id, template, old, suffix in specs:
+                        node = nodes[node_id]
+                        self.assertTrue(node.exact)
+                        self.assertFalse(node.lowerable)
+                        self.assertEqual(template, node.template_id)
+                        self.assertIn("requires_effect_lowering", node.runtime_coverage)
+                        self.assertIn(old, node.capability_dependencies)
+                        self.assertNotIn(old + suffix, node.capability_dependencies)
+                        gap = gaps["unlowered:" + node_id]
+                        self.assertTrue(gap.material)
+                        self.assertEqual(("program_lowering", node.span, (template,)),
+                                         (gap.kind, gap.span, gap.blockers))
+                        self.assertNotIn("trigger:" + node_id, [p.ability_id for p in programs])
+                        self.assertFalse({old, old + suffix} & lookup_spec_capabilities(card.name))
+                        self.assertFalse(card_has_semantic_capability(
+                            SimpleNamespace(printed_name=card.name), (old, old + suffix),
+                        ))
+                        self.assertFalse(self.capabilities.closure([old + suffix], profile=profile).trusted)
+                    for other in nodes.keys() - {item[0] for item in specs}:
+                        self.assertTrue(nodes[other].exact and nodes[other].lowerable)
+
+            # A missing registry cannot select a legacy descriptor during review.
+            unverified = compile_oracle_card(card, capability_registry=None, capability_profile="commander_review")
+            for node_id, template, old, suffix in specs:
+                node, = [n for n in unverified.faces[0].nodes if n.node_id == node_id]
+                self.assertNotEqual(template, node.template_id)
+                self.assertFalse(node.exact)
+                self.assertIn("capability:" + old + suffix, {
+                    b for r in unverified.material_residuals if r.residual_id in node.residual_ids for b in r.blockers
+                })
+
     def test_recognition_without_execution_cannot_hide_behind_a_working_sibling(self):
         from dataclasses import replace
         from unittest.mock import patch

@@ -1116,6 +1116,14 @@ def _is_closed_effect_program(program: SemanticProgram) -> bool:
         return False
     if exchange_dependencies:
         return set(exchange_dependencies) <= set(program.capability_dependencies)
+    from ..rules.defending_artifact_damage import combat_artifact_dependencies
+
+    try:
+        artifact_dependencies = combat_artifact_dependencies(program)
+    except (ValueError, TypeError):
+        return False
+    if artifact_dependencies:
+        return set(artifact_dependencies).issubset(program.capability_dependencies)
     if direct_effect_program_is_closed(program):
         return True
     return effect_program_is_closed(program,recognizers=_closed_effect_recognizers(),

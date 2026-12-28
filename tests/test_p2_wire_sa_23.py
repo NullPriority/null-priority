@@ -244,10 +244,11 @@ class P2WireSa23CompilerTests(unittest.TestCase):
         for card_name, cap_id in _CARD_MISSING_CAP_CHECK:
             card = db.lookup(card_name)
             reg_missing = _registry_without_cap(cap_id)
+            profile = "traditional" if cap_id in (KILLMONGER_ATTACK_CAPABILITY, KILLMONGER_DAMAGE_CAPABILITY) else "commander_review"
             ir_missing = compile_oracle_card(
                 card,
                 capability_registry=reg_missing,
-                capability_profile="commander_review",
+                capability_profile=profile,
             )
             self.assertNotEqual(ir_missing.status, "exact", f"{card_name} must fail closed without {cap_id}")
             blockers_missing = {
@@ -265,7 +266,7 @@ class P2WireSa23CompilerTests(unittest.TestCase):
             ir_none = compile_oracle_card(
                 card,
                 capability_registry=None,
-                capability_profile="commander_review",
+                capability_profile=profile,
             )
             self.assertNotEqual(ir_none.status, "exact", f"{card_name} must fail closed with None registry")
             blockers_none = {

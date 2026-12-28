@@ -768,6 +768,10 @@ def attack_declaration_condition_actual(host, condition, *, source, context):
         if not native_first_equipped_combat_condition_closed(thaw_value(condition), True):
             raise ValueError("First-combat Equipment requires the exact combat ordinal condition")
         return True, first_combat_phase_holds(host.state)
+    from .declared_attack_stats import HIGHER_LIFE_FIELD, higher_life_attack
+
+    if field == HIGHER_LIFE_FIELD:
+        return True, higher_life_attack(host, condition, source, context)
     if field == ATTACKED_PLAYER_LIFE_FIELD:
         return True, attacked_player_life_holds(
             host, context, source_object_id=source.object_id, controller=source.controller,

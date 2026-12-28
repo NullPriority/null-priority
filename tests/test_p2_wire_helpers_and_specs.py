@@ -496,6 +496,23 @@ class TestP2WireHelpersAndSpecs(unittest.TestCase):
                 {"schema_version": 1, "handlers": []},
             ),
             (
+                "recognition_without_profiles",
+                _minimal_handler_payload(extra_handler={"recognition_profiles": []}),
+            ),
+            (
+                "recognition_bad_profile",
+                _minimal_handler_payload(extra_handler={"recognition_profiles": ["commander_review"]}),
+            ),
+            (
+                "recognition_duplicate",
+                _minimal_handler_payload(extra_handler={"recognition_profiles": ["traditional", "traditional"]}),
+            ),
+            (
+                "recognition_executable_effect",
+                _minimal_handler_payload(extra_handler={"recognition_profiles": ["traditional", "commander_duel"]},
+                                         extra_node={"lowerable": True}),
+            ),
+            (
                 "unknown_handler_key",
                 _minimal_handler_payload(extra_handler={"unexpected": True}),
             ),

@@ -194,6 +194,41 @@ def _first_occurrence_result_node(*, node_id, line, material_line, span, capabil
     return None
 
 
+def _combat_artifact_result_node(*, card_name, material_line, **context):
+    if context.get("capability_profile") != "commander_review":
+        return None
+    text = " ".join(material_line.split())
+    if not text.startswith("Whenever ") or "artifact" not in text:
+        return None
+    from ..rules import defending_artifact_damage as owner
+    from ..rules.source_references import SourceReferenceSpec
+    from .gated_node import build_gated_triggered_node
+
+    attack = " attacks, he gets +1/+0 until end of turn for each artifact defending player controls."
+    damage = (" deals combat damage to a player, that player sacrifices an artifact of their choice "
+              "and you create a Treasure token.")
+    suffix = next((ending for ending in (attack, damage) if text.endswith(ending)), None)
+    if suffix is None or not SourceReferenceSpec(card_name).matches(text[len("Whenever "):-len(suffix)]):
+        return None
+    if suffix == attack:
+        return build_gated_triggered_node(
+            **context, event="creature.attacks", event_condition=dict(owner.SOURCE_ATTACK),
+            effects=(owner.attack_power_effect(),), dependencies=owner.POWER_DEPENDENCIES,
+            template_id=owner.POWER_TEMPLATE, reason="Power requires the original attacker and defending player",
+            mechanics=("cr-603-handling-triggered-abilities", "trigger-event-normalized-self-attack",
+                       "cr-611-continuous-effects"),
+        )
+    from ..rules.event_player_result_shapes import damaged_player_artifact_treasure_condition
+
+    effects, dependencies, mechanics = owner.sacrifice_and_treasure()
+    return build_gated_triggered_node(
+        **context, event="damage.dealt.self", event_condition=damaged_player_artifact_treasure_condition(),
+        effects=effects, dependencies=dependencies, template_id=owner.SACRIFICE_TEMPLATE,
+        reason="Combat damage requires a damaged-player choice and an independent controller Treasure",
+        mechanics=("cr-603-handling-triggered-abilities", "trigger-event-normalized-damage", *mechanics),
+    )
+
+
 def _artifact_counter_choice_node(*, node_id, line, material_line, span,
                                   capability_registry, capability_profile, residuals):
     if not native.OutcomeTemplates.combat_other_artifact_counter_choice_text(" ".join(material_line.split())):
@@ -414,6 +449,7 @@ def _ordered_typed_event_builders():
         (_affected_player_damage_multiplier_node, True),
         (blocked_extra_combat_node, True),
         (opposing_hand_creature_exile_node, True),
+        (_combat_artifact_result_node, True),
         (_artifact_counter_choice_node, False),
         (_paid_counter_combat_node, False),
         (_created_token_combat_attack_node, False),
@@ -444,6 +480,7 @@ def _ordered_typed_event_builders():
         (retained_dice_counter_node, True),
         (creature_mill_token_node, False),
         (enlist_scry_node, False),
+        (_qualified_attack_batches.higher_life_player_attack_node, True),
         (source_commander_attack_node, True),
         (source_death_counter_shuffle_node, True),
         (source_death_copy_node, True),

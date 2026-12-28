@@ -1090,14 +1090,12 @@ def _semantic_trigger_context(
     from .rules.departure_counter_transfer import DEPARTURE_COUNTER_SNAPSHOT_FIELD, DEPARTURE_COUNTER_TRANSFER_COVERAGE
     from .rules.treasure_paid_cast import CAPABILITY as TREASURE_PAID_CAST_CAPABILITY
     from .rules.amass_capability_shapes import CAST_AMASS_CAPABILITY
-    from .rules.cast_spell_color_counters import (
-        CAPABILITY as CAST_COLOR_COUNTER_CAPABILITY, LIFE_CAPABILITY as CAST_COLOR_LIFE_CAPABILITY,
-    )
+    from .rules.cast_spell_color_counters import COLOR_RESULTS
 
     from .rules.legendary_hand_reveal import CAPABILITY as LEGENDARY_HAND_REVEAL
 
-    if {TREASURE_PAID_CAST_CAPABILITY, CAST_AMASS_CAPABILITY, CAST_COLOR_COUNTER_CAPABILITY,
-        CAST_COLOR_LIFE_CAPABILITY, LEGENDARY_HAND_REVEAL}.intersection(program.capability_dependencies):
+    if {TREASURE_PAID_CAST_CAPABILITY, CAST_AMASS_CAPABILITY, *COLOR_RESULTS,
+        LEGENDARY_HAND_REVEAL}.intersection(program.capability_dependencies):
         stack_context["event_context"] = copy.deepcopy(dict(context))
 
     if DEPARTURE_COUNTER_TRANSFER_COVERAGE not in program.coverage:

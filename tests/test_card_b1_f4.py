@@ -312,8 +312,27 @@ class Batch1F4Tests(unittest.TestCase):
             eq_dmg.bind_damage(redirected, item, eq_dmg.effect()),
             {"op": "damage", "source": "$source", "target": "C", "amount": 2},
         )
-        # Zero equipped creatures -> None.
-        self.assertIsNone(eq_dmg.bind_damage(make_host((unequipped, opp_eq)), item, eq_dmg.effect()))
+        # CR 508.5. The source left combat after an effect reselected C's
+        # planeswalker. Count A's surviving equipped creatures, not the attacker.
+        from quorune.combat_relationship_state import AttackDeclarationAssignment
+
+        detached = make_host((other_eq, opp_eq), combat_target=None)
+        detached.state.players = {"A": object(), "B": object(), "C": object()}
+        edge = AttackDeclarationAssignment("obj-barret", "walker-c", "planeswalker", "C", "walker-log")
+        last = {"attacker": attacker.logical_object_id, **edge.target_context}
+        detached.state.combat.last_attacks = {"obj-barret": last}
+        self.assertEqual(
+            eq_dmg.bind_damage(detached, item, eq_dmg.effect()),
+            {"op": "damage", "source": "$source", "target": "C", "amount": 1},
+        )
+        for row in (None, {**last, "attacker": "new-incarnation"},
+                    {**last, "defending_player": "unknown"}, {**last, "logical_object_id": None}):
+            detached.state.combat.last_attacks = {} if row is None else {"obj-barret": row}
+            with self.assertRaises(ValueError):
+                eq_dmg.bind_damage(detached, item, eq_dmg.effect())
+        # Zero equipped creatures still requires a valid live attack.
+        bare = make_card("obj-barret", "battlefield", "A", ("creature",), lid="log-barret")
+        self.assertIsNone(eq_dmg.bind_damage(make_host((bare, unequipped, opp_eq)), item, eq_dmg.effect()))
         # Departed defender -> None.
         self.assertIsNone(eq_dmg.bind_damage(make_host((barret,), active_seats=("A", "C")), item, eq_dmg.effect()))
         # Tampered transition event_id -> ValueError.

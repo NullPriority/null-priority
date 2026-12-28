@@ -11023,8 +11023,8 @@
       ]
     },
     "semantic_transition_declaration": {
-      "transition_id": "oracle-ir-v1287-commander-source-registration",
-      "compiler_version": "oracle-ir-v1287",
+      "transition_id": "oracle-ir-v1288-commander-source-registration",
+      "compiler_version": "oracle-ir-v1288",
       "bundle_id": "bundle:commander-source-registration",
       "candidate_ids": [
         "bundle:commander-source-registration"
@@ -11346,8 +11346,12 @@
         "trigger.attack.graveyard_nonland_exile_two_time_suspend",
         "trigger.attack.optional_pay_rgwu_reflexive_pump_unblockable",
         "trigger.attack.pay_two_energy_counter_and_tap",
+        "trigger.attack.self_power_per_defending_artifact.at_resolution",
         "trigger.attack.synth_exile_top_energy_or_play",
+        "trigger.attack_player_more_life.other_attackers_same_player_plus2_0.at_resolution",
+        "trigger.cast.noncreature_damage_each_opponent_spell_colors.current_or_last_known",
         "trigger.combat_damage.linked_exile_return_owned_creatures",
+        "trigger.combat_damage.player_sacrifice_artifact_treasure.ordered",
         "trigger.combat_damage.ramirez_pirates_exile_cast_while_exiled",
         "trigger.combat_damage_opponent.one_or_more_goaded_create_treasure",
         "trigger.commander_etb_or_attack.plus_one_counter_reveal_land_tapped",

@@ -3,147 +3,6 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by spell.turn_order_choose_creature_you_dont_control_destroy and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_57_all_cards_exact_with_caps, test_p2_wire_sa_57_fail_closed_without_caps_or_none, test_p2_wire_sa_57_ruling_sadistic_shell_game_turn_order."
-        ],
-        "summary": "Hub-verified P2 wiring capability spell.turn_order_choose_creature_you_dont_control_destroy (P2_wire_sa_57_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "permanent.destroy.effect"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (permanent.destroy.effect) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_57_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "spell.turn_order_choose_creature_you_dont_control_destroy",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_57_70",
-        "quorune.rules.p2_sa_57.turn_order_starting_with_next_opponent",
-        "quorune.rules.p2_sa_57.resolve_sadistic_shell_game"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_57_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_sa_57_ruling_sadistic_shell_game_turn_order"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_sa_57_ruling_sadistic_shell_game_turn_order"
-      ],
-      "negative_tests": [
-        "test_p2_wire_sa_57_fail_closed_without_caps_or_none"
-      ],
-      "official_rules": [
-        "101.4",
-        "608.2c",
-        "608.2d",
-        "701.8a",
-        "701.8b"
-      ],
-      "positive_tests": [
-        "test_p2_wire_sa_57_all_cards_exact_with_caps",
-        "test_p2_wire_sa_57_ruling_sadistic_shell_game_turn_order"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_sa_57_fail_closed_without_caps_or_none"
-      ],
-      "replay_tests": [
-        "test_p2_wire_sa_57_all_cards_exact_with_caps",
-        "test_p2_wire_sa_57_ruling_sadistic_shell_game_turn_order"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by spell.turn_watcher.opponent_nontoken_creature_etb_token_copy and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_b45_all_cards_exact_with_caps, test_p2_wire_b45_fail_closed_without_caps_or_none, test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication."
-        ],
-        "summary": "Hub-verified P2 wiring capability spell.turn_watcher.opponent_nontoken_creature_etb_token_copy (P2_wire_b45_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "token.creation.fixed_copy",
-        "trigger.event.normalized_public_action",
-        "trigger.placement.apnap",
-        "zone.change.destination_replacement"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (token.creation.fixed_copy, trigger.event.normalized_public_action, trigger.placement.apnap, zone.change.destination_replacement) are trusted and Hub-verified fail-closed gates passed in P2_wire_b45_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "spell.turn_watcher.opponent_nontoken_creature_etb_token_copy",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sb_2",
-        "quorune.rules.p2_b45.create_theoretical_duplication_watcher",
-        "quorune.rules.p2_b45.resolve_theoretical_duplication_trigger"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b45_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
-      ],
-      "negative_tests": [
-        "test_p2_wire_b45_fail_closed_without_caps_or_none"
-      ],
-      "official_rules": [
-        "603.7",
-        "707.2",
-        "111.1"
-      ],
-      "positive_tests": [
-        "test_p2_wire_b45_all_cards_exact_with_caps",
-        "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_b45_fail_closed_without_caps_or_none"
-      ],
-      "replay_tests": [
-        "test_p2_wire_b45_all_cards_exact_with_caps",
-        "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
@@ -35781,6 +35640,98 @@
     {
       "applicability": {
         "exclusions": [
+          "A replacement incarnation, another attacker, unrelated defending players and artifacts controlled by other seats",
+          "Different quantities or durations, targeted effects and the separate combat damage trigger"
+        ],
+        "inputs": [
+          "One original source attack and its sealed attack assignment",
+          "The corresponding defending player and their current artifact count at resolution"
+        ],
+        "outputs": [
+          "One temporary +1/+0 per artifact for the same attacking incarnation until end of turn. A zero count gives no modifier."
+        ],
+        "summary": "A single original attacker gets +1/+0 through end of turn per artifact controlled by its defending player at resolution."
+      },
+      "blockers": [
+        "Pending independent verification of the separate executable owner on both selected catalogs."
+      ],
+      "dependencies": [
+        "continuous.resolution.fixed_characteristics_until_end_of_turn",
+        "state_query.permanent.public_state_predicate",
+        "trigger.effect.fixed_event",
+        "trigger.event.normalized_self_attack",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Verified single dependency withdrawals and direct runtime refusals remain pending for this version.",
+      "dependency_fail_closed_status": "not_run",
+      "id": "trigger.attack.self_power_per_defending_artifact.at_resolution",
+      "implementation_components": [
+        "quorune.compiler.early_typed_event_nodes._combat_artifact_result_node",
+        "quorune.compiler.program_generation._is_closed_effect_program",
+        "quorune.rules.combat_defending_players.combat_defending_player_runtime_dependencies",
+        "quorune.rules.defending_artifact_damage._artifact_count",
+        "quorune.rules.defending_artifact_damage.attack_power_effect",
+        "quorune.rules.defending_artifact_damage.bind_attack_power",
+        "quorune.rules.defending_artifact_damage.bind_damage",
+        "quorune.rules.defending_artifact_damage.combat_artifact_dependencies",
+        "quorune.rules.defending_artifact_damage.runtime_dependencies",
+        "quorune.rules.event_player_result_shapes.current_artifact_count",
+        "quorune.rules.rdup_3_common.resolving_attack_defender",
+        "quorune.semantic_runtime.stack_effect_binding._bind_trailing_resolution_results"
+      ],
+      "implementation_mutation_rationale": "The typed implementation requires fresh owner-specific mutation evidence.",
+      "implementation_mutation_status": "not_run",
+      "interaction_tests": [
+        "test_combat_artifact_response_checks_live_count_and_attacker_incarnation"
+      ],
+      "multiplayer_tests": [
+        "test_combat_artifact_choice_order_privacy_and_expiry"
+      ],
+      "negative_tests": [
+        "test_combat_artifact_original_and_dependency_withdrawal",
+        "test_combat_artifact_profile_denials",
+        "test_combat_artifact_rejects_mutated_trigger_and_effect_order",
+        "test_combat_artifact_response_checks_live_count_and_attacker_incarnation",
+        "test_combat_artifact_verified_trigger_withdrawals"
+      ],
+      "official_rules": [
+        "508.1",
+        "508.3a",
+        "508.5",
+        "603.2",
+        "608.2h",
+        "611.2c",
+        "613.1g",
+        "613.4c"
+      ],
+      "positive_tests": [
+        "test_attacking_planeswalker_counts_only_its_controllers_artifacts",
+        "test_combat_artifact_choice_order_privacy_and_expiry"
+      ],
+      "privacy_tests": [
+        "test_combat_artifact_unblocked_treasure_activation_is_single_use"
+      ],
+      "replay_tests": [
+        "test_combat_artifact_choice_order_privacy_and_expiry",
+        "test_combat_artifact_response_checks_live_count_and_attacker_incarnation"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "implemented",
+      "supported_profiles": [
+        "commander_review"
+      ],
+      "version": 2
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -37942,6 +37893,104 @@
         "commander_review"
       ],
       "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Planeswalkers and battles, tied or lower life, other defenders, the original attacker, and intervening life rechecks.",
+          "No qualification for shared team life or copies is inferred."
+        ],
+        "inputs": [
+          "One original source declared attacking a direct player with strictly more life at declaration, with an intact attack assignment."
+        ],
+        "outputs": [
+          "At resolution only other current creatures controlled by the trigger controller attacking that same player receive +2/+0 until end of turn."
+        ],
+        "summary": "Only a source attacking a direct player with strictly higher life at declaration. Grant other current controlled creatures attacking that player +2/+0 through cleanup. Preserve unrelated declared-group grants."
+      },
+      "blockers": [
+        "Pending independent verification of the separate executable owner on both selected catalogs."
+      ],
+      "dependencies": [
+        "continuous.resolution.fixed_characteristics_until_end_of_turn",
+        "trigger.effect.fixed_event",
+        "trigger.event.normalized_public_action",
+        "trigger.event.normalized_self_attack",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Verified single dependency withdrawals and direct runtime refusals remain pending for this version.",
+      "dependency_fail_closed_status": "not_run",
+      "id": "trigger.attack_player_more_life.other_attackers_same_player_plus2_0.at_resolution",
+      "implementation_components": [
+        "quorune.combat_relationship_state.sealed_attack_recipient",
+        "quorune.compiler.qualified_attack_batches.higher_life_player_attack_node",
+        "quorune.rules.attack_batches.attack_declaration_condition_actual",
+        "quorune.rules.attack_batches.qualified_attack_batch_runtime_dependencies",
+        "quorune.rules.attacked_player_life._original_attack_assignment",
+        "quorune.rules.attacked_player_life.attacked_life",
+        "quorune.rules.declared_attack_stats._other_attackers",
+        "quorune.rules.declared_attack_stats.apply_declared_attack_stats",
+        "quorune.rules.declared_attack_stats.higher_life_attack",
+        "quorune.rules.declared_attack_stats.node_capabilities",
+        "quorune.rules.declared_attack_stats.other_attackers_condition",
+        "quorune.rules.declared_attack_stats.other_attackers_instruction",
+        "quorune.rules.declared_attack_stats.program_dependencies"
+      ],
+      "implementation_mutation_rationale": "The typed implementation requires fresh owner-specific mutation evidence.",
+      "implementation_mutation_status": "not_run",
+      "interaction_tests": [
+        "test_attacking_tokens_are_selected_only_at_resolution",
+        "test_direct_player_life_threshold_and_current_membership",
+        "test_source_departure_removal_from_combat_and_cleanup"
+      ],
+      "multiplayer_tests": [
+        "test_attacking_tokens_are_selected_only_at_resolution",
+        "test_direct_player_life_threshold_and_current_membership",
+        "test_source_departure_removal_from_combat_and_cleanup"
+      ],
+      "negative_tests": [
+        "test_direct_player_life_threshold_and_current_membership",
+        "test_full_source_and_exact_higher_life_scope",
+        "test_other_attackers_profile_denials",
+        "test_other_attackers_verified_dependency_withdrawals"
+      ],
+      "official_rules": [
+        "508.1k",
+        "508.1m",
+        "508.3a",
+        "508.4",
+        "603.2",
+        "608.2h",
+        "611.2c",
+        "613.1g",
+        "613.4c"
+      ],
+      "positive_tests": [
+        "test_attacking_tokens_are_selected_only_at_resolution",
+        "test_direct_player_life_threshold_and_current_membership",
+        "test_source_departure_removal_from_combat_and_cleanup"
+      ],
+      "privacy_tests": [
+        "test_direct_player_life_threshold_and_current_membership"
+      ],
+      "replay_tests": [
+        "test_attacking_tokens_are_selected_only_at_resolution",
+        "test_direct_player_life_threshold_and_current_membership",
+        "test_source_departure_removal_from_combat_and_cleanup"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "implemented",
+      "supported_profiles": [
+        "commander_review"
+      ],
+      "version": 2
     },
     {
       "applicability": {
@@ -43202,6 +43251,106 @@
         "commander_review"
       ],
       "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Creature spells, casts by other players, copies placed directly on the stack and alternate spell or damage sources.",
+          "Color identity, paid mana, printed colors alone, number of spells cast, targeted damage or damage to permanents.",
+          "Printed flying and tap mana use their independent authority. No new replacements, paid actions or general spell-color predicates."
+        ],
+        "inputs": [
+          "A normalized spell.cast, exact caster, public stack reference, noncreature types and matching card and logical object identity.",
+          "Current effective spell colors or retained final colors on the original occurrence. Physical damage source uses current characteristics or its own last known snapshot."
+        ],
+        "outputs": [
+          "One ordinary trigger per qualifying cast, including colorless spells. Zero colors produce no damage event.",
+          "One source-attributed positive damage event per current opponent via the shared damage batch."
+        ],
+        "summary": "The original battlefield source deals damage to each current opponent of the trigger controller in one batch. Use the distinct colors of that controller's original noncreature spell at resolution or immediately before it left the stack."
+      },
+      "blockers": [
+        "Pending independent verification of the separate executable owner on both selected catalogs."
+      ],
+      "dependencies": [
+        "damage.amount.positive",
+        "damage.result.player_life",
+        "damage.source.stack_current_or_lki",
+        "trigger.event.normalized_spell_cast",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Verified single dependency withdrawals and direct runtime refusals remain pending for this version.",
+      "dependency_fail_closed_status": "not_run",
+      "id": "trigger.cast.noncreature_damage_each_opponent_spell_colors.current_or_last_known",
+      "implementation_components": [
+        "quorune.compiler.cast_spell_color_counter_nodes.cast_spell_color_counter_node",
+        "quorune.effect_runtime.damage_life_and_turns._apply_damage_each_opponent",
+        "quorune.rules.cast_spell_color_counters._original_spell_colors",
+        "quorune.rules.cast_spell_color_counters.bind_cast_spell_color_damage",
+        "quorune.rules.cast_spell_color_counters.damage_condition",
+        "quorune.rules.cast_spell_color_counters.damage_effect",
+        "quorune.rules.cast_spell_color_counters.departure_color_updates",
+        "quorune.rules.cast_spell_color_counters.pin_departing_spell_colors",
+        "quorune.rules.cast_spell_color_counters.runtime_dependencies",
+        "quorune.rules.spell_cast_events.spell_cast_event_runtime_dependencies",
+        "quorune.semantic_runtime.stack_effect_binding._bind_event_resolution_results",
+        "quorune.trigger_discovery._semantic_trigger_context"
+      ],
+      "implementation_mutation_rationale": "The typed implementation requires fresh owner-specific mutation evidence.",
+      "implementation_mutation_status": "not_run",
+      "interaction_tests": [
+        "test_cast_color_damage_copy_retains_spell_and_tap_cannot_repeat",
+        "test_cast_color_damage_departure_and_privacy",
+        "test_cast_color_damage_ignores_red_identity_and_countered_trigger",
+        "test_cast_color_damage_live_and_last_known"
+      ],
+      "multiplayer_tests": [
+        "test_cast_color_damage_departure_and_privacy",
+        "test_cast_color_damage_each_distinct_color_and_zero"
+      ],
+      "negative_tests": [
+        "test_cast_color_damage_ignores_red_identity_and_countered_trigger",
+        "test_cast_color_damage_rejects_creature_opponent_and_uncast_copy",
+        "test_cast_color_damage_rejects_malformed_occurrences",
+        "test_noncreature_cast_color_damage_source_and_dependencies",
+        "test_spell_color_damage_profile_denials"
+      ],
+      "official_rules": [
+        "119.3",
+        "120.2b",
+        "120.3a",
+        "120.8",
+        "202.2",
+        "601.2i",
+        "603.2",
+        "603.3a",
+        "608.2h"
+      ],
+      "positive_tests": [
+        "test_cast_color_damage_each_distinct_color_and_zero",
+        "test_cast_color_damage_live_and_last_known"
+      ],
+      "privacy_tests": [
+        "test_cast_color_damage_departure_and_privacy"
+      ],
+      "replay_tests": [
+        "test_cast_color_damage_batch_rollback",
+        "test_cast_color_damage_departure_and_privacy",
+        "test_cast_color_damage_live_and_last_known"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "implemented",
+      "supported_profiles": [
+        "commander_review"
+      ],
+      "version": 2
     },
     {
       "applicability": {
@@ -48566,6 +48715,110 @@
         "commander_review"
       ],
       "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Damage to a permanent, noncombat damage and uncommitted damage",
+          "Targeting, a different chooser, additional payments and conditional or reordered token creation"
+        ],
+        "inputs": [
+          "One original source's committed positive combat damage to a player",
+          "That player's current artifacts and the original trigger controller"
+        ],
+        "outputs": [
+          "Only the damaged player chooses an artifact to sacrifice if possible. After the instruction the trigger controller creates one Treasure, including when no artifact is available."
+        ],
+        "summary": "On positive combat damage to one player, that player sacrifices one artifact if possible. Independently create one Treasure for the trigger controller after the choice."
+      },
+      "blockers": [
+        "Pending independent verification of the separate executable owner on both selected catalogs."
+      ],
+      "dependencies": [
+        "choice.affected_player.fixed_sacrifice",
+        "mana.activated.fixed_output",
+        "resolution.event_player.fixed_sacrifice",
+        "token.creation.fixed_definition",
+        "trigger.effect.fixed_event",
+        "trigger.event.normalized_damage",
+        "trigger.placement.apnap",
+        "zone.change.destination_replacement"
+      ],
+      "dependency_fail_closed_rationale": "Verified single dependency withdrawals and direct runtime refusals remain pending for this version.",
+      "dependency_fail_closed_status": "not_run",
+      "id": "trigger.combat_damage.player_sacrifice_artifact_treasure.ordered",
+      "implementation_components": [
+        "quorune.compiler.early_typed_event_nodes._combat_artifact_result_node",
+        "quorune.compiler.program_generation._is_closed_effect_program",
+        "quorune.fixed_token_production.treasure_token_effect",
+        "quorune.rules.affected_player_sacrifice_capability_shapes._ordinary_sacrifice_node_capabilities",
+        "quorune.rules.combat_defending_players.combat_defending_player_runtime_dependencies",
+        "quorune.rules.defending_artifact_damage.bind_combat_sacrifice",
+        "quorune.rules.defending_artifact_damage.bind_damage",
+        "quorune.rules.defending_artifact_damage.combat_artifact_dependencies",
+        "quorune.rules.defending_artifact_damage.runtime_dependencies",
+        "quorune.rules.defending_artifact_damage.sacrifice_and_treasure",
+        "quorune.rules.event_player_choice_shapes.event_player_sacrifice_node_capabilities",
+        "quorune.rules.event_player_result_shapes._damaged_player_artifact_observation",
+        "quorune.rules.event_player_result_shapes.damaged_player_artifact_treasure_condition",
+        "quorune.rules.event_player_result_shapes.damaged_player_artifact_treasure_context",
+        "quorune.rules.token_creation_capability_shapes.fixed_token_creation_node_capabilities",
+        "quorune.semantic_runtime.stack_effect_binding._bind_trailing_resolution_results",
+        "quorune.trigger_processing.trigger_occurrence_observations"
+      ],
+      "implementation_mutation_rationale": "The typed implementation requires fresh owner-specific mutation evidence.",
+      "implementation_mutation_status": "not_run",
+      "interaction_tests": [
+        "test_combat_artifact_choice_order_privacy_and_expiry",
+        "test_combat_artifact_trample_and_empty_sacrifice",
+        "test_combat_artifact_unblocked_treasure_activation_is_single_use"
+      ],
+      "multiplayer_tests": [
+        "test_combat_artifact_choice_order_privacy_and_expiry"
+      ],
+      "negative_tests": [
+        "test_combat_artifact_original_and_dependency_withdrawal",
+        "test_combat_artifact_planeswalker_is_not_a_damaged_player",
+        "test_combat_artifact_profile_denials",
+        "test_combat_artifact_rejects_mutated_trigger_and_effect_order",
+        "test_combat_artifact_verified_trigger_withdrawals",
+        "test_combat_sacrifice_cannot_fall_back_after_losing_its_owner"
+      ],
+      "official_rules": [
+        "101.3",
+        "111.10a",
+        "111.4",
+        "120.2a",
+        "603.2",
+        "603.3a",
+        "608.2c",
+        "701.21a"
+      ],
+      "positive_tests": [
+        "test_combat_artifact_choice_order_privacy_and_expiry",
+        "test_combat_artifact_trample_and_empty_sacrifice"
+      ],
+      "privacy_tests": [
+        "test_combat_artifact_choice_order_privacy_and_expiry"
+      ],
+      "replay_tests": [
+        "test_combat_artifact_choice_order_privacy_and_expiry",
+        "test_combat_artifact_planeswalker_is_not_a_damaged_player",
+        "test_combat_artifact_trample_and_empty_sacrifice"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "implemented",
+      "supported_profiles": [
+        "commander_review"
+      ],
+      "version": 2
     },
     {
       "applicability": {
@@ -73069,80 +73322,6 @@
         "test_p2_wire_b45_all_cards_exact_with_caps",
         "test_p2_wire_b45_preserves_already_exact_nodes",
         "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_63_all_cards_exact_with_caps, test_p2_wire_sa_63_fail_closed_without_caps_or_none, test_p2_wire_sa_63_rulings_angelic_aberration."
-        ],
-        "summary": "Hub-verified P2 wiring capability trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens (P2_wire_sa_63_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "combat.attack.vigilance",
-        "combat.block.flying",
-        "token.creation.fixed_definition",
-        "trigger.event.normalized_zone_change",
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (combat.attack.vigilance, combat.block.flying, token.creation.fixed_definition, trigger.event.normalized_zone_change, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_63_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_57_70",
-        "quorune.rules.p2_sa_63.is_angelic_aberration_sacrifice_eligible",
-        "quorune.rules.p2_sa_63.resolve_angelic_aberration_etb"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_63_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_sa_63_rulings_angelic_aberration"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_sa_63_rulings_angelic_aberration"
-      ],
-      "negative_tests": [
-        "test_p2_wire_sa_63_fail_closed_without_caps_or_none"
-      ],
-      "official_rules": [
-        "603.2",
-        "701.21a",
-        "111.1",
-        "208.4",
-        "208.4b"
-      ],
-      "positive_tests": [
-        "test_p2_wire_sa_63_all_cards_exact_with_caps",
-        "test_p2_wire_sa_63_rulings_angelic_aberration"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_sa_63_fail_closed_without_caps_or_none"
-      ],
-      "replay_tests": [
-        "test_p2_wire_sa_63_all_cards_exact_with_caps",
-        "test_p2_wire_sa_63_rulings_angelic_aberration"
       ],
       "required_evidence": [
         "positive",

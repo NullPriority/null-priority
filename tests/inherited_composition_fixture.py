@@ -53,6 +53,60 @@ class InheritedNativeFixture:
 
     tearDownClass = native_database_teardown()
 
+    def assert_review_trigger_scope(self, name, specialists):
+        """Require exact review bindings and named denials after a profile change."""
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.oracle_ir import compile_oracle_card, register_generated_programs
+        from quorune.semantics import SemanticRegistry
+
+        record = self.db.lookup(name, fuzzy=False)
+        admitted = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", admitted.status, admitted.material_residuals)
+        semantics = SemanticRegistry()
+        register_generated_programs(
+            self.db, semantics, (record,), capability_registry=self.registry,
+            capability_profile="commander_review", promote_exact_trigger_programs=True,
+        )
+        programs = semantics.programs_for_oracle(record.oracle_id)
+        for node_id, owner in specialists.items():
+            program, = [p for p in programs if p.ability_id == "trigger:" + node_id]
+            self.assertIn(owner, program.capability_dependencies)
+            self.assertEqual("trusted", program.trust_level)
+            self.assertFalse(program.requires_arbiter)
+            positive = bind_semantic_program_runtime(
+                program, capability_registry=self.registry, profile="commander_review",
+            )
+            self.assertTrue(positive["strict"], positive["blockers"])
+            for profile in ("traditional", "commander_duel"):
+                refused = compile_oracle_card(record, capability_registry=self.registry, capability_profile=profile)
+                node, = [n for n in refused.faces[0].nodes if n.node_id == node_id]
+                self.assertTrue(node.exact)
+                self.assertFalse(node.lowerable)
+                self.assertIn("requires_effect_lowering", node.runtime_coverage)
+                self.assertNotIn(owner, node.capability_dependencies)
+                closure = self.registry.closure(program.capability_dependencies, profile=profile)
+                self.assertIn(f"profile:{owner}:{profile}", closure.blockers)
+                self.assertFalse(closure.trusted)
+                with self.assertRaisesRegex(
+                    ValueError, "Trusted semantics require a trusted unblocked capability closure",
+                ):
+                    replace(program, capability_closure=closure.to_dict())
+                stale = bind_semantic_program_runtime(
+                    program, capability_registry=self.registry, profile=profile,
+                )
+                self.assertFalse(stale["strict"])
+                self.assertIn("capability:closure_binding_mismatch", stale["blockers"])
+                self.assertIn("capability:closure_untrusted", stale["blockers"])
+                denied = bind_semantic_program_runtime(
+                    replace(program, trust_level="provisional", requires_arbiter=True,
+                            capability_closure=closure.to_dict()),
+                    capability_registry=self.registry, profile=profile,
+                )
+                self.assertFalse(denied["strict"])
+                self.assertIn("capability:closure_untrusted", denied["blockers"])
+                self.assertNotIn("capability:closure_binding_mismatch", denied["blockers"])
+
     def assert_requires_capability(self, oracle_id, capability):
         """Check exact compilation, then remove just the named capability and recompile."""
         from quorune.oracle_ir import compile_oracle_card
@@ -141,3 +195,31 @@ class InheritedNativeFixture:
         command={'action_id':'choose','targets':list(refs)};before=authoritative_state_hash(session.state)
         foreign='D' if seat!='D' else 'C';self.assertFalse(session.act('pilot:'+foreign,command).ok);self.assertEqual(before,authoritative_state_hash(session.state))
         result=session.act('pilot:'+seat,command);self.assertTrue(result.ok,result.summary)
+
+
+class SelectedCatalogFixture(InheritedNativeFixture):
+    """Switch only the requesting test instance. Older synthetic scenes keep their own class DB."""
+
+    def use_selected_catalog(self):
+        from common import resolve_pinned_card_db
+
+        if self.db is type(self).db:
+            self.db = CardDatabase(resolve_pinned_card_db())
+            self.addCleanup(self.db.close)
+            self.deck = DeckDefinition(
+                "Selected catalog", [DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
+                                     DeckEntry("Plains", 30)], ["Isamaru, Hound of Konda"],
+            )
+        self.assertTrue(self.db.path.samefile(resolve_pinned_card_db()))
+
+    def session(self, seed):
+        game = super().session(seed)
+        self.assertIs(game.engine.card_db, self.db)
+        return game
+
+    def replay(self, session, *, load=False):
+        self.assertIs(session.engine.card_db, self.db)
+        restored = super().replay(session, load=load)
+        if load:
+            self.assertIs(restored.engine.card_db, self.db)
+        return restored

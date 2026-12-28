@@ -28,7 +28,7 @@ PROFILE = "commander_review"
 class GenerousPlundererTests(InheritedNativeFixture, unittest.TestCase):
     setUpClass = native_database_setup(
         filename="generous-plunderer.sqlite3",
-        sources=("generous-plunderer-cards.json",),
+        sources=("generous-plunderer-cards.json", "precons-finish-cards.json", "fixed-direct-phasing-cards.json"),
         deck_name="Generous Plunderer native Commander",
         commander="Sliver Hivelord",
     )
@@ -198,6 +198,48 @@ class GenerousPlundererTests(InheritedNativeFixture, unittest.TestCase):
                     counter = "defense" if mode == "battle" else "loyalty"
                     self.assertEqual(6 if mode == "battle" else 4, game.state.cards[attacked.object_id].counters[counter])
                 self.private_replay(game, hidden)
+
+    def test_reselected_defender_after_source_leaves_combat(self):
+        for index, removal in enumerate(("Cloudshift", "Reality Ripple", "Unsummon")):
+            with self.subTest(removal=removal):
+                game = self.session(50850700 + index)
+                source = self.add(game.engine, CARD)
+                source.acquired_control_turn_count = -1
+                original = source.logical_object_id
+                signpost = self.add(game.engine, "Misleading Signpost", seat="B", zone="hand")
+                response = self.add(game.engine, removal, seat="A", zone="hand")
+                self.add(game.engine, "Sol Ring", seat="C")
+                self.add(game.engine, "Ornithopter", seat="C")
+                self.add(game.engine, "Plains", seat="A")
+                self.add(game.engine, "Island", seat="A", ref="plunderer-blue")
+                for n in range(3):
+                    self.add(game.engine, "Island", seat="B", ref=f"signpost-blue-{n}")
+                scenario.prepare_checkpoint(self, game, source, signpost, response)
+                self.attack(game, [(source, "B")])
+                self.cast(game, "B", signpost)
+                self.assertEqual("semantic.target", self.resolve(game).kind)
+                scenario.accepted_action(self, game.act, "pilot:B", {
+                    "action_id": "choose", "targets": [source.ref],
+                })
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "choice": "C"})
+                self.assertEqual("C", game.state.combat.attackers[source.object_id])
+                self.cast(game, "A", response, [source.ref])
+                self.resolve_top(game)
+                game = self.replay(game, load=True)
+                current = game.state.cards[source.object_id]
+                self.assertNotIn(source.object_id, game.state.combat.attackers)
+                self.assertEqual("hand" if removal == "Unsummon" else "battlefield", current.zone)
+                self.assertEqual(removal == "Reality Ripple", current.phased_out)
+                if removal == "Cloudshift":
+                    self.assertNotEqual(original, current.logical_object_id)
+                last = game.state.combat.last_attacks[source.object_id]
+                self.assertEqual((original, "C"), (last["attacker"], last["defending_player"]))
+                trigger, = game.state.stack
+                self.assertEqual("B", trigger.context["defending_player"])
+                self.resolve_top(game)
+                self.assertEqual([40, 40, 38, 40], [game.state.players[s].life for s in "ABCD"])
+                self.replay(game, load=True)
 
     def test_actual_zero_count_and_departed_defender_do_not_deal_damage(self):
         for departed in (False, True):

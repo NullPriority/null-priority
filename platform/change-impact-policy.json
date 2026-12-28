@@ -37513,6 +37513,22 @@
       ]
     },
     {
+      "id": "original-cast-spell-color-results",
+      "patterns": [
+        "quorune/compiler/cast_spell_color_counter_nodes.py",
+        "quorune/rules/cast_spell_color_counters.py",
+        "quorune/trigger_discovery.py",
+        "quorune/semantic_runtime/stack_effect_binding.py",
+        "tests/test_legendary_cast_counter_cohort.py",
+        "tests/test_p2_wire_sa_19.py"
+      ],
+      "test_modules": [
+        "test_legendary_cast_counter_cohort",
+        "test_noncreature_cast_damage",
+        "test_p2_wire_sa_19"
+      ]
+    },
+    {
       "id": "captured-legendary-cast-counter-keyword",
       "patterns": [
         "quorune/rules/captured_counter_keyword_grant.py",
@@ -39707,6 +39723,10 @@
       "id": "declared-attack-group-stats",
       "patterns": [
         "quorune/compiler/attack_event_results.py",
+        "quorune/compiler/early_typed_event_nodes.py",
+        "quorune/compiler/qualified_attack_batches.py",
+        "quorune/compiler/p2_wire_specs/sa_15_28.json",
+        "quorune/rules/attacked_player_life.py",
         "quorune/compiler/trigger_runtime_coverage.py",
         "quorune/effect_runtime/characteristic_version_dispatch.py",
         "quorune/rules/attack_batches.py",
@@ -39716,7 +39736,8 @@
         "tests/test_declared_attack_group_stats.py"
       ],
       "test_modules": [
-        "test_declared_attack_group_stats"
+        "test_declared_attack_group_stats",
+        "test_p2_wire_sa_26"
       ]
     },
     {

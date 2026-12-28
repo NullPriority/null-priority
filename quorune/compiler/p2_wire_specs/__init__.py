@@ -8,6 +8,7 @@ and ``rewrite_residual_nodes``.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from dataclasses import replace
 import json
 from pathlib import Path
 from typing import Any
@@ -27,6 +28,7 @@ _HANDLER_OPTIONAL = frozenset(
     {
         "expected_node_count",
         "require_all_specs_matched",
+        "recognition_profiles",
         "require_siblings_exact",
         "source",
     }
@@ -417,6 +419,13 @@ def _load_spec_file(
             require_siblings_exact=require_siblings_exact,
             require_all_specs_matched=require_all_specs_matched,
         )
+        if "recognition_profiles" in h_obj:
+            profiles = _require_str_list(
+                h_obj["recognition_profiles"], context=f"{h_ctx}.recognition_profiles", require_non_empty=True,
+            )
+            if any(s.lowerable or not s.effects or s.handlers or "handlers" in s.preserve_fields for s in specs):
+                raise ValueError(f"{h_ctx}: profile-limited recognition requires nonlowerable effects")
+            handler = replace(handler, recognition_profiles=profiles)
         seen_handler_ids[handler_id] = source
         seen_card_names[card_name] = source
         seen_face_names[face_name] = source
