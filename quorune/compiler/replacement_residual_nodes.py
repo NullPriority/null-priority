@@ -60,8 +60,18 @@ def unowned_replacement_node(*,node_id,line,material_line,span,source_name,
 
         if chosen_controller_damage_redirection_template(line) or targeted_controller_damage_redirection_template(line):
             return None
-    if spell and printed_bargain_spec(record) is not None and compile_effect(material_line,card_name=source_name,bargain_available=True)[0] in {'linked-bargain-same-target-v1','linked-bargain-procedure-replacement-v1'}:
-        return None
+    if spell and printed_bargain_spec(record) is not None:
+        from .declared_effect_amounts import declared_spell_effect_compiler
+
+        # Probe with the same printed casting declarations as the spell node.
+        declared = declared_spell_effect_compiler(
+            record, is_spell=True, oracle_text=oracle_text, compile_effect=compile_effect,
+            face_name=source_name if record.faces else None,
+        )
+        if declared(material_line, card_name=source_name)[0] in {
+            "linked-bargain-same-target-v1", "linked-bargain-procedure-replacement-v1",
+        }:
+            return None
     if spell and "revolt" in material_line.casefold():
         from ..rules.revolt_destruction import TEMPLATE, revolt_destruction_node_capabilities
 

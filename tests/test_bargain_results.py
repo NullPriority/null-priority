@@ -40,10 +40,14 @@ class StonesplitterBoltTests(fixtures.BargainFixture, unittest.TestCase):
         ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile=profile)
         self.assertEqual("exact", ir.status, ir.material_residuals)
         for altered in (replace(card, mana_cost="{1}{R}"),
+                        replace(card, oracle_text=card.oracle_text.replace("Stonesplitter Bolt deals", "Another spell deals")),
                         replace(card, oracle_text=card.oracle_text.replace("that permanent", "that player")),
                         replace(card, oracle_text=card.oracle_text.replace("twice X", "three times X"))):
             other = compile_oracle_card(altered, capability_registry=self.registry, capability_profile=profile)
             self.assertNotEqual("exact", other.status)
+            self.assertTrue(any(residual.kind == "replacement_effect" and
+                                residual.text == altered.oracle_text.splitlines()[1]
+                                for residual in other.material_residuals))
         binding, semantics = register_card_record(self.db, self.registry, card)
         self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
         program, = [p for p in semantics.programs_for_oracle(card.oracle_id) if p.event == "resolve"]
