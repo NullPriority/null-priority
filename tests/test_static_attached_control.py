@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 from types import SimpleNamespace
 
-from common import ROOT, resolve_pinned_card_db
+from common import ROOT
 from inherited_composition_fixture import SelectedCatalogFixture
 import scenario_protocol_fixture as scenario
 from quorune.card_programs import bind_card_program_runtime
@@ -21,7 +21,7 @@ from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
-from native_database_fixture import native_database_teardown, finish_bound_native_database, finish_native_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 from tests.engine_card_fixture_support import bind_witness_methods
 
 
@@ -301,14 +301,8 @@ class StaticAttachedControlRuntimeTests(unittest.TestCase):
 
 
 class TypedAttachedControlTests(SelectedCatalogFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        finish_native_database(cls, resolve_pinned_card_db(), deck_name="Typed Aura control")
-
-    tearDownClass = native_database_teardown(temporary_attribute=None)
-
     def setUp(self):
-        self.assertTrue(self.db.path.samefile(resolve_pinned_card_db()))
+        self.use_selected_catalog()
 
     def test_artifact_creature_control_has_two_exact_clauses(self):
         card = self.db.lookup("Domineer", fuzzy=False)
