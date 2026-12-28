@@ -1,16 +1,17 @@
 """Source-self entry-counter shape and admission authority."""
 from .rdup_5_common import is_closed_node_capabilities_program
 from ..source_self_entry_counter_model import (
-    FIELD, MECHANIC, DEPENDENCIES, source_self_entry_counter_from_effect,
+    FIELD, MECHANIC, source_self_entry_counter_payload_dependencies,
 )
 
 
 def source_self_entry_counter_node_capabilities(*, effects, target_schema, mechanic_ids):
     if len(effects) != 1 or target_schema is not None or MECHANIC not in mechanic_ids:
         return ()
-    try:source_self_entry_counter_from_effect(effects[0])
-    except (ValueError, TypeError, KeyError):return ()
-    return DEPENDENCIES
+    try:
+        return source_self_entry_counter_payload_dependencies(effects[0])
+    except (ValueError, TypeError, KeyError):
+        return ()
 
 
 def source_self_entry_counter_runtime_dependencies(program):
@@ -28,8 +29,7 @@ def source_self_entry_counter_runtime_dependencies(program):
     from ..card_programs.admission import program_has_complete_card_program_admission
     if not program_has_complete_card_program_admission(program):
         raise ValueError('Source entry counters require complete original-card admission')
-    source_self_entry_counter_from_effect(program.effects[0])
-    return DEPENDENCIES
+    return source_self_entry_counter_payload_dependencies(program.effects[0])
 
 
 def is_closed_source_self_entry_counter_program(program):
