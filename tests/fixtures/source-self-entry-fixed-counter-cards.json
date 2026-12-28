@@ -1,55 +1,6 @@
 {
   "cards": [
     {
-      "oracle_id": "8b6d37a7-a88e-45dd-b45e-642a44caaf05",
-      "name": "Resurrected Cultist",
-      "mana_cost": "{2}{B}",
-      "cmc": 3,
-      "type_line": "Creature — Human Cleric",
-      "oracle_text": "Delirium — {2}{B}{B}: Return this card from your graveyard to the battlefield with a finality counter on it. Activate only if there are four or more card types among cards in your graveyard and only as a sorcery. (If a creature with a finality counter on it would die, exile it instead.)",
-      "power": "4",
-      "toughness": "1",
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "B"
-      ],
-      "color_identity": [
-        "B"
-      ],
-      "keywords": [
-        "Delirium"
-      ],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2024-09-27",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      }
-    },
-    {
       "oracle_id": "058dae67-807e-4542-ae51-f2b1216ffaed",
       "name": "Retrofitted Transmogrant",
       "mana_cost": "{B}",
@@ -570,30 +521,6 @@
   "fixture_kind": "public_exact-list_card_data",
   "source": "Pinned complete source-self entry-counter originals and controls",
   "rulings": [
-    {
-      "oracle_id": "8b6d37a7-a88e-45dd-b45e-642a44caaf05",
-      "published_at": "2024-09-20",
-      "source": "wotc",
-      "comment": "Finality counters don't stop permanents from going to zones other than the graveyard from the battlefield. For example, if a permanent with a finality counter on it would be put into its owner's hand from the battlefield, it does so normally."
-    },
-    {
-      "oracle_id": "8b6d37a7-a88e-45dd-b45e-642a44caaf05",
-      "published_at": "2024-09-20",
-      "source": "wotc",
-      "comment": "Multiple finality counters on a single permanent are redundant."
-    },
-    {
-      "oracle_id": "8b6d37a7-a88e-45dd-b45e-642a44caaf05",
-      "published_at": "2024-09-20",
-      "source": "wotc",
-      "comment": "Finality counters aren't keyword counters, and a finality counter doesn't give any abilities to the permanent it's on. If that permanent loses its abilities and then would go to a graveyard, it will still be exiled instead."
-    },
-    {
-      "oracle_id": "8b6d37a7-a88e-45dd-b45e-642a44caaf05",
-      "published_at": "2024-09-20",
-      "source": "wotc",
-      "comment": "Finality counters work on any permanent, not only creatures. If a permanent with a finality counter on it would be put into a graveyard from the battlefield, exile it instead."
-    },
     {
       "comment": "If a creature you control would enter the battlefield with a number of +1/+1 counters on it, it enters with that many plus one instead.",
       "oracle_id": "a1f3da21-af6d-450e-bf0b-985d158418e6",

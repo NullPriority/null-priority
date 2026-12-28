@@ -478,9 +478,10 @@ class DeliriumSelfEntryTests(SelectedCatalogFixture, unittest.TestCase):
 
     def test_exact_selected_source_and_binding_require_finality_and_activation(self):
         card = self.db.lookup('Resurrected Cultist', fuzzy=False)
-        fixture = json.loads((ROOT / 'tests/fixtures/source-self-entry-fixed-counter-cards.json').read_bytes())
+        fixture = json.loads((ROOT / 'tests/fixtures/activation-public-state-cards.json').read_bytes())
         expected, = (row for row in fixture['cards'] if row.get('name') == card.name)
         self.assertEqual('8b6d37a7-a88e-45dd-b45e-642a44caaf05', card.oracle_id)
+        self.assertEqual('not_legal', expected['legalities']['future'])
         self.assertEqual(expected, _card_payload(card))
         rulings = [row for row in fixture['rulings'] if row['oracle_id'] == card.oracle_id]
         self.assertEqual(4, len(rulings))
