@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, resolve_pinned_card_db
+from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture, SelectedCatalogFixture
 from public_state_action_support import PublicStateActionFixture
 from runtime_assertion_support import assert_rejected_action_preserves_state_hash
@@ -456,14 +456,8 @@ class EmptyResourceUpkeepWinTests(SelectedCatalogFixture, unittest.TestCase):
     clear_initial_hand = PublicStateActionFixture.clear_initial_hand
     witnessed_match = MatchOutcomeRulesTests.witnessed_match
 
-    @classmethod
-    def setUpClass(cls):
-        native_fixture.finish_native_database(cls, resolve_pinned_card_db(), deck_name="Empty resources")
-
-    tearDownClass = native_fixture.native_database_teardown(temporary_attribute=None)
-
     def setUp(self):
-        self.assertTrue(self.db.path.samefile(resolve_pinned_card_db()))
+        self.use_selected_catalog()
 
     def test_empty_resources_require_the_exact_two_live_conditions(self):
         from quorune.replacement.immutable import thaw_value
