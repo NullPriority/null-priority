@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-"""Source-incarnation maintenance on entry or a fixed turn step."""
+"""Source-incarnation maintenance on entry, combat declarations or a fixed turn step."""
 
 from dataclasses import dataclass
 from . import regex_working_set as re
@@ -26,7 +26,7 @@ from .public_history_conditions import fixed_public_history_condition
 
 _STEP = re.compile(r"At the beginning of (?P<step>your upkeep|your end step|each upkeep|the end step), (?P<body>.+)", re.I)
 _ENTRY = re.compile(r"When (?P<subject>.+?) enters, (?P<body>.+)", re.I)
-_ATTACKS_OR_BLOCKS = re.compile(r"Whenever (?P<subject>.+?) attacks or blocks, (?P<body>.+)", re.I)
+_COMBAT = re.compile(r"Whenever (?P<subject>.+?) attacks(?P<blocks> or blocks)?, (?P<body>.+)", re.I)
 _CONDITIONAL_BODY = re.compile(r"if (?P<condition>[^,]+), (?P<body>sacrifice .+)", re.I)
 _BODY = re.compile(r"sacrifice (?P<subject>.+?)(?: unless you (?P<payment>.+?))?\.?$", re.I)
 _UPKEEP_TAP = re.compile(r"tap this creature unless you (?P<payment>pay [1-9][0-9]* life)\.?$", re.I)
@@ -47,14 +47,14 @@ def source_maintenance_template(text: str, *, card_name: str) -> SourceMaintenan
     stripped = text.strip()
     step = _STEP.fullmatch(stripped)
     entry = _ENTRY.fullmatch(stripped) if step is None else None
-    attacks_or_blocks = _ATTACKS_OR_BLOCKS.fullmatch(stripped) if (step is None and entry is None) else None
-    match = step or entry or attacks_or_blocks
+    combat = _COMBAT.fullmatch(stripped) if step is None and entry is None else None
+    match = step or entry or combat
     if match is None:
         return None
     reference = SourceReferenceSpec(card_name)
     def is_source(subject: str) -> bool:
         return source_self_permanent_type(subject) is not None or reference.matches(subject)
-    if (entry is not None or attacks_or_blocks is not None) and not is_source(match["subject"]):
+    if (entry is not None or combat is not None) and not is_source(match["subject"]):
         return None
     body_text = match["body"]
     if step is not None and step["step"].casefold() == "your upkeep":
@@ -80,10 +80,13 @@ def source_maintenance_template(text: str, *, card_name: str) -> SourceMaintenan
     body = _BODY.fullmatch(body_text)
     if body is None or not (
         is_source(body["subject"])
-        or (entry is not None or attacks_or_blocks is not None) and body["subject"].casefold() == "it"
+        or (entry is not None or combat is not None) and body["subject"].casefold() == "it"
     ):
         return None
     payment_text = body["payment"]
+    attack_only = combat is not None and not combat["blocks"]
+    if attack_only and not (payment_text or "").casefold().startswith("sacrifice "):
+        return None
     if entry is not None and payment_text is not None and payment_text.casefold() == "tap an untapped permanent you control":
         payment = FixedEffectPaymentSpec("tap", schema_version=ENTRY_PERMANENT_TAP_PAYMENT_VERSION,
             predicate=ObjectQuerySpec(zones=("battlefield",), controller="$controller", tapped=False))
@@ -94,7 +97,12 @@ def source_maintenance_template(text: str, *, card_name: str) -> SourceMaintenan
     spec = SourceMaintenanceSpec(payment)
     if entry is not None:
         return SourceMaintenanceTemplate(spec, "permanent.enter.self", None)
-    if attacks_or_blocks is not None:
+    if attack_only:
+        return SourceMaintenanceTemplate(
+            spec, "creature.attacks", {"field": "card", "op": "eq", "value": "$source.ref"},
+            extra_mechanics=("trigger-event-normalized-public-action",),
+        )
+    if combat is not None:
         return SourceMaintenanceTemplate(
             spec,
             "creature.attacks",
