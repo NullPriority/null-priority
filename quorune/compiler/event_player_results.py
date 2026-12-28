@@ -507,6 +507,14 @@ def fixed_event_player_damage_result(binding,body,*,effect_template,card_name):
         return hand_count
     if creatures := defending_creature_damage_result(binding, body):
         return creatures
+    if binding.event.value == "damage.dealt.self" and binding.active_zone == "battlefield" and body == binding.body:
+        from ..rules.event_player_targets import is_source_combat_damage_player_binding
+        from ..rules.combat_player_creature_damage import combat_player_creature_damage_effect
+
+        fixed = re.fullmatch(r"It deals ([1-9][0-9]*) damage to each creature that player controls\.", body.strip(), re.I)
+        if fixed and is_source_combat_damage_player_binding(binding.event.value, binding.event_condition):
+            return ("fixed-combat-player-creature-damage-v1",
+                    (combat_player_creature_damage_effect(int(fixed[1])),), None, ("cr-120-damage",)), False
     match=re.fullmatch(r"(?P<prefix>.+? deals .+? to )(?P<subject>that player|them|defending player|that "
                        r"(?P<kind>artifact|creature|enchantment|land|permanent)['’]s controller)\.?",body,re.I)
     if match is None:return None

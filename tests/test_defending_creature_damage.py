@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from inherited_composition_fixture import InheritedNativeFixture
+from inherited_composition_fixture import InheritedNativeFixture, SelectedCatalogFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -393,17 +393,19 @@ class DefendingCreatureDamageTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertEqual(name != NAMES[0], admitted["strict_capability_ready"], (name, admitted["blockers"]))
 
 
-class CombatPlayerCreatureDamageTests(InheritedNativeFixture, unittest.TestCase):
+class CombatPlayerCreatureDamageTests(SelectedCatalogFixture, unittest.TestCase):
     setUpClass = native_database_setup(
         filename="combat-player-creature-damage.sqlite3",
         sources=("combat-player-creature-damage-cards.json",),
         deck_name="The damaged player's current creatures",
     )
 
-    def position(self, seed):
+    def position(self, seed, name=None):
+        if name is not None:
+            self.use_selected_catalog()
         game = self.session(seed)
         game.state.config.semantic_policy = "trusted_only"
-        source = self.add(game.engine, "Balefire Dragon")
+        source = self.add(game.engine, name or "Balefire Dragon")
         source.acquired_control_turn_count = -1
         self.assert_closed(game, source)
         self.assertIn("flying", game.engine._combat_keywords(source))
@@ -437,6 +439,121 @@ class CombatPlayerCreatureDamageTests(InheritedNativeFixture, unittest.TestCase)
         self.assertTrue(all(event["combat"] is False and event["source_logical_object_id"] == incarnation
                             and event["source_object_id"] == source.object_id for event in events))
         return {event["target"]: event["amount"] for event in events}
+
+    def test_fixed_combat_result_binds_only_complete_positive_damage(self):
+        game, source = self.position(92805505, "Shockmaw Dragon")
+        card = self.db.lookup(source.printed_name)
+        self.assertEqual("e0754b8e-fd3c-4207-9031-a6323e1b66d5", card.oracle_id)
+        for options in ({}, {"capability_profile": PROFILE}):
+            ir = compile_oracle_card(card, capability_registry=self.registry, **options)
+            self.assertEqual("exact", ir.status)
+            self.assertFalse(ir.material_residuals)
+        program, = (p for p in game.engine.semantics.programs_for_oracle(card.oracle_id)
+                    if COMBAT_PLAYER_CREATURE_DAMAGE_CAPABILITY in p.capability_dependencies)
+        effect, = program.effects
+        self.assertEqual(1, effect["amount"])
+        self.assertTrue(bind_semantic_program_runtime(
+            program, capability_registry=self.registry, profile=PROFILE)["strict"])
+        for invalid in (True, 0, -1, "1", "$context.assigned_amount"):
+            changed = replace(program, effects=[{**effect, "amount": invalid}])
+            self.assertFalse(bind_semantic_program_runtime(
+                changed, capability_registry=self.registry, profile=PROFILE)["strict"])
+        for altered in ("each creature that player controls twice", "each other creature that player controls"):
+            row = replace(card, oracle_text=card.oracle_text.replace("each creature that player controls", altered))
+            self.assertTrue(compile_oracle_card(row, capability_registry=self.registry).material_residuals)
+
+    def test_dragon_cast_pays_six_and_cannot_attack_immediately(self):
+        self.use_selected_catalog()
+        game = self.session(92805506)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Shockmaw Dragon", zone="hand")
+        lands = [self.add(game.engine, "Mountain", ref=f"dragon-mountain-{i}") for i in range(6)]
+        ready = self.add(game.engine, "Grizzly Bears")
+        ready.acquired_control_turn_count = -1
+        scenario.prepare_checkpoint(self, game, source)
+        self.cast_for(game, "A", source)
+        self.assertTrue(all(game.state.cards[land.object_id].tapped for land in lands))
+        self.assertEqual("stack", game.state.cards[source.object_id].zone)
+        self.resolve_top(game)
+        body = game.state.cards[source.object_id]
+        self.assertEqual("battlefield", body.zone)
+        self.assertIn("flying", game.engine._combat_keywords(body))
+        self.until(game, lambda s: s.state.pending_decision.kind == "combat.attackers")
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", {"action_id": "attack", "attackers": {body.ref: "B"}}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.attack(game, [(ready, "B")])
+        self.end_blocks(game)
+        self.assertEqual(38, game.state.players["B"].life)
+        self.assertEqual(0, self.trigger_count(game, body))
+        self.replay(game, load=True)
+
+    def test_flying_combat_blocker_legality_and_nonplayer_damage(self):
+        game, source = self.position(92805507, "Shockmaw Dragon")
+        ground = self.add(game.engine, "Grizzly Bears", seat="B")
+        flyer = self.add(game.engine, "Shockmaw Dragon", seat="B", ref="opposing-flyer")
+        scenario.prepare_checkpoint(self, game, flyer)
+        self.attack(game, [(source, "B")])
+        self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", {"action_id": "block", "blocks": {ground.ref: source.ref}}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "block", "blocks": {flyer.ref: source.ref}})
+        self.end_blocks(game)
+        self.assertEqual(40, game.state.players["B"].life)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[flyer.object_id].zone)
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.replay(game, load=True)
+
+    def test_fixed_hit_uses_one_live_set_after_control_change_and_source_departure(self):
+        game, source = self.position(92805508, "Shockmaw Dragon")
+        wall = self.add(game.engine, "Wall of Omens", seat="B")
+        bear = self.add(game.engine, "Grizzly Bears", seat="B", ref="hit-bear")
+        stolen = self.add(game.engine, "Grizzly Bears", seat="B", ref="taken-bear")
+        foreign = self.add(game.engine, "Wall of Omens", seat="C", ref="foreign-wall")
+        hidden = self.add(game.engine, "Fog", seat="D", zone="hand")
+        theft = self.add(game.engine, "Word of Seizing", zone="hand")
+        bounce = self.add(game.engine, "Unsummon", seat="C", zone="hand")
+        self.add(game.engine, "Island", seat="C")
+        for i in range(5):
+            self.add(game.engine, "Mountain", ref=f"fixed-theft-{i}")
+        incarnation = source.logical_object_id
+        scenario.prepare_checkpoint(self, game, theft, bounce)
+        self.attack(game, [(source, "B")])
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.end_blocks(game)
+        self.assertEqual(36, game.state.players["B"].life)
+        self.assertEqual(1, len(game.state.stack))
+        trigger = self.trigger(game, source, 4)
+        from quorune.rules.combat_player_creature_damage import (
+            combat_player_creature_damage_effect, validate_combat_player_creature_damage_occurrence,
+        )
+        resolving = replace(trigger, context={**trigger.context, "currently_resolving": True})
+        before = authoritative_state_hash(game.state)
+        for forged in (combat_player_creature_damage_effect(), combat_player_creature_damage_effect(4)):
+            with self.assertRaisesRegex(ValueError, "changed its amount operand"):
+                validate_combat_player_creature_damage_occurrence(game.engine, forged, resolving)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.cast_for(game, "A", theft, [stolen.ref])
+        self.resolve_top(game)
+        self.assertEqual("A", game.state.cards[stolen.object_id].controller)
+        self.cast_for(game, "C", bounce, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        self.assertEqual(incarnation, self.trigger(game, source, 4).context["source_damage_snapshot"]["logical_object_id"])
+        self.assertFalse(any(game.state.cards[c.object_id].marked_damage for c in (wall, bear, stolen, foreign)))
+        for seat in "ABC":
+            packet = json.dumps(game.packet("pilot:" + seat, full=True))
+            self.assertNotIn(hidden.ref, packet)
+            self.assertNotIn(hidden.object_id, packet)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({wall.ref: 1, bear.ref: 1}, self.damage_set(game, source, incarnation, 1))
+        self.assertEqual((1, 1, 0, 0), tuple(game.state.cards[c.object_id].marked_damage
+                                            for c in (wall, bear, stolen, foreign)))
+        self.assertEqual(36, game.state.players["B"].life)
+        self.replay(game, load=True)
 
     def test_balefire_uses_committed_partial_damage_and_live_control_after_source_departure(self):
         game, source = self.position(92805501)
@@ -483,7 +600,12 @@ class CombatPlayerCreatureDamageTests(InheritedNativeFixture, unittest.TestCase)
         self.replay(game, load=True)
 
     def test_balefire_affected_player_orders_one_recipient_without_splitting_the_set(self):
-        game, source = self.position(92805502)
+        for name, hit, assigned, after_shield in ((None, 6, 6, 4), ("Shockmaw Dragon", 4, 1, 0)):
+            with self.subTest(name=name, assigned=assigned):
+                self.check_ordered_prevention(name, hit, assigned, after_shield)
+
+    def check_ordered_prevention(self, name, hit, assigned, after_shield):
+        game, source = self.position(92805502, name)
         covered = self.add(game.engine, "Wall of Omens", seat="B", ref="balefire-warded-wall")
         full = self.add(game.engine, "Wall of Omens", seat="B", ref="balefire-full-damage-wall")
         shield = self.add(game.engine, "Mending Hands", seat="B", zone="hand")
@@ -498,8 +620,8 @@ class CombatPlayerCreatureDamageTests(InheritedNativeFixture, unittest.TestCase)
         scenario.prepare_checkpoint(self, game)
         self.attack(game, [(source, "B")])
         self.end_blocks(game)
-        self.trigger(game, source, 6)
-        self.assertEqual(34, game.state.players["B"].life)
+        self.trigger(game, source, hit)
+        self.assertEqual(40 - hit, game.state.players["B"].life)
         self.cast_for(game, "A", furnace)
         self.resolve_top(game)
         self.cast_for(game, "B", shield, [covered.ref])
@@ -517,12 +639,18 @@ class CombatPlayerCreatureDamageTests(InheritedNativeFixture, unittest.TestCase)
         self.assertEqual(before, authoritative_state_hash(game.state))
         selected = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertIsNone(self.resolve(game))
-        self.assertEqual({covered.ref: 4, full.ref: 12}, self.damage_set(game, source, incarnation, 6))
-        self.assertEqual(34, game.state.players["B"].life)
+        self.assertEqual({covered.ref: after_shield, full.ref: assigned * 2},
+                         self.damage_set(game, source, incarnation, assigned))
+        self.assertEqual(40 - hit, game.state.players["B"].life)
         self.replay(game, load=True)
 
     def test_balefire_never_triggers_for_its_noncombat_or_fully_prevented_combat_damage(self):
-        game, source = self.position(92805503)
+        for name, power in ((None, 6), ("Shockmaw Dragon", 4)):
+            with self.subTest(name=name, power=power):
+                self.check_no_trigger(name, power)
+
+    def check_no_trigger(self, name, power):
+        game, source = self.position(92805503, name)
         ignition = self.add(game.engine, "Chandra's Ignition", zone="hand")
         fog = self.add(game.engine, "Fog", seat="B", zone="hand")
         defender = self.add(game.engine, "Wall of Omens", seat="B")
@@ -532,14 +660,14 @@ class CombatPlayerCreatureDamageTests(InheritedNativeFixture, unittest.TestCase)
         scenario.prepare_checkpoint(self, game, mana={"C": 3, "R": 2})
         self.cast_for(game, "A", ignition, [source.ref])
         self.assertIsNone(self.resolve(game))
-        self.assertEqual([40, 34, 34, 34], [game.state.players[p].life for p in "ABCD"])
+        self.assertEqual([40] + [40 - power] * 3, [game.state.players[p].life for p in "ABCD"])
         self.assertEqual("graveyard", game.state.cards[defender.object_id].zone)
         self.assertEqual(0, self.trigger_count(game, source))
         self.attack(game, [(source, "B")])
         self.cast_for(game, "B", fog)
         self.resolve_top(game)
         self.end_blocks(game)
-        self.assertEqual(34, game.state.players["B"].life)
+        self.assertEqual(40 - power, game.state.players["B"].life)
         self.assertEqual(0, self.trigger_count(game, source))
         self.replay(game, load=True)
 

@@ -26,9 +26,15 @@ _DEPENDENCIES = (
 )
 
 
-def combat_player_creature_damage_effect():
+def _valid_amount(amount):
+    return amount == COMBAT_DAMAGE_AMOUNT_REFERENCE or (type(amount) is int and amount > 0)
+
+
+def combat_player_creature_damage_effect(amount=COMBAT_DAMAGE_AMOUNT_REFERENCE):
+    if not _valid_amount(amount):
+        raise ValueError("Creature damage requires the committed hit or a positive fixed amount")
     return {
-        "op": "damage_fixed_set", "source": "$source", "amount": COMBAT_DAMAGE_AMOUNT_REFERENCE,
+        "op": "damage_fixed_set", "source": "$source", "amount": amount,
         **FixedDamageSetSpec((DamagedPlayerCreatureGroup(COMBAT_DAMAGE_PLAYER_REFERENCE),)).to_dict(),
     }
 
@@ -44,7 +50,10 @@ def uses_combat_player_creature_damage(effect):
 
 
 def combat_player_creature_damage_capabilities(effect, target_schema):
-    if target_schema is not None or thaw_value(effect) != combat_player_creature_damage_effect():
+    amount = effect.get("amount")
+    if not _valid_amount(amount):
+        return ()
+    if target_schema is not None or thaw_value(effect) != combat_player_creature_damage_effect(amount):
         return ()
     groups = effect["groups"]
     return _DEPENDENCIES if type(groups[0]["schema_version"]) is int else ()
@@ -83,7 +92,15 @@ def validate_combat_player_creature_damage_occurrence(host, effect, item):
         or type(amount) is not int or amount < 1
     ):
         raise ValueError("Combat player creature damage lost its committed source, player, or positive amount")
+    # A replacement resumes with a resolved number. Recover the amount operand
+    # from the queued ability, never from the current face or the resumed payload.
+    program = host.semantics.get(item.semantic_key)
+    if program is None or not combat_player_creature_damage_runtime_dependencies(program):
+        raise ValueError("Combat player creature damage lost its original program")
+    operand = program.effects[0]["amount"]
     if combat_player_creature_damage_capabilities(effect, target_schema=None):
+        if effect["amount"] != operand:
+            raise ValueError("Combat player creature damage changed its amount operand")
         return
 
     ids = effect.get("_replacement_event_ids")
@@ -99,7 +116,8 @@ def validate_combat_player_creature_damage_occurrence(host, effect, item):
     ):
         raise ValueError("Combat player creature damage changed its original dealer during replacement")
     resolved = {
-        "op": "damage_fixed_set", "source": source.ref, "amount": amount,
+        "op": "damage_fixed_set", "source": source.ref,
+        "amount": amount if operand == COMBAT_DAMAGE_AMOUNT_REFERENCE else operand,
         **FixedDamageSetSpec((DamagedPlayerCreatureGroup(player),)).to_dict(),
     }
     runtime_fields = {"source_snapshot", "_replacement_event_ids", "_replacement_selections", "_runtime_source", "reason"}
