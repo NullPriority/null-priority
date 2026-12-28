@@ -99,6 +99,12 @@ fn modifier_subject<'py>(py: Python<'py>, head: &str) -> Optional<'py> {
     else {
         return Ok(None);
     };
+    // Both word orders describe the same controller-relative artifact query.
+    let subject = if subject.eq_ignore_ascii_case("artifact tokens you control") {
+        "token artifacts you control"
+    } else {
+        subject
+    };
     let mut parsed = battlefield_subject(py, subject)?;
     if parsed.is_none() {
         if let Some(matched) = full(py, r"(white|blue|black|red|green) (.+)", subject)? {
