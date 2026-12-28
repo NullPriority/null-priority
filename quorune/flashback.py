@@ -32,6 +32,9 @@ from .util import mana_cost_to_vector, stable_json
 
 
 FLASHBACK_CAPABILITY_ID = "casting.flashback.fixed_mana"
+COMMANDER_FLASHBACK_CAPABILITY_ID = "casting.flashback.owned_commander_reduction"
+COMMANDER_FLASHBACK_HANDLER_ID = "casting.flashback.owned-commander-reduction.v1"
+COMMANDER_FLASHBACK_TEMPLATE_ID = "owned-commander-reduced-flashback-v1"
 GRANTED_VARIABLE_FLASHBACK_CAPABILITY_ID = "casting.flashback.granted_variable"
 SACRIFICE_FLASHBACK_CAPABILITY_ID = "casting.flashback.fixed_creature_sacrifice"
 SACRIFICE_FLASHBACK_HANDLER_ID = "casting.flashback.fixed-creature-sacrifice.v1"
@@ -353,6 +356,8 @@ def flashback_handler_descriptor(
         if isinstance(spec, FixedSacrificeFlashbackSpec)
         else TAP_FLASHBACK_HANDLER_ID
         if isinstance(spec, FixedTapFlashbackSpec)
+        else COMMANDER_FLASHBACK_HANDLER_ID
+        if spec.owned_commander_reduction
         else FLASHBACK_HANDLER_ID
     )
     return {
@@ -667,6 +672,9 @@ __all__ = [
     "flashed_back_subject_replacements",
     "flashback_handler_descriptor",
     "FLASHBACK_CAPABILITY_ID",
+    "COMMANDER_FLASHBACK_CAPABILITY_ID",
+    "COMMANDER_FLASHBACK_HANDLER_ID",
+    "COMMANDER_FLASHBACK_TEMPLATE_ID",
     "FLASHBACK_CAST_ANNOTATION",
     "FLASHBACK_CAST_OPTION_ID",
     "FLASHBACK_HANDLER_ID",

@@ -15,6 +15,8 @@ from ..flashback import (
     TAP_FLASHBACK_HANDLER_ID,
     FlashbackError,
     FLASHBACK_CAPABILITY_ID,
+    COMMANDER_FLASHBACK_CAPABILITY_ID,
+    COMMANDER_FLASHBACK_HANDLER_ID,
     FLASHBACK_HANDLER_ID,
     FLASHBACK_RUNTIME_EVENT,
 )
@@ -74,7 +76,12 @@ class FixedManaFlashbackHandler:
                 if self.handler_id == TAP_FLASHBACK_HANDLER_ID
                 else FixedManaFlashbackSpec
             )
-            return spec_type.from_dict(descriptor["flashback"])
+            spec = spec_type.from_dict(descriptor["flashback"])
+            if isinstance(spec, FixedManaFlashbackSpec) and (
+                spec.owned_commander_reduction != (self.handler_id == COMMANDER_FLASHBACK_HANDLER_ID)
+            ):
+                raise FlashbackError("Flashback price requires its own handler")
+            return spec
         except FlashbackError as exc:
             raise SemanticNodeError(str(exc)) from exc
 
@@ -122,6 +129,12 @@ class FixedManaFlashbackRegistry(
 def default_fixed_mana_flashback_registry() -> FixedManaFlashbackRegistry:
     registry = FixedManaFlashbackRegistry((
         FixedManaFlashbackHandler(),
+        FixedManaFlashbackHandler(
+            handler_id=COMMANDER_FLASHBACK_HANDLER_ID,
+            family=COMMANDER_FLASHBACK_CAPABILITY_ID,
+            rule_references=("601.2b", "601.2f", "601.2h", "702.34a", "903.3", "903.3b", "903.3c", "903.3d"),
+            capability_dependencies=(COMMANDER_FLASHBACK_CAPABILITY_ID,),
+        ),
         FixedManaFlashbackHandler(
             handler_id=SACRIFICE_FLASHBACK_HANDLER_ID,
             family=SACRIFICE_FLASHBACK_CAPABILITY_ID,

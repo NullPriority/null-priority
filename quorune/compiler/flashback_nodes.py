@@ -12,6 +12,8 @@ from ..flashback import (
     TAP_FLASHBACK_CAPABILITIES,
     flashback_handler_descriptor,
     FLASHBACK_CAPABILITY_ID,
+    COMMANDER_FLASHBACK_CAPABILITY_ID,
+    COMMANDER_FLASHBACK_TEMPLATE_ID,
     FLASHBACK_MECHANIC_ID,
     FLASHBACK_RUNTIME_EVENT,
 )
@@ -85,14 +87,14 @@ def ordinary_fixed_mana_flashback_keyword_node(
         capabilities = TAP_FLASHBACK_CAPABILITIES
         template_id = "fixed-white-creature-tap-flashback-v1"
         cost_coverage = ("fixed_white_creature_tap_alternate_cost",)
+    elif spec.owned_commander_reduction:
+        capabilities = (COMMANDER_FLASHBACK_CAPABILITY_ID,)
+        template_id = COMMANDER_FLASHBACK_TEMPLATE_ID
+        cost_coverage = ("fixed_mana_alternate_cost", "greatest_owned_commander_mana_value_reduction")
     else:
         capabilities = (FLASHBACK_CAPABILITY_ID,)
         template_id = FLASHBACK_TEMPLATE_ID
         cost_coverage = ("fixed_mana_alternate_cost",)
-        if spec.owned_commander_reduction:
-            capabilities += ("casting.cost.self_public_reduction",)
-            cost_coverage += ("greatest_owned_commander_mana_value_reduction",)
-            template_id = "owned-commander-reduced-flashback-v1"
         if spec.life_payment is not None:
             capabilities += ("casting.additional_cost.fixed_life_payment",)
             cost_coverage += ("fixed_life_payment",)

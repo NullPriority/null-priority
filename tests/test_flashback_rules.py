@@ -17,6 +17,8 @@ from quorune.commander import current_commander_objects
 from quorune.compiler import flashback_nodes as flashback_nodes_module
 from quorune.errors import GameRuleError
 from quorune.flashback import (
+    COMMANDER_FLASHBACK_CAPABILITY_ID,
+    COMMANDER_FLASHBACK_HANDLER_ID,
     compile_fixed_mana_flashback,
     FixedManaFlashbackSpec,
     FlashbackError,
@@ -776,9 +778,12 @@ class CommanderReducedFlashbackTests(SelectedCatalogFixture, unittest.TestCase):
 
     def test_discount_is_pinned_to_the_flashback_clause(self):
         record = self.db.by_oracle_id(self.oracle_id)
-        ir = self.assert_shared_capability_required(self.oracle_id, "casting.cost.self_public_reduction")
+        ir = self.assert_shared_capability_required(self.oracle_id, COMMANDER_FLASHBACK_CAPABILITY_ID)
         node, = (n for n in ir.faces[0].nodes if "flashback" in n.mechanics)
-        self.assertIn(FLASHBACK_CAPABILITY_ID, node.capability_dependencies)
+        self.assertEqual((COMMANDER_FLASHBACK_CAPABILITY_ID,), node.capability_dependencies)
+        self.assertEqual(COMMANDER_FLASHBACK_HANDLER_ID, node.handlers[0]["handler_id"])
+        self.assertTrue({"trigger.event.normalized_zone_change", "zone.change.destination_replacement"}
+                        <= set(node.capability_closure))
         self.assertEqual(record.oracle_text.splitlines()[1], node.text)
         self.assertEqual(node.text, record.oracle_text[node.span.start:node.span.end])
         spec = FixedManaFlashbackSpec.from_dict(node.handlers[0]["flashback"])
@@ -796,6 +801,99 @@ class CommanderReducedFlashbackTests(SelectedCatalogFixture, unittest.TestCase):
             changed = replace(record, oracle_text=record.oracle_text.replace(old, new))
             denied = compile_oracle_card(changed, capability_registry=self.registry, capability_profile="commander_review")
             self.assertTrue(denied.material_residuals, new)
+
+    def test_commander_flashback_handler_mutation_rejected(self):
+        from quorune.semantic_runtime.context import SemanticNodeError
+
+        runtime = default_fixed_mana_flashback_registry()
+        for name, expected, changed, dependency in (
+            ("Visions of Glory", COMMANDER_FLASHBACK_HANDLER_ID, FLASHBACK_HANDLER_ID,
+             COMMANDER_FLASHBACK_CAPABILITY_ID),
+            ("Think Twice", FLASHBACK_HANDLER_ID, COMMANDER_FLASHBACK_HANDLER_ID, FLASHBACK_CAPABILITY_ID),
+        ):
+            with self.subTest(name=name):
+                ir = compile_oracle_card(self.db.lookup(name), capability_registry=self.registry,
+                                         capability_profile="commander_review")
+                node, = (n for n in ir.faces[0].nodes if "flashback" in n.mechanics)
+                self.assertEqual((dependency,), node.capability_dependencies)
+                descriptor, = node.handlers
+                self.assertEqual(expected, descriptor["handler_id"])
+                runtime.validate(descriptor)
+                with self.assertRaisesRegex(SemanticNodeError, "own handler"):
+                    runtime.validate({**descriptor, "handler_id": changed})
+
+    def test_commander_flashback_requires_its_own_runtime_contract(self):
+        from common import register_current_fixture_programs
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime
+        from quorune.compiled_flashback import compiled_fixed_mana_flashback_spec
+
+        record = self.db.by_oracle_id(self.oracle_id)
+        for profile in ("commander_review", "commander_duel"):
+            with self.subTest(profile=profile):
+                ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile=profile)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                semantics = SemanticRegistry()
+                register_current_fixture_programs(self.db, semantics, (record,), profile=profile,
+                                                  capability_registry=self.registry)
+                whole = compile_best_available_card_program(
+                    self.db, record, semantic_registry=semantics, capability_registry=self.registry,
+                    capability_profile=profile,
+                )
+                binding = bind_card_program_runtime(whole, capability_registry=self.registry, profile=profile)
+                self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+                program, = semantics.programs_for_oracle(self.oracle_id, event="cast.cost")
+                result = bind_semantic_program_runtime(program, capability_registry=self.registry, profile=profile)
+                self.assertTrue(result["strict"], result["blockers"])
+                self.assertFalse(result["compatibility_path"])
+                self.assertIn(COMMANDER_FLASHBACK_CAPABILITY_ID, program.capability_dependencies)
+                # An authentic but unrelated closure cannot authorize the discounted price.
+                legacy = [FLASHBACK_CAPABILITY_ID]
+                forged = replace(program, capability_dependencies=legacy,
+                                 capability_closure=self.registry.closure(legacy, profile=profile).to_dict())
+                denied = bind_semantic_program_runtime(forged, capability_registry=self.registry, profile=profile)
+                self.assertFalse(denied["strict"])
+                self.assertIn("capability:undeclared_runtime_dependency:" + COMMANDER_FLASHBACK_CAPABILITY_ID,
+                              denied["blockers"])
+        game = self.session(70234121)
+        spell = self.add(game.engine, record.name, zone="graveyard")
+        engine = game.engine
+        live, = engine.semantics.programs_for_oracle(self.oracle_id, event="cast.cost")
+        self.assertIsNotNone(compiled_fixed_mana_flashback_spec(engine, spell))
+        altered = replace(live, capability_dependencies=legacy,
+                          capability_closure=self.registry.closure(legacy, profile="commander_review").to_dict())
+        short = deepcopy(live.capability_closure)
+        short["reachable"].remove("zone.change.destination_replacement")
+        for stale in (altered, replace(live, capability_closure=short)):
+            with mock.patch.object(engine.semantics, "runtime_handler_programs_for_oracle", return_value=(stale,)):
+                self.assertIsNone(compiled_fixed_mana_flashback_spec(engine, spell))
+
+    def test_commander_flashback_both_profiles_cast_and_replay(self):
+        from engine_advance_support import clear_engine_priority
+        from quorune.model import GameConfig
+        from quorune.session import CommanderSession
+
+        for seats, mode in (("AB", "commander_duel"), ("ABCD", "commander_multiplayer")):
+            with self.subTest(mode=mode):
+                seed = 70234130 + len(seats)
+                # Commander sessions use commander_review in both gameplay modes.
+                game = CommanderSession.create(
+                    self.db, {seat: deepcopy(self.deck) for seat in seats}, first_player="A", seed=seed,
+                    config=GameConfig(seed=seed, profile=mode, auto_pass_empty_priority=False),
+                )
+                keep_all(game)
+                clear_engine_priority(game.engine, clear_passes=True)
+                game.state.config.semantic_policy = "trusted_only"
+                spell = self.add(game.engine, "Visions of Glory", zone="graveyard")
+                self.add(game.engine, "Savannah Lions")
+                scenario.prepare_checkpoint(self, game, spell, mana={"C": 7, "W": 2})
+                self._flashback(game, spell, 7)
+                game = self.replay(game, load=True)
+                self.assertEqual(mode, game.state.config.effective_profile(len(game.state.players)))
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("exile", game.state.cards[spell.object_id].zone)
+                self._assert_humans(game, 1)
+                self.replay(game, load=True)
 
     def _flashback(self, game, card, generic):
         action = self.action(game, "A", card)
