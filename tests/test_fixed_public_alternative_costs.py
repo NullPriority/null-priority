@@ -1235,6 +1235,8 @@ class LandConditionedTapPriceTests(SelectedCatalogFixture, unittest.TestCase):
         self.assertEqual("Ramosian Rally", self.record.name)
 
     def test_rally_requires_the_exact_price_and_tap_capability(self):
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.card_programs.trust import FORMAT_INVENTORY_PINS, FORMAT_PROFILE_CAPABILITIES
         from quorune.deck import DeckDefinition, DeckEntry
         from quorune.preflight import semantic_preflight
         from quorune.rules.tap_additional_cost import TAP_ADDITIONAL_COST_CAPABILITY
@@ -1245,10 +1247,31 @@ class LandConditionedTapPriceTests(SelectedCatalogFixture, unittest.TestCase):
         report = semantic_preflight(self.db, deck, registry=registry, collect_source_diagnostics=True)
         row, = report["cards"]
         self.assertEqual(("fully_playable", [], True), (row["status"], row["unresolved"], row["source_hash_match"]))
+        self.assertEqual((self.oracle_id, "trusted", "exact"), (row["oracle_id"], row["trust_level"], row["oracle_ir"]["status"]))
+        self.assertEqual([], report["data_integrity_blockers"])
         self.assertEqual(0, row["oracle_ir"]["material_residual_count"])
         self.assertTrue(report["card_rules_ready"], row)
-        self.assertTrue(report["trusted_only_ready"], report["strict_binding_blockers"])
-        self.assertEqual(row["card_program_fingerprint"], registry.card_program_for_oracle(self.oracle_id).fingerprint)
+        self.assertTrue(row["card_program_strict_capability_ready"])
+        program = registry.card_program_for_oracle(self.oracle_id)
+        self.assertEqual(row["card_program_fingerprint"], program.fingerprint)
+        self.assertEqual("capability_closed", program.trust_closure["trust_basis"])
+        profile = "commander_review"
+        binding = bind_card_program_runtime(program, capability_registry=self.registry, profile=profile)
+        self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+        self.assertEqual([], binding["blockers"])
+        self.assertEqual(binding, row["card_program_runtime_binding"])
+
+        # The shipped format has neither declared roots nor a reviewed inventory pin.
+        self.assertEqual((), FORMAT_PROFILE_CAPABILITIES[profile])
+        self.assertNotIn(profile, FORMAT_INVENTORY_PINS)
+        match = report["match_trust_closure"]
+        self.assertEqual(profile, match["profile"])
+        self.assertEqual([program.fingerprint], match["program_fingerprints"])
+        expected = ["format_profile:capability_inventory_incomplete:commander_review"]
+        self.assertEqual(expected, match["blockers"])
+        self.assertEqual(expected, report["strict_binding_blockers"])
+        self.assertFalse(match["strict_capability_ready"])
+        self.assertFalse(report["trusted_only_ready"])
 
         ir = self.assert_requires_capability(self.oracle_id, TAP_ADDITIONAL_COST_CAPABILITY)
         node, = (n for n in ir.faces[0].nodes if TAP_ADDITIONAL_COST_CAPABILITY in n.capability_dependencies)
