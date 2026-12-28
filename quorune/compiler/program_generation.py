@@ -144,7 +144,7 @@ from ..rules.whole_hand_discard_shapes import is_closed_whole_hand_discard_progr
 from ..transmute import is_closed_transmute_program
 from ..rules.fixed_effect_clause_shapes import is_closed_optional_composed_effect_program
 from ..semantics import SemanticProgram, SemanticRegistry
-from ..card_programs.validation import rulings_source_hash, serialized_effect_proof
+from ..card_programs.validation import oracle_reference_token_record, rulings_source_hash, serialized_effect_proof
 from ..semantic_runtime.activated_abilities import (
     ACTIVATED_ABILITY_CATALOG_HANDLER_ID,
 )
@@ -1359,6 +1359,54 @@ def _generated_registration_roster(
     return chain(related_meld_records(db, records), named_records)
 
 
+def _register_runtime_programs(
+    registry, record, provisional_programs, runtime_programs, promotable_effect_keys,
+    checked_effects, counts: dict[str, int],
+) -> None:
+    for provisional, program in zip(
+        provisional_programs,
+        runtime_programs,
+        strict=True,
+    ):
+        if registry.get(program.key) is not None:
+            counts["programs_skipped_existing"] += 1
+            continue
+        if catalog_carrier_is_shadowed(
+            record,
+            program,
+            registry.programs_for_oracle(record.oracle_id),
+        ):
+            counts["programs_skipped_existing"] += 1
+            continue
+        if _generated_runtime_program_is_shadowed(
+            program,
+            registry.programs_for_oracle(record.oracle_id),
+        ):
+            # Reviewed event handlers take precedence. Trigger program
+            # keys are author-defined, so key equality alone cannot detect
+            # that a reviewed pack already owns this event family.
+            counts["programs_skipped_existing"] += 1
+            continue
+        if program is not provisional:
+            counts["exact_programs_promoted"] += 1
+            if _has_executable_runtime_handler(program):
+                counts["runtime_handlers_promoted"] += 1
+            if (
+                program.key in promotable_effect_keys
+                and _reported_effect_is_closed(program, checked_effects)
+                and program.ability_id.startswith(
+                    ("spell:", "ability:")
+                )
+            ):
+                counts["exact_effect_programs_promoted"] += 1
+                if _is_closed_fixed_damage_program(program):
+                    counts["exact_fixed_damage_programs_promoted"] += 1
+                if _is_closed_fixed_draw_program(program):
+                    counts["exact_fixed_draw_programs_promoted"] += 1
+        registry.put(program)
+        counts["programs_generated"] += 1
+
+
 def register_generated_programs(
     db: CardDatabase,
     registry: SemanticRegistry,
@@ -1377,13 +1425,15 @@ def register_generated_programs(
     from ..oracle_ir import ORACLE_COMPILER_VERSION, compile_oracle_card
     from ..rules.named_card_copy import catalog_records as named_copy_records, is_closed_named_copy_program
 
-    generated = 0
-    skipped_existing = 0
-    promoted_runtime_handlers = 0
-    promoted_exact_programs = 0
-    promoted_exact_effect_programs = 0
-    promoted_exact_fixed_damage_programs = 0
-    promoted_exact_fixed_draw_programs = 0
+    counts = {
+        "programs_generated": 0,
+        "programs_skipped_existing": 0,
+        "runtime_handlers_promoted": 0,
+        "exact_programs_promoted": 0,
+        "exact_effect_programs_promoted": 0,
+        "exact_fixed_damage_programs_promoted": 0,
+        "exact_fixed_draw_programs_promoted": 0,
+    }
     generation_parameters = dict(
         capability_registry=capability_registry, capability_profile=capability_profile,
     )
@@ -1412,7 +1462,7 @@ def register_generated_programs(
         # A named token is not necessarily in a deck. Admit its printed programs
         # through exactly the same compiler and policy before retaining the parent.
         from ..fixed_token_production import (
-            is_oracle_reference_token, oracle_reference_token_record, require_oracle_token_activations,
+            is_oracle_reference_token, require_oracle_token_activations,
         )
 
         if any(is_oracle_reference_token(effect)
@@ -1430,13 +1480,8 @@ def register_generated_programs(
                     compiled_oracle_irs=compiled_oracle_irs, **generation_parameters,
                 )
                 cards_seen.add(child.oracle_id)
-                generated += nested["programs_generated"]
-                skipped_existing += nested["programs_skipped_existing"]
-                promoted_runtime_handlers += nested["runtime_handlers_promoted"]
-                promoted_exact_programs += nested["exact_programs_promoted"]
-                promoted_exact_effect_programs += nested["exact_effect_programs_promoted"]
-                promoted_exact_fixed_damage_programs += nested["exact_fixed_damage_programs_promoted"]
-                promoted_exact_fixed_draw_programs += nested["exact_fixed_draw_programs_promoted"]
+                for key in counts:
+                    counts[key] += nested[key]
             if trust_level == "trusted" or promote_exact_trigger_programs:
                 from ..card_programs.validation import canonical_program_fingerprint, program_source_is_current
 
@@ -1479,48 +1524,10 @@ def register_generated_programs(
         retire_reviewed_programs(record,runtime_programs,registry,
             capability_registry=capability_registry,capability_profile=capability_profile,
             oracle_ir=ir)
-        for provisional, program in zip(
-            provisional_programs,
-            runtime_programs,
-            strict=True,
-        ):
-            if registry.get(program.key) is not None:
-                skipped_existing += 1
-                continue
-            if catalog_carrier_is_shadowed(
-                record,
-                program,
-                registry.programs_for_oracle(record.oracle_id),
-            ):
-                skipped_existing += 1
-                continue
-            if _generated_runtime_program_is_shadowed(
-                program,
-                registry.programs_for_oracle(record.oracle_id),
-            ):
-                # Reviewed event handlers take precedence. Trigger program
-                # keys are author-defined, so key equality alone cannot detect
-                # that a reviewed pack already owns this event family.
-                skipped_existing += 1
-                continue
-            if program is not provisional:
-                promoted_exact_programs += 1
-                if _has_executable_runtime_handler(program):
-                    promoted_runtime_handlers += 1
-                if (
-                    program.key in promotable_effect_keys
-                    and _reported_effect_is_closed(program, checked_effects)
-                    and program.ability_id.startswith(
-                        ("spell:", "ability:")
-                    )
-                ):
-                    promoted_exact_effect_programs += 1
-                    if _is_closed_fixed_damage_program(program):
-                        promoted_exact_fixed_damage_programs += 1
-                    if _is_closed_fixed_draw_program(program):
-                        promoted_exact_fixed_draw_programs += 1
-            registry.put(program)
-            generated += 1
+        _register_runtime_programs(
+            registry, record, provisional_programs, runtime_programs,
+            promotable_effect_keys, checked_effects, counts,
+        )
         if ir is not None and capability_registry is not None and promote_exact_capability_declarations:
             from ..card_programs.adapters import retain_card_form_programs
 
@@ -1528,17 +1535,7 @@ def register_generated_programs(
                                       existing_programs=existing_programs, **generation_parameters)
     return {
         "cards_considered": len(cards_seen),
-        "programs_generated": generated,
-        "programs_skipped_existing": skipped_existing,
-        "runtime_handlers_promoted": promoted_runtime_handlers,
-        "exact_programs_promoted": promoted_exact_programs,
-        "exact_effect_programs_promoted": promoted_exact_effect_programs,
-        "exact_fixed_damage_programs_promoted": (
-            promoted_exact_fixed_damage_programs
-        ),
-        "exact_fixed_draw_programs_promoted": (
-            promoted_exact_fixed_draw_programs
-        ),
+        **counts,
         "trust_level": trust_level,
         "compiler_version": ORACLE_COMPILER_VERSION,
         "capability_registry_fingerprint": (

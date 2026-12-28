@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 from .carddb import PhysicalLayout
-from .continuous_effect_model import ContinuousEffectDuration, ContinuousEffectError
+from .continuous_effect_values import ContinuousEffectDuration, ContinuousEffectError
 from .creature_subtypes import CREATURE_SUBTYPES
 from .native_rules import native
 from .object_predicate import ObjectQuerySpec

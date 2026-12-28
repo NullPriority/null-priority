@@ -1384,7 +1384,6 @@ class CharacteristicEvaluationHostMixin:
         zone = card.zone if type(card.zone) is str else ""
         is_off_bf_non_stack = zone != "" and zone != "battlefield" and zone != "stack"
         precomputed_off_bf: tuple[ContinuousEffect, ...] | None = None
-        off_bf_effects_empty = False
         default_front = False
         if is_off_bf_non_stack:
             boundary = getattr(self.state, "characteristic_query_boundary_version", None)
@@ -1396,7 +1395,6 @@ class CharacteristicEvaluationHostMixin:
             cross_zone_mod, continuous_registry_mod = _get_off_battlefield_mods()
             if not _has_any_off_battlefield_handler(self.semantics, cross_zone_mod, continuous_registry_mod):
                 precomputed_off_bf = ()
-                off_bf_effects_empty = True
             else:
                 collected = (
                     *cross_zone_mod.cross_zone_type_effects_for_card(self, card, maximum_layer=maximum_layer),
@@ -1407,7 +1405,8 @@ class CharacteristicEvaluationHostMixin:
                         self, card, maximum_layer=maximum_layer,
                     )
                 precomputed_off_bf = collected
-                off_bf_effects_empty = not collected
+        # None means no precomputation. Only a known empty collection enables the fast path.
+        off_bf_effects_empty = precomputed_off_bf is not None and not precomputed_off_bf
         stock_guards = None
         frozen_slots = None
         if layer_code >= -1 and type(card) is CardInstance and (is_off_bf_non_stack or zone == "battlefield"):

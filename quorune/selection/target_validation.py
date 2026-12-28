@@ -596,3 +596,46 @@ def validate_grouped_target_assignment(
             raise GameRuleError("Related targets must belong to the same player")
     _validate_shared_type_pair_assignment(host, plan.shared_permanent_type_pair, grouped, copy_targets)
     return [ref for group in plan.groups for ref in grouped[group.group_id]]
+
+
+def normalize_target_submission(targets: Any) -> list[Any]:
+    """Normalize flat refs or a typed group map for target validation."""
+
+    if targets is None:
+        return []
+    if isinstance(targets, Mapping):
+        normalized: list[dict[str, str]] = []
+        for group_id, raw_refs in targets.items():
+            if type(group_id) is not str or not group_id:
+                raise GameRuleError("Target group identifiers must be nonempty strings")
+            if isinstance(raw_refs, str):
+                refs: Sequence[Any] = [raw_refs]
+            elif isinstance(raw_refs, Sequence) and not isinstance(
+                raw_refs,
+                (str, bytes, bytearray),
+            ):
+                refs = raw_refs
+            else:
+                raise GameRuleError(
+                    "Target group values must be a ref or an array of refs"
+                )
+            for ref in refs:
+                if type(ref) is not str or not ref:
+                    raise GameRuleError(
+                        "Target group values must contain only refs"
+                    )
+                normalized.append(
+                    {
+                        "group": group_id,
+                        "ref": ref,
+                    }
+                )
+        return normalized
+    if isinstance(targets, Sequence) and not isinstance(
+        targets,
+        (str, bytes, bytearray),
+    ):
+        return list(targets)
+    raise GameRuleError(
+        "Targets must be an array of refs or a group-to-refs object"
+    )

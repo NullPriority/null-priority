@@ -91,6 +91,18 @@ REPRESENTED_DAMAGE_SOURCE_ZONES = (
 )
 
 
+def normalized_damage_keywords(values: Iterable[Any]) -> tuple[str, ...]:
+    return tuple(
+        sorted(
+            {
+                " ".join(str(value).casefold().split())
+                for value in values
+                if str(value).strip()
+            }
+        )
+    )
+
+
 def represented_toxic_value(
     data: Mapping[str, Any],
     *,

@@ -5,12 +5,12 @@ from ..rules.linked_graveyard_play import EXILE_LINK_FIELD, PRIOR_CONTROL_FIELD,
 from typing import Any, Iterable, Mapping, Sequence
 
 from .face_status_copy import ENTRY_COPY_HISTORY_FIELD, FACE_UP_COPY_EVENT, FACE_UP_COPY_RESULT
-from ..graveyard_exile_model import DIRECT_TOKEN_FIELD, DirectTokenResult
+from ..graveyard_exile_model import DIRECT_TOKEN_FIELD
 from ..turn_skip_model import TURN_BOUNDARY_SKIP_EVENT
 from ..day_night_model import DAY_ENTRY_FIELD, DAY_ENTRY_HANDLER
 from ..self_graveyard_exile_model import SELF_GRAVEYARD_SHUFFLE_RESULT, RevealForOwnerLibraryShuffle
 
-from .applicability import canonical_effects, replacement_choice
+from .applicability import canonical_effects, replacement_choice, validate_direct_token_application
 from .immutable import thaw_value
 from .model import (
     COUNTER_PLACEMENT_ROUNDED_TO_ZERO_FIELD,
@@ -867,7 +867,7 @@ def _validate_set_field(event, payload, operation, effect_id):
             raise ReplacementEffectError(str(exc)) from exc
     if operation.field == DIRECT_TOKEN_FIELD:
         try:
-            DirectTokenResult.from_dict(operation.value).validate_application(event, payload, effect_id)
+            validate_direct_token_application(event, payload, operation.value, effect_id)
         except ValueError as exc:
             raise ReplacementEffectError(str(exc)) from exc
     if operation.field == "zone_replacement_token_trigger":

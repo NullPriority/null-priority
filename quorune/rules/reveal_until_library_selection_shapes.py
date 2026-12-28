@@ -16,25 +16,25 @@ def reveal_until_library_selection_node_capabilities(*,effects,target_schema,mec
 
 def grouped_assimilation_program_dependencies(program):
     """Validate by operation as well as declared authority, even if coverage was removed."""
+    from collections.abc import Mapping
     from .effect_shape_walkers import nested_effects
 
-    template = (getattr(program, "provenance", None) or {}).get("template_id")
+    source = getattr(program, "provenance", None)
+    template = source.get("template_id") if isinstance(source, Mapping) else None
     if (template != GROUPED_ASSIMILATION_TEMPLATE
             and GROUPED_ASSIMILATION_CAPABILITY not in program.capability_dependencies
             and not any(uses_grouped_assimilation(row) for row in nested_effects((program.effects, program.handlers)))):
         return ()
-    from collections.abc import Mapping
+    from ..compiler.generated_program_identity import bound_front_ability_span
     from ..reveal_until_library_selection_model import GROUPED_ASSIMILATION_TEXT
 
-    span = program.provenance.get("source_span")
-    face = program.provenance.get("face_id")
-    if (face != "front" or program.ability_id != "spell:front"
-            or not isinstance(span, Mapping) or set(span) != {"start", "end", "line"}
-            or any(type(number) is not int for number in span.values())
-            or span["start"] != 0 or span["line"] != 1 or span["end"] < len(GROUPED_ASSIMILATION_TEXT)):
+    span = bound_front_ability_span(
+        program, kind="spell_ability", template_id=GROUPED_ASSIMILATION_TEMPLATE, line=1,
+    )
+    if span is None or span.start != 0 or span.end < len(GROUPED_ASSIMILATION_TEXT):
         raise ValueError("Grouped assimilation lost its complete front spell source")
     if ((program.event, program.active_zone) != ("resolve", "stack")
-            or template != GROUPED_ASSIMILATION_TEMPLATE or REVEAL_UNTIL_MECHANIC not in program.coverage
+            or REVEAL_UNTIL_MECHANIC not in program.coverage
             or len(program.effects) != 1 or program.handlers or program.trigger_limit is not None
             or program.target_schema is not None or program.cost_schema is not None or program.event_condition is not None):
         raise ValueError("Grouped assimilation needs the entire untargeted resolving spell")

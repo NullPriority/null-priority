@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, ClassVar, Mapping
 
-from .continuous_effect_model import ContinuousEffectDuration
+from .continuous_effect_values import ContinuousEffectDuration
 
 OPERATION = "grant_controller_no_maximum_hand_size"
 CAPABILITY = "hand.cleanup.no_maximum_for_game"

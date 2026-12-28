@@ -99,7 +99,7 @@ class BoundStaticDeclarationRulesSpec:
 
 def attached_subtype_otherwise_restrictions(condition):
     """Bind the ordinary attack and block restriction to the complement on the same attachment."""
-    from .declaration_rule_effects import ATTACK_BLOCK_PROHIBITION
+    from .declaration_fragments import ATTACK_BLOCK_PROHIBITION
 
     query = condition.predicate
     if (condition.kind is not FixedPublicStateConditionKind.ATTACHED_MATCHES_QUERY

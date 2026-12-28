@@ -277,6 +277,68 @@ class P2WireSA14CompilerTests(unittest.TestCase):
                     register_current_fixture_programs(self.db, catalog, (parent,), capability_registry=self.reg_with_caps)
             self.assertFalse(catalog.programs_for_oracle(parent.oracle_id))
 
+    def test_controller_monarch_catalog_consensus_cannot_replace_printed_source(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+        from quorune.card_programs.validation import oracle_reference_token_record
+        from quorune.fixed_token_production import FixedTokenProductionError
+
+        child = self.db.lookup("Gingerbrute")
+        self.assertEqual(child, oracle_reference_token_record(self.db))
+        for change in ({"oracle_text": "Haste"}, {"power": "2"}, {"keywords": ()},
+                       {"loyalty": "2"}, {"defense": "3"}, {"produced_mana": ("U",)},
+                       {"oracle_id": self.db.lookup("Ginger, Queen of Sweets").oracle_id}):
+            other = replace(child, **change)
+            with (self.subTest(change=change),
+                  patch.object(self.db, "by_oracle_id", return_value=other),
+                  patch.object(self.db, "lookup", return_value=other),
+                  patch.object(self.db, "search_card_names", return_value=[other])):
+                with self.assertRaises(FixedTokenProductionError):
+                    oracle_reference_token_record(self.db)
+
+        rulings = list(self.db.rulings(child))
+        rulings[0] = replace(rulings[0], oracle_id=self.db.lookup("Ginger, Queen of Sweets").oracle_id)
+        with patch.object(self.db, "rulings", return_value=rulings):
+            with self.assertRaises(FixedTokenProductionError):
+                oracle_reference_token_record(self.db)
+
+    def test_controller_monarch_source_contract_rejects_profile_and_name_drift(self):
+        from dataclasses import asdict
+        import json
+        from unittest.mock import patch
+        from quorune.compiler.fixed_token_production_templates import oracle_reference_token_template
+        from quorune.fixed_token_production import (
+            FixedTokenProductionError, PRINTED_TOKEN_REFERENCE, _printed_token_reference,
+            oracle_reference_token_effect,
+        )
+
+        contract = asdict(PRINTED_TOKEN_REFERENCE)
+        for delta in ({"power": "2"}, {"name": "Food"}, {"oracle_id": self.db.lookup("Ginger, Queen of Sweets").oracle_id},
+                      {"battlefield_activations": ["ability:ab2"]}, {"source_rulings_hash": "0" * 64}):
+            payload = json.dumps({**contract, **delta}).encode()
+            with self.subTest(delta=delta), patch("pathlib.Path.read_bytes", return_value=payload):
+                with self.assertRaises(FixedTokenProductionError):
+                    _printed_token_reference()
+
+        clause = "Create a Gingerbrute token."
+        effect = oracle_reference_token_effect()
+        self.assertEqual(effect, oracle_reference_token_template(clause).effect)
+        with patch("quorune.fixed_token_production.oracle_reference_token_effect", return_value={**effect, "name": "Food"}):
+            self.assertIsNone(oracle_reference_token_template(clause))
+
+    def test_controller_monarch_activations_must_belong_to_the_bound_source(self):
+        from types import SimpleNamespace
+        from quorune.fixed_token_production import FixedTokenProductionError, require_oracle_token_activations
+
+        source = self.db.lookup("Gingerbrute").oracle_id
+        rows = [SimpleNamespace(oracle_id=source, event=event, active_zone="battlefield", ability_id=key)
+                for event, key in (("activate", "ability:ab2"), ("activate", "ability:ab3"),
+                                   ("continuous", "static:front:n1"))]
+        require_oracle_token_activations(rows, lambda _: True)
+        rows[0].oracle_id = self.db.lookup("Ginger, Queen of Sweets").oracle_id
+        with self.assertRaises(FixedTokenProductionError):
+            require_oracle_token_activations(rows, lambda _: True)
+
     def test_controller_monarch_material_and_oracle_reference_are_closed(self):
         from dataclasses import replace
         from quorune.fixed_token_production import oracle_reference_token_effect

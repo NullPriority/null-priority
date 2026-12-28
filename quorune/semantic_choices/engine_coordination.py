@@ -505,16 +505,11 @@ class SemanticChoiceCoordinationMixin(
         except SemanticChoiceError as exc:
             raise GameRuleError(str(exc)) from exc
 
-    def _complete_registered_semantic_choice(self, decision: Any) -> None:
-        from ..library_search_control import CONTROL_FIELD
-        from ..selection.controlled_search import is_registered_library_search, resolve_controlled_finds
-
-        from ..rules.secret_number_choices import completion_actor_and_response
-
+    def _validated_choice_parent(self, decision: Any, control_field: str):
         registry = default_semantic_choice_registry()
         try:
             handler, continuation = registry.decode_continuation(
-                {key: value for key, value in decision.continuation.items() if key != CONTROL_FIELD}
+                {key: value for key, value in decision.continuation.items() if key != control_field}
             )
             from .sector_selection import SECTOR_CHOICES, validate_sector_decision
 
@@ -536,6 +531,15 @@ class SemanticChoiceCoordinationMixin(
             except (TypeError, ValueError, KeyError) as exc:
                 raise GameRuleError(str(exc)) from exc
         _require_round_responder(handler, continuation, decision)
+        return handler, continuation, item
+
+    def _complete_registered_semantic_choice(self, decision: Any) -> None:
+        from ..library_search_control import CONTROL_FIELD
+        from ..selection.controlled_search import is_registered_library_search, resolve_controlled_finds
+
+        from ..rules.secret_number_choices import completion_actor_and_response
+
+        handler, continuation, item = self._validated_choice_parent(decision, CONTROL_FIELD)
         seat, response = completion_actor_and_response(decision, item.controller)
         if complete_contribution_mana_choice(self, decision, item, continuation, response):
             return

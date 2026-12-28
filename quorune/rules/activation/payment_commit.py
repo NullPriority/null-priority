@@ -33,6 +33,27 @@ def _record_usage(host, source, ability, maximum, incarnation):
         raise GameRuleError(str(exc)) from exc
 
 
+def capture_activation_mana_lots(host, proposal, ability, capture_treasure: bool):
+    """Snapshot mana origins before payment for undo and Treasure spending."""
+
+    capture_lots = (
+        (
+            ability.mana_ability
+            and getattr(host.state, "mana_undo_version", None) == 2
+            and (sum(ability.mana.values()) or ability.mana_cost_options)
+        )
+        or capture_treasure
+    )
+    lots_before = ()
+    if capture_lots:
+        from ...mana_provenance import mana_origin_lots
+        from ...printed_mana_cost_model import records_mana_origins
+
+        if records_mana_origins(host.state):
+            lots_before = mana_origin_lots(host.state.players[proposal.seat])
+    return capture_lots, lots_before
+
+
 def commit_activation_payments(host, proposal, source, ability, response, mana_option):
     from .commit import _commit_symbol_costs, _pay_object_and_mana_costs, _commit_activation_resource_costs
 

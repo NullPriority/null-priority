@@ -162,12 +162,10 @@ def _copied_token_identity(
 
 
 def _resolve_oracle_token_reference(host, name, characteristics):
-    from .fixed_token_production import (
-        ORACLE_TOKEN_ID, ORACLE_TOKEN_NAME, ORACLE_TOKEN_REFERENCE,
-        oracle_reference_token_record, require_oracle_token_activations,
-    )
+    from .card_programs.validation import oracle_reference_token_record
+    from .fixed_token_production import PRINTED_TOKEN_REFERENCE, require_oracle_token_activations
 
-    if name != ORACLE_TOKEN_NAME or characteristics != {ORACLE_TOKEN_REFERENCE: ORACLE_TOKEN_ID}:
+    if not PRINTED_TOKEN_REFERENCE.matches(name, characteristics):
         raise TokenCreationError("Expected an exact Oracle token reference without literal overrides")
     try:
         child = oracle_reference_token_record(host.card_db)

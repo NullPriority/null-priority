@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any,Mapping
-from .continuous_effect_model import ContinuousEffectDuration,ContinuousEffectError,ContinuousObjectIdentity
+from .continuous_effect_values import ContinuousEffectDuration,ContinuousEffectError,ContinuousObjectIdentity
 from .replacement.immutable import immutable_fingerprint
 
 TOUGHNESS_RULE_KIND='resolution_toughness_assignment'

@@ -96,6 +96,32 @@ def read_post_resolution_priority_seat(value: Mapping[str, Any]) -> str | None:
     return seat
 
 
+def read_priority_checkpoint_fields(data: Mapping[str, Any]) -> dict[str, Any]:
+    """Decode the priority and elimination checkpoint in historical validation order."""
+    return {
+        PRIORITY_CONCESSION_STABILIZATION_VERSION_FIELD: read_priority_concession_stabilization_version(data),
+        PRIORITY_CONCESSION_RESUME_FIELD: read_priority_concession_resume(data),
+        ELIMINATION_EVENT_VERSION_FIELD: read_elimination_event_version(data),
+        POST_RESOLUTION_PRIORITY_VERSION_FIELD: read_post_resolution_priority_version(data),
+        POST_RESOLUTION_PRIORITY_SEAT_FIELD: read_post_resolution_priority_seat(data),
+    }
+
+
+def upkeep_completion_version(value: bool | None) -> int | None:
+    if value is not None and type(value) is not bool:
+        raise ValueError("Upkeep completion must be a Boolean")
+    return None if value is None else 1
+
+
+def read_upkeep_completion(data: dict[str, Any]) -> bool | None:
+    if "upkeep_completed" not in data:
+        return None
+    value = data["upkeep_completed"]
+    if type(value) is not bool:
+        raise ValueError("A recorded upkeep completion must be a Boolean")
+    return value
+
+
 def apnap_participants(
     turn_order: Sequence[str], participants: Sequence[str], turn_anchor: str | None,
 ) -> tuple[str, ...]:

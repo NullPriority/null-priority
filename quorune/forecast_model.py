@@ -1,7 +1,7 @@
 """Typed Forecast marker and incarnation-bound upkeep disclosure lifetime."""
 from dataclasses import dataclass
 from collections.abc import Mapping
-from .continuous_effect_model import ContinuousObjectIdentity
+from .continuous_effect_values import ContinuousObjectIdentity
 
 FORECAST_CAPABILITY = 'activation.forecast.hand'
 FORECAST_REVEAL_FIELD = 'forecast_reveal_v1'

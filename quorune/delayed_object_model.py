@@ -2,7 +2,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
-from .continuous_effect_model import ContinuousObjectIdentity
+from .continuous_effect_values import ContinuousObjectIdentity
 from .value_codec import record_to_dict as _value_record_to_dict
 from .counter_names import normalized_counter_name
 from .replacement.immutable import FrozenMap
@@ -512,7 +512,7 @@ def is_accepted_source_bound_creature_return(effect) -> bool:
 
 
 def decode_source_bound_return_arrivals(value):
-    from .continuous_effect_model import ContinuousObjectIdentity
+    from .continuous_effect_values import ContinuousObjectIdentity
 
     if not isinstance(value, (list, tuple)):
         raise ValueError("Source-bound return requires the original graveyard arrivals")
@@ -523,7 +523,7 @@ def decode_source_bound_return_arrivals(value):
 
 
 def validate_source_bound_creature_return(effect, *, compiled=False):
-    from .continuous_effect_model import ContinuousObjectIdentity
+    from .continuous_effect_values import ContinuousObjectIdentity
 
     expected = source_bound_creature_return_effect()
     if compiled:
@@ -688,7 +688,7 @@ def is_target_death_return_effect(effect) -> bool:
 
 
 def target_death_return_arrivals(value):
-    from .continuous_effect_model import ContinuousObjectIdentity
+    from .continuous_effect_values import ContinuousObjectIdentity
 
     if not isinstance(value, (list, tuple)):
         raise ValueError("Death return requires the original graveyard arrivals")
@@ -699,7 +699,7 @@ def target_death_return_arrivals(value):
 
 
 def validate_target_death_return_effect(effect, *, compiled=False) -> None:
-    from .continuous_effect_model import ContinuousObjectIdentity
+    from .continuous_effect_values import ContinuousObjectIdentity
 
     battlefield = is_target_death_battlefield_return(effect)
     expected = target_death_return_effect(battlefield=battlefield)

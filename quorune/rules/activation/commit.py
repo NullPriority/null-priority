@@ -1488,7 +1488,7 @@ def _pay_and_publish_activation(
         clear_mana_undo_stack(host.state.players[proposal.seat].stats)
     from ...chosen_color_mana_runtime import capture_chosen_color_mana_source
     chosen_source_information = capture_chosen_color_mana_source(source, ability)
-    from .payment_commit import commit_activation_payments, announce_targeted_activation
+    from .payment_commit import announce_targeted_activation, capture_activation_mana_lots, commit_activation_payments
     from ...triggered_mana import ability_mana_source, land_ability_origin
     mana_origin = {} if ability.mana_ability else land_ability_origin(host, source)
     producer_ref = source.ref
@@ -1522,21 +1522,7 @@ def _pay_and_publish_activation(
         and program is not None
         and any(e.get("op") == MR_HOUSE_ACTIVATE_OP for e in getattr(program, "effects", ()))
     )
-    capture_lots = (
-        (
-            ability.mana_ability
-            and getattr(host.state, "mana_undo_version", None) == 2
-            and (sum(ability.mana.values()) or ability.mana_cost_options)
-        )
-        or capture_mr_house_treasure
-    )
-    lots_before = ()
-    if capture_lots:
-        from ...mana_provenance import mana_origin_lots
-        from ...printed_mana_cost_model import records_mana_origins
-
-        if records_mana_origins(host.state):
-            lots_before = mana_origin_lots(host.state.players[proposal.seat])
+    capture_lots, lots_before = capture_activation_mana_lots(host, proposal, ability, capture_mr_house_treasure)
     paid_objects, activations, spent, special_cost_context = commit_activation_payments(
         host, proposal, source, ability, response, mana_option,
     )

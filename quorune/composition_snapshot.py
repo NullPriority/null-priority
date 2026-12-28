@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from .continuous_effect_model import ContinuousObjectIdentity
+from .continuous_effect_values import ContinuousObjectIdentity
 from .replacement.immutable import FrozenMap,thaw_value
 from .permanent_composition import _validate_identity
 

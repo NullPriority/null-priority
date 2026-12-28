@@ -876,6 +876,25 @@ def _scope_replayed_event_choice(host, restored, pending, selection):
     return selection
 
 
+def _validate_entry_resume(
+    host: ReplacementDecisionHost,
+    batch: ReplacementEventBatch,
+    effects: tuple[ReplacementEffect, ...],
+    selection: str | Mapping[str, Any],
+    *,
+    error_type: type[Exception],
+) -> None:
+    from .zone_devour import validate_devour_resume
+    from .entry_results import validate_pending_amplify_reveals
+    from .rules.graveyard_entry_copy import validate_graveyard_copy_resume
+    validate_devour_resume(host, batch, effects, selection, error_type=error_type)
+    validate_graveyard_copy_resume(host, batch, effects, selection, error_type=error_type)
+    from .rules.linked_graveyard_entry import validate_linked_graveyard_resume
+
+    validate_linked_graveyard_resume(host, batch, effects, selection, error_type=error_type)
+    validate_pending_amplify_reveals(host, batch, effects, selection, error_type=error_type)
+
+
 def complete_replacement_order_choice(
     host: ReplacementDecisionHost,
     decision: Any,
@@ -930,15 +949,7 @@ def complete_replacement_order_choice(
         if type(selection) is not str or len(batch.events) != 1:
             raise error_type("A selected zone life result requires one scoped replacement choice")
         selection = {"effect_id": selection, "event_id": batch.events[0].event_id}
-    from .zone_devour import validate_devour_resume
-    from .entry_results import validate_pending_amplify_reveals
-    from .rules.graveyard_entry_copy import validate_graveyard_copy_resume
-    validate_devour_resume(host,batch,effects,selection,error_type=error_type)
-    validate_graveyard_copy_resume(host,batch,effects,selection,error_type=error_type)
-    from .rules.linked_graveyard_entry import validate_linked_graveyard_resume
-
-    validate_linked_graveyard_resume(host, batch, effects, selection, error_type=error_type)
-    validate_pending_amplify_reveals(host, batch, effects, selection, error_type=error_type)
+    _validate_entry_resume(host, batch, effects, selection, error_type=error_type)
     if restored.resume_kind=='opening_hand_entry':
         from .opening_hand import resume_opening_hand_replacement
         resume_opening_hand_replacement(host,restored,selection)

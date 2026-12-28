@@ -155,11 +155,3 @@ class DirectTokenResult:
     @property
     def effect_id(self):
         return f"{DIRECT_TOKEN_HANDLER}:{self.ref}:{self.component_id}"
-
-    def validate_application(self, event, payload, effect_id):
-        from .replacement.applicability import condition_matches
-
-        spec = GraveyardExileSpec(GraveyardExileScope.OPPONENT_CONTROLLED_NONTOKEN_CREATURE)
-        if (self.effect_id != effect_id or event.kind != "zone.change" or DIRECT_TOKEN_FIELD in payload
-                or payload.get("destination") != "exile" or not condition_matches(spec.conditions(self.controller), event)):
-            raise ValueError("Immediate token result requires the selected qualifying exile")

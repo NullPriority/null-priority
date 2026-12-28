@@ -350,6 +350,31 @@ def _grant_artifact_arrival_haste(host, source, snapshot, moved):
         )
 
 
+def _require_current_move_snapshot(
+    host: PublicZoneMoveHost, spec: PublicZoneMoveSetSpec, snapshot: PublicZoneMoveSnapshot,
+) -> None:
+    from . import public_zone_moves as _pzm
+    from .object_query import requested_controller
+
+    for value in snapshot.objects:
+        card = host.state.cards.get(value.object_id)
+        if (
+            card is None
+            or card.logical_object_id != value.logical_object_id
+            or card.ref != value.ref
+            or card.owner != value.owner
+            or requested_controller(card) != value.controller
+            or (spec.destination is _pzm.PublicZoneDestination.COMMAND and not card.is_commander)
+            or card.zone != spec.origin.value
+            or card.phased_out
+            or (
+                spec.origin is _pzm.PublicZoneOrigin.GRAVEYARD
+                and not bool(getattr(card, "is_card_object", True))
+            )
+        ):
+            raise _pzm.PublicZoneMoveError("Public zone-move snapshot became stale before commit")
+
+
 def resolve_public_zone_move_set(
     host: PublicZoneMoveHost,
     *,
@@ -403,25 +428,7 @@ def resolve_public_zone_move_set(
     snapshot = snapshot_public_zone_move_set(
         host, actor=actor, spec=spec, source_ref=source_ref, object_rows=rows
     )
-    from .object_query import requested_controller
-
-    for value in snapshot.objects:
-        card = host.state.cards.get(value.object_id)
-        if (
-            card is None
-            or card.logical_object_id != value.logical_object_id
-            or card.ref != value.ref
-            or card.owner != value.owner
-            or requested_controller(card) != value.controller
-            or (spec.destination is _pzm.PublicZoneDestination.COMMAND and not card.is_commander)
-            or card.zone != spec.origin.value
-            or card.phased_out
-            or (
-                spec.origin is _pzm.PublicZoneOrigin.GRAVEYARD
-                and not bool(getattr(card, "is_card_object", True))
-            )
-        ):
-            raise _pzm.PublicZoneMoveError("Public zone-move snapshot became stale before commit")
+    _require_current_move_snapshot(host, spec, snapshot)
     entry_inputs = {}
     if assimilation_source is not None:
         from .rules.borg_entry_setting import graveyard_entry_inputs

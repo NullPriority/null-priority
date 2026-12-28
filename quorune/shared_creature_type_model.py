@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from .continuous_effect_model import ContinuousObjectIdentity
+from .continuous_effect_values import ContinuousObjectIdentity
 from .creature_subtypes import canonical_creature_subtype
 
 

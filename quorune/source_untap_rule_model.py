@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from .continuous_effect_model import ContinuousEffectDuration, ContinuousObjectIdentity
+from .continuous_effect_values import ContinuousEffectDuration, ContinuousObjectIdentity
 from .replacement.immutable import immutable_fingerprint
 from .source_continuity import SourceContinuitySnapshot
 

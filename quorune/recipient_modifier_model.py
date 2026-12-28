@@ -93,7 +93,7 @@ def validate_recipient_modifier(value):
 
 def same_name_objects(values):
     """Read current incarnations and the public rules names of controlled creatures."""
-    from .continuous_effect_model import ContinuousObjectIdentity
+    from .continuous_effect_values import ContinuousObjectIdentity
 
     from .carddb_characteristics import _rules_name_keys
 

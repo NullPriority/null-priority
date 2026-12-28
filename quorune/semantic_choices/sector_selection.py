@@ -37,8 +37,10 @@ def _sector_instruction(program):
 
 def supports_sector_operation(program, operation):
     """Validate generated syntax before the compiler attaches its activation catalog."""
-    from ..compiler.sector_abilities import SECTOR_CAPABILITIES
+    from ..compiler.sector_abilities import SECTOR_CAPABILITIES, matches_sector_activation_source
 
+    if not isinstance(getattr(program, "provenance", None), Mapping):
+        return False
     try:
         op = _sector_instruction(program)
         if (operation != op.value or program.destination is not None
@@ -54,14 +56,9 @@ def supports_sector_operation(program, operation):
             return bool(sector_program_dependencies(program))
         # Both trusted and provisional generated groups acquire their catalog
         # after construction. This narrow intermediate form cannot bind or run.
-        provenance = program.provenance
-        span = provenance.get("source_span")
         return (
             "generated_oracle_ir" in program.coverage and "activated_ability" in program.coverage
-            and provenance.get("template_id") == op.value.replace("_", "-") + "-v1"
-            and provenance.get("face_id") == "front" and isinstance(span, Mapping)
-            and type(span.get("line")) is int and span["line"] > 0
-            and program.ability_id == f"ability:ab{span['line']}"
+            and matches_sector_activation_source(program, op)
             and bool(program.oracle_id) and program.key == f"{program.oracle_id}:{program.ability_id}"
         )
     except (KeyError, TypeError, ValueError):

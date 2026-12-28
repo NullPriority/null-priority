@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from .continuous_effect_model import ContinuousObjectIdentity
+from .continuous_effect_values import ContinuousObjectIdentity
 from .replacement.immutable import FrozenMap
 from .source_control_phase_in_model import (
     SOURCE_CONTROL_PHASE_OUT_SUBJECT, SOURCE_CONTROL_PHASE_OUT_VERSION, SourceControlPhaseInRestriction,

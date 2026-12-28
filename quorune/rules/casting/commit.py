@@ -1096,6 +1096,14 @@ def _mark_compleated_choices(card, record, option):
         }
 
 
+def _spell_mana_colors(spent: Mapping[str, int]) -> tuple[str, ...]:
+    return tuple(
+        color
+        for color in "WUBRG"
+        if type(spent.get(color, 0)) is int and spent.get(color, 0) > 0
+    )
+
+
 def _create_spell_item(
     host: CastCommitHost,
     proposal: CastProposal,
@@ -1241,11 +1249,7 @@ def _create_spell_item(
         notes=str(details.get("note") or ""),
         default_destination=destination,
         visibility=list(host.seats),
-        mana_colors_spent=tuple(
-            color
-            for color in "WUBRG"
-            if type(spent.get(color, 0)) is int and spent.get(color, 0) > 0
-        ),
+        mana_colors_spent=_spell_mana_colors(spent),
         mana_spent_counts=capture_spell_mana_counts(host.state.spell_mana_counts_version,card,spent),
         context={**declared_spell_context(proposal,details,selected_option,costs,
             provenance=_cast_provenance_context(proposal,spent,state=host.state,record=record,card=card),

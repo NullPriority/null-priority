@@ -2,7 +2,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 import re
-from .continuous_effect_model import ContinuousObjectIdentity
+from .continuous_effect_values import ContinuousObjectIdentity
 
 PAID_ALTERNATIVE_CAST_FIELD = 'paid_alternative_cast'
 PAID_ALTERNATIVE_CAST_CAPABILITY = 'casting.fact.fixed_alternative_paid'

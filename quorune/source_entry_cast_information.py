@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 import re
 
-from .continuous_effect_model import ContinuousObjectIdentity
+from .continuous_effect_values import ContinuousObjectIdentity
 from .spell_mana_counts import MANA_TYPES, SpellManaSpentCounts
 
 SOURCE_ENTRY_CAST_INFORMATION_FIELD='source_entry_cast_information'

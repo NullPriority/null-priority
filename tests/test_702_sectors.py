@@ -358,6 +358,32 @@ class SectorLoyaltyTests(TestCase):
                 with self.subTest(op=op, field_index=field_index, fields=tuple(mutation)), self.assertRaises(ValueError):
                     replace(program, **mutation)
 
+    def test_sector_provisional_source_requires_its_front_node(self):
+        from quorune.semantic_choices.sector_selection import supports_sector_operation
+
+        programs = self._sector_programs()
+        for line, op in enumerate(SectorInstruction, start=2):
+            building = replace(programs[f"ability:ab{line}"], handlers=[])
+            self.assertTrue(supports_sector_operation(building, op.value))
+            for face in (None, "back", "Front", 1, ["front"]):
+                candidate = deepcopy(building)
+                if face is None:
+                    candidate.provenance.pop("face_id")
+                else:
+                    candidate.provenance["face_id"] = face
+                with self.subTest(operation=op, face=face):
+                    self.assertFalse(supports_sector_operation(candidate, op.value))
+            for key, value in (("template_id", "other"), ("source_span", {"line": line})):
+                candidate = deepcopy(building)
+                candidate.provenance[key] = value
+                with self.subTest(operation=op, field=key):
+                    self.assertFalse(supports_sector_operation(candidate, op.value))
+            changed = deepcopy(building)
+            changed.provenance["source_span"]["line"] = line + 1
+            changed.ability_id = f"ability:ab{line + 1}"
+            changed.key = f"{changed.oracle_id}:{changed.ability_id}"
+            self.assertFalse(supports_sector_operation(changed, op.value))
+
     def test_sector_generated_stack_routes(self):
         from quorune.rules.sectors import SCULPTOR_LKI, sculptor_departures
         from quorune.semantic_choices.defaults import default_semantic_choice_registry

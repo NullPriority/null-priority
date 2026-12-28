@@ -953,6 +953,10 @@ def fixed_public_zone_move_set_node_capabilities(
             return own_graveyard_type_return_dependencies(effect)
         except (TypeError, ValueError):
             return ()
+    return _public_move_payload_capabilities(effect, target_schema, mechanics)
+
+
+def _public_move_payload_capabilities(effect, target_schema, mechanics) -> tuple[str, ...]:
     from .public_exile_result_model import (
         ATTACKING_EXILE_SEARCH_MECHANIC, CREATURE_EXILE_INCUBATE_MECHANIC, PUBLIC_EXILE_RESULT_MECHANIC,
         PublicExileFollowup,

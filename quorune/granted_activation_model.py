@@ -11,7 +11,7 @@ from .replacement.immutable import FrozenMap, thaw_value
 from .util import ORDINARY_FIXED_MANA_PATTERN, mana_cost_to_vector
 
 if TYPE_CHECKING:
-    from .continuous_effect_model import ContinuousObjectIdentity
+    from .continuous_effect_values import ContinuousObjectIdentity
 
 
 _MANA_KEYS = frozenset({"W", "U", "B", "R", "G", "C", "GENERIC"})
@@ -40,14 +40,14 @@ class GrantingAttachmentPayment:
         if not isinstance(self.kind, GrantingAttachmentPaymentKind):
             raise AbilityFragmentError('Granting Equipment payment requires a typed operation')
         if self.granting_object is not None:
-            from .continuous_effect_model import ContinuousObjectIdentity
+            from .continuous_effect_values import ContinuousObjectIdentity
             if self.kind is GrantingAttachmentPaymentKind.UNATTACH_SOURCE or not isinstance(
                 self.granting_object, ContinuousObjectIdentity
             ):
                 raise AbilityFragmentError('Granting Equipment payment requires an exact incarnation')
 
     def bind(self, object_id: str, logical_object_id: str) -> GrantingAttachmentPayment:
-        from .continuous_effect_model import ContinuousObjectIdentity
+        from .continuous_effect_values import ContinuousObjectIdentity
 
         if self.granting_object is not None:
             raise AbilityFragmentError('Granting Equipment payment is already bound')
@@ -61,7 +61,7 @@ class GrantingAttachmentPayment:
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> GrantingAttachmentPayment:
-        from .continuous_effect_model import ContinuousObjectIdentity
+        from .continuous_effect_values import ContinuousObjectIdentity
 
         if not isinstance(value, Mapping) or set(value) not in ({'kind'}, {'kind', 'granting_object'}):
             raise AbilityFragmentError('Granting Equipment payment has a closed schema')
@@ -537,7 +537,7 @@ class LinkedExileActivatedGrant:
     schema_version: int = 1
 
     def __post_init__(self):
-        from .continuous_effect_model import ContinuousObjectIdentity
+        from .continuous_effect_values import ContinuousObjectIdentity
 
         ContinuousObjectIdentity(self.source_object_id, self.source_logical_object_id)
         if (type(self.schema_version) is not int or self.schema_version != 1

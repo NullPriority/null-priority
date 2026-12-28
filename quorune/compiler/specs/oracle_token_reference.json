@@ -1,0 +1,19 @@
+{
+  "name": "Gingerbrute",
+  "oracle_id": "10b8d4c7-7553-4d76-b643-d98b80701e13",
+  "mana_cost": "{1}",
+  "type_line": "Artifact Creature — Food Golem",
+  "power": "1",
+  "toughness": "1",
+  "keywords": [
+    "Haste"
+  ],
+  "mana_value": 1.0,
+  "source_oracle_hash": "51d5b586a975be5cc61174a874ec513020d12c1e782b01ecde19d69d59d638fd",
+  "source_rulings_hash": "c0a006b395c1e67063d3c6036a607446f0b150ed63599a4e380634bd626980a6",
+  "continuous_ability": "static:front:n1",
+  "battlefield_activations": [
+    "ability:ab2",
+    "ability:ab3"
+  ]
+}

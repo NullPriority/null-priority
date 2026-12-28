@@ -1124,6 +1124,46 @@ def battlefield_type_dependency_view(
 
 
 
+_NONBATTLEFIELD_GAME_ZONES = ("command", "exile", "graveyard", "hand", "library", "stack")
+
+
+def _off_battlefield_creature_layers(
+    spec: OffBattlefieldSelfCreatureSpec, source: ContinuousObjectIdentity, *, timestamp: int, occurrence: int,
+) -> tuple[ContinuousEffect, ContinuousEffect]:
+    from .continuous_effect_model import ContinuousEffectOrigin, ContinuousEffectRelation
+    from .object_predicate import ObjectQuerySpec
+
+    effects = []
+    for layer, sublayer, operations in (
+        (
+            Layer.TYPE,
+            "4",
+            (
+                ContinuousOperation("add_types", ("Creature",), field="card_types"),
+                ContinuousOperation("add_types", (spec.subtype.title(),), field="subtypes"),
+            ),
+        ),
+        (
+            Layer.POWER_TOUGHNESS,
+            "7b",
+            (ContinuousOperation("set_power_toughness", (spec.power, spec.toughness)),),
+        ),
+    ):
+        effects.append(ContinuousEffect(
+            effect_id=f"{source.object_id}:off-battlefield-creature:{occurrence}:{sublayer}",
+            source_id=source.object_id,
+            layer=layer,
+            sublayer=sublayer,
+            timestamp=timestamp,
+            operations=operations,
+            origin=ContinuousEffectOrigin.STATIC_ABILITY,
+            applies=ObjectQuerySpec(zones=_NONBATTLEFIELD_GAME_ZONES),
+            relation=ContinuousEffectRelation.SOURCE_OBJECT,
+            related_object=source,
+        ))
+    return effects[0], effects[1]
+
+
 def off_battlefield_self_creature_effects(
     card: CardInstance, fragments: Sequence[Any], *, ignore_face_down: bool = False,
 ) -> tuple[ContinuousEffect, ...]:
@@ -1142,7 +1182,9 @@ def _off_battlefield_self_creature_effects(card, fragments, *, ignore_face_down)
         return ()
     source = ContinuousObjectIdentity(card.object_id, card.logical_object_id)
     return tuple(effect for index, spec in enumerate(specs)
-                 for effect in spec.layer_effects(source, timestamp=card.zone_timestamp, occurrence=index))
+                 for effect in _off_battlefield_creature_layers(
+                     spec, source, timestamp=card.zone_timestamp, occurrence=index,
+                 ))
 
 
 def _render_layered_evaluation(card, result, evaluated, effects, *, include_base_power):

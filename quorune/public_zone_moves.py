@@ -558,6 +558,9 @@ class PublicZoneMoveSetSpec:
         elif self.target_seats is not None:
             raise PublicZoneMoveError("Only selected-player sets accept multiple target seats")
 
+        self._validate_versioned_move()
+
+    def _validate_versioned_move(self) -> None:
         if self.schema_version == TARGET_PLAYER_COMMANDER_RETURN_VERSION:
             if (self.destination is not PublicZoneDestination.COMMAND or self.query != CONTROLLED_COMMANDER_QUERY
                     or self.relation_axis is not PublicZoneRelationAxis.CONTROLLER or self.exclude_source

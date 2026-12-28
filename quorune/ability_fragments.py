@@ -259,7 +259,7 @@ from .bound_declaration_model import BoundStaticDeclarationRulesSpec
 
 
 if TYPE_CHECKING:
-    from .continuous_effect_model import ContinuousObjectIdentity
+    from .continuous_effect_values import ContinuousObjectIdentity
 
 
 GRANTED_TRIGGER_PROVIDER_VERSION = 4

@@ -1399,6 +1399,22 @@ class RevealUntilSelectionNativeTests(unittest.TestCase):
                 self.assertFalse(strict(replace(program, effects=[{**_GIFT_DESCRIPTOR, field: value}])))
         shortened = replace(program, provenance={**program.provenance, "source_span": {"start": 0, "end": 10, "line": 1}})
         self.assertFalse(strict(shortened))
+        for face in (None, "back", "Front", 1, ["front"]):
+            candidate = deepcopy(program)
+            if face is None:
+                candidate.provenance.pop("face_id")
+            else:
+                candidate.provenance["face_id"] = face
+            with self.subTest(face=face), self.assertRaises(ValueError):
+                grouped_assimilation_program_dependencies(candidate)
+        missing = deepcopy(program)
+        missing.provenance.clear()
+        with self.assertRaises(ValueError):
+            grouped_assimilation_program_dependencies(missing)
+        mismatched = deepcopy(program)
+        mismatched.ability_id = "spell:back"
+        with self.assertRaises(ValueError):
+            grouped_assimilation_program_dependencies(mismatched)
         self.assertIsNotNone(compile_selection("Reveal cards from the top of your library until you reveal a "
                                                 "nonland card, then put all cards revealed this way into your hand."))
 

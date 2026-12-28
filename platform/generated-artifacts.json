@@ -43,6 +43,7 @@
     ],
     "rules-source": [
       "mechanics/**/*.json",
+      "quorune/compiler/specs/oracle_token_reference.json",
       "quorune/semantic_packs/**/*.json",
       "rules/**/*.json",
       "rules/**/*.md"

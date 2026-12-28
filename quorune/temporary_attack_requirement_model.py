@@ -1,7 +1,7 @@
 """Closed resolved attack-if-able rule on one battlefield incarnation."""
 from collections.abc import Mapping
 from dataclasses import dataclass
-from .continuous_effect_model import ContinuousObjectIdentity
+from .continuous_effect_values import ContinuousObjectIdentity
 from .declaration_fragments import DeclarationRequirementTemplate
 
 TEMPORARY_ATTACK_REQUIREMENT_KIND = 'attack_each_combat_this_turn'

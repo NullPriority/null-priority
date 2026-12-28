@@ -28,6 +28,7 @@ from .damage_results import (
 )
 from .excess_damage import RecipientExcessDamage, committed_recipient_excess
 from .damage_source import (
+    normalized_damage_keywords as _normalized_keywords,
     DAMAGE_PREVENTION_RESULT_VERSION_FIELD, damage_source_state_from_context, validate_damage_event_source_state,
 )
 from .damage_transaction import (
@@ -183,18 +184,6 @@ class DamageHost(Protocol):
         changed_objects: Sequence[str] = (),
         changed_players: Sequence[str] = (),
     ) -> None: ...
-
-
-def _normalized_keywords(values: Sequence[Any]) -> tuple[str, ...]:
-    return tuple(
-        sorted(
-            {
-                " ".join(str(value).casefold().split())
-                for value in values
-                if str(value).strip()
-            }
-        )
-    )
 
 
 @dataclass(frozen=True, slots=True)

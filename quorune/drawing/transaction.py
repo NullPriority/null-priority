@@ -31,6 +31,7 @@ from .model import (
     DiscardDrawnCardUnlessType,
     DrawLibraryChoiceOccurrence,
     DrawError,
+    DrawEventResolution,
     PreparedDrawEvent,
     QueuedDraw,
     RevealDrawnCard,
@@ -894,6 +895,18 @@ def _commit_opposing_draw(host, prepared, resolution):
     return DrawCommitResult(kind=LINKED_EXILE_TURN_PLAY_DRAW_RESULT, player=resolution.player, moved_object_ids=moved)
 
 
+def _commit_empty_draw_win(host: DrawCommitHost, resolution: DrawEventResolution) -> DrawCommitResult:
+    from ..semantic_runtime.intents import WinGameIntent
+
+    host._log(
+        resolution.player, "card.draw.replaced.win_game",
+        "An empty-library draw was replaced with a game-win instruction.",
+        {_REASON_FIELD: resolution.reason}, importance=2, changed_players=[resolution.player],
+    )
+    host.player_outcome_intent(WinGameIntent(actor=resolution.player, player=resolution.player))
+    return DrawCommitResult(kind=WIN_INSTEAD_OF_EMPTY_DRAW, player=resolution.player)
+
+
 def commit_prepared_draw_result(
     host: DrawCommitHost,
     prepared: PreparedDrawEvent,
@@ -917,15 +930,7 @@ def commit_prepared_draw_result(
     if resolution.kind == "draw":
         return _commit_ordinary_draw(host, prepared, miracle=miracle)
     if resolution.kind == WIN_INSTEAD_OF_EMPTY_DRAW:
-        from ..semantic_runtime.intents import WinGameIntent
-
-        host._log(
-            resolution.player, "card.draw.replaced.win_game",
-            "An empty-library draw was replaced with a game-win instruction.",
-            {_REASON_FIELD: resolution.reason}, importance=2, changed_players=[resolution.player],
-        )
-        host.player_outcome_intent(WinGameIntent(actor=resolution.player, player=resolution.player))
-        return DrawCommitResult(kind=WIN_INSTEAD_OF_EMPTY_DRAW, player=resolution.player)
+        return _commit_empty_draw_win(host, resolution)
     if resolution.kind == EXILE_TURN_PLAY_DRAW_RESULT:
         from ..impulse_access import ImpulseAccessRequest, resolve_fixed_impulse_access
         from ..impulse_access_model import ImpulseAccessDuration

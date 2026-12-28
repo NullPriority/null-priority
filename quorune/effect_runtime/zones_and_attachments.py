@@ -62,6 +62,26 @@ _EXILE_RESULTS = {STACK_SPELL_EXILE_FIELD: apply_stack_spell_exile,
 OPERATIONS = effect_family_contract("zones-and-attachments.v1").operations
 
 
+def _destroy_resolved_target(
+    host: Any, effect: Mapping[str, Any], card: CardInstance, *, actor: str, reason: str,
+) -> CardInstance | None:
+    if "target_condition" in effect:
+        from .temporary_target_interactions import temporary_target_condition_matches
+
+        if not temporary_target_condition_matches(host, effect, card):
+            return None
+    result = destroy_permanent_refs(
+        host,
+        (card.ref,),
+        actor=actor,
+        reason=reason,
+        replacement_selections=tuple(
+            effect.get("_replacement_selections") or ()
+        ),
+    )
+    return card if result.destroyed_object_ids else None
+
+
 def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
     host: Any,
     effect: Mapping[str, Any],
@@ -251,21 +271,7 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
     else:
         card = host._resolve_object(actor,str(effect["card"]),zones=implicit_zones.get(op))
     if op == "destroy":
-        if "target_condition" in effect:
-            from .temporary_target_interactions import temporary_target_condition_matches
-
-            if not temporary_target_condition_matches(host, effect, card):
-                return None
-        result = destroy_permanent_refs(
-            host,
-            (card.ref,),
-            actor=actor,
-            reason=reason,
-            replacement_selections=tuple(
-                effect.get("_replacement_selections") or ()
-            ),
-        )
-        return card if result.destroyed_object_ids else None
+        return _destroy_resolved_target(host, effect, card, actor=actor, reason=reason)
     destination = {
         "sacrifice": "graveyard",
         "destroy": "graveyard",

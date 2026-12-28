@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import hashlib
 import re
 from typing import Any
 
-from .carddb import CardDatabase, CardRecord
+from .card_programs.validation import card_source_hashes as _card_source_hashes
+from .carddb import CardRecord
 from .compiler.chosen_basic_land_entry import basic_land_entry_choice_handler
 from .compiler.entry_state_templates import static_entry_state_handler
-from .compiler.program_generation import rulings_source_hash
 from .mana import extract_mana_modes
 from .util import mana_cost_to_vector
 
@@ -338,14 +337,6 @@ def _generic_land_status(
     if "as " in oracle and "enters" in oracle and not supported:
         unresolved.append("replacement_effect")
     return ("trusted_builtin" if supported and not unresolved else "partial"), unresolved
-
-
-def _card_source_hashes(
-    db: CardDatabase,
-    record: CardRecord,
-) -> tuple[str, str]:
-    oracle_hash = hashlib.sha256(record.oracle_text.encode("utf-8")).hexdigest()
-    return oracle_hash, rulings_source_hash(db, record)
 
 
 def _material_effect_categories(record: CardRecord, *, abilities: tuple[Any, ...]) -> list[str]:

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Mapping
 
-from .continuous_effect_model import ContinuousEffectDuration, ContinuousEffectError, ContinuousObjectIdentity
+from .continuous_effect_values import ContinuousEffectDuration, ContinuousEffectError, ContinuousObjectIdentity
 from .replacement.immutable import immutable_fingerprint
 
 SOURCE_BLOCK_PAIR_KIND = 'source_block_pair'

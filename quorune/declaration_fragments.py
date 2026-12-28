@@ -1044,6 +1044,13 @@ _DECLARATION_WIRE_REUSE = (
 ) if _declaration_wire_reuse_is_stock() else None
 
 
+ATTACK_BLOCK_PROHIBITION = DeclarationRestrictionTemplate(
+    template_id="intrinsic-attack-block-prohibition-v1",
+    declarations=("attack", "block"),
+    scope="self",
+)
+
+
 __all__ = [
     "ComparedStat",
     "DECLARATION_COMPONENT_CAPABILITY_ID",

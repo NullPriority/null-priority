@@ -5,6 +5,11 @@ from __future__ import annotations
 import re
 from typing import Any, Callable, Mapping, Sequence
 
+from .populate_capability_shapes import (
+    populate_node_capabilities,
+    source_bound_populate_capabilities as source_bound_populate_capabilities,
+    source_bound_populate_runtime_dependencies as source_bound_populate_runtime_dependencies,
+)
 from ..source_entry_cast_information import SOURCE_ENTRY_CAST_HAND_MECHANIC, SOURCE_ENTRY_CAST_MECHANIC
 from ..token_copy_recipient_model import (
     OCCURRENCE_COPY_RECIPIENT_CAPABILITY, OCCURRENCE_COPY_RECIPIENT_MECHANIC, has_occurrence_copy_recipient,
@@ -1343,38 +1348,6 @@ def chosen_entry_token_copy_program_dependencies(program):
     return spec.capability_dependencies
 
 
-def source_bound_populate_capabilities(effect):
-    from ..fixed_token_production import source_bound_populate_effect
-    from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES
-
-    if (not isinstance(effect, Mapping) or effect != source_bound_populate_effect()
-            or type(effect["schema_version"]) is not int):
-        raise ValueError("Source-bound Populate requires exactly its separate haste and next-end-step result")
-    return (FIXED_TOKEN_COPY_CAPABILITY_ID, "continuous.resolution.fixed_keyword_zone_object",
-            "trigger.delayed.fixed_object_action", "trigger.placement.apnap", "zone.move.fixed_public_set",
-            *FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES["Haste"])
-
-
-def source_bound_populate_runtime_dependencies(program):
-    from ..fixed_token_production import uses_source_bound_populate
-    from .effect_shape_walkers import nested_effects
-
-    if any(uses_source_bound_populate(effect) for effect in nested_effects(program.effects)):
-        from ..replacement.immutable import thaw_value
-
-        condition = {"all": [
-            {"field": "player", "op": "eq", "value": "$source.controller"},
-            {"field": "step", "op": "eq", "value": "beginning_combat"},
-        ]}
-        if (len(program.effects) != 1 or program.target_schema is not None or program.cost_schema is not None
-                or program.handlers or program.destination is not None or program.trigger_limit is not None
-                or program.requires_arbiter or (program.event, program.active_zone) != ("step.begin", "battlefield")
-                or thaw_value(program.event_condition) != condition):
-            raise ValueError("Source-bound Populate requires its complete untargeted beginning-of-combat trigger")
-        return source_bound_populate_capabilities(program.effects[0])
-    return ()
-
-
 def _triggered_token_quantity_capabilities(
     effects: Sequence[Mapping[str, Any]],
     target_schema: Mapping[str, Any] | None,
@@ -1469,29 +1442,8 @@ def fixed_token_creation_node_capabilities(
         except FixedTokenProductionError:
             return ()
         return (INVESTIGATE_CAPABILITY_ID,)
-    if effect.get("op") == "populate" and "schema_version" in effect:
-        from ..fixed_token_production import ANNOUNCED_POPULATE_CAPABILITY, announced_populate_count, uses_source_bound_populate
-        from ..query_effect_amount_model import DECLARED_AMOUNT_CAPABILITY
-
-        if target_schema is not None or not _COPY_REQUIRED_MECHANICS.issubset(mechanics):
-            return ()
-        try:
-            if uses_source_bound_populate(effect):
-                return source_bound_populate_capabilities(effect)
-            announced_populate_count(effect)
-        except (TypeError, ValueError, KeyError):
-            return ()
-        return (FIXED_TOKEN_COPY_CAPABILITY_ID, ANNOUNCED_POPULATE_CAPABILITY, DECLARED_AMOUNT_CAPABILITY)
-    if effect.get("op") == "populate" and "attacking" in effect:
-        from .attacking_token_results import ATTACKING_TOKEN_CAPABILITY, ATTACKING_TOKEN_MECHANIC
-
-        required = _COPY_REQUIRED_MECHANICS | {ATTACKING_TOKEN_MECHANIC}
-        if (target_schema is None and set(effect) == {"op", "attacking"}
-                and effect["attacking"] is True and required.issubset(mechanics)):
-            return (FIXED_TOKEN_COPY_CAPABILITY_ID, ATTACKING_TOKEN_CAPABILITY, "combat.entry.lifecycle.fixed_public")
-        return ()
-    if dict(effect) == {"op":"populate"} and target_schema is None:
-        return (FIXED_TOKEN_COPY_CAPABILITY_ID,) if _COPY_REQUIRED_MECHANICS.issubset(mechanics) else ()
+    if effect.get("op") == "populate":
+        return populate_node_capabilities(effect, target_schema, mechanics, _COPY_REQUIRED_MECHANICS)
     if effect.get("op") == "delayed_trigger":
         if target_schema is not None:
             return ()

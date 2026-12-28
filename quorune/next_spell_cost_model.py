@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from collections.abc import Mapping
 
 from .cast_cost_modifiers import CastCostAffectedController, PublicCastCostModifierSpec
-from .continuous_effect_model import ContinuousEffectDuration, ContinuousEffectError
+from .continuous_effect_values import ContinuousEffectDuration, ContinuousEffectError
 from .object_predicate import ObjectQuerySpec
 from .query_effect_amount_model import PUBLIC_QUERY_AMOUNT_KIND, PUBLIC_QUERY_AMOUNT_CAPABILITY, PublicQueryAmountSpec
 from .replacement.immutable import immutable_fingerprint

@@ -42,7 +42,7 @@ from .library_search_model import (
     read_committed_library_search_version,
     read_fetch_entry_placement_version,
 )
-from .continuous_effect_model import (
+from .continuous_effect_values import (
     CONTINUOUS_DEPENDENCY_ORDER_VERSION,
     continuous_dependency_order_fields,
     read_continuous_dependency_order_version,
@@ -61,9 +61,12 @@ from .turn_priority_model import (
     POST_RESOLUTION_PRIORITY_SEAT_FIELD,
     POST_RESOLUTION_PRIORITY_VERSION_FIELD,
     read_elimination_event_version,
-    read_post_resolution_priority_seat,
+    read_priority_checkpoint_fields,
+    read_upkeep_completion,
+    upkeep_completion_version,
+    read_post_resolution_priority_seat as read_post_resolution_priority_seat,
     read_post_resolution_priority_version,
-    read_priority_concession_resume,
+    read_priority_concession_resume as read_priority_concession_resume,
     read_priority_concession_stabilization_version,
 )
 from .damage_source import (
@@ -175,7 +178,7 @@ from .stack_resolution_authority_model import (
 from .state_based_legend_model import legend_rule_choice_version
 from .token_copy_value_model import predefined_token_name_version, token_copy_value_version
 from .blocking_requirement_model import ResolvedBlockingRequirement,normalize_blocking_requirements
-from .continuous_effect_model import ContinuousObjectIdentity
+from .continuous_effect_values import ContinuousObjectIdentity
 from .temporary_attack_requirement_model import normalize_combat_attack_requirements
 from .banding_model import entry_attack_publication_version, ninjutsu_band_retention_version, normalize_attack_bands
 from .counter_placement_event_model import counter_quantity_provenance_version
@@ -983,21 +986,6 @@ def land_entry_payment_validation_fields(value: Any) -> dict[str, int]:
     return {LAND_ENTRY_PAYMENT_VALIDATION_FIELD: version} if version is not None else {}
 
 
-def upkeep_completion_version(value: bool | None) -> int | None:
-    if value is not None and type(value) is not bool:
-        raise ValueError("Upkeep completion must be a Boolean")
-    return None if value is None else 1
-
-
-def read_upkeep_completion(data: dict[str, Any]) -> bool | None:
-    if "upkeep_completed" not in data:
-        return None
-    value = data["upkeep_completed"]
-    if type(value) is not bool:
-        raise ValueError("A recorded upkeep completion must be a Boolean")
-    return value
-
-
 def read_scheduled_turn_fields(data: dict[str, Any]) -> dict[str, Any]:
     return {
         "extra_turns": [TurnEntry.from_dict(turn) for turn in data.get("extra_turns", [])],
@@ -1546,11 +1534,7 @@ class GameState:
                 raise ValueError("Attributed mana requires the mana origin version")
         state = cls(
             battlefield_entry_player_version=read_battlefield_entry_player_version(data),
-            priority_concession_stabilization_version=read_priority_concession_stabilization_version(data),
-            priority_concession_resume_from=read_priority_concession_resume(data),
-            elimination_event_publication_version=read_elimination_event_version(data),
-            post_resolution_priority_version=read_post_resolution_priority_version(data),
-            post_resolution_priority_seat=read_post_resolution_priority_seat(data),
+            **read_priority_checkpoint_fields(data),
             land_entry_affordability_version=land_entry_affordability_version(
                 data.get(LAND_ENTRY_PAYMENT_VALIDATION_FIELD)
             ),

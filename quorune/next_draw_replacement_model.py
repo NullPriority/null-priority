@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from .continuous_effect_model import ContinuousEffectDuration, ContinuousEffectError
+from .continuous_effect_values import ContinuousEffectDuration, ContinuousEffectError
 from .discard_effect_origin import DiscardEffectOrigin
 from .replacement.immutable import FrozenMap, immutable_fingerprint, thaw_value
 

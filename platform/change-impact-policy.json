@@ -16803,8 +16803,28 @@
       ]
     },
     {
+      "id": "printed-oracle-token-reference",
+      "patterns": [
+        "quorune/compiler/specs/oracle_token_reference.json",
+        "quorune/fixed_token_production.py",
+        "quorune/token_creation_identity.py",
+        "quorune/card_programs/validation.py",
+        "quorune/compiler/fixed_token_production_templates.py",
+        "quorune/rules/token_creation_capability_shapes.py",
+        "tests/test_p2_wire_sa_14.py",
+        "tests/test_revel_treasure_upkeep.py"
+      ],
+      "test_modules": [
+        "test_p2_wire_sa_14",
+        "test_revel_treasure_upkeep",
+        "test_fixed_token_production",
+        "test_preflight_v080"
+      ]
+    },
+    {
       "id": "announced-repeat-populate",
       "patterns": [
+        "quorune/rules/populate_capability_shapes.py",
         "quorune/fixed_token_production.py",
         "quorune/compiler/declared_effect_amounts.py",
         "quorune/rules/token_creation_capability_shapes.py",

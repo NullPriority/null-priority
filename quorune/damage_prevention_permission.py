@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from .continuous_effect_model import ContinuousEffectDuration, ContinuousEffectError
+from .continuous_effect_values import ContinuousEffectDuration, ContinuousEffectError
 from .replacement.immutable import immutable_fingerprint
 
 

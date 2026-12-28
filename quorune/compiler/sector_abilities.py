@@ -29,6 +29,22 @@ _ACTIVATIONS = (
 )
 
 
+def _activation_template(operation: SectorInstruction) -> str:
+    return operation.value.replace("_", "-") + "-v1"
+
+
+def matches_sector_activation_source(program, operation: SectorInstruction) -> bool:
+    """The sculptor keyword occupies line one, then the three fixed loyalty nodes."""
+    from .generated_program_identity import bound_front_ability_span
+
+    for line, (_, instruction, _) in enumerate(_ACTIVATIONS, start=2):
+        if instruction is operation:
+            return bound_front_ability_span(
+                program, kind="activated_ability", template_id=_activation_template(instruction), line=line,
+            ) is not None
+    return False
+
+
 def _matches_source(face: OracleFaceIR, material_line_for) -> bool:
     """Only retire the four leaf diagnostics explained by this production."""
     if face.face_id != "front" or len(face.nodes) != 4 or len(face.residuals) != 4:
@@ -80,7 +96,7 @@ def compile_sector_abilities(
     for node, (_, operation, _) in zip(activations, _ACTIVATIONS, strict=True):
         nodes.append(build_gated_activated_node(
             node_id=node.node_id, line=node.text, span=node.span, cost=node.cost,
-            template_id=operation.value.replace("_", "-") + "-v1",
+            template_id=_activation_template(operation),
             effects=(operation.effect(),), **shared,
         ))
     return (replace(face, nodes=tuple(nodes), residuals=tuple(residuals)),)

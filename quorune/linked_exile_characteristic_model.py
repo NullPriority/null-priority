@@ -39,7 +39,7 @@ def _require_scope(scope):
 
 
 def modifier_candidates(value):
-    from .continuous_effect_model import ContinuousObjectIdentity
+    from .continuous_effect_values import ContinuousObjectIdentity
 
     if not isinstance(value, Mapping) or set(value) != {"objects", "source", "binding_id", "scope"}:
         raise ValueError("A linked adjustment requires its scope, source and public links")
@@ -51,7 +51,7 @@ def modifier_candidates(value):
 
 
 def validate_modifier_effect(effect):
-    from .continuous_effect_model import ContinuousEffectOrigin, ContinuousEffectRelation
+    from .continuous_effect_values import ContinuousEffectOrigin, ContinuousEffectRelation
     from .object_predicate import ObjectQuerySpec
 
     operation, = effect.operations

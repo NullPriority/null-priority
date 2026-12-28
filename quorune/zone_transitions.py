@@ -54,6 +54,7 @@ from .relative_power_target import pin_host_relative_power_source_departures
 from .zone_trigger_processing import _damage_source_characteristics
 from .rules.permanent_event_state import with_zone_event_numerics
 from .scalar_effect_amounts import pin_scalar_characteristic_departures
+from .self_graveyard_exile_model import RevealForOwnerLibraryShuffle
 from .station import pin_host_station_departures
 from .semantic_runtime import (
     PreparedZoneChange,
@@ -66,9 +67,10 @@ from .counter_placement_events import dispatch_counter_event_trees
 from .resolving_library_exile import resolved_library_exile_trigger_batch
 from .trigger_processing import enqueue_trigger_batch, pin_zone_departure_trigger_facts
 from .rules.paired_kicker_entry_life import needs_paired_kicker_entry_fact as _needs_paired_kicker_entry_fact
+from .zone_move_validation import admit_single_move, validate_batch_inputs, validate_combat_entries
 from .zone_object_state import (
     apply_library_exile_visibility, mark_card_manifested, reset_card_after_zone_change,
-    stack_entry_cast_facts, validate_face_down_entry_move, validate_library_face_down_exile_move,
+    stack_entry_cast_facts, validate_face_down_entry_move,
 )
 from .multikicker_result_amounts import needs_multikicker_entry_fact
 from .discard_effect_origin import DiscardEffectOrigin
@@ -96,9 +98,8 @@ from .permanent_transform import physical_entry_plan
 from .zone_transition_model import (
     library_insertion_index, replacement_library_position,
     batch_putting_players, capture_simultaneous_departures, entry_controller, entry_putting_player,
-    filter_prohibited_zone_transitions, zone_transition_is_prohibited, validate_simultaneous_controllers,
+    filter_prohibited_zone_transitions, validate_simultaneous_controllers,
     prepare_entry_replacement_for_move, prepare_move_entry_characteristics, prepare_move_entry_life_payment,
-    validate_single_move_options,
     EXILE_ZONE,
     JOURNAL_REASON_FIELD,
     LIBRARY_ZONE,
@@ -113,7 +114,7 @@ from .zone_transition_journal import (
     journal_prevented_nonpermanent_move,
     journal_prevented_token_move,
     journal_zone_move,
-    prepare_zone_side_effects, validate_hidden_search_result_journal,
+    prepare_zone_side_effects,
 )
 
 
@@ -707,28 +708,6 @@ class ZoneTransitionOwner:
     def _preflight_departure(self, card):
         validate_departure_attachments(self.state.cards, card, players=self.state.players)
 
-    def _validate_private_move_options(
-        self,
-        card: CardInstance,
-        destination: str,
-        *,
-        controller: str | None,
-        putting_player: str | None,
-        reveal_to: Iterable[str] | None,
-        unviewed_library_exile: bool,
-        private_library_exile_viewer: str | None,
-        private_library_cast_source: str | PrivateLibrarySearchPlaySource | None,
-        private_replacement_journal: bool,
-        hidden_search_result_viewer: str | None,
-    ) -> None:
-        validate_library_face_down_exile_move(
-            card, destination=destination, reveal_to=reveal_to, unviewed_library_exile=unviewed_library_exile,
-            private_library_exile_viewer=private_library_exile_viewer, private_library_cast_source=private_library_cast_source,
-            active_seats=self.host.active_seats, stack=self.state.stack, private_replacement_journal=private_replacement_journal,
-        )
-        validate_hidden_search_result_journal(card, destination, reveal_to=reveal_to, controller=controller,
-                                              putting_player=putting_player, hidden_search_result_viewer=hidden_search_result_viewer)
-
     def _move_entry_characteristics(
         self,
         card: CardInstance,
@@ -762,6 +741,21 @@ class ZoneTransitionOwner:
             self.host, card, enter_face, library_face_down_entry, destination, cloaked=cloak_entry, meld_entry=meld_entry,
             type_setting=resolution_entry_enchantment,
         )
+
+    def _prepare_single_move_side_effects(
+        self, card: CardInstance, plan: ZoneMovePlan, *, in_batch: bool,
+    ) -> tuple[tuple[PreparedZoneChange, ...], tuple[RevealForOwnerLibraryShuffle, ...]]:
+        from .semantic_runtime.zone_life_followup import validate_zone_life_batches
+
+        if not in_batch:
+            self._preflight_departure(card)
+        life_plans = () if in_batch else (plan.prepared_replacement,)
+        from .semantic_runtime.graveyard_exile import validate_direct_token_results
+
+        validate_zone_life_batches(self.host, life_plans)
+        validate_direct_token_results(self.host, life_plans)
+        reveals = () if in_batch else prepare_zone_side_effects(self.host, (plan.prepared_replacement,))
+        return life_plans, reveals
 
     def move_card(
         self,
@@ -809,31 +803,19 @@ class ZoneTransitionOwner:
         _manifest_exile_batch=None,
         triggered_movement_cause=None,
     ) -> CardInstance:
-        validate_single_move_options(defer_control_sync=defer_control_sync, entry_instruction=entry_instruction)
-        card = validate_zone_transition_request(self.state.cards, object_id, destination, transition_kind)
-        if _manifest_exile_batch is not None:
-            from .manifest import ManifestExileBatch
-
-            if (not isinstance(_manifest_exile_batch, ManifestExileBatch) or not _devour_batch
-                    or destination != "exile" or card.zone not in {"battlefield", LIBRARY_ZONE}
-                    or not _manifest_exile_batch.authorizes_departure(card)):
-                raise GameRuleError("Face-down pile movement requires its prepared exile batch")
-        if self._command_bound(card, destination):
-            return card
-        if zone_transition_is_prohibited(self.host, card, destination, transition_kind, triggered_movement_cause):
-            return card
-        self._validate_private_move_options(
-            card, destination, controller=controller, putting_player=putting_player,
-            reveal_to=reveal_to, unviewed_library_exile=unviewed_library_exile,
+        card, admitted = admit_single_move(
+            self, object_id, destination, transition_kind,
+            defer_control_sync=defer_control_sync, entry_instruction=entry_instruction,
+            manifest_exile_batch=_manifest_exile_batch, devour_batch=_devour_batch,
+            triggered_movement_cause=triggered_movement_cause,
+            controller=controller, putting_player=putting_player, reveal_to=reveal_to,
+            unviewed_library_exile=unviewed_library_exile,
             private_library_exile_viewer=private_library_exile_viewer,
             private_library_cast_source=private_library_cast_source,
             private_replacement_journal=private_replacement_journal,
             hidden_search_result_viewer=hidden_search_result_viewer,
         )
-        # Staying on the battlefield is not an entry event.
-        if card.zone == destination == "battlefield":
-            if putting_player is not None and putting_player not in self.host.active_seats:
-                raise GameRuleError("Invalid putting player")
+        if not admitted:
             return card
         putting_player = entry_putting_player(self.host, card, destination, putting_player)
         controller = self._entry_controller(card, destination, controller, putting_player)
@@ -893,16 +875,7 @@ class ZoneTransitionOwner:
             from .zone_devour import commit_single_devour_entry
             return commit_single_devour_entry(self,plan,reason=reason,log=log,aura_target_ref=aura_target_ref,
                 semantic_events=semantic_events, putting_player=putting_player)
-        from .semantic_runtime.zone_life_followup import validate_zone_life_batches
-
-        if not _devour_batch:
-            self._preflight_departure(card)
-        life_plans = () if _devour_batch else (plan.prepared_replacement,)
-        from .semantic_runtime.graveyard_exile import validate_direct_token_results
-
-        validate_zone_life_batches(self.host, life_plans)
-        validate_direct_token_results(self.host, life_plans)
-        reveals = () if _devour_batch else prepare_zone_side_effects(self.host, (plan.prepared_replacement,))
+        life_plans, reveals = self._prepare_single_move_side_effects(card, plan, in_batch=_devour_batch)
         if plan.origin in {"battlefield", "graveyard", "exile"} and not characteristic_lki_prepared:
             self.pin_characteristic_departures((card,))
         departure = self._capture_departure(
@@ -1799,22 +1772,7 @@ class ZoneTransitionOwner:
         triggered_movement_cause=None,
         command_return=None,
     ) -> list[CardInstance]:
-        for object_id, _destination in changes:
-            card = self.state.cards.get(object_id)
-            if card is not None and getattr(card, "object_kind", "card") == "dungeon":
-                raise GameRuleError("A dungeon moves only through its Venture and completion rules")
-        if simultaneous_life is not None:
-            from .life_change import validate_life_change_batch
-
-            validate_life_change_batch(self.host, simultaneous_life)
-        if private_top_exile is not None:
-            from .rules.private_opponent_top_exile import PrivateTopExileBatch
-
-            from .manifest import ManifestExileBatch
-
-            if not isinstance(private_top_exile, (PrivateTopExileBatch, ManifestExileBatch)):
-                raise GameRuleError("Private exile requires its typed batch")
-            private_top_exile.validate(self.host, changes)
+        validate_batch_inputs(self.host, changes, simultaneous_life, private_top_exile)
         changes, transition_kinds = filter_prohibited_zone_transitions(self.host, changes, transition_kinds, triggered_movement_cause)
         if command_return is not None:
             if (replacement_selections or transition_kinds or prepared_replacements is not None
@@ -1837,23 +1795,7 @@ class ZoneTransitionOwner:
         library_owner = validate_ordered_library_destination(
             self.host, self.state.cards, changes, library_order,
         ) if library_order is not None else None
-        if blocking_entries is not None:
-            from .continuous_effect_model import ContinuousObjectIdentity
-
-            entering = {oid for oid, destination in changes if destination == "battlefield"}
-            if not isinstance(blocking_entries, Mapping) or any(
-                oid not in entering or oid in (attacking_entries or {})
-                or not isinstance(target, ContinuousObjectIdentity)
-                for oid, target in blocking_entries.items()
-            ):
-                raise GameRuleError("Blocking entry requires distinct entrants and typed attackers")
-        if attacking_entries:
-            from .rules.attacking_card_entry import AttackingEntryRecipient
-
-            entering = {object_id for object_id, destination in changes if destination == 'battlefield'}
-            if any(object_id not in entering or not isinstance(recipient, AttackingEntryRecipient)
-                for object_id, recipient in attacking_entries.items()):
-                raise GameRuleError('Attacking entry requires typed recipients for the entering cards')
+        validate_combat_entries(changes, blocking_entries, attacking_entries)
         if any(self.state.cards.get(object_id) is not None
                 and self.state.cards[object_id].permanent_composition is not None for object_id,_ in changes):
             if timestamp_orders is not None:

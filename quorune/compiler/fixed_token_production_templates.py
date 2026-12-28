@@ -517,11 +517,15 @@ def oracle_reference_token_template(text: str) -> FixedTokenCreationTemplate | N
 
     # The reminder is nonfunctional. Accept the unstripped source or its exact material clause.
     sentence = " ".join(text.split())
-    if sentence[:1].lower() + sentence[1:] not in ('create a Gingerbrute token.', 'create a Gingerbrute token. (It\'s a {1} 1/1 Food Golem artifact creature with haste, "{1}: This token can\'t be blocked this turn except by creatures with haste," and "{2}, {T}, Sacrifice this token: You gain 3 life.")'):
+    normalized = sentence[:1].lower() + sentence[1:]
+    if normalized not in ('create a Gingerbrute token.', 'create a Gingerbrute token. (It\'s a {1} 1/1 Food Golem artifact creature with haste, "{1}: This token can\'t be blocked this turn except by creatures with haste," and "{2}, {T}, Sacrifice this token: You gain 3 life.")'):
+        return None
+    effect = oracle_reference_token_effect()
+    if normalized.partition(" token.")[0] != f"create a {effect['name']}":
         return None
     return FixedTokenCreationTemplate(
         template_id="create-closed-oracle-reference-token-v1",
-        effect=oracle_reference_token_effect(),
+        effect=effect,
         mechanics=(FIXED_TOKEN_PRODUCTION_MECHANIC_ID, "cr-111-tokens"),
     )
 

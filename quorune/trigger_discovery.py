@@ -1628,21 +1628,22 @@ def dispatch_semantic_event(
     source_programs = _event_observers(
         host, event, context, discovery_context, participation_sources, source_zones, source_characteristics, shared_reads,
     )
+
+    def collect_intrinsic(
+        item: StackItem | None, source: CardInstance, active_zone: str, characteristics: Mapping[str, Any],
+    ) -> None:
+        if item is None:
+            return
+        triggered.append(item)
+        triggered.extend(trigger_multiplier_copies(
+            host, item=item, source=source, event=event, context=context,
+            participation_sources=participation_sources, participation_characteristics=source_characteristics,
+            ability_characteristics=characteristics, active_zone=active_zone,
+        ))
+
     for source, (active_zone, characteristics, programs) in source_programs:
         evoke_item = _shared_evoke_trigger_item(host, source, event, context, characteristics=characteristics)
-        if evoke_item is not None:
-            triggered.append(evoke_item)
-            triggered.extend(
-                trigger_multiplier_copies(
-                    host,
-                    item=evoke_item,
-                    source=source,
-                    event=event,
-                    context=context,
-                    participation_sources=participation_sources,participation_characteristics=source_characteristics,
-                    ability_characteristics=characteristics,active_zone=active_zone,
-                )
-            )
+        collect_intrinsic(evoke_item, source, active_zone, characteristics)
         triggered.extend(_granted_prowess_trigger_items(host, source, event, context,
             active_zone=active_zone, characteristics=characteristics, programs=programs,
             participation_sources=participation_sources,participation_characteristics=source_characteristics))
@@ -1653,37 +1654,13 @@ def dispatch_semantic_event(
             context,
             characteristics=characteristics,
         )
-        if blitz_item is not None:
-            triggered.append(blitz_item)
-            triggered.extend(
-                trigger_multiplier_copies(
-                    host,
-                    item=blitz_item,
-                    source=source,
-                    event=event,
-                    context=context,
-                    participation_sources=participation_sources,participation_characteristics=source_characteristics,
-                    ability_characteristics=characteristics,active_zone=active_zone,
-                )
-            )
+        collect_intrinsic(blitz_item, source, active_zone, characteristics)
         from .rules.death_exile_life_grant import death_exile_life_trigger_item
 
         death_exile_item = death_exile_life_trigger_item(
             host, source, event, context, characteristics=characteristics,
         )
-        if death_exile_item is not None:
-            triggered.append(death_exile_item)
-            triggered.extend(
-                trigger_multiplier_copies(
-                    host,
-                    item=death_exile_item,
-                    source=source,
-                    event=event,
-                    context=context,
-                    participation_sources=participation_sources,participation_characteristics=source_characteristics,
-                    ability_characteristics=characteristics,active_zone=active_zone,
-                )
-            )
+        collect_intrinsic(death_exile_item, source, active_zone, characteristics)
         for program, grant in programs:
             if _uses_specialized_stack_spell_cast_owner(program):
                 continue

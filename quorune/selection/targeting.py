@@ -50,6 +50,7 @@ from .target_query import (
     target_snapshot,
 )
 from .target_validation import (
+    normalize_target_submission,
     CopyTargetValidation, graveyard_target_mana_value, target_choice_requirement, shared_permanent_type_pair_matches, shared_type_pair_candidates,
     optional_player_controlled_target_groups, shared_type_pair_resolution_rejections,
     public_modal_target_schema, single_choice_required_target_candidates,
@@ -1231,45 +1232,7 @@ class TargetSelectionOwnerMixin:
     @staticmethod
     def _normalize_target_submission(targets: Any) -> list[Any]:
         """Normalize flat refs or a typed group map for target validation."""
-
-        if targets is None:
-            return []
-        if isinstance(targets, Mapping):
-            normalized: list[dict[str, str]] = []
-            for group_id, raw_refs in targets.items():
-                if type(group_id) is not str or not group_id:
-                    raise GameRuleError("Target group identifiers must be nonempty strings")
-                if isinstance(raw_refs, str):
-                    refs: Sequence[Any] = [raw_refs]
-                elif isinstance(raw_refs, Sequence) and not isinstance(
-                    raw_refs,
-                    (str, bytes, bytearray),
-                ):
-                    refs = raw_refs
-                else:
-                    raise GameRuleError(
-                        "Target group values must be a ref or an array of refs"
-                    )
-                for ref in refs:
-                    if type(ref) is not str or not ref:
-                        raise GameRuleError(
-                            "Target group values must contain only refs"
-                        )
-                    normalized.append(
-                        {
-                            "group": group_id,
-                            "ref": ref,
-                        }
-                    )
-            return normalized
-        if isinstance(targets, Sequence) and not isinstance(
-            targets,
-            (str, bytes, bytearray),
-        ):
-            return list(targets)
-        raise GameRuleError(
-            "Targets must be an array of refs or a group-to-refs object"
-        )
+        return normalize_target_submission(targets)
 
     @staticmethod
     def _group_target_submission(

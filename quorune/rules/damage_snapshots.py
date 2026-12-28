@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 from ..damage_recipient_types import damageable_types
-from ..damage_source import DamageSourceSnapshot,DamageError,represented_toxic_value
+from ..damage_source import (
+    DamageSourceSnapshot, DamageError, represented_toxic_value,
+    normalized_damage_keywords as _normalized_keywords,
+)
 from ..damage_values import DamageRecipientSnapshot
 from ..damage_scope_facts import current_damage_scope_facts,current_damage_combat_partners,canonical_damage_scope_facts
 from ..damage_prevention_permission import UNPREVENTABLE_SOURCE_FACT
@@ -13,10 +16,6 @@ from ..permanent_event_state_model import (
     ABOVE_BASE_POWER_CAPABILITY, COUNTERED_COMBAT_DRAW_PROLIFERATE_CAPABILITY, COUNTERED_DAMAGE_SOURCE_CAPABILITY,
     CREATURE_TOKEN_DAMAGE_CAPABILITY,
 )
-
-
-def _normalized_keywords(values):
-    return tuple(sorted({" ".join(str(value).casefold().split()) for value in values if str(value).strip()}))
 
 
 def _subscribes_to_creature_damage_fact(host, source, card_types, capability):

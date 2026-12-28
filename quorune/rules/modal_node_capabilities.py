@@ -243,23 +243,8 @@ def modal_event_runtime_dependencies(program):
     return tuple(sorted(required))
 
 
-def fixed_modal_capability_dependencies(
-    *,
-    effects: Sequence[Mapping[str, Any]],
-    target_schema: Mapping[str, Any] | None,
-    mechanics: Iterable[str],
-    allow_pawprint_draw: bool = False,
-) -> tuple[str, ...]:
-    from .p2_b39 import DRAGON_MODES_DEPENDENCIES, uses_dragon_combat_modes
-
-    if uses_dragon_combat_modes(target_schema):
-        if effects or not valid_distinct_turn_trigger_modes(target_schema):
-            return ()
-        return DRAGON_MODES_DEPENDENCIES
-    from .bound_effect_program_shapes import has_target_controller_recipient, has_target_controller_search_role
-    from .capabilities import capability_dependencies_for_node, capability_covered_mechanics, MECHANIC_CAPABILITY_DEPENDENCIES
-
-    mechanic_values = tuple(str(value).casefold() for value in mechanics)
+def _specialized_modal_dependencies(effects, target_schema, mechanic_values) -> tuple[str, ...] | None:
+    """Return None only when the ordinary modal branch checks must run."""
     from .announced_x_modal import announced_x_modal_dependencies, uses_announced_x_modal
     from .announced_x_ordered_modes import uses_ordered_x_modal
     from ..semantic_choices.controlled_counter_action import dependencies
@@ -291,6 +276,29 @@ def fixed_modal_capability_dependencies(
             return announced_x_modal_dependencies(target_schema)
         except (TypeError, ValueError, KeyError):
             return ()
+    return None
+
+
+def fixed_modal_capability_dependencies(
+    *,
+    effects: Sequence[Mapping[str, Any]],
+    target_schema: Mapping[str, Any] | None,
+    mechanics: Iterable[str],
+    allow_pawprint_draw: bool = False,
+) -> tuple[str, ...]:
+    from .p2_b39 import DRAGON_MODES_DEPENDENCIES, uses_dragon_combat_modes
+
+    if uses_dragon_combat_modes(target_schema):
+        if effects or not valid_distinct_turn_trigger_modes(target_schema):
+            return ()
+        return DRAGON_MODES_DEPENDENCIES
+    from .bound_effect_program_shapes import has_target_controller_recipient, has_target_controller_search_role
+    from .capabilities import capability_dependencies_for_node, capability_covered_mechanics, MECHANIC_CAPABILITY_DEPENDENCIES
+
+    mechanic_values = tuple(str(value).casefold() for value in mechanics)
+    specialized = _specialized_modal_dependencies(effects, target_schema, mechanic_values)
+    if specialized is not None:
+        return specialized
     nonrepeating = FIXED_NONREPEATING_MODAL_MECHANIC in mechanic_values
     branches = (
         fixed_nonrepeating_modal_branches(
