@@ -7,10 +7,19 @@ from ..attachment_destruction_model import AttachmentDestructionSetSpec, Attache
 from .direct_target import direct_permanent_target_spec
 
 _TEXTS = {
-    'destroy all creatures and all permanents attached to creatures.': (AttachedDestructionScope.CREATURES_AND_ATTACHED, None),
-    'destroy all auras and equipment attached to target creature.': (AttachedDestructionScope.AURAS_EQUIPMENT_ON_CREATURE, 'creature'),
-    'destroy all curses attached to you.': (AttachedDestructionScope.CURSES_ON_ACTOR, None),
-    'destroy all auras attached to target land.': (AttachedDestructionScope.AURAS_ON_LAND, 'land'),
+    'destroy all creatures and all permanents attached to creatures.': AttachedDestructionScope.CREATURES_AND_ATTACHED,
+    'destroy all auras and equipment attached to target creature.': AttachedDestructionScope.AURAS_EQUIPMENT_ON_CREATURE,
+    'destroy all curses attached to you.': AttachedDestructionScope.CURSES_ON_ACTOR,
+    'destroy all auras attached to target land.': AttachedDestructionScope.AURAS_ON_LAND,
+    'destroy target creature with flying and all equipment attached to that creature.':
+        AttachedDestructionScope.FLYING_CREATURE_AND_EQUIPMENT,
+}
+
+_TARGETS = {
+    AttachedDestructionScope.AURAS_EQUIPMENT_ON_CREATURE: 'target creature',
+    AttachedDestructionScope.EQUIPMENT_ON_CREATURE: 'target creature',
+    AttachedDestructionScope.AURAS_ON_LAND: 'target land',
+    AttachedDestructionScope.FLYING_CREATURE_AND_EQUIPMENT: 'target creature with flying',
 }
 
 
@@ -21,8 +30,7 @@ class AttachedDestructionEffectTemplate:
     def compiled(self):
         schema = None
         if self.spec.targeted:
-            kind = 'land' if self.spec.scope is AttachedDestructionScope.AURAS_ON_LAND else 'creature'
-            schema = direct_permanent_target_spec('target '+kind).to_target_schema()
+            schema = direct_permanent_target_spec(_TARGETS[self.spec.scope]).to_target_schema()
         return ('destroy-attached-set-'+self.spec.scope.value+'-v1',
                 ({'op':'destroy_all','source':'$source','set':self.spec.to_dict()},),
                 schema, ('destroy','destroy-fixed-set','attached-destruction-set',
@@ -30,9 +38,8 @@ class AttachedDestructionEffectTemplate:
 
 
 def attached_destruction_set_template(text):
-    parsed = _TEXTS.get(' '.join(text.casefold().split()))
-    if parsed is None:
+    scope = _TEXTS.get(' '.join(text.casefold().split()))
+    if scope is None:
         return None
-    scope, kind = parsed
-    return AttachedDestructionEffectTemplate(AttachmentDestructionSetSpec(
-        scope, '$target.0' if kind is not None else None))
+    spec = AttachmentDestructionSetSpec(scope, '$target.0' if scope in _TARGETS else None)
+    return AttachedDestructionEffectTemplate(spec)

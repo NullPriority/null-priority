@@ -14,6 +14,34 @@ ENTERED_THIS_TURN_TEXT = "Destroy all creatures that entered this turn."
 
 
 class QualifiedDestructionCompilerTests(unittest.TestCase):
+    def test_flying_anchor_is_the_only_target_of_the_simultaneous_equipment_set(self):
+        from quorune.compiler.attached_destruction_sets import attached_destruction_set_template
+        from quorune.rules.destruction_regeneration_capability_shapes import mass_destruction_node_capabilities
+
+        text = "Destroy target creature with flying and all Equipment attached to that creature."
+        _, (effect,), schema, mechanics = mass_destruction_effect_template(text).compiled()
+        self.assertEqual({"zones": ["battlefield"], "categories": ["permanent"], "count": 1,
+                          "types_all": ["creature"], "keywords_all": ["flying"]}, schema)
+        self.assertEqual("destroy_all", effect["op"])
+        self.assertEqual("flying_creature_and_equipment", effect["set"]["scope"])
+        self.assertEqual("$target.0", effect["set"]["target_ref"])
+        caps = mass_destruction_node_capabilities(effects=(effect,), target_schema=schema, mechanic_ids=mechanics)
+        self.assertIn("permanent.destroy.attached_set", caps)
+        self.assertIn("target.revalidate_resolution", caps)
+        for malformed, target in (
+            ({**effect, "source": "$target.0"}, schema),
+            ({**effect, "set": {**effect["set"], "target_ref": "$target.1"}}, schema),
+            (effect, {key: value for key, value in schema.items() if key != "keywords_all"}),
+            (effect, {**schema, "keywords_all": ["reach"]}),
+            (effect, {**schema, "count": 2}),
+        ):
+            with self.subTest(effect=malformed, target=target):
+                self.assertEqual((), mass_destruction_node_capabilities(
+                    effects=(malformed,), target_schema=target, mechanic_ids=mechanics))
+        for other in (text.replace("Equipment", "Auras"), text.replace("all Equipment", "target Equipment"),
+                      text.replace("with flying", "without flying"), text + " Draw a card."):
+            self.assertIsNone(attached_destruction_set_template(other))
+
     def test_entry_turn_destroy_reuses_the_public_state_predicate_and_ordinary_destroy(self):
         from quorune.card_programs.descriptor_requirements import typed_result_amount_runtime_dependencies
         from quorune.rules.capabilities import capability_dependencies_for_node
@@ -175,7 +203,7 @@ class QualifiedDestructionSelectionTests(unittest.TestCase):
 import json,os,tempfile
 from pathlib import Path
 from common import ROOT
-from inherited_composition_fixture import InheritedNativeFixture
+from inherited_composition_fixture import SelectedCatalogFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash,replay_record
@@ -184,7 +212,7 @@ from quorune.attachments import attach_objects
 from scripts.build_test_database import build_fixture_database
 
 
-class QualifiedDestructionNativeTests(InheritedNativeFixture,unittest.TestCase):
+class QualifiedDestructionNativeTests(SelectedCatalogFixture,unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'qualified-destruction.sqlite3'
@@ -240,6 +268,119 @@ class QualifiedDestructionNativeTests(InheritedNativeFixture,unittest.TestCase):
         for seat in "ABC":
             self.assertNotIn(private.ref, json.dumps(game.packet(f"pilot:{seat}", full=True)))
         self.replay(game, load=True)
+
+    def test_flying_anchor_destroys_only_current_equipment_in_one_batch(self):
+        self.use_selected_catalog()
+        game = self.session(115060402)
+        spell = self.add(game.engine, "Eaten by Spiders", zone="hand")
+        self.assertEqual("d4c04cec-3a0d-4e86-95ed-8d367fe7220d", spell.oracle_id)
+        record = self.db.by_oracle_id(spell.oracle_id)
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        program, = game.engine.semantics.programs_for_oracle(spell.oracle_id)
+        self.assertTrue(game.engine.semantic_program_is_current_trusted(program))
+        self.assertIn("permanent.destroy.attached_set", program.capability_dependencies)
+        flier = self.add(game.engine, "Storm Crow", seat="B")
+        grounded = self.add(game.engine, "Grizzly Bears", seat="B")
+        squire = self.add(game.engine, "Brass Squire", seat="B")
+        squire.acquired_control_turn_count = -1
+        moving = self.add(game.engine, "Short Sword", seat="B")
+        foreign = self.add(game.engine, "Short Sword", seat="C", ref="foreign-sword")
+        second = self.add(game.engine, "Short Sword", seat="D", ref="second-sword")
+        free = self.add(game.engine, "Short Sword", seat="A", ref="free-sword")
+        private = self.add(game.engine, "Storm Crow", seat="D", zone="hand", ref="private-flier")
+        for gear in (moving, foreign, second):
+            attach_objects(game.state.cards, gear, flier, source_timestamp=gear.zone_timestamp,
+                           players=game.state.players)
+        scenario.prepare_checkpoint(self, game, spell, squire, active="D", actor="A", mana={"C": 2, "G": 1})
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = [row for row in actions if row["id"] == "cast:" + spell.ref]
+        self.assertEqual([flier.ref], offer["target_schema"]["legal_refs"])
+        for seat, source, refs in (("D", spell, [flier.ref]), ("A", private, [flier.ref]),
+                                   ("A", spell, [grounded.ref]), ("A", spell, [moving.ref]),
+                                   ("A", spell, [flier.ref, moving.ref])):
+            before = authoritative_state_hash(game.state)
+            command = {"action_id": "cast:" + source.ref, "targets": refs, "pay": "auto"}
+            self.assertFalse(game.act("pilot:" + seat, command).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        self.cast(game, "A", spell, [flier.ref])
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self.priority(game, "B")
+        actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+        move = next(row for row in actions if row["id"].startswith("activate:" + squire.ref + ":"))
+        scenario.accepted_action(self, game.act, "pilot:B", {
+            "action_id": move["id"], "targets": {"target_0": [moving.ref], "target_1": [grounded.ref]},
+            "pay": "auto",
+        })
+        self.resolve_top(game)
+        game = self.replay(game, load=True)
+        self.assertEqual(grounded.object_id, game.state.cards[moving.object_id].attached_to)
+        self.assertIsNone(self.resolve(game))
+        event, = [row for row in game.state.events if row.code == "effect.permanent.destroy_set"]
+        self.assertEqual({flier.object_id, foreign.object_id, second.object_id}, set(event.changed_objects))
+        self.assertEqual(3, event.details["affected_count"])
+        for card in (spell, flier, foreign, second):
+            self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
+        for card in (moving, grounded, free):
+            self.assertEqual("battlefield", game.state.cards[card.object_id].zone)
+        for principal in ("pilot:A", "pilot:B", "pilot:C", "spectator"):
+            self.assertNotIn(private.ref, json.dumps(game.packet(principal, full=True)))
+        self.replay(game, load=True)
+
+    def test_flying_anchor_rechecks_identity_and_flying_before_destroying_any_equipment(self):
+        self.use_selected_catalog()
+        for index, (name, mana) in enumerate((("Turn to Frog", {"C": 1, "U": 1}), ("Cloudshift", {"W": 1}))):
+            with self.subTest(response=name):
+                game = self.session(115060403 + index)
+                spell = self.add(game.engine, "Eaten by Spiders", zone="hand")
+                flier = self.add(game.engine, "Storm Crow", seat="B")
+                gear = self.add(game.engine, "Short Sword", seat="B")
+                attach_objects(game.state.cards, gear, flier, source_timestamp=gear.zone_timestamp,
+                               players=game.state.players)
+                response = self.add(game.engine, name, seat="B", zone="hand")
+                game.state.players["B"].mana_pool.update(mana)
+                scenario.prepare_checkpoint(self, game, spell, response, mana={"C": 2, "G": 1})
+                original = flier.logical_object_id
+                self.cast(game, "A", spell, [flier.ref])
+                self.cast(game, "B", response, [flier.ref])
+                self.resolve_top(game)
+                game = self.replay(game, load=True)
+                current = game.state.cards[flier.object_id]
+                self.assertEqual(name == "Cloudshift", current.logical_object_id != original)
+                self.assertEqual(name == "Cloudshift", "flying" in game.engine._combat_keywords(current))
+                self.assertIsNone(self.resolve(game))
+                self.assertFalse(any(row.code == "effect.permanent.destroy_set" for row in game.state.events))
+                self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+                for card in (gear, flier):
+                    self.assertEqual("battlefield", game.state.cards[card.object_id].zone)
+                self.replay(game, load=True)
+
+    def test_flying_anchor_allows_no_equipment_and_keeps_aura_on_indestructible_creature(self):
+        self.use_selected_catalog()
+        for protected in (False, True):
+            with self.subTest(indestructible=protected):
+                game = self.session(115060405 + protected)
+                spell = self.add(game.engine, "Eaten by Spiders", zone="hand")
+                flier = self.add(game.engine, "Storm Crow", seat="B")
+                if protected:
+                    flier.temporary_keywords.append("indestructible")
+                    aura = self.add(game.engine, "Unholy Strength", seat="C")
+                    gear = self.add(game.engine, "Short Sword", seat="D")
+                    for attachment in (aura, gear):
+                        attach_objects(game.state.cards, attachment, flier, source_timestamp=attachment.zone_timestamp,
+                                       players=game.state.players)
+                scenario.prepare_checkpoint(self, game, spell, mana={"C": 2, "G": 1})
+                self.cast(game, "A", spell, [flier.ref])
+                self.assertIsNone(self.resolve(game))
+                event, = [row for row in game.state.events if row.code == "effect.permanent.destroy_set"]
+                self.assertEqual(1 + protected, event.details["affected_count"])
+                self.assertEqual(int(protected), event.details["indestructible_count"])
+                self.assertEqual("battlefield" if protected else "graveyard", game.state.cards[flier.object_id].zone)
+                if protected:
+                    self.assertEqual("graveyard", game.state.cards[gear.object_id].zone)
+                    self.assertEqual("battlefield", game.state.cards[aura.object_id].zone)
+                    self.assertEqual(flier.object_id, game.state.cards[aura.object_id].attached_to)
+                self.replay(game, load=True)
 
     def test_broken_wings_revalidates_the_flying_branch_without_restricting_other_types(self):
         game = self.session(115060401)

@@ -19,6 +19,7 @@ class AttachedDestructionScope(StrEnum):
     CREATURES_AND_ATTACHED = 'creatures_and_attached'
     AURAS_EQUIPMENT_ON_CREATURE = 'auras_equipment_on_creature'
     EQUIPMENT_ON_CREATURE = 'equipment_on_creature'
+    FLYING_CREATURE_AND_EQUIPMENT = 'flying_creature_and_equipment'
     CURSES_ON_ACTOR = 'curses_on_actor'
     AURAS_ON_LAND = 'auras_on_land'
 
@@ -26,6 +27,7 @@ class AttachedDestructionScope(StrEnum):
 _TARGET_SCOPES = frozenset({
     AttachedDestructionScope.AURAS_EQUIPMENT_ON_CREATURE,
     AttachedDestructionScope.EQUIPMENT_ON_CREATURE,
+    AttachedDestructionScope.FLYING_CREATURE_AND_EQUIPMENT,
     AttachedDestructionScope.AURAS_ON_LAND,
 })
 
@@ -124,11 +126,13 @@ def select_attachment_destruction_rows(rows: Sequence[ObjectQueryResult],
         return tuple(row for row in public if row.ref in anchors or row.attached_to_ref in anchors)
     if scope is AttachedDestructionScope.CURSES_ON_ACTOR:
         return tuple(row for row in public if 'curse' in row.subtypes and row.attached_to_ref == actor)
-    if scope is AttachedDestructionScope.EQUIPMENT_ON_CREATURE:
+    include_anchor = scope is AttachedDestructionScope.FLYING_CREATURE_AND_EQUIPMENT
+    if include_anchor or scope is AttachedDestructionScope.EQUIPMENT_ON_CREATURE:
         if not any(row.ref == spec.target_ref and 'creature' in row.types for row in public):
             raise AffectedPermanentSetError('Attached destruction requires its current legal anchor')
         return tuple(row for row in public
-                     if row.attached_to_ref == spec.target_ref and 'equipment' in row.subtypes)
+                     if (include_anchor and row.ref == spec.target_ref)
+                     or (row.attached_to_ref == spec.target_ref and 'equipment' in row.subtypes))
     required_type = 'land' if scope is AttachedDestructionScope.AURAS_ON_LAND else 'creature'
     if not any(row.ref == spec.target_ref and required_type in row.types for row in public):
         raise AffectedPermanentSetError('Attached destruction requires its current legal anchor')
