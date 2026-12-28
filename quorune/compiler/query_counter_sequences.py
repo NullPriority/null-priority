@@ -10,6 +10,13 @@ from .scalar_effect_amounts import scalar_effect_amount_template
 from .declared_effect_amounts import declared_effect_amount_template
 
 
+_ANNOUNCED_MILL_COUNTERS = re.compile(
+    r"Choose (?P<target>target creature)\. (?P<mill>Mill three cards), then "
+    r"put a \+1/\+1 counter on that creature for each creature card in your graveyard\.",
+    re.I,
+)
+
+
 def _fixed_quantity_component(body, *, compile_fixed, compile_atomic):
     """Preserve existing fixed payloads before the complete closed leaf owner."""
     compiled = compile_fixed(body)
@@ -20,6 +27,11 @@ def ordered_quantity_sequence_template(text: str, *, source_name: str, compile_a
     normalized = text.strip()
     if re.search(r'\b(?:if|unless|may|random|repeat|this way|that much|different target)\b', normalized, re.I):
         return None
+    # Bind the announced creature to the counter instruction. Only that
+    # instruction reads the graveyard, after the independent mill commits.
+    if announced := _ANNOUNCED_MILL_COUNTERS.fullmatch(normalized):
+        normalized = (f"{announced['mill']}. Put a +1/+1 counter on {announced['target']} "
+                      "for each creature card in your graveyard.")
     complete_fixed = partial(_fixed_quantity_component,compile_fixed=compile_fixed,compile_atomic=compile_atomic)
     for clauses in _candidate_partitions(normalized):
         components = []
