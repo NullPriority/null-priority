@@ -443,6 +443,8 @@ class DwarvenScorcherTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(2, branches["accept_damage"][0]["amount"])
         self.assertEqual(1, branches["decline_damage"][0]["amount"])
         self.assertEqual("$target.0", branches["decline_damage"][0]["target"])
+        with self.assertRaisesRegex(ValueError, "Runtime handler event must match"):
+            replace(program, event="resolve", active_zone="stack")
         wrong_source = deepcopy(effect)
         wrong_source["then_by_choice"]["accept_damage"][0]["source"] = "$target.0"
         dependency = OPTIONAL_TARGET_CONTROLLER_DAMAGE_CAPABILITY
@@ -455,7 +457,7 @@ class DwarvenScorcherTests(InheritedNativeFixture, unittest.TestCase):
             replace(program, cost_schema={**program.cost_schema, "sacrifice_source": False}),
             replace(program, cost_schema={**program.cost_schema, "tap_source": True}),
             replace(program, cost_schema={**program.cost_schema, "life_payment": 1}),
-            replace(program, event="resolve", active_zone="stack"),
+            replace(program, event="resolve", active_zone="stack", handlers=()),
             replace(program, effects=({**effect, "player": "$controller"},)),
             replace(program, effects=(wrong_source,)),
             replace(program, effects=({**effect, OPTIONAL_SOURCE_DAMAGE_FIELD: 1},)),
