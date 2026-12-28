@@ -26,6 +26,7 @@ class UpkeepHandDifferenceSpec:
             1: {(HandDifferenceDirection.HAND_MINUS_CONSTANT, 4),
                 (HandDifferenceDirection.CONSTANT_MINUS_HAND, 3)},
             2: {(HandDifferenceDirection.HAND_MINUS_CONSTANT, 0)},
+            3: {(HandDifferenceDirection.CONSTANT_MINUS_HAND, 4)},
         }
         if (self.direction, self.constant) not in allowed.get(self.schema_version, ()):
             raise ValueError("Upkeep hand amount is outside its closed subtraction or direct-count version")

@@ -3,7 +3,9 @@ from copy import deepcopy
 from . import regex_working_set as re
 from ..entry_designations import LINKED_OPPONENT_UPKEEP_TEMPLATE, LINKED_OPPONENT_UPKEEP_VARIANT
 from ..rules.source_references import SourceReferenceSpec
-from ..rules.upkeep_hand_differences import CONTROLLER_HAND_SURPLUS, controller_upkeep_hand_surplus_condition
+from ..rules.upkeep_hand_differences import (
+    CONTROLLER_HAND_SURPLUS, EACH_PLAYER_HAND_SHORTFALL, controller_upkeep_hand_surplus_condition,
+)
 from ..upkeep_hand_difference_model import UpkeepHandDifferenceSpec,HandDifferenceDirection as Direction
 
 _FORMS={
@@ -31,12 +33,21 @@ def controller_upkeep_hand_surplus_result(binding, body, *, effect_template, car
 
 def upkeep_hand_difference_result(binding,body,*,effect_template,card_name):
     linked = binding.variant == LINKED_OPPONENT_UPKEEP_VARIANT
-    if (binding.event.value != "step.begin" or binding.variant not in {"each_opponent_upkeep", LINKED_OPPONENT_UPKEEP_VARIANT}
+    each_player = binding.variant == "each_player_upkeep"
+    if (binding.event.value != "step.begin" or not (each_player or linked or binding.variant == "each_opponent_upkeep")
             or binding.active_zone != "battlefield"):
         return None
-    source=rf'(?:this artifact|this creature|{SourceReferenceSpec(card_name).regex_pattern})'
+    nouns = "this enchantment" if each_player else "this artifact|this creature"
+    source = rf"(?:{nouns}|{SourceReferenceSpec(card_name).regex_pattern})"
     match=re.fullmatch(rf'(?P<source>{source}) deals X damage to that player, where X is (?P<amount>.+)\.',body.strip(),re.I)
-    if match is not None:
+    if each_player:
+        if (match is None or body != binding.body
+                or binding.event_condition != {"all": [{"field": "step", "op": "eq", "value": "upkeep"}]}
+                or " ".join(match["amount"].casefold().split()) != "4 minus the number of cards in their hand"):
+            return None
+        amount = EACH_PLAYER_HAND_SHORTFALL
+        result_template = "scheduled-player-hand-difference-v1"
+    elif match is not None:
         form = " ".join(match["amount"].casefold().split())
         if form not in _FORMS:
             return None
