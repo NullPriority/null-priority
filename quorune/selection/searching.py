@@ -73,6 +73,7 @@ from .fetch_search_entry import (
     FETCH_OPERATION_ID, finish_fetch_selection, is_fetch_search_entry_resume,
     requires_private_land_entry_choice, resume_fetch_search_entry,
 )
+from ..search_allocation_model import is_ordered_forest_search
 from .forest_search_entry import (
     FOREST_ENTRY_PAID_REFS, begin_forest_entry_payment_choice, forest_entry_payment_refs,
     LAND_ENTRY_PENDING_PAID_REFS, begin_tapped_land_entry_payment_choice,
@@ -1393,9 +1394,12 @@ class HiddenSearchOwnerMixin:
                 raw_completion[LAND_ENTRY_PENDING_PAID_REFS], selected,
             )
         elif FOREST_ENTRY_PAID_REFS in raw_completion:
-            if not (is_up_to_two_forest_search(base_effect) or tapped_land_batch):
+            ordered = is_ordered_forest_search(base_effect)
+            if not (is_up_to_two_forest_search(base_effect) or tapped_land_batch or ordered):
                 raise GameRuleError("Forest entry payment does not match its search")
-            response[FOREST_ENTRY_PAID_REFS] = forest_entry_payment_refs(raw_completion[FOREST_ENTRY_PAID_REFS], selected)
+            response[FOREST_ENTRY_PAID_REFS] = forest_entry_payment_refs(
+                raw_completion[FOREST_ENTRY_PAID_REFS], selected[:1] if ordered else selected,
+            )
         elif _ENTRY_LIFE_CHOICE in raw_completion:
             pay_entry_life = raw_completion[_ENTRY_LIFE_CHOICE]
             if type(pay_entry_life) is not bool or not single_library_battlefield_entry(
@@ -1594,7 +1598,8 @@ class HiddenSearchOwnerMixin:
         if is_searched_pair_search(context.effect):
             complete_searched_pair_search(self, context, decision.decision_id, values)
             return
-        if is_up_to_two_forest_search(context.effect) and begin_forest_entry_payment_choice(
+        forest_search = is_up_to_two_forest_search(context.effect) or is_ordered_forest_search(context.effect)
+        if forest_search and begin_forest_entry_payment_choice(
             self, context, values, choice_id=decision.decision_id,
         ):
             return

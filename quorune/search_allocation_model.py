@@ -3,7 +3,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from .library_search_model import (
-    FixedCountedLibrarySearchTemplate, SEARCH_ALTERNATIVES,
+    FixedCountedLibrarySearchTemplate, SEARCH_ALTERNATIVES, _TWO_FOREST_SELECTOR,
     FIXED_COUNTED_LIBRARY_SEARCH_MECHANIC_ID, DISJUNCTIVE_LIBRARY_SEARCH_MECHANIC_ID,
     DISJUNCTIVE_LIBRARY_SEARCH_CAPABILITY_ID,
 )
@@ -37,12 +37,19 @@ class SearchAllocationSpec:
             raise ValueError('Search allocation requires its fixed found-card count and first group')
         if (self.first_destination, self.remainder_destination) == ('battlefield', 'hand'):
             leaves = base.selector[SEARCH_ALTERNATIVES] if base.disjunctive else (base.selector,)
-            if not all(_land_leaf(leaf, basic_only=self.first_count > 1) for leaf in leaves):
-                raise ValueError('Battlefield search allocation requires basic lands or a single Gate entry')
+            if not self.ordered_forests and not all(_land_leaf(leaf, basic_only=self.first_count > 1) for leaf in leaves):
+                raise ValueError('Unsupported land search allocation')
         elif (self.first_destination, self.remainder_destination) == ('hand', 'graveyard'):
             if self.first_count != 1 or base.count != 2 or self.first_tapped:
                 raise ValueError('Hand/graveyard search requires its one/one allocation')
         else:raise ValueError('Search allocation destinations are unsupported')
+
+    @property
+    def ordered_forests(self):
+        return (self.search.count == 2 and self.search.optional_count and self.search.reveal
+                and self.search.selector == _TWO_FOREST_SELECTOR
+                and self.first_count == 1 and self.first_tapped
+                and (self.first_destination, self.remainder_destination) == ("battlefield", "hand"))
 
     def effect(self):
         return {**self.search.effect(), 'schema_version': 5, 'allocation': {
@@ -77,3 +84,7 @@ class SearchAllocationSpec:
         if self.first_count == self.search.count:return {'label': f'Find cards to put onto {first}.'}
         rest = 'your hand' if self.remainder_destination == 'hand' else 'your graveyard'
         return {'order': 'destination_groups', 'label': f'Find cards in order: first {self.first_count} to {first}; the rest to {rest}.'}
+
+
+def is_ordered_forest_search(effect):
+    return effect.get("schema_version") == 5 and SearchAllocationSpec.from_effect(effect).ordered_forests

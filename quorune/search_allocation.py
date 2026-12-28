@@ -15,8 +15,14 @@ from .zone_transitions import ZoneTransitionOwner
 
 def move_allocated_search_results(host, context, selected_cards, replacement_selections):
     spec = SearchAllocationSpec.from_effect(context.effect)
+    payments = None
+    if spec.ordered_forests:
+        from .selection.forest_search_entry import FOREST_ENTRY_PAID_REFS, forest_entry_payments
+
+        if FOREST_ENTRY_PAID_REFS in context.response:
+            payments = forest_entry_payments(host, selected_cards[:spec.first_count], context.response)
     return _move_groups(host, context, selected_cards, replacement_selections,
-                        spec.destinations(selected_cards), spec.search.reveal, spec.first_tapped)
+                        spec.destinations(selected_cards), spec.search.reveal, spec.first_tapped, payments=payments)
 
 
 def move_difference_results(host, context, selected_cards, replacement_selections, *, opponent):
@@ -27,15 +33,17 @@ def move_difference_results(host, context, selected_cards, replacement_selection
     return _move_groups(host, context, selected_cards, replacement_selections, groups, True, True)
 
 
-def _move_groups(host, context, selected_cards, replacement_selections, groups, reveal, tapped):
+def _move_groups(host, context, selected_cards, replacement_selections, groups, reveal, tapped, *, payments=None):
     owner = ZoneTransitionOwner(host);seat = context.seat
     object_ids = tuple(card.object_id for card in selected_cards)
     changes = tuple(zip(object_ids, groups, strict=True))
-    owner.reveal_library_search_results(seat, object_ids, public=reveal)
+    if payments is None:  # A pending entry payment already revealed the ordered selection.
+        owner.reveal_library_search_results(seat, object_ids, public=reveal)
     entrants = {oid: seat for oid, dest in changes if dest == 'battlefield'}
     moved = owner.move_cards_simultaneously(changes, reason=f'{context.item.label} search', log=False,
         destination_controllers=entrants, putting_players=entrants,
         tapped_by_object={oid: tapped for oid, dest in changes if dest == 'battlefield'},
+        entry_pay_life=payments,
         replacement_selections=replacement_selections)
     if reveal:
         owner.reveal_library_search_results(seat, tuple(c.object_id for c in moved if c.zone == 'hand'), public=True, expected_zone='hand')
