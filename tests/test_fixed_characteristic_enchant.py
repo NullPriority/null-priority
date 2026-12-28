@@ -9,15 +9,37 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from inherited_composition_fixture import SelectedCatalogFixture
 from quorune.aura import parse_enchant_line, TypedEnchantSpec
+from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
 import test_scalar_mill_wording as controls
-from native_database_fixture import native_database_teardown, finish_bound_native_database
+from native_database_fixture import native_database_setup, native_database_teardown, finish_bound_native_database
 from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class FixedCharacteristicEnchantCompilerTests(unittest.TestCase):
+    def test_non_aura_exclusion_belongs_only_to_the_enchantment_alternative(self):
+        spec = parse_enchant_line("Enchant artifact or non-Aura enchantment")
+        self.assertIsInstance(spec, TypedEnchantSpec)
+        self.assertEqual(spec, TypedEnchantSpec.from_dict(json.loads(json.dumps(spec.to_dict()))))
+        artifact, enchantment = spec.characteristic_forms_any
+        self.assertEqual(("artifact",), artifact.types_all)
+        self.assertEqual(("enchantment",), enchantment.types_all)
+        self.assertEqual(("aura",), enchantment.subtypes_none)
+        for types, subtypes, expected in (
+            ({"artifact", "enchantment"}, {"aura"}, True),
+            ({"enchantment"}, {"aura"}, False),
+            ({"enchantment"}, {"saga"}, True),
+            ({"creature"}, {"construct"}, False),
+        ):
+            self.assertEqual(expected, any(form.matches(types=types, subtypes=subtypes, supertypes=set())
+                                           for form in spec.characteristic_forms_any))
+        for text in ("Enchant artifact or non-Aura creature", "Enchant artifact or non-Saga enchantment",
+                     "Enchant artifact and non-Aura enchantment"):
+            self.assertIsNone(parse_enchant_line(text))
+
     def test_fixed_restrictions_use_existing_target_predicates_and_closed_version(self):
         for text, field, expected in (
             ('Enchant creature without flying', 'keywords_none', ['flying']),
@@ -61,6 +83,140 @@ class FixedCharacteristicEnchantCompilerTests(unittest.TestCase):
                 'Enchant creature with power 3 or less and toughness 4 or greater'):
             with self.subTest(text=text):
                 self.assertIsNone(parse_enchant_line(text))
+
+
+class AlternativeEnchantRuntimeTests(SelectedCatalogFixture, unittest.TestCase):
+    setUpClass = native_database_setup(
+        filename="alternative-enchant.sqlite3", sources=("fixed-characteristic-enchant-cards.json",),
+    )
+
+    def setUp(self):
+        self.use_selected_catalog()
+
+    def source(self, game):
+        card = self.add(game.engine, "Puppet Crafting", zone="hand")
+        self.assertEqual("d13c111a-ebfc-48ac-b734-f203c7c29d21", card.oracle_id)
+        self.assert_closed(game, card)
+        return card
+
+    def actions(self, game):
+        self.priority(game, "A")
+        return game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+
+    def activation(self, game, card):
+        prefix = "activate:" + game.state.cards[card.object_id].ref + ":"
+        return [row["id"] for row in self.actions(game) if row["id"].startswith(prefix)]
+
+    def characteristics(self, game, card):
+        data = game.engine._effective_card_data(game.state.cards[card.object_id])
+        return game.engine._type_parts(data["type_line"])[:2]
+
+    def test_artifact_and_non_aura_hosts_keep_their_types_until_the_source_leaves(self):
+        record = self.db.lookup("Puppet Crafting", fuzzy=False)
+        ir = compile_oracle_card(record, capability_registry=self.registry)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        for seed, name, original in ((71013101, "Sol Ring", "artifact"), (71013102, "Fervor", "enchantment")):
+            with self.subTest(host=name):
+                game = self.session(seed)
+                aura = self.source(game)
+                sibling = self.add(game.engine, "Puppet Crafting", zone="graveyard", ref="older-aura")
+                host = self.add(game.engine, name, seat="B")
+                creature = self.add(game.engine, "Grizzly Bears", seat="B")
+                other = self.add(game.engine, "Pacifism", zone="hand")
+                remove = self.add(game.engine, "Disenchant", zone="hand")
+                private = self.add(game.engine, "Counterspell", seat="D", zone="hand", ref="hidden-answer")
+                scenario.prepare_checkpoint(self, game, other, remove, mana={"C": 7, "G": 2, "W": 2})
+                self.cast_for(game, "A", other, [creature.ref])
+                self.resolve_top(game)
+                self.assertEqual(creature.object_id, game.state.cards[other.object_id].attached_to)
+                action = self.action(game, "A", game.state.cards[aura.object_id])
+                legal = action["target_schema"]["legal_refs"]
+                self.assertIn(host.ref, legal)
+                for invalid in (creature, other):
+                    self.assertNotIn(invalid.ref, legal)
+                    assert_rejected_action_preserves_state_hash(
+                        self, game, "pilot:A", {"action_id": action["id"], "targets": [invalid.ref], "pay": "auto"},
+                    )
+                assert_rejected_action_preserves_state_hash(
+                    self, game, "pilot:B", {"action_id": action["id"], "targets": [host.ref], "pay": "auto"},
+                )
+                self.cast_for(game, "A", aura, [host.ref])
+                self.assertEqual({original}, self.characteristics(game, host)[0])
+                self.resolve_top(game)
+                self.assertEqual(host.object_id, game.state.cards[aura.object_id].attached_to)
+                self.assertEqual("B", game.state.cards[host.object_id].controller)
+                self.assertFalse(self.activation(game, aura))
+                older_ability, = self.activation(game, sibling)
+                wrong_zone = older_ability.replace(sibling.ref, game.state.cards[aura.object_id].ref, 1)
+                assert_rejected_action_preserves_state_hash(
+                    self, game, "pilot:A", {"action_id": wrong_zone, "pay": "auto"},
+                )
+                kinds, subtypes = self.characteristics(game, host)
+                self.assertEqual({original, "creature"}, kinds)
+                self.assertIn("construct", subtypes)
+                self.assertEqual((5, 5), tuple(game.engine._numeric_stat(host.object_id, stat)
+                                               for stat in ("power", "toughness")))
+                self.assertNotIn("construct", self.characteristics(game, creature)[1])
+                self.cast_for(game, "A", remove, [game.state.cards[aura.object_id].ref])
+                self.resolve_top(game)
+                self.assertEqual({original}, self.characteristics(game, host)[0])
+                self.assertNotIn("construct", self.characteristics(game, host)[1])
+                self.assertEqual("graveyard", game.state.cards[aura.object_id].zone)
+                ability, = self.activation(game, aura)
+                self.assertNotEqual(older_ability, ability)
+                command = {"action_id": ability, "pay": "auto"}
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+                scenario.accepted_action(self, game.act, "pilot:A", command)
+                self.assertEqual("graveyard", game.state.cards[aura.object_id].zone)
+                self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+                self.resolve_top(game)
+                self.assertIn(aura.object_id, game.state.players["A"].zones["hand"])
+                self.assertIn(sibling.object_id, game.state.players["A"].zones["graveyard"])
+                self.assertEqual("graveyard", game.state.cards[remove.object_id].zone)
+                self.assertFalse(self.activation(game, aura))
+                for viewer in ("pilot:A", "pilot:B", "pilot:C", "spectator"):
+                    self.assertNotIn(private.ref, json.dumps(game.packet(viewer, full=True)))
+                self.replay(game, load=True)
+
+    def test_target_removed_in_response_and_graveyard_activation_short_one_mana(self):
+        game = self.session(71013103)
+        aura = self.source(game)
+        ring = self.add(game.engine, "Sol Ring", seat="B")
+        answer = self.add(game.engine, "Disenchant", seat="B", zone="hand")
+        game.state.players["B"].mana_pool.update({"C": 1, "W": 1})
+        scenario.prepare_checkpoint(self, game, answer, mana={"C": 4, "G": 2})
+        self.cast_for(game, "A", aura, [ring.ref])
+        self.cast_for(game, "B", answer, [ring.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[ring.object_id].zone)
+        self.assertEqual("stack", game.state.cards[aura.object_id].zone)
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[aura.object_id].zone)
+        self.assertIsNone(game.state.cards[aura.object_id].attached_to)
+        self.assertFalse(self.activation(game, aura))
+        self.replay(game, load=True)
+
+    def test_cleanup_removes_temporary_artifact_eligibility_and_the_aura(self):
+        game = self.session(71013104)
+        aura = self.source(game)
+        coating = self.add(game.engine, "Liquimetal Coating")
+        bear = self.add(game.engine, "Grizzly Bears", seat="B")
+        scenario.prepare_checkpoint(self, game, coating, mana={"C": 1, "G": 1})
+        activate, = self.activation(game, coating)
+        scenario.accepted_action(self, game.act, "pilot:A",
+                                 {"action_id": activate, "targets": [bear.ref], "pay": "auto"})
+        self.resolve_top(game)
+        self.cast_for(game, "A", aura, [bear.ref])
+        self.resolve_top(game)
+        self.assertEqual(bear.object_id, game.state.cards[aura.object_id].attached_to)
+        self.assertEqual(({"artifact", "creature"}, {"bear", "construct"}), self.characteristics(game, bear))
+        self.assertEqual(5, game.engine._numeric_stat(bear.object_id, "power"))
+        turn = game.state.turn_sequence
+        self.until(game, lambda s: s.state.turn_sequence > turn)
+        self.assertEqual("graveyard", game.state.cards[aura.object_id].zone)
+        self.assertEqual(({"creature"}, {"bear"}), self.characteristics(game, bear))
+        self.assertEqual(2, game.engine._numeric_stat(bear.object_id, "power"))
+        self.replay(game, load=True)
 
 
 class FixedCharacteristicEnchantRuntimeTests(unittest.TestCase):
