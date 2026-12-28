@@ -7,6 +7,9 @@ import json,tempfile,unittest
 from unittest.mock import patch
 
 from common import ROOT
+from inherited_composition_fixture import SelectedCatalogFixture
+import scenario_protocol_fixture as scenario
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.resolution_mana_model import ResolutionManaChoiceSpec,RESOLUTION_MANA_CHOICE_CAPABILITY as CAP
@@ -336,3 +339,177 @@ class ResolutionManaChoiceTests(unittest.TestCase):
         method='test_actual_manamorphose_allocates_then_draws_exactly_once_and_spends_mana'
         with patch.object(owner,'complete_resolution_mana',return_value=SemanticChoiceCompletion()):
             with self.assertRaises(AssertionError):getattr(type(self)(method),method)()
+
+
+class LandfallManaPairTests(SelectedCatalogFixture, unittest.TestCase):
+    source_name = "Dal R'El, Augment Orphan"
+    mana_choice = ResolutionManaChoiceTests.mana_choice
+
+    def setUp(self):
+        self.use_selected_catalog()
+
+    def test_landfall_pair_and_land_sacrifice_are_separate_trusted_abilities(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.compiler.fixed_resolution_mana import fixed_resolution_mana_effect_template
+
+        card = self.db.lookup(self.source_name, fuzzy=False)
+        self.assertEqual("7cecf129-3df9-4ebf-b194-28d1b34faaab", card.oracle_id)
+        self.assertEqual(("{1}{R}{G}", "Legendary Creature — Human Mutant Rogue", "3", "3"),
+                         (card.mana_cost, card.type_line, card.power, card.toughness))
+        self.assertEqual(4, len(self.db.rulings(card)))
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        landfall, draw = ir.faces[0].nodes
+        self.assertEqual(["Landfall — Whenever a land you control enters, add {R} or {G}.",
+                          "{3}, Sacrifice a land: Draw a card."],
+                         [card.oracle_text[n.span.start:n.span.end] for n in (landfall, draw)])
+        self.assertEqual(("land.enter", "activate"), (landfall.event, draw.event))
+        self.assertIn(CAP, landfall.capability_dependencies)
+        self.assertNotIn(CAP, draw.capability_dependencies)
+        mana, = landfall.effects
+        self.assertEqual(ResolutionManaChoiceSpec("one_color", 1, ("G", "R")).effect(), mana)
+        self.assertEqual("draw", draw.effects[0]["op"])
+        sacrifice, = draw.cost["choices"]
+        self.assertEqual(("sacrifice_one", "battlefield", ["land"]),
+                         (sacrifice["k"], sacrifice["z"], sacrifice["q"]["types_any"]))
+        for altered in ("Add {R} or {R}.", "Add {R} or {G}{G}.", "Add {R} or {G}. Draw a card."):
+            self.assertIsNone(fixed_resolution_mana_effect_template(altered))
+        game = self.session(805080)
+        source = self.add(game.engine, card.name)
+        self.assert_closed(game, source)
+        programs = game.engine.semantics.programs_for_oracle(card.oracle_id)
+        self.assertTrue(all(game.engine.semantic_program_is_current_trusted(p) for p in programs))
+        trigger, = (p for p in programs if p.event == "land.enter")
+        deps = tuple(c for c in trigger.capability_dependencies if c != CAP)
+        stripped = replace(trigger, capability_dependencies=deps,
+                           capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+        bound = bind_semantic_program_runtime(stripped, capability_registry=self.registry, profile="commander_review")
+        self.assertFalse(bound["strict"])
+        self.assertIn("capability:undeclared_runtime_dependency:" + CAP, bound["blockers"])
+
+    def test_played_land_mana_waits_for_resolution_and_remains_with_trigger_controller(self):
+        for index, color in enumerate(("G", "R")):
+            with self.subTest(color=color):
+                game = self.session(805081 + index)
+                source = self.add(game.engine, self.source_name, zone="hand")
+                land = self.add(game.engine, "Forest", zone="hand", ref="land-to-play")
+                bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+                self.add(game.engine, "Island", seat="B")
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 1, "R": 1, "G": 1})
+                self.cast_for(game, "A", source)
+                self.assertIsNone(self.resolve(game))
+                actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                play = next(a for a in actions if a.get("kind") == "play_land" and a.get("card") == land.ref)
+                scenario.accepted_action(self, game.act, "pilot:A", {"action_id": play["id"]})
+                item, = game.state.stack
+                self.assertEqual(("land.enter", source.object_id, "A", []),
+                                 (item.context["event"], item.source_object_id, item.controller, item.targets))
+                self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+                self.cast_for(game, "B", bounce, [game.state.cards[source.object_id].ref])
+                ctx = self.mana_choice(game)
+                self.assertEqual("hand", game.state.cards[source.object_id].zone)
+                self.assertEqual({"G", "R"}, set(ctx["colors"]))
+                self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+                game = self.replay(game, load=True)
+                for pilot, selection in (("B", color), ("A", "U"), ("A", "C")):
+                    assert_rejected_action_preserves_state_hash(
+                        self, game, "pilot:" + pilot, {"action_id": "choose", "choice": selection},
+                    )
+                scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": color})
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(1, game.state.players["A"].mana_pool[color])
+                self.assertEqual(1, sum(game.state.players["A"].mana_pool.values()))
+                self.assertEqual(0, sum(game.state.players["B"].mana_pool.values()))
+                self.replay(game, load=True)
+
+    def test_spell_returned_land_triggers_can_resolve_in_either_chosen_order(self):
+        for reverse in (False, True):
+            with self.subTest(reverse=reverse):
+                game = self.session(805083 + reverse)
+                source = self.add(game.engine, self.source_name)
+                cobra = self.add(game.engine, "Lotus Cobra")
+                land = self.add(game.engine, "Forest")
+                blink = self.add(game.engine, "Flicker", zone="hand")
+                scenario.prepare_checkpoint(self, game, source, cobra, mana={"C": 1, "W": 1})
+                self.cast_for(game, "A", blink, [land.ref])
+                self.resolve_top(game)
+                self.assertEqual("trigger.order", game.state.pending_decision.kind)
+                group = game.state.pending_trigger_batches[0].groups[0]
+                by_source = {item.source_object_id: item.ref for item in group.items}
+                refs = [by_source[source.object_id], by_source[cobra.object_id]]
+                if reverse:
+                    refs.reverse()
+                command = {"action_id": "order", "triggers": refs}
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+                scenario.accepted_action(self, game.act, "pilot:A", command)
+                self.assertEqual(refs, [item.ref for item in game.state.stack])
+                for ref in reversed(refs):
+                    ctx = self.mana_choice(game)
+                    self.assertEqual(ref, game.state.stack[-1].ref)
+                    restricted = ref == by_source[source.object_id]
+                    self.assertEqual(set("GR" if restricted else "WUBRG"), set(ctx["colors"]))
+                    scenario.accepted_action(self, game.act, "pilot:A",
+                                             {"action_id": "choose", "choice": "G" if restricted else "U"})
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual((1, 1), tuple(game.state.players["A"].mana_pool[c] for c in "GU"))
+                self.replay(game, load=True)
+
+    def test_existing_permanent_becoming_a_land_and_foreign_entry_do_not_trigger(self):
+        game = self.session(805085)
+        source = self.add(game.engine, self.source_name)
+        bear = self.add(game.engine, "Grizzly Bears")
+        aura = self.add(game.engine, "Song of the Dryads", zone="hand")
+        land = self.add(game.engine, "Forest", seat="B")
+        flicker = self.add(game.engine, "Flicker", zone="hand")
+        identity = bear.logical_object_id
+        scenario.prepare_checkpoint(self, game, source, mana={"G": 1, "W": 1, "C": 3})
+        self.cast_for(game, "A", aura, [bear.ref], reserve={"W": 1})
+        self.resolve_top(game)
+        self.assertFalse(game.state.stack)
+        current = game.state.cards[bear.object_id]
+        self.assertEqual(identity, current.logical_object_id)
+        self.assertEqual({"land"}, game.engine._effective_type_parts(current)[0])
+        self.cast_for(game, "A", flicker, [land.ref])
+        self.resolve_top(game)
+        self.assertEqual("B", game.state.cards[land.object_id].controller)
+        self.assertFalse(game.state.stack)
+        self.replay(game, load=True)
+
+    def test_sacrifice_is_paid_before_private_draw_and_the_ability_survives_source_removal(self):
+        game = self.session(805086)
+        source = self.add(game.engine, self.source_name)
+        land = self.add(game.engine, "Forest")
+        foreign = self.add(game.engine, "Island", seat="B")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        top = self.add(game.engine, "Sol Ring", zone="library", ref="unseen-draw")
+        top.known_to = []
+        top.revealed_to = []
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 3})
+        self.assertEqual(top.object_id, game.state.players["A"].zones["library"][-1])
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = (a for a in actions if a["id"].startswith("activate:" + source.ref + ":"))
+        command = {"action_id": offer["id"], "pay": "manual", "payment": {"C": 3}, "cost_cards": [land.ref]}
+        for pilot, invalid in (("B", command), ("A", {**command, "payment": {"C": 2}}),
+                               ("A", {**command, "cost_cards": [source.ref]}),
+                               ("A", {**command, "cost_cards": [foreign.ref]})):
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:" + pilot, invalid)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self.assertEqual("graveyard", game.state.cards[land.object_id].zone)
+        self.assertEqual("library", game.state.cards[top.object_id].zone)
+        self.assertNotIn(top.ref, json.dumps(game.packet("pilot:A", full=True)))
+        self.assertFalse(game.state.stack[-1].targets)
+        self.cast_for(game, "B", bounce, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        self.assertEqual("library", game.state.cards[top.object_id].zone)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        drawn = game.state.cards[top.object_id]
+        self.assertEqual("hand", drawn.zone)
+        self.assertIn(drawn.printed_name, json.dumps(game.packet("pilot:A", full=True)))
+        for seat in "BCD":
+            packet = json.dumps(game.packet("pilot:" + seat, full=True))
+            self.assertNotIn(drawn.ref, packet)
+            self.assertNotIn(drawn.printed_name, packet)
+        self.replay(game, load=True)
