@@ -3,6 +3,55 @@
   "source": "Pinned Scryfall Oracle and rulings subset for offline tests",
   "cards": [
     {
+      "name": "Saheeli's Directive",
+      "oracle_id": "1aee3a93-d064-4d10-9fe6-879a1f342c1f",
+      "mana_cost": "{X}{R}{R}{R}",
+      "cmc": 3.0,
+      "type_line": "Sorcery",
+      "oracle_text": "Improvise (Each artifact you tap after you're done activating mana abilities pays for {1}.)\nReveal the top X cards of your library. You may put any number of artifact cards with mana value X or less from among them onto the battlefield. Then put all cards revealed this way that weren't put onto the battlefield into your graveyard.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "R"
+      ],
+      "color_identity": [
+        "R"
+      ],
+      "keywords": [
+        "Improvise"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2018-12-06",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    },
+    {
       "name": "Genesis Wave",
       "oracle_id": "e2487868-f386-438e-a73f-b494f6d35fac",
       "mana_cost": "{X}{G}{G}{G}",
@@ -51,6 +100,72 @@
     }
   ],
   "rulings": [
+    {
+      "oracle_id": "1aee3a93-d064-4d10-9fe6-879a1f342c1f",
+      "published_at": "2018-07-13",
+      "source": "wotc",
+      "comment": "Improvise can't pay for {W}, {U}, {B}, {R}, {G}, or {C} mana symbols in a spell's total cost."
+    },
+    {
+      "oracle_id": "1aee3a93-d064-4d10-9fe6-879a1f342c1f",
+      "published_at": "2018-07-13",
+      "source": "wotc",
+      "comment": "When using improvise to cast a spell with {X} in its mana cost, first choose the value for X. That choice, plus any cost increases or decreases, will determine the spell's total cost. Then you can tap artifacts you control to help pay that cost. For example, if you cast Saheeli's Directive and choose X to be 3, the total cost is {3}{R}{R}{R}. If you tap two artifacts, you'll have to pay {1}{R}{R}{R}."
+    },
+    {
+      "oracle_id": "1aee3a93-d064-4d10-9fe6-879a1f342c1f",
+      "published_at": "2018-07-13",
+      "source": "wotc",
+      "comment": "If an artifact you control has a mana ability with {T} in the cost, activating that ability while casting a spell with improvise will result in the artifact being tapped when you pay the spell's costs. You won't be able to tap it again for improvise. Similarly, if you sacrifice an artifact to activate a mana ability while casting a spell with improvise, that artifact won't be on the battlefield when you pay the spell's costs, so you won't be able to tap it for improvise."
+    },
+    {
+      "oracle_id": "1aee3a93-d064-4d10-9fe6-879a1f342c1f",
+      "published_at": "2018-07-13",
+      "source": "wotc",
+      "comment": "Saheeli's Directive considers the individual mana values of the artifact cards you reveal. The sum of their mana values may be greater than X."
+    },
+    {
+      "oracle_id": "1aee3a93-d064-4d10-9fe6-879a1f342c1f",
+      "published_at": "2018-07-13",
+      "source": "wotc",
+      "comment": "Improvise doesn't change a spell's mana cost or mana value."
+    },
+    {
+      "oracle_id": "1aee3a93-d064-4d10-9fe6-879a1f342c1f",
+      "published_at": "2018-07-13",
+      "source": "wotc",
+      "comment": "When calculating a spell's total cost, include any alternative costs, additional costs, or anything else that increases or reduces the cost to cast the spell. Improvise applies after the total cost is calculated."
+    },
+    {
+      "oracle_id": "1aee3a93-d064-4d10-9fe6-879a1f342c1f",
+      "published_at": "2018-07-13",
+      "source": "wotc",
+      "comment": "Equipment attached to a creature doesn't become tapped when that creature becomes tapped, and tapping that Equipment doesn't cause the creature to become tapped."
+    },
+    {
+      "oracle_id": "1aee3a93-d064-4d10-9fe6-879a1f342c1f",
+      "published_at": "2018-07-13",
+      "source": "wotc",
+      "comment": "Tapping an artifact won't cause its abilities to stop applying unless those abilities say so."
+    },
+    {
+      "oracle_id": "1aee3a93-d064-4d10-9fe6-879a1f342c1f",
+      "published_at": "2018-07-13",
+      "source": "wotc",
+      "comment": "If a card in your library has {X} in its mana cost, X is considered to be 0."
+    },
+    {
+      "oracle_id": "1aee3a93-d064-4d10-9fe6-879a1f342c1f",
+      "published_at": "2018-07-13",
+      "source": "wotc",
+      "comment": "All of the artifacts put onto the battlefield this way enter at the same time. If any have triggered abilities that trigger on something else entering the battlefield, they'll see each other."
+    },
+    {
+      "oracle_id": "1aee3a93-d064-4d10-9fe6-879a1f342c1f",
+      "published_at": "2018-07-13",
+      "source": "wotc",
+      "comment": "Improvise can't be used to pay for anything other than the cost of casting the spell. For example, it can't be used during the resolution of an ability that says \"Counter target spell unless its controller pays {3}.\""
+    },
     {
       "oracle_id": "e2487868-f386-438e-a73f-b494f6d35fac",
       "published_at": "2024-11-08",

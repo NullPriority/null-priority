@@ -1,13 +1,14 @@
 """Locked-X public reveal, selectable permanents, and replacement-adjusted remainder."""
 
 from dataclasses import replace
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from inherited_composition_fixture import InheritedNativeFixture
+from inherited_composition_fixture import InheritedNativeFixture, SelectedCatalogFixture
 from test_controller_creature_keyword_absence import register_card
 from test_qualified_zone_event_queries import query_record
 from quorune import zone_transitions
@@ -282,3 +283,153 @@ class AnnouncedPermanentRevealTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(2, len(effects))
         self.assertEqual({card.zone_timestamp + 1}, {row.timestamp for row in effects})
         self.assertEqual({card.logical_object_id}, {row.locked_objects[0].logical_object_id for row in effects})
+
+
+class AnnouncedArtifactRevealTests(SelectedCatalogFixture, unittest.TestCase):
+    name = "Saheeli's Directive"
+    library = AnnouncedPermanentRevealTests.library
+    choose = AnnouncedPermanentRevealTests.choose
+    decision = AnnouncedPermanentRevealTests.decision
+    cast = AnnouncedPermanentRevealTests.cast
+
+    def setUp(self):
+        self.use_selected_catalog()
+
+    def test_artifact_scope_keeps_improvise_and_locked_x_independent(self):
+        from quorune.rules.announced_permanent_reveal import validate_announced_permanent_reveal
+
+        card = self.db.lookup(self.name, fuzzy=False)
+        self.assertEqual("1aee3a93-d064-4d10-9fe6-879a1f342c1f", card.oracle_id)
+        self.assertEqual("{X}{R}{R}{R}", card.mana_cost)
+        options = dict(capability_registry=self.registry, capability_profile=PROFILE)
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        payment, reveal = ir.faces[0].nodes
+        self.assertIn("casting.payment.improvise", payment.capability_dependencies)
+        self.assertEqual(card.oracle_text.splitlines()[1], card.oracle_text[reveal.span.start:reveal.span.end])
+        self.assertTrue(set(DEPENDENCIES) <= set(reveal.capability_dependencies))
+        effect, = reveal.effects
+        self.assertEqual(2, effect["schema_version"])
+        self.assertEqual(1, effect["amount"]["coefficient"])
+        for change in ({"schema_version": True}, {"schema_version": 3}, {"amount": 2}, {"player": "B"}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                validate_announced_permanent_reveal({**effect, **change})
+        for old, new in (("artifact cards", "creature cards"), ("X or less", "X or more"),
+                         ("your graveyard", "your hand"), ("any number", "one")):
+            with self.subTest(new=new):
+                other = replace(card, oracle_text=card.oracle_text.replace(old, new))
+                self.assertNotEqual("exact", compile_oracle_card(other, **options).status)
+        admission, semantics = register_card(self.db, self.registry, self.name)
+        self.assertTrue(admission["strict_capability_ready"], admission["blockers"])
+        for capability in (CAPABILITY, "casting.payment.improvise"):
+            program, = (p for p in semantics.programs_for_oracle(card.oracle_id)
+                        if capability in p.capability_dependencies)
+            remaining = tuple(key for key in program.capability_dependencies if key != capability)
+            stripped = replace(program, capability_dependencies=remaining,
+                               capability_closure=self.registry.closure(remaining, profile=PROFILE).to_dict())
+            self.assertFalse(bind_semantic_program_runtime(
+                stripped, capability_registry=self.registry, profile=PROFILE,
+            )["strict"])
+
+    def test_paid_x_limits_each_artifact_and_preserves_public_reveal_and_private_remainder_order(self):
+        game = self.session(10736131)
+        spell = self.add(game.engine, self.name, zone="hand")
+        first = self.add(game.engine, "Ornithopter")
+        second = self.add(game.engine, "Memnite")
+        foreign = self.add(game.engine, "Memnite", seat="B", ref="foreign-helper")
+        tapped = self.add(game.engine, "Memnite", ref="tapped-helper")
+        tapped.tapped = True
+        wrong = self.add(game.engine, "Grizzly Bears")
+        hidden = self.add(game.engine, "Counterspell", zone="hand", ref="private-reveal-hand")
+        lotus, ingot, creature, expensive, ring, outside = self.library(game, (
+            "Gilded Lotus", "Darksteel Ingot", "Grizzly Bears", "Myr Enforcer", "Sol Ring", "Mind Stone",
+        ))
+        self.assert_closed(game, spell)
+        self.prepare(game, mana={"R": 3, "C": 3})
+        self.checkpoint(game)
+        action = self.action(game, "A", spell)
+        command = {"action_id": action["id"], "pay": "auto", "x": 5}
+        before = authoritative_state_hash(game.state)
+        # At X=0 no generic symbol remains, even though three red are still due.
+        self.assertFalse(game.act("pilot:A", {**command, "x": 0, "improvise_cards": [first.ref]}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        for refs in ([first.ref], [first.ref, first.ref], [first.ref, foreign.ref],
+                     [first.ref, tapped.ref], [first.ref, wrong.ref]):
+            self.assertFalse(game.act("pilot:A", {**command, "improvise_cards": refs}).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        command["improvise_cards"] = [first.ref, second.ref]
+        self.assertFalse(game.act("pilot:B", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(5, game.state.stack[-1].x_value)
+        self.assertTrue(all(game.state.cards[p.object_id].tapped for p in (first, second)))
+        self.assertFalse(game.state.cards[foreign.object_id].tapped)
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self.assertFalse(any(event.code == "library.reveal" for event in game.state.events))
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        shown = [c.ref for c in (lotus, ingot, creature, expensive, ring)]
+        offer = self.decision(game)["ctx"]
+        self.assertEqual(shown, offer["revealed"])
+        self.assertEqual([lotus.ref, ingot.ref, ring.ref], offer["legal_actions"][0]["choice_schema"]["legal_refs"])
+        for seat in "BCD":
+            public = json.dumps(game.packet("pilot:" + seat, full=True))
+            for ref in shown:
+                self.assertIn(ref, public)
+            self.assertNotIn(outside.ref, public)
+            self.assertNotIn(hidden.ref, public)
+        before = authoritative_state_hash(game.state)
+        for actor, refs in (("B", [ring.ref]), ("A", [creature.ref]), ("A", [expensive.ref]),
+                            ("A", [outside.ref]), ("A", [lotus.ref, lotus.ref])):
+            self.assertFalse(game.act("pilot:" + actor, {"action_id": "choose", "cards": refs}).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        self.choose(game, (lotus, ingot))
+        self.assertEqual("earliest_first", self.decision(game)["ctx"]["legal_actions"][0]["choice_schema"]["order"])
+        self.choose(game, (ingot, lotus))
+        for card in (ingot, lotus):
+            self.assertEqual("battlefield", game.state.cards[card.object_id].zone)
+            self.assertEqual("A", game.state.cards[card.object_id].controller)
+        self.assertLess(game.state.cards[ingot.object_id].zone_timestamp, game.state.cards[lotus.object_id].zone_timestamp)
+        rest = (ring, expensive, creature)
+        self.assertEqual({c.ref for c in rest}, set(self.decision(game)["ctx"]["legal_actions"][0]["choice_schema"]["legal_refs"]))
+        game = self.replay(game, load=True)
+        self.choose(game, rest)
+        self.assertEqual([c.object_id for c in (*rest, spell)], game.state.players["A"].zones["graveyard"][-4:])
+        self.assertEqual(outside.object_id, game.state.players["A"].zones["library"][-1])
+        self.replay(game, load=True)
+
+    def test_zero_and_short_library_allow_no_entries_and_do_not_shuffle(self):
+        for x in (0, 3):
+            with self.subTest(x=x):
+                game = self.session(10736140 + x)
+                spell = self.add(game.engine, self.name, zone="hand")
+                pair = self.library(game, ("Walking Ballista", "Grizzly Bears"), exact=True)
+                self.cast(game, spell, x, mana={"R": 3, "C": x})
+                result = self.resolve(game)
+                if x:
+                    self.assertEqual("semantic.choice", result.kind)
+                    self.assertEqual([c.ref for c in pair], self.decision(game)["ctx"]["revealed"])
+                    self.assertEqual([pair[0].ref], self.decision(game)["ctx"]["legal_actions"][0]["choice_schema"]["legal_refs"])
+                    self.choose(game, ())
+                    self.choose(game, pair)
+                    self.assertEqual([c.object_id for c in (*pair, spell)], game.state.players["A"].zones["graveyard"])
+                else:
+                    self.assertIsNone(result)
+                    self.assertFalse(any(event.code == "library.reveal" for event in game.state.events))
+                    self.assertEqual([c.object_id for c in reversed(pair)], game.state.players["A"].zones["library"])
+                self.replay(game, load=True)
+
+    def test_artifact_land_enters_and_graveyard_replacement_applies_to_the_rest(self):
+        game = self.session(10736151)
+        spell = self.add(game.engine, self.name, zone="hand")
+        replacement = self.add(game.engine, "Rest in Peace", seat="C")
+        self.assert_closed(game, replacement)
+        land, other = self.library(game, ("Ancient Den", "Grizzly Bears"))
+        self.cast(game, spell, 2, mana={"R": 3, "C": 2})
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertEqual([land.ref], self.decision(game)["ctx"]["legal_actions"][0]["choice_schema"]["legal_refs"])
+        self.choose(game, (land,))
+        self.assertEqual(["battlefield", "exile", "exile"],
+                         [game.state.cards[c.object_id].zone for c in (land, other, spell)])
+        self.replay(game, load=True)
