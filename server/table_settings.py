@@ -60,7 +60,24 @@ class TableLayoutFields(BaseModel):
         return values
 
 
+class SystemColors(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    main: HexColor
+    accent: HexColor
+    active: HexColor
+    inactive: HexColor
+    hover: HexColor
+    focus: HexColor
+
+    @field_validator("*")
+    @classmethod
+    def normalize_hex_color(cls, color: str) -> str:
+        return color.lower()
+
+
 class TablePreferencesPatch(TableLayoutFields):
+    systemColors: SystemColors | None = None
     autoMana: bool | None = None
     autoPass: bool | None = None
     holdNewStack: bool | None = None

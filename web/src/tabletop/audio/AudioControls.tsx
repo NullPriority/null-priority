@@ -100,6 +100,25 @@ export function MasterVolume() {
   </div>;
 }
 
+function ResetMix({ mix }: { mix: Mix }) {
+  return <button type="button" onClick={() => setMix({ ...defaults, muted: quiet(mix) })}>Reset mix</button>;
+}
+
+export function AccountAudio({ expanded = false }: { expanded?: boolean }) {
+  const mix = useSyncExternalStore(subscribeMix, getMix);
+  return <section className="account-audio" aria-label="Game audio">
+    <h3>Game audio <span>{quiet(mix) ? "Muted" : "Saved on this device"}</span></h3>
+    <div><Level channel="master" mix={mix}/><Mute mix={mix}/></div>
+    <details open={expanded}>
+      <summary>Music and effects</summary>
+      <div className="account-channels">
+        {channels.map(channel => <Level key={channel} channel={channel} mix={mix}/>)}
+      </div>
+      <ResetMix mix={mix}/>
+    </details>
+  </section>;
+}
+
 export function AudioSettings() {
   const mix = useSyncExternalStore(subscribeMix, getMix);
   return <details className={styles.settings}>
@@ -118,7 +137,7 @@ export function AudioSettings() {
       </section>
       <footer>
         <small>Saved on this device · Audio continues in the background</small>
-        <button type="button" onClick={() => setMix({ ...defaults, muted: quiet(mix) })}>Reset mix</button>
+        <ResetMix mix={mix}/>
       </footer>
     </div>
   </details>;

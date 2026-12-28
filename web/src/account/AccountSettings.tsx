@@ -5,9 +5,12 @@ import { PersonalModelSettings } from "../PersonalModels";
 import { DiscordSignIn, SignInMethods, type useSignInMethods } from "../DiscordSignIn";
 import { isConflict, linkedMethods } from "./auth";
 import { useProfileEditor } from "../profile/ProfileHost";
+import { AccountAudio } from "../tabletop/audio/AudioControls";
 import "./account.css";
+import { SystemColorSettings, type ColorSettingsAccount } from "./SystemColorSettings";
 
 type Props = {
+  account: ColorSettingsAccount;
   methods: ReturnType<typeof useSignInMethods>;
   showDiscordShortcut: boolean;
   guest: Guest;
@@ -42,7 +45,7 @@ function DiscordSocial({ disabled }: { disabled: boolean }) {
     }
   }
 
-  return <section className="account-summary" aria-label="Private Discord notifications">
+  return <section className="account-summary account-discord" aria-label="Private Discord notifications">
     <h3>Private Discord notifications</h3>
     {value && typeof value.notifications_enabled === "boolean" && <>
       <label>
@@ -55,23 +58,22 @@ function DiscordSocial({ disabled }: { disabled: boolean }) {
     </>}
     {value && !value.private_notices && <p>Private threads are currently unavailable.
       You can still mute notifications.</p>}
-    <p>Each delivered notice opens a new private thread for an eligible Null Priority server member.
-      The app never posts these notices publicly. Thread members can reply. Server administrators and people with
-      Manage Threads permission can also see these threads.</p>
+    {error && <p role="alert">{error}</p>}
+    <DiscordInvites disabled={disabled} />
+    {value && <label>
+      <input type="checkbox" checked={value.friend_requests} disabled={disabled || saving}
+        onChange={e => void change({ friend_requests: e.currentTarget.checked })} />
+      Notify me about friend requests
+    </label>}
+    <p>Each notice opens a private thread for eligible Null Priority server members. Members of the thread
+      can reply. Server administrators and people with Manage Threads permission can also see it.</p>
     <details>
       <summary>When threads close</summary>
       <p>The app archives a thread when the request or invitation is resolved, becomes invalid,
         or reaches the server’s time limit. The default is seven days from creation.
         Game invitations can expire sooner.</p>
     </details>
-    {error && <p role="alert">{error}</p>}
-    <DiscordInvites disabled={disabled} />
     {value && <>
-      <label>
-        <input type="checkbox" checked={value.friend_requests} disabled={disabled || saving}
-          onChange={e => void change({ friend_requests: e.currentTarget.checked })} />
-        Notify me about friend requests
-      </label>
       <h3>Discord availability</h3>
       <label>
         <input type="checkbox" checked={value.offline_invites}
@@ -79,11 +81,10 @@ function DiscordSocial({ disabled }: { disabled: boolean }) {
           onChange={e => void change({ offline_invites: e.currentTarget.checked })} />
         Let friends invite me when I’m online on Discord
       </label>
-      <p>Friends in Null Priority can invite you while you’re away from the app if Discord shows you as Online.
-        Both of you must link Discord and belong to the Null Priority server.</p>
-      <p>Idle, Do Not Disturb and Invisible don’t count. Your in-app availability and notification settings
-        are separate.</p>
-      {!value.available && <p>Discord status checks are unavailable. You can still change this preference.</p>}
+      <p>When you’re away from the app, friends can invite you if Discord shows you as Online.
+        You both need linked accounts and Null Priority server membership.
+        Idle, Do Not Disturb and Invisible don’t count. In-app availability and notifications are separate.</p>
+      {!value.available && <p className="account-status">Discord status checks are unavailable. You can still change this preference.</p>}
     </>}
   </section>;
 }
@@ -112,17 +113,17 @@ function DiscordInvites({ disabled }: { disabled: boolean }) {
   }
 
   if (!setting && !error) return null;
-  return <div className="account-summary">
+  return <>
     {setting && <label>
       <input type="checkbox" disabled={disabled || saving} checked={setting.enabled}
         onChange={event => void update(event.currentTarget.checked)} />
       Notify me about online game invitations
     </label>}
     {error && <p role="alert">{error}</p>}
-  </div>;
+  </>;
 }
 
-export function AccountSettings({ methods, showDiscordShortcut, guest, returnSlot, dismissReturn,
+export function AccountSettings({ account, methods, showDiscordShortcut, guest, returnSlot, dismissReturn,
   meridian, disabled, signingOut, onSignOut }: Props) {
   const { edit } = useProfileEditor();
   const [open, setOpen] = useState(Boolean(methods.problem));
@@ -131,6 +132,7 @@ export function AccountSettings({ methods, showDiscordShortcut, guest, returnSlo
   const opener = useRef<HTMLButtonElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const linked = linkedMethods(guest);
+  const discord = linked.includes("discord");
   const busy = disabled || methods.busy || signingOut;
 
   useLayoutEffect(() => {
@@ -200,6 +202,8 @@ export function AccountSettings({ methods, showDiscordShortcut, guest, returnSlo
             <p className="account-eyebrow">{guest.display_name}</p>
             <h2 ref={title} tabIndex={-1} id="account-title">{warning ? "Sign out of this guest account?" : "Account settings"}</h2>
           </div>
+          {!warning && <button className="secondary-button account-edit" type="button" disabled={busy}
+            data-testid="account-edit-profile" aria-haspopup="dialog" onClick={() => { close(); edit(); }}>Edit profile</button>}
           <button type="button" className="quiet-button account-close" disabled={busy}
             onClick={close} aria-label="Close account settings">×</button>
         </header>
@@ -212,17 +216,19 @@ export function AccountSettings({ methods, showDiscordShortcut, guest, returnSlo
           <button type="button" className="quiet-button account-exit" data-testid="confirm-guest-logout"
             onClick={signOut}>Sign out anyway</button>
         </div> : <>
-          <button className="secondary-button" type="button" disabled={busy} data-testid="account-edit-profile"
-            aria-haspopup="dialog" onClick={() => { close(); edit(); }}>Edit profile</button>
-          <div className="account-summary">
-            <h3>{linked.length ? "Sign-in methods" : "Keep your guest account"}</h3>
-            <p>{linked.length
-              ? "Use any linked method to sign back in on another device. Linking another one keeps this account and its decks."
-              : "Link a method to recover your decks and settings after signing out, clearing cookies or changing devices."}</p>
+          <div className="account-columns">
+            <div className="account-summary">
+              <h3>{linked.length ? "Sign-in methods" : "Keep your guest account"}</h3>
+              <p>{linked.length
+                ? "Use any linked method on another device. Linking a new one keeps this account and its decks."
+                : "Link a method to recover your decks and settings after signing out, clearing cookies or changing devices."}</p>
+              <SignInMethods methods={methods} guest={guest} disabled={disabled || signingOut} />
+              <SystemColorSettings account={account} disabled={busy} />
+              {discord && <PersonalModelSettings />}
+              {discord && <AccountAudio />}
+            </div>
+            {discord ? <DiscordSocial key={guest.guest_id} disabled={busy} /> : <AccountAudio expanded />}
           </div>
-          <SignInMethods methods={methods} guest={guest} disabled={disabled || signingOut} />
-          {linked.includes("discord") && <PersonalModelSettings />}
-          {linked.includes("discord") && <DiscordSocial key={guest.guest_id} disabled={busy} />}
           <footer>
             <p>To switch accounts, sign out first. Your saved decks stay with this account.
               Signing out clears local drafts on this browser.</p>

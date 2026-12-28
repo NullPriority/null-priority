@@ -39,6 +39,21 @@ class TableLayoutPresetTests(unittest.TestCase):
         }, self.store.table_settings(self.owner)["preferences"])
         self.assertIsNone(self.store.table_settings(self.peer)["preferences"])
 
+    def test_system_colors_are_private_validated_and_independent_of_table_colors(self):
+        table = {"accent": "#ffaa44", "background": "#112233"}
+        self.store.update_table_settings(self.owner, TableSettingsPatch(guest_id=self.owner, colors=table))
+        palette = dict.fromkeys(("main", "accent", "active", "inactive", "hover", "focus"), "#aabbcc")
+        patch = self.patch({"systemColors": {**palette, "accent": "#AABBCC"}})
+        self.store.update_table_settings(self.owner, patch)
+        self.store.update_table_settings(self.owner, self.patch({"autoPass": False}))
+        saved = self.store.table_settings(self.owner)
+        self.assertEqual(table, saved["colors"])
+        self.assertEqual({"autoPass": False, "systemColors": palette}, saved["preferences"])
+        self.assertIsNone(self.store.table_settings(self.peer)["preferences"])
+        for invalid in ({}, {**palette, "main": "red"}, {**palette, "focus": 1}, {**palette, "extra": "#000000"}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValidationError):
+                self.patch({"systemColors": invalid})
+
     def test_layout_rejects_rules_preferences_invalid_values_and_a_different_owner(self):
         for invalid in (
             {"spectatorLayout": {"autoPass": True}},

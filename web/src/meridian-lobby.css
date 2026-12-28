@@ -1,24 +1,4 @@
-:root:has([data-meridian-lobby]) {
-  background: #0b161a;
-}
-
-body:has([data-meridian-lobby]) {
-  background: radial-gradient(ellipse at 46% 0%, #1c3030 0%, #101d22 37%, #0b161a 78%);
-}
-
 [data-meridian-lobby] {
-  --canvas: #0b161a;
-  --ink: #f4f0e6;
-  --muted: #a7b8b8;
-  --faint: #809696;
-  --surface: #14262b;
-  --surface-raised: #172c32;
-  --surface-soft: #243b40;
-  --line: #3c5356;
-  --line-strong: #617775;
-  --accent: #edc88b;
-  --accent-strong: #ffe0a8;
-  --accent-ink: #171e20;
   color: var(--ink);
 }
 
@@ -37,7 +17,7 @@ body:has([data-meridian-lobby]) {
 }
 
 [data-meridian-lobby] :is(.setup-card, .entry-form) {
-  background: linear-gradient(130deg, #12272d, #0d1e24);
+  background: linear-gradient(130deg, var(--surface), var(--canvas));
 }
 
 [data-meridian-lobby] .setup-card h1 {
@@ -224,15 +204,15 @@ body:has([data-meridian-lobby]) {
    brass. Preserve the semantic colors on warnings, costs and legality. */
 [data-meridian-lobby] :is(.panel, .deck-ready-card, .solo-practice, .deck-rail, .hero-form) {
   border-color: var(--line);
-  background: linear-gradient(145deg, var(--surface), #102127);
+  background: linear-gradient(145deg, var(--surface), var(--canvas));
 }
 [data-meridian-lobby] :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), select, textarea) {
-  background-color: #0d1d22;
+  background-color: var(--canvas);
   border-color: var(--line);
 }
 [data-meridian-lobby] :is(input, select, textarea):focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px #e2be7f30;
+  border-color: var(--focus);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 25%, transparent);
 }
 [data-meridian-lobby] :is(.deck-workspace-header, .deck-rail, .solo-practice-fields, .lobby-entry-panel, .room-deck-picker) label {
   color: #b5c9c8;
@@ -260,7 +240,7 @@ body:has([data-meridian-lobby]) {
 }
 
 [data-meridian-lobby] :focus-visible {
-  outline: 2px solid var(--accent-strong);
+  outline: 2px solid var(--focus);
   outline-offset: 3px;
 }
 
@@ -318,7 +298,7 @@ body:has([data-meridian-lobby]) {
   block-size: 1.5rem;
   border-color: var(--line-strong);
   border-radius: 4px;
-  background: #101e24;
+  background: var(--surface);
   font-size: .75rem;
 }
 
@@ -478,13 +458,13 @@ body:has([data-meridian-lobby]) {
 }
 
 [data-meridian-lobby] .meridian-invite-switch:hover:not(:disabled) {
-  background: #254044;
-  color: var(--ink);
+  background: var(--button-hover);
+  color: var(--button-hover-ink);
 }
 
 [data-meridian-lobby] :is(.quiet-button, .deck-focus-control button, .deck-editor-display button, .deck-rail-library-tabs button):hover:not(:disabled) {
-  color: var(--ink);
-  background-color: var(--surface-soft);
+  color: var(--button-hover-ink);
+  background-color: var(--button-hover);
   border-color: var(--accent);
 }
 

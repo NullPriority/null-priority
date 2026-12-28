@@ -1,16 +1,19 @@
+import type { SystemColors } from "../account/systemColors";
 import type { TableColors, TablePreferences } from "../tablePreferences";
 import type { CodexDeckInput } from "./types.ts";
 import { errorMessage, triggerBlobDownload } from "../browserUtils.ts";
 
 export { errorMessage, triggerBlobDownload };
 
+type AccountPreferences = Partial<TablePreferences> & { systemColors?: SystemColors };
+
 export type TablePreferenceChanges = {
-  preferences?: Partial<TablePreferences>;
+  preferences?: AccountPreferences;
   colors?: TableColors;
 };
 export type PlayerTableSettings = {
   guest_id: string;
-  preferences: Partial<TablePreferences> | null;
+  preferences: AccountPreferences | null;
   colors: TableColors | null;
 };
 

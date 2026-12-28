@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type SetStateAction } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type SetStateAction } from "react";
 
+import { applySystemColors, parseSystemColors, type SystemColors } from "./account/systemColors";
 import { api, type TablePreferenceChanges } from "./api";
 import { nativeDisplayRule } from "./nativeBrowserRules.ts";
 import { readStorageJson, removeStorageKey, writeStorageJson } from "./storageUtils.ts";
@@ -13,7 +14,11 @@ function draftKey(guestId: string): string {
 }
 
 function loadDraft(guestId: string): TablePreferenceChanges {
-  return readStorageJson<TablePreferenceChanges | null>(draftKey(guestId), null, "session") ?? {};
+  const draft = readStorageJson<TablePreferenceChanges | null>(draftKey(guestId), null, "session") ?? {};
+  if (draft.preferences?.systemColors !== undefined) {
+    draft.preferences.systemColors = parseSystemColors(draft.preferences.systemColors);
+  }
+  return draft;
 }
 
 function mergeChanges(before: TablePreferenceChanges, after: TablePreferenceChanges): TablePreferenceChanges {
@@ -39,6 +44,8 @@ export function useAccountTableSettings(guestId: string, roomScope: string, room
   }));
   const [preferences, setPreferences] = useState(() => parseTablePreferences(JSON.stringify(initial.draft.preferences ?? {})));
   const [colors, setColors] = useState(() => initial.draft.colors ?? initial.colors);
+  const [systemColors, setSystemColors] = useState(() => parseSystemColors(initial.draft.preferences?.systemColors));
+  useLayoutEffect(() => applySystemColors(systemColors), [systemColors]);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [problem, setProblem] = useState(false);
   const [saving, setSaving] = useState(() => Object.keys(initial.draft).length > 0);
@@ -105,6 +112,7 @@ export function useAccountTableSettings(guestId: string, roomScope: string, room
       colorsRef.current = mergedColors;
       setPreferences(merged);
       setColors(mergedColors);
+      setSystemColors(parseSystemColors(local.preferences?.systemColors ?? settings.preferences?.systemColors));
       setProblem(false);
       hydrated.current = true;
       setLoadedKey(loadKey);
@@ -149,6 +157,11 @@ export function useAccountTableSettings(guestId: string, roomScope: string, room
     enqueue({ colors: next });
   }
 
-  return { preferences, updatePreferences, colors, updateColors, ready: loadedKey === loadKey, problem, saving,
+  function updateSystemColors(next: SystemColors) {
+    setSystemColors(next);
+    enqueue({ preferences: { systemColors: next } });
+  }
+
+  return { preferences, updatePreferences, colors, updateColors, systemColors, updateSystemColors, ready: loadedKey === loadKey, problem, saving,
     retry: () => setRefresh((value) => value + 1) };
 }

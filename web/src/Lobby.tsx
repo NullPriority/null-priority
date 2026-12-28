@@ -343,7 +343,7 @@ export function Lobby({ guest, dismissReturn, system, onRoom, onGame, onSignOut,
   const tools = <>
           <FullscreenToggle />
           <BugReport />
-          <AccountSettings methods={methods} showDiscordShortcut={membership !== "unlinked"}
+          <AccountSettings account={accountTable} methods={methods} showDiscordShortcut={membership !== "unlinked"}
             returnSlot={returnSlot} dismissReturn={dismissReturn}
             guest={guest} meridian={meridian} disabled={opening} signingOut={signingOut}
             onSignOut={() => {
