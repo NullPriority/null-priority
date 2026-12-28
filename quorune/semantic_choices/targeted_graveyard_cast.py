@@ -25,6 +25,7 @@ from ..selection.target_query import target_identity_matches_snapshot
 from ..targeted_graveyard_cast_model import (
     GRAVEYARD_CAST_CAPABILITY, GRAVEYARD_CAST_FIELDS, GRAVEYARD_CAST_OPERATION,
     PAID_RELATIVE_CAST, PAID_RELATIVE_CAST_REWARD,
+    PAID_RELATIVE_CAST_CAPABILITY, PAID_RELATIVE_CAST_OPERATION,
     GRAVEYARD_CAST_MAXIMUM, PAID_ATTACK_CAST, GraveyardCastIntent, graveyard_cast_options_fingerprint,
     is_bounded_graveyard_cast, validate_graveyard_cast_effect,
     FIRST_PAID_GRAVEYARD_CAST_FIELD, first_paid_graveyard_cast,
@@ -400,7 +401,7 @@ class TargetedGraveyardCastChoiceHandler:
                                             GRAVEYARD_CAST_MAXIMUM, FIRST_PAID_GRAVEYARD_CAST_FIELD,
                                             ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD, OWNED_ENTRY_INSTANT_CAST_FIELD,
                                             OWNED_TRIGGER_CAST_FIELD, SUBTYPE_PLAY, "per_opponent_cast",
-                                            DEFENDER_CAST, PAID_ATTACK_CAST, PAID_RELATIVE_CAST, *_CONTINUATION_FIELDS)
+                                            DEFENDER_CAST, PAID_ATTACK_CAST, *_CONTINUATION_FIELDS)
     private_data: tuple[str, ...] = ()
     projected_fields: tuple[str, ...] = ("prompt", "card", "cast_options", "legal_actions.choice_schema")
     mutation_path: tuple[str, ...] = ("GraveyardCastIntent", "commit_resolving_cast")
@@ -408,6 +409,8 @@ class TargetedGraveyardCastChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_targeted_graveyard_cast",)
 
     def prepare(self, effect, context):
+        if effect.get("op") != self.operation:
+            raise SemanticChoiceError("The graveyard cast operation changed")
         validate_graveyard_cast_effect(effect, resolved=True)
         if effect["player"] != context.actor or context.actor != context.stack_controller:
             raise SemanticChoiceError("The graveyard choice lost its resolving controller")
@@ -436,6 +439,8 @@ class TargetedGraveyardCastChoiceHandler:
 
     def complete(self, continuation, response, query):
         effect = continuation.effect
+        if effect.get("op") != self.operation:
+            raise SemanticChoiceError("The graveyard cast continuation changed authority")
         bounded = is_bounded_graveyard_cast(effect) or "per_opponent_cast" in effect
         expected = (GRAVEYARD_CAST_FIELDS - {"card"}) | {GRAVEYARD_CAST_MAXIMUM, "_options_fingerprint"} if bounded else (
             GRAVEYARD_CAST_FIELDS | set(_CONTINUATION_FIELDS)
@@ -491,3 +496,17 @@ class TargetedGraveyardCastChoiceHandler:
             # Resolve the original source incarnation again after paying costs.
             return intent_completion(intent=intent, prepend_effects=(PAID_RELATIVE_CAST_REWARD,))
         return intent_completion(intent=intent)
+
+
+@dataclass(frozen=True, slots=True)
+class PaidRelativeGraveyardCastChoiceHandler(TargetedGraveyardCastChoiceHandler):
+    """The self-attack instruction shares execution, but has its own paid authority."""
+    operation: str = PAID_RELATIVE_CAST_OPERATION
+    handler_id: str = "choice.cast.paid-attack-graveyard.v1"
+    capability_dependencies: tuple[str, ...] = (PAID_RELATIVE_CAST_CAPABILITY,)
+    continuation_fields: tuple[str, ...] = (
+        "player", "card", "owner_relation", "exile_on_graveyard", PAID_RELATIVE_CAST, *_CONTINUATION_FIELDS,
+    )
+    rule_references: tuple[str, ...] = (
+        "CR 400.7", "CR 508.3a", "CR 601.2", "CR 608.2b", "CR 608.2g", "CR 614.1a",
+    )

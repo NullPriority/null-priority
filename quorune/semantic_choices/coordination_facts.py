@@ -199,7 +199,7 @@ class SemanticChoiceFactsQueryMixin:
             from ..rules.bounded_hand_cast import bounded_hand_cast_options
             return bounded_hand_cast_options(self, item=stack_item, actor=actor, effect=effect)
         from ..fixed_top_exile import FIXED_TOP_EXILE_OFFER_OPERATION
-        from ..targeted_graveyard_cast_model import GRAVEYARD_CAST_OPERATION
+        from ..targeted_graveyard_cast_model import GRAVEYARD_CAST_OPERATION, PAID_RELATIVE_CAST_OPERATION
         from ..rules.graveyard_copy_cast_model import GRAVEYARD_COPY_OFFER
 
         if CAPTURED_DRAW_CAST_FIELD in effect and "_captured" in effect:
@@ -223,7 +223,7 @@ class SemanticChoiceFactsQueryMixin:
             except (ValueError, TypeError) as exc:
                 raise SemanticChoiceError(str(exc)) from exc
 
-        if effect.get("op") == GRAVEYARD_CAST_OPERATION:
+        if effect.get("op") in (GRAVEYARD_CAST_OPERATION, PAID_RELATIVE_CAST_OPERATION):
             from .targeted_graveyard_cast import targeted_graveyard_cast_options
             try:
                 return targeted_graveyard_cast_options(self, item=stack_item, actor=actor, effect=effect)

@@ -893,6 +893,159 @@ class AttackCountEvasionTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual((2, 2), self._stats(game, attackers[0]))
                 self.replay(game, load=True)
 
+    def test_attack_evasion_profile_guard_preserves_wall_and_other_payments(self):
+        from fixture_db_support import assert_effect_profile_boundary
+        from quorune.rules.reflexive_payment_shapes import (
+            ATTACK_COUNT_EVASION_CAPABILITY, BOUND_ENERGY_ATTACK_ANGEL_CAPABILITY,
+        )
+
+        with CardDatabase(resolve_pinned_card_db()) as selected:
+            assert_effect_profile_boundary(
+                self, name=self.NAME, owner=ATTACK_COUNT_EVASION_CAPABILITY, marker="attack_count_evasion",
+                prior_name="Guide of Souls", prior_owner=BOUND_ENERGY_ATTACK_ANGEL_CAPABILITY, prior_db=selected,
+            )
+
+    def test_attack_evasion_each_result_requires_independent_authority(self):
+        from quorune.rules.reflexive_payment_shapes import ATTACK_COUNT_EVASION_CAPABILITY
+
+        ready, semantics = register_card(self.db, self.registry, self.NAME)
+        self.assertTrue(ready["strict_capability_ready"], ready["blockers"])
+        programs = semantics.programs_for_oracle(self.ORACLE_ID)
+        attack, = [p for p in programs if p.event == "creature.attacks"]
+        wall, = [p for p in programs if p.event == "step.begin"]
+        for required in (
+            ATTACK_COUNT_EVASION_CAPABILITY, "effect.choice.optional_fixed_mana_payment",
+            "trigger.reflexive.fixed_action_result", "trigger.placement.apnap", "target.revalidate_resolution",
+            PUBLIC_QUERY_AMOUNT_CAPABILITY, "continuous.resolution.fixed_characteristics_until_end_of_turn",
+            "continuous.resolution.declaration_rules_until_end_of_turn", "combat.declaration.typed_components",
+            "target.ability_source.current_or_lki",
+        ):
+            self.assertIn(required, attack.capability_dependencies)
+            retained = tuple(cap for cap in attack.capability_dependencies if cap != required)
+            closure = self.registry.closure(retained, profile=PROFILE).to_dict()
+            changed = replace(attack, capability_dependencies=retained, capability_closure=closure,
+                              provenance={**attack.provenance, "capability_closure_fingerprint": closure["fingerprint"]})
+            result = bind_semantic_program_runtime(changed, capability_registry=self.registry, profile=PROFILE)
+            self.assertFalse(result["strict"], required)
+            self.assertIn("capability:undeclared_runtime_dependency:" + required, result["blockers"], required)
+            self.assertNotIn("capability:closure_binding_mismatch", result["blockers"], required)
+        self.assertNotIn(ATTACK_COUNT_EVASION_CAPABILITY, wall.capability_dependencies)
+        self.assertTrue(bind_semantic_program_runtime(wall, capability_registry=self.registry, profile=PROFILE)["strict"])
+
+    def test_attack_evasion_retry_and_departed_source_keep_one_child(self):
+        from quorune.target_source import TARGETING_SOURCE_CONTEXT, TargetingSourceBinding
+
+        game = self.session(6031310)
+        source = self.add(game.engine, self.NAME)
+        original = source.logical_object_id
+        attackers = [self.add(game.engine, "Grizzly Bears", ref=f"pair-{i}") for i in range(2)]
+        for card in attackers:
+            card.acquired_control_turn_count = -1
+        lands = [self.add(game.engine, name) for name in ("Mountain", "Forest", "Plains", "Island")]
+        self.add(game.engine, "Island", seat="C", ref="answer-island")
+        answer = self.add(game.engine, "Unsummon", seat="C", zone="hand")
+        target = self.add(game.engine, "Fugitive Wizard", seat="B")
+        game.state.config.semantic_policy = "trusted_only"
+        scenario.prepare_checkpoint(self, game, source, answer)
+        self.attack(game, [(attackers[0], "B"), (attackers[1], "D")])
+        parent, = game.state.stack
+        self.assertEqual(source.object_id, parent.source_object_id)
+        self.assertFalse(parent.targets)
+        self.cast_for(game, "C", answer, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        self.assertNotEqual(original, game.state.cards[source.object_id].logical_object_id)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertEqual([parent.ref], [item.ref for item in game.state.stack])
+        self.assertEqual(("pilot:A",), tuple(game.pending_principals()))
+        for principal in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+            self.assertIsNone(game.packet(principal, full=True).get("decision"))
+        offer = game.packet("pilot:A", full=True)["decision"]
+        pay = {"action_id": "choose", "pay": True}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", pay)
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**pay, "pay": "true"})
+        self.assertFalse(any(game.state.cards[land.object_id].tapped for land in lands))
+        self.assertFalse(self._unblockable(game))
+        game = self.replay(game, load=True)
+        self.assertEqual(offer["id"], game.packet("pilot:A", full=True)["decision"]["id"])
+        scenario.accepted_action(self, game.act, "pilot:A", pay)
+        self.assertEqual("semantic.target", game.state.pending_decision.kind)
+        child, = game.state.stack
+        self.assertEqual(parent.ref, child.context["reflexive_parent"])
+        self.assertNotEqual(parent.ref, child.ref)
+        binding = TargetingSourceBinding.from_dict(child.context[TARGETING_SOURCE_CONTEXT])
+        self.assertEqual((source.object_id, original), (binding.object_id, binding.logical_object_id))
+        self.assertTrue(all(game.state.cards[land.object_id].tapped for land in lands))
+        self.assertEqual((1, 1), self._stats(game, target))
+        choice = {"action_id": "choose", "targets": [target.ref]}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", pay)
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", choice)
+        game = self.replay(game, load=True)
+        self.assertEqual([child.ref], [item.ref for item in game.state.stack])
+        scenario.accepted_action(self, game.act, "pilot:A", choice)
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", choice)
+        self.assertEqual([child.ref], [item.ref for item in game.state.stack])
+        self.assertIsNone(self.resolve(game))
+        # At attack A had three creatures. Now A has two and B has one.
+        self.assertEqual((3, 1), self._stats(game, target))
+        self.assertEqual({target.ref}, self._unblockable(game))
+        self.assertFalse(game.state.stack)
+        self.replay(game, load=True)
+
+    def test_attack_evasion_resolution_mutations(self):
+        from quorune import engine
+        from quorune.reflexive_trigger_model import QueueReflexiveTriggerIntent
+        from quorune.semantic_choices import reflexive_payment
+        from quorune.semantic_runtime import query_effect_amounts
+
+        prepare = reflexive_payment.prepare_reflexive_payment
+        count = query_effect_amounts._current_public_amount_count
+        dynamic = engine.dynamic_reflexive_effects
+
+        def early_child(effect, context):
+            result = prepare(effect, context)
+            child = QueueReflexiveTriggerIntent(controller=context.actor, parent_stack_ref=context.stack_ref,
+                                                program=effect["reflexive_program"])
+            return replace(result, preparation_intents=(*result.preparation_intents, child))
+
+        def recipient_count(host, item, spec, controller, stack_ref):
+            target, = item.targets
+            recipient = next(card for card in host.state.cards.values() if card.ref == target)
+            return count(host, item, spec, recipient.controller, stack_ref)
+
+        def omit_restriction(host, item):
+            return [effect for effect in dynamic(host, item)
+                    if effect.get("op") != "grant_declaration_restriction_until_end_of_turn"]
+
+        from quorune.rules import reflexive_triggers
+        from quorune.target_source import TARGETING_SOURCE_CONTEXT
+
+        original_context = reflexive_triggers._bound_reflexive_context
+
+        def substitute_incarnation(parent, consequence, source_id):
+            result = original_context(parent, consequence, source_id)
+            if TARGETING_SOURCE_CONTEXT in result:
+                binding = result[TARGETING_SOURCE_CONTEXT]
+                binding["logical_object_id"] = binding["logical_object_id"] + "-substituted"
+            return result
+
+        witness = "test_attack_evasion_retry_and_departed_source_keep_one_child"
+        with patch.object(reflexive_triggers, "_bound_reflexive_context", side_effect=substitute_incarnation) as mutant:
+            self.assert_mutation_detected(type(self)(witness))
+            self.assertTrue(mutant.called)
+        with patch.object(reflexive_payment, "prepare_reflexive_payment", side_effect=early_child) as mutant:
+            self.assert_mutation_detected(type(self)(witness))
+            self.assertTrue(mutant.called)
+        with patch.object(query_effect_amounts, "_current_public_amount_count", return_value=3) as mutant:
+            self.assert_mutation_detected(type(self)(witness))
+            self.assertTrue(mutant.called)
+        with patch.object(query_effect_amounts, "_current_public_amount_count", side_effect=recipient_count) as mutant:
+            self.assert_mutation_detected(type(self)(witness))
+            self.assertTrue(mutant.called)
+        with patch.object(engine, "dynamic_reflexive_effects", side_effect=omit_restriction) as mutant:
+            self.assert_mutation_detected(type(self)(witness))
+            self.assertTrue(mutant.called)
+
     def test_payment_survives_departure_of_the_only_creature_before_the_offer(self):
         game = self.session(6031295)
         source = self.add(game.engine, self.NAME)

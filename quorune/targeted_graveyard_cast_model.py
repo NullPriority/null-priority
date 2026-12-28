@@ -64,6 +64,7 @@ def surveil_graveyard_cast_effects():
     )
 
 
+PAID_RELATIVE_CAST_OPERATION = "cast_paid_attack_graveyard_spell"
 PAID_RELATIVE_CAST = "paid_relative_cast_counter_version"
 PAID_RELATIVE_CAST_CAPABILITY = "trigger.attack.graveyard_cast_mv_le_power_exile_rider_counter"
 PAID_RELATIVE_CAST_REWARD = FrozenMap({
@@ -71,8 +72,18 @@ PAID_RELATIVE_CAST_REWARD = FrozenMap({
 })
 
 
+def paid_relative_cast_profile_blocker(effects, profile):
+    """This paid source-power cast has a distinct operation and marker."""
+    if profile != "commander_review" and any(
+        effect.get("op") == PAID_RELATIVE_CAST_OPERATION or PAID_RELATIVE_CAST in effect
+        for effect in effects
+    ):
+        return f"profile:paid_relative_cast:{profile}"
+    return None
+
+
 def paid_relative_cast_effect():
-    return {"op": GRAVEYARD_CAST_OPERATION, "player": "$controller", "card": "$target.0",
+    return {"op": PAID_RELATIVE_CAST_OPERATION, "player": "$controller", "card": "$target.0",
             "owner_relation": "you", "exile_on_graveyard": True, PAID_RELATIVE_CAST: 1}
 
 
@@ -139,7 +150,8 @@ def opponent_cast_effect():
 def validate_graveyard_cast_effect(effect, *, resolved=False):
     from .rules.subtype_graveyard_play import FIELD as SUBTYPE_PLAY, validate_subtype_graveyard_play
 
-    if isinstance(effect, Mapping) and PAID_RELATIVE_CAST in effect:
+    if isinstance(effect, Mapping) and (
+            effect.get("op") == PAID_RELATIVE_CAST_OPERATION or PAID_RELATIVE_CAST in effect):
         expected = paid_relative_cast_effect()
         if resolved:
             for key in ("player", "card"):

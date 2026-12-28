@@ -623,6 +623,18 @@ def targeted_graveyard_cast_instruction_schema(owner_relation, *, first_paid=Fal
     return schema
 
 
+def paid_relative_cast_capabilities():
+    """Return the full minimum for the validated attack, payment, rider and reward."""
+    from ..relative_power_target import MANA_VALUE_POWER_CAPABILITY
+    from ..targeted_graveyard_cast_model import PAID_RELATIVE_CAST_CAPABILITY, PAID_RELATIVE_CAST_REWARD
+    from .committed_quantity_followups import fixed_followup_capabilities
+
+    return (PAID_RELATIVE_CAST_CAPABILITY, MANA_VALUE_POWER_CAPABILITY,
+            "trigger.event.normalized_self_attack", "trigger.effect.fixed_event", "trigger.placement.apnap",
+            "target.revalidate_resolution", "zone.change.destination_replacement",
+            *fixed_followup_capabilities(PAID_RELATIVE_CAST_REWARD))
+
+
 def targeted_graveyard_cast_node_capabilities(*, effects, target_schema, mechanic_ids):
     from ..replacement.immutable import FrozenMap, thaw_value
     from ..targeted_graveyard_cast_model import (
@@ -699,16 +711,10 @@ def targeted_graveyard_cast_node_capabilities(*, effects, target_schema, mechani
                 "mana.spending.as_though", "target.revalidate_resolution",
                 "casting.payment.assist.resolving_targeted_graveyard")
     from ..relative_power_target import MANA_VALUE_POWER_CAPABILITY
-    from ..targeted_graveyard_cast_model import (
-        PAID_RELATIVE_CAST, PAID_RELATIVE_CAST_CAPABILITY, PAID_RELATIVE_CAST_REWARD,
-    )
-    if PAID_RELATIVE_CAST in effect:
-        from .committed_quantity_followups import fixed_followup_capabilities
+    from ..targeted_graveyard_cast_model import PAID_RELATIVE_CAST
 
-        if type(target_schema.get("count")) is not int:
-            return ()
-        return (GRAVEYARD_CAST_CAPABILITY, PAID_RELATIVE_CAST_CAPABILITY, MANA_VALUE_POWER_CAPABILITY,
-                "target.revalidate_resolution", *fixed_followup_capabilities(PAID_RELATIVE_CAST_REWARD))
+    if PAID_RELATIVE_CAST in effect:
+        return paid_relative_cast_capabilities() if type(target_schema.get("count")) is int else ()
     return (
         GRAVEYARD_CAST_CAPABILITY, "target.revalidate_resolution",
         *((MANA_VALUE_POWER_CAPABILITY,) if effect["owner_relation"] == "you" and not owned_instant else ()),
@@ -744,7 +750,10 @@ def targeted_graveyard_cast_runtime_dependencies(program):
     if subtype_play := subtype_play_program_dependencies(program):
         return subtype_play
 
-    effects = tuple(effect for effect in program.effects if effect.get("op") == GRAVEYARD_CAST_OPERATION)
+    from ..targeted_graveyard_cast_model import PAID_RELATIVE_CAST_OPERATION
+
+    effects = tuple(effect for effect in program.effects
+                    if effect.get("op") in (GRAVEYARD_CAST_OPERATION, PAID_RELATIVE_CAST_OPERATION))
     single_cast = len(program.effects) == 1 and len(effects) == 1
     nested = (program.effects, getattr(program, "handlers", ()))
     deps = getattr(program, "capability_dependencies", ())
@@ -755,8 +764,14 @@ def targeted_graveyard_cast_runtime_dependencies(program):
             raise GraveyardCardTargetError("Opponent graveyard casts require an unmodified entry trigger")
     from ..targeted_graveyard_cast_model import PAID_RELATIVE_CAST, PAID_RELATIVE_CAST_CAPABILITY
 
-    if PAID_RELATIVE_CAST_CAPABILITY in deps or contains_nested_key(nested, PAID_RELATIVE_CAST):
-        if (not single_cast or PAID_RELATIVE_CAST not in effects[0] or program.cost_schema is not None
+    if (PAID_RELATIVE_CAST_CAPABILITY in deps or contains_nested_key(nested, PAID_RELATIVE_CAST)
+            or any(effect.get("op") == PAID_RELATIVE_CAST_OPERATION for effect in effects)):
+        from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+        if (not single_cast or effects[0].get("op") != PAID_RELATIVE_CAST_OPERATION
+                or PAID_RELATIVE_CAST not in effects[0] or program.cost_schema is not None
+                or not program.ability_id.startswith("trigger:") or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+                or {"one_or_more_event_batch", "intervening_condition"}.intersection(program.coverage)
                 or program.handlers or program.trigger_limit is not None):
             raise GraveyardCardTargetError("A paid relative graveyard cast requires the unmodified attack trigger")
         _require_relative_graveyard_attack(program)

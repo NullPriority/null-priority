@@ -41,12 +41,13 @@ class TemporaryCastTimingTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        import os
         from pathlib import Path
         from tempfile import TemporaryDirectory
 
         from common import ROOT
         from fixture_db_support import write_fixture_card_subset
-        from scripts.build_test_database import build_fixture_database
+        from scripts.build_test_database import build_fixture_database, export_fixture
 
         cls.temporary = TemporaryDirectory()
         folder = Path(cls.temporary.name)
@@ -61,6 +62,16 @@ class TemporaryCastTimingTests(unittest.TestCase):
             ("fixed-triggered-mana-cards.json", "Mishra's Workshop"),
         ):
             sources.append(write_fixture_card_subset(fixtures, folder, filename, {name}))
+        # Use the selected printing and its rulings in each lane.
+        catalog = os.environ.get("QUORUNE_PINNED_CARD_DB") or os.environ.get("MTG_CARD_DB")
+        if catalog:
+            kindred = folder / "kindred.json"
+            export_fixture(Path(catalog), kindred, deck_paths=[], extra_names=["Boggart Shenanigans"])
+        else:
+            kindred = write_fixture_card_subset(
+                fixtures, folder, "creature-subtype-addition-cards.json", {"Boggart Shenanigans"},
+            )
+        sources.append(kindred)
         path = folder / "temporary-cast-timing.sqlite3"
         build_fixture_database(sources, path)
         native_fixture.finish_native_database(cls, path, deck_name="Temporary cast timing", land="Generic Bound Plains")
@@ -216,6 +227,88 @@ class TemporaryCastTimingTests(unittest.TestCase):
                 self.assertTrue(session.state.cards[mana_source.object_id].tapped)
                 assert_rejected_action_preserves_state_hash(self, session, "pilot:A", {"action_id": other})
                 self.replay(session, load=True)
+
+    def test_chosen_type_kindred_cast_requires_full_price_and_consumes_off_turn(self):
+        from fixture_db_support import assert_selected_card_matches_fixture
+        from optional_result_followup_fixture import OptionalResultFollowupFixture
+        from quorune.creature_subtypes import CREATURE_SUBTYPES
+
+        # CR 205.3m, 308.3 and 702.8a. The chosen spell type need not be on a creature.
+        name = "Boggart Shenanigans"
+        assert_selected_card_matches_fixture(self, "Progenitor's Icon")
+        assert_selected_card_matches_fixture(self, name)
+        record = self.db.lookup(name, fuzzy=False)
+        self.assertEqual(("997d2f38-5a50-451e-bd48-e36dcb24d967", "{2}{R}", "Kindred Enchantment \u2014 Goblin"),
+                         (record.oracle_id, record.mana_cost, record.type_line))
+        self.assertEqual(3, len(self.db.rulings(record)))
+        game = self.session(70208206)
+        game.state.config.semantic_policy = "trusted_only"
+        icon = self.add(game.engine, "Progenitor's Icon", zone="hand")
+        kindred = self.add(game.engine, name, zone="hand", ref="first-kindred")
+        later = self.add(game.engine, name, zone="hand", ref="second-kindred")
+        opposing = self.add(game.engine, name, seat="C", zone="hand", ref="opposing-kindred")
+        lands = [self.add(game.engine, "Mountain", ref=f"red-source-{i}") for i in range(6)]
+        for i in range(3):
+            self.add(game.engine, "Mountain", seat="C", ref=f"opposing-red-{i}")
+        scenario.prepare_checkpoint(self, game, icon, mana={"C": 3})
+        scenario.accepted_action(self, game.act, "pilot:A", {
+            "action_id": self.action(game, "A", icon)["id"], "pay": "manual", "payment": {"C": 3},
+        })
+        self.assertEqual("replacement.order", self.resolve(game).kind)
+        options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        self.assertCountEqual(CREATURE_SUBTYPES, [row["id"].rsplit(":", 1)[1] for row in options])
+        goblin, = (row["id"] for row in options if row["id"].endswith(":goblin"))
+        choose = {"action_id": "choose", "choices": {"replacement": goblin}}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", choose)
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {
+            "action_id": "choose", "choices": {"replacement": goblin.removesuffix("goblin") + "vehicle"},
+        })
+        scenario.accepted_action(self, game.act, "pilot:A", choose)
+        self.assertEqual("goblin", game.state.cards[icon.object_id].annotations["chosen_creature_type"])
+
+        OptionalResultFollowupFixture.finish_turn(self, game)
+        self.assertEqual("B", game.state.active_player)
+        self.assertEqual("hand", game.state.cards[kindred.object_id].zone)
+        self.assertEqual("hand", game.state.cards[later.object_id].zone)
+        self.assertIsNone(self.offer(game, "A", kindred, "cast"))
+        _, timing = self._tap_modes(game, icon)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": timing})
+        self.assertTrue(game.state.cards[icon.object_id].tapped)
+        self.assertEqual("activated_ability", game.state.stack[-1].kind)
+        self.assertIsNone(self.offer(game, "A", kindred, "cast"))
+        self.assertIsNone(self.resolve(game))
+        self.assertIsNone(self.offer(game, "C", opposing, "cast"))
+        self.assertNotIn(later.ref, json.dumps(game.packet("pilot:C", full=True)))
+        offer = self.offer(game, "A", kindred, "cast")
+        self.assertIsNotNone(offer)
+        self.assertIsNotNone(self.offer(game, "A", later, "cast"))
+        self.assertEqual(["next_chosen_type:goblin"],
+                         game.state.players["A"].stats[TEMPORARY_CAST_TIMING_FIELD]["scopes"])
+
+        def pay(count):
+            return {"action_id": offer["id"], "pay": "manual", "payment": {"R": count},
+                    "mana": [{"source": land.ref, "bundle": {"R": 1}} for land in lands[:count]]}
+
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", pay(2))
+        self.assertFalse(any(game.state.cards[land.object_id].tapped for land in lands))
+        self.assertEqual(offer["id"], self.offer(game, "A", kindred, "cast")["id"])
+        scenario.accepted_action(self, game.act, "pilot:A", pay(3))
+        self.assertEqual([True] * 3 + [False] * 3, [game.state.cards[land.object_id].tapped for land in lands])
+        spell, = game.state.stack
+        self.assertEqual(kindred.object_id, spell.card_object_id)
+        self.assertEqual("stack", game.state.cards[kindred.object_id].zone)
+        self.assertNotIn(TEMPORARY_CAST_TIMING_FIELD, game.state.players["A"].stats)
+        game = self.replay(game, load=True)
+        self.assertEqual("B", game.state.active_player)
+        # A second identical card still has three untapped Mountains available.
+        self.assertIsNone(self.offer(game, "A", later, "cast"))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {
+            "action_id": "cast:" + later.ref, "pay": "auto",
+        })
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[kindred.object_id].zone)
+        self.assertEqual("hand", game.state.cards[later.object_id].zone)
+        self.replay(game, load=True)
 
     def test_chosen_type_changeling_consumes_each_matching_grant(self):
         game = self.session(70208201)
@@ -383,12 +476,36 @@ class TemporaryCastTimingTests(unittest.TestCase):
         self.assertIsNone(self.offer(game, "A", bear, "cast"))
         self.replay(game, load=True)
 
+    def test_chosen_type_profile_guard_preserves_ordinary_timing(self):
+        from fixture_db_support import assert_effect_profile_boundary
+
+        assert_effect_profile_boundary(
+            self, name="Progenitor's Icon", owner=TEMPORARY_CAST_TIMING_CAPABILITY, marker="chosen_type_timing",
+            prior_name="Quicken", prior_owner=TEMPORARY_CAST_TIMING_CAPABILITY,
+        )
+
     def test_chosen_type_runtime_requires_both_entry_and_timing_authority(self):
         session = self.session(70208103)
         source = self.add(session.engine, "Progenitor's Icon")
         self.assert_closed(session, source)
         program, = [p for p in session.engine.semantics.programs_for_oracle(source.oracle_id)
                     if TEMPORARY_CAST_TIMING_CAPABILITY in p.capability_dependencies]
+        from quorune.card_programs.adapters import card_program_from_semantic_programs
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.rules.temporary_cast_timing import chosen_type_pair_blockers
+
+        siblings = tuple(session.engine.semantics.programs_for_oracle(source.oracle_id))
+        self.assertFalse(chosen_type_pair_blockers(siblings))
+        self.assertIn("runtime_chosen_type_timing:incomplete_pair",
+                      chosen_type_pair_blockers((*siblings, program)))
+        partial = card_program_from_semantic_programs((program,))
+        result = bind_card_program_runtime(partial, capability_registry=self.registry, profile="commander_review")
+        self.assertIn("runtime_chosen_type_timing:incomplete_pair", result["blockers"])
+        for malformed in (replace(program, cost_schema={**program.cost_schema, "tap_source": False}),
+                          replace(program, event="spell.cast"), replace(program, handlers=())):
+            denied = bind_semantic_program_runtime(malformed, capability_registry=self.registry, profile="commander_review")
+            self.assertFalse(denied["strict"], denied)
+            self.assertTrue(any(b.startswith("runtime_chosen_type_timing:invalid:") for b in denied["blockers"]))
         for capability in (TEMPORARY_CAST_TIMING_CAPABILITY, "zone.entry.public_designation"):
             with self.subTest(capability=capability):
                 deps = tuple(cap for cap in program.capability_dependencies if cap != capability)
@@ -420,7 +537,9 @@ class TemporaryCastTimingTests(unittest.TestCase):
         self.assertIn("zone.entry.public_designation", activation.capability_dependencies)
         self.assertIn(TEMPORARY_CAST_TIMING_CAPABILITY, activation.capability_dependencies)
         for text in (record.oracle_text.splitlines()[-1], record.oracle_text.replace("creature type", "color"),
-                     record.oracle_text.replace("this turn", "next turn")):
+                     record.oracle_text.replace("this turn", "next turn"),
+                     record.oracle_text.replace("{T}: The next", "{1}, {T}: The next"),
+                     record.oracle_text + "\n" + record.oracle_text.splitlines()[-1]):
             altered = replace(record, oracle_id="unlinked-timing-probe", oracle_text=text)
             self.assertNotEqual("exact", compile_oracle_card(altered, **options).status)
         effect = chosen_type_timing_instruction()
@@ -433,6 +552,30 @@ class TemporaryCastTimingTests(unittest.TestCase):
         self.assertFalse(ChosenTypeTiming("dryad").matches("Land Creature — Forest Dryad"))
         with self.assertRaises(ValueError):
             ChosenTypeTiming("vehicle")
+
+        from quorune.rules.casting import commit
+        from quorune.rules import temporary_cast_timing
+        from quorune.rules.scope_store_common import resolving_stack_item
+
+        consume = commit.consume_temporary_play_timing
+
+        def use_printed(stats, sequence, *, type_line, object_kind):
+            return consume(stats, sequence, type_line="Creature — Bear", object_kind=object_kind)
+
+        def reread_after_blink(host, instruction, actor):
+            source, _ = resolving_stack_item(host, instruction)
+            return ChosenTypeTiming(host.state.cards[source.object_id].annotations["chosen_creature_type"])
+
+        for module, symbol, replacement, witness in (
+                (commit, "consume_temporary_play_timing", use_printed,
+                 "test_chosen_type_cast_consumes_the_effective_stack_type_before_a_response"),
+                (temporary_cast_timing, "_resolved_type_timing", reread_after_blink,
+                 "test_chosen_type_old_activation_keeps_its_choice_after_flicker")):
+            with patch.object(module, symbol, side_effect=replacement) as changed:
+                result = type(self)(witness).run()
+                self.assertFalse(result.errors, result.errors)
+                self.assertEqual(1, len(result.failures), result.failures)
+                self.assertTrue(changed.called)
 
     def test_quicken_suspends_without_consumption_and_normal_cast_exhausts_both_grants(self):
         session = self.session(70208002)

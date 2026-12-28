@@ -985,6 +985,13 @@ def _lower_trigger_node(
         binding.event.value, binding.explicit_capabilities, capability_profile,
     ):
         gate = replace(gate, blockers=(*gate.blockers, blocker))
+    if capability_profile != "commander_review":
+        from ..rules.reflexive_payment_shapes import attack_count_evasion_profile_blocker
+        from ..targeted_graveyard_cast_model import paid_relative_cast_profile_blocker
+
+        for check in (paid_relative_cast_profile_blocker, attack_count_evasion_profile_blocker):
+            if blocker := check(effects, capability_profile):
+                gate = replace(gate, blockers=(*gate.blockers, blocker))
     # A mechanic allowlist alone cannot authorize this compound result.
     if (capability_registry is None and binding.event is FixedCounterTriggerEvent.PERMANENT_ENTER
             and len(effects) == 4 and effects[0].get("card") == "$event.entry_object"):

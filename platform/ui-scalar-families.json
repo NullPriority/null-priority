@@ -635,6 +635,7 @@
       "evidence": "The CastOrDeclineChoice descriptor delegates an issued cast or decline branch. Binding each nested cost and target requires separate evidence.",
       "operations": [
         "bargain_search_cast_choice",
+        "cast_paid_attack_graveyard_spell",
         "cast_targeted_graveyard_spell",
         "choose_budgeted_hand_graveyard_cast",
         "discover_cast_choice",

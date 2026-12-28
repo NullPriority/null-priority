@@ -227,7 +227,8 @@ def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant
 
     if {COMBAT_POINT_COUNTER_CAPABILITY, GIFT_GIVEN_CAPABILITY}.intersection(binding.public_capabilities):
         current_ability = True
-    if binding.event.value == DAY_TOGGLE_EVENT:
+    if (binding.event.value == DAY_TOGGLE_EVENT
+            or result_template_id == "attack-paid-relative-graveyard-cast-counter-v1"):
         current_ability = True
     if binding.variant in {ATTACHED_PLAYER_ATTACK_VARIANT, ATTACKED_PLAYER_OR_WALKER_VARIANT,
                            "attached_player_controls_entering_land", "controller_discards_subtype_union",

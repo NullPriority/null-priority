@@ -68,10 +68,66 @@ class ChosenTypeTiming:
         return bool("land" not in types and types & {"creature", "kindred"} and self.subtype in subtypes)
 
 
+def chosen_type_timing_profile_blocker(effects, profile):
+    """Restrict the bound subtype permission, preserving the other timing scopes."""
+    if profile != "commander_review" and any(
+        effect.get("op") == TEMPORARY_CAST_TIMING_OPERATION
+        and effect.get(TEMPORARY_CAST_TIMING_FIELD) == TemporaryCastTimingScope.NEXT_CHOSEN_TYPE.value
+        for effect in effects
+    ):
+        return f"profile:chosen_type_timing:{profile}"
+    return None
+
+
 def chosen_type_timing_instruction(actor="$controller"):
     return {"op": TEMPORARY_CAST_TIMING_OPERATION, "schema_version": CHOSEN_TYPE_TIMING_VERSION,
             "player": actor, TEMPORARY_CAST_TIMING_FIELD: TemporaryCastTimingScope.NEXT_CHOSEN_TYPE.value,
             "predicate": CHOSEN_CREATURE_TYPE_TARGET_PREDICATE}
+
+
+def _reads_chosen_type(program):
+    return any(effect.get("op") == TEMPORARY_CAST_TIMING_OPERATION
+               and effect.get(TEMPORARY_CAST_TIMING_FIELD) == TemporaryCastTimingScope.NEXT_CHOSEN_TYPE.value
+               for effect in program.effects)
+
+
+def validate_chosen_type_activation(program):
+    """The entry-linked timing scope requires the original tap-only activation."""
+    if not _reads_chosen_type(program):
+        return
+    from ..compiler.activated_costs import activated_ability_cost, plain_tap_activation_price_is_closed
+    from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
+
+    if (program.event != "activate" or program.active_zone != "battlefield"
+            or program.event_condition is not None or program.trigger_limit is not None
+            or program.target_schema is not None or len(program.handlers) != 1
+            or len(program.effects) != 1 or program.effects[0] != chosen_type_timing_instruction()
+            or not plain_tap_activation_price_is_closed(program.cost_schema)):
+        raise ValueError("The chosen type needs one tap-only battlefield activation")
+    ability = ActivatedAbilityCatalogHandler().validate(program.handlers[0])
+    if (program.ability_id != f"ability:{ability.ability_id}" or ability.builtin_semantic_key != program.key
+            or ability.zones != ("battlefield",) or ability.target_schema is not None
+            or not ability.compiled_cost or not ability.tap_source or ability.mana_ability
+            or ability.sorcery_speed or ability.activation_conditions or ability.activation_limit is not None
+            or not plain_tap_activation_price_is_closed(activated_ability_cost(ability))):
+        raise ValueError("Chosen-type timing lost its original activation catalog or tap price")
+
+
+def chosen_type_pair_blockers(abilities):
+    """Require a single writer and reader on each consuming face only."""
+    from ..entry_designations import ENTRY_DESIGNATION_HANDLER_ID
+
+    readers = [(p.oracle_id, p.provenance.get("face_id")) for p in abilities if _reads_chosen_type(p)]
+    for key in readers:
+        writers = [
+            p for p in abilities if (p.oracle_id, p.provenance.get("face_id")) == key
+            and ENTRY_DESIGNATION_CAPABILITY in p.capability_dependencies
+            and len(p.handlers) == 1 and p.handlers[0].get("handler_id") == ENTRY_DESIGNATION_HANDLER_ID
+            and p.handlers[0].get("designation") == "creature_type"
+        ]
+        if not key[0] or not key[1] or readers.count(key) != 1 or len(writers) != 1:
+            return ("runtime_chosen_type_timing:incomplete_pair",)
+    return ()
 
 
 def temporary_cast_timing_effect_scope(effect, *, actor="$controller") -> TemporaryCastTimingScope:

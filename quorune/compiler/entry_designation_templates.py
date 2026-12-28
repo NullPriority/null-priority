@@ -342,6 +342,7 @@ def _scope_resolving_land_name(face: OracleFaceIR) -> OracleFaceIR:
 
 def _scope_chosen_type_timing(face):
     from ..rules.temporary_cast_timing import chosen_type_timing_instruction
+    from .activated_costs import plain_tap_activation_price_is_closed
 
     instruction = chosen_type_timing_instruction()
     consumers = [node for node in face.nodes if instruction in node.effects]
@@ -352,8 +353,10 @@ def _scope_chosen_type_timing(face):
                and descriptor.get("designation") == "creature_type"]
     return _scope_linked_entry_pair(
         face, choices, consumers,
-        complete=all(node.kind == "activated_ability" and node.active_zone == "battlefield"
-                     and len(node.effects) == 1 and node.target_schema is None for node in consumers),
+        complete=(len(consumers) == 1 and consumers[0].kind == "activated_ability"
+                  and consumers[0].active_zone == "battlefield" and consumers[0].event == "activate"
+                  and len(consumers[0].effects) == 1 and consumers[0].target_schema is None
+                  and plain_tap_activation_price_is_closed(consumers[0].cost)),
         reason="Next chosen-type spell timing requires a linked creature-type choice and a battlefield activation",
         blocker="linked entry creature type ownership",
     )

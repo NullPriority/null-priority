@@ -459,7 +459,7 @@ def needs_live_choice_binding(effect) -> bool:
     if not isinstance(effect, Mapping):
         return False
     operation = effect.get("op")
-    if operation == "choose_creature_mana_parity_exile":
+    if operation in ("choose_creature_mana_parity_exile", "cast_paid_attack_graveyard_spell"):
         return True
     if operation != "exile_all":
         return False

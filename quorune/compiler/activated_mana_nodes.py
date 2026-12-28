@@ -1204,6 +1204,11 @@ def activated_oracle_node(
         capability_profile=capability_profile,
         public_timing=public_timing,
     )
+    if capability_profile != "commander_review":
+        from ..rules.temporary_cast_timing import chosen_type_timing_profile_blocker
+
+        if blocker := chosen_type_timing_profile_blocker(effects, capability_profile):
+            gate = replace(gate, blockers=(*gate.blockers, blocker))
     if lowerable and gate.blockers:
         residual_ids.append(
             append_residual(

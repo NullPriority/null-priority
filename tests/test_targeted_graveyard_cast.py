@@ -83,6 +83,8 @@ class TargetedGraveyardCastRuntimeTests(InheritedNativeFixture, unittest.TestCas
         sources.extend((
             write_fixture_card_subset(fixtures, cls.temporary.name, "pinned-ci-backfill-part-01-cards.json",
                                       {cls.paid_attack_source}),
+            write_fixture_card_subset(fixtures, cls.temporary.name, "fixed-triggered-mana-cards.json",
+                                      {"Mishra's Workshop"}),
             write_fixture_card_subset(fixtures, cls.temporary.name, "activation-restriction-material-cards.json",
                                       {"Cloudshift", "Swamp"}),
         ))
@@ -151,7 +153,43 @@ class TargetedGraveyardCastRuntimeTests(InheritedNativeFixture, unittest.TestCas
         report, semantics = register_card(self.db, self.registry, card.name)
         self.assertTrue(report["strict_capability_ready"], report["blockers"])
         program, = semantics.programs_for_oracle(card.oracle_id)
-        for cap in (GRAVEYARD_CAST_CAPABILITY, PAID_RELATIVE_CAST_CAPABILITY, MANA_VALUE_POWER_CAPABILITY,
+        from quorune.semantic_choices.defaults import default_semantic_choice_registry
+        from quorune.targeted_graveyard_cast_model import PAID_RELATIVE_CAST_OPERATION, GRAVEYARD_CAST_OPERATION
+
+        self.assertNotIn(GRAVEYARD_CAST_CAPABILITY, program.capability_dependencies)
+        self.assertEqual(PAID_RELATIVE_CAST_OPERATION, trigger.effects[0]["op"])
+        from quorune.rules.capability_coverage import capability_covered_mechanics
+        from quorune.rules.graveyard_card_targets import paid_relative_cast_capabilities
+        from quorune.targeted_graveyard_cast_model import GRAVEYARD_CAST_MECHANIC
+
+        minimum = set(paid_relative_cast_capabilities())
+        self.assertEqual(minimum, set(trigger.capability_dependencies))
+        self.assertNotIn(GRAVEYARD_CAST_CAPABILITY, minimum)
+        self.assertIn(GRAVEYARD_CAST_MECHANIC, capability_covered_mechanics(minimum))
+        for missing in sorted(minimum):
+            self.assertNotIn(GRAVEYARD_CAST_MECHANIC, capability_covered_mechanics(minimum - {missing}))
+        self.assertIn(GRAVEYARD_CAST_MECHANIC, capability_covered_mechanics((GRAVEYARD_CAST_CAPABILITY,)))
+        choices = default_semantic_choice_registry()
+        self.assertEqual((PAID_RELATIVE_CAST_CAPABILITY,),
+                         choices.handler_for_operation(PAID_RELATIVE_CAST_OPERATION).capability_dependencies)
+        self.assertEqual((GRAVEYARD_CAST_CAPABILITY,),
+                         choices.handler_for_operation(GRAVEYARD_CAST_OPERATION).capability_dependencies)
+        bound = bind_semantic_program_runtime(program, capability_registry=self.registry, profile="commander_review")
+        self.assertTrue(bound["strict"], bound)
+        self.assertNotIn(PAID_RELATIVE_CAST_OPERATION, bound["unregistered_legacy_operations"])
+        paid_descriptor, = [entry for entry in bound["semantic_handlers"]
+                            if entry["operation"] == PAID_RELATIVE_CAST_OPERATION]
+        self.assertEqual([PAID_RELATIVE_CAST_CAPABILITY], paid_descriptor["capability_dependencies"])
+        from quorune.semantic_choices.registry import SemanticChoiceRegistry
+
+        for replacement in (SemanticChoiceRegistry(), SemanticChoiceRegistry((
+                replace(choices.handler_for_operation(GRAVEYARD_CAST_OPERATION),
+                        operation=PAID_RELATIVE_CAST_OPERATION),))):
+            with patch("quorune.semantic_choices.defaults.default_semantic_choice_registry", return_value=replacement):
+                denied = bind_semantic_program_runtime(program, capability_registry=self.registry, profile="commander_review")
+                self.assertFalse(denied["strict"], denied)
+                self.assertTrue(any(b.startswith("runtime_paid_attack_cast:choice:") for b in denied["blockers"]))
+        for cap in ("zone.change.destination_replacement", PAID_RELATIVE_CAST_CAPABILITY, MANA_VALUE_POWER_CAPABILITY,
                     "target.revalidate_resolution", "counter.producer.fixed_effect"):
             with self.subTest(cap=cap):
                 self.assertIn(cap, program.capability_dependencies)
@@ -164,6 +202,7 @@ class TargetedGraveyardCastRuntimeTests(InheritedNativeFixture, unittest.TestCas
                 self.assertIn("capability:undeclared_runtime_dependency:" + cap, binding["blockers"])
         for changed in (replace(program, event="permanent.enter.self"), replace(program, event_condition=None),
                         replace(program, target_schema={**program.target_schema, "owner_relation": "any"}),
+                        replace(program, effects=[{**program.effects[0], "op": GRAVEYARD_CAST_OPERATION}]),
                         replace(program, effects=[{**program.effects[0], PAID_RELATIVE_CAST: True}]),
                         replace(program, effects=[{**program.effects[0], "exile_on_graveyard": False}])):
             with self.assertRaises(ValueError):
@@ -279,6 +318,235 @@ class TargetedGraveyardCastRuntimeTests(InheritedNativeFixture, unittest.TestCas
                 self.assertEqual(37 if case == "blink" else 40, game.state.players["C"].life)
                 self.assertEqual(0, game.state.cards[source.object_id].counters.get("+1/+1", 0))
                 self.replay(game, load=True)
+
+    def test_paid_attack_cast_retries_payment_and_exiles_the_resolved_spell(self):
+        from quorune.targeted_graveyard_cast_model import PAID_RELATIVE_CAST_OPERATION
+
+        game = self.session(508850011)
+        spell = self.add(game.engine, "Tormenting Voice", zone="graveyard")
+        cost = self.add(game.engine, "Lightning Bolt", zone="hand", ref="private-cost")
+        lands = [self.add(game.engine, name) for name in ("Mountain", "Island")]
+        game.state.config.semantic_policy = "trusted_only"
+        source = self._paid_attack(game, spell)
+        parent, = game.state.stack
+        original = game.state.cards[spell.object_id].logical_object_id
+        option, = self._choice(game)
+        self.assertEqual({"R": 1, "GENERIC": 1}, {key: n for key, n in option["requirements"].items() if n})
+        self.assertIn(cost.ref, option["choice_schema"]["discard_cards"]["legal_refs"])
+        decision = game.packet("pilot:A", full=True)["decision"]
+        self.assertEqual((parent.ref, PAID_RELATIVE_CAST_OPERATION),
+                         (decision["ctx"]["stack"], decision["ctx"]["operation"]))
+        for principal in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+            packet = game.packet(principal, full=True)
+            self.assertIsNone(packet.get("decision"))
+            self.assertNotIn(cost.ref, json.dumps(packet))
+            self.assertNotIn(option["id"], json.dumps(packet))
+        count = len(game.state.players["A"].zones["hand"])
+        cast = {"cost_option": option["id"], "discard_cards": [cost.ref]}
+        for receipt in ({"cost_option": option["id"]}, {**cast, "cost_option": "stale"},
+                        {**cast, "discard_cards": [source.ref]}):
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {
+                "action_id": "choose", "choice": "cast", "cast": receipt,
+            })
+        self.assertTrue(all(not game.state.cards[c.object_id].tapped for c in lands))
+        self.assertEqual("hand", game.state.cards[cost.object_id].zone)
+        self.assertEqual(0, game.state.cards[source.object_id].counters.get("+1/+1", 0))
+        game = self.replay(game, load=True)
+        self.assertEqual(decision["id"], game.packet("pilot:A", full=True)["decision"]["id"])
+        self._accept(game, choice="cast", cast=cast)
+        pending, = game.state.stack
+        self.assertEqual(spell.object_id, pending.card_object_id)
+        current = game.state.cards[spell.object_id]
+        self.assertNotEqual(original, current.logical_object_id)
+        self.assertTrue(all(game.state.cards[c.object_id].tapped for c in lands))
+        self.assertEqual("graveyard", game.state.cards[cost.object_id].zone)
+        self.assertEqual(1, game.state.cards[source.object_id].counters["+1/+1"])
+        self.assertIn(CAST_GRANT_RIDER_FIELD, current.annotations)
+        self.assertEqual(CastGrantRiderBinding("graveyard_exile", current.logical_object_id, "A", parent.ref, owner="A"),
+                         CastGrantRiderBinding.from_dict(current.annotations[CAST_GRANT_RIDER_FIELD]))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {
+            "action_id": "choose", "choice": "cast", "cast": cast,
+        })
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(count + 1, len(game.state.players["A"].zones["hand"]))
+        self.assertEqual("exile", game.state.cards[spell.object_id].zone)
+        self.assertNotIn(CAST_GRANT_RIDER_FIELD, game.state.cards[spell.object_id].annotations)
+        self.assertEqual(1, game.state.cards[source.object_id].counters["+1/+1"])
+        self.replay(game, load=True)
+
+    def test_paid_attack_cast_restricted_mana_cannot_pay_the_generic_cost(self):
+        game = self.session(508850012)
+        spell = self.add(game.engine, "Tormenting Voice", zone="graveyard")
+        mountain = self.add(game.engine, "Mountain")
+        workshop = self.add(game.engine, "Mishra's Workshop")
+        discard = self.add(game.engine, "Lightning Bolt", zone="hand", ref="workshop-discard")
+        self.assert_closed(game, workshop)
+        source = self._paid_attack(game, spell)
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(game.state.stack)
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        self.assertFalse(any(game.state.cards[c.object_id].tapped for c in (workshop, mountain)))
+        self.assertEqual("hand", game.state.cards[discard.object_id].zone)
+        self.assertEqual(0, game.state.cards[source.object_id].counters.get("+1/+1", 0))
+        self.replay(game, load=True)
+
+        # Same spell, same discard, ordinary mana for the generic component.
+        game = self.session(508850012)
+        spell = self.add(game.engine, "Tormenting Voice", zone="graveyard")
+        mountain = self.add(game.engine, "Mountain")
+        island = self.add(game.engine, "Island")
+        discard = self.add(game.engine, "Lightning Bolt", zone="hand", ref="workshop-discard")
+        source = self._paid_attack(game, spell)
+        option, = self._choice(game)
+        self.assertIn(discard.ref, option["choice_schema"]["discard_cards"]["legal_refs"])
+        self._accept(game, choice="cast", cast={"cost_option": option["id"], "discard_cards": [discard.ref]})
+        self.assertTrue(all(game.state.cards[c.object_id].tapped for c in (island, mountain)))
+        self.assertEqual("graveyard", game.state.cards[discard.object_id].zone)
+        self.assertEqual(1, game.state.cards[source.object_id].counters["+1/+1"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("exile", game.state.cards[spell.object_id].zone)
+        self.replay(game, load=True)
+
+        # An affordable cast is still optional. Declining does not install a rider or pay the reward.
+        game = self.session(508850013)
+        spell = self.add(game.engine, "Lightning Bolt", zone="graveyard")
+        land = self.add(game.engine, "Mountain")
+        source = self._paid_attack(game, spell)
+        option, = self._choice(game)
+        self.assertNotIn(option["id"], json.dumps(game.packet("spectator", full=True)))
+        self._accept(game, choice="decline")
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(0, game.state.cards[source.object_id].counters.get("+1/+1", 0))
+        self.assertFalse(game.state.cards[land.object_id].tapped)
+        self.assertNotIn(CAST_GRANT_RIDER_FIELD, game.state.cards[spell.object_id].annotations)
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_paid_attack_cast_suspended_sacrifice_resumes_the_same_attack_once(self):
+        game = self.session(508850014)
+        spell = self.add(game.engine, "Cascade Trial", zone="graveyard")
+        artifact = self.add(game.engine, "Generic Bound Mentor")
+        lands = [self.add(game.engine, name) for name in ("Swamp", "Mountain")]
+        victims = [self.add(game.engine, "Dauthi Voidwalker", seat="B", ref=f"void-{i}") for i in range(2)]
+        source = self._paid_attack(game, spell)
+        parent, = game.state.stack
+        option, = self._choice(game)
+        self.assertIn(artifact.ref, option["choice_schema"]["sacrifice_cards"]["legal_refs"])
+        self.assertEqual({"B": 1, "GENERIC": 1}, {k: v for k, v in option["requirements"].items() if v})
+        self._accept(game, choice="cast", cast={"cost_option": option["id"], "targets": [victims[0].ref],
+                                                "sacrifice_cards": [artifact.ref]})
+        for _ in range(2):
+            self.assertEqual("replacement.order", game.state.pending_decision.kind)
+            self.assertEqual(["pilot:A"], game.pending_principals())
+            self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+            self.assertEqual("battlefield", game.state.cards[artifact.object_id].zone)
+            self.assertFalse(any(game.state.cards[c.object_id].tapped for c in lands))
+            self.assertEqual(0, game.state.cards[source.object_id].counters.get("+1/+1", 0))
+            self.assertNotIn(CAST_GRANT_RIDER_FIELD, game.state.cards[spell.object_id].annotations)
+            game = self.replay(game, load=True)
+            replacement = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"][0]["id"]
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:B", {
+                "action_id": "choose", "replacement": replacement,
+            })
+            self._accept(game, replacement=replacement)
+        pending, = game.state.stack
+        self.assertEqual(spell.object_id, pending.card_object_id)
+        self.assertEqual("exile", game.state.cards[artifact.object_id].zone)
+        self.assertEqual(1, sum(e.code == "cost.sacrifice" and e.details.get("object") == artifact.ref
+                                for e in game.state.events))
+        self.assertTrue(all(game.state.cards[c.object_id].tapped for c in lands))
+        current = game.state.cards[spell.object_id]
+        rider = CastGrantRiderBinding.from_dict(current.annotations[CAST_GRANT_RIDER_FIELD])
+        self.assertEqual((parent.ref, current.logical_object_id), (rider.source_ref, rider.logical_object_id))
+        self.assertEqual(1, game.state.cards[source.object_id].counters["+1/+1"])
+        game = self.replay(game, load=True)
+        # The surviving Voidwalker and the grant both propose replacing the spell's departure.
+        self.assertEqual("replacement.order", self.resolve(game).kind)
+        choices = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        selected, = [row["id"] for row in choices if row["id"].startswith("cast-grant:graveyard_exile:")]
+        self._accept(game, replacement=selected)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[victims[0].object_id].zone)
+        self.assertEqual("battlefield", game.state.cards[victims[1].object_id].zone)
+        self.assertEqual("exile", game.state.cards[spell.object_id].zone)
+        self.assertEqual(1, game.state.cards[source.object_id].counters["+1/+1"])
+        self.replay(game, load=True)
+
+    def test_paid_attack_profile_guard_preserves_free_entry_cast(self):
+        from fixture_db_support import assert_effect_profile_boundary
+        from quorune.targeted_graveyard_cast_model import PAID_RELATIVE_CAST_CAPABILITY
+
+        assert_effect_profile_boundary(
+            self, name=self.paid_attack_source, owner=PAID_RELATIVE_CAST_CAPABILITY, marker="paid_relative_cast",
+            prior_name="Torrential Gearhulk", prior_owner=GRAVEYARD_CAST_CAPABILITY,
+        )
+
+    def test_paid_attack_cast_owner_withdrawal_preserves_free_cast(self):
+        from copy import deepcopy
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.rules.capabilities import read_capability_registry_document
+        from quorune.rules.evidence_storage import read_evidence_document
+        from quorune.targeted_graveyard_cast_model import PAID_RELATIVE_CAST_CAPABILITY, PAID_RELATIVE_CAST_OPERATION
+        from scripts.update_capability_evidence import discover_tests
+        from test_controller_creature_keyword_absence import register_card
+
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
+        known = set(discover_tests(ROOT).values())
+        paid, free = self.paid_attack_source, "Torrential Gearhulk"
+        ready, semantics = register_card(self.db, self.registry, paid)
+        self.assertTrue(ready["strict_capability_ready"], ready["blockers"])
+        trigger, = semantics.programs_for_oracle(self.db.lookup(paid).oracle_id)
+        self.assertEqual(PAID_RELATIVE_CAST_OPERATION, trigger.effects[0]["op"])
+        self.assertNotIn(GRAVEYARD_CAST_CAPABILITY, trigger.capability_dependencies)
+        self.assertIn(PAID_RELATIVE_CAST_CAPABILITY, trigger.capability_dependencies)
+        for withdrawn, denied, retained in ((PAID_RELATIVE_CAST_CAPABILITY, paid, free),
+                                            (GRAVEYARD_CAST_CAPABILITY, free, paid)):
+            rows = deepcopy(raw)
+            next(row for row in rows["capabilities"] if row["id"] == withdrawn).update(
+                status="blocked", blockers=["Graveyard cast owner withdrawn"],
+            )
+            registry = build_verified_capability_registry(rows, declaration_source=declarations, discovered_test_ids=known)
+            closure = registry.closure((withdrawn,), profile="commander_review")
+            self.assertIn(f"status:{withdrawn}:blocked", closure.blockers)
+            self.assertFalse(any("unverified" in reason for reason in closure.blockers))
+            admitted = compile_oracle_card(self.db.lookup(retained), capability_registry=registry,
+                                           capability_profile="commander_review")
+            self.assertEqual("exact", admitted.status, admitted.material_residuals)
+            blocked, _ = register_card(self.db, registry, denied)
+            kept, _ = register_card(self.db, registry, retained)
+            self.assertFalse(blocked["strict_capability_ready"], withdrawn)
+            self.assertTrue(kept["strict_capability_ready"], kept["blockers"])
+
+    def test_paid_attack_cast_decline_and_rider_mutations(self):
+        from quorune import zone_object_state
+        from quorune.semantic_choices import targeted_graveyard_cast as owner
+        from quorune.targeted_graveyard_cast_model import PAID_RELATIVE_CAST_REWARD
+
+        commit = owner.commit_resolving_cast
+        complete = owner.PaidRelativeGraveyardCastChoiceHandler.complete
+
+        def free_cast(host, **fields):
+            return commit(host, **{**fields, "force_without_mana_cost": True})
+
+        def pay_on_decline(handler, continuation, response, query):
+            result = complete(handler, continuation, response, query)
+            if response.get("choice") == "decline":
+                return replace(result, prepend_effects=(PAID_RELATIVE_CAST_REWARD,))
+            return result
+
+        success = "test_paid_attack_cast_retries_payment_and_exiles_the_resolved_spell"
+        decline = "test_paid_attack_cast_restricted_mana_cannot_pay_the_generic_cost"
+        with patch.object(owner, "commit_resolving_cast", side_effect=free_cast) as mutant:
+            self.assert_mutation_detected(type(self)(success))
+            self.assertTrue(mutant.called)
+        with patch.object(zone_object_state, "mark_cast_grant_rider", return_value=None) as mutant:
+            self.assert_mutation_detected(type(self)(success))
+            self.assertTrue(mutant.called)
+        with patch.object(owner.PaidRelativeGraveyardCastChoiceHandler, "complete",
+                          autospec=True, side_effect=pay_on_decline) as mutant:
+            self.assert_mutation_detected(type(self)(decline))
+            self.assertTrue(mutant.called)
 
     def _sword_scene(self, seed):
         session = self.session(seed)

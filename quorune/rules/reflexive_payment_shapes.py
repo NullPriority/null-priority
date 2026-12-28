@@ -62,6 +62,17 @@ def attack_count_evasion_child():
     )
 
 
+def attack_count_evasion_profile_blocker(effects, profile):
+    """Match the specific typed child, not other schema-four payment choices."""
+    if profile != "commander_review":
+        for effect in effects:
+            child = effect.get("reflexive_program")
+            if (effect.get("op") == "offer_optional_mana_payment" and isinstance(child, Mapping)
+                    and FrozenMap(child) == FrozenMap(attack_count_evasion_child().to_dict())):
+                return f"profile:attack_count_evasion:{profile}"
+    return None
+
+
 def _attack_count_evasion_capabilities(program):
     if (len(program.effects) != 2 or program.effects[0].get("op") != "modify_stats_until_end_of_turn"
             or program.effects[1].get("op") != "grant_declaration_restriction_until_end_of_turn"):
@@ -79,7 +90,7 @@ def _attack_count_evasion_capabilities(program):
     if not restriction:
         return ()
     return (ATTACK_COUNT_EVASION_CAPABILITY, "continuous.resolution.fixed_characteristics_until_end_of_turn",
-            "target.ability_source.current_or_lki", *restriction,
+            "target.ability_source.current_or_lki", "target.revalidate_resolution", *restriction,
             *public_query_amount_runtime_dependencies(program.effects[0]["power"]))
 
 

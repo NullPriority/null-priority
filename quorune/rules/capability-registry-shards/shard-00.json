@@ -7175,28 +7175,31 @@
     {
       "applicability": {
         "exclusions": [
-          "opponent or target-player zones",
+          "opponent or target-player zones in controller-zone restrictions. Only the separate activation-relative-opponent-v1 branch may compare the specified public totals",
           "hidden identity predicates",
           "attachment, counter, tapped, combat, modified, chosen, named-card, same-name, distinct-value, total-power, and arbitrary ability predicates",
           "condition-level disjunctions and compound conditions",
           "source-relative and historical queries",
-          "copied, granted, removed, and text-changing restrictions outside current typed ability discovery"
+          "copied, granted, removed, and text-changing restrictions outside current typed ability discovery",
+          "Any other metric, threshold, timing, cost, result pairing or linked predicate. No expansion of controller ObjectQuerySpec grammar."
         ],
         "inputs": [
           "one source-spanned complete activation restriction",
           "one closed controller-zone ObjectQuerySpec",
           "one fixed inclusive count range",
           "current effective public characteristics",
-          "current typed ability and source incarnation"
+          "current typed ability and source incarnation",
+          "Either the original controller restriction above or one complete pinned battlefield catalog activation, matching one colored mana plus tap and exactly its fixed comparison, target schema and result."
         ],
         "outputs": [
           "one closed activation-condition descriptor",
           "current public count without hidden identity exposure",
           "offer and commit parity",
           "stale-condition rejection before cost mutation",
-          "exact replay"
+          "exact replay",
+          "Current qualifying opponents for offers, submissions and stale proposal rechecks. Read life totals, hand length only, current graveyard types or phased-in controlled battlefield creatures. No lock across activations or comparison on resolution."
         ],
-        "summary": "Compile one controller battlefield, graveyard, or identity-free hand count restriction, including a closed basic-land-subtype alternative inside one public object query, and evaluate current characteristics through the canonical activation availability and commit-revalidation path."
+        "summary": "Compile one controller battlefield, graveyard, or identity-free hand count restriction, including a closed basic-land-subtype alternative inside one public object query, and evaluate current characteristics through the canonical activation availability and commit-revalidation path. Only in commander_review, the new opponent comparison branch has the following scope. Independently, activation-relative-opponent-v1 compares each selected opponent with the activator before payment only. Require the exact single-symbol colored mana and tap price, pinned battlefield catalog, fixed target schema and one matched result. More life permits white gain 3 or red source damage 2 to that opponent. At least two more hand cards permits blue private draw one. More controlled creatures permits green one green 2/2 Beast. At least two fewer graveyard creature cards permits black destruction of one linked nonblack creature. No change to ordinary controller queries."
       },
       "blockers": [],
       "dependencies": [
@@ -7213,7 +7216,23 @@
         "quorune.rules.activation.availability.activation_availability",
         "quorune.rules.activation.commit._revalidate_activation",
         "quorune.object_predicate.ObjectQuerySpec",
-        "quorune.object_query.object_matches_query"
+        "quorune.object_query.object_matches_query",
+        "quorune.rules.target_player_sequences.target_player_sequence_runtime_dependencies",
+        "quorune.rules.target_player_sequences._compared_opponent_dependencies",
+        "quorune.rules.target_player_sequences.filter_compared_opponents",
+        "quorune.selection.targeting.TargetSelectionOwnerMixin._public_target_schema",
+        "quorune.selection.targeting.TargetSelectionOwnerMixin._validate_semantic_targets",
+        "quorune.compiler.target_player_sequences.compared_opponent_activation",
+        "quorune.compiler.target_player_sequences.compared_opponent_gate",
+        "quorune.rules.target_player_sequences.OpponentComparison",
+        "quorune.rules.activation.conditions._public_query_count",
+        "quorune.rules.activation.graveyard_copy.activation_public_targets",
+        "quorune.rules.activation.proposal._activation_targets",
+        "quorune.rules.activation.proposal._recheck_activation_targets",
+        "quorune.compiler.activated_costs.activated_ability_cost",
+        "quorune.rules.activation.proposal.validate_activation_announcement",
+        "quorune.rules.target_player_sequences.comparison_profile_blocker",
+        "quorune.card_programs.binding.bind_semantic_program_runtime"
       ],
       "implementation_mutation_rationale": "The focused parser and query-evaluator mutations remove or corrupt the typed condition; exact compiler and current-state assertions reject both survivors.",
       "implementation_mutation_status": "killed",
@@ -7221,14 +7240,26 @@
         "test_public_queries_use_current_type_color_and_ability_characteristics",
         "test_stale_public_query_offer_rolls_back_before_cost_mutation",
         "test_conditions_gate_existing_effect_and_replacement_owners",
-        "test_once_per_turn_and_land_condition_use_current_source_state"
+        "test_once_per_turn_and_land_condition_use_current_source_state",
+        "test_life_lead_only_at_announcement",
+        "test_damage_keeps_departed_source_identity",
+        "test_original_zone_comparisons_are_not_resolution_conditions",
+        "test_stolen_source_keeps_first_activator_and_reprices_next"
       ],
       "multiplayer_tests": [
-        "test_public_hand_and_graveyard_queries_preserve_privacy_and_replay"
+        "test_public_hand_and_graveyard_queries_preserve_privacy_and_replay",
+        "test_fresh_opponent_after_untap_and_original_life_reversal",
+        "test_stolen_source_keeps_first_activator_and_reprices_next"
       ],
       "negative_tests": [
         "test_public_activation_condition_grammar_and_schema_fail_closed",
-        "test_stale_public_query_offer_rolls_back_before_cost_mutation"
+        "test_stale_public_query_offer_rolls_back_before_cost_mutation",
+        "test_commit_rechecks_chosen_opponent_while_another_remains_eligible",
+        "test_malformed_target_binding_is_refused",
+        "test_verified_comparison_dependencies_and_per_player_boundary",
+        "test_colored_price_and_tap_must_both_be_available",
+        "test_hidden_hand_identity_independent_offer_and_rejection",
+        "test_comparison_profiles_require_review_and_preserve_controller_queries"
       ],
       "official_rules": [
         "602.1",
@@ -7241,13 +7272,20 @@
         "test_public_queries_use_current_type_color_and_ability_characteristics",
         "test_conditions_gate_existing_effect_and_replacement_owners",
         "test_constrained_mana_compiles_spend_limit_and_land_conditions",
-        "test_once_per_turn_and_land_condition_use_current_source_state"
+        "test_once_per_turn_and_land_condition_use_current_source_state",
+        "test_life_lead_only_at_announcement",
+        "test_creature_lead_includes_source_and_creates_green_beast",
+        "test_graveyard_comparison_binds_both_required_targets"
       ],
       "privacy_tests": [
-        "test_public_hand_and_graveyard_queries_preserve_privacy_and_replay"
+        "test_public_hand_and_graveyard_queries_preserve_privacy_and_replay",
+        "test_hand_threshold_and_private_controller_draw",
+        "test_hidden_hand_identity_independent_offer_and_rejection"
       ],
       "replay_tests": [
-        "test_public_hand_and_graveyard_queries_preserve_privacy_and_replay"
+        "test_public_hand_and_graveyard_queries_preserve_privacy_and_replay",
+        "test_fresh_opponent_after_untap_and_original_life_reversal",
+        "test_original_zone_comparisons_are_not_resolution_conditions"
       ],
       "required_evidence": [
         "positive",
@@ -7263,7 +7301,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 2
+      "version": 3
     },
     {
       "applicability": {

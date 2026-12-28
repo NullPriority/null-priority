@@ -124,7 +124,9 @@ from .library_and_hand import LIBRARY_AND_HAND_CHOICE_HANDLERS
 from .ordering import ORDERING_CHOICE_HANDLERS
 from .fixed_top_order import FIXED_TOP_ORDER_HANDLERS
 from .owner_library_position_choice import OwnerLibraryPositionChoiceHandler
-from .targeted_graveyard_cast import TargetedGraveyardCastChoiceHandler
+from .targeted_graveyard_cast import (
+    PaidRelativeGraveyardCastChoiceHandler, TargetedGraveyardCastChoiceHandler,
+)
 from .discarded_card_cast import DiscardedCardCastChoiceHandler
 from .sphinx_mill_cast import SphinxMilledCastChoice
 from .first_cast_reveal import FirstCastRevealHandler
@@ -399,6 +401,7 @@ def _board_and_counter_choice_handlers():
         *FIXED_TOP_ORDER_HANDLERS,
         OwnerLibraryPositionChoiceHandler(),
         TargetedGraveyardCastChoiceHandler(),
+        PaidRelativeGraveyardCastChoiceHandler(),
         *_LINKED_SELECTION_HANDLERS,
         *GRAVEYARD_COPY_HANDLERS,
         *LINKED_COPY_HANDLERS,

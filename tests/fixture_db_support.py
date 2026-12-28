@@ -312,3 +312,57 @@ def assert_selected_card_matches_fixture(test_case, name):
                     for row in test_case.db.rulings(card)
                 ]
                 test_case.assertCountEqual(rulings, actual["rulings"], key)
+
+
+def assert_effect_profile_boundary(test_case, *, name, owner, marker, prior_name, prior_owner, prior_db=None):
+    """Exercise normal registration, original lowering and independent per-profile rebinding."""
+    from dataclasses import replace
+    from quorune.card_programs.binding import bind_semantic_program_runtime
+    from quorune.oracle_ir import compile_oracle_card
+    from test_controller_creature_keyword_absence import register_card
+
+    registry = test_case.registry
+    previous = prior_db if prior_db is not None else test_case.db
+    original = test_case.db.lookup(name, fuzzy=False)
+    prior = previous.lookup(prior_name, fuzzy=False)
+    ready, semantics = register_card(test_case.db, registry, name)
+    test_case.assertTrue(ready["strict_capability_ready"], ready["blockers"])
+    programs = list(semantics.programs_for_oracle(original.oracle_id))
+    current, = [p for p in programs if owner in p.capability_dependencies]
+    ready, old_semantics = register_card(previous, registry, prior_name)
+    test_case.assertTrue(ready["strict_capability_ready"], ready["blockers"])
+    prior_program, = [p for p in old_semantics.programs_for_oracle(prior.oracle_id)
+                      if prior_owner in p.capability_dependencies]
+
+    def check_binding(program, profile, *, strip_owner=False):
+        dependencies = tuple(key for key in program.capability_dependencies if not strip_owner or key != owner)
+        closure = registry.closure(dependencies, profile=profile).to_dict()
+        metadata = {} if strip_owner else dict(program.provenance)
+        metadata["capability_closure_fingerprint"] = closure["fingerprint"]
+        scoped = replace(program, capability_dependencies=dependencies, capability_closure=closure,
+                         provenance=metadata)
+        return bind_semantic_program_runtime(scoped, capability_registry=registry, profile=profile)
+
+    for profile in ("commander_review", "commander_duel", "traditional"):
+        with test_case.subTest(profile=profile):
+            old = compile_oracle_card(prior, capability_registry=registry, capability_profile=profile)
+            test_case.assertEqual("exact", old.status, old.material_residuals)
+            retained = check_binding(prior_program, profile)
+            test_case.assertTrue(retained["strict"], retained["blockers"])
+            for sibling in programs:
+                if sibling is not current:
+                    retained = check_binding(sibling, profile)
+                    test_case.assertTrue(retained["strict"], retained["blockers"])
+            ir = compile_oracle_card(original, capability_registry=registry, capability_profile=profile)
+            result = check_binding(current, profile)
+            if profile == "commander_review":
+                test_case.assertEqual("exact", ir.status, ir.material_residuals)
+                test_case.assertTrue(result["strict"], result["blockers"])
+                continue
+            blocker = f"profile:{marker}:{profile}"
+            test_case.assertNotEqual("exact", ir.status)
+            test_case.assertIn(blocker, {b for row in ir.material_residuals for b in row.blockers})
+            for bound in (result, check_binding(current, profile, strip_owner=True)):
+                test_case.assertFalse(bound["strict"])
+                test_case.assertIn(blocker, bound["blockers"])
+                test_case.assertNotIn("capability:closure_binding_mismatch", bound["blockers"])

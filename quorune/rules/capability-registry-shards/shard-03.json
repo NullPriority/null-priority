@@ -14861,23 +14861,26 @@
           "mana abilities as stack targets",
           "replacement source incarnations",
           "arbitrary source queries outside the closed predicates",
-          "inferred noncreature type from unavailable source facts"
+          "inferred noncreature type from unavailable source facts",
+          "No change to existing counter-source filters or arbitrary source queries."
         ],
         "inputs": [
           "explicit optional execution version",
           "original ability source incarnation",
-          "current or immediate-departure public source characteristics"
+          "current or immediate-departure public source characteristics",
+          "Original targeting-source identity and current or immediate departure information retained through the reflexive queue."
         ],
         "outputs": [
           "known immutable source types",
           "closed activated-artifact, four-type activated source, or noncreature-ability predicate",
-          "unmodified historical frames when execution version is absent"
+          "unmodified historical frames when execution version is absent",
+          "Correct source for the child's legality and protection checks, independently of its controller and chosen recipient."
         ],
-        "summary": "Versioned complete ability-source information supports closed current-or-LKI source-type counter target filters, including non-targeted, sacrificed and departed sources."
+        "summary": "Versioned complete ability-source information supports closed current-or-LKI source-type counter target filters, including non-targeted, sacrificed and departed sources. For the commander_review paid attack child only, retain the original public ability source for the child's target checks after payment."
       },
       "blockers": [],
       "dependencies": [],
-      "dependency_fail_closed_rationale": "The typed source-information binding and version marker validate complete identities directly; stack countering and target revalidation remain separate consumer dependencies.",
+      "dependency_fail_closed_rationale": "The typed source-information binding and version marker validate complete identities directly; stack countering and target revalidation remain separate consumer dependencies. Use the child's independent source requirement. Withdrawing it must deny only affected results.",
       "dependency_fail_closed_status": "not_applicable",
       "id": "target.ability_source.current_or_lki",
       "implementation_components": [
@@ -14885,9 +14888,12 @@
         "quorune.ability_source_information.ability_source_filter_dependencies",
         "quorune.target_source.TargetingSourceBinding",
         "quorune.target_source.stack_targeting_source",
-        "quorune.target_source.pin_targeting_source_departures"
+        "quorune.target_source.pin_targeting_source_departures",
+        "quorune.rules.reflexive_triggers._bound_reflexive_context",
+        "quorune.rules.reflexive_triggers.resolving_reflexive_source",
+        "quorune.rules.reflexive_payment_shapes._attack_count_evasion_capabilities"
       ],
-      "implementation_mutation_rationale": "A fresh omission of complete non-targeted source capture fails the current/departure source-information witness.",
+      "implementation_mutation_rationale": "A fresh omission of complete non-targeted source capture fails the current/departure source-information witness. Inspect the retained source after departure and a wrong-source mutation before extending the earlier source evidence.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
         "test_real_rust_counters_sacrificed_nontargeted_artifact_ability_without_draw",
@@ -14895,7 +14901,8 @@
         "test_actual_adventure_counters_nontargeted_departed_artifact_source_and_casts_creature",
         "test_rust_rejects_artifact_trigger_and_adventure_can_counter_that_departed_source_trigger",
         "test_daretti_emblem_triggers_from_its_exact_command_object",
-        "test_encore_uses_exiled_lki_after_source_departure_and_reentry"
+        "test_encore_uses_exiled_lki_after_source_departure_and_reentry",
+        "test_attack_evasion_retry_and_departed_source_keep_one_child"
       ],
       "multiplayer_tests": [
         "test_real_rust_counters_sacrificed_nontargeted_artifact_ability_without_draw",
@@ -14908,7 +14915,8 @@
         "test_source_and_adventure_programs_require_declared_intrinsic_authority",
         "test_creature_source_abilities_are_rejected_without_payment_and_still_deal_damage",
         "test_source_information_scan_preserves_unrelated_structured_predicates",
-        "test_source_with_no_types_is_known_empty_and_missing_characteristics_reject"
+        "test_source_with_no_types_is_known_empty_and_missing_characteristics_reject",
+        "test_attack_evasion_each_result_requires_independent_authority"
       ],
       "official_rules": [
         "113.7",
@@ -14916,12 +14924,15 @@
         "114.3",
         "400.7",
         "608.2b",
-        "608.2h"
+        "608.2h",
+        "115.1d",
+        "603.12"
       ],
       "positive_tests": [
         "test_nontargeted_ability_source_uses_current_then_actual_departure_information",
         "test_real_rust_counters_sacrificed_nontargeted_artifact_ability_without_draw",
-        "test_source_with_no_types_is_known_empty_and_missing_characteristics_reject"
+        "test_source_with_no_types_is_known_empty_and_missing_characteristics_reject",
+        "test_attack_evasion_retry_and_departed_source_keep_one_child"
       ],
       "privacy_tests": [
         "test_real_rust_counters_sacrificed_nontargeted_artifact_ability_without_draw",
@@ -14935,7 +14946,8 @@
         "test_actual_adventure_counters_nontargeted_departed_artifact_source_and_casts_creature",
         "test_legacy_absent_marker_replays_nontargeted_ability_without_adding_source_book",
         "test_rust_rejects_artifact_trigger_and_adventure_can_counter_that_departed_source_trigger",
-        "test_creature_source_abilities_are_rejected_without_payment_and_still_deal_damage"
+        "test_creature_source_abilities_are_rejected_without_payment_and_still_deal_damage",
+        "test_attack_evasion_retry_and_departed_source_keep_one_child"
       ],
       "required_evidence": [
         "positive",
@@ -14951,7 +14963,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 2
+      "version": 3
     },
     {
       "applicability": {
@@ -18940,7 +18952,8 @@
           "one public opponent slot required by the triggered ability",
           "one exact global or trigger-controller ranked creature target schema",
           "one originally announced player slot on the resolving spell",
-          "one ordinary ability stack group with a closed excluding-controller relation"
+          "one ordinary ability stack group with a closed excluding-controller relation",
+          "One announced opponent and only for the closed graveyard case the linked recorded creature snapshot."
         ],
         "outputs": [
           "legal target",
@@ -18953,9 +18966,10 @@
           "one still-legal opponent before any independent creature selection",
           "the same maximum and remaining legal ties at every target decision boundary",
           "ordinary target revalidation before any affected-player choice or life result",
-          "the eligible other-controller ability at both authority boundaries or the ordinary illegal-target result"
+          "the eligible other-controller ability at both authority boundaries or the ordinary illegal-target result",
+          "Preserve legal slots. Skip an illegal creature even with legal opponent. All targets illegal skips resolution."
         ],
-        "summary": "Revalidate a selected public target's logical object and target restrictions immediately before resolution. Later scalar mutations of selected targets also retain the original incarnation across earlier resolution instructions; a departed target is skipped while a surviving target can be used again. A single permanent target may retain a sealed occurrence defending-player controller relation, applied at target announcement and checked against current control at resolution. The same closed single-target controller relation may reference the damaged player or spell caster, independently validated against every subscribed event. A closed player target can require positive current-turn life loss or damage from the original activating source incarnation. The exact mandatory stack change uses one announced target occurrence and the original stack controller for the existing replacement-target legality check. The exact optional change keeps announced counts and treats retained identities separately from replacements in the live original controller target domain. The closed versioned spell-target predicate uses the current announced slots of the inspected spell. It ignores departed objects and seats, keeps present subjects after protection and follows current retargeting under CR 115.9b. The exact greatest-power exile branch keeps its announced opponent as the only target through the normal resolution check. Greatest-power creature targets compare the live printed domain on offer, command acceptance, and resolution. A closed targeted greatest-power sacrifice binds only its one still-legal player before offering the separate controlled creature choice. An exact qualified stack counter can name one currently opposing-controller activated or triggered ability. Its target plan is shared across announcement and resolution. A single legal creature can supply the current name set for a private counted library search. A stale creature prevents the spell's search and shuffle. The one legal player target controls both the tapped land set and explicit removal of that player's unspent mana. An illegal target prevents both instructions. The single original opponent target owns the cooperating untap, temporary control, and Haste results. A targeted hand-count life result retains its required opponent target even though the controller receives the life. Empty but legal hands and a departed target follow the ordinary targeting rules. An exact own-graveyard target group matches its current battlefield arrival incarnation on offer, command, and revalidation, with ordinary partial target resolution."
+        "summary": "Revalidate a selected public target's logical object and target restrictions immediately before resolution. Later scalar mutations of selected targets also retain the original incarnation across earlier resolution instructions; a departed target is skipped while a surviving target can be used again. A single permanent target may retain a sealed occurrence defending-player controller relation, applied at target announcement and checked against current control at resolution. The same closed single-target controller relation may reference the damaged player or spell caster, independently validated against every subscribed event. A closed player target can require positive current-turn life loss or damage from the original activating source incarnation. The exact mandatory stack change uses one announced target occurrence and the original stack controller for the existing replacement-target legality check. The exact optional change keeps announced counts and treats retained identities separately from replacements in the live original controller target domain. The closed versioned spell-target predicate uses the current announced slots of the inspected spell. It ignores departed objects and seats, keeps present subjects after protection and follows current retargeting under CR 115.9b. The exact greatest-power exile branch keeps its announced opponent as the only target through the normal resolution check. Greatest-power creature targets compare the live printed domain on offer, command acceptance, and resolution. A closed targeted greatest-power sacrifice binds only its one still-legal player before offering the separate controlled creature choice. An exact qualified stack counter can name one currently opposing-controller activated or triggered ability. Its target plan is shared across announcement and resolution. A single legal creature can supply the current name set for a private counted library search. A stale creature prevents the spell's search and shuffle. The one legal player target controls both the tapped land set and explicit removal of that player's unspent mana. An illegal target prevents both instructions. The single original opponent target owns the cooperating untap, temporary control, and Haste results. A targeted hand-count life result retains its required opponent target even though the controller receives the life. Empty but legal hands and a departed target follow the ordinary targeting rules. An exact own-graveyard target group matches its current battlefield arrival incarnation on offer, command, and revalidation, with ordinary partial target resolution. Only in commander_review, the new opponent comparison branch has the following scope. In the activation-relative-opponent-v1 graveyard branch require opponent slot 0 and nonblack creature slot 1 controlled by that same opponent. Revalidate slots independently, retaining the original creature incarnation, controller and current predicates. Do not repeat the announcement comparison."
       },
       "blockers": [],
       "dependencies": [],
@@ -18993,7 +19007,12 @@
         "quorune.rules.tap_state_capability_shapes.untap_runtime_dependencies",
         "quorune.rules.control_capability_shapes.two_controller_creature_transfer_runtime_dependencies",
         "quorune.rules.target_hand_count_shapes.upkeep_target_hand_life_schema",
-        "quorune.selection.targeting.TargetSelectionOwnerMixin._revalidate_resolution_targets"
+        "quorune.selection.targeting.TargetSelectionOwnerMixin._revalidate_resolution_targets",
+        "quorune.selection.targeting.TargetSelectionOwnerMixin._public_target_schema",
+        "quorune.selection.targeting.TargetSelectionOwnerMixin._validate_semantic_targets",
+        "quorune.rules.per_player_target_sets.per_player_target_runtime_dependencies",
+        "quorune.selection.target_validation.validate_grouped_target_assignment",
+        "quorune.selection.target_validation.target_controller_matches_snapshot"
       ],
       "implementation_mutation_rationale": "Omitting the bound mutation identity guard restores the original Requisition Raid failure after its first mode removes a shared target. The native witness also retains a shield-surviving target for the second destruction, and verifies actor-correct private replay and rollback. Omitting the defending-player relation adapter rejects its complete target witness. Removing the current player history matcher removes an actual new legal offer in a fresh priority window. Disabling the mandatory single-stack-target template restores each of the six original material residuals through ordinary source registration. Omitting the optional target change lowerer restores the three exact originals to unresolved strict admission, including the complete modal source. Removing current spell-target lowering prevents the affected original abilities from being completely admitted.",
       "implementation_mutation_status": "killed",
@@ -19084,7 +19103,9 @@
         "test_actual_granted_tap_cost_qualifies_and_losing_its_grant_cancels_the_result",
         "test_actual_animation_loss_cancels_untap_with_its_tap_ability_still_present",
         "tests.test_ordinary_saddle.SaddleNativeTests.test_hidden_strings_requires_distinct_targets_and_skips_each_stale_choice",
-        "tests.test_batch_b_per_player_destruction.OpposingControllerDestructionWitnesses.test_two_targets_from_one_opponent_are_denied_and_changed_controller_is_revalidated"
+        "tests.test_batch_b_per_player_destruction.OpposingControllerDestructionWitnesses.test_two_targets_from_one_opponent_are_denied_and_changed_controller_is_revalidated",
+        "test_linked_player_survives_creature_transfer_color_departure_and_blink",
+        "test_linked_creature_survives_illegal_player"
       ],
       "multiplayer_tests": [
         "test_actual_adventure_counters_nontargeted_departed_artifact_source_and_casts_creature",
@@ -19216,7 +19237,11 @@
         "test_actual_granted_tap_cost_qualifies_and_losing_its_grant_cancels_the_result",
         "test_actual_animation_loss_cancels_untap_with_its_tap_ability_still_present",
         "tests.test_ordinary_saddle.SaddleNativeTests.test_hidden_strings_requires_distinct_targets_and_skips_each_stale_choice",
-        "tests.test_batch_b_per_player_destruction.OpposingControllerDestructionWitnesses.test_two_targets_from_one_opponent_are_denied_and_changed_controller_is_revalidated"
+        "tests.test_batch_b_per_player_destruction.OpposingControllerDestructionWitnesses.test_two_targets_from_one_opponent_are_denied_and_changed_controller_is_revalidated",
+        "test_graveyard_comparison_binds_both_required_targets",
+        "test_verified_comparison_dependencies_and_per_player_boundary",
+        "test_commit_refuses_stale_linked_creature_without_charging",
+        "test_linked_pair_all_illegal_after_departure"
       ],
       "official_rules": [
         "115.1",
@@ -19314,7 +19339,8 @@
         "test_siren_original_closes_only_its_mixed_current_target_predicate",
         "test_actual_stone_offers_current_symbol_costs_across_seats_and_rejects_invalid_commands",
         "tests.test_ordinary_saddle.SaddleNativeTests.test_hidden_strings_requires_distinct_targets_and_skips_each_stale_choice",
-        "tests.test_batch_b_per_player_destruction.OpposingControllerDestructionWitnesses.test_opponent_subset_syntax_reuses_the_original_per_controller_authority"
+        "tests.test_batch_b_per_player_destruction.OpposingControllerDestructionWitnesses.test_opponent_subset_syntax_reuses_the_original_per_controller_authority",
+        "test_graveyard_comparison_binds_both_required_targets"
       ],
       "privacy_tests": [
         "test_actual_adventure_counters_nontargeted_departed_artifact_source_and_casts_creature",
@@ -19437,7 +19463,9 @@
         "test_actual_granted_tap_cost_qualifies_and_losing_its_grant_cancels_the_result",
         "test_actual_animation_loss_cancels_untap_with_its_tap_ability_still_present",
         "tests.test_ordinary_saddle.SaddleNativeTests.test_hidden_strings_requires_distinct_targets_and_skips_each_stale_choice",
-        "tests.test_batch_b_per_player_destruction.OpposingControllerDestructionWitnesses.test_two_targets_from_one_opponent_are_denied_and_changed_controller_is_revalidated"
+        "tests.test_batch_b_per_player_destruction.OpposingControllerDestructionWitnesses.test_two_targets_from_one_opponent_are_denied_and_changed_controller_is_revalidated",
+        "test_linked_player_survives_creature_transfer_color_departure_and_blink",
+        "test_linked_creature_survives_illegal_player"
       ],
       "required_evidence": [
         "positive",
@@ -19452,7 +19480,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 5
+      "version": 6
     },
     {
       "applicability": {
@@ -20138,23 +20166,26 @@
           "zone access",
           "priority grants",
           "intrinsic Flash keyword",
-          "other players and unsupported qualifiers"
+          "other players and unsupported qualifiers",
+          "No new zone access, cost exception, priority, actual Flash, unlinked type, or permission for another player."
         ],
         "inputs": [
           "resolved controller result",
           "prospective casting face",
-          "committed cast characteristics"
+          "committed cast characteristics",
+          "One source-bound creature-type writer and one same-face battlefield reader, an independently verified tap-only activation catalog and matching activation price, a projected prospective face, and committed spell types."
         ],
         "outputs": [
           "shared cast offer and acceptance permission",
           "eligible Suspend timing",
-          "one-shot consumption and cleanup expiry"
+          "one-shot consumption and cleanup expiry",
+          "One turn-limited controller window consumed by a matching Creature or Kindred spell, including at ordinary timing. Exclude land faces and expire unused windows at cleanup."
         ],
-        "summary": "Apply controller-bound same-turn instant timing to closed spell scopes."
+        "summary": "Apply controller-bound same-turn instant timing to closed spell scopes. Schema three in commander_review permits the resolving controller's next matching spell this turn as though it had flash. Earlier payloads retain their scopes. This additional form is limited to commander_review at lowering and independent binding."
       },
       "blockers": [],
       "dependencies": [],
-      "dependency_fail_closed_rationale": "The independent runtime binder rejects a persisted timing payload without its verified capability.",
+      "dependency_fail_closed_rationale": "The independent runtime binder rejects a persisted timing payload without its verified capability. Only the chosen-type payload requires zone.entry.public_designation. Remove each declaration independently at binding.",
       "dependency_fail_closed_status": "passed",
       "id": "timing.cast.temporary_controller_permission",
       "implementation_components": [
@@ -20163,26 +20194,58 @@
         "quorune.rules.temporary_cast_timing.temporary_cast_timing_permissions",
         "quorune.rules.temporary_cast_timing.consume_temporary_play_timing",
         "quorune.rules.casting.proposal._combined_cast_timing_permissions",
-        "quorune.suspend._suspend_timing_is_legal"
+        "quorune.suspend._suspend_timing_is_legal",
+        "quorune.compiler.entry_designation_templates._scope_chosen_type_timing",
+        "quorune.designation_prevention.source_entry_designation_value",
+        "quorune.rules.temporary_cast_timing._resolved_type_timing",
+        "quorune.rules.temporary_cast_timing.temporary_cast_timing_payload_dependencies",
+        "quorune.rules.temporary_cast_timing.ChosenTypeTiming.matches",
+        "quorune.rules.temporary_cast_timing.chosen_type_timing_instruction",
+        "quorune.rules.temporary_cast_timing.expire_temporary_cast_timing",
+        "quorune.rules.casting.commit._dispatch_cast_events",
+        "quorune.rules.temporary_cast_timing.chosen_type_timing_profile_blocker",
+        "quorune.compiler.activated_mana_nodes.activated_oracle_node",
+        "quorune.card_programs.binding.bind_semantic_program_runtime",
+        "quorune.rules.temporary_cast_timing.validate_chosen_type_activation",
+        "quorune.rules.temporary_cast_timing.chosen_type_pair_blockers",
+        "quorune.compiler.activated_costs.plain_tap_activation_price_is_closed",
+        "quorune.card_programs.binding.bind_card_program_runtime"
       ],
-      "implementation_mutation_rationale": "Removing the timing producer restores the source residual. Native actions test publication, one-shot consumption, expiry and split second.",
+      "implementation_mutation_rationale": "Removing the timing producer restores the source residual. Native actions test publication, one-shot consumption, expiry and split second. Verify effective committed type instead of printed type and retain the original choice through source flicker.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
         "test_borne_upon_a_wind_reuses_flashback_without_granting_zone_access",
         "test_complete_the_circuit_copies_once_and_keeps_repeat_sorcery_timing",
         "test_quicken_suspends_without_consumption_and_normal_cast_exhausts_both_grants",
-        "test_split_second_blocks_cast_and_suspend_through_the_grant"
+        "test_split_second_blocks_cast_and_suspend_through_the_grant",
+        "test_chosen_type_activation_uses_retained_entry_choice_after_source_removal",
+        "test_chosen_type_timing_regular_cast_consumes_matching_grants_only",
+        "test_chosen_type_spell_scope_preserves_kindred_and_rejects_unlinked_or_forged_choices",
+        "test_chosen_type_changeling_consumes_each_matching_grant",
+        "test_chosen_type_cast_consumes_the_effective_stack_type_before_a_response",
+        "test_chosen_type_old_activation_keeps_its_choice_after_flicker",
+        "test_chosen_type_kindred_cast_requires_full_price_and_consumes_off_turn"
       ],
       "multiplayer_tests": [
         "test_complete_the_circuit_copies_once_and_keeps_repeat_sorcery_timing",
-        "test_emergence_zone_grant_survives_sacrifice_and_expires_at_cleanup"
+        "test_emergence_zone_grant_survives_sacrifice_and_expires_at_cleanup",
+        "test_chosen_type_activation_uses_retained_entry_choice_after_source_removal",
+        "test_chosen_type_kindred_cast_requires_full_price_and_consumes_off_turn"
       ],
       "negative_tests": [
         "test_borne_upon_a_wind_reuses_flashback_without_granting_zone_access",
         "test_quicken_suspends_without_consumption_and_normal_cast_exhausts_both_grants",
         "test_scouts_warning_requires_land_play_timing",
         "test_split_second_blocks_cast_and_suspend_through_the_grant",
-        "test_temporary_timing_shape_and_runtime_dependency_are_closed"
+        "test_temporary_timing_shape_and_runtime_dependency_are_closed",
+        "test_chosen_type_timing_regular_cast_consumes_matching_grants_only",
+        "test_chosen_type_unset_timing_does_nothing_but_mana_still_works",
+        "test_chosen_type_runtime_requires_both_entry_and_timing_authority",
+        "test_chosen_type_spell_scope_preserves_kindred_and_rejects_unlinked_or_forged_choices",
+        "test_chosen_type_timing_cannot_spend_artifact_mana_on_a_bear",
+        "test_chosen_type_unused_permission_expires_before_the_next_turn",
+        "test_chosen_type_kindred_cast_requires_full_price_and_consumes_off_turn",
+        "test_chosen_type_profile_guard_preserves_ordinary_timing"
       ],
       "official_rules": [
         "101.2",
@@ -20193,21 +20256,44 @@
         "609.4",
         "611.2a",
         "702.8a",
-        "702.62a"
+        "702.62a",
+        "113.7a",
+        "205.3m",
+        "308.1",
+        "308.3",
+        "400.7",
+        "602.2",
+        "608.2h",
+        "702.73a"
       ],
       "positive_tests": [
         "test_borne_upon_a_wind_reuses_flashback_without_granting_zone_access",
         "test_emergence_zone_grant_survives_sacrifice_and_expires_at_cleanup",
-        "test_quicken_suspends_without_consumption_and_normal_cast_exhausts_both_grants"
+        "test_quicken_suspends_without_consumption_and_normal_cast_exhausts_both_grants",
+        "test_chosen_type_activation_uses_retained_entry_choice_after_source_removal",
+        "test_chosen_type_timing_regular_cast_consumes_matching_grants_only",
+        "test_chosen_type_changeling_consumes_each_matching_grant",
+        "test_chosen_type_kindred_cast_requires_full_price_and_consumes_off_turn"
       ],
       "privacy_tests": [
-        "test_complete_the_circuit_copies_once_and_keeps_repeat_sorcery_timing"
+        "test_complete_the_circuit_copies_once_and_keeps_repeat_sorcery_timing",
+        "test_chosen_type_activation_uses_retained_entry_choice_after_source_removal",
+        "test_chosen_type_kindred_cast_requires_full_price_and_consumes_off_turn"
       ],
       "replay_tests": [
         "test_borne_upon_a_wind_reuses_flashback_without_granting_zone_access",
         "test_complete_the_circuit_copies_once_and_keeps_repeat_sorcery_timing",
         "test_emergence_zone_grant_survives_sacrifice_and_expires_at_cleanup",
-        "test_quicken_suspends_without_consumption_and_normal_cast_exhausts_both_grants"
+        "test_quicken_suspends_without_consumption_and_normal_cast_exhausts_both_grants",
+        "test_chosen_type_activation_uses_retained_entry_choice_after_source_removal",
+        "test_chosen_type_timing_regular_cast_consumes_matching_grants_only",
+        "test_chosen_type_unset_timing_does_nothing_but_mana_still_works",
+        "test_chosen_type_changeling_consumes_each_matching_grant",
+        "test_chosen_type_cast_consumes_the_effective_stack_type_before_a_response",
+        "test_chosen_type_timing_cannot_spend_artifact_mana_on_a_bear",
+        "test_chosen_type_old_activation_keeps_its_choice_after_flicker",
+        "test_chosen_type_unused_permission_expires_before_the_next_turn",
+        "test_chosen_type_kindred_cast_requires_full_price_and_consumes_off_turn"
       ],
       "required_evidence": [
         "positive",
@@ -20223,7 +20309,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -32811,68 +32897,125 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "No free price, general zone permission, copied-trigger authority, target substitution, counter on decline, alternate recipient or success reward without a committed cast."
         ],
         "inputs": [
-          "Compiled card program node gated by trigger.attack.graveyard_cast_mv_le_power_exile_rider_counter and its trusted dependencies."
+          "One owned graveyard target whose mana value does not exceed source power. Bind its exact incarnation, the controller, announced option, current price and valid spell targets."
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_22_handlers_discovered, test_p2_wire_sa_22_all_cards_exact_with_caps, test_p2_wire_sa_22_fail_closed_missing_cap_and_none_registry, test_p2_wire_sa_22_helmut_zemo_attack."
+          "After a successful paid cast, replace the resulting spell's move to its controller's graveyard with exile and place one +1/+1 counter on the original source before priority. A later counterspell does not reverse the cast."
         ],
-        "summary": "Hub-verified P2 wiring capability trigger.attack.graveyard_cast_mv_le_power_exile_rider_counter (P2_wire_sa_22_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "In commander_review a battlefield source's own declared attack allows one ordinary paid cast of an eligible instant or sorcery during resolution. The final counter is a sequential consequence of casting. This additional form is limited to commander_review at lowering and independent binding."
       },
       "blockers": [],
       "dependencies": [
         "counter.producer.fixed_effect",
         "trigger.event.normalized_public_action",
-        "trigger.placement.apnap"
+        "trigger.placement.apnap",
+        "trigger.event.normalized_self_attack",
+        "trigger.effect.fixed_event",
+        "target.card.mana_value_source_power",
+        "target.revalidate_resolution",
+        "zone.change.destination_replacement"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (counter.producer.fixed_effect, trigger.event.normalized_public_action, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_22_capabilities.json.",
+      "dependency_fail_closed_rationale": "The paid operation requires its own registered handler, attack, target, ordinary payment, destination and counter suppliers. Withdraw the paid and free owners independently. Retain the historical public-action dependency without treating it as permission to cast.",
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.graveyard_cast_mv_le_power_exile_rider_counter",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_15_28",
-        "quorune.rules.p2_sa_22.is_helmut_zemo_legal_target",
-        "quorune.rules.p2_sa_22.resolve_helmut_zemo_attack"
+        "quorune.compiler.targeted_graveyard_cast_templates.relative_graveyard_cast_template",
+        "quorune.targeted_graveyard_cast_model.paid_relative_cast_effect",
+        "quorune.targeted_graveyard_cast_model.validate_graveyard_cast_effect",
+        "quorune.rules.special_node_shapes._additional_special_node_mechanics",
+        "quorune.rules.graveyard_card_targets.paid_relative_cast_capabilities",
+        "quorune.rules.graveyard_card_targets.targeted_graveyard_cast_node_capabilities",
+        "quorune.rules.graveyard_card_targets.targeted_graveyard_cast_runtime_dependencies",
+        "quorune.card_programs.binding._bind_program_effects",
+        "quorune.card_programs.runtime_requirements.needs_live_choice_binding",
+        "quorune.semantic_choices.registry.describe_choice_passthrough",
+        "quorune.semantic_choices.targeted_graveyard_cast.PaidRelativeGraveyardCastChoiceHandler",
+        "quorune.semantic_choices.targeted_graveyard_cast._live_target",
+        "quorune.semantic_choices.targeted_graveyard_cast._option_pairs",
+        "quorune.semantic_choices.targeted_graveyard_cast._requires_payment",
+        "quorune.semantic_choices.targeted_graveyard_cast.execute_targeted_graveyard_cast",
+        "quorune.rules.resolving_cast_payments.commit_resolving_cast",
+        "quorune.rules.cast_grant_riders.CastGrantRiderBinding",
+        "quorune.targeted_graveyard_cast_model.paid_relative_cast_profile_blocker",
+        "quorune.compiler.fixed_counter_trigger_nodes._lower_trigger_node",
+        "quorune.card_programs.binding.bind_semantic_program_runtime"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_22_fail_closed_missing_cap_and_none_registry) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "Require distinct witnesses for bypassed payment, missing exile and an illicit counter on decline. Legacy helper checks cover their original route only.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
         "test_p2_wire_sa_22_handlers_discovered",
         "test_p2_wire_sa_22_all_cards_exact_with_caps",
-        "test_p2_wire_sa_22_helmut_zemo_attack"
+        "test_p2_wire_sa_22_helmut_zemo_attack",
+        "test_paid_attack_cast_equal_power_sorcery_counts_before_counterspell",
+        "test_paid_attack_cast_revalidates_power_and_target_incarnation",
+        "test_paid_attack_cast_owner_withdrawal_preserves_free_cast",
+        "test_paid_attack_cast_retries_payment_and_exiles_the_resolved_spell",
+        "test_paid_attack_cast_suspended_sacrifice_resumes_the_same_attack_once"
       ],
       "multiplayer_tests": [
         "test_p2_wire_sa_22_handlers_discovered",
         "test_p2_wire_sa_22_all_cards_exact_with_caps",
-        "test_p2_wire_sa_22_helmut_zemo_attack"
+        "test_p2_wire_sa_22_helmut_zemo_attack",
+        "test_paid_attack_cast_equal_power_sorcery_counts_before_counterspell"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_22_fail_closed_missing_cap_and_none_registry"
+        "test_p2_wire_sa_22_fail_closed_missing_cap_and_none_registry",
+        "test_paid_attack_cast_requires_relative_target_rider_and_success_counter",
+        "test_paid_attack_cast_decline_unpayable_and_no_spell_target",
+        "test_paid_attack_cast_revalidates_power_and_target_incarnation",
+        "test_paid_attack_cast_owner_withdrawal_preserves_free_cast",
+        "test_paid_attack_cast_restricted_mana_cannot_pay_the_generic_cost",
+        "test_paid_attack_profile_guard_preserves_free_entry_cast"
       ],
       "official_rules": [
+        "108.3",
+        "113.7a",
+        "115.1d",
         "122.1a",
         "202.3",
+        "400.7",
+        "508.3a",
         "601.2",
+        "601.2f",
+        "601.2g",
+        "601.2h",
+        "601.2i",
         "601.3",
         "603.2",
-        "603.12",
+        "603.3b",
+        "603.3d",
+        "608.2b",
+        "608.2c",
+        "608.2g",
+        "608.2h",
         "614.1a",
         "614.6",
-        "701.10"
+        "701.13a"
       ],
       "positive_tests": [
         "test_p2_wire_sa_22_handlers_discovered",
         "test_p2_wire_sa_22_all_cards_exact_with_caps",
-        "test_p2_wire_sa_22_helmut_zemo_attack"
+        "test_p2_wire_sa_22_helmut_zemo_attack",
+        "test_paid_attack_cast_requires_relative_target_rider_and_success_counter",
+        "test_paid_attack_cast_equal_power_sorcery_counts_before_counterspell",
+        "test_paid_attack_cast_retries_payment_and_exiles_the_resolved_spell"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_22_fail_closed_missing_cap_and_none_registry"
+        "test_p2_wire_sa_22_fail_closed_missing_cap_and_none_registry",
+        "test_paid_attack_cast_equal_power_sorcery_counts_before_counterspell"
       ],
       "replay_tests": [
         "test_p2_wire_sa_22_handlers_discovered",
         "test_p2_wire_sa_22_all_cards_exact_with_caps",
-        "test_p2_wire_sa_22_helmut_zemo_attack"
+        "test_p2_wire_sa_22_helmut_zemo_attack",
+        "test_paid_attack_cast_equal_power_sorcery_counts_before_counterspell",
+        "test_paid_attack_cast_decline_unpayable_and_no_spell_target",
+        "test_paid_attack_cast_revalidates_power_and_target_incarnation",
+        "test_paid_attack_cast_retries_payment_and_exiles_the_resolved_spell",
+        "test_paid_attack_cast_suspended_sacrifice_resumes_the_same_attack_once"
       ],
       "required_evidence": [
         "positive",
@@ -32888,7 +33031,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -34731,60 +34874,113 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "No target before payment, arbitrary price, repeated offer, recipient-controller count, paired toughness bonus, substituted target, partial result or extension to the independent Wall ability."
         ],
         "inputs": [
-          "Compiled card program node gated by trigger.attack.optional_pay_rgwu_reflexive_pump_unblockable and its trusted dependencies."
+          "An untargeted controller attack batch, the exact schema-four fixed price and a late target controlled by any player."
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_23_handlers_discovered, test_p2_wire_sa_23_all_cards_exact_with_caps, test_p2_wire_sa_23_fail_closed_missing_cap_and_none_registry, test_p2_wire_sa_23_invisible_woman_reflexive_ruling."
+          "On child resolution, revalidate that target and count the payer's current creatures once. Grant that much power, no toughness and unblockability to the same incarnation through cleanup."
         ],
-        "summary": "Hub-verified P2 wiring capability trigger.attack.optional_pay_rgwu_reflexive_pump_unblockable (P2_wire_sa_23_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "In commander_review one controller attack declaration offers one optional red, green, white and blue payment. Only payment creates a separate one-creature trigger. This additional form is limited to commander_review at lowering and independent binding."
       },
       "blockers": [],
       "dependencies": [
         "trigger.event.normalized_public_action",
-        "trigger.placement.apnap"
+        "trigger.placement.apnap",
+        "combat.declaration.typed_components",
+        "continuous.resolution.declaration_rules_until_end_of_turn",
+        "continuous.resolution.fixed_characteristics_until_end_of_turn",
+        "effect.choice.optional_fixed_mana_payment",
+        "quantity_expression.public_query_effect_amount",
+        "target.ability_source.current_or_lki",
+        "target.revalidate_resolution",
+        "trigger.effect.fixed_event",
+        "trigger.reflexive.fixed_action_result"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (trigger.event.normalized_public_action, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_23_capabilities.json.",
+      "dependency_fail_closed_rationale": "The ordinary attack and payment owners supply only the parent and price. Require the independently bound child, source, permanent target, public count, power modifier and declaration rule. The Wall retains its existing trigger and token owners.",
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.optional_pay_rgwu_reflexive_pump_unblockable",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_15_28",
-        "quorune.rules.p2_sa_23.resolve_invisible_woman_attack"
+        "quorune.compiler.reflexive_payment_templates.bound_attack_count_evasion_result",
+        "quorune.compiler.trigger_runtime_coverage.trigger_runtime_coverage",
+        "quorune.rules.reflexive_payment_shapes.attack_count_evasion_child",
+        "quorune.rules.reflexive_payment_shapes._attack_count_evasion_capabilities",
+        "quorune.rules.reflexive_payment_shapes.reflexive_payment_parts",
+        "quorune.rules.reflexive_payment_shapes.reflexive_payment_node_capabilities",
+        "quorune.rules.reflexive_payment_shapes.reflexive_payment_runtime_dependencies",
+        "quorune.semantic_choices.reflexive_payment.prepare_reflexive_payment",
+        "quorune.semantic_choices.reflexive_payment.complete_reflexive_payment",
+        "quorune.rules.reflexive_triggers.enqueue_reflexive_trigger",
+        "quorune.rules.reflexive_triggers.dynamic_reflexive_effects",
+        "quorune.semantic_runtime.query_effect_amounts._current_public_amount_count",
+        "quorune.rules.reflexive_payment_shapes.attack_count_evasion_profile_blocker",
+        "quorune.compiler.fixed_counter_trigger_nodes._lower_trigger_node",
+        "quorune.card_programs.binding.bind_semantic_program_runtime"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_23_fail_closed_missing_cap_and_none_registry) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "Require mutations for early targeting, a frozen count, the recipient's count and loss of the blocking restriction alone.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_23_invisible_woman_reflexive_ruling"
+        "test_p2_wire_sa_23_invisible_woman_reflexive_ruling",
+        "test_payment_survives_departure_of_the_only_creature_before_the_offer",
+        "test_pay_once_then_target_and_lock_the_live_count_through_combat",
+        "test_attack_evasion_retry_and_departed_source_keep_one_child"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_23_invisible_woman_reflexive_ruling"
+        "test_p2_wire_sa_23_invisible_woman_reflexive_ruling",
+        "test_decline_and_insufficient_color_never_request_a_target",
+        "test_pay_once_then_target_and_lock_the_live_count_through_combat"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_23_fail_closed_missing_cap_and_none_registry"
+        "test_p2_wire_sa_23_fail_closed_missing_cap_and_none_registry",
+        "test_attack_payment_owns_both_results_and_refuses_forged_programs",
+        "test_decline_and_insufficient_color_never_request_a_target",
+        "test_pay_once_then_target_and_lock_the_live_count_through_combat",
+        "test_attack_evasion_each_result_requires_independent_authority",
+        "test_attack_evasion_profile_guard_preserves_wall_and_other_payments"
       ],
       "official_rules": [
+        "109.5",
+        "113.7a",
+        "115.1d",
+        "118.1",
+        "400.7",
         "508.1",
         "509.1b",
+        "514.2",
         "603.2",
+        "603.3b",
+        "603.3d",
         "603.12",
-        "608.2",
+        "603.12a",
+        "608.2b",
+        "608.2c",
+        "608.2d",
+        "608.2h",
+        "611.2a",
         "611.2c",
         "613.4c"
       ],
       "positive_tests": [
         "test_p2_wire_sa_23_handlers_discovered",
         "test_p2_wire_sa_23_all_cards_exact_with_caps",
-        "test_p2_wire_sa_23_invisible_woman_reflexive_ruling"
+        "test_p2_wire_sa_23_invisible_woman_reflexive_ruling",
+        "test_attack_payment_owns_both_results_and_refuses_forged_programs",
+        "test_pay_once_then_target_and_lock_the_live_count_through_combat",
+        "test_attack_evasion_retry_and_departed_source_keep_one_child"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_23_fail_closed_missing_cap_and_none_registry"
+        "test_p2_wire_sa_23_fail_closed_missing_cap_and_none_registry",
+        "test_pay_once_then_target_and_lock_the_live_count_through_combat"
       ],
       "replay_tests": [
         "test_p2_wire_sa_23_handlers_discovered",
         "test_p2_wire_sa_23_all_cards_exact_with_caps",
-        "test_p2_wire_sa_23_invisible_woman_reflexive_ruling"
+        "test_p2_wire_sa_23_invisible_woman_reflexive_ruling",
+        "test_decline_and_insufficient_color_never_request_a_target",
+        "test_payment_survives_departure_of_the_only_creature_before_the_offer",
+        "test_pay_once_then_target_and_lock_the_live_count_through_combat",
+        "test_attack_evasion_retry_and_departed_source_keep_one_child"
       ],
       "required_evidence": [
         "positive",
@@ -34800,7 +34996,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {

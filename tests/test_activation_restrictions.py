@@ -1224,6 +1224,46 @@ class OpponentComparisonTests(InheritedNativeFixture, unittest.TestCase):
             with self.assertRaisesRegex(AssertionError, "graveyard"):
                 self._linked_target_after_response("Act of Aggression", 6022060)
 
+    def test_keeper_destruction_omission_mutant(self):
+        from quorune import destruction
+
+        game = self.session(6022211)
+        source = self.add(game.engine, "Keeper of the Dead")
+        source.acquired_control_turn_count = -1
+        for ref in ("first-dead", "second-dead"):
+            self.add(game.engine, "Generic Bound Body", ref=ref, zone="graveyard")
+        victim = self.add(game.engine, "Generic Bound Body", seat="B", ref="destroy-chosen")
+        other = self.add(game.engine, "Generic Bound Body", seat="B", ref="destroy-spare")
+        scenario.prepare_checkpoint(self, game, source, mana={"B": 1})
+        offer = self.activation(game, source)
+        self.assertIsNotNone(offer)
+        scenario.accepted_action(self, game.act, "pilot:A", {
+            "action_id": offer["id"], "targets": ["B", victim.ref], "pay": "auto",
+        })
+        target_ref = victim.ref
+        changed = self.replay(game, load=True)
+
+        def witness(session):
+            self.assertIsNone(self.resolve(session))
+            self.assertFalse(session.state.stack)
+            self.assertTrue(session.state.cards[source.object_id].tapped)
+            self.assertEqual(0, session.state.players["A"].mana_pool.get("B", 0))
+            self.assertEqual("battlefield", session.state.cards[other.object_id].zone)
+            self.assertEqual("graveyard", session.state.cards[victim.object_id].zone,
+                             "chosen creature escaped destruction")
+
+        witness(game)
+        self.replay(game, load=True)
+        # Omit only the committed destruction after both targets have passed validation.
+        with mock.patch.object(destruction, "destroy_permanent_refs", autospec=True,
+                               return_value=destruction.DestructionResult((), (), (), ())) as omitted:
+            with self.assertRaisesRegex(AssertionError, "chosen creature escaped destruction"):
+                witness(changed)
+        omitted.assert_called_once()
+        self.assertEqual((target_ref,), omitted.call_args.args[1])
+        self.assertEqual("A", omitted.call_args.kwargs["actor"])
+        self.assertEqual("battlefield", changed.state.cards[victim.object_id].zone)
+
     def test_comparison_profiles_require_review_and_preserve_controller_queries(self):
         from dataclasses import replace
         from quorune.card_programs.binding import bind_semantic_program_runtime

@@ -356,6 +356,20 @@ def _bind_program_effects(
             from ..linked_exile_return_model import CONDITIONAL_EXILE_CAPABILITY
             required.add(CONDITIONAL_EXILE_CAPABILITY)
         descriptor = semantic_handlers.describe(operation)
+        if operation == "cast_paid_attack_graveyard_spell":
+            from ..semantic_choices.defaults import default_semantic_choice_registry
+            from ..semantic_choices.registry import describe_choice_passthrough
+            from ..semantic_choices.targeted_graveyard_cast import PaidRelativeGraveyardCastChoiceHandler
+
+            try:
+                owner = default_semantic_choice_registry().handler_for_operation(operation)
+                if (descriptor is not None or type(owner) is not PaidRelativeGraveyardCastChoiceHandler
+                        or owner != PaidRelativeGraveyardCastChoiceHandler() or type(owner.schema_version) is not int
+                        or not callable(owner.prepare) or not callable(owner.complete)):
+                    raise ValueError("Expected the paid attack choice owner")
+                descriptor = describe_choice_passthrough(owner)
+            except (AttributeError, KeyError, TypeError, ValueError) as exc:
+                blockers.add(f"runtime_paid_attack_cast:choice:{exc}")
         if descriptor is None and operation == "choose_linked_graveyard_exile":
             from ..rules.linked_graveyard_combat import registered_choice
             from ..semantic_choices.registry import describe_choice_passthrough
@@ -475,6 +489,12 @@ def bind_semantic_program_runtime(
     component_handlers = _binding_component_handlers(snapshot)
     required, blockers = _semantic_program_requirements(program)
     from ..day_night_model import day_night_toggle_profile_blocker
+    from ..rules.temporary_cast_timing import validate_chosen_type_activation
+
+    try:
+        validate_chosen_type_activation(program)
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        blockers.add(f"runtime_chosen_type_timing:invalid:{exc}")
 
     # Use the independent shape-derived minimum, never the caller's declarations.
     if blocker := day_night_toggle_profile_blocker(program.event, required, profile):
@@ -485,6 +505,15 @@ def bind_semantic_program_runtime(
         template = (getattr(program, "provenance", None) or {}).get("template_id")
         if blocker := comparison_profile_blocker(program.target_schema, profile, template=template):
             blockers.add(blocker)
+        from ..rules.reflexive_payment_shapes import attack_count_evasion_profile_blocker
+        from ..rules.temporary_cast_timing import chosen_type_timing_profile_blocker
+        from ..targeted_graveyard_cast_model import paid_relative_cast_profile_blocker
+
+        # Recompute from the instruction even if declarations or provenance were stripped.
+        for check in (chosen_type_timing_profile_blocker, paid_relative_cast_profile_blocker,
+                      attack_count_evasion_profile_blocker):
+            if blocker := check(program.effects, profile):
+                blockers.add(blocker)
     _add_program_specific_dependencies(program, required, blockers)
     from ..rules.recruit import recruit_program_dependencies
     try:
@@ -616,7 +645,10 @@ def bind_card_program_runtime(
     from ..rules.linked_graveyard_combat import pair_blockers as station_graveyard_blockers
     blockers.update(station_graveyard_blockers(card_program.abilities))
     from ..rules.linked_entry_vehicle_copy import pair_blockers as linked_vehicle_copy_pair_blockers
+    from ..rules.temporary_cast_timing import chosen_type_pair_blockers
+
     blockers.update(linked_vehicle_copy_pair_blockers(card_program.abilities))
+    blockers.update(chosen_type_pair_blockers(card_program.abilities))
     from ..rules.temporary_land_forms import validate_child as validate_land_form_child
     from ..rules.node_capability_shapes import validate_blocker_shrink_child
     from ..rules.p2_sa_04 import validate_entry_control_child

@@ -25892,29 +25892,32 @@
           "When-you-do-not forms",
           "unrepresented paid-object antecedents",
           "nested optional payments",
-          "unrepresented body ownership"
+          "unrepresented body ownership",
+          "No other price, variable payment, parent targeting, automatic retargeting or unsupported result pair."
         ],
         "inputs": [
           "typed fixed mana/life/energy/discard/sacrifice payment",
           "immutable unbound independently closed body and target schema",
           "creating stack frame and locked controller",
           "retained source incarnation",
-          "Closed fixed token creation with concrete committed references and a bound spell or battlefield source."
+          "Closed fixed token creation with concrete committed references and a bound spell or battlefield source.",
+          "The committed four-color price and exact deferred power-only and declaration restriction child."
         ],
         "outputs": [
           "canonical payment consequences",
           "separate pending reflexive trigger occurrence",
           "ordinary target and response windows",
-          "principal-correct replayable choice"
+          "principal-correct replayable choice",
+          "One new ordinary placement with its own legal target and response window. Keep the payment spent if no target remains."
         ],
-        "summary": "One represented fixed resolution-time action creates a separate reflexive trigger with an independently exact deferred body, ordinary APNAP placement and post-payment target selection. Ordinary fixed token creation can use the same late target placement after the canonical action commits. A separate targeted modifier may read the same current public controlled count for both stats."
+        "summary": "One represented fixed resolution-time action creates a separate reflexive trigger with an independently exact deferred body, ordinary APNAP placement and post-payment target selection. Ordinary fixed token creation can use the same late target placement after the canonical action commits. A separate targeted modifier may read the same current public controlled count for both stats. In commander_review one untargeted attack payment can create a single separate creature target for an independently closed paired result."
       },
       "blockers": [],
       "dependencies": [
         "effect.choice.optional_fixed_mana_payment",
         "trigger.placement.apnap"
       ],
-      "dependency_fail_closed_rationale": "Complete nested body ownership, deferred schema and every cost capability are required before ordinary program admission; malformed and ambiguous forms remain residual. Verified creation, reflexive and independent target-result withdrawals block both affected complete originals.",
+      "dependency_fail_closed_rationale": "Complete nested body ownership, deferred schema and every cost capability are required before ordinary program admission; malformed and ambiguous forms remain residual. Verified creation, reflexive and independent target-result withdrawals block both affected complete originals. Only this child requires both result suppliers and the retained targeting source. Keep the ordinary paid-count and discard children independent.",
       "dependency_fail_closed_status": "passed",
       "id": "trigger.reflexive.fixed_action_result",
       "implementation_components": [
@@ -25927,9 +25930,13 @@
         "quorune.rules.token_creation_reflexive.authorize_token_creation_reflexive",
         "quorune.semantic_choices.reflexive_payment.complete_reflexive_payment",
         "quorune.semantic_choices.reflexive_payment.prepare_reflexive_payment",
-        "quorune.semantic_runtime.values.resolve_semantic_value"
+        "quorune.semantic_runtime.values.resolve_semantic_value",
+        "quorune.compiler.reflexive_payment_templates.bound_attack_count_evasion_result",
+        "quorune.rules.reflexive_payment_shapes._attack_count_evasion_capabilities",
+        "quorune.rules.reflexive_payment_shapes.reflexive_payment_runtime_dependencies",
+        "quorune.rules.reflexive_triggers._bound_reflexive_context"
       ],
-      "implementation_mutation_rationale": "The deferred binding witness fails if its body binds against the original stack frame; native assertions require a distinct targeted and counterable stack object after payment. Omitting the child after the actual fixed creation fails the paid zero-target witness.",
+      "implementation_mutation_rationale": "The deferred binding witness fails if its body binds against the original stack frame; native assertions require a distinct targeted and counterable stack object after payment. Omitting the child after the actual fixed creation fails the paid zero-target witness. Detect early child placement and incomplete result pairs under the exact paid attack branch.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
         "test_actual_final_saga_chapter_discards_before_selecting_that_card_as_a_new_target",
@@ -25943,7 +25950,10 @@
         "test_paid_horde_uses_original_departure_and_revalidates_two_public_graveyards",
         "test_paid_reflexive_count_excludes_the_opponents_food",
         "test_source_sacrifice_retains_locked_controller_incarnation_and_private_draw_target",
-        "test_spell_source_finishes_before_reflexive_target_selection_and_keeps_its_identity"
+        "test_spell_source_finishes_before_reflexive_target_selection_and_keeps_its_identity",
+        "test_payment_survives_departure_of_the_only_creature_before_the_offer",
+        "test_pay_once_then_target_and_lock_the_live_count_through_combat",
+        "test_attack_evasion_retry_and_departed_source_keep_one_child"
       ],
       "multiplayer_tests": [
         "test_actual_final_saga_chapter_discards_before_selecting_that_card_as_a_new_target",
@@ -25956,7 +25966,9 @@
         "test_paid_horde_uses_original_departure_and_revalidates_two_public_graveyards",
         "test_paid_reflexive_count_excludes_the_opponents_food",
         "test_source_sacrifice_retains_locked_controller_incarnation_and_private_draw_target",
-        "test_spell_source_finishes_before_reflexive_target_selection_and_keeps_its_identity"
+        "test_spell_source_finishes_before_reflexive_target_selection_and_keeps_its_identity",
+        "test_decline_and_insufficient_color_never_request_a_target",
+        "test_pay_once_then_target_and_lock_the_live_count_through_combat"
       ],
       "negative_tests": [
         "test_complete_farmer_preserves_the_food_and_one_paired_live_count",
@@ -25968,7 +25980,11 @@
         "test_repeat_negative_and_ambiguous_paid_object_forms_stay_residual",
         "test_two_clause_template_preserves_the_parent_and_rejects_unowned_antecedents",
         "test_verified_live_quantity_and_reflexive_withdrawals_block_the_right_originals",
-        "test_verified_producer_reflexive_and_result_withdrawals_block_the_right_originals"
+        "test_verified_producer_reflexive_and_result_withdrawals_block_the_right_originals",
+        "test_attack_payment_owns_both_results_and_refuses_forged_programs",
+        "test_decline_and_insufficient_color_never_request_a_target",
+        "test_pay_once_then_target_and_lock_the_live_count_through_combat",
+        "test_attack_evasion_each_result_requires_independent_authority"
       ],
       "official_rules": [
         "113.8",
@@ -25981,7 +25997,10 @@
         "603.7d",
         "603.7e",
         "603.12",
-        "603.12a"
+        "603.12a",
+        "115.1d",
+        "608.2b",
+        "608.2d"
       ],
       "positive_tests": [
         "test_actual_final_saga_chapter_discards_before_selecting_that_card_as_a_new_target",
@@ -25997,7 +26016,10 @@
         "test_paid_horde_uses_original_departure_and_revalidates_two_public_graveyards",
         "test_paid_reflexive_count_excludes_the_opponents_food",
         "test_reflexive_payment_defers_the_complete_typed_body_and_its_targets",
-        "test_spell_source_finishes_before_reflexive_target_selection_and_keeps_its_identity"
+        "test_spell_source_finishes_before_reflexive_target_selection_and_keeps_its_identity",
+        "test_attack_payment_owns_both_results_and_refuses_forged_programs",
+        "test_pay_once_then_target_and_lock_the_live_count_through_combat",
+        "test_attack_evasion_retry_and_departed_source_keep_one_child"
       ],
       "privacy_tests": [
         "test_actual_final_saga_chapter_discards_before_selecting_that_card_as_a_new_target",
@@ -26007,7 +26029,8 @@
         "test_paid_horde_uses_original_departure_and_revalidates_two_public_graveyards",
         "test_paid_reflexive_count_excludes_the_opponents_food",
         "test_source_sacrifice_retains_locked_controller_incarnation_and_private_draw_target",
-        "test_spell_source_finishes_before_reflexive_target_selection_and_keeps_its_identity"
+        "test_spell_source_finishes_before_reflexive_target_selection_and_keeps_its_identity",
+        "test_pay_once_then_target_and_lock_the_live_count_through_combat"
       ],
       "replay_tests": [
         "test_actual_final_saga_chapter_discards_before_selecting_that_card_as_a_new_target",
@@ -26022,7 +26045,11 @@
         "test_paid_horde_uses_original_departure_and_revalidates_two_public_graveyards",
         "test_paid_reflexive_count_excludes_the_opponents_food",
         "test_source_sacrifice_retains_locked_controller_incarnation_and_private_draw_target",
-        "test_spell_source_finishes_before_reflexive_target_selection_and_keeps_its_identity"
+        "test_spell_source_finishes_before_reflexive_target_selection_and_keeps_its_identity",
+        "test_decline_and_insufficient_color_never_request_a_target",
+        "test_payment_survives_departure_of_the_only_creature_before_the_offer",
+        "test_pay_once_then_target_and_lock_the_live_count_through_combat",
+        "test_attack_evasion_retry_and_departed_source_keep_one_child"
       ],
       "required_evidence": [
         "positive",
@@ -26038,7 +26065,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -53429,22 +53456,25 @@
           "compound, optional or restricted entry choices",
           "multiple same-kind entry choices",
           "entry choices linked to source-type additions",
-          "arbitrary chosen-value rules or independently unsupported siblings"
+          "arbitrary chosen-value rules or independently unsupported siblings",
+          "This reader cannot substitute another permanent, another incarnation or an arbitrary chosen value."
         ],
         "inputs": [
           "typed intrinsic source descriptor",
           "destination controller and original incarnation",
-          "pinned public color or creature-type vocabulary"
+          "pinned public color or creature-type vocabulary",
+          "The public type attached to the activating source incarnation, or the valid absence of a choice."
         ],
         "outputs": [
           "persisted public replacement choice",
-          "source-bound chosen-value characteristic predicate"
+          "source-bound chosen-value characteristic predicate",
+          "The retained type for that activation. A valid absent choice produces no timing window."
         ],
-        "summary": "Choose one color or pinned creature type through the intrinsic public battlefield-entry replacement journal and retain it on the entering incarnation. A paired source can choose one active opponent before entry and retain the choice on its battlefield incarnation. One pre-entry opponent choice can supply the captured current creature count for ordinary incoming -1/-1 counters. One original entry opponent can supply the public numeric hand count for the exact continuous -1/-1 source modifier. A source definition can read its original chosen opponent's exact tapped-land count, one-plus creature count, or numeric hand size. A closed same-face pair can choose any active player as its permanent enters and retain the choice for its exact incarnation and effective form. The exact receiving trigger seals the linked any-player choice for its original public source occurrence."
+        "summary": "Choose one color or pinned creature type through the intrinsic public battlefield-entry replacement journal and retain it on the entering incarnation. A paired source can choose one active opponent before entry and retain the choice on its battlefield incarnation. One pre-entry opponent choice can supply the captured current creature count for ordinary incoming -1/-1 counters. One original entry opponent can supply the public numeric hand count for the exact continuous -1/-1 source modifier. A source definition can read its original chosen opponent's exact tapped-land count, one-plus creature count, or numeric hand size. A closed same-face pair can choose any active player as its permanent enters and retain the choice for its exact incarnation and effective form. The exact receiving trigger seals the linked any-player choice for its original public source occurrence. In commander_review the linked schema-three timing reader may consume the original entry creature type of the same artifact face."
       },
       "blockers": [],
       "dependencies": [],
-      "dependency_fail_closed_rationale": "Blocking the entry designation dependency prevents exact whole-card closure; the independent entry owner has no extra dependencies.",
+      "dependency_fail_closed_rationale": "Blocking the entry designation dependency prevents exact whole-card closure; the independent entry owner has no extra dependencies. The linked timing activation must declare both the original designation and timing suppliers. Neither is a universal dependency of unrelated designation consumers.",
       "dependency_fail_closed_status": "not_applicable",
       "id": "zone.entry.public_designation",
       "implementation_components": [
@@ -53458,9 +53488,17 @@
         "quorune.rules.linked_entry_opponent._linked_opponent_characteristic_dependencies",
         "quorune.semantic_runtime.entry_designations.EntryPlayerDesignationHandler",
         "quorune.rules.linked_entry_opponent.current_linked_entry_player",
-        "quorune.rules.stack_damage_sources.linked_receiving_player_context"
+        "quorune.rules.stack_damage_sources.linked_receiving_player_context",
+        "quorune.compiler.entry_designation_templates._scope_chosen_type_timing",
+        "quorune.designation_prevention.source_entry_designation_value",
+        "quorune.rules.temporary_cast_timing._resolved_type_timing",
+        "quorune.rules.temporary_cast_timing.temporary_cast_timing_payload_dependencies",
+        "quorune.rules.temporary_cast_timing.validate_chosen_type_activation",
+        "quorune.rules.temporary_cast_timing.chosen_type_pair_blockers",
+        "quorune.compiler.activated_costs.plain_tap_activation_price_is_closed",
+        "quorune.card_programs.binding.bind_card_program_runtime"
       ],
-      "implementation_mutation_rationale": "The compiler mutation witness removes each production independently and rejects whole-card exactness.",
+      "implementation_mutation_rationale": "The compiler mutation witness removes each production independently and rejects whole-card exactness. For this reader require a source re-read mutation against removal or flicker, independently of the earlier compiler controls.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
         "test_chosen_characteristics_bind_public_value_to_existing_query_owner",
@@ -53477,7 +53515,11 @@
         "test_actual_source_control_change_keeps_the_chosen_player_and_reads_recipient_control",
         "test_actual_blink_chooses_again_and_only_the_new_recipient_gets_doubled_damage",
         "test_actual_three_damage_keeps_the_old_chosen_player_across_a_new_entry",
-        "test_actual_self_damage_activation_cannot_hit_a_returned_incarnation"
+        "test_actual_self_damage_activation_cannot_hit_a_returned_incarnation",
+        "test_chosen_type_activation_uses_retained_entry_choice_after_source_removal",
+        "test_chosen_type_spell_scope_preserves_kindred_and_rejects_unlinked_or_forged_choices",
+        "test_chosen_type_old_activation_keeps_its_choice_after_flicker",
+        "test_chosen_type_kindred_cast_requires_full_price_and_consumes_off_turn"
       ],
       "multiplayer_tests": [
         "test_printed_entry_designation_cast_choice_privacy_persistence_and_replay",
@@ -53494,7 +53536,9 @@
         "test_actual_self_choice_uses_affected_player_ordering_and_keeps_the_original_damage_source",
         "test_actual_source_control_change_keeps_the_chosen_player_and_reads_recipient_control",
         "test_actual_blink_chooses_again_and_only_the_new_recipient_gets_doubled_damage",
-        "test_actual_three_damage_keeps_the_old_chosen_player_across_a_new_entry"
+        "test_actual_three_damage_keeps_the_old_chosen_player_across_a_new_entry",
+        "test_chosen_type_activation_uses_retained_entry_choice_after_source_removal",
+        "test_chosen_type_kindred_cast_requires_full_price_and_consumes_off_turn"
       ],
       "negative_tests": [
         "test_entry_designation_vocabulary_and_descriptor_are_closed",
@@ -53515,7 +53559,11 @@
         "test_raw_linked_damage_cannot_drop_current_ability_or_consume_a_different_program",
         "test_actual_self_choice_uses_affected_player_ordering_and_keeps_the_original_damage_source",
         "test_raw_receiving_and_activation_require_their_original_roles_and_amount",
-        "test_actual_departed_chosen_player_cannot_receive_the_waiting_damage"
+        "test_actual_departed_chosen_player_cannot_receive_the_waiting_damage",
+        "test_chosen_type_unset_timing_does_nothing_but_mana_still_works",
+        "test_chosen_type_runtime_requires_both_entry_and_timing_authority",
+        "test_chosen_type_spell_scope_preserves_kindred_and_rejects_unlinked_or_forged_choices",
+        "test_chosen_type_kindred_cast_requires_full_price_and_consumes_off_turn"
       ],
       "official_rules": [
         "105.1",
@@ -53525,7 +53573,11 @@
         "614.12",
         "614.12a",
         "616.1",
-        "707.2"
+        "707.2",
+        "113.7a",
+        "602.2",
+        "607",
+        "608.2h"
       ],
       "positive_tests": [
         "test_original_entry_designation_programs_close_and_keep_source_spans",
@@ -53545,7 +53597,9 @@
         "test_actual_blink_chooses_again_and_only_the_new_recipient_gets_doubled_damage",
         "test_complete_original_retains_entry_current_receiving_and_the_self_tap_result",
         "test_actual_tap_ability_is_self_damage_and_reflects_once_to_the_chosen_player",
-        "test_actual_three_damage_keeps_the_old_chosen_player_across_a_new_entry"
+        "test_actual_three_damage_keeps_the_old_chosen_player_across_a_new_entry",
+        "test_chosen_type_activation_uses_retained_entry_choice_after_source_removal",
+        "test_chosen_type_kindred_cast_requires_full_price_and_consumes_off_turn"
       ],
       "privacy_tests": [
         "test_printed_entry_designation_cast_choice_privacy_persistence_and_replay",
@@ -53553,7 +53607,9 @@
         "test_actual_cursed_rack_keeps_chosen_cleanup_after_control_transfer_and_overrides_older_limit",
         "test_actual_entry_uses_the_chosen_current_count_after_a_response_then_doubles_ordinary_counters",
         "test_actual_brainstorm_intermediate_hand_changes_do_not_run_state_based_actions_early",
-        "test_actual_entropic_specter_uses_chosen_hand_and_keeps_flying_and_private_damage_discard"
+        "test_actual_entropic_specter_uses_chosen_hand_and_keeps_flying_and_private_damage_discard",
+        "test_chosen_type_activation_uses_retained_entry_choice_after_source_removal",
+        "test_chosen_type_kindred_cast_requires_full_price_and_consumes_off_turn"
       ],
       "replay_tests": [
         "test_printed_entry_designation_cast_choice_privacy_persistence_and_replay",
@@ -53573,7 +53629,11 @@
         "test_actual_blink_chooses_again_and_only_the_new_recipient_gets_doubled_damage",
         "test_actual_tap_ability_is_self_damage_and_reflects_once_to_the_chosen_player",
         "test_actual_three_damage_keeps_the_old_chosen_player_across_a_new_entry",
-        "test_actual_self_damage_activation_cannot_hit_a_returned_incarnation"
+        "test_actual_self_damage_activation_cannot_hit_a_returned_incarnation",
+        "test_chosen_type_activation_uses_retained_entry_choice_after_source_removal",
+        "test_chosen_type_unset_timing_does_nothing_but_mana_still_works",
+        "test_chosen_type_old_activation_keeps_its_choice_after_flicker",
+        "test_chosen_type_kindred_cast_requires_full_price_and_consumes_off_turn"
       ],
       "required_evidence": [
         "positive",
@@ -53589,7 +53649,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 3
+      "version": 4
     },
     {
       "applicability": {

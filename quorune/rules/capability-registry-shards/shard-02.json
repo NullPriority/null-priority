@@ -665,7 +665,7 @@
         "exclusions": [
           "regeneration-prohibition riders without permanent.destroy.regeneration_prohibition",
           "affected-player ordering between regeneration and shield-counter replacements",
-          "optional, modal, relational, qualified, or compound destruction clauses and aggregate or quantified clauses outside the separately capability-closed fixed homogeneous target-set and fixed-set owners",
+          "optional, modal, relational, qualified, or compound destruction clauses and aggregate or quantified clauses outside the separately capability-closed fixed homogeneous target-set and fixed-set owners and the separately closed activation-relative-opponent-v1 graveyard branch for a single linked nonblack creature",
           "complete ability-changing, copy, face-down, and dependency interactions",
           "other unrepresented destruction replacement effects; cards representing those interactions remain material residuals and fail match trust closed"
         ],
@@ -674,16 +674,18 @@
           "revalidated phased-in battlefield permanent",
           "current represented effective keywords",
           "current shield-counter count",
-          "physical and logical object identity"
+          "physical and logical object identity",
+          "Alternatively, one revalidated creature from that linked pair."
         ],
         "outputs": [
           "canonical destruction zone event",
           "one removed shield counter instead of effect destruction",
           "one consumed regeneration shield with its alternate result",
           "Indestructible no-change result",
-          "public typed result journal"
+          "public typed result journal",
+          "No destruction for an illegal creature slot. Keep replacement, prevention and disposition handling unchanged for a legal one."
         ],
-        "summary": "Compile and execute one mandatory direct-target destruction instruction through target revalidation and a typed precommit transaction that distinguishes actual destruction, Indestructible prohibition, and the intrinsic shield-counter replacement. Fixed untargeted tap-occurrence destruction and relation-aware attached destruction reuse the same intent and canonical destruction transaction."
+        "summary": "Compile and execute one mandatory direct-target destruction instruction through target revalidation and a typed precommit transaction that distinguishes actual destruction, Indestructible prohibition, and the intrinsic shield-counter replacement. Fixed untargeted tap-occurrence destruction and relation-aware attached destruction reuse the same intent and canonical destruction transaction. Only in commander_review, the new opponent comparison branch has the following scope. In the separately closed activation-relative-opponent-v1 graveyard case, ordinary destruction receives only legal nonblack creature slot 1 after controller and incarnation revalidation. An illegal creature does nothing while an eligible player remains."
       },
       "blockers": [],
       "dependencies": [
@@ -697,7 +699,9 @@
         "quorune.rules.node_capability_shapes.targeted_destruction_node_capabilities",
         "quorune.semantic_runtime.destruction_handlers.DestroyPermanentHandler",
         "quorune.destruction.prepare_destructions",
-        "quorune.destruction.commit_destruction_plan"
+        "quorune.destruction.commit_destruction_plan",
+        "quorune.rules.target_player_sequences._compared_opponent_dependencies",
+        "quorune.rules.per_player_target_sets.per_player_target_runtime_dependencies"
       ],
       "implementation_mutation_rationale": "test_destruction_disposition_mutants_are_killed changes shield, Indestructible, and state-based disposition boundaries; the focused assertions reject each mutant.",
       "implementation_mutation_status": "killed",
@@ -707,7 +711,9 @@
         "test_actual_blight_land_mana_action_creates_untargeted_delayed_destruction",
         "test_actual_brink_creature_tap_destroys_the_triggering_object",
         "test_actual_pooling_venom_keeps_tap_life_loss_and_paid_attached_destruction",
-        "test_brink_trigger_survives_aura_departure_but_does_not_destroy_blinked_incarnation"
+        "test_brink_trigger_survives_aura_departure_but_does_not_destroy_blinked_incarnation",
+        "test_linked_player_survives_creature_transfer_color_departure_and_blink",
+        "test_linked_creature_survives_illegal_player"
       ],
       "multiplayer_tests": [
         "test_effect_destruction_uses_typed_owner_and_replays",
@@ -722,7 +728,8 @@
         "test_indestructible_and_phased_objects_are_not_destroyed",
         "test_stale_destruction_plan_rolls_back_without_mutation",
         "test_verified_occurrence_and_adjacent_owner_withdrawals_keep_originals_residual",
-        "test_closed_attachment_event_grammar_and_controller_value_reject_near_misses"
+        "test_closed_attachment_event_grammar_and_controller_value_reject_near_misses",
+        "test_verified_comparison_dependencies_and_per_player_boundary"
       ],
       "official_rules": [
         "122.1c",
@@ -739,7 +746,8 @@
         "test_actual_blight_land_mana_action_creates_untargeted_delayed_destruction",
         "test_actual_brink_creature_tap_destroys_the_triggering_object",
         "test_actual_pooling_venom_keeps_tap_life_loss_and_paid_attached_destruction",
-        "test_brink_trigger_survives_aura_departure_but_does_not_destroy_blinked_incarnation"
+        "test_brink_trigger_survives_aura_departure_but_does_not_destroy_blinked_incarnation",
+        "test_graveyard_comparison_binds_both_required_targets"
       ],
       "privacy_tests": [
         "test_effect_destruction_uses_typed_owner_and_replays",
@@ -753,7 +761,9 @@
         "test_actual_blight_land_mana_action_creates_untargeted_delayed_destruction",
         "test_actual_brink_creature_tap_destroys_the_triggering_object",
         "test_actual_pooling_venom_keeps_tap_life_loss_and_paid_attached_destruction",
-        "test_brink_trigger_survives_aura_departure_but_does_not_destroy_blinked_incarnation"
+        "test_brink_trigger_survives_aura_departure_but_does_not_destroy_blinked_incarnation",
+        "test_linked_player_survives_creature_transfer_color_departure_and_blink",
+        "test_linked_creature_survives_illegal_player"
       ],
       "required_evidence": [
         "positive",
@@ -769,7 +779,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 2
+      "version": 3
     },
     {
       "applicability": {

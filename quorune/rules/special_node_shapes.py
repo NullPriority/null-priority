@@ -1439,6 +1439,13 @@ def _additional_special_node_mechanics(supplied):
             ("library.search.distinct_monocolor_opponent_exclusion_free_cast", "distinct-monocolor-opponent-choice-free-casts"),
         ) if capability in supplied
     }
+    from ..targeted_graveyard_cast_model import GRAVEYARD_CAST_MECHANIC, PAID_RELATIVE_CAST_CAPABILITY
+
+    if PAID_RELATIVE_CAST_CAPABILITY in supplied:
+        from .graveyard_card_targets import paid_relative_cast_capabilities
+
+        if set(paid_relative_cast_capabilities()) <= supplied:
+            covered.add(GRAVEYARD_CAST_MECHANIC)
     if SOURCE_BLOCK_DEFENDER_CAPABILITY in supplied:
         covered.update({SOURCE_BLOCK_DEFENDER_MECHANIC, "cr-611-continuous-effects"})
     from .counter_placement_blocking import COUNTER_PLACEMENT_BLOCKING_CAPABILITY
