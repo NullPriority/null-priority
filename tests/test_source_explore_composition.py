@@ -68,8 +68,11 @@ class SourceExploreCompositionTests(fixtures.SourceExploreFixture, SelectedCatal
         self.assertTrue(bind_semantic_program_runtime(program, **options)["strict"])
         for capability in (PAIR, "keyword_action.explore.single", "resolution.effect_sequence.fixed_clauses"):
             with self.subTest(omitted=capability):
-                incomplete = replace(program, capability_dependencies=[
-                    dep for dep in program.capability_dependencies if dep != capability])
+                deps = [dep for dep in program.capability_dependencies if dep != capability]
+                with self.assertRaisesRegex(ValueError, "Capability closure requested IDs must match direct dependencies"):
+                    replace(program, capability_dependencies=deps)
+                closure = self.registry.closure(deps, profile="commander_review")
+                incomplete = replace(program, capability_dependencies=deps, capability_closure=closure.to_dict())
                 result = bind_semantic_program_runtime(incomplete, **options)
                 self.assertFalse(result["strict"], result)
                 self.assertIn("capability:undeclared_runtime_dependency:" + capability, result["blockers"])
