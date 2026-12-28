@@ -35652,9 +35652,7 @@
         ],
         "summary": "A single original attacker gets +1/+0 through end of turn per artifact controlled by its defending player at resolution."
       },
-      "blockers": [
-        "Pending independent verification of the separate executable owner on both selected catalogs."
-      ],
+      "blockers": [],
       "dependencies": [
         "continuous.resolution.fixed_characteristics_until_end_of_turn",
         "state_query.permanent.public_state_predicate",
@@ -35662,8 +35660,8 @@
         "trigger.event.normalized_self_attack",
         "trigger.placement.apnap"
       ],
-      "dependency_fail_closed_rationale": "Verified single dependency withdrawals and direct runtime refusals remain pending for this version.",
-      "dependency_fail_closed_status": "not_run",
+      "dependency_fail_closed_rationale": "Withdraw each declared supplier separately on a verified registry. Require the named refusal, reject a stale specialist version and reject each direct dependency omission with a fresh reduced closure.",
+      "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.self_power_per_defending_artifact.at_resolution",
       "implementation_components": [
         "quorune.compiler.early_typed_event_nodes._combat_artifact_result_node",
@@ -35679,8 +35677,8 @@
         "quorune.rules.rdup_3_common.resolving_attack_defender",
         "quorune.semantic_runtime.stack_effect_binding._bind_trailing_resolution_results"
       ],
-      "implementation_mutation_rationale": "The typed implementation requires fresh owner-specific mutation evidence.",
-      "implementation_mutation_status": "not_run",
+      "implementation_mutation_rationale": "Replace the live defending artifact count with one and require the two-artifact power assertion to fail.",
+      "implementation_mutation_status": "killed",
       "interaction_tests": [
         "test_combat_artifact_response_checks_live_count_and_attacker_incarnation"
       ],
@@ -35723,7 +35721,7 @@
         "privacy",
         "replay"
       ],
-      "status": "implemented",
+      "status": "trusted",
       "supported_profiles": [
         "commander_review"
       ],
@@ -37908,9 +37906,7 @@
         ],
         "summary": "Only a source attacking a direct player with strictly higher life at declaration. Grant other current controlled creatures attacking that player +2/+0 through cleanup. Preserve unrelated declared-group grants."
       },
-      "blockers": [
-        "Pending independent verification of the separate executable owner on both selected catalogs."
-      ],
+      "blockers": [],
       "dependencies": [
         "continuous.resolution.fixed_characteristics_until_end_of_turn",
         "trigger.effect.fixed_event",
@@ -37918,8 +37914,8 @@
         "trigger.event.normalized_self_attack",
         "trigger.placement.apnap"
       ],
-      "dependency_fail_closed_rationale": "Verified single dependency withdrawals and direct runtime refusals remain pending for this version.",
-      "dependency_fail_closed_status": "not_run",
+      "dependency_fail_closed_rationale": "Withdraw each declared supplier separately on a verified registry. Require the named refusal, reject a stale specialist version and reject each direct dependency omission with a fresh reduced closure.",
+      "dependency_fail_closed_status": "passed",
       "id": "trigger.attack_player_more_life.other_attackers_same_player_plus2_0.at_resolution",
       "implementation_components": [
         "quorune.combat_relationship_state.sealed_attack_recipient",
@@ -37936,8 +37932,8 @@
         "quorune.rules.declared_attack_stats.other_attackers_instruction",
         "quorune.rules.declared_attack_stats.program_dependencies"
       ],
-      "implementation_mutation_rationale": "The typed implementation requires fresh owner-specific mutation evidence.",
-      "implementation_mutation_status": "not_run",
+      "implementation_mutation_rationale": "Omit the other attackers and require the surviving eligible attacker power assertion to fail.",
+      "implementation_mutation_status": "killed",
       "interaction_tests": [
         "test_attacking_tokens_are_selected_only_at_resolution",
         "test_direct_player_life_threshold_and_current_membership",
@@ -37986,7 +37982,7 @@
         "privacy",
         "replay"
       ],
-      "status": "implemented",
+      "status": "trusted",
       "supported_profiles": [
         "commander_review"
       ],
@@ -43269,9 +43265,7 @@
         ],
         "summary": "The original battlefield source deals damage to each current opponent of the trigger controller in one batch. Use the distinct colors of that controller's original noncreature spell at resolution or immediately before it left the stack."
       },
-      "blockers": [
-        "Pending independent verification of the separate executable owner on both selected catalogs."
-      ],
+      "blockers": [],
       "dependencies": [
         "damage.amount.positive",
         "damage.result.player_life",
@@ -43279,8 +43273,8 @@
         "trigger.event.normalized_spell_cast",
         "trigger.placement.apnap"
       ],
-      "dependency_fail_closed_rationale": "Verified single dependency withdrawals and direct runtime refusals remain pending for this version.",
-      "dependency_fail_closed_status": "not_run",
+      "dependency_fail_closed_rationale": "Withdraw each declared supplier separately on a verified registry. Require the named refusal, reject a stale specialist version and reject each direct dependency omission with a fresh reduced closure.",
+      "dependency_fail_closed_status": "passed",
       "id": "trigger.cast.noncreature_damage_each_opponent_spell_colors.current_or_last_known",
       "implementation_components": [
         "quorune.compiler.cast_spell_color_counter_nodes.cast_spell_color_counter_node",
@@ -43296,8 +43290,8 @@
         "quorune.semantic_runtime.stack_effect_binding._bind_event_resolution_results",
         "quorune.trigger_discovery._semantic_trigger_context"
       ],
-      "implementation_mutation_rationale": "The typed implementation requires fresh owner-specific mutation evidence.",
-      "implementation_mutation_status": "not_run",
+      "implementation_mutation_rationale": "Force nonzero damage on a colorless spell and substitute printed colors after a stack color change and removal. Require both wrong life totals to be detected.",
+      "implementation_mutation_status": "killed",
       "interaction_tests": [
         "test_cast_color_damage_copy_retains_spell_and_tap_cannot_repeat",
         "test_cast_color_damage_departure_and_privacy",
@@ -43346,7 +43340,7 @@
         "privacy",
         "replay"
       ],
-      "status": "implemented",
+      "status": "trusted",
       "supported_profiles": [
         "commander_review"
       ],
@@ -48731,9 +48725,7 @@
         ],
         "summary": "On positive combat damage to one player, that player sacrifices one artifact if possible. Independently create one Treasure for the trigger controller after the choice."
       },
-      "blockers": [
-        "Pending independent verification of the separate executable owner on both selected catalogs."
-      ],
+      "blockers": [],
       "dependencies": [
         "choice.affected_player.fixed_sacrifice",
         "mana.activated.fixed_output",
@@ -48744,8 +48736,8 @@
         "trigger.placement.apnap",
         "zone.change.destination_replacement"
       ],
-      "dependency_fail_closed_rationale": "Verified single dependency withdrawals and direct runtime refusals remain pending for this version.",
-      "dependency_fail_closed_status": "not_run",
+      "dependency_fail_closed_rationale": "Withdraw each declared supplier separately on a verified registry. Require the named refusal, reject a stale specialist version and reject each direct dependency omission with a fresh reduced closure.",
+      "dependency_fail_closed_status": "passed",
       "id": "trigger.combat_damage.player_sacrifice_artifact_treasure.ordered",
       "implementation_components": [
         "quorune.compiler.early_typed_event_nodes._combat_artifact_result_node",
@@ -48766,8 +48758,8 @@
         "quorune.semantic_runtime.stack_effect_binding._bind_trailing_resolution_results",
         "quorune.trigger_processing.trigger_occurrence_observations"
       ],
-      "implementation_mutation_rationale": "The typed implementation requires fresh owner-specific mutation evidence.",
-      "implementation_mutation_status": "not_run",
+      "implementation_mutation_rationale": "Omit the player sacrifice and require the original damaged player choice assertion to fail.",
+      "implementation_mutation_status": "killed",
       "interaction_tests": [
         "test_combat_artifact_choice_order_privacy_and_expiry",
         "test_combat_artifact_trample_and_empty_sacrifice",
@@ -48814,7 +48806,7 @@
         "privacy",
         "replay"
       ],
-      "status": "implemented",
+      "status": "trusted",
       "supported_profiles": [
         "commander_review"
       ],

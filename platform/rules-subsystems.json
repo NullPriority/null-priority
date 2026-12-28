@@ -11023,8 +11023,8 @@
       ]
     },
     "semantic_transition_declaration": {
-      "transition_id": "oracle-ir-v1288-commander-source-registration",
-      "compiler_version": "oracle-ir-v1288",
+      "transition_id": "oracle-ir-v1289-commander-source-registration",
+      "compiler_version": "oracle-ir-v1289",
       "bundle_id": "bundle:commander-source-registration",
       "candidate_ids": [
         "bundle:commander-source-registration"

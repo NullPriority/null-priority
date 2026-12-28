@@ -302,7 +302,7 @@
     "commander_duel",
     "commander_review"
   ],
-  "registry_version": 1501,
+  "registry_version": 1502,
   "schema_version": 1,
   "shard_count": 5,
   "shards": [
@@ -332,7 +332,7 @@
       "first_id": "spell.turtle_tracks.any_number_players_search_basic_land",
       "last_id": "trigger.etb.royal_guard_legendary_indestructible_while_controlled",
       "path": "capability-registry-shards/shard-03.json",
-      "sha256": "17d053e0f1b7bbfe8b47a5e5fe978f1584d2b1191c9e2c91bb45e2ef0c77b636"
+      "sha256": "787779045a7c1430a915a5a4f5dbf7afa0a3af057529701989805ea2125af920"
     },
     {
       "count": 886,

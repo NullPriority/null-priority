@@ -571,6 +571,23 @@ class TestP2WireHelpersAndSpecs(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     load_p2_wire_spec_handlers(specs_dir)
 
+        # A recognition-only node must neither supply handlers nor inherit them from its input.
+        for label, extra_node in (
+            ("recognition_explicit_handlers", {"handlers": [{"handler_id": "sample.attack"}]}),
+            ("recognition_preserved_handlers", {"preserve_fields": ["handlers"]}),
+        ):
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as tmp:
+                specs_dir = Path(tmp)
+                path = specs_dir / f"{label}.json"
+                payload = _minimal_handler_payload(extra_node=extra_node)
+                _write_json(path, payload)
+                self.assertEqual(len(load_p2_wire_spec_handlers(specs_dir)), 1)
+
+                payload["handlers"][0]["recognition_profiles"] = ["traditional", "commander_duel"]
+                _write_json(path, payload)
+                with self.assertRaisesRegex(ValueError, "profile-limited recognition requires nonlowerable effects"):
+                    load_p2_wire_spec_handlers(specs_dir)
+
     def test_p2wh_json_spec_loader_rejects_duplicates_and_python_collisions(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             specs_dir = Path(tmp)
