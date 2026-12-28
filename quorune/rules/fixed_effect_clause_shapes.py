@@ -1120,6 +1120,28 @@ def _compose_two_clause_capabilities(effects, target_schema, mechanics, target_c
     return tuple(sorted(dependencies))
 
 
+ORDERED_EXPLORE_CAPABILITY = "keyword_action.explore.ordered_source_pair"
+
+
+def ordered_explore_runtime_dependencies(program):
+    from ..compiler.explore_templates import ORDERED_SOURCE_EXPLORE_TEMPLATE
+
+    marked = program.provenance.get("template_id") == ORDERED_SOURCE_EXPLORE_TEMPLATE
+    if not (marked or ORDERED_EXPLORE_CAPABILITY in program.capability_dependencies
+            or sum(effect.get("op") == "explore" for effect in program.effects) >= 2):
+        return ()
+    if (not marked or program.event != "permanent.enter.self" or program.active_zone != "battlefield"
+            or program.cost_schema is not None or program.trigger_limit is not None or program.handlers
+            or program.event_condition is not None or program.target_schema is not None):
+        raise ValueError("Ordered source Explore requires one untargeted self-entry trigger")
+    required = fixed_effect_clause_sequence_node_capabilities(
+        effects=program.effects, target_schema=None, mechanic_ids=program.coverage,
+    )
+    if ORDERED_EXPLORE_CAPABILITY not in required:
+        raise ValueError("Ordered source Explore lost one of its two independent actions")
+    return required
+
+
 def fixed_effect_clause_sequence_node_capabilities(
     *,
     effects: Sequence[Mapping[str, Any]],
@@ -1130,6 +1152,15 @@ def fixed_effect_clause_sequence_node_capabilities(
     from ..replacement.immutable import thaw_value
 
     thawed = [thaw_value(row) for row in effects]
+    if sum(effect.get("op") == "explore" for effect in thawed) >= 2:
+        leaf = {"op": "explore", "card": "$source", "player": "$source.controller"}
+        if (target_schema is not None or thawed != [leaf, leaf]
+                or not {FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC, "explore"}.issubset(mechanic_ids)):
+            return ()
+        required = single_explore_node_capabilities(
+            effects=(leaf,), target_schema=None, mechanic_ids=("explore",),
+        )
+        return (ORDERED_EXPLORE_CAPABILITY, FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY, *required) if required else ()
     exact = _exact_clause_sequence_capabilities(effects, thawed, target_schema, mechanic_ids)
     if exact is not None:
         return exact
@@ -1227,6 +1258,11 @@ def is_closed_fixed_effect_clause_sequence_program(program) -> bool:
         )
         try:
             required = validate(program)
+        except (TypeError, ValueError):
+            return False
+    elif template == "ordered-source-explore-pair-v1":
+        try:
+            required = ordered_explore_runtime_dependencies(program)
         except (TypeError, ValueError):
             return False
     elif template in {"fixed-effect-clause-sequence-v1", SOURCE_CHARACTERISTIC_TAP_TEMPLATE, TAP_SOURCE_CHARACTERISTIC_TEMPLATE,

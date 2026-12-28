@@ -206,6 +206,7 @@ def collect_declaration_rule_requirements(program: Any, required: set[str], bloc
         (mods["_m2_rules_next_turn_attack_restrictions"].directional_attack_runtime_dependencies, 'directional_attack_restriction'),
         (mods["_m2_rules_temporary_attack_requirements"].goad_chapter_program_dependencies, 'goad_chapter'),
         (mods["_m2_rules_fixed_effect_clause_shapes"].shared_damage_attack_runtime_dependencies, "shared_damage_attack_requirement"),
+        (mods["_m2_rules_fixed_effect_clause_shapes"].ordered_explore_runtime_dependencies, "ordered_source_explore"),
         (mods["_m2_rules_linked_entry_opponent"].linked_entry_opponent_runtime_dependencies, "linked_entry_opponent"),
         (mods["_m2_linked_card_type"].linked_card_type_protection_runtime_dependencies, "linked_card_type_protection"),
         (mods["_m2_rules_chosen_color_target_shapes"].linked_color_protection_runtime_dependencies, "linked_color_protection"),
