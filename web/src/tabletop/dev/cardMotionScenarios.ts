@@ -220,7 +220,15 @@ export function scenario(base: ProjectedView, id: string, title?: string) {
         event(to === "ex" ? "permanent.exile" : "permanent.destroyed", {
           ...motion("depart", { ref: card.id, seat, to }), source: { v: 1, kind: "spell", label: source.n },
         });
-        if (id === "exile") player(after, seat).life = Number(player(before, seat).life) + Number(card.p ?? 0);
+        if (id === "exile") {
+          const gained = Math.max(0, Number(card.p ?? 0));
+          player(after, seat).life = Number(player(before, seat).life) + gained;
+          if (gained) event("effect.life", {
+            source: { v: 1, kind: "spell", label: source.n },
+            life_cues: { v: 1, gains: { [seat]: gained }, losses: {} },
+            s: seat + " gained " + gained + " life.",
+          });
+        }
       }
     }
     resolve(source, "gy", targets);

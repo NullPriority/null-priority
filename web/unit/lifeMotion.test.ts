@@ -12,7 +12,7 @@ function pair(id: string) {
     principal: "pilot:A", viewRevision: 1, viewHash: "v1", packetNumber: 1, definitions: {},
     decision: null, events: [], state: { players: Object.fromEntries([..."ABCD"].map(seat => [seat, {
       in: 1, life: 40, hand_n: 0, lib_n: 70, gy: [], ex: [], hand: [],
-      bf: [{ id: seat + "2", n: "Grizzly Bears", t: "Creature", cid: "14c8f55d", owner: seat, ctl: seat }],
+      bf: [{ id: seat + "2", n: "Grizzly Bears", t: "Creature", p: 2, q: 2, cid: "14c8f55d", owner: seat, ctl: seat }],
     }])) },
   };
   const [before, after] = cardMotionFrames(id, base);
@@ -34,6 +34,14 @@ test("a single print resolves, heals and leaves once without a second pickup", (
   assert.equal(plans[0].family, "restore");
   assert.equal(plans[0].targets[0].gain, 3);
   assert.equal(plans[0].to?.zone, "gy");
+});
+
+test("exile and life gain share a single Swords to Plowshares resolution", () => {
+  const [before, after] = pair("exile");
+  const [act] = resolutionPlan(before, after);
+  assert.equal(act.family, "exile");
+  assert.deepEqual(act.lifeSource, { kind: "spell", ref: "S970" });
+  assert.equal(act.targets.find(t => t.kind === "seat" && t.seat === "B")?.gain, 2);
 });
 
 test("a life trigger radiates from its public permanent, independently of targets", () => {
