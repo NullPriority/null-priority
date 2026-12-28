@@ -5,7 +5,10 @@ from pathlib import Path
 from types import SimpleNamespace
 import json,tempfile,unittest
 from unittest.mock import patch
-from common import ROOT
+from common import ROOT, resolve_pinned_card_db
+from fixture_db_support import attach_fixture_db_deck
+from inherited_composition_fixture import SelectedCatalogFixture
+import scenario_protocol_fixture as scenario
 from quorune.compiler.combat_prevention_source_results import bound_source_combat_prevention
 from quorune.compiler.fixed_counter_trigger_nodes import fixed_counter_trigger_binding
 from quorune.compiler.prevention_templates import fixed_prevention_effect_template
@@ -79,7 +82,14 @@ class CombatPreventionSourceCompilerTests(unittest.TestCase):
      card=db.lookup(name,fuzzy=False);semantics=SemanticRegistry()
      register_generated_programs(db,semantics,(card,),trust_level='provisional',capability_registry=self.registry,capability_profile='commander_review',promote_exact_runtime_handlers=True,promote_exact_trigger_programs=True,promote_exact_effect_programs=True,promote_exact_capability_declarations=True)
      program=compile_best_available_card_program(db,card,semantic_registry=semantics,capability_registry=self.registry,capability_profile='commander_review');bound=bind_card_program_runtime(program,capability_registry=self.registry,profile='commander_review')
-     self.assertEqual(name != 'Chant of Vitu-Ghazi',bool(bound['strict_capability_ready'] and bound['trust_basis']=='capability_closed'),(name,bound['blockers']))
+     self.assertTrue(bound['strict_capability_ready'] and bound['trust_basis']=='capability_closed',(name,bound['blockers']))
+ def test_unrepresented_prevention_amount_keeps_convoke_only(self):
+  with CardDatabase(resolve_pinned_card_db()) as db:
+   original=db.lookup('Chant of Vitu-Ghazi',fuzzy=False)
+   near=replace(original,oracle_text=original.oracle_text.replace('equal to the damage','equal to twice the damage'))
+   ir=compile_oracle_card(near,capability_registry=self.registry,capability_profile='commander_review')
+   self.assertTrue(ir.material_residuals)
+   self.assertIn('ordinary-convoke-payment-v1',[node.template_id for node in ir.faces[0].nodes])
  def test_source_owner_withdrawal_preserves_plain_prevention_and_attacking_scope(self):
   raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(c for c in raw['capabilities'] if c['id']==CAPABILITY).update(status='blocked',blockers=['Source combat shield owner withdrawn'])
   registry=CapabilityRegistry(raw);registry.mark_evidence_verified(self.registry.evidence_fingerprint)
@@ -224,3 +234,174 @@ class CombatPreventionSourceRuntimeTests(unittest.TestCase):
   self.assertIsNotNone(failed);self.assertEqual([1,2],partial);self.assertFalse(s.state.damage_prevention_shields)
   result=s.act(failed,{'action_id':'pass'});self.assertTrue(result.ok,result.summary);self.assertIsNone(self.resolve(s))
   self.assertEqual(2,len(s.state.damage_prevention_shields));self.private_replay(s,private)
+
+
+class CreatureDamageLifeTests(SelectedCatalogFixture, unittest.TestCase):
+    """CR 615.4–6 and 702.51. Each shield application uses damage actually prevented."""
+
+    name = "Chant of Vitu-Ghazi"
+    oid = "e245a736-5f65-4159-8e39-e279e1f8794f"
+    start = CombatPreventionSourceRuntimeTests.start
+    advance = SelectedCatalogFixture.until
+    reach = CombatPreventionSourceRuntimeTests.reach
+    attack = CombatPreventionSourceRuntimeTests.attack
+    block = CombatPreventionSourceRuntimeTests.block
+    activate = CombatPreventionSourceRuntimeTests.activate
+    reject = CombatPreventionSourceRuntimeTests.reject
+
+    @classmethod
+    def setUpClass(cls):
+        attach_fixture_db_deck(cls, resolve_pinned_card_db(), "Creature damage prevention",
+                               commander="Isamaru, Hound of Konda", land="Plains")
+
+    tearDownClass = native_database_teardown(temporary_attribute=None)
+
+    def setUp(self):
+        self.assertTrue(self.db.path.samefile(resolve_pinned_card_db()))
+
+    def test_creature_shield_complete_source_and_runtime_requirements(self):
+        card = self.db.lookup(self.name, fuzzy=False)
+        self.assertEqual((self.oid, "{6}{W}{W}", "Instant"), (card.oracle_id, card.mana_cost, card.type_line))
+        fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
+        row, = [c for c in fixture["cards"] if c.get("oracle_id") == self.oid]
+        self.assertEqual(("2005-10-07", card.oracle_text), (row["released_at"], row["oracle_text"]))
+        rulings = [(r.published_at, r.source, r.comment) for r in self.db.rulings(card)]
+        self.assertEqual(7, len(rulings))
+        self.assertEqual(sorted(rulings), sorted((r["published_at"], r["source"], r["comment"])
+                         for r in fixture["rulings"] if r["oracle_id"] == self.oid))
+        for opts in ({}, {"capability_profile": "commander_review"}):
+            ir = compile_oracle_card(card, capability_registry=self.registry, **opts)
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            self.assertFalse(ir.material_residuals)
+        game = self.session(788570)
+        source = self.add(game.engine, self.name, zone="hand")
+        self.assert_closed(game, source)
+        programs = game.engine.semantics.programs_for_oracle(card.oracle_id)
+        cost, = [p for p in programs if p.event == "cast.cost"]
+        spell, = [p for p in programs if p.event == "resolve"]
+        self.assertIn("casting.payment.convoke", cost.capability_dependencies)
+        self.assertEqual("casting.payment.convoke.v1", cost.handlers[0]["handler_id"])
+        self.assertIsNone(spell.target_schema)
+        self.assertTrue(game.engine.semantic_program_is_current_trusted(spell))
+        self.assertFalse(spell.requires_arbiter)
+        self.assertEqual(("creature",), tuple(spell.effects[0]["scope"]["source_characteristics_all"]))
+        for missing in ("damage.prevention.persistent_amount", "life.change.effect"):
+            deps = tuple(dep for dep in spell.capability_dependencies if dep != missing)
+            altered = replace(spell, capability_dependencies=deps,
+                              capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+            denied = bind_semantic_program_runtime(altered, capability_registry=self.registry, profile="commander_review")
+            self.assertFalse(denied["strict"])
+            self.assertIn("capability:undeclared_runtime_dependency:" + missing, denied["blockers"])
+        effect, = spell.effects
+        for change in ({"source": "$target.0"}, {"mode": "next_instance"}, {"damage_kind": "combat"},
+                       {"scope": {}}, {"aftermath": []},
+                       {"aftermath": [{**effect["aftermath"][0], "per_prevented": True}]}):
+            altered = replace(spell, effects=({**effect, **change},))
+            self.assertFalse(bind_semantic_program_runtime(
+                altered, capability_registry=self.registry, profile="commander_review")["strict"])
+
+    def test_convoke_in_response_then_creature_damage_twice_and_spell_damage(self):
+        s = self.session(788571)
+        source = self.add(s.engine, self.name, zone="hand")
+        white = self.add(s.engine, "Savannah Lions")
+        white.acquired_control_turn_count = s.state.players["A"].turns_begun
+        generic = self.add(s.engine, "Grizzly Bears")
+        wrong = self.add(s.engine, "Hill Giant")
+        foreign = self.add(s.engine, "Elite Vanguard", seat="B")
+        tapped = self.add(s.engine, "Watchwolf")
+        tapped.tapped = True
+        first = self.add(s.engine, "Prodigal Pyromancer", seat="B")
+        second = self.add(s.engine, "Prodigal Pyromancer", ref="second-pyromancer")
+        for pinger in (first, second):
+            pinger.acquired_control_turn_count = -1
+        bolt = self.add(s.engine, "Lightning Bolt", seat="B", zone="hand")
+        self.add(s.engine, "Mountain", seat="B")
+        private = self.add(s.engine, "Counterspell", seat="C", zone="hand", ref="private-shield-card")
+        scenario.prepare_checkpoint(self, s, source, mana={"C": 5, "W": 1})
+        self.priority(s, "B")
+        rows = s.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+        ping = next(row for row in rows if row["id"].startswith("activate:" + first.ref + ":"))
+        scenario.accepted_action(self, s.act, "pilot:B", {"action_id": ping["id"], "targets": ["D"], "pay": "auto"})
+        self.priority(s, "A")
+        command = {"action_id": self.action(s, "A", source)["id"], "pay": "auto",
+                   "targets": [], "convoke_cards": [white.ref, generic.ref]}
+        self.reject(s, command, "B")
+        self.reject(s, {**command, "action_id": "cast:" + bolt.ref}, "A")
+        for payers in ([white], [generic, wrong], [white, white], [generic, foreign], [tapped, generic]):
+            self.reject(s, {**command, "convoke_cards": [p.ref for p in payers]}, "A")
+        scenario.accepted_action(self, s.act, "pilot:A", command)
+        self.assertEqual(2, len(s.state.stack))
+        self.assertEqual(source.object_id, s.state.stack[-1].card_object_id)
+        self.assertFalse(any(s.state.players["A"].mana_pool.values()))
+        self.assertTrue(all(s.state.cards[c.object_id].tapped for c in (white, generic)))
+        self.assertFalse(s.state.damage_prevention_shields)
+        self.resolve_top(s)
+        self.assertEqual(40, s.state.players["A"].life)
+        self.assertEqual(1, len(s.state.damage_prevention_shields))
+        s = self.replay(s, load=True)
+        self.assertIsNone(self.resolve(s))
+        self.assertEqual((41, 40), (s.state.players["A"].life, s.state.players["D"].life))
+        self.activate(s, second, [foreign.ref])
+        self.assertIsNone(self.resolve(s))
+        self.assertEqual(("battlefield", 0), (s.state.cards[foreign.object_id].zone,
+                                              s.state.cards[foreign.object_id].marked_damage))
+        self.assertEqual(42, s.state.players["A"].life)
+        self.cast(s, "B", bolt, targets=["D"])
+        self.assertIsNone(self.resolve(s))
+        self.assertEqual((42, 37), (s.state.players["A"].life, s.state.players["D"].life))
+        for viewer in ("pilot:A", "pilot:B", "pilot:D", "spectator"):
+            self.assertNotIn(private.ref, json.dumps(s.packet(viewer, full=True)))
+        self.assertIn(private.ref, json.dumps(s.packet("pilot:C", full=True)))
+        self.replay(s, load=True)
+
+    def test_attacking_convoker_keeps_combat_role_and_full_shield_expires(self):
+        s = self.start(788572)
+        source = self.add(s.engine, self.name, zone="hand")
+        attacker = self.add(s.engine, "Watchwolf")
+        attacker.acquired_control_turn_count = -1
+        self.add(s.engine, "Serra's Blessing")
+        blocker = self.add(s.engine, "Grizzly Bears", seat="B")
+        for i in range(7):
+            self.add(s.engine, "Plains", ref=f"combat-plains-{i}")
+        scenario.prepare_checkpoint(self, s, source, mana={})
+        self.attack(s, "A", [(attacker, "B")])
+        self.block(s, "B", [(blocker, attacker)])
+        self.priority(s, "A")
+        command = {"action_id": self.action(s, "A", source)["id"], "pay": "auto", "targets": [],
+                   "convoke_cards": [attacker.ref]}
+        scenario.accepted_action(self, s.act, "pilot:A", command)
+        self.assertTrue(s.state.cards[attacker.object_id].tapped)
+        self.assertIn(attacker.object_id, s.state.combat.attackers)
+        self.assertIsNone(self.resolve(s))
+        self.until(s, lambda game: game.state.phase == "postcombat_main")
+        self.assertEqual(45, s.state.players["A"].life)
+        for creature in (attacker, blocker):
+            self.assertEqual(("battlefield", 0), (s.state.cards[creature.object_id].zone,
+                                                  s.state.cards[creature.object_id].marked_damage))
+        self.until(s, lambda game: game.state.active_player == "B" and game.state.phase == "precombat_main")
+        self.assertFalse(s.state.damage_prevention_shields)
+        self.attack(s, "B", [(blocker, "A")])
+        self.until(s, lambda game: game.state.phase == "postcombat_main")
+        self.assertEqual(43, s.state.players["A"].life)
+        self.replay(s, load=True)
+
+    def test_full_mana_cast_unpreventable_creature_damage_never_rewards_life(self):
+        s = self.session(788573)
+        source = self.add(s.engine, self.name, zone="hand")
+        pain = self.add(s.engine, "Flaring Pain", seat="B", zone="hand")
+        for i in range(2):
+            self.add(s.engine, "Mountain", seat="B", ref=f"pain-mountain-{i}")
+        pinger = self.add(s.engine, "Prodigal Pyromancer")
+        pinger.acquired_control_turn_count = -1
+        scenario.prepare_checkpoint(self, s, source, mana={"C": 6, "W": 2})
+        self.cast(s, "A", source)
+        self.assertFalse(any(s.state.players["A"].mana_pool.values()))
+        self.assertFalse(s.state.cards[pinger.object_id].tapped)
+        self.assertIsNone(self.resolve(s))
+        self.assertEqual(1, len(s.state.damage_prevention_shields))
+        self.cast(s, "B", pain)
+        self.assertIsNone(self.resolve(s))
+        self.activate(s, pinger, ["B"])
+        self.assertIsNone(self.resolve(s))
+        self.assertEqual((40, 39), (s.state.players["A"].life, s.state.players["B"].life))
+        self.replay(s, load=True)

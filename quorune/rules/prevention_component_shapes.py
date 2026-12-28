@@ -19,6 +19,7 @@ TARGET_FULL_COUNTER_TEMPLATE = "target-full-damage-counter-aftermath-v2"
 TARGET_FULL_COUNTER_CAPABILITY = "damage.prevention.target_full_counter_aftermath"
 COMBAT_TOKEN_AFTERMATH_TEMPLATE = "controller-combat-prevention-token-aftermath-v1"
 COMBAT_TOKEN_AFTERMATH_CAPABILITY = "damage.prevention.aftermath.token_creation"
+CREATURE_LIFE_TEMPLATE = "creature-damage-prevention-life-aftermath-v1"
 OTHER_CREATURE_COUNTER_PREVENTION_HANDLER = "prevention.damage.other_controlled_creature_counters.v1"
 OTHER_CREATURE_COUNTER_PREVENTION_TEMPLATE = "other-controlled-creature-prevention-counters-v1"
 OTHER_CREATURE_COUNTER_PREVENTION_CAPABILITY = "damage.prevention.other_controlled_creature_counters"
@@ -248,9 +249,47 @@ def targeted_prevention_result_node_capabilities(*, effects, target_schema, cost
             or _target_full_counter_capabilities(**values))
 
 
+def _prevented_life_result():
+    return {"kind": "gain_life", "player": "$controller", "per_prevented": 1, "fixed_amount": 0}
+
+
+def creature_damage_life_effect():
+    return {
+        "op": "create_damage_prevention_shield", "source": "$source", "subject": "*",
+        "mode": "all", "duration": "until_end_of_turn", "damage_kind": "any",
+        "scope": DamagePreventionScope(source_characteristics_all=("creature",)).to_dict(),
+        "aftermath": [_prevented_life_result()],
+    }
+
+
+def _creature_life_capabilities(effects, target_schema):
+    from ..util import stable_json
+
+    if (target_schema is not None or len(effects) != 1
+            or stable_json(thaw_value(effects[0])) != stable_json(creature_damage_life_effect())):
+        return ()
+    return ("damage.prevention.persistent_amount", "life.change.effect")
+
+
+def _has_scoped_life_result(effect):
+    if not isinstance(effect, Mapping) or effect.get("op") != "create_damage_prevention_shield":
+        return False
+    results = effect.get("aftermath")
+    return ("scope" in effect and isinstance(results, (list, tuple))
+            and any(isinstance(row, Mapping) and row.get("kind") == "gain_life" for row in results))
+
+
 def targeted_prevention_result_runtime_dependencies(program):
     from .effect_shape_walkers import nested_effects
 
+    if (program.provenance.get("template_id") == CREATURE_LIFE_TEMPLATE
+            or any(_has_scoped_life_result(effect) for effect in program.effects)):
+        from .spell_closure_common import is_unconditional_direct_spell_program
+
+        required = _creature_life_capabilities(program.effects, program.target_schema)
+        if not required or not is_unconditional_direct_spell_program(program) or program.trigger_limit is not None:
+            raise ValueError("Creature prevention and life gain require one unconditional, untargeted spell")
+        return required
     if any(uses_cycled_optional_prevention(effect) for effect in nested_effects((program.effects, program.handlers))):
         required = cycled_optional_prevention_capabilities(program.effects, program.target_schema)
         if (not required or (program.event, program.active_zone) != ("card.cycled.self", "hand")
@@ -335,9 +374,7 @@ def target_source_next_damage_life_aftermath_effect():
     return {
         **_target_source_next_damage_shield(),
         SOURCE_NEXT_INSTANCE_BATCH_FIELD: 1,
-        "aftermath": [
-            {"kind": "gain_life", "player": "$controller", "per_prevented": 1, "fixed_amount": 0},
-        ],
+        "aftermath": [_prevented_life_result()],
     }
 
 
@@ -432,6 +469,8 @@ def fixed_prevention_component_capabilities(*,effects,target_schema,mechanic_ids
             except (TypeError,ValueError):return ()
     if len(effects)!=1:return ()
     effect=effects[0]
+    if _has_scoped_life_result(effect):
+        return _creature_life_capabilities(effects, target_schema)
     if _has_combat_token_aftermath(effect):
         return _combat_token_aftermath_capabilities(effects, target_schema)
     if isinstance(effect,Mapping) and {'source_controller_target_version','source_controller_target'}.intersection(effect):

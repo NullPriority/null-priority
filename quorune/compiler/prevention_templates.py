@@ -463,6 +463,13 @@ def _chosen_source_fixed_amount(
 
 
 def _scaled_life_aftermath(normalized: str) -> PreventionTemplate | None:
+    if re.fullmatch(
+        r"Prevent all damage that would be dealt by creatures this turn\. "
+        r"You gain life equal to the damage prevented this way\.?", normalized, re.I,
+    ):
+        from ..rules.prevention_component_shapes import CREATURE_LIFE_TEMPLATE, creature_damage_life_effect
+
+        return CREATURE_LIFE_TEMPLATE, (creature_damage_life_effect(),), None, _rules(None, "cr-119-life")
     match = re.fullmatch(
         rf"prevent the next (?P<amount>\d+|x) damage that would be dealt to "
         rf"(?P<subject>{_SUBJECT_PATTERN}) this turn\. you gain life equal to "
