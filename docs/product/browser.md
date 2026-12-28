@@ -1434,6 +1434,13 @@ On the administration dashboard, **First sign-in** records when the server
 first issued a usable session. **Unknown** means no timestamp was recorded.
 Accounts created before tracking began keep this value even after a new sign-in.
 
+Under **Match controls**, choose **Manage all matches**. Administrators with
+system-wide pause and resume permissions can enter **Maximum simultaneous
+games** and choose **Save limit**. The default is 20. Each active or paused
+game uses one slot, including practice games. Lowering the limit leaves
+existing games alone. New lobbies and starts wait until the number of occupied
+slots falls below the saved limit. A paused game keeps its slot when it resumes.
+
 Open **Games → Matches**. Dashboard administrators can search active and
 paused games by player, lesson topic or ID. Select a game to see when it began
 and last changed, its format and visibility, and the host and seats. **Departed**

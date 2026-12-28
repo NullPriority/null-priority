@@ -504,6 +504,148 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(201, self.client.post("/api/v1/rooms", headers=auth, json={}).status_code)
         self.assertTrue(start(waiting))
 
+    def test_match_limit_migrates_existing_site_controls_once(self):
+        from server import site_controls
+
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.execute("""CREATE TABLE site_controls (singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                       closed INTEGER NOT NULL DEFAULT 0, frozen INTEGER NOT NULL DEFAULT 0)""")
+            db.execute("INSERT INTO site_controls VALUES(1,1,1)")
+            site_controls.initialize(db)
+            self.assertEqual(20, site_controls.match_limit(db))
+            db.execute("UPDATE site_controls SET match_limit=41")
+            site_controls.initialize(db)
+            self.assertEqual(41, site_controls.match_limit(db))
+            self.assertEqual({"closed": True, "frozen": True}, site_controls.controls(db))
+            for value in (0, -1, 1.5, "bad", None, 2147483648):
+                with self.subTest(value=value), self.assertRaises(sqlite3.IntegrityError):
+                    db.execute("UPDATE site_controls SET match_limit=?", (value,))
+
+    def test_match_limit_requires_current_global_permissions_and_valid_integer(self):
+        token, csrf = self.guest("Operator")
+        headers = self.auth(token)
+        store = self.client.app.state.runtime.store
+        actor = store.authenticate(token)["guest_id"]
+        endpoint = "/api/v1/admin/match-limit"
+        dashboard = "/api/v1/admin/dashboard"
+        body = {"match_limit": 35}
+        self.assertEqual(403, self.client.put(endpoint, headers=headers, json=body).status_code)
+        with store._connection(write=True) as db:
+            db.execute("INSERT INTO access_roles VALUES (?,?,?)", ("limits", "Limits", "[]"))
+            db.execute("INSERT INTO access_grants(guest_id,role_id) VALUES (?,?)", (actor, "limits"))
+        required = ["admin.manage_roles", "account.read", "match.pause", "match.resume"]
+
+        def grant(permissions):
+            with store._connection(write=True) as db:
+                db.execute("UPDATE access_roles SET permissions_json=? WHERE role_id='limits'",
+                           (json.dumps(permissions),))
+
+        for missing in required:
+            with self.subTest(missing=missing):
+                grant([key for key in required if key != missing])
+                self.assertEqual(403, self.client.put(endpoint, headers=headers, json=body).status_code)
+                if missing.startswith("match."):
+                    controls = self.client.get(dashboard, headers=headers).json()["controls"]
+                    self.assertFalse(controls["can_edit_match_limit"])
+                    self.assertEqual(20, controls["match_limit"])
+        grant(required)
+        self.assertEqual(403, self.client.put(endpoint, json=body).status_code)
+        for invalid in ({}, {**body, "frozen": False}, *(
+            {"match_limit": value} for value in (True, False, 0, -3, 2.5, 3.0, "10", None, 2147483648)
+        )):
+            with self.subTest(invalid=invalid):
+                self.assertEqual(422, self.client.put(endpoint, headers=headers, json=invalid).status_code)
+        self.assertEqual(20, self.client.get(dashboard, headers=headers).json()["controls"]["match_limit"])
+        saved = self.client.put(endpoint, headers={"X-CSRF-Token": csrf}, json=body)
+        self.assertEqual(200, saved.status_code, saved.text)
+        self.assertEqual(body, saved.json())
+        self.restart_client()
+        controls = self.client.get(dashboard, headers=headers).json()["controls"]
+        self.assertTrue(controls["can_edit_match_limit"])
+        self.assertEqual(35, controls["match_limit"])
+        self.assertEqual(0, controls["slots_used"])
+        grant(required[:-1])
+        self.assertEqual(403, self.client.put(endpoint, headers=headers, json={"match_limit": 1}).status_code)
+        self.assertEqual(35, self.client.get(dashboard, headers=headers).json()["controls"]["match_limit"])
+
+    def test_legacy_managed_store_keeps_default_capacity_until_upgrade(self):
+        token, _ = self.guest("Operator")
+        headers = self.auth(token)
+        store = self.client.app.state.runtime.store
+        actor = store.authenticate(token)["guest_id"]
+        # Model a managed worker opening a store without running initialization.
+        with store._connection(write=True) as db:
+            db.execute("ALTER TABLE site_controls DROP COLUMN match_limit")
+            db.execute("INSERT INTO access_roles VALUES (?,?,?)", ("limits", "Limits",
+                       '["admin.manage_roles","account.read","match.pause","match.resume"]'))
+            db.execute("INSERT INTO access_grants(guest_id,role_id) VALUES (?,?)", (actor, "limits"))
+        state = self.client.get("/api/v1/admin/dashboard", headers=headers).json()["controls"]
+        self.assertTrue(state["match_limit_upgrade_required"])
+        self.assertFalse(state["can_edit_match_limit"])
+        self.assertEqual(20, state["match_limit"])
+        self.assertEqual(201, self.client.post("/api/v1/rooms", headers=headers, json={}).status_code)
+        result = self.client.put("/api/v1/admin/match-limit", headers=headers, json={"match_limit": 10})
+        self.assertEqual(409, result.status_code)
+        with store._connection() as db:
+            self.assertNotIn("match_limit", [row[1] for row in db.execute("PRAGMA table_info(site_controls)")])
+        self.restart_client()
+        self.assertEqual(200, self.client.put("/api/v1/admin/match-limit", headers=headers,
+                                              json={"match_limit": 10}).status_code)
+
+    def test_match_limit_changes_apply_to_new_admissions_only(self):
+        from server.store import StoreConflict
+
+        token, _ = self.guest("Host")
+        headers = self.auth(token)
+        store = self.client.app.state.runtime.store
+        host = store.authenticate(token)["guest_id"]
+        with store._connection(write=True) as db:
+            db.execute("INSERT INTO access_roles VALUES (?,?,?)", ("limits", "Limits",
+                       '["admin.manage_roles","account.read","match.pause","match.resume"]'))
+            db.execute("INSERT INTO access_grants(guest_id,role_id) VALUES (?,?)", (host, "limits"))
+
+        def save(value):
+            result = self.client.put("/api/v1/admin/match-limit", headers=headers, json={"match_limit": value})
+            self.assertEqual(200, result.status_code, result.text)
+            self.assertEqual(value, result.json()["match_limit"])
+
+        def controls():
+            return self.client.get("/api/v1/admin/dashboard", headers=headers).json()["controls"]
+
+        first, second, waiting = [store.create_room(host, seed=i)[0]["room_id"] for i in range(3)]
+        writes = []
+
+        def start(room):
+            store.commit_started_game(room, room, "fixture", 0, expected_roster=(("A", host, None, 0),),
+                                      save_record=lambda: writes.append(room))
+
+        start(first)
+        start(second)
+        store.update_game_state(first, 1, "paused")
+        save(1)
+        self.assertEqual(2, controls()["slots_used"])
+        with store._connection() as db:
+            self.assertEqual({first: "paused", second: "active"}, dict(db.execute("SELECT game_id,status FROM games")))
+        with self.assertRaisesRegex(StoreConflict, "only match slot"):
+            store.start_spec(waiting, host)
+        with self.assertRaisesRegex(StoreConflict, "only match slot"):
+            start(waiting)
+        self.assertEqual([first, second], writes)
+        store.update_game_state(second, 1, "complete")
+        self.assertEqual(409, self.client.post("/api/v1/rooms", headers=headers, json={}).status_code)
+        save(2)
+        self.assertEqual(201, self.client.post("/api/v1/rooms", headers=headers, json={}).status_code)
+        start(waiting)
+        response = self.client.post("/api/v1/rooms", headers=headers, json={})
+        self.assertEqual(409, response.status_code)
+        self.assertIn("All 2 match slots", response.json()["detail"])
+        with store._connection(write=True) as db:
+            db.execute("UPDATE site_controls SET closed=1, frozen=1")
+        save(25)
+        self.assertEqual({"closed": True, "frozen": True, "match_limit": 25, "slots_used": 2,
+                          "can_edit_match_limit": True}, controls())
+        self.assertEqual(409, self.client.post("/api/v1/rooms", headers=headers, json={}).status_code)
+
     def restart_client(self) -> None:
         self.client.__exit__(None, None, None)
         self.client = TestClient(create_app(self.settings))

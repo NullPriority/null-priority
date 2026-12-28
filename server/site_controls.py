@@ -8,6 +8,12 @@ from time import time
 from .store_errors import StoreConflict
 
 
+# The default also seeds existing installations when the column is added.
+MATCH_LIMIT = 20
+MAX_MATCH_LIMIT = 2_147_483_647
+_OCCUPIED = "FROM games WHERE status IN ('active', 'paused')"
+
+
 class CreationLimit(Exception):
     def __init__(self, seconds: int):
         self.seconds = seconds
@@ -18,6 +24,10 @@ def initialize(db: sqlite3.Connection) -> None:
     db.execute("""CREATE TABLE IF NOT EXISTS site_controls (
         singleton INTEGER PRIMARY KEY CHECK(singleton=1),
         closed INTEGER NOT NULL DEFAULT 0, frozen INTEGER NOT NULL DEFAULT 0)""")
+    if not any(row[1] == "match_limit" for row in db.execute("PRAGMA table_info(site_controls)")):
+        db.execute(f"""ALTER TABLE site_controls ADD COLUMN match_limit INTEGER NOT NULL
+            DEFAULT {MATCH_LIMIT} CHECK(typeof(match_limit) = 'integer'
+            AND match_limit BETWEEN 1 AND {MAX_MATCH_LIMIT})""")
     db.execute("INSERT OR IGNORE INTO site_controls(singleton) VALUES(1)")
     db.execute("""CREATE TABLE IF NOT EXISTS release_handoff (
         singleton INTEGER PRIMARY KEY CHECK(singleton=1), expires_at INTEGER NOT NULL)""")
@@ -56,17 +66,29 @@ def reserve(db: sqlite3.Connection, kind: str, owner: str = "") -> None:
     db.execute("INSERT INTO creation_events VALUES(?,?,?)", (kind, owner, now))
 
 
-MATCH_LIMIT = 20
+def match_limit(db: sqlite3.Connection) -> int | None:
+    # Managed workers skip initialization. An older store must remain readable
+    # without changing its schema while a release is serving games.
+    cursor = db.execute("SELECT * FROM site_controls WHERE singleton=1")
+    cursor.row_factory = sqlite3.Row
+    row = cursor.fetchone()
+    return row["match_limit"] if "match_limit" in row.keys() else None
+
+
+def occupied_slots(db: sqlite3.Connection) -> int:
+    # Dashboard activity excludes practice. Admission includes every occupied slot.
+    return db.execute(f"SELECT COUNT(*) {_OCCUPIED}").fetchone()[0]
 
 
 def require_match_capacity(connection: sqlite3.Connection) -> None:
     require_open(connection)
     # Paused games retain their slot so resuming can never oversubscribe the server.
+    limit = match_limit(connection) or MATCH_LIMIT
     full = connection.execute(
-        "SELECT 1 FROM games WHERE status IN ('active', 'paused') LIMIT 1 OFFSET ?",
-        (MATCH_LIMIT - 1,),
+        f"SELECT 1 {_OCCUPIED} LIMIT 1 OFFSET ?", (limit - 1,),
     ).fetchone()
     if full:
+        capacity = "The only match slot is" if limit == 1 else f"All {limit} match slots are"
         raise StoreConflict(
-            f"All {MATCH_LIMIT} match slots are in use. Try again when a match ends."
+            f"{capacity} in use. Try again when a slot opens."
         )

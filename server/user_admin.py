@@ -12,7 +12,7 @@ from pydantic import Field
 
 from .account_identities import cancel_account_attempts
 from .admin_matches import MATCH_CONTROLS, register_admin_match_routes
-from .site_controls import controls
+from .site_controls import MATCH_LIMIT, MAX_MATCH_LIMIT, controls, match_limit, occupied_slots
 from .deck_artwork import erase_account_artwork
 from .permissions import (
     BASIC_ROLE_ID, PERMISSIONS, PLAYER_PERMISSIONS, basic_permissions, bootstrap_admin,
@@ -23,6 +23,7 @@ from .store import ServerStore, StoreForbidden, require_session, token_hash, utc
 
 
 ACCOUNT_CONTROLS = {"admin.manage_roles", "account.read", "account.credentials", "account.delete"}
+MATCH_LIMIT_PERMISSIONS = ("admin.manage_roles", "account.read", "match.pause", "match.resume")
 
 
 class _Hub(Protocol):
@@ -36,6 +37,10 @@ class _Runtime(RequestRuntime, Protocol):
 class SiteControlEdit(StrictModel):
     control: Literal["closed", "frozen"]
     enabled: bool
+
+
+class MatchLimitEdit(StrictModel):
+    match_limit: int = Field(strict=True, ge=1, le=MAX_MATCH_LIMIT)
 
 
 class RoleEdit(StrictModel):
@@ -171,7 +176,15 @@ def admin_dashboard(request: Request, guest: dict = Depends(_guest), runtime: Re
         for permission in ("admin.manage_roles", "account.read"):
             _require(db, store, guest["guest_id"], permission, request)
         data = dashboard(db, request.app.state.runtime.settings.game_root)
-        data["controls"] = controls(db)
+        permissions = effective_permissions(db, store, guest["guest_id"])
+        limit = match_limit(db)
+        allowed = all(key in permissions for key in MATCH_LIMIT_PERMISSIONS)
+        data["controls"] = {
+            **controls(db), "match_limit": limit or MATCH_LIMIT, "slots_used": occupied_slots(db),
+            "can_edit_match_limit": allowed and limit is not None,
+        }
+        if allowed and limit is None:
+            data["controls"]["match_limit_upgrade_required"] = True
     return private_json(data)
 
 
@@ -192,6 +205,20 @@ def admin_analytics(
             if data is None:
                 raise HTTPException(404, "Player not found")
     return private_json(data)
+
+
+def set_match_limit(
+    body: MatchLimitEdit, request: Request, guest: dict = Depends(_guest), runtime: RequestRuntime = Depends(_runtime),
+) -> dict:
+    # Serialize with room creation and final admission. Existing games keep their slots.
+    store = runtime.store
+    with store._connection(write=True) as db:
+        for permission in MATCH_LIMIT_PERMISSIONS:
+            _require(db, store, guest["guest_id"], permission, request)
+        if match_limit(db) is None:
+            raise HTTPException(409, "Upgrade the server database before changing the game limit.")
+        db.execute("UPDATE site_controls SET match_limit=? WHERE singleton=1", (body.match_limit,))
+        return {"match_limit": match_limit(db)}
 
 
 async def site_controls(
@@ -411,6 +438,7 @@ def register_user_admin_routes(app: FastAPI) -> None:
     router.get("/dashboard")(admin_dashboard)
     router.get("/analytics")(admin_analytics)
     router.put("/site-controls", dependencies=[Depends(_csrf)])(site_controls)
+    router.put("/match-limit", dependencies=[Depends(_csrf)])(set_match_limit)
 
     router.get("")(_admin_overview)
     register_admin_match_routes(router)

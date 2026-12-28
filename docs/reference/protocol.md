@@ -99,6 +99,20 @@ Administrative role writes and account actions recheck the current credential
 and permission. Scoped match operations can return status to a moderator
 without granting any seat, spectator membership, or projected data.
 
+`GET /api/v1/admin/dashboard` includes `match_limit`, `slots_used` and
+`can_edit_match_limit` in `controls`. Slots include all active and paused
+games, including practice games omitted from the activity listing.
+`PUT /api/v1/admin/match-limit` accepts and returns `{"match_limit": 20}`
+with an integer from 1 through 2,147,483,647. It requires global
+`admin.manage_roles`, `account.read`, `match.pause` and `match.resume`.
+The limit defaults to 20 and persists across restarts. A change serializes
+with lobby creation and game admission. It leaves ongoing games, pauses and
+the site-wide start restriction unchanged.
+On a managed server with the earlier database schema, admission keeps the
+20-game default. Eligible administrators see `match_limit_upgrade_required`
+and a limit update returns HTTP 409 until the
+[offline upgrade](../operations/local-app.md#one-time-offline-migration-from-a-legacy-installation).
+
 `GET /api/v1/admin/matches` returns up to 60 recent active and paused games.
 `GET /api/v1/admin/matches/{game_id}` looks up one game and its effective
 moderation controls. Global `admin.manage_roles` and `account.read` together

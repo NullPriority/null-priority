@@ -15,7 +15,10 @@ type Activity = Omit<Usage, "tokens_per_turn"> & Settings & {
   kind: keyof typeof kinds; game_id: string | null; seat: string | null;
   label: string; at: string; matched: boolean;
 };
-type Controls = {closed: boolean; frozen: boolean};
+type Controls = {
+  closed: boolean; frozen: boolean; match_limit: number; slots_used: number; can_edit_match_limit: boolean;
+  match_limit_upgrade_required?: boolean;
+};
 type Dashboard = {
   controls?: Controls;
   ai_activity: Activity[];
@@ -238,7 +241,26 @@ function SiteControls({state, refresh}: {state: Controls; refresh: () => void}) 
   const [pending, setPending] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [message, setMessage] = useState("");
-  async function change(control: keyof Controls, enabled: boolean) {
+  const [draft, setDraft] = useState<string>();
+  const [saved, setSaved] = useState<number>();
+  const limit = Number(draft ?? state.match_limit);
+  const valid = Number.isInteger(limit) && limit > 0 && limit <= 2147483647;
+  async function saveLimit() {
+    if (pending || !valid || limit === state.match_limit) return;
+    setPending(true);
+    setMessage("");
+    try {
+      const result = await request<{match_limit: number}>("/api/v1/admin/match-limit", {
+        method: "PUT", body: JSON.stringify({match_limit: limit}),
+      });
+      setSaved(result.match_limit);
+      setDraft(undefined);
+      refresh();
+    } catch (e) {
+      setMessage(errorMessage(e, "Could not save the game limit."));
+    } finally { setPending(false); }
+  }
+  async function change(control: "closed" | "frozen", enabled: boolean) {
     if (control === "frozen" && enabled && !window.confirm("Pause all active matches and block starts and resumes?")) return;
     setPending(true);
     setMessage("");
@@ -252,16 +274,40 @@ function SiteControls({state, refresh}: {state: Controls; refresh: () => void}) 
       setMessage(errorMessage(e, "Could not update match controls."));
     } finally { setPending(false); }
   }
-  return <section className="admin-panel admin-site-controls" aria-label="Match controls" data-restricted={state.closed || state.frozen}>
+  const full = state.slots_used >= state.match_limit;
+  return <section className="admin-panel admin-site-controls" aria-label="Match controls" data-restricted={state.closed || state.frozen || full}>
     <div className="monitor-heading">
       <h3>Match controls</h3>
       <button type="button" className="secondary-button" aria-expanded={expanded} aria-controls="site-control-actions"
         onClick={() => setExpanded(value => !value)}>{expanded ? "Hide controls" : "Manage all matches"}</button>
     </div>
     <p role="status">{state.frozen ? "Emergency hold. Starts and resumes are blocked. Releasing the hold lets players resume manually."
-      : state.closed ? "New lobbies and starts are disabled. Existing matches can continue." : "Matches are open."}</p>
+      : state.closed ? "New lobbies and starts are disabled. Existing matches can continue."
+      : full ? "No slots available for new matches." : "Matches are open."}</p>
+    <p>{state.slots_used > state.match_limit
+      ? `${state.slots_used} games exceed the current limit of ${state.match_limit}.`
+      : `${state.slots_used} of ${state.match_limit} game slots in use.`} Active and paused games count, including practice games.</p>
     <div hidden={!expanded} id="site-control-actions">
-      <p>These changes affect every table on this server.</p>
+      {state.match_limit_upgrade_required && <p>Upgrade the server database to change the game limit.</p>}
+      {state.can_edit_match_limit && <form className="admin-match-limit" onSubmit={event => {
+        event.preventDefault();
+        void saveLimit();
+      }}>
+        <label htmlFor="match-limit">Maximum simultaneous games</label>
+        <input id="match-limit" type="number" min={1} max={2147483647} step={1} required inputMode="numeric"
+          aria-describedby="match-limit-help" aria-invalid={!valid} disabled={pending}
+          value={draft ?? state.match_limit} onChange={event => {
+            setDraft(event.target.value);
+            setMessage("");
+            setSaved(undefined);
+          }}/>
+        <button type="submit" className="secondary-button"
+          disabled={pending || !valid || limit === state.match_limit}>Save limit</button>
+        <p id="match-limit-help">{!valid ? "Enter a whole number from 1 to 2,147,483,647."
+          : "Existing games continue. Hosts need an available slot to create a lobby or start a game."}</p>
+        {saved === state.match_limit && <p role="status">Game limit saved.</p>}
+      </form>}
+      <p>These controls affect every table on this server.</p>
       <div className="admin-actions">
         <button type="button" className="secondary-button" disabled={pending} onClick={() => void change("closed", !state.closed)}>
           {state.closed ? "Lift start restriction" : "Disable new matches"}</button>

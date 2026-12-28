@@ -168,7 +168,8 @@ test("@browser-lifecycle dashboard restricts access and compares measured and es
       case "/api/v1/admin/dashboard":
         requests++;
         if (requests === 2) return route.fulfill({status:403,json:{}});
-        return send({as_of:at,online_window_seconds:90,controls:{closed:false,frozen:false},
+        return send({as_of:at,online_window_seconds:90,
+          controls:{closed:false,frozen:false,match_limit:20,slots_used:1,can_edit_match_limit:false},
           totals:{accounts:2,online:1,active:1,paused:0,lobbies:1,completed_24h:2,aborted_24h:0},
           users:[{name:"Ellis",last_login:at,last_seen:at,online:true},{name:"Jordan",last_login:null,last_seen:null,online:false}],
           games:[{id:"livegame",format:"Commander",seats:4,status:"active",revision:30,updated_at:at,ai_seats:3}],
@@ -193,12 +194,14 @@ test("@browser-lifecycle dashboard restricts access and compares measured and es
   await expect(monitor.getByText("Ellis")).toBeVisible();
   const navigation = page.getByRole("navigation", {name:"Administration"});
   await expect(navigation.getByRole("link", { name:"People" })).toBeVisible();
-  await expect(navigation.getByRole("link", { name:"Games" })).toHaveCount(0);
+  await expect(navigation.getByRole("link", { name:"Games", exact:true })).toHaveAttribute("href", "#/admin/matches");
   const controls = monitor.getByRole("region", {name:"Match controls"});
   const pause = controls.getByRole("button", {name:"Pause all matches"});
   await expect(pause).toBeHidden();
   await controls.getByRole("button", {name:"Manage all matches"}).click();
   await expect(pause).toBeVisible();
+  await expect(controls.getByText(/1 of 20 game slots in use/)).toBeVisible();
+  await expect(controls.getByRole("spinbutton", {name:"Maximum simultaneous games"})).toHaveCount(0);
   await controls.getByRole("button", {name:"Hide controls"}).click();
   await expect(pause).toBeHidden();
   await monitor.getByLabel("Online only").check();
@@ -237,6 +240,68 @@ test("@browser-lifecycle dashboard restricts access and compares measured and es
   await usage.getByRole("button",{name:"Refresh"}).click();
   await expect(usage.getByRole("alert")).toBeVisible();
   await expect(usage.getByText("Codex model")).toHaveCount(0);
+});
+
+test("@browser-lifecycle dashboard edits game capacity without pausing matches", async ({ page }) => {
+  const guest = {guest_id:"e".repeat(32), display_name:"Operator", expires_at:"2099-01-01"};
+  const writes: unknown[] = [];
+  let limit = 20;
+  await page.route("**/api/v1/**", route => {
+    const send = (json: object) => route.fulfill({json});
+    const request = route.request();
+    switch (new URL(request.url()).pathname) {
+      case "/api/v1/system": return send({card_data:{ready:true}});
+      case "/api/v1/me": return send({guest});
+      case "/api/v1/me/permissions":
+        return send({permissions:["admin.manage_roles","account.read","match.pause","match.resume"], has_match_roles:false});
+      case "/api/v1/admin/dashboard":
+        return send({as_of:"2026-12-10T11:45:00Z",online_window_seconds:90,
+          controls:{closed:false,frozen:false,match_limit:limit,slots_used:3,can_edit_match_limit:true},
+          totals:{accounts:1,online:1,active:1,paused:1,lobbies:0,completed_24h:0,aborted_24h:0},
+          users:[],games:[],lobbies:[],ai_activity:[],usage:[],benchmark:"Sample benchmark"});
+      case "/api/v1/admin/match-limit":
+        expect(request.method()).toBe("PUT");
+        writes.push(request.postDataJSON());
+        if (writes.length === 1) return route.fulfill({status:403,json:{detail:"Permission revoked"}});
+        limit = request.postDataJSON().match_limit;
+        return send({match_limit:limit});
+      case "/api/v1/admin/site-controls":
+        throw new Error("Editing capacity must leave the emergency controls alone.");
+      default: return send({decks:[],preferences:{}});
+    }
+  });
+  await page.goto("/#/admin/dashboard");
+  const panel = page.getByRole("region", {name:"Match controls"});
+  const open = panel.getByRole("button", {name:"Manage all matches"});
+  await open.click();
+  const input = panel.getByRole("spinbutton", {name:"Maximum simultaneous games"});
+  const save = panel.getByRole("button", {name:"Save limit"});
+  await expect(input).toHaveValue("20");
+  await expect(save).toBeDisabled();
+  for (const invalid of ["", "0", "-1", "2.5", "2147483648"]) {
+    await input.fill(invalid);
+    await expect(save).toBeDisabled();
+  }
+  expect(writes).toHaveLength(0);
+  await input.fill("2");
+  await save.click();
+  await expect(panel.getByRole("alert")).toBeVisible();
+  await expect(panel.getByText(/3 of 20 game slots in use/)).toBeVisible();
+  await expect(input).toHaveValue("2");
+  await input.press("Enter");
+  await expect(panel.getByText("Game limit saved.")).toBeVisible();
+  await expect(panel.getByText(/3 games exceed the current limit of 2/)).toBeVisible();
+  await expect(panel.getByText("No slots available for new matches.")).toBeVisible();
+  await page.reload();
+  await open.click();
+  await expect(input).toHaveValue("2");
+  await page.setViewportSize({width:390,height:790});
+  await input.fill("35");
+  await save.click();
+  await expect(panel.getByText(/3 of 35 game slots in use/)).toBeVisible();
+  await expect(panel.getByText("Matches are open.")).toBeVisible();
+  expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  expect(writes).toEqual([{match_limit:2}, {match_limit:2}, {match_limit:35}]);
 });
 
 test("@browser-lifecycle admin activity opens exact accounts and persists analytics widgets", async ({ page }) => {
