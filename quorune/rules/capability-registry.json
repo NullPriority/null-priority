@@ -294,7 +294,7 @@
       "mechanic_id": "vanishing"
     }
   ],
-  "capability_count": 4436,
+  "capability_count": 4437,
   "effective_date": "2026-11-06",
   "format": "sharded-v1",
   "profiles": [
@@ -314,11 +314,11 @@
       "sha256": "1970af9329df14f29236d36277b7cd041b94c2f78c9c4d5c1eaaf2707cc0559f"
     },
     {
-      "count": 887,
+      "count": 888,
       "first_id": "continuous.characteristics.station_symbols",
       "last_id": "permanent.destroy.chosen_creature_type_set",
       "path": "capability-registry-shards/shard-01.json",
-      "sha256": "4ddef152b4c75513fc9a4d743c1ccc00262d9ad678de4e17ce896c3b26a8aaa7"
+      "sha256": "029ede083b8f917165ae1658b78efa709bedfc4c7cab455cc7fec2b285933188"
     },
     {
       "count": 887,

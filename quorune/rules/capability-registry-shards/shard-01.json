@@ -49466,6 +49466,84 @@
     {
       "applicability": {
         "exclusions": [
+          "Target-linked, cross-result or ambiguous references and triggered recipients other than the source",
+          "Simultaneous or multiple permanents, arbitrary repeat counts, replacement Explore, optional scope or other clauses",
+          "No permission for repeated Explore from the single-action or generic sequence capabilities alone"
+        ],
+        "inputs": [
+          "One battlefield permanent.enter.self trigger with no targets or conditions",
+          "Two ordered ordinary Explore instructions each bound directly to $source and $source.controller"
+        ],
+        "outputs": [
+          "Two independent reveal and completion actions with a live second library read",
+          "Current or last controller, original incarnation checks and exact replay at either choice"
+        ],
+        "summary": "Exactly two consecutive source Explore instructions on one untargeted self-entry trigger. Both source pronouns bind independently to the same original trigger object. The second reads the library after the first action completes. The pair requires this separate authority in addition to the two existing owners."
+      },
+      "blockers": [],
+      "dependencies": [
+        "keyword_action.explore.single",
+        "resolution.effect_sequence.fixed_clauses"
+      ],
+      "dependency_fail_closed_rationale": "A source-bound pair requires both typed singleton and fixed-sequence authority. Removing the pair from a registered program must deny strict binding while leaving single Explore intact.",
+      "dependency_fail_closed_status": "passed",
+      "id": "keyword_action.explore.ordered_source_pair",
+      "implementation_components": [
+        "quorune.compiler.explore_templates.single_explore_effect_template",
+        "quorune.rules.fixed_effect_clause_shapes.fixed_effect_clause_sequence_node_capabilities",
+        "quorune.rules.fixed_effect_clause_shapes.ordered_explore_runtime_dependencies",
+        "quorune.semantic_choices.library_and_hand.ExploreChoiceHandler",
+        "quorune.semantic_runtime.explore.commit_explore_completion"
+      ],
+      "implementation_mutation_rationale": "tests.test_source_explore_composition.SourceExploreCompositionTests.test_ordered_explore_pair_rejects_mutated_or_unowned_programs",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_ordered_entry_explores_read_the_live_top_and_complete_before_priority"
+      ],
+      "multiplayer_tests": [
+        "test_ordered_entry_explores_read_the_live_top_and_complete_before_priority"
+      ],
+      "negative_tests": [
+        "test_ordered_explore_pair_rejects_mutated_or_unowned_programs",
+        "test_ordered_explore_pair_requires_verified_authority"
+      ],
+      "official_rules": [
+        "113.7a",
+        "603.6a",
+        "608.2c",
+        "701.44",
+        "701.44a",
+        "701.44b",
+        "701.44c"
+      ],
+      "positive_tests": [
+        "test_ordered_explores_require_a_bound_source_and_one_complete_trigger"
+      ],
+      "privacy_tests": [
+        "test_ordered_entry_explores_read_the_live_top_and_complete_before_priority"
+      ],
+      "replay_tests": [
+        "test_ordered_entry_explores_read_the_live_top_and_complete_before_priority"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "simultaneous multi-permanent Explore under CR 701.44d",
           "explores twice or repeated Explore",
           "Explore replacement effects",
