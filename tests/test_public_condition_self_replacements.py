@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from inherited_composition_fixture import SelectedCatalogFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -35,6 +36,7 @@ NAMES=('Brimstone Volley','Cabal Ritual','Cackling Flames',"Chandra's Triumph",'
 
 class PublicConditionSelfReplacementTests(unittest.TestCase):
     register_fixture_cards_on_add=True
+    use_selected_catalog = SelectedCatalogFixture.use_selected_catalog
     session=controls.BandingRuntimeTests.session
     add=controls.BandingRuntimeTests.add
     prepare=controls.BandingRuntimeTests.prepare
@@ -382,6 +384,88 @@ class PublicConditionSelfReplacementTests(unittest.TestCase):
             self.assertEqual(45 if mode=='power' else 40,s.state.players['A'].life)
             self.assertEqual(40 if mode=='power' else 38,s.state.players['B'].life)
             self.private_replay(s,private)
+
+    def test_damage_replaced_by_destruction_keeps_one_creature_and_the_original_source(self):
+        from quorune.card_programs import bind_card_program_runtime
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.semantics import SemanticRegistry
+
+        self.use_selected_catalog()
+        card = self.db.lookup("Dark Temper", fuzzy=False)
+        self.assertEqual("3a0ea41e-b4f5-4aa1-9f7a-158485313c64", card.oracle_id)
+        self.assertEqual(("Instant", "{2}{R}"), (card.type_line, card.mana_cost))
+        self.assertEqual(2, len(self.db.rulings(card)))
+        ir, node = self.wrapper(card.name)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertFalse(ir.material_residuals)
+        self.assertEqual((0, len(card.oracle_text)), (node.span.start, node.span.end))
+        self.assertIn(TARGET, node.capability_dependencies)
+        wrapper, = node.effects
+        self.assertEqual(8, wrapper["schema_version"])
+        self.assertEqual(node.target_schema, wrapper["target_binding"])
+        self.assertEqual(["creature"], node.target_schema["types_any"])
+        destroy, = wrapper["effects"]
+        damage, = wrapper["otherwise_effects"]
+        self.assertEqual({"op": "destroy", "card": "$target.0"}, destroy)
+        self.assertEqual(("damage", "$source", "$target.0", 2),
+                         (damage["op"], damage["source"], damage["target"], damage["amount"]))
+        program = compile_best_available_card_program(
+            self.db, card, semantic_registry=SemanticRegistry(), capability_registry=self.registry,
+            capability_profile="commander_review",
+        )
+        binding = bind_card_program_runtime(program, capability_registry=self.registry, profile="commander_review")
+        self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+        self.assertEqual("capability_closed", binding["trust_basis"])
+        for old, new in (("Dark Temper deals", "Another Spell deals"), ("target creature", "any target"),
+                         ("destroy the creature", "destroy another target creature")):
+            altered = replace(card, oracle_text=card.oracle_text.replace(old, new))
+            self.assertNotEqual(card.oracle_text, altered.oracle_text)
+            rejected = compile_oracle_card(altered, capability_registry=self.registry, capability_profile="commander_review")
+            self.assertNotEqual("exact", rejected.status)
+
+    def test_damage_or_destruction_checks_black_permanents_when_the_spell_resolves(self):
+        self.use_selected_catalog()
+        cases = (
+            ("opponent", "Hill Giant", "battlefield", 2),
+            ("controller", "Hill Giant", "graveyard", 0),
+            ("enchantment", "Hill Giant", "graveyard", 0),
+            ("controller", "Darksteel Myr", "battlefield", 0),
+            ("bounce_black", "Hill Giant", "battlefield", 2),
+            ("bounce_target", "Hill Giant", "hand", 0),
+        )
+        for index, (mode, name, destination, damage) in enumerate(cases):
+            with self.subTest(mode=mode, target=name):
+                game = self.session(787300 + index)
+                self.assertIs(game.engine.card_db, self.db)
+                spell = self.add(game.engine, "Dark Temper", zone="hand")
+                victim = self.add(game.engine, name, seat="B")
+                protected = self.add(game.engine, "Silver Knight", seat="B")
+                black_name = "Phyrexian Arena" if mode == "enchantment" else "Walking Corpse"
+                black = self.add(game.engine, black_name, seat="C" if mode == "opponent" else "A")
+                hidden = self.add(game.engine, "Grizzly Bears", seat="C", zone="hand", ref="hidden-response")
+                if mode.startswith("bounce"):
+                    response = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+                    game.state.players["B"].mana_pool["U"] = 1
+                self.prepare(game, actor="A", active="A", mana={"C": 2, "R": 1})
+                self.checkpoint(game)
+                self.priority(game, "A")
+                for ref in ("B", protected.ref):
+                    self.reject(game, {"action_id": "cast:" + spell.ref, "targets": [ref], "pay": "auto"}, "A")
+                self.cast(game, spell, [victim.ref])
+                self.assertEqual("battlefield", game.state.cards[victim.object_id].zone)
+                self.assertEqual(0, game.state.cards[victim.object_id].marked_damage)
+                if mode.startswith("bounce"):
+                    moved = black if mode == "bounce_black" else victim
+                    self.cast(game, response, [moved.ref], seat="B")
+                game = self.replay(game, load=True)
+                self.assertIs(game.engine.card_db, self.db)
+                self.assertIsNone(self.resolve(game))
+                current = game.state.cards[victim.object_id]
+                self.assertEqual((destination, damage), (current.zone, current.marked_damage))
+                self.assertEqual("hand" if mode == "bounce_black" else "battlefield", game.state.cards[black.object_id].zone)
+                self.assertEqual("battlefield", game.state.cards[protected.object_id].zone)
+                self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+                self.private_replay(game, hidden)
 
     def test_wrong_target_and_departed_target_never_execute_either_damage_branch(self):
         s=self.start(787240);self.graveyard(s,['Generic Bound Plains']*7)

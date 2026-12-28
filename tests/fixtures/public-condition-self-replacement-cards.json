@@ -4,6 +4,50 @@
   "source": "Pinned public self-replacement originals with complete canonical rulings and clearly constructed typed public-target controls.",
   "cards": [
     {
+      "oracle_id": "3a0ea41e-b4f5-4aa1-9f7a-158485313c64",
+      "name": "Dark Temper",
+      "mana_cost": "{2}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Dark Temper deals 2 damage to target creature. If you control a black permanent, destroy the creature instead.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "colors": ["R"],
+      "color_identity": ["R"],
+      "keywords": [],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2009-02-06",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "faces": [],
+      "cmc": 3.0
+    },
+    {
       "oracle_id": "d12e374d-ed09-4d5e-bb7a-6c7d9ea80a1e",
       "name": "Brimstone Volley",
       "mana_cost": "{2}{R}",
@@ -1542,6 +1586,18 @@
     {"fixture_card": "Mountain"}
   ],
   "rulings": [
+    {
+      "oracle_id": "3a0ea41e-b4f5-4aa1-9f7a-158485313c64",
+      "published_at": "2009-02-01",
+      "source": "wotc",
+      "comment": "Dark Temper has a self-replacement effect, which applies before other prevention or replacement effects would. If you control a black permanent as Dark Temper resolves, it doesn’t deal damage at all (so damage prevention or redirection effects would have no effect); it simply destroys the targeted creature."
+    },
+    {
+      "oracle_id": "3a0ea41e-b4f5-4aa1-9f7a-158485313c64",
+      "published_at": "2009-02-01",
+      "source": "wotc",
+      "comment": "This checks the colors of permanents you control as it resolves."
+    },
     {
       "oracle_id": "c0cc881c-b63b-44dd-8157-67680c65fc3d",
       "published_at": "2019-05-03",
