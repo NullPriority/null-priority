@@ -1,6 +1,103 @@
 {
   "cards": [
     {
+      "cmc": 3,
+      "color_identity": [
+        "B",
+        "U"
+      ],
+      "colors": [
+        "B"
+      ],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{2}{B}",
+      "name": "Phyrexian Infiltrator",
+      "oracle_id": "f444a0f8-32d8-4748-af58-51a1a8ed72b4",
+      "oracle_text": "{2}{U}{U}: Exchange control of this creature and target creature. (This effect lasts indefinitely.)",
+      "power": "2",
+      "produced_mana": [],
+      "released_at": "2000-10-02",
+      "toughness": "2",
+      "type_line": "Creature — Phyrexian Minion"
+    },
+    {
+      "cmc": 3,
+      "color_identity": [
+        "U"
+      ],
+      "colors": [
+        "U"
+      ],
+      "defense": null,
+      "keywords": [
+        "Scry"
+      ],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{2}{U}",
+      "name": "Eyes Everywhere",
+      "oracle_id": "7d0a1ae5-cd93-4789-9666-fc7bbbc6b613",
+      "oracle_text": "At the beginning of your upkeep, scry 1.\n{5}{U}: Exchange control of this enchantment and target nonland permanent. Activate only as a sorcery.",
+      "power": null,
+      "produced_mana": [],
+      "released_at": "2019-01-25",
+      "toughness": null,
+      "type_line": "Enchantment"
+    },
+    {
       "cmc": 3.0,
       "color_identity": [
         "U"
@@ -332,6 +429,36 @@
   ],
   "fixture_kind": "public_exact-list_card_data",
   "rulings": [
+    {
+      "oracle_id": "f444a0f8-32d8-4748-af58-51a1a8ed72b4",
+      "published_at": "2004-10-04",
+      "source": "wotc",
+      "comment": "There is no effect if the same player controls both creatures when it resolves."
+    },
+    {
+      "oracle_id": "f444a0f8-32d8-4748-af58-51a1a8ed72b4",
+      "published_at": "2004-10-04",
+      "source": "wotc",
+      "comment": "It is possible to activate this ability in response to itself and generate some odd combinations. For example, if you control this card and another creature, you can use this card’s ability and target the creature you control. You can then use this card’s ability again and target a creature your opponent controls. The second usage resolves first and you get your opponent’s creature in exchange for this one. The first usage then resolves and swaps your other creature for the Infiltrator so you get it back. The net effect is that you can swap any creature you have for any of theirs if you can pay this ability twice. Note that your opponent does get the chance to use the Infiltrator if they have the mana in between your two usages and can mess you up."
+    },
+    {
+      "oracle_id": "7d0a1ae5-cd93-4789-9666-fc7bbbc6b613",
+      "published_at": "2019-01-25",
+      "source": "wotc",
+      "comment": "In a multiplayer game, if a player leaves the game, all cards that player owns leave as well. If you leave the game, the effect giving you control of the target nonland permanent ends."
+    },
+    {
+      "oracle_id": "7d0a1ae5-cd93-4789-9666-fc7bbbc6b613",
+      "published_at": "2019-01-25",
+      "source": "wotc",
+      "comment": "The effect of Eyes Everywhere’s last ability lasts indefinitely. It doesn’t wear off during the cleanup step, and it doesn’t expire if Eyes Everywhere leaves the battlefield."
+    },
+    {
+      "oracle_id": "7d0a1ae5-cd93-4789-9666-fc7bbbc6b613",
+      "published_at": "2019-01-25",
+      "source": "wotc",
+      "comment": "As Eyes Everywhere’s last ability resolves, Eyes Everywhere must be on the battlefield and the target nonland permanent must be a legal target. If either of these things isn’t true, the ability does nothing."
+    },
     {
       "comment": "If either land becomes an illegal target (or leaves the battlefield) before the ability resolves, the exchange won't happen. There's no way for you to gain a land without losing another one in the process.",
       "oracle_id": "3f85b92d-7212-4fc7-a5e8-6350e1acfdd3",
