@@ -236,16 +236,13 @@ class ReplacementFamilyWave6Tests(unittest.TestCase):
                         if eff.source_id == outpost.ref
                         and any(
                             getattr(op, "field", None) == ENTRY_LAND_SACRIFICE_FIELD
-                            and op.value != "decline"
+                            and not isinstance(op.value, str)
                             for op in eff.operations
                         )
                     )
-                    prepared = sr_zone_replacements._prepare_zone_change_snapshot(
-                        snap,
-                        selections=(sac_effect.effect_id,),
-                        host=session.engine,
-                    )
+                    prepared = sr_zone_replacements._prepare_zone_change_snapshot(snap, host=session.engine)
                     plan = prepared[outpost.object_id]
+                    self.assertEqual(sac_effect.effect_id, plan.journal[0].effect_id)
                     self.assertIsNotNone(plan.entry_basic_land_sacrifice)
                     self.assertEqual(plan.entry_basic_land_sacrifice.object_id, plains.object_id)
                     self.assertIs(plan.entry_basic_land_sacrifice.transition_kind, ZoneTransitionKind.SACRIFICE)
@@ -291,6 +288,7 @@ class ReplacementFamilyWave6Tests(unittest.TestCase):
                     prepare_fixture_main_phase(session_live, "A")
                     _register_program(session_live, self.db, "Kjeldoran Outpost", bound_programs)
                     plains_live = add_fixture_permanent(session_live.engine, self.db, seat="A", name="Plains", ref="pl_2")
+                    plains_live.tapped = True  # No untapped restriction for the Plains.
                     outpost_live = _add_card_in_zone(session_live, self.db, "Kjeldoran Outpost", owner="A", zone="hand", ref="KO2")
                     snap_live = sr_zone_replacements.capture_zone_change_replacement_snapshot(
                         session_live.engine,
@@ -301,24 +299,24 @@ class ReplacementFamilyWave6Tests(unittest.TestCase):
                         if eff.source_id == outpost_live.ref
                         and any(
                             getattr(op, "field", None) == ENTRY_LAND_SACRIFICE_FIELD
-                            and op.value != "decline"
+                            and not isinstance(op.value, str)
                             for op in eff.operations
                         )
                     )
+                    self.assertFalse(sac_live.optional)
                     moved = session_live.engine.move_card(
                         outpost_live.object_id,
                         "battlefield",
                         reason="play-outpost",
-                        replacement_selections=(sac_live.effect_id,),
                     )
                     self.assertEqual(moved.zone, "battlefield")
                     self.assertEqual(session_live.engine.state.cards[plains_live.object_id].zone, "graveyard")
 
-                    # 3. Decline option sends Outpost to graveyard and leaves Plains untouched.
+                    # 3. Only an impossible payment redirects Outpost. An opponent's Plains is unavailable.
                     session_dec = _make_session(self, seed=103)
                     prepare_fixture_main_phase(session_dec, "A")
                     _register_program(session_dec, self.db, "Kjeldoran Outpost", bound_programs)
-                    plains_dec = add_fixture_permanent(session_dec.engine, self.db, seat="A", name="Plains", ref="pl_3")
+                    plains_dec = add_fixture_permanent(session_dec.engine, self.db, seat="B", name="Plains", ref="pl_3")
                     outpost_dec = _add_card_in_zone(session_dec, self.db, "Kjeldoran Outpost", owner="A", zone="hand", ref="KO3")
                     snap_dec = sr_zone_replacements.capture_zone_change_replacement_snapshot(
                         session_dec.engine,
@@ -328,16 +326,15 @@ class ReplacementFamilyWave6Tests(unittest.TestCase):
                         eff for eff in snap_dec.effects
                         if eff.source_id == outpost_dec.ref
                         and any(
-                            getattr(op, "field", None) == ENTRY_LAND_SACRIFICE_FIELD
-                            and op.value == "decline"
+                            getattr(op, "field", None) == "destination" and op.value == "graveyard"
                             for op in eff.operations
                         )
                     )
+                    self.assertFalse(decl_dec.optional)
                     moved_dec = session_dec.engine.move_card(
                         outpost_dec.object_id,
                         "battlefield",
-                        reason="play-outpost-decline",
-                        replacement_selections=(decl_dec.effect_id,),
+                        reason="play-outpost-without-plains",
                     )
                     self.assertEqual(moved_dec.zone, "graveyard")
                     self.assertEqual(session_dec.engine.state.cards[plains_dec.object_id].zone, "battlefield")

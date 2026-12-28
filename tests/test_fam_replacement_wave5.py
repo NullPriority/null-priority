@@ -173,13 +173,14 @@ class ReplacementFamilyWave5Tests(SelectedCatalogFixture, unittest.TestCase):
     def test_land_play_sacrifices_only_the_untapped_matching_land_or_redirects_entry(self):
         self.use_selected_catalog()
         for name, _, subtype, color in UNTAPPED_LANDS:
-            for mode in ("pay", "decline", "absent"):
+            for mode in ("forced", "choose", "absent"):
                 with self.subTest(name=name, mode=mode):
                     game = self.session(6141219)
                     game.state.config.semantic_policy = "trusted_only"
                     land = self.add(game.engine, name, zone="hand", ref="incoming-land")
                     paid = self.add(game.engine, "Volcanic Island", ref="eligible-dual")
                     paid.tapped = mode == "absent"
+                    alternate = self.add(game.engine, subtype, ref="eligible-basic") if mode == "choose" else None
                     tapped = self.add(game.engine, subtype, ref="tapped-basic")
                     tapped.tapped = True
                     wrong = self.add(game.engine, "Mountain" if color == "U" else "Island", ref="wrong-basic")
@@ -190,26 +191,29 @@ class ReplacementFamilyWave5Tests(SelectedCatalogFixture, unittest.TestCase):
                     play = {"action_id": f"play-land:{land.ref}"}
                     self._deny(game, "B", play)
                     scenario.accepted_action(self, game.act, "pilot:A", play)
-                    if mode != "absent":
+                    if alternate is not None:
                         self.assertEqual("replacement.order", game.state.pending_decision.kind)
                         options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
                         self.assertEqual(2, len(options))
                         sacrifice, = [row for row in options if paid.ref in row["label"]]
-                        decline, = [row for row in options if "Decline" in row["label"]]
+                        self.assertTrue(any(alternate.ref in row["label"] for row in options))
+                        self.assertFalse(any(row.get("decline") or "Decline" in row["label"] for row in options))
                         self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
                         self.assertEqual("hand", game.state.cards[land.object_id].zone)
                         self.assertEqual("battlefield", game.state.cards[paid.object_id].zone)
-                        choice = sacrifice if mode == "pay" else decline
-                        command = {"action_id": "choose", "replacement": choice["id"]}
+                        command = {"action_id": "choose", "replacement": sacrifice["id"]}
                         self._deny(game, "B", command)
+                        self._deny(game, "A", {**command, "replacement": sacrifice["id"].rsplit(":", 2)[0] + ":decline"})
+                        self._deny(game, "A", {**command, "replacement": "decline:" + sacrifice["id"]})
                         self._deny(game, "A", {**command, "replacement": "stale-selection"})
                         game = self.replay(game, load=True)
                         scenario.accepted_action(self, game.act, "pilot:A", command)
-                    self.assertEqual("battlefield" if mode == "pay" else "graveyard", game.state.cards[land.object_id].zone)
-                    self.assertEqual("graveyard" if mode == "pay" else "battlefield", game.state.cards[paid.object_id].zone)
+                        self.assertEqual("battlefield", game.state.cards[alternate.object_id].zone)
+                    self.assertEqual("graveyard" if mode == "absent" else "battlefield", game.state.cards[land.object_id].zone)
+                    self.assertEqual("battlefield" if mode == "absent" else "graveyard", game.state.cards[paid.object_id].zone)
                     for untouched in (wrong, other, tapped, phased):
                         self.assertEqual("battlefield", game.state.cards[untouched.object_id].zone)
-                    if mode == "pay":
+                    if mode != "absent":
                         entered = game.state.cards[land.object_id]
                         self.assertFalse(entered.tapped)
                         action = self._activation(game, "A", entered, mana=True)
@@ -227,6 +231,7 @@ class ReplacementFamilyWave5Tests(SelectedCatalogFixture, unittest.TestCase):
                 atlas.acquired_control_turn_count = -1
                 land = self.add(game.engine, name, zone="hand", ref="private-entrant")
                 paid = self.add(game.engine, subtype, ref="atlas-payment")
+                alternate = self.add(game.engine, subtype, ref="atlas-alternate")
                 scenario.prepare_checkpoint(self, game, land, atlas)
                 offer = self._activation(game, "A", atlas)
                 scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
@@ -237,6 +242,8 @@ class ReplacementFamilyWave5Tests(SelectedCatalogFixture, unittest.TestCase):
                 scenario.accepted_action(self, game.act, "pilot:A", choose_land)
                 self.assertEqual("replacement.order", self.resolve(game).kind)
                 options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+                self.assertEqual(2, len(options))
+                self.assertFalse(any(row.get("decline") or "Decline" in row["label"] for row in options))
                 pay, = [row for row in options if paid.ref in row["label"]]
                 self.assertEqual("battlefield", game.state.cards[paid.object_id].zone)
                 self.assertEqual("hand", game.state.cards[land.object_id].zone)
@@ -244,6 +251,7 @@ class ReplacementFamilyWave5Tests(SelectedCatalogFixture, unittest.TestCase):
                 scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "replacement": pay["id"]})
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual("graveyard", game.state.cards[paid.object_id].zone)
+                self.assertEqual("battlefield", game.state.cards[alternate.object_id].zone)
                 self.assertEqual("battlefield", game.state.cards[land.object_id].zone)
                 self.assertFalse(any(event.code == "land.play" for event in game.state.events))
                 self.replay(game, load=True)
@@ -265,7 +273,8 @@ class ReplacementFamilyWave5Tests(SelectedCatalogFixture, unittest.TestCase):
                 changes = ((land.object_id, "battlefield"),)
                 snapshot = sr_zone_replacements.capture_zone_change_replacement_snapshot(host, changes)
                 effect, = [e for e in snapshot.effects if arbor.ref in (e.label or "")]
-                prepared = sr_zone_replacements._prepare_zone_change_snapshot(snapshot, selections=(effect.effect_id,), host=host)
+                prepared = sr_zone_replacements._prepare_zone_change_snapshot(snapshot, host=host)
+                self.assertEqual(effect.effect_id, prepared[land.object_id].journal[0].effect_id)
                 choice = paid_sacrifice_selection(prepared[land.object_id].event)
                 self.assertEqual((arbor.object_id, subtype.casefold(), True),
                                  (choice.object_id, choice.subtype, choice.requires_untapped))
@@ -290,6 +299,62 @@ class ReplacementFamilyWave5Tests(SelectedCatalogFixture, unittest.TestCase):
                 with self.assertRaises(GameRuleError):
                     expand()
                 self.assertEqual("graveyard", game.state.cards[land.object_id].zone)
+
+    def test_simultaneous_entrants_reserve_a_shared_dual_once_and_redirect_the_unpaid_land(self):
+        from quorune.replacement import ReplacementChoiceRequired
+
+        self.use_selected_catalog()
+        for first in (0, 1):
+            with self.subTest(first=first):
+                game = self.session(6141228 + first)
+                lands = [self.add(game.engine, row[0], zone="graveyard", ref=f"enter-{i}")
+                         for i, row in enumerate(UNTAPPED_LANDS)]
+                dual = self.add(game.engine, "Volcanic Island", ref="shared-dual")
+                scenario.prepare_checkpoint(self, game, *lands)
+                changes = tuple((land.object_id, "battlefield") for land in lands)
+                snapshot = sr_zone_replacements.capture_zone_change_replacement_snapshot(game.engine, changes)
+                with self.assertRaises(ReplacementChoiceRequired) as needed:
+                    sr_zone_replacements._prepare_zone_change_snapshot(snapshot, host=game.engine)
+                pending = needed.exception.pending
+                self.assertEqual(2, len(pending.event_order_options))
+                choices = {choice.event.payload["object_ref"]: (event_id, choice)
+                           for event_id, choice in pending.event_choices}
+                winner, other = lands[first], lands[1 - first]
+                event_id, choice = choices[winner.ref]
+                payment, = choice.options
+                self.assertIn(dual.ref, payment)
+                self.assertFalse(choice.optional_options)
+                unavailable, = [effect.effect_id for effect in snapshot.effects
+                                if effect.source_id == winner.ref and effect.effect_id.endswith(":unavailable")]
+                with self.assertRaisesRegex(ValueError, "stale or unavailable"):
+                    sr_zone_replacements._prepare_zone_change_snapshot(
+                        snapshot, host=game.engine, selections=({"event_id": event_id, "effect_id": unavailable},),
+                    )
+                prepared = sr_zone_replacements._prepare_zone_change_snapshot(
+                    snapshot, host=game.engine, selections=({"event_id": event_id, "effect_id": payment},),
+                )
+                self.assertEqual("battlefield", prepared[winner.object_id].event.payload["destination"])
+                self.assertEqual(dual.object_id, prepared[winner.object_id].entry_basic_land_sacrifice.object_id)
+                self.assertEqual("graveyard", prepared[other.object_id].event.payload["destination"])
+                self.assertIsNone(prepared[other.object_id].entry_basic_land_sacrifice)
+                self.assertEqual("battlefield", game.state.cards[dual.object_id].zone)
+
+                # A land already leaving in the original batch cannot be used as a payment.
+                leaving = ((winner.object_id, "battlefield"), (dual.object_id, "hand"))
+                snapshot = sr_zone_replacements.capture_zone_change_replacement_snapshot(game.engine, leaving)
+                prepared = sr_zone_replacements._prepare_zone_change_snapshot(snapshot, host=game.engine)
+                self.assertEqual("graveyard", prepared[winner.object_id].event.payload["destination"])
+                self.assertIsNone(prepared[winner.object_id].entry_basic_land_sacrifice)
+                self.assertEqual("hand", prepared[dual.object_id].event.payload["destination"])
+
+                # If another payment remains, the second entry must use it instead of redirecting.
+                basic = self.add(game.engine, UNTAPPED_LANDS[1 - first][2], ref="remaining-payment")
+                snapshot = sr_zone_replacements.capture_zone_change_replacement_snapshot(game.engine, changes)
+                prepared = sr_zone_replacements._prepare_zone_change_snapshot(
+                    snapshot, host=game.engine, selections=({"event_id": event_id, "effect_id": payment},),
+                )
+                self.assertEqual(dual.object_id, prepared[winner.object_id].entry_basic_land_sacrifice.object_id)
+                self.assertEqual(basic.object_id, prepared[other.object_id].entry_basic_land_sacrifice.object_id)
 
     def test_same_type_bonus_offers_both_outputs_of_the_mana_ability(self):
         from quorune.choice_forms import build_action_form
@@ -470,12 +535,16 @@ class ReplacementFamilyWave5Tests(SelectedCatalogFixture, unittest.TestCase):
             is_card_object=True, transition_kind=ZoneTransitionKind.ORDINARY,
         )
         opts = entry_basic_land_sacrifice_options(engine, subject, subtype="plains", component_id="c1")
-        self.assertEqual(2, len(opts))  # 1 eligible Plains + decline
+        self.assertEqual(1, len(opts))
         self.assertIn(plains_ok.ref, opts[0].label)
-        self.assertIn("Decline", opts[1].label)
+        self.assertFalse(opts[0].optional)
+        plains_ok.phased_out = True
+        impossible, = entry_basic_land_sacrifice_options(engine, subject, subtype="plains", component_id="c1")
+        plains_ok.phased_out = False
+        self.assertFalse(impossible.optional)
         self.assertTrue(any(
             getattr(op, "field", None) == "destination" and getattr(op, "value", None) == "graveyard"
-            for op in opts[1].operations
+            for op in impossible.operations
         ))
 
         # Validation & closed fields.

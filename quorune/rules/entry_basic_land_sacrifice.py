@@ -1,4 +1,4 @@
-"""Land-entry replacement sacrificing a matching basic-subtype land or going to graveyard (CR 614.1c, 614.12)."""
+"""Mandatory pre-entry land sacrifices and impossible payments (CR 614.1a, 614.6, 614.12–13)."""
 
 from __future__ import annotations
 from ..value_codec import record_to_dict as _value_record_to_dict
@@ -95,7 +95,8 @@ class EntryBasicLandSacrificeChoice:
 
 def paid_sacrifice_selection(event) -> EntryBasicLandSacrificeChoice | None:
     value = event.payload.get(ENTRY_LAND_SACRIFICE_FIELD)
-    return None if value is None or value == "decline" else EntryBasicLandSacrificeChoice.from_dict(value)
+    # Read historical unpaid plans, but never offer a voluntary decline.
+    return None if value in (None, "decline", "unavailable") else EntryBasicLandSacrificeChoice.from_dict(value)
 
 
 def require_prepared_sacrifice(parent, plan) -> EntryBasicLandSacrificeChoice:
@@ -123,7 +124,7 @@ class EntryBasicLandSacrificeHandler:
     schema_version: int = 1
     family: str = "replacement.zone.entry_basic_land_sacrifice"
     event: str = "zone.change"
-    rule_references: tuple[str, ...] = ("118.11", "614.1c", "614.12", "616.1", "701.17a")
+    rule_references: tuple[str, ...] = ("118.11", "614.1a", "614.6", "614.12", "614.13a", "616.1", "701.21a")
     capability_dependencies: tuple[str, ...] = ENTRY_LAND_SACRIFICE_DEPENDENCIES
 
     def validate(self, descriptor) -> str:
@@ -159,6 +160,7 @@ class EntryBasicLandSacrificeHandler:
 
 def entry_basic_land_sacrifice_options(
     host, subject, *, subtype: str, component_id: str, requires_untapped: bool = False,
+    simultaneous: bool = False,
 ) -> tuple[ReplacementEffect, ...]:
     actor = subject.destination_controller
     if actor not in host.state.players:
@@ -187,8 +189,11 @@ def entry_basic_land_sacrifice_options(
         )
         for card in sorted(candidates, key=lambda item: item.ref)
     ]
-    choices.append(("decline", "Decline and put this land into its owner's graveyard",
-                    "decline" if requires_untapped else None))
+    # A batch may exhaust this payment while applying a sibling's replacement.
+    # The batch owner exposes the fallback only once no legal payment remains.
+    if not choices or simultaneous:
+        choices.append(("unavailable", "No eligible sacrifice. Put this land into its owner's graveyard",
+                        "unavailable"))
     return tuple(
         ReplacementEffect(
             effect_id=f"{ENTRY_LAND_SACRIFICE_HANDLER}:{subject.object_ref}:{component_id}:{key or index}",
@@ -201,7 +206,7 @@ def entry_basic_land_sacrifice_options(
                 SetField(ENTRY_LAND_SACRIFICE_FIELD, selection),
                 *(
                     (SetField("destination", "graveyard"),)
-                    if selection == "decline"
+                    if selection == "unavailable"
                     else (ReserveZoneChange((selection["object_id"],)),)
                 ),
             ),
@@ -210,11 +215,53 @@ def entry_basic_land_sacrifice_options(
     )
 
 
+def entry_sacrifice_field(effect):
+    return next((op for op in effect.operations
+                 if isinstance(op, SetField) and op.field == ENTRY_LAND_SACRIFICE_FIELD), None)
+
+
+def available_entry_sacrifices(batch, effects):
+    """Exclude simultaneous moves and payments already reserved by other entrants."""
+    scopes = {event.payload["object_ref"]: event.entry_scope for event in batch.events
+              if event.kind == "zone.change" and event.entry_scope is not None and "object_ref" in event.payload}
+    if not scopes:
+        return effects
+    removed = set()
+    payable = set()
+    fallbacks = []
+    for effect in effects:
+        scope = scopes.get(effect.source_id)
+        if scope is None or (field := entry_sacrifice_field(effect)) is None:
+            continue
+        if field.value in ("unavailable", "decline"):
+            fallbacks.append(effect)
+        elif scope.eligible_zone_choices((field.value["object_id"],)):
+            payable.add(effect.source_id)
+        else:
+            removed.add(effect.effect_id)
+    removed.update(effect.effect_id for effect in fallbacks if effect.source_id in payable)
+    return tuple(effect for effect in effects if effect.effect_id not in removed)
+
+
+def competing_entry_sacrifices(choices, by_id):
+    """A player can select which entrant pays first when the same land could pay for either."""
+    used = set()
+    for choice in choices:
+        candidates = {field.value["object_id"] for key in choice.options
+                      if (field := entry_sacrifice_field(by_id[key])) is not None
+                      and isinstance(field.value, Mapping)}
+        if used.intersection(candidates):
+            return True
+        used.update(candidates)
+    return False
+
+
 def collect_entry_basic_land_sacrifice_effects(host, subjects, *, prospective_objects=None) -> tuple[ReplacementEffect, ...]:
     from ..card_program_faces import program_matches_face
     from ..semantic_runtime.self_entry_counters import program_static_component_is_applicable
 
     handler = EntryBasicLandSacrificeHandler()
+    subjects = tuple(subjects)
     effects: list[ReplacementEffect] = []
     for subject in subjects:
         if subject.destination != "battlefield" or subject.destination_controller is None:
@@ -243,5 +290,6 @@ def collect_entry_basic_land_sacrifice_effects(host, subjects, *, prospective_ob
                 effects.extend(entry_basic_land_sacrifice_options(
                     host, subject, subtype=subtype, component_id=f"{program.key}:{index}",
                     requires_untapped=descriptor.get("requires_untapped", False),
+                    simultaneous=len(subjects) > 1,
                 ))
     return tuple(effects)
