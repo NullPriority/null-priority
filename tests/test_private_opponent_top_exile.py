@@ -1,6 +1,7 @@
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -17,7 +18,8 @@ from quorune.errors import GameRuleError
 from quorune.opponent_library_exile_model import PRIVATE_TOP_EXILE_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.private_opponent_top_exile import FIELD, current_private_top_exile_permission
-from scripts.build_test_database import build_fixture_database
+from scripts.build_test_database import build_fixture_database, export_fixture
+from scripts.compact_ci_dependencies import read_card_fixture
 from native_database_fixture import finish_bound_native_database
 
 
@@ -34,7 +36,17 @@ class PrivateOpponentTopExileTests(InheritedNativeFixture, unittest.TestCase):
         db = Path(cls.temporary.name) / "private-opponent-tops.sqlite3"
         fixtures = ("bound-effect-program-cards", "private-opponent-top-exile-cards",
                     "mutate-casting-cards", "attached-cast-restriction-cards", "activation-restriction-material-cards")
-        build_fixture_database([ROOT / f"tests/fixtures/{name}.json" for name in fixtures], db)
+        spell_fixture = db.with_suffix(".json")
+        if pinned := os.environ.get("QUORUNE_PINNED_CARD_DB"):
+            export_fixture(Path(pinned), spell_fixture, [], ["Extract Power"])
+        else:
+            snapshot = read_card_fixture(ROOT / "tests/fixtures/pinned-ci-backfill-part-01-cards.json")
+            record, = (row for row in snapshot["cards"] if row["name"] == "Extract Power")
+            snapshot["cards"] = [record]
+            snapshot["rulings"] = [r for r in snapshot["rulings"] if r["oracle_id"] == record["oracle_id"]]
+            spell_fixture.write_text(json.dumps(snapshot), encoding="utf-8")
+        paths = [ROOT / f"tests/fixtures/{name}.json" for name in fixtures]
+        build_fixture_database([*paths, spell_fixture], db)
         finish_bound_native_database(cls, db, deck_name="Private opponent tops")
 
     def top(self, game, name, seat, reference):
@@ -65,6 +77,161 @@ class PrivateOpponentTopExileTests(InheritedNativeFixture, unittest.TestCase):
     def actions(self, game):
         self.priority(game, "A")
         return {row["id"]:row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]}
+
+    def each_library_scene(self, *, empty=False):
+        game = self.session(40630182)
+        game.state.config.semantic_policy = "trusted_only"
+        spell = self.add(game.engine, "Extract Power", zone="hand")
+        self.assert_closed(game, spell)
+        top = [self.top(game, name, seat, "hidden-" + seat) for seat, name in
+               (("A", "Grizzly Bears"), ("B", "Mountain"), ("C", "Shock"))]
+        if empty:
+            for oid in tuple(game.state.players["D"].zones["library"]):
+                game.engine.move_card(oid, "graveyard", log=False)
+        else:
+            top.append(self.top(game, "Swamp", "D", "hidden-D"))
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "U": 1})
+        self.cast(game, "A", spell)
+        self.assertTrue(all(game.state.cards[c.object_id].zone == "library" for c in top))
+        self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+        self.settle(game)
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        return game, top
+
+    def test_each_library_private_free_play(self):
+        game, cards = self.each_library_scene()
+        body, land, burn, other_land = cards
+        self.assert_private_batch(game, cards)
+        self.assertEqual(1, len({game.state.cards[c.object_id].zone_timestamp for c in cards}))
+        for c in cards:
+            permission = current_private_top_exile_permission(game.state, "A", game.state.cards[c.object_id])
+            self.assertIs(permission["without_mana_cost"], True)
+        game = self.replay(game, load=True)
+        self.assert_private_batch(game, cards)
+        offers = self.actions(game)
+        self.assertIn("play-land:" + other_land.ref, offers)
+        self.assertIn("cast:" + body.ref, offers)
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:C", {"action_id": "cast:" + burn.ref, "targets": ["A"], "pay": "auto"}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.assert_rejected_without_mutation(game, {
+            "action_id": "cast:" + burn.ref, "targets": ["B"], "cost_option": "printed", "pay": "auto",
+        })
+        hp = game.state.players["B"].life
+        self.cast(game, "A", burn, ["B"])
+        self.assertNotIn("play-land:" + land.ref, self.actions(game))
+        self.assertNotIn("cast:" + body.ref, self.actions(game))
+        self.settle(game)
+        self.assertEqual(hp - 2, game.state.players["B"].life)
+        self.assertEqual("graveyard", game.state.cards[burn.object_id].zone)
+        self.assertIsNone(current_private_top_exile_permission(game.state, "A", game.state.cards[burn.object_id]))
+        self.cast(game, "A", body)
+        self.settle(game)
+        self.assertEqual("battlefield", game.state.cards[body.object_id].zone)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "play-land:" + land.ref})
+        played = game.state.cards[land.object_id]
+        self.assertEqual(("battlefield", "B", "A", False), (played.zone, played.owner, played.controller, played.face_down))
+        self.assertNotIn("play-land:" + other_land.ref, self.actions(game))
+        self.assert_rejected_without_mutation(game, {"action_id": "play-land:" + other_land.ref})
+        self.replay(game, load=True)
+
+    def test_each_library_access_persists_through_cleanup(self):
+        game, cards = self.each_library_scene()
+        body, land, burn, _ = cards
+        self.until(game, lambda current: current.state.active_player == "B" and current.state.step == "upkeep")
+        offers = self.actions(game)
+        self.assertIn("cast:" + burn.ref, offers)
+        self.assertNotIn("cast:" + body.ref, offers)
+        self.assertNotIn("play-land:" + land.ref, offers)
+        self.cast(game, "A", burn, ["B"])
+        self.settle(game)
+        self.assertEqual("graveyard", game.state.cards[burn.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_each_library_empty_and_stale(self):
+        game, cards = self.each_library_scene(empty=True)
+        self.assert_private_batch(game, cards)
+        self.assertFalse(game.state.players["D"].zones["exile"])
+        self.assertIn("D", game.engine.active_seats)
+        self.replay(game, load=True)
+        # A former permission cannot be replayed against a later exile stay.
+        top = game.state.cards[cards[-1].object_id]
+        old = dict(top.annotations[FIELD])
+        game.engine.move_card(top.object_id, "graveyard", log=False)
+        game.engine.move_card(top.object_id, "exile", log=False)
+        current = game.state.cards[top.object_id]
+        self.assertNotEqual(old["identity"], current.logical_object_id)
+        stale = replace(current, annotations={**current.annotations, FIELD: old})
+        self.assertIsNone(current_private_top_exile_permission(game.state, "A", stale))
+        self.assertIsNone(game.engine._temporary_play_permission("A", current))
+
+    def test_each_library_closed_spell(self):
+        record = self.db.lookup("Extract Power", fuzzy=False)
+        self.assertEqual("5c30a92b-2e88-4e66-b0a5-fa05304136e7", record.oracle_id)
+        self.assertFalse(self.db.rulings(record))
+        expected = ("spell.exile_top_each_library_face_down_free_play", "zone.change.destination_replacement")
+        withdraw = self.verified_dependency_withdrawal()
+        for capability in expected:
+            self.assert_shared_capability_required(record.oracle_id, capability, withdraw=withdraw)
+        admission, semantics = register_card(self.db, self.registry, record.name)
+        self.assertTrue(admission["strict_capability_ready"], admission["blockers"])
+        program, = semantics.programs_for_oracle(record.oracle_id)
+        self.assertEqual("resolve", program.event)
+        effect, = program.effects
+        self.assertEqual({"op": "exile_each_library_top_private_free_play", "schema_version": 1,
+                          "player": "$controller"}, dict(effect))
+        bound = bind_semantic_program_runtime(program, capability_registry=self.registry, profile="commander_review")
+        self.assertTrue(bound["strict"], bound["blockers"])
+        self.assertCountEqual(program.capability_dependencies, expected)
+        for capability in expected:
+            kept = tuple(k for k in expected if k != capability)
+            closure = self.registry.closure(kept, profile="commander_review").to_dict()
+            self.assertTrue(closure["trusted"], closure)
+            stripped = replace(
+                program, capability_dependencies=kept, capability_closure=closure,
+                provenance={**program.provenance, "capability_closure_fingerprint": closure["fingerprint"]},
+            )
+            self.assertEqual(closure["fingerprint"], stripped.provenance["capability_closure_fingerprint"])
+            denied = bind_semantic_program_runtime(
+                stripped, capability_registry=self.registry, profile="commander_review",
+            )
+            self.assertFalse(denied["strict"])
+            self.assertIn("capability:undeclared_runtime_dependency:" + capability, denied["blockers"])
+            self.assertNotIn("capability:closure_binding_mismatch", denied["blockers"])
+            self.assertNotIn("capability:closure_untrusted", denied["blockers"])
+        for malformed in ({"schema_version": True}, {"player": "$target.0"}, {"count": 2}):
+            candidate = replace(program, effects=({**effect, **malformed},))
+            # Descriptor validation rejects these shapes before a binding report exists.
+            with self.assertRaisesRegex(
+                ValueError, r"^Private free play requires one top card per library and the original controller$",
+                msg=malformed,
+            ):
+                bind_semantic_program_runtime(candidate, capability_registry=self.registry, profile="commander_review")
+        for old, new in (("face down", "face up"), ("may play", "may cast"),
+                         ("each player's", "target player's"), ("for as long as they remain exiled", "this turn")):
+            self.assertIn(old, record.oracle_text)
+            changed = replace(record, oracle_text=record.oracle_text.replace(old, new))
+            compiled = compile_oracle_card(changed, capability_registry=self.registry, capability_profile="commander_review")
+            self.assertNotEqual("exact", compiled.status)
+
+    def test_each_library_free_price_mutation(self):
+        from quorune.rules.private_opponent_top_exile import PrivateTopExileBatch
+
+        original = PrivateTopExileBatch.grant_committed
+
+        def ordinary_price(batch, card):
+            original(batch, card)
+            if card.owner == "C":
+                card.annotations[FIELD]["schema_version"] = 1
+
+        def verify():
+            game, cards = self.each_library_scene()
+            self.assertIn("cast:" + cards[2].ref, self.actions(game), "missing free cast")
+
+        verify()
+        with patch.object(PrivateTopExileBatch, "grant_committed", ordinary_price):
+            with self.assertRaisesRegex(AssertionError, "missing free cast"):
+                verify()
 
     def test_two_native_mutations_keep_separate_private_batches_and_ordinary_play_cost_and_timing(self):
         game = self.session(70214032)

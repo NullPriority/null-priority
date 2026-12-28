@@ -4,7 +4,7 @@ Retains only the 2 non-declarative modal span-collapse handlers:
 - Typhoid Mary, Fractured (wires modal attack trigger spanning ``front:n1..n4``)
 - Vision, Synthezoid Avenger (preserves ``front:n1`` exact; wires modal cast trigger spanning ``front:n2..n4``)
 
-The Spear of Bashenga, Tri-Sentinel, Act of Vengeance, and Ultimate Nullification
+Tri-Sentinel, Act of Vengeance and Ultimate Nullification
 are declaratively wired in ``quorune/compiler/p2_wire_specs/sa_29_42.json``.
 ``Villainous Hideout`` is already ``exact`` and is intentionally left untouched.
 """

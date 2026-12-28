@@ -680,6 +680,19 @@ def semantic_event_matches(
     )
     if not event_matches or program.active_zone != event_source_zone(event, source_zone or source.zone):
         return False
+    if event == TARGET_ANNOUNCEMENT_EVENT:
+        from .rules.target_announcements import ANNOUNCING_CONTROLLER_DESTROY_CAPABILITY
+
+        if ANNOUNCING_CONTROLLER_DESTROY_CAPABILITY in program.capability_dependencies:
+            from .rules.trigger_source_information import trigger_public_predicate_value
+
+            # CR 102.3. A different announcing controller can be a teammate.
+            # Check at announcement only. Keep the sealed seat for the destruction target.
+            if not trigger_public_predicate_value(
+                host, "player_is_source_opponent", source=source,
+                context={"player": context.get("stack_controller")},
+            ):
+                return False
     if event == "step.begin" and any("upkeep_skip_choice" in effect for effect in program.effects):
         from .rules.trigger_source_information import trigger_public_predicate_value
 

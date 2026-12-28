@@ -25,6 +25,7 @@ from .oracle_ir import (
 )
 from .preflight_coverage import (
     _face_activation_coverage,
+    _generated_trigger_mismatches,
     _has_bound_day_night_pair,
     _has_intrinsic_siege_creature_cast,
     _material_trigger_residuals,
@@ -194,7 +195,9 @@ def _resolve_card_unresolved(
         unresolved = [value for value in unresolved if value != "triggered_ability"]
     # The legacy heuristic can explain a textual hint. An explicit source
     # gap requires coverage of that trigger itself.
-    if next(_material_trigger_residuals(oracle_ir), None) is not None:
+    mismatches = list(_generated_trigger_mismatches(oracle_ir, trusted_programs))
+    unresolved.extend(mismatches)
+    if mismatches or next(_material_trigger_residuals(oracle_ir), None) is not None:
         unresolved.append("triggered_ability")
     if (
         "replacement_effect" in legacy_coverage
@@ -388,7 +391,8 @@ def _deck_preflight_rows(
                 row["source_hash_match"] = False
         program = (
             registry.card_program_for_oracle(record.oracle_id)
-            if source_diagnostics is None or row["source_hash_match"]
+            if (source_diagnostics is None or row["source_hash_match"])
+            and not any(reason.startswith("triggered_ability:") for reason in row["unresolved"])
             else None
         )
         if program is not None:

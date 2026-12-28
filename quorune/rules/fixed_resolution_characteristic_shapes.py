@@ -537,6 +537,10 @@ def _paid_attacking_flyers_runtime_dependencies(program):
 
 def fixed_resolution_characteristics_runtime_dependencies(program):
     """Bind canonical public-set and attachment descriptors independently of declared owners."""
+    from .attack_event_results import source_attack_counter_runtime_dependencies
+
+    if attack_reward := source_attack_counter_runtime_dependencies(program):
+        return attack_reward
     if PAID_ATTACKING_FLYERS in program.coverage:
         return _paid_attacking_flyers_runtime_dependencies(program)
     if SOURCE_ATTACK_SET in program.coverage:

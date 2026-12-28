@@ -48,6 +48,17 @@ def controller_discard_condition():
     return {"field": "previous_controller", "op": "eq", "value": "$source.controller"}
 
 
+LAND_DISCARD_TEMPLATE = "controller-land-discard-batch-opponent-life-loss-v1"
+LAND_DISCARD_DEPENDENCIES = (
+    DISCARD_BATCH_CAPABILITY, "zone.discard.typed_cause", "trigger.event.normalized_zone_change",
+    "trigger.effect.fixed_event", "trigger.placement.apnap", "life.change.effect",
+)
+
+
+def land_discard_condition():
+    return {"all": [controller_discard_condition(), {"field": "discarded_land", "op": "eq", "value": True}]}
+
+
 def discard_batch_counter_effect():
     return {"op": "place_counters", "card": "$source.zone_object", "counter": "+1/+1",
             "amount": DISCARD_BATCH_COUNTER_AMOUNT, "source": "$source"}
@@ -247,6 +258,17 @@ def discarded_card_exile_runtime_dependencies(program):
                 or program.handlers or program.trigger_limit is not None):
             raise ValueError("Graveyard-arrival exile requires a battlefield card.enter_graveyard trigger")
         return caps
+    if (getattr(program, "provenance", None) or {}).get("template_id") == LAND_DISCARD_TEMPLATE:
+        from .dependency_validators import require_exact_trigger_effects
+
+        require_exact_trigger_effects(
+            program, DISCARD_BATCH_EVENT, land_discard_condition(), ({"op": "lose_life_each_opponent", "amount": 2},),
+            "A controlled discard group must contain a land and cause one life loss per opponent",
+        )
+        if (program.event_condition["all"][1]["value"] is not True or type(program.effects[0]["amount"]) is not int
+                or {"intervening_condition", "one_or_more_event_batch"}.intersection(program.coverage)):
+            raise ValueError("The original discard batch cannot be regrouped or rechecked")
+        return LAND_DISCARD_DEPENDENCIES
     if program.event == DISCARD_BATCH_EVENT:
         from .nonland_discard_cast import nonland_discard_cast_program_dependencies, uses_nonland_discard_cast
 

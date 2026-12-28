@@ -24584,34 +24584,41 @@
           "Compiled card program node gated by trigger.play_from_exile.self_indestructible_eot and its trusted dependencies."
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_24_handlers_discovered, test_p2_wire_sa_24_all_cards_exact_with_caps, test_p2_wire_sa_24_fail_closed_missing_cap_and_none_registry, test_p2_wire_sa_24_klaw_exile_play_and_facedown_privacy."
+          "The source loses the temporary indestructible grant at cleanup."
         ],
-        "summary": "Hub-verified P2 wiring capability trigger.play_from_exile.self_indestructible_eot (P2_wire_sa_24_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "Physical spell casts and land plays from exile grant the source indestructible until end of turn."
       },
       "blockers": [],
       "dependencies": [
         "trigger.event.normalized_public_action",
         "trigger.placement.apnap"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (trigger.event.normalized_public_action, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_24_capabilities.json.",
+      "dependency_fail_closed_rationale": "The original card loses exact compilation for this trigger when its specialist is blocked. The other trigger remains exact on that withdrawal.",
       "dependency_fail_closed_status": "passed",
       "id": "trigger.play_from_exile.self_indestructible_eot",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_15_28",
-        "quorune.rules.p2_sa_24.resolve_klaw_play_from_exile"
+        "quorune.compiler.fixed_public_action_event_bindings.exile_play_protection_node",
+        "quorune.effect_runtime.temporary_characteristic_effects._apply_grant_keyword_until_end_of_turn",
+        "quorune.effect_runtime.temporary_characteristic_effects._commit_temporary_characteristic_effect",
+        "quorune.rules.event_subscriptions.physical_card_play_event_condition",
+        "quorune.rules.event_subscriptions.physical_card_play_runtime_dependencies",
+        "quorune.rules.permanent_resolution_choices.controlled_creature_protection_result"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_24_fail_closed_missing_cap_and_none_registry) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "Omitting only the bound layer-six Indestructible commit leaves deathtouch intact and removes effective indestructible after a legal land play.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
         "test_p2_wire_sa_24_handlers_discovered",
         "test_p2_wire_sa_24_all_cards_exact_with_caps",
-        "test_p2_wire_sa_24_klaw_exile_play_and_facedown_privacy"
+        "test_p2_wire_sa_24_klaw_exile_play_and_facedown_privacy",
+        "test_source_damage_land_and_stale_exile"
       ],
       "multiplayer_tests": [
         "test_p2_wire_sa_24_klaw_exile_play_and_facedown_privacy"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_24_fail_closed_missing_cap_and_none_registry"
+        "test_p2_wire_sa_24_fail_closed_missing_cap_and_none_registry",
+        "test_source_damage_original_and_independent_withdrawals",
+        "test_exile_play_requires_both_physical_guards"
       ],
       "official_rules": [
         "406.2",
@@ -24622,13 +24629,16 @@
       "positive_tests": [
         "test_p2_wire_sa_24_handlers_discovered",
         "test_p2_wire_sa_24_all_cards_exact_with_caps",
-        "test_p2_wire_sa_24_klaw_exile_play_and_facedown_privacy"
+        "test_p2_wire_sa_24_klaw_exile_play_and_facedown_privacy",
+        "test_source_damage_private_paid_cast_and_cleanup",
+        "test_source_damage_land_and_stale_exile"
       ],
       "privacy_tests": [
         "test_p2_wire_sa_24_klaw_exile_play_and_facedown_privacy"
       ],
       "replay_tests": [
-        "test_p2_wire_sa_24_klaw_exile_play_and_facedown_privacy"
+        "test_p2_wire_sa_24_klaw_exile_play_and_facedown_privacy",
+        "test_source_damage_private_paid_cast_and_cleanup"
       ],
       "required_evidence": [
         "positive",
@@ -24644,7 +24654,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {

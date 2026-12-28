@@ -58,9 +58,13 @@ def attacking_token_result_closure(effect):
         return experience_attacking_token_closure(effect)
     if uses_source_counter_attacking_tokens(effect):
         return source_counter_attacking_token_closure(effect)
-    from .attacking_entry_copy import DEPENDENCIES, uses_copy, validate_compiled
+    from .attacking_entry_copy import (
+        DEPENDENCIES, TEMPORARY_COPY_DEPENDENCIES, TEMPORARY_COPY_VERSION, uses_copy, validate_compiled,
+    )
     if isinstance(effect, Mapping) and uses_copy(effect):
         validate_compiled(effect)
+        if version == TEMPORARY_COPY_VERSION:
+            return TEMPORARY_COPY_DEPENDENCIES, {"cr-111-tokens", "cr-115-targets", "cr-707-copying-objects"}
         return DEPENDENCIES, {"cr-111-tokens", "cr-115-targets"}
     if type(version) is int and version == 3:
         from .per_opponent_attacking_tokens import per_opponent_attacking_token_closure
@@ -95,13 +99,17 @@ def attacking_token_payload_dependencies(value):
 
 
 def attacking_token_node_capabilities(*, effects, target_schema, mechanic_ids):
-    from .attacking_entry_copy import target_schema as attacking_copy_target_schema, uses_copy
+    from .attacking_entry_copy import (
+        TEMPORARY_COPY_VERSION, target_schema as attacking_copy_target_schema, temporary_copy_target, uses_copy,
+    )
     from ..replacement.immutable import thaw_value
 
     if len(effects) != 1 or ATTACKING_TOKEN_MECHANIC not in mechanic_ids:
         return ()
     if uses_copy(effects[0]):
-        if thaw_value(target_schema) != attacking_copy_target_schema():
+        expected = (temporary_copy_target() if effects[0].get("token_entry_version") == TEMPORARY_COPY_VERSION
+                    else attacking_copy_target_schema())
+        if thaw_value(target_schema) != expected:
             return ()
     elif target_schema is not None:
         return ()

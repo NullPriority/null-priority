@@ -13,6 +13,37 @@
     },
     {
       "card_names": [
+        "Age of Ultron",
+        "Archnemesis",
+        "Captain Marvel, Apex Avenger",
+        "Doctor Doom, King of Latveria",
+        "Heart-Shaped Herb",
+        "Loki, the Deceiver",
+        "Scarlet Witch, Chaotic Avenger",
+        "Superior Foes of Spider-Man"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Direct and forwarded choices share this exact ownership check.",
+      "source": "tests/runtime_assertion_support.py",
+      "symbol": "assert_current_choice_owner"
+    },
+    {
+      "card_names": [
+        "Archnemesis",
+        "Captain Marvel, Apex Avenger",
+        "Doctor Doom, King of Latveria"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The trigger-specific ownership check forwards each listed original.",
+      "source": "tests/runtime_assertion_support.py",
+      "symbol": "assert_trigger_choice_owner"
+    },
+    {
+      "card_names": [
         "Falkenrath Aristocrat",
         "Falkenrath Torturer"
       ],
@@ -377,6 +408,18 @@
     },
     {
       "card_names": [
+        "Doubling Season",
+        "Solemnity"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The declared attack loop adds either modifier through database_permanent to check counter prevention and doubling.",
+      "source": "tests/test_attack_counter_triggers.py",
+      "symbol": "AttackCounterTriggerRuntimeTests.test_firstdamage_declared_attack"
+    },
+    {
+      "card_names": [
         "Xantid Swarm"
       ],
       "deck_files": [],
@@ -495,6 +538,17 @@
       "rationale": "Rebind the pinned original with either component disabled and retain Hail of Arrows.",
       "source": "tests/test_attacking_divided_damage_alternative_price.py",
       "symbol": "AttackingDividedDamageAlternativePriceTests.test_omission_of_either_arrow_component_restores_whole_card_residual"
+    },
+    {
+      "card_names": [
+        "Loki, the Deceiver"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The choice ownership check registers the printed source selected by the SOURCE class constant.",
+      "source": "tests/test_attacking_entry_copy.py",
+      "symbol": "TemporaryAttackingCopyTests.test_temporary_copy_current_destination_owner"
     },
     {
       "card_names": [
@@ -1520,6 +1574,17 @@
     },
     {
       "card_names": [
+        "Superior Foes of Spider-Man"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The choice ownership check registers the printed source selected by the name class attribute.",
+      "source": "tests/test_controller_library_top_delayed_hand.py",
+      "symbol": "CastLatestExileTests.test_latest_cast_current_choice_owner"
+    },
+    {
+      "card_names": [
         "Generic Sealed Library Source"
       ],
       "deck_files": [],
@@ -1959,21 +2024,6 @@
       "rationale": "The context-managed local database supplies the single pinned Moraug original to lookup and strict registration.",
       "source": "tests/test_damage_triggered_extra_combat.py",
       "symbol": "MoraugCompilerTests.test_strict_descriptor_records_both_sides_and_rejects_off_event"
-    },
-    {
-      "card_names": [
-        "Dinosaur Hunter",
-        "East-Mark Cavalier",
-        "Spider-Slayer, Hatred Honed",
-        "Vampire Slayer",
-        "Venomous Fangs"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The withdrawal matrix registers the five original damage triggers by exact name.",
-      "source": "tests/test_dealt_damage_recipient_native.py",
-      "symbol": "FilteredDamageRecipientTests.test_filtered_damage_closed_supplier_withdrawal"
     },
     {
       "card_names": [
@@ -4091,6 +4141,17 @@
     },
     {
       "card_names": [
+        "Scarlet Witch, Chaotic Avenger"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The choice ownership check registers the printed source selected by the imported CONCEALED_SOURCE constant.",
+      "source": "tests/test_linked_graveyard_exile_play.py",
+      "symbol": "LinkedGraveyardExilePlayTests.test_concealedpool_current_choice_owner"
+    },
+    {
+      "card_names": [
         "Entropic Specter",
         "Lost Order of Jarkeld",
         "Pallimud"
@@ -4343,6 +4404,17 @@
       "rationale": "Equivalent-source and bulk activation cases build their sources from two exact card names.",
       "source": "tests/test_meridian_mana_groups.py",
       "symbol": "MeridianManaGroupTests.game"
+    },
+    {
+      "card_names": [
+        "Heart-Shaped Herb"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The choice ownership check registers the printed source selected by the HERB class constant.",
+      "source": "tests/test_monarch_transition_sacrifice.py",
+      "symbol": "MonarchTransitionSacrificeTests.test_sacrifice_owner_return_current_choice_owner"
     },
     {
       "card_names": [

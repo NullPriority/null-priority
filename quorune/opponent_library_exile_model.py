@@ -16,6 +16,13 @@ ATTACKING_OPPONENT_TOP_EXILE_CAPABILITY = "library.exile.attacking_opponent_top_
 ATTACKING_OPPONENT_TOP_EXILE_VERSION = 4
 DAMAGED_PLAYER_PRIVATE_TOP_CAPABILITY = "library.exile.equipped_damage_player_top_private_play"
 DAMAGED_PLAYER_PRIVATE_TOP_VERSION = 5
+SELF_DAMAGE_PRIVATE_TOP_VERSION = 10
+SELF_DAMAGE_PRIVATE_TOP_CAPABILITY = "trigger.combat_damage.exile_opponent_top_facedown_play_any_mana"
+SELF_DAMAGE_PRIVATE_TOP_DEPENDENCIES = (
+    SELF_DAMAGE_PRIVATE_TOP_CAPABILITY, EACH_OPPONENT_TOP_EXILE_CAPABILITY,
+    "trigger.event.normalized_damage", "trigger.effect.fixed_event", "trigger.placement.apnap",
+    "zone.change.destination_replacement", "mana.spending.as_though",
+)
 POISON_PRIVATE_TOP_EXILE_VERSION = 6
 TARGET_OPPONENT_PRIVATE_TOP_VERSION = 7
 PRIVATE_BOTTOM_VERSION = 8
@@ -107,8 +114,9 @@ def attacking_opponent_top_exile_effect() -> dict:
             "library_owner": "$context.player"}
 
 
-def damaged_player_private_top_effect() -> dict:
-    return {**each_opponent_top_exile_effect(), "schema_version": DAMAGED_PLAYER_PRIVATE_TOP_VERSION,
+def damaged_player_private_top_effect(*, self_damage=False) -> dict:
+    version = SELF_DAMAGE_PRIVATE_TOP_VERSION if self_damage else DAMAGED_PLAYER_PRIVATE_TOP_VERSION
+    return {**each_opponent_top_exile_effect(), "schema_version": version,
             "library_owner": "$context.target"}
 
 
@@ -191,8 +199,8 @@ def validate_each_opponent_top_exile(effect: Mapping, *, actor: str | None = Non
         if effect != shape:
             raise ValueError("Attacking-opponent top exile requires its original controller and opponent.")
         return True
-    if effect["schema_version"] == DAMAGED_PLAYER_PRIVATE_TOP_VERSION:
-        shape = damaged_player_private_top_effect()
+    if effect["schema_version"] in (DAMAGED_PLAYER_PRIVATE_TOP_VERSION, SELF_DAMAGE_PRIVATE_TOP_VERSION):
+        shape = damaged_player_private_top_effect(self_damage=effect["schema_version"] == SELF_DAMAGE_PRIVATE_TOP_VERSION)
         if actor is not None:
             owner = effect.get("library_owner")
             if type(owner) is not str or not owner or owner.startswith("$"):

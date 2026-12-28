@@ -3,9 +3,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from .. import concealed_linked_cast_model as concealed
 from ..rules.controller_private_top_exile_model import (
     CONTROLLER_PRIVATE_TOP_EXILE_CAPABILITY, CONTROLLER_PRIVATE_TOP_EXILE_OPERATION,
-    CONTROLLER_PRIVATE_TOP_EXILE_RULES, ControllerPrivateTopExile,
+    CONTROLLER_PRIVATE_TOP_EXILE_RULES, EACH_PRIVATE_TOP_DEPENDENCIES, EACH_PRIVATE_TOP_OPERATION, private_top_spec,
 )
 from ..effect_contracts import EffectFamilyContract, effect_operation_contracts
 from ..opponent_library_exile_model import (
@@ -95,8 +96,11 @@ def _validate_linked_exile_return_instruction(effect: Mapping[str, Any], *, acto
 
 def _validate_library_exile_domain_effect(operation, effect, context):
     material = {key: value for key, value in effect.items() if key != "reason"}
-    if operation == CONTROLLER_PRIVATE_TOP_EXILE_OPERATION:
-        validate = ControllerPrivateTopExile.from_instruction
+    if operation == concealed.EXILE:
+        validate = concealed.validate_exile
+        message = "A private linked exile needs its resolving combat trigger"
+    elif operation in (CONTROLLER_PRIVATE_TOP_EXILE_OPERATION, EACH_PRIVATE_TOP_OPERATION):
+        validate = private_top_spec
         message = "Private controller-library exile requires a resolving spell"
     else:
         validate = (validate_each_opponent_top_exile if operation == EACH_OPPONENT_TOP_EXILE_OPERATION
@@ -137,6 +141,10 @@ class DomainEffectHandler:
 
     @property
     def rule_references(self) -> tuple[str, ...]:
+        if self.operation == concealed.EXILE:
+            return ("400.7", "406.3", "603.2", "608.2c", "609.3")
+        if self.operation == EACH_PRIVATE_TOP_OPERATION:
+            return (*CONTROLLER_PRIVATE_TOP_EXILE_RULES, "118.9", "608.2h")
         if self.operation == CONTROLLER_PRIVATE_TOP_EXILE_OPERATION:
             return CONTROLLER_PRIVATE_TOP_EXILE_RULES
         if self.operation == EACH_OPPONENT_TOP_EXILE_OPERATION:
@@ -239,7 +247,8 @@ class DomainEffectHandler:
             )
         if operation == ADDITIONAL_USE_OPERATION:
             _validate_additional_loyalty_grant(effect, context)
-        if operation in {CONTROLLER_PRIVATE_TOP_EXILE_OPERATION, EACH_OPPONENT_TOP_EXILE_OPERATION,
+        if operation in {concealed.EXILE, CONTROLLER_PRIVATE_TOP_EXILE_OPERATION, EACH_PRIVATE_TOP_OPERATION,
+                         EACH_OPPONENT_TOP_EXILE_OPERATION,
                          OPPONENT_LIBRARY_EXILE_PLAY_OPERATION}:
             _validate_library_exile_domain_effect(operation, effect, context)
         if operation == SADDLE_OPERATION:
@@ -337,12 +346,21 @@ def effect_descriptor_capability_dependencies(effect, registered):
         from ..rules.graveyard_card_results import graveyard_card_counter_life_payload_dependencies
 
         return graveyard_card_counter_life_payload_dependencies(effect)
-    if registered["operation"] == CONTROLLER_PRIVATE_TOP_EXILE_OPERATION:
-        ControllerPrivateTopExile.from_instruction(effect)
+    if registered["operation"] == concealed.EXILE:
+        concealed.validate_exile(effect)
+        return concealed.REQUIRED
+    if registered["operation"] in (CONTROLLER_PRIVATE_TOP_EXILE_OPERATION, EACH_PRIVATE_TOP_OPERATION):
+        if registered["operation"] != effect.get("op"):
+            raise ValueError("Private library effect changed its registered operation")
+        return private_top_spec(effect).dependencies
     if registered["operation"] == EACH_OPPONENT_TOP_EXILE_OPERATION:
         from ..opponent_library_exile_model import DAMAGED_PLAYER_PRIVATE_TOP_CAPABILITY, DAMAGED_PLAYER_PRIVATE_TOP_VERSION
 
+        from ..opponent_library_exile_model import SELF_DAMAGE_PRIVATE_TOP_VERSION, SELF_DAMAGE_PRIVATE_TOP_DEPENDENCIES
+
         validate_each_opponent_top_exile(effect)
+        if effect["schema_version"] == SELF_DAMAGE_PRIVATE_TOP_VERSION:
+            return SELF_DAMAGE_PRIVATE_TOP_DEPENDENCIES
         if effect["schema_version"] == DAMAGED_PLAYER_PRIVATE_TOP_VERSION:
             return (*registered["capability_dependencies"], DAMAGED_PLAYER_PRIVATE_TOP_CAPABILITY)
     if registered["operation"] == OPPONENT_LIBRARY_EXILE_PLAY_OPERATION:
@@ -505,6 +523,10 @@ def _domain_capabilities(operation):
         return (CAPABILITY, "zone.change.destination_replacement")
     if operation == ADDITIONAL_USE_OPERATION:
         return (ADDITIONAL_USE_CAPABILITY,)
+    if operation == concealed.EXILE:
+        return concealed.REQUIRED
+    if operation == EACH_PRIVATE_TOP_OPERATION:
+        return EACH_PRIVATE_TOP_DEPENDENCIES
     if operation == CONTROLLER_PRIVATE_TOP_EXILE_OPERATION:
         return (CONTROLLER_PRIVATE_TOP_EXILE_CAPABILITY,)
     if operation == EACH_OPPONENT_TOP_EXILE_OPERATION:

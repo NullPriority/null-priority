@@ -107,8 +107,10 @@ class P2WireSA28CompilerTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_p2_wire_sa_28_handlers_discovered(self) -> None:
+        migrated = ("Superior Foes of Spider-Man",)
         assert_p2_wire_handlers_discovered(
-            self, "p2_wire_sa_28", FAMILY_CARDS, ALREADY_EXACT_CARDS, discover_fn=discover_p2_face_handlers,
+            self, "p2_wire_sa_28", tuple(name for name in FAMILY_CARDS if name not in migrated),
+            (*ALREADY_EXACT_CARDS, *migrated), discover_fn=discover_p2_face_handlers,
         )
 
     def test_p2_wire_sa_28_all_cards_exact_with_caps(self) -> None:
@@ -174,8 +176,8 @@ class P2WireSA28CompilerTests(unittest.TestCase):
         foes_nodes = {n.node_id: n for n in foes_ir.faces[0].nodes}
         self.assertEqual(foes_nodes["front:n1"].template_id, "printed-keyword-list-v1")
         self.assertTrue(foes_nodes["front:n1"].lowerable)
-        self.assertEqual(foes_nodes["front:n2"].template_id, "p2-sa-28-superior-foes-impulse-v1")
-        self.assertFalse(foes_nodes["front:n2"].lowerable)
+        self.assertEqual(foes_nodes["front:n2"].template_id, "controller-cast-mv-four-optional-latest-exile-v1")
+        self.assertTrue(foes_nodes["front:n2"].lowerable)
 
         car_ir = compile_oracle_card(
             self.db.lookup("The Fantasticar"),

@@ -1379,6 +1379,12 @@ class TargetSelectionOwnerMixin:
         else:
             from ..rules.event_player_targets import bound_event_player_controller_schema
             schema=bound_event_player_controller_schema(program.target_schema,item.context) if program is not None else None
+        from ..rules.monarch_capability_shapes import EQUIPPED_MONARCH_TEMPLATE, retained_monarch_target
+        if program is not None and getattr(program, "provenance", {}).get("template_id") == EQUIPPED_MONARCH_TEMPLATE:
+            try:
+                schema = retained_monarch_target(item, schema)
+            except (KeyError, TypeError, ValueError) as exc:
+                raise GameRuleError(str(exc)) from exc
         from ..rules.paid_attack_counter_results import SOURCE_TAP, current_defender_schema
         if program is not None and SOURCE_TAP in program.capability_dependencies:
             try:

@@ -13,6 +13,7 @@ CAST_PARTICIPANT_SACRIFICE_DRAW_VERSION = 3
 REFLEXIVE_SEARCH_SACRIFICE_VERSION = 4
 ESCAPE_ENTRY_SACRIFICE_VERSION = 5
 PAID_ENTRY_SACRIFICE_VERSION = 6
+SACRIFICE_FREE_SUBSET_VERSION = 8
 SACRIFICE_TOKEN_VERSION = 7
 SACRIFICE_TOKEN_CAPABILITY = "trigger.controlled_death.sacrifice_source_fixed_tokens"
 CAST_PARTICIPANT_FIELD = 'cast_participant'
@@ -27,6 +28,10 @@ def fixed_source_sacrifice_effect():
     return {'op': 'self_zone_move', 'origin': 'battlefield',
             'destination': 'graveyard', 'tapped': False, 'source_form': 'permanent',
             SOURCE_SACRIFICE_FIELD: 1}
+
+
+def sacrifice_for_free_subset_effect():
+    return {**fixed_source_sacrifice_effect(), SOURCE_SACRIFICE_FIELD: SACRIFICE_FREE_SUBSET_VERSION}
 
 
 def sacrifice_for_spirits_effect():
@@ -90,7 +95,17 @@ def fixed_source_sacrifice_dependencies(effect, *, resolved=False):
     escape_entry_guard = version == ESCAPE_ENTRY_SACRIFICE_VERSION
     expected = fixed_source_sacrifice_effect()
     result_dependencies = ()
-    if version == SACRIFICE_TOKEN_VERSION:
+    if version == SACRIFICE_FREE_SUBSET_VERSION:
+        from .counter_transition_model import COUNTER_TRANSITION_CAPABILITY
+        from .fixed_top_exile import FIXED_TOP_EXILE_CAPABILITY
+
+        if not resolved and "_replacement_selections" in effect:
+            raise ValueError("The source sacrifice cannot preselect a replacement")
+        expected = sacrifice_for_free_subset_effect()
+        result_dependencies = (COUNTER_TRANSITION_CAPABILITY, "trigger.placement.apnap",
+                               "trigger.effect.fixed_event", FIXED_TOP_EXILE_CAPABILITY,
+                               "casting.permission.one_shot_exile_without_mana", "zone.change.destination_replacement")
+    elif version == SACRIFICE_TOKEN_VERSION:
         if not resolved and "_replacement_selections" in effect:
             raise ValueError("The source sacrifice cannot preselect a replacement")
         expected = sacrifice_for_spirits_effect()
@@ -157,11 +172,16 @@ class FixedSourceSacrificeIntent:
     escape_entry_guard: bool = False
     unless_paid: str | None = None
     create_spirits: bool = False
+    free_subset: bool = False
 
     def __post_init__(self):
         if not all(map(_materialized_identity, (self.actor, self.source_stack_ref,
                 self.object_id, self.logical_object_id, self.card_ref, self.reason))):
             raise ValueError('Source sacrifice requires complete materialized source identities')
+        if type(self.free_subset) is not bool or (self.free_subset and (
+                self.create_spirits or self.cast_participant is not None or self.reflexive_child is not None
+                or self.unless_paid is not None or self.escape_entry_guard)):
+            raise ValueError("A source sacrifice exile cannot carry a second consequence")
         if type(self.create_spirits) is not bool or (self.create_spirits and (
                 self.cast_participant is not None or self.reflexive_child is not None
                 or self.unless_paid is not None or self.escape_entry_guard)):

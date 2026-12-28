@@ -330,7 +330,7 @@ def _quantity_followup_plan(plan: IntentPlan) -> bool:
         or isinstance(intent, DistributedTokenCreationIntent) and (
             intent.reward_treasure_creators or bool(intent.exiled_power))
         or isinstance(intent, FixedSourceSacrificeIntent) and (
-            intent.cast_participant is not None or intent.create_spirits
+            intent.cast_participant is not None or intent.create_spirits or intent.free_subset
         )
         or isinstance(intent, ImpulseAccessIntent) and intent.schema_version in REPLACEMENT_RESUMABLE_IMPULSE_VERSIONS
         or isinstance(intent, DealFixedDamageSetIntent) and intent.gain_life_from_dealt

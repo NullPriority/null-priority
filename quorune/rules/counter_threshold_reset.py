@@ -22,6 +22,34 @@ DEPENDENCIES = (
 )
 
 
+SACRIFICE_SUBSET_TEMPLATE = "source-sixth-plan-sacrifice-free-subset-hand-v1"
+
+
+def sacrifice_subset_reward():
+    from ..source_sacrifice_model import fixed_source_sacrifice_dependencies, sacrifice_for_free_subset_effect
+
+    effect = sacrifice_for_free_subset_effect()
+    return (SACRIFICE_SUBSET_TEMPLATE, COUNTER_TRANSITION_EVENT, source_counter_ordinal_condition("plan", 6),
+            (effect,), fixed_source_sacrifice_dependencies(effect))
+
+
+def require_sacrifice_subset(program, subscriptions=None):
+    from .dependency_validators import require_exact_trigger_effects
+    from ..source_sacrifice_model import SOURCE_SACRIFICE_FIELD, SOURCE_SACRIFICE_MECHANIC
+
+    template, event, condition, effects, required = sacrifice_subset_reward()
+    require_exact_trigger_effects(
+        program, event, condition, effects, "A sacrifice and free subset need the committed sixth plan counter",
+        required_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, SOURCE_SACRIFICE_MECHANIC),
+    )
+    if (subscriptions is not None or program.provenance.get("template_id") != template
+            or {"intervening_condition", "one_or_more_event_batch"}.intersection(program.coverage)
+            or any(type(row["value"]) is not int for row in program.event_condition["all"][-2:])
+            or type(program.effects[0][SOURCE_SACRIFICE_FIELD]) is not int or program.effects[0]["tapped"] is not False):
+        raise ValueError("The source payment must follow one committed counter crossing")
+    return required
+
+
 DRAW_COUNTER_TEMPLATE = "controller-draw-source-plus-one-counter-v1"
 DRAW_GAIN_TEMPLATE = "source-tenth-plus-one-counter-draw-gain-v1"
 DRAW_COUNTER_DEPENDENCIES = (
@@ -131,6 +159,8 @@ def _draw_counter_dependencies(program, subscriptions, *, reward):
 def counter_threshold_runtime_dependencies(program, subscriptions):
     template = getattr(program, "provenance", {}).get("template_id")
     dependencies = getattr(program, "capability_dependencies", ())
+    if template == SACRIFICE_SUBSET_TEMPLATE:
+        return require_sacrifice_subset(program, subscriptions)
     if template == DRAW_GAIN_TEMPLATE or DRAW_GAIN_DEPENDENCIES[0] in dependencies:
         return _draw_counter_dependencies(program, subscriptions, reward=True)
     if template == DRAW_COUNTER_TEMPLATE or DRAW_COUNTER_DEPENDENCIES[0] in dependencies:

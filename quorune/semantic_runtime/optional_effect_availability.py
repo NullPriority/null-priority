@@ -20,6 +20,12 @@ def _prepare_available_optional_effect(host, item, raw_effect, effect):
     try:
         from ..rules.suspended_time_triggers import unavailable_option
 
+        from ..rules.controller_top_exile_activation import CAST_LATEST_FIELD, require_latest_cast
+
+        if CAST_LATEST_FIELD in raw_effect:
+            require_latest_cast(host, item, item.controller)
+            if not host.state.players[item.controller].zones["library"]:
+                return None
         if unavailable_option(host, item, effect):
             return None
         from ..rules.self_death_exile_reflexive import unavailable_return_exile

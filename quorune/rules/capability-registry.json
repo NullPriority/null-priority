@@ -302,7 +302,7 @@
     "commander_duel",
     "commander_review"
   ],
-  "registry_version": 1503,
+  "registry_version": 1504,
   "schema_version": 1,
   "shard_count": 5,
   "shards": [
@@ -332,14 +332,14 @@
       "first_id": "spell.unseal_the_necropolis.each_player_mills_three_return_up_to_two_creatures",
       "last_id": "trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens",
       "path": "capability-registry-shards/shard-03.json",
-      "sha256": "9052f25b17a4e8776fa71dcf70bb6ec400181071f7759631004770604763bc08"
+      "sha256": "f1bf8808a4090dbfc120e7e79e71bf8626b50e256e15ab3144044baaf78d641a"
     },
     {
       "count": 886,
       "first_id": "trigger.etb.secret_opponent_reveal_exile_attacker",
       "last_id": "zone.turn_history.permanent_death",
       "path": "capability-registry-shards/shard-04.json",
-      "sha256": "4e84838630605a18bb65140b127d1612cbc422d1e8034ce0817fbf44ab3326ca"
+      "sha256": "916af0c9ebf1a40ce6c7325aa30c3755ff41332d2b4de0cfd0f5993ec181778c"
     }
   ],
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829"

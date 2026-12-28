@@ -47163,34 +47163,45 @@
           "Compiled card program node gated by trigger.combat_damage.exile_opponent_top_facedown_play_any_mana and its trusted dependencies."
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_24_handlers_discovered, test_p2_wire_sa_24_all_cards_exact_with_caps, test_p2_wire_sa_24_fail_closed_missing_cap_and_none_registry, test_p2_wire_sa_24_klaw_exile_play_and_facedown_privacy."
+          "A private permission tracks the face-down exile incarnation and does not waive costs."
         ],
-        "summary": "Hub-verified P2 wiring capability trigger.combat_damage.exile_opponent_top_facedown_play_any_mana (P2_wire_sa_24_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "Combat damage to a player exiles that player's top card face down and grants the controller private play permission with any type of mana, subject to payment."
       },
       "blockers": [],
       "dependencies": [
         "trigger.event.normalized_public_action",
         "trigger.placement.apnap"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (trigger.event.normalized_public_action, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_24_capabilities.json.",
+      "dependency_fail_closed_rationale": "The original card loses exact compilation for this trigger when its specialist is blocked. The other trigger remains exact on that withdrawal.",
       "dependency_fail_closed_status": "passed",
       "id": "trigger.combat_damage.exile_opponent_top_facedown_play_any_mana",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_15_28",
-        "quorune.rules.p2_sa_24.resolve_klaw_combat_damage_exile"
+        "quorune.compiler.opponent_library_exile_templates.self_damage_private_top_node",
+        "quorune.opponent_library_exile.apply_each_opponent_top_exile",
+        "quorune.opponent_library_exile.current_opponent_library_exile_play_permission",
+        "quorune.opponent_library_exile_model.damaged_player_private_top_effect",
+        "quorune.rules.opponent_library_exile_triggers.library_exile_trigger_runtime_dependencies",
+        "quorune.rules.private_opponent_top_exile.PrivateTopExileBatch",
+        "quorune.rules.private_opponent_top_exile.PrivateTopExileBatch.grant_committed",
+        "quorune.rules.private_opponent_top_exile.apply_private_damage_top_exile",
+        "quorune.rules.private_opponent_top_exile.current_private_top_exile_permission"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_24_fail_closed_missing_cap_and_none_registry) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "Omitting grant_committed leaves the damaged player's card face down in exile without the controller's private permission.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
         "test_p2_wire_sa_24_handlers_discovered",
         "test_p2_wire_sa_24_all_cards_exact_with_caps",
-        "test_p2_wire_sa_24_klaw_exile_play_and_facedown_privacy"
+        "test_p2_wire_sa_24_klaw_exile_play_and_facedown_privacy",
+        "test_source_damage_private_commit_rollback"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_24_klaw_exile_play_and_facedown_privacy"
+        "test_p2_wire_sa_24_klaw_exile_play_and_facedown_privacy",
+        "test_source_damage_private_paid_cast_and_cleanup"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_24_fail_closed_missing_cap_and_none_registry"
+        "test_p2_wire_sa_24_fail_closed_missing_cap_and_none_registry",
+        "test_source_damage_original_and_independent_withdrawals",
+        "test_source_damage_land_and_stale_exile"
       ],
       "official_rules": [
         "401.3",
@@ -47204,13 +47215,16 @@
       "positive_tests": [
         "test_p2_wire_sa_24_handlers_discovered",
         "test_p2_wire_sa_24_all_cards_exact_with_caps",
-        "test_p2_wire_sa_24_klaw_exile_play_and_facedown_privacy"
+        "test_p2_wire_sa_24_klaw_exile_play_and_facedown_privacy",
+        "test_source_damage_private_paid_cast_and_cleanup"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_24_klaw_exile_play_and_facedown_privacy"
+        "test_p2_wire_sa_24_klaw_exile_play_and_facedown_privacy",
+        "test_source_damage_private_paid_cast_and_cleanup"
       ],
       "replay_tests": [
-        "test_p2_wire_sa_24_klaw_exile_play_and_facedown_privacy"
+        "test_p2_wire_sa_24_klaw_exile_play_and_facedown_privacy",
+        "test_source_damage_private_commit_rollback"
       ],
       "required_evidence": [
         "positive",
@@ -47226,7 +47240,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {

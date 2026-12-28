@@ -84,13 +84,19 @@ def _validate_transition_leaves(leaves, results):
         raise ValueError("Counter transition batch differs from its placement leaves")
 
 
+class _CounterSubscribers(dict):
+    needs_placement_vector = False
+
+
 @characteristic_read_method
 def counter_event_subscribers(host):
     """Use the existing printed-and-granted discovery boundary once per batch."""
     sources=host._semantic_event_sources(zones={'battlefield'})
     from .native_observer_interest import counter_observer_registry, quiet_counter_observer_key
     from .trigger_discovery import _event_programs_for_source, _selected_event_subscription, _STANDARD_TRIGGER_SOURCE_READ
-    selected={event:[] for event in (COUNTER_PLACEMENT_EVENT,SINGLE_COUNTER_EVENT,RECIPIENT_COUNTER_EVENT)}
+    selected = _CounterSubscribers((event, []) for event in (
+        COUNTER_PLACEMENT_EVENT, SINGLE_COUNTER_EVENT, RECIPIENT_COUNTER_EVENT,
+    ))
     if counter_transitions_enabled(host):
         selected[COUNTER_TRANSITION_EVENT] = []
     characteristics = {}
@@ -113,6 +119,12 @@ def counter_event_subscribers(host):
             characteristics[source.object_id] = data
             if any(_selected_event_subscription(program,event)[0] for program, _ in programs):
                 selected[event].append(source)
+                if event == COUNTER_PLACEMENT_EVENT:
+                    from .counter_placement_event_model import PLACEMENT_COPY_CAPABILITY
+                    selected.needs_placement_vector |= any(
+                        PLACEMENT_COPY_CAPABILITY in getattr(program, "capability_dependencies", ())
+                        for program, _ in programs
+                    )
             elif recording and not programs and host.semantics is registry:
                 key = quiet_counter_observer_key(registry, source, data)
                 if key is not None:
@@ -131,6 +143,16 @@ def dispatch_counter_placement_occurrences(host,occurrences,*,trigger_batch=None
     selected=counter_event_subscribers(host) if subscribers is None else subscribers
     if not any(selected.values()):
         return
+    vectors = {}
+    if getattr(selected, "needs_placement_vector", False):
+        # Each occurrence already groups one actual kind per recipient and placer.
+        # Keep older stack contexts unchanged in games without a copy observer.
+        for row in occurrences:
+            if isinstance(row, (CounterTransitionOccurrence, RecipientCounterOccurrence)):
+                continue
+            facts = row.context
+            key = facts["card_object_identity"], facts["placing_player"]
+            vectors.setdefault(key, {})[facts["counter"]] = facts["amount"]
     for occurrence in occurrences:
         context=thaw_value(occurrence.context)
         if isinstance(occurrence, CounterTransitionOccurrence):
@@ -144,7 +166,12 @@ def dispatch_counter_placement_occurrences(host,occurrences,*,trigger_batch=None
                     sources=selected[RECIPIENT_COUNTER_EVENT], trigger_batch=batch)
             continue
         if selected[COUNTER_PLACEMENT_EVENT]:
-            host._dispatch_semantic_event(COUNTER_PLACEMENT_EVENT,context,sources=selected[COUNTER_PLACEMENT_EVENT],trigger_batch=batch)
+            grouped = context
+            if vectors and context["counter_kind_index"] == 1:
+                key = context["card_object_identity"], context["placing_player"]
+                grouped = {**context, "placed_counter_kinds": vectors[key], "recipient_departure_subtypes": None}
+            host._dispatch_semantic_event(COUNTER_PLACEMENT_EVENT, grouped,
+                                          sources=selected[COUNTER_PLACEMENT_EVENT], trigger_batch=batch)
         # The singular event identity is private rules vocabulary, independent
         # from the once-per-object subscription; no result is multiplied later.
         for index in range(context['amount'] if selected[SINGLE_COUNTER_EVENT] else 0):
@@ -204,3 +231,80 @@ def dispatch_counter_event_trees(host,resolutions,*,reason,trigger_batch=None,re
         if resolution.event is not None:
             events.extend(prepared_counter_events_from_tree(resolution.event,effects=resolution.effects,journal=resolution.journal).events)
     _dispatch_counter_leaves(host, events, reason=reason, trigger_batch=trigger_batch, results=results)
+
+
+def _recipient_subtypes(host, card):
+    from .characteristic_evaluation import type_parts
+
+    return sorted(type_parts(host._effective_card_data(card)["type_line"])[1])
+
+
+def pin_placement_recipient_departures(host, cards, *, error_type):
+    from .trigger_processing import pin_trigger_context_entry
+
+    field = "recipient_departure_subtypes"
+    departing = {card.logical_object_id: card for card in cards if card.zone == "battlefield"}
+
+    def capture(context):
+        recipient = departing.get(context["card_object_identity"])
+        if recipient is not None and context[field] is None:
+            if recipient.ref != context["card"]:
+                raise error_type("Counter-placement recipient changed its reference")
+            return _recipient_subtypes(host, recipient)
+        return None
+
+    if departing:
+        pin_trigger_context_entry(host, field, capture)
+
+
+def bind_placement_copy(host, item, effect):
+    """Check the intervening subtype again, without recounting the recipient's counters."""
+    from .counter_placement_event_model import placement_copy_dependencies, placement_copy_subtype
+    from .counter_snapshot import permanent_counter_snapshot
+
+    context = item.context
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    subtype = placement_copy_subtype(effect)
+    copied_from = context.get("copied_from_stack")
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or not set(placement_copy_dependencies(program)) <= set(program.capability_dependencies)
+            or subtype is None or FrozenMap(effect) != FrozenMap(program.effects[0])
+            or item.kind not in {"triggered_ability", "triggered_ability_copy"} or item.targets
+            or context.get("currently_resolving") is not True
+            or item.kind == "triggered_ability_copy" and (
+                type(copied_from) is not str or not copied_from or copied_from == item.ref)
+            or type(context.get("counter_kind_index")) is not int
+            or item.kind == "triggered_ability" and context.get("placing_player") != item.controller
+            or context.get("event") != COUNTER_PLACEMENT_EVENT or context.get("counter_kind_index") != 1
+            or "creature" not in context.get("types", ()) or subtype in context.get("subtypes", ())):
+        raise ValueError("Placement copy lost its original counter event")
+    counts = permanent_counter_snapshot(context.get("placed_counter_kinds"))
+    if (not counts or counts != FrozenMap(context["placed_counter_kinds"])
+            or type(context.get("amount")) is not int
+            or counts.get(context.get("counter")) != context.get("amount")):
+        raise ValueError("Placement copy lost its committed quantities")
+    identity = context.get("source_logical_object_id")
+    if type(identity) is not str or identity.rpartition("@")[0] != item.source_object_id:
+        raise ValueError("Placement copy is not bound to the original trigger source")
+    source = host.state.cards.get(item.source_object_id)
+    if (source is None or source.zone != "battlefield" or source.phased_out
+            or source.logical_object_id != context.get("source_logical_object_id")):
+        return None
+    logical = context.get("card_object_identity")
+    if (type(logical) is not str or logical == source.logical_object_id
+            or context.get("card") == source.ref):
+        raise ValueError("A placement copy must observe another creature")
+    recipient = host.state.cards.get(logical.rpartition("@")[0])
+    subtypes = context.get("recipient_departure_subtypes")
+    if recipient is not None and recipient.logical_object_id == logical and recipient.zone == "battlefield":
+        if recipient.ref != context.get("card") or subtypes is not None:
+            raise ValueError("Counter-placement recipient identity changed")
+        subtypes = _recipient_subtypes(host, recipient)
+    if not isinstance(subtypes, (tuple, list)):
+        raise ValueError("Missing counter recipient's last known subtypes")
+    if subtype in subtypes:
+        return None
+    batch = {"op": "place_counter_batch", "source": source.ref, "card": source.ref,
+             "placement_source_identity": source.logical_object_id,
+             "placements": [{"counter": name, "amount": amount} for name, amount in counts.items()]}
+    return {"op": "offer_optional_counter_placement", "player": item.controller, "effect": batch}

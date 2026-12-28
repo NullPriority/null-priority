@@ -353,6 +353,14 @@ def _try_validate_special_optional_effect(
     actor: str,
     query: SemanticChoiceQuery,
 ) -> tuple[str, tuple[FrozenMap, ...]] | None:
+    from ..rules.controller_top_exile_activation import CAST_LATEST_FIELD, cast_latest_offer
+
+    if CAST_LATEST_FIELD in effect:
+        from ..replacement.immutable import immutable_fingerprint
+
+        if actor not in query.active_seats or immutable_fingerprint(effect) != immutable_fingerprint(cast_latest_offer(actor)):
+            raise SemanticChoiceError("The optional linked exile must retain its exact controller and child")
+        return actor, (FrozenMap(effect["effects"][0]),)
     from ..rules.combat_opponent_count_draw_discard import uses_result, validate_bound_effect
 
     raw_children = effect.get("effects")
@@ -694,6 +702,15 @@ def require_optional_choice_source(host, item, actor, effect, *, response=None):
             check_choice(host, item, actor, effect)
         except (ValueError, TypeError, KeyError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
+    from ..rules.controller_top_exile_activation import CAST_LATEST_FIELD, require_latest_cast
+
+    if CAST_LATEST_FIELD in effect:
+        try:
+            require_latest_cast(host, item, actor)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticChoiceError(str(exc)) from exc
+        if response is not None and set(response) - {"action", "action_id", "choice_schema", "choice"}:
+            raise SemanticChoiceError("Only apply or decline the optional top-card exile")
     require_cast_reveal_choice_source(host, item, actor, effect)
     require_cycled_prevention_choice_source(host, item, actor, effect)
     if effect.get("op") == OPTIONAL_EFFECT_OPERATION:
@@ -822,6 +839,11 @@ class OptionalEffectHandler:
                 continuation_effect=FrozenMap(effect),
                 reason="The original graveyard owner cannot lose life",
             )
+        from ..rules.controller_top_exile_activation import CAST_LATEST_FIELD
+
+        if CAST_LATEST_FIELD in effect:
+            if player != context.stack_controller:
+                raise SemanticChoiceError("Only the resolving controller can choose the optional top card")
         cast_reveal = uses_cast_reveal_counter(effect)
         if cast_reveal and not context.query.library_refs(player, top_first=True):
             return automatic_preparation(
@@ -876,6 +898,8 @@ class OptionalEffectHandler:
         prompt = "Reveal the top card of your library?" if cast_reveal else "Apply the optional effect?"
         from ..rules.suspended_time_triggers import MARKER as TIME_REMOVAL
 
+        if CAST_LATEST_FIELD in effect:
+            prompt = "Exile the top card of your library? Only a successful exile replaces your previous permission."
         if any(TIME_REMOVAL in child for child in effects):
             prompt = "Remove one time counter from this suspended card?"
         if uses_opponent_creature_entry_loss(effect):
@@ -897,6 +921,7 @@ class OptionalEffectHandler:
                     "op": self.operation,
                     "player": player,
                     "effects": effects,
+                    **({CAST_LATEST_FIELD: effect[CAST_LATEST_FIELD]} if CAST_LATEST_FIELD in effect else {}),
                     **({CYCLED_OPTIONAL_PREVENTION_FIELD: effect[CYCLED_OPTIONAL_PREVENTION_FIELD]}
                        if uses_cycled_optional_prevention(effect) else {}),
                     **({"schema_version": effect["schema_version"]} if "schema_version" in effect else {}),

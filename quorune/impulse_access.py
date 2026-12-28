@@ -12,7 +12,7 @@ from .combat_damage_library_exile import (
 from .errors import GameRuleError
 from .fractional_quantity_model import HalfQuantitySpec
 from .impulse_access_model import (
-    HIT_CAST_VERSION,
+    GOBLIN_DEATH_CAST_VERSION, GOBLIN_DEATH_CAST_INCARNATION, HIT_CAST_VERSION,
     SPAWN_SETTLEMENT_IMPULSE_VERSION, SPAWN_IMPULSE_INCARNATION_FIELD,
     POWER_COUNTED_IMPULSE_VERSION, POWER_COUNTED_IMPULSE_INCARNATION_FIELD,
     LOYALTY_REMOVAL_IMPULSE_VERSION, LOYALTY_REMOVAL_IMPULSE_INCARNATION_FIELD,
@@ -37,6 +37,8 @@ class ImpulseAccessHost(Protocol):
     def _require_seat(self, seat: str, *, in_game: bool = False) -> None: ...
 
     def _log(self, *args: Any, **kwargs: Any) -> None: ...
+
+    def _public_object_query_result(self, card: CardInstance) -> Any: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -180,6 +182,8 @@ def _validate_plan(
     host._require_seat(request.player, in_game=True)
     object_ids = tuple(identity.object_id for identity in plan.top_first)
     library = host.state.players[request.player].zones["library"]
+    if request.schema_version == GOBLIN_DEATH_CAST_VERSION and len(object_ids) != min(1, len(library)):
+        raise GameRuleError("The one-card death exile requires the exact current library top")
     if isinstance(request.count, HalfQuantitySpec) and len(object_ids) != request.count_for(len(library)):
         raise GameRuleError("The rounded half of the library changed before exile committed")
     current_top = (
@@ -219,7 +223,7 @@ def _play_permission(
         "zone": "exile",
         "without_mana_cost": free_play,
         "allow_land": not spell_types_only and request.schema_version not in {
-            HIT_CAST_VERSION,
+            HIT_CAST_VERSION, GOBLIN_DEATH_CAST_VERSION,
             COMBAT_DAMAGE_CAST_EXILE_VERSION, COMBAT_DAMAGE_COLOR_CAST_EXILE_VERSION,
         },
         "allow_spell": True,
@@ -241,6 +245,13 @@ def _play_permission(
             host.state.players[request.player].turns_begun + 1
         )
     return permission
+
+
+def _is_exiled_goblin_creature(host, card):
+    if card.face_down or not card.is_card_object or card.zone != "exile":
+        return False
+    public = host._public_object_query_result(card)
+    return "creature" in public.types and "goblin" in public.subtypes
 
 
 def commit_fixed_impulse_access(
@@ -275,11 +286,17 @@ def commit_fixed_impulse_access(
         color_cast = plan.request.schema_version == COMBAT_DAMAGE_COLOR_CAST_EXILE_VERSION
         incarnation_field = {
             GRAVEYARD_PRICE_VERSION: "conditional_impulse_incarnation",
+            GOBLIN_DEATH_CAST_VERSION: GOBLIN_DEATH_CAST_INCARNATION,
             SPAWN_SETTLEMENT_IMPULSE_VERSION: SPAWN_IMPULSE_INCARNATION_FIELD,
             POWER_COUNTED_IMPULSE_VERSION: POWER_COUNTED_IMPULSE_INCARNATION_FIELD,
             LOYALTY_REMOVAL_IMPULSE_VERSION: LOYALTY_REMOVAL_IMPULSE_INCARNATION_FIELD,
         }.get(plan.request.schema_version)
         needs_visible_incarnation = color_cast or incarnation_field is not None
+        if plan.request.schema_version == GOBLIN_DEATH_CAST_VERSION and (
+            card.owner != plan.request.player or not _is_exiled_goblin_creature(host, card)
+        ):
+            # The one-card instruction exiles even an ineligible arrival.
+            permission = None
         if bounded_opponent_access and not card.face_down and card.is_card_object:
             from .opponent_library_exile import grant_bounded_opponent_play
 
@@ -309,7 +326,8 @@ def commit_fixed_impulse_access(
             "player": plan.request.player,
             "count": len(exiled),
             "objects": [card.ref for card in exiled],
-            **({"duration": plan.request.duration.value} if plan.request.duration is not None else {}),
+            **({"duration": plan.request.duration.value}
+               if plan.request.duration is not None and has_play_access else {}),
             "reason": plan.request.reason,
         },
         importance=2,
@@ -814,6 +832,21 @@ def temporary_play_permission_is_current(
         or type(permission.get("without_mana_cost")) is not bool
         or permission["without_mana_cost"] is not permission.get("allows_other_spell_costs", False)
         or permission.get("duration") != ImpulseAccessDuration.END_OF_NEXT_TURN.value
+    ):
+        return False
+    if GOBLIN_DEATH_CAST_INCARNATION in permission and (
+        seat not in state.players or not state.players[seat].in_game
+        or type(permission.get("expires_at_turns_begun")) is not int
+        or permission["expires_at_turns_begun"] > state.players[seat].turns_begun + 1
+        or permission[GOBLIN_DEATH_CAST_INCARNATION] != card.logical_object_id
+        or card.owner != seat or card.zone != "exile" or card.face_down or not card.is_card_object
+        or permission.get("allow_land") is not False or permission.get("allow_spell") is not True
+        or permission.get("without_mana_cost") is not False
+        or permission.get("duration") != ImpulseAccessDuration.END_OF_NEXT_TURN.value
+        or type(permission.get("granted_turn_sequence")) is not int
+        or not 0 <= permission["granted_turn_sequence"] <= state.turn_sequence
+        or set(permission) != {GOBLIN_DEATH_CAST_INCARNATION, "player", "zone", "duration", "allow_land",
+                              "allow_spell", "without_mana_cost", "granted_turn_sequence", "expires_at_turns_begun"}
     ):
         return False
     if OWNED_NEXT_TURN_EXILE_INCARNATION in permission and (

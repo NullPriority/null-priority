@@ -122,7 +122,7 @@ def _collect_remaining_event_dependencies(program, subscriptions, required):
     from ..rules.enlist_shapes import enlist_scry_dependencies
     from ..rules.defended_attack_draw import defended_attack_draw_runtime_dependencies
     from ..rules.attack_batches import other_attack_draw_program_dependencies
-    from ..rules.monarch_transition import monarch_became_runtime_dependencies
+    from ..rules.monarch_transition import fight_monarch_program_dependencies, monarch_became_runtime_dependencies
     from ..rules.monarch_capability_shapes import opponent_monarch_upkeep_dependencies
     from ..rules.opponent_library_exile_triggers import library_exile_trigger_runtime_dependencies
     from ..rules.opposing_owner_entry_life import opposing_graveyard_life_runtime_dependencies, opposing_owner_entry_runtime_dependencies
@@ -158,6 +158,7 @@ def _collect_remaining_event_dependencies(program, subscriptions, required):
     required.update(defended_attack_draw)
     required.update(other_attack_draw_program_dependencies(program))
     required.update(monarch_became_runtime_dependencies(program))
+    required.update(fight_monarch_program_dependencies(program))
     from ..rules.monarch_capability_shapes import controller_monarch_upkeep_dependencies
     required.update(controller_monarch_upkeep_dependencies(program))
     required.update(opponent_monarch_upkeep_dependencies(program))
@@ -174,6 +175,8 @@ def _collect_remaining_event_dependencies(program, subscriptions, required):
     required.update(source_power_opponent_damage_program_dependencies(program))
     required.update(source_blocked_combat_runtime_dependencies(program))
     required.update(source_attack_or_spell_target_runtime_dependencies(program))
+    from ..rules.target_announcements import announcing_controller_destroy_program_dependencies
+    required.update(announcing_controller_destroy_program_dependencies(program))
     required.update(target_announcing_player_damage_dependencies(program))
     required.update(exile_origin_counter_runtime_dependencies(program))
     required.update(opponent_creature_entry_loss_runtime_dependencies(program))
@@ -277,12 +280,14 @@ def collect_bound_result_runtime_requirements(program, required, blockers):
     from ..rules.yojimbo_target import runtime_dependencies as mixed_tapped_exile_dependencies
     from ..rules.opponent_power_treasure import runtime_dependencies as opponent_power_treasure_dependencies
     from ..rules.opponent_hand_threshold_draw import runtime_dependencies as hand_threshold_draw_dependencies
+    from ..rules.monarch_conditions import runtime_dependencies as monarch_condition_dependencies
     from ..rules.monarch_combat_creatures import runtime_dependencies as monarch_combat_dependencies
     from ..rules.attack_reselection import runtime_dependencies as reselection_dependencies
     from ..rules.attack_reselection_batch import runtime_dependencies as reselection_batch_dependencies
     from ..rules.combat_artifact_counter_choice import runtime_dependencies as artifact_counter_choice_dependencies
     from ..rules.paid_attack_counter_results import runtime_dependencies as paid_attack_counter_dependencies
     from ..rules.graveyard_entry_counters import runtime_dependencies as graveyard_entry_counter_dependencies
+    from ..rules.connive_capability_shapes import combat_connive_runtime_dependencies
     from ..rules.controlled_connive_trigger import runtime_dependencies as controlled_connive_dependencies
     from ..rules.borg_assimilation import runtime_dependencies as borg_assimilation_dependencies
     from ..rules.reveal_until_library_selection_shapes import grouped_assimilation_program_dependencies
@@ -299,12 +304,14 @@ def collect_bound_result_runtime_requirements(program, required, blockers):
         (mixed_tapped_exile_dependencies, "mixed_tapped_exile"),
         (opponent_power_treasure_dependencies, "opponent_power_treasure"),
         (hand_threshold_draw_dependencies, "opponent_hand_threshold_draw"),
+        (monarch_condition_dependencies, 'monarch_conditions'),
         (monarch_combat_dependencies, 'monarch_combat_creatures'),
         (reselection_dependencies, "reselect_attack"),
         (reselection_batch_dependencies, "reselect_attack_batch"),
         (artifact_counter_choice_dependencies, "combat_artifact_counter_choice"),
         (paid_attack_counter_dependencies, "paid_attack_counter"),
         (graveyard_entry_counter_dependencies, 'graveyard_entry_counters'),
+        (combat_connive_runtime_dependencies, "combat_connive"),
         (controlled_connive_dependencies, 'controlled_connive_trigger'),
         (borg_assimilation_dependencies, "borg_assimilation"),
         (grouped_assimilation_program_dependencies, "grouped_assimilation"),

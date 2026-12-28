@@ -308,6 +308,15 @@ def _special_chapter_body(
 
 
 def _opponent_token_or_exile_chapter(parsed):
+    if parsed.chapters == (2,) and parsed.body == (
+        "For each opponent, you create a 2/2 colorless Robot Villain artifact creature token."
+    ):
+        from ..rules.saga_chapter_grants import (
+            OPPONENT_TOKEN_TEMPLATE, opponent_token_capabilities, opponent_token_instruction,
+        )
+
+        return (OPPONENT_TOKEN_TEMPLATE, opponent_token_instruction(), None,
+                ("public-query-effect-amount", "cr-111-tokens"), opponent_token_capabilities())
     from ..rules.p2_sa_09 import SINS_OF_THE_FATHER_CAPABILITY
 
     shared = (SINS_OF_THE_FATHER_CAPABILITY, "counter.producer.saga_lore", "trigger.placement.apnap")

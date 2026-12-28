@@ -64,6 +64,11 @@ def _validated_effect(
         raise SemanticChoiceError(
             "Optional counter placement requires one represented counter effect"
         )
+    if "placement_source_identity" in counter_effect:
+        source = query.object(counter_effect.get("card"), zones=("battlefield",))
+        if (source is None or source.phased_out
+                or source.logical_object_id != counter_effect["placement_source_identity"]):
+            raise SemanticChoiceError("The copied counters require their original source")
     try:
         plan = default_semantic_interpreter().lower_for_seats(
             counter_effect,
@@ -72,6 +77,7 @@ def _validated_effect(
             seats=query.seats,
             active_seats=query.active_seats,
             apnap_order=query.active_seats,
+            source=query.resolution_source if "placement_source_identity" in counter_effect else None,
         )
     except SemanticNodeError as exc:
         raise SemanticChoiceError(str(exc)) from exc
@@ -176,7 +182,11 @@ class OptionalCounterPlacementHandler:
             actor=actor,
             query=query,
         )
-        choice = response.get("choice")
+        if "placement_source_identity" in counter_effect:
+            from .context import round_answer
+            choice = round_answer(response, ScalarChoice("choice", ("put", "decline")))
+        else:
+            choice = response.get("choice")
         if type(choice) is not str or choice not in {"put", "decline"}:
             raise SemanticChoiceError("Choose put or decline")
         if choice == "decline":

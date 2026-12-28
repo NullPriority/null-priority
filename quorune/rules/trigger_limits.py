@@ -215,6 +215,7 @@ def validate_program_trigger_limit(program: Any) -> None:
 
 def event_source_incarnation_context(source: Any, program: Any) -> dict[str, str]:
     """Bind the physical source for triggers that resolve against its current incarnation."""
+    from .controller_top_exile_activation import CAST_LATEST_TEMPLATE
     from .source_counter_cast_value import source_threshold_cast_incarnation_context
 
     threshold = source_threshold_cast_incarnation_context(source, program)
@@ -238,6 +239,7 @@ def event_source_incarnation_context(source: Any, program: Any) -> dict[str, str
         RETURN_TEMPLATE as SELF_DEATH_RETURN_TEMPLATE,
     )
     from .entry_pay_life_counters import TEMPLATE as ENTRY_PAY_LIFE_COUNTERS_TEMPLATE
+    from ..concealed_linked_cast_model import TEMPLATE as CONCEALED_CAST_TEMPLATE
     from .hit_counter_combat_exile import TEMPLATE as HIT_COUNTER_COMBAT_EXILE_TEMPLATE
     from .sacrifice_reveal_creature_demon import TEMPLATE as SACRIFICE_REVEAL_DEMON_TEMPLATE
 
@@ -247,10 +249,12 @@ def event_source_incarnation_context(source: Any, program: Any) -> dict[str, str
     if ({COMBAT_ENCHANTMENT_COPY_CAPABILITY, LIFE_CAPABILITY, LIFE_GAINED_COUNTER_CAPABILITY}.intersection(
             program.capability_dependencies)
             or program.provenance.get("template_id") in {
+                CAST_LATEST_TEMPLATE,
                 TOKEN_ENTRY_ORDINAL_TEMPLATE, LANDFALL_ORDINAL_TEMPLATE,
                 TAP_ENCHANTED_UNATTACH_TEMPLATE, SELF_DEATH_EXILE_REFLEXIVE_TEMPLATE,
                 SELF_DEATH_RETURN_TEMPLATE,
                 ENTRY_PAY_LIFE_COUNTERS_TEMPLATE,
+                CONCEALED_CAST_TEMPLATE,
                 HIT_COUNTER_COMBAT_EXILE_TEMPLATE,
                 SACRIFICE_REVEAL_DEMON_TEMPLATE,
             }):

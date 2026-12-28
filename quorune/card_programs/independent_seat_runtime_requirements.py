@@ -41,10 +41,12 @@ from ..rules.dack_fayden_helping_hand import runtime_dependencies as dack_fayden
 from ..rules.aurora_awakener_vivid import runtime_dependencies as aurora_awakener_vivid_dependencies
 
 from ..rules.tribal_sacrifice import dependencies as tribal_sacrifice_dependencies
+from ..rules.sacrifice_return_monarch import dependencies as owner_return_dependencies
 
 _DECODERS = (
     (equipped_trigger_dependencies, "equipped_trigger"),
     (tribal_sacrifice_dependencies, "tribal_sacrifice"),
+    (owner_return_dependencies, "sacrifice_return_monarch"),
     (combat_ending_dependencies, "optional_combat_ending"),
     (targeted_greatest_mana_sacrifice_dependencies, "targeted_greatest_mana"),
     (first_main_named_copy_dependencies, "first_main_named_copy"),

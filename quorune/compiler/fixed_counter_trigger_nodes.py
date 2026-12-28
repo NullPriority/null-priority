@@ -768,6 +768,9 @@ def fixed_counter_trigger_binding(
         return _public_binding(activation_copy)
     intervening = PUBLIC_INTERVENING_IF_TRIGGER.fullmatch(material_line)
     if intervening is not None:
+        from .counter_placement_event_bindings import placement_copy_binding
+        if copied := placement_copy_binding(material_line, card_name):
+            return _public_binding(copied)
         if tap := _opponent_creature_nondeclaration_tap_draw(material_line, card_name=card_name):
             return tap
         prefix = intervening["prefix"].casefold()
@@ -879,6 +882,9 @@ def _binding_effect_template(binding, body, *, card_name, effect_template):
     from .impulse_access_templates import upkeep_exile_type_tokens_trigger_result
     from .named_counter_bounce import optional_creature_or_arcane_source_counter
     from ..rules.paid_entrant_grant import compile_reward
+    from .counter_placement_event_bindings import placement_copy_result
+    if copied := placement_copy_result(binding, body):
+        return copied
     if reward := compile_reward(binding, body):
         return reward, True
     if named_counter := optional_creature_or_arcane_source_counter(binding, body):
@@ -978,6 +984,12 @@ def _lower_trigger_node(
             *public_trigger_condition_capabilities(binding.public_state_condition, binding=binding),
         ),
     )
+    from ..counter_placement_event_model import PLACEMENT_COPY_CAPABILITY
+    if capability_registry is None and PLACEMENT_COPY_CAPABILITY in explicit_capabilities:
+        from .dependency_gate import explicit_capabilities_gate
+        gate = explicit_capabilities_gate(
+            explicit_capabilities, capability_registry=None, capability_profile=capability_profile,
+        )
     from ..day_night_model import day_night_toggle_profile_blocker
 
     # Both the counter and typed-result lowerings pass the original binding.

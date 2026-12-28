@@ -16,6 +16,66 @@ PUBLIC_SOURCE_COUNTER_MECHANIC='fixed-public-event-source-counter'
 PUBLIC_TARGET_COUNTER_MECHANIC='fixed-public-event-target-counter'
 
 
+_SOURCE_ATTACK_GRANT = re.compile(
+    r"Whenever (?P<subject>.+?) attacks, put a \+1/\+1 counter on "
+    r"(?:him\. He|her\. She|it\. It) gains indestructible until end of turn\.", re.I,
+)
+_FIRST_DAMAGE_COUNTERS = re.compile(
+    r"Whenever (?P<subject>.+?) is dealt damage for the first time each turn, "
+    r"put that many \+1/\+1 counters on (?:him|her|it)\."
+    r"(?: \((?:He|She|It) must survive the damage to get the counters\.\))?", re.I,
+)
+
+
+def source_counter_trigger_node(*, card_name, material_line, **source):
+    """Bind a counter reward to the attacking or damaged source incarnation."""
+    if "counter" not in material_line.casefold():
+        return None
+    attack = _SOURCE_ATTACK_GRANT.fullmatch(material_line)
+    match = attack or _FIRST_DAMAGE_COUNTERS.fullmatch(material_line)
+    if not match:
+        return None
+    from ..rules.source_references import SourceReferenceSpec
+    from .gated_node import build_gated_triggered_node
+
+    if match["subject"].casefold() != "this creature" and not SourceReferenceSpec(card_name).matches(match["subject"]):
+        return None
+    if attack:
+        from .fixed_source_effect_sequences import fixed_source_effect_sequence_template
+        from ..rules.attack_event_results import SOURCE_ATTACK_COUNTER_TEMPLATE, source_attack_counter_dependencies
+
+        sequence = fixed_source_effect_sequence_template(
+            "Put a +1/+1 counter on this creature. It gains indestructible until end of turn.",
+            card_name=card_name, source_is_permanent=True,
+        )
+        if not sequence:
+            return None
+        owners = source_attack_counter_dependencies(sequence.effects, None, sequence.mechanic_ids)
+        if not owners:
+            return None
+        return build_gated_triggered_node(
+            **source, event="creature.attacks", template_id=SOURCE_ATTACK_COUNTER_TEMPLATE,
+            event_condition={"field": "card", "op": "eq", "value": "$source.ref"},
+            effects=sequence.effects, mechanics=("cr-603-handling-triggered-abilities", *sequence.mechanic_ids),
+            dependencies=owners,
+            reason="Attack rewards require counter placement followed by a temporary source keyword.",
+        )
+    from ..rules.received_damage_events import (
+        FIRST_DAMAGE_TEMPLATE, first_received_damage_condition, first_received_damage_counter,
+        first_received_damage_dependencies,
+    )
+    from ..received_damage_model import RECEIVED_DAMAGE_EVENT, RECEIVED_DAMAGE_MECHANIC
+
+    return build_gated_triggered_node(
+        **source, event=RECEIVED_DAMAGE_EVENT, template_id=FIRST_DAMAGE_TEMPLATE,
+        event_condition=first_received_damage_condition(), effects=(first_received_damage_counter(),),
+        mechanics=("cr-603-handling-triggered-abilities", RECEIVED_DAMAGE_MECHANIC, "cr-122-counters",
+                   "scalar-effect-amount", "declared-effect-amount"),
+        dependencies=first_received_damage_dependencies(),
+        reason="First damage counters require committed recipient history and the complete event amount.",
+    )
+
+
 def source_counter_keyword_result(binding, body, *, card_name, effect_template):
     if (binding.event.value, binding.active_zone, binding.variant) != (
         "counter.put", "battlefield", "counter_placement_one_or_more",

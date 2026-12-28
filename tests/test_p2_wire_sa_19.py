@@ -90,7 +90,7 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 def _registry_with_fragment_caps() -> CapabilityRegistry:
     return build_wired_capability_registry(
         _DEFAULT_REGISTRY_PATH,
-        (row for row in _WIRED_CAP_SPECS if row[1] != CAPTAIN_AMERICA_HERO_ETB_CAPABILITY),
+        (row for row in _WIRED_CAP_SPECS if row[1] not in {CAPTAIN_AMERICA_HERO_ETB_CAPABILITY, BLACK_BOLT_LETHAL_VOICE_CAPABILITY, CAPTAIN_MARVEL_COPY_COUNTERS_CAPABILITY}),
         official_rules=['603.2', '608.2c', '613.1f'],
         implementation_components=['quorune.compiler.p2_wire_sa_19', 'quorune.rules.p2_sa_19'],
         summary_template='Dedicated sa-19 lowering for {card_name}.',
@@ -116,7 +116,7 @@ class P2WireSA19CompilerTests(unittest.TestCase):
     def test_p2_wire_sa_19_handlers_discovered(self) -> None:
         assert_p2_handlers_discovered(
             self, discover_p2_face_handlers, "p2_wire_sa_19",
-            set(FAMILY_CARDS) - {"Captain America, Team Leader"},
+            set(FAMILY_CARDS) - {"Captain America, Team Leader", "Black Bolt, Inhuman King", "Captain Marvel, Apex Avenger"},
         )
 
     def test_p2_wire_sa_19_all_cards_exact_with_caps(self) -> None:
@@ -199,9 +199,11 @@ class P2WireSA19CompilerTests(unittest.TestCase):
         self.assertTrue(black_bolt_nodes["front:n2"].lowerable)
         self.assertEqual(
             black_bolt_nodes["front:n3"].template_id,
-            "p2-sa-19-black-bolt-lethal-voice-v1",
+            "opposing-announcement-controller-nonland-destroy-v1",
         )
-        self.assertFalse(black_bolt_nodes["front:n3"].lowerable)
+        self.assertTrue(black_bolt_nodes["front:n3"].lowerable)
+        self.assertEqual("object.became_target", black_bolt_nodes["front:n3"].event)
+        self.assertEqual("$context.stack_controller", black_bolt_nodes["front:n3"].target_schema["controller_seat"])
 
         cap_marvel_nodes = {
             n.node_id: n
@@ -215,9 +217,10 @@ class P2WireSA19CompilerTests(unittest.TestCase):
         self.assertTrue(cap_marvel_nodes["front:n1"].lowerable)
         self.assertEqual(
             cap_marvel_nodes["front:n2"].template_id,
-            "p2-sa-19-captain-marvel-copy-counters-v1",
+            "fixed-counter-placement-copy-optional-v1",
         )
-        self.assertFalse(cap_marvel_nodes["front:n2"].lowerable)
+        self.assertTrue(cap_marvel_nodes["front:n2"].lowerable)
+        self.assertEqual("counter.put", cap_marvel_nodes["front:n2"].event)
 
         crystal_nodes = {
             n.node_id: n

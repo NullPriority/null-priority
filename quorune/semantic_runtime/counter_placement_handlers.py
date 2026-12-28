@@ -264,6 +264,17 @@ class FixedCounterPlacementBatchHandler:
         if uses_departure_counter_copy(effect):
             intent = departure_counter_copy_intent(effect, context)
             return IntentPlan(operation=self.operation, handler_id=self.handler_id, intents=(() if intent is None else (intent,)))
+        placement_identity = effect.get("placement_source_identity")
+        if "placement_source_identity" in effect:
+            if (type(placement_identity) is not str or not placement_identity
+                    or context.source is None or context.source.logical_object_id != placement_identity
+                    or context.source.card_ref != effect.get("card")
+                    or effect.get("card") != effect.get("source")
+                    or set(effect) - {"reason", "_replacement_selections"} != {
+                        "op", "card", "source", "placements", "placement_source_identity",
+                    }):
+                raise SemanticNodeError("A placement copy requires its original source")
+            effect = {key: value for key, value in effect.items() if key != "placement_source_identity"}
         paired_source = None
         if uses_source_target_counter_batch(effect):
             try:
@@ -300,7 +311,7 @@ class FixedCounterPlacementBatchHandler:
         )
         raw_placements = effect.get("placements")
         if not isinstance(raw_placements, (list, tuple)) or (
-            not departure and not graveyard_cost and not 2 <= len(raw_placements) <= 3
+            placement_identity is None and not departure and not graveyard_cost and not 2 <= len(raw_placements) <= 3
         ):
             raise SemanticNodeError(
                 "Counter batch placement requires two or three entries"
@@ -341,6 +352,7 @@ class FixedCounterPlacementBatchHandler:
                 source_ref=source_ref,
                 replacement_selections=fields.replacement_selections,
                 paired_source_ref=paired_source,
+                recipient_identity=placement_identity,
                 source_departure=departure,
                 graveyard_cost=graveyard_cost,
             )

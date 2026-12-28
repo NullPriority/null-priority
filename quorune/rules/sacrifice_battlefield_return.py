@@ -1,6 +1,7 @@
 """Public arrivals of committed sacrifices for triggered and paid returns."""
 
 from collections.abc import Mapping
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 
@@ -346,6 +347,20 @@ def pay_delayed_sacrifice(host, proposal, source, ability, response):
     return paid, (PAID_RETURN_CONTEXT, receipt.to_dict())
 
 
+@contextmanager
+def capture_resolution_payment(host, intent, cards):
+    """Bind only the selected departure within this synchronous movement attempt."""
+    card, = cards
+    if card.logical_object_id != intent.receipt["selected"]["logical_object_id"] or card.phased_out:
+        raise GameRuleError("The controlled creature changed before payment")
+    capture = _PaidDeparture(host.state, card.object_id, card.logical_object_id, intent.actor)
+    token = _PAYMENT.set(capture)
+    try:
+        yield capture
+    finally:
+        _PAYMENT.reset(token)
+
+
 def capture_sacrifice_arrivals(host, context, occurrence, parts):
     from .event_subscriptions import event_has_capability_subscriber
 
@@ -355,6 +370,10 @@ def capture_sacrifice_arrivals(host, context, occurrence, parts):
     paying = (capture is not None and capture.state is host.state and capture.subject == occurrence.object_id
               and capture.incarnation == occurrence.previous_logical_object_id
               and capture.actor == occurrence.previous_controller)
+    if occurrence.token and paying:
+        if capture.parts is not None:
+            raise GameRuleError("Duplicate token sacrifice")
+        capture.parts = ()
     if occurrence.token or not (unrestricted or graveyard_only or paying):
         return context
     public = _public_sacrifice_parts(occurrence, parts)

@@ -539,6 +539,22 @@ def unavailable_optional_attachment(host, raw_effect, effect) -> bool:
             or not isinstance(children[0], Mapping)):
         return False
     child, = children
+    if child.get("op") == "attach" and child.get("target") == "$context.player":
+        from .defended_attack_draw import attacker_aura_attachment
+        from ..aura import legal_aura_target_refs
+
+        if child != attacker_aura_attachment():
+            raise ValueError("An attacking player attachment requires the original Aura")
+        resolved, = effect["effects"]
+        target = resolved.get("target")
+        aura = next((card for card in host.state.cards.values() if card.ref == resolved.get("source")
+                     and card.zone == "battlefield" and not card.phased_out), None)
+        if aura is None or target not in host.active_seats:
+            return True
+        spec = host._compiled_enchant_spec(aura)
+        return spec is None or target not in legal_aura_target_refs(
+            host, aura, spec, controller=aura.controller, as_target=False,
+        )
     targeted = is_targeted_equipment_attachment(child)
     if not targeted and ENTRY_ATTACHMENT_VERSION not in child:
         return False

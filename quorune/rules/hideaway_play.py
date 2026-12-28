@@ -106,6 +106,10 @@ def hideaway_play_activation_capabilities(*, effects, target_schema, active_zone
 
 
 def hideaway_play_program_dependencies(program):
+    from .concealed_linked_cast import dependencies
+
+    if required := dependencies(program):
+        return required
     effects = tuple(effect for effect in nested_effects((program.effects, program.handlers))
                     if effect.get("op") == HIDEAWAY_PLAY_OPERATION)
     if not effects and HIDEAWAY_DAMAGE_MECHANIC in program.coverage:
@@ -160,7 +164,10 @@ def validate_hideaway_card_pair(abilities):
                 or any(hideaway_play_program_dependencies(p) for p in abilities if p not in consumers)):
             raise ValueError("Free casts require one matching graveyard exile activation")
         return
-    if not any(hideaway_play_program_dependencies(program) for program in abilities):
+    from ..concealed_linked_cast_model import CONCEALED_CAPABILITY
+
+    if not any(required and CONCEALED_CAPABILITY not in required
+               for required in map(hideaway_play_program_dependencies, abilities)):
         return
     if sum(bool(hideaway_selection_program_dependencies(program)) for program in abilities) != 1:
         raise ValueError("The linked play requires the original single Hideaway keyword")
@@ -173,6 +180,10 @@ def _resolving_hideaway_source(host, item, actor):
     program = host.semantics.get(item.semantic_key)
     if (program is None or not host.semantic_program_is_current_trusted(program)
             or not is_closed_hideaway_play_program(program)):
+        return None
+    from ..concealed_linked_cast_model import CONCEALED_CAPABILITY
+
+    if CONCEALED_CAPABILITY in program.capability_dependencies:
         return None
     is_graveyard_trigger = program.provenance.get("template_id") == HIDEAWAY_GRAVEYARD_TEMPLATE
     allowed_kinds = {"triggered_ability", "triggered_ability_copy"} if is_graveyard_trigger else {"activated_ability"}

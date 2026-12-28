@@ -15,7 +15,9 @@ from ..semantic_runtime import (
     runtime_component_registry_fingerprint,
 )
 from ..util import stable_json
-from .runtime_requirements import needs_live_choice_binding, program_dynamic_runtime_requirements
+from .runtime_requirements import (
+    exact_choice_handler_type, needs_live_choice_binding, program_dynamic_runtime_requirements,
+)
 from ..rules.closed_effect_program_shapes import (
     needs_live_resolution_binding, validate_direct_resolution_handler,
 )
@@ -371,7 +373,19 @@ def _bind_program_effects(
             from ..linked_exile_return_model import CONDITIONAL_EXILE_CAPABILITY
             required.add(CONDITIONAL_EXILE_CAPABILITY)
         descriptor = semantic_handlers.describe(operation)
-        if operation == "offer_optional_mana_payment" and needs_live_choice_binding(effect):
+        if choice_type := exact_choice_handler_type(effect, instructions=program.effects):
+            from ..semantic_choices.defaults import default_semantic_choice_registry
+            from ..semantic_choices.registry import SemanticChoiceRegistry
+
+            try:
+                choices = default_semantic_choice_registry()
+                if descriptor is not None or type(choices) is not SemanticChoiceRegistry:
+                    raise ValueError("Expected an unshadowed semantic choice")
+                descriptor = choices.describe_exact_choice(choice_type())
+            except (AttributeError, KeyError, TypeError, ValueError) as exc:
+                blockers.add(f"runtime_choice_owner:{operation}:{exc}")
+                continue
+        elif operation == "offer_optional_mana_payment" and needs_live_choice_binding(effect):
             try:
                 if descriptor is not None:
                     raise ValueError("Attack payment cannot bypass its choice owner")
@@ -824,7 +838,7 @@ def _execution_runtime_binding(program, capability_registry, profile):
     if (snapshot is not None and type(program) is SemanticProgram
             and type(capability_registry) is CapabilityRegistry
             and not any(needs_live_resolution_binding(str(effect.get("op") or ""))
-                        or needs_live_choice_binding(effect) for effect in program.effects)):
+                        or needs_live_choice_binding(effect, instructions=program.effects) for effect in program.effects)):
         handlers = default_semantic_handler_registry()
         if type(handlers) is SemanticHandlerRegistry and handlers._frozen:
             try:

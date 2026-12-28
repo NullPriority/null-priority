@@ -294,11 +294,19 @@ def attack_transition_stack_items(engine: Any) -> tuple[Any, ...]:
 
         groups = declared_attack_groups(event)
         members = tuple(groups.members())
+        monarch = engine.state.monarch
         characteristic_contexts = {}
         from .rules.qualified_attacks import (
             NO_OTHER_DINOSAUR_CAPABILITY, NO_OTHER_DINOSAUR_FIELD, controlled_dinosaur_ids,
         )
 
+        from .rules.attack_batches import attacks_current_monarch
+        from .rules.monarch_capability_shapes import EQUIPMENT_MONARCH_CAPABILITY, MONARCH_ATTACK_FIELD
+
+        observe_monarch = any(
+            EQUIPMENT_MONARCH_CAPABILITY in program.capability_dependencies
+            for program in engine.semantics.programs_for_event("creature.attacks")
+        )
         observe_dinosaurs = any(
             NO_OTHER_DINOSAUR_CAPABILITY in program.capability_dependencies
             for program in engine.semantics.programs_for_event("creature.attacks")
@@ -324,6 +332,9 @@ def attack_transition_stack_items(engine: Any) -> tuple[Any, ...]:
             query.player_life_snapshot(),
         )
         stack_items = []
+        from .rules.delayed_counter_shapes import collect_monarch_attacks
+
+        collect_monarch_attacks(engine, event, members, monarch, stack_items)
         for occurrence in occurrences:
             ref = engine._next_ref("S")
             stack_items.append(
@@ -384,6 +395,8 @@ def attack_transition_stack_items(engine: Any) -> tuple[Any, ...]:
                         "attacker_count": len(groups.assignments),
                         "attack_transition": event.to_dict(),
                         **({SADDLED_ATTACK_FIELD: True} if source.object_id in saddled_attackers else {}),
+                        **({MONARCH_ATTACK_FIELD: True}
+                           if observe_monarch and attacks_current_monarch(recipient, monarch) else {}),
                         **characteristic_contexts[source.object_id],
                         **declaration_context,
                         **({ATTACK_RECIPIENT_KIND_FIELD: recipient.kind.value} if declaration_context else {}),

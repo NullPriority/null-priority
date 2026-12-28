@@ -37,6 +37,7 @@ def _is_closed_variable_library_selection_program(program):
 def _is_closed_typed_combat_or_loyalty_result(program):
     from ..semantic_choices.sector_selection import sector_program_dependencies
     from ..rules.tribal_sacrifice import dependencies as tribal_dependencies
+    from ..rules.sacrifice_return_monarch import dependencies as owner_return_dependencies
     from ..rules.master_warcraft import runtime_dependencies as combat_override_dependencies
     from ..rules.mythos_keep_types import runtime_dependencies as mythos_dependencies
     from ..rules.narset_discard_reflexive import runtime_dependencies as discard_dependencies
@@ -47,7 +48,7 @@ def _is_closed_typed_combat_or_loyalty_result(program):
     from ..rules.sacrificed_source_inheritance import runtime_dependencies as inheritance_dependencies
     from ..rules.floating_shield import runtime_dependencies as sacrificed_color_dependencies
 
-    for resolver in (sector_program_dependencies, tribal_dependencies, combat_override_dependencies,
+    for resolver in (sector_program_dependencies, owner_return_dependencies, tribal_dependencies, combat_override_dependencies,
                      block_dependencies, loyalty_mana_dependencies, discard_dependencies, mythos_dependencies,
                      defensive_dependencies, inheritance_dependencies, sacrificed_color_dependencies,
                      nonland_discard_dependencies):
@@ -73,8 +74,27 @@ def direct_effect_program_is_closed(program):
         return False
     if selected_tap:
         return set(selected_tap) <= set(program.capability_dependencies)
+    from ..opponent_library_exile_model import SELF_DAMAGE_PRIVATE_TOP_CAPABILITY
+    from ..rules.event_subscriptions import EXILE_PLAY_PROTECTION_CAPABILITY
+    if {SELF_DAMAGE_PRIVATE_TOP_CAPABILITY, EXILE_PLAY_PROTECTION_CAPABILITY}.intersection(program.capability_dependencies):
+        from ..rules.event_subscriptions import physical_card_play_runtime_dependencies
+        from ..rules.opponent_library_exile_triggers import library_exile_trigger_runtime_dependencies
+
+        try:
+            required = (physical_card_play_runtime_dependencies(program)
+                        if EXILE_PLAY_PROTECTION_CAPABILITY in program.capability_dependencies
+                        else library_exile_trigger_runtime_dependencies(program))
+        except (KeyError, ValueError, TypeError):
+            return False
+        return bool(required) and set(required) <= set(program.capability_dependencies)
     from ..rules.same_turn_life_gain_loss import is_closed as is_closed_life_gain_loss
 
+    from ..counter_placement_event_model import uses_placement_copy, placement_copy_dependencies
+    if uses_placement_copy(program):
+        try:
+            return set(placement_copy_dependencies(program)) <= set(program.capability_dependencies)
+        except (KeyError, TypeError, ValueError):
+            return False
     from ..rules.source_time_reward import program_dependencies as time_reward_dependencies
     if time_reward_dependencies(program):
         return True
@@ -366,8 +386,15 @@ def _standalone_effect_closure(program) -> bool | None:
         direct_resolution_spell_dependencies, validate_direct_resolution_handler,
     )
     from ..rules.command_the_dreadhorde import mass_return_dependencies
+    from ..rules.monarch_transition import fight_monarch_program_dependencies
 
     try:
+        if watched := fight_monarch_program_dependencies(program):
+            return set(watched) <= set(program.capability_dependencies)
+        from ..rules.monarch_capability_shapes import monarch_equipment_dependencies
+
+        if monarch_trigger := monarch_equipment_dependencies(program):
+            return set(monarch_trigger) <= set(program.capability_dependencies)
         if direct_resolution_spell_dependencies(program):
             from ..semantic_choices.defaults import default_semantic_choice_registry
             from ..semantic_runtime import default_semantic_handler_registry
@@ -440,11 +467,13 @@ def effect_program_is_closed(program, *, recognizers, recursive_is_closed, compo
     from ..rules.linked_color_cast_exile import is_closed_linked_color_cast_exile
     from ..rules.source_power_opponent_damage import is_closed_source_power_opponent_damage_program
     from ..rules.stack_target_change_shapes import is_closed_greatest_reveal_target_change
-    from ..rules.target_announcements import is_closed_target_announcing_player_damage
+    from ..rules.target_announcements import is_closed_announcing_controller_destroy, is_closed_target_announcing_player_damage
     from ..rules.public_zone_move_capability_shapes import is_closed_selected_graveyards_draw
     from ..rules.player_graveyard_selected_shuffle import is_closed_selected_shuffle_program
     from ..rules.entry_permanent_results import is_closed_other_subtype_entry_counter
     from ..rules.spell_cast_events import is_closed_off_turn_cast_damage_program
+    from ..rules.saga_chapter_grants import is_closed_opponent_token_chapter
+    from ..rules.defended_attack_draw import is_closed_attack_aura
     from ..rules.source_blocked_combat import is_closed_source_blocked_combat_program
 
     if (is_closed_fixed_counter_movement_program(program) or is_closed_target_death_return_program(program)
@@ -455,11 +484,14 @@ def effect_program_is_closed(program, *, recognizers, recursive_is_closed, compo
             or is_closed_controlled_arrival_proliferate_program(program)
             or is_closed_linked_color_cast_exile(program)
             or is_closed_greatest_reveal_target_change(program)
+            or is_closed_announcing_controller_destroy(program)
             or is_closed_target_announcing_player_damage(program)
             or is_closed_selected_graveyards_draw(program)
             or is_closed_selected_shuffle_program(program)
             or is_closed_other_subtype_entry_counter(program)
             or is_closed_off_turn_cast_damage_program(program)
+            or is_closed_opponent_token_chapter(program)
+            or is_closed_attack_aura(program)
             or is_closed_source_blocked_combat_program(program)
             or is_closed_source_power_opponent_damage_program(program)):
         return True

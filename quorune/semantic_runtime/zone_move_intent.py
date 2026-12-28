@@ -148,6 +148,40 @@ class MoveObjectsSimultaneouslyIntent:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class SacrificeReturnMove(MoveObjectsSimultaneouslyIntent):
+    """Lock the selected permanent or the exact public departure receipt."""
+    receipt: FrozenMap
+
+    def __post_init__(self):
+        from ..delayed_object_model import PUBLIC_SACRIFICE_DESTINATIONS, decode_sacrifice_arrivals
+
+        MoveObjectsSimultaneouslyIntent.__post_init__(self)
+        proof = self.receipt
+        if (not isinstance(proof, FrozenMap) or type(proof.get("stack")) is not str or not proof["stack"]
+                or self.owned_only or self.battlefield_tapped or self.entry_life_payment_refs or self.library_order
+                or self.discard_effect_origin or self.triggered_movement_cause or not self.object_refs):
+            raise ValueError("Malformed sacrifice return movement")
+        if set(proof) == {"stack", "selected"}:
+            selected = proof["selected"]
+            if (not isinstance(selected, FrozenMap) or set(selected) != {"ref", "logical_object_id"}
+                    or type(selected["logical_object_id"]) is not str or not selected["logical_object_id"]
+                    or self.object_refs != (selected["ref"],) or self.expected_zones != ("battlefield",)
+                    or self.destination != "graveyard" or self.transition_kind is not ZoneTransitionKind.SACRIFICE
+                    or not self.controlled_only or self.battlefield_controller is not None):
+                raise ValueError("Invalid selected sacrifice")
+        elif set(proof) == {"stack", "arrivals"}:
+            public = decode_sacrifice_arrivals(proof["arrivals"])
+            if (self.expected_zones != tuple(sorted(PUBLIC_SACRIFICE_DESTINATIONS))
+                    or self.destination != "battlefield" or self.transition_kind is not ZoneTransitionKind.ORDINARY
+                    or self.controlled_only or self.battlefield_controller is not PublicBattlefieldController.OWNER
+                    or not set(self.object_refs) <= {row.reference for row in public}):
+                raise ValueError("Invalid owner return")
+        else:
+            raise ValueError("Unknown sacrifice return phase")
+
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class GroupedLibraryLandReturnIntent(MoveObjectsSimultaneouslyIntent):
     """Return the surviving members of one original library arrival group."""
 
@@ -539,6 +573,8 @@ def simultaneous_move_intent_identity(
         identity["discard_effect_origin"] = intent.discard_effect_origin.to_dict()
     if intent.entry_life_payment_refs:
         identity["entry_life_payment_refs"] = list(intent.entry_life_payment_refs)
+    if isinstance(intent, SacrificeReturnMove):
+        identity["sacrifice_return_receipt"] = thaw_value(intent.receipt)
     if isinstance(intent, MultiownerFrontFaceGraveyardReturnIntent):
         identity["multiowner_graveyard_creature_return"] = (
             2 if intent.battlefield_controller is PublicBattlefieldController.ACTOR else 1

@@ -45,6 +45,7 @@ from .closed_effect_program_shapes import CLOSED_EFFECT_PROGRAM_MECHANIC
 from .controller_private_top_exile_model import (
     CONTROLLER_PRIVATE_TOP_EXILE_CAPABILITY,
     CONTROLLER_PRIVATE_TOP_EXILE_MECHANIC,
+    EACH_PRIVATE_TOP_DEPENDENCIES, EACH_PRIVATE_TOP_MECHANIC,
 )
 from .departing_x_reflexive import (
     CAPABILITY as DEPARTURE_X_CAPABILITY,
@@ -308,6 +309,7 @@ MECHANIC_CAPABILITY_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     NAME_STICKER_MECHANIC: (NAME_STICKER_CAPABILITY,),
     BUDGETED_CAST_MECHANIC: (BUDGETED_CAST_CAPABILITY,),
     CONTROLLER_PRIVATE_TOP_EXILE_MECHANIC: (CONTROLLER_PRIVATE_TOP_EXILE_CAPABILITY,),
+    EACH_PRIVATE_TOP_MECHANIC: EACH_PRIVATE_TOP_DEPENDENCIES,
     'source-entry-cast-condition':('trigger.condition.source_entry_cast',),
     'source-entry-paid-color':('casting.payment.mana_unit_counts',),
     'source-entry-paid-treasure':('trigger.condition.cast_paid_with_treasure_mana',),

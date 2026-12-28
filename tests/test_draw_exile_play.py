@@ -49,11 +49,68 @@ def choose_opposing_draw(case, game, source, opponent, *, seat="A"):
     scenario.accepted_action(case, game.act, "pilot:" + seat, {"action_id": "choose", "choice": choice})
 
 
+CONCEALED_SOURCE = "Scarlet Witch, Chaotic Avenger"
+CONCEALED_ORIGINAL = (
+    "pinned-ci-backfill-part-01-cards.json", CONCEALED_SOURCE, "8c72d54e-97a6-408e-ae77-18d3c96b3bd8",
+)
+
+
+def combat_pool(case, seed, names, *, short=False, response=False, attacker=None):
+    from quorune.zone_transitions import ZoneTransitionOwner
+
+    game = case.session(seed)
+    if short:
+        for oid in list(game.state.players["A"].zones["library"]):
+            ZoneTransitionOwner(game.engine).move_card(oid, "graveyard", reason="Short library", semantic_events=False)
+    source = case.add(game.engine, CONCEALED_SOURCE, ref="combat-pool")
+    source.acquired_control_turn_count = -1
+    if attacker:
+        other = case.add(game.engine, attacker, ref="other-attacker")
+        other.acquired_control_turn_count = -1
+    top = [case.add(game.engine, name, zone="library", ref=f"unknown-{i}") for i, name in enumerate(names)]
+    for card in top:
+        card.known_to = []
+        card.revealed_to = []
+    if response:
+        case.add(game.engine, "Stifle", zone="hand", seat="B", ref="stop-trigger")
+        case.add(game.engine, "Island", seat="B", ref="blue-source")
+    case.assert_closed(game, source)
+    case.prepare(game, mana={})
+    case.checkpoint(game)
+    case.assertIn("flying", game.engine._combat_keywords(source))
+    hit_player(case, game, other if attacker else source)
+    return game, source, top
+
+
+def hit_player(case, game, source):
+    life = game.state.players["B"].life
+    case.attack(game, [(source, "B")])
+    for _ in range(36):
+        if game.state.players["B"].life < life:
+            return
+        commands = {"priority": {"action_id": "pass"}, "combat.blockers": {"action_id": "block", "blocks": {}}}
+        scenario.accepted_action(case, game.act, game.pending_principals()[0], commands[game.state.pending_decision.kind])
+    case.fail("No combat damage to the defending player")
+
+
+def pool_options(case, game):
+    from quorune.concealed_linked_cast_model import OFFER
+
+    context = game.packet("pilot:A", full=True)["decision"]["ctx"]
+    case.assertEqual(OFFER, context["operation"])
+    return context["cast_options"]
+
+
+def play_option(row):
+    return {"action_id": "choose", "choice": "play", "cast": {"cost_option": row["id"]}}
+
+
 class DrawExilePlayTests(InheritedNativeFixture, unittest.TestCase):
     setUpClass = native_fixture.bound_native_database_setup(
         filename='draw-exile-play.sqlite3',
         sources=('bound-effect-program-cards.json', 'draw-exile-play-cards.json',
                  'pinned-ci-backfill-part-01-cards.json'),
+        original=CONCEALED_ORIGINAL,
         deck_name='Draw exile play',
     )
 
@@ -386,3 +443,117 @@ class DrawExilePlayTests(InheritedNativeFixture, unittest.TestCase):
         self.settle(game)
         assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
         self.replay(game, load=True)
+
+
+    def test_concealedpool_private_top_two(self):
+        game, source, cards = combat_pool(self, 81201, ("Grizzly Bears", "Divination", "Forest"))
+        before = self.draw_count(game, "A")
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertEqual(before, self.draw_count(game, "A"))
+        self.assertEqual(["library", "exile", "exile"], [game.state.cards[c.object_id].zone for c in cards])
+        self.assertEqual([cards[1].ref], [row["card"] for row in pool_options(self, game)])
+        self.replay(game, load=True)
+
+    def test_concealedpool_short_library(self):
+        for n in (0, 1):
+            with self.subTest(count=n):
+                game, source, cards = combat_pool(self, 81202 + n, ("Grizzly Bears",) * n, short=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertTrue(game.state.players["A"].in_game)
+                self.assertEqual(n, len(game.state.players["A"].zones["exile"]))
+                self.replay(game, load=True)
+
+    def test_concealedpool_optional_one(self):
+        game, source, cards = combat_pool(self, 81204, ("Divination", CONCEALED_SOURCE))
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        offers = pool_options(self, game)
+        self.assertEqual({c.ref for c in cards}, {row["card"] for row in offers})
+        before = self.draw_count(game, "A")
+        command = play_option(next(row for row in offers if row["card"] == cards[0].ref))
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertEqual(["spell"], [i.kind for i in game.state.stack])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(before + 2, self.draw_count(game, "A"))
+        self.assertTrue(game.state.cards[cards[1].object_id].face_down)
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
+        self.replay(game, load=True)
+
+    def test_concealedpool_declined_or_no_target(self):
+        game, source, cards = combat_pool(self, 81205, ("Divination", "Disenchant"))
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertEqual([cards[0].ref], [row["card"] for row in pool_options(self, game)])
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(game.state.stack)
+        self.assertTrue(all(game.state.cards[c.object_id].face_down for c in cards))
+        self.replay(game, load=True)
+
+    def test_concealedpool_older_cards(self):
+        from test_hideaway_linked_play import HideawayLinkedPlayTests
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        game = self.session(81206)
+        for player in game.state.players.values():
+            for oid in player.zones["hand"][:2]:
+                ZoneTransitionOwner(game.engine).move_card(oid, "library", reason="Seed library", semantic_events=False)
+        source = self.add(game.engine, CONCEALED_SOURCE)
+        source.acquired_control_turn_count = -1
+        old = self.add(game.engine, "Divination", zone="library", ref="earlier")
+        self.prepare(game, mana={})
+        self.checkpoint(game)
+        hit_player(self, game, source)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
+        self.assertIsNone(self.resolve(game))
+        HideawayLinkedPlayTests.turn(self, game, "A")
+        hit_player(self, game, source)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        chosen, = pool_options(self, game)
+        self.assertEqual(old.ref, chosen["card"])
+        scenario.accepted_action(self, game.act, "pilot:A", play_option(chosen))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[old.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_concealedpool_foreign_link(self):
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+        from quorune.linked_ability_exile_state import current_linked_ability_exile
+        from quorune.concealed_linked_cast_model import PAIR
+
+        game, source, cards = combat_pool(self, 81207, ("Divination", "Forest"))
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        current = ContinuousObjectIdentity(source.object_id, source.logical_object_id)
+        wrong = ContinuousObjectIdentity("foreign", "foreign@1")
+        self.assertEqual(2, len(current_linked_ability_exile(game.engine, source=current, ability_pair=PAIR)))
+        self.assertFalse(current_linked_ability_exile(game.engine, source=wrong, ability_pair=PAIR))
+        self.assertFalse(current_linked_ability_exile(game.engine, source=current, ability_pair=PAIR + "-other"))
+
+    def test_concealedpool_private_identity_leak(self):
+        game, source, cards = combat_pool(self, 81208, ("Divination", "Grizzly Bears"))
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        game = self.replay(game, load=True)
+        for principal in ("pilot:A", "pilot:B", "pilot:C", "pilot:D", "spectator"):
+            packet = game.packet(principal, full=True)
+            rows = {row["id"]: row for row in packet["state"]["players"]["A"]["ex"]}
+            for card in cards:
+                if principal == "pilot:A":
+                    self.assertEqual(card.printed_name, rows[card.ref]["n"])
+                else:
+                    self.assertEqual({"id": card.ref, "n": "?", "fd": 1}, rows[card.ref])
+                    self.assertNotIn(card.printed_name, json.dumps(packet))
+                    self.assertNotIn("cast_options", json.dumps(packet))
+
+    def test_concealedpool_old_hidden_pool(self):
+        from quorune.zone_object_state import face_down_exile_viewers
+        from quorune.rules.private_opponent_top_exile import current_private_top_exile_permission
+
+        game, source, cards = combat_pool(self, 81209, ("Divination", "Forest"))
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
+        self.assertIsNone(self.resolve(game))
+        game = self.replay(game, load=True)
+        for old in cards:
+            card = game.state.cards[old.object_id]
+            self.assertEqual({"A"}, face_down_exile_viewers(game.state, card))
+            self.assertIsNone(current_private_top_exile_permission(game.state, "A", card))
+            self.assertIsNone(current_temporary_play_permission(game.state, "A", card))

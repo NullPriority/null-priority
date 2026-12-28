@@ -32,7 +32,7 @@ A separate agent monitors CI and reviews publication every few hours or after 50
 
 ## Independent certifier
 
-Reserve one independent invocation per cohort under the sealed reviewer contract. Exclude authors, the consolidator and the controller. Review the complete integrated diff, every material clause and all required evidence at the same source under the [acceptance contract](acceptance.md). Require qualified native proof. Missing, stale or unsupported evidence keeps affected work open. Preserve semantic, behavioral, privacy, replay, native, catalog and hosted gates.
+Begin [per-card evidence review](verification-plan.md#review-cards-as-their-evidence-arrives) as each card becomes ready. Record a separate recommendation, missing check or defect for each Oracle ID. Reserve one independent formal invocation per cohort under the sealed reviewer contract. Exclude authors, the consolidator and the controller. Review the complete integrated diff, every material clause and all required evidence at the same source under the [acceptance contract](acceptance.md). Require qualified native proof. Missing, stale or unsupported evidence keeps affected work open. Preserve semantic, behavioral, privacy, replay, native, catalog and hosted gates.
 
 ## Keep handoffs small
 

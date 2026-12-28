@@ -135,7 +135,7 @@ class P2WireSa26Tests(unittest.TestCase):
     def test_p2_wire_sa_26_handlers_discovered(self) -> None:
         handlers = [h for h in discover_p2_face_handlers(refresh=True) if h.source == "p2_wire_sa_26"]
         covered = set().union(*(h.face_names for h in handlers))
-        self.assertEqual(covered, set(FAMILY_CARDS))
+        self.assertEqual(covered, set(FAMILY_CARDS) - {"Okoye, Mighty and Adored"})
         self.assertEqual(ALREADY_EXACT_CARDS, ())
 
     def test_p2_wire_sa_26_all_cards_exact_with_caps(self) -> None:
@@ -170,7 +170,8 @@ class P2WireSa26Tests(unittest.TestCase):
         okoye = compile_oracle_card(self.db.lookup("Okoye, Mighty and Adored"), capability_registry=self.reg_with_caps)
         self.assertTrue(okoye.faces[0].nodes[0].lowerable)
         self.assertEqual(okoye.faces[0].nodes[0].template_id, "become-monarch-controller-v1")
-        self.assertFalse(okoye.faces[0].nodes[1].lowerable)
+        self.assertTrue(okoye.faces[0].nodes[1].lowerable)
+        self.assertEqual("combat-target-counter-watch-monarch-attack-v1", okoye.faces[0].nodes[1].template_id)
 
         habit = compile_oracle_card(self.db.lookup("Panther Habit"), capability_registry=self.reg_with_caps)
         self.assertFalse(habit.faces[0].nodes[0].lowerable)

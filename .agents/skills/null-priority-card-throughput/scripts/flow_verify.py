@@ -123,8 +123,27 @@ def _owners(cards, config):
     return owners, workers, exclusive, early
 
 
-def plan(cards, config, *, resources, history=None):
+def _review_digest(schedule):
+    data = {k: v for k, v in schedule.items() if k != "review_sha256"}
+    return sha256(json.dumps(data, sort_keys=True, allow_nan=False).encode()).hexdigest()
+
+
+def _paired_order(tasks, stage, group_by):
+    """Finish short pairs first within the same nonexclusive stage."""
+    pairs = defaultdict(list)
+    by_id = {t["task_id"]: t for t in tasks}
+    for tid in stage:
+        task = by_id[tid]
+        fixture = task["selectors"][0].rsplit(".", 1 if group_by == "class" else 2)[0]
+        pairs[task["environment"], fixture].append(tid)
+    def cost(key):
+        return sum(by_id[tid]["seconds"] for tid in pairs[key]), key
+    return [tid for key in sorted(pairs, key=cost) for tid in pairs[key]]
+
+
+def plan(cards, config, *, resources, history=None, pair_fixtures=False):
     """Return a frozen-source schedule. Invalid or incomplete inputs are rejected."""
+    _need(type(pair_fixtures) is bool, "invalid fixture pairing flag")
     head = _source(_list(cards), config, "head")
     tree = _source(cards, config, "tree")
     history = history or {}
@@ -168,10 +187,11 @@ def plan(cards, config, *, resources, history=None):
         costs = {key: _number(setup.get(key, 0)) + sum(
             _number(times.get(s, config.get("cold_seconds", 4.25))) for s in values)
             for key, values in groups.items()}
-        bins = [dict(seconds=0, selectors=[]) for _ in range(
-            len(groups) if alone else min(len(groups), max(n, 1)))]
+        separate = alone or pair_fixtures
+        width = len(groups) if separate else min(len(groups), max(n, 1))
+        bins = [dict(seconds=0, selectors=[]) for _ in range(width)]
         for index, key in enumerate(sorted(groups, key=lambda k: (-costs[k], k))):
-            row = bins[index] if alone else min(bins, key=lambda b: (b["seconds"], len(b["selectors"])))
+            row = bins[index] if separate else min(bins, key=lambda b: (b["seconds"], len(b["selectors"])))
             row["seconds"] += costs[key]
             row["selectors"].extend(groups[key])
         stage = []
@@ -192,10 +212,13 @@ def plan(cards, config, *, resources, history=None):
         queues = regular[first, False]
         if queues:
             # Interleave large jobs from each catalog. Start at most n at a time.
-            stages.append([queue[i] for i in range(max(map(len, queues))) for queue in queues if i < len(queue)])
-    return dict(head=head, tree=tree, inputs_sha256=inputs, attempt=attempt, processes=n,
-                tasks=tasks, stages=stages if n else [],
-                cards=workers, status="ready" if n else "blocked")
+            stage = [queue[i] for i in range(max(map(len, queues))) for queue in queues if i < len(queue)]
+            stages.append(_paired_order(tasks, stage, group) if pair_fixtures else stage)
+    schedule = dict(head=head, tree=tree, inputs_sha256=inputs, attempt=attempt, processes=n,
+                    tasks=tasks, stages=stages if n else [],
+                    cards=workers, status="ready" if n else "blocked")
+    schedule["review_sha256"] = _review_digest(schedule)
+    return schedule
 
 
 def _check(task, receipts, source):
@@ -256,6 +279,73 @@ def route(plan, results):
                 cards[oid]["failures"].append(len(failures) - 1)
     return dict(source, status="blocked" if failures else "pass", cards=cards,
                 failures=failures, rerun=rerun)
+
+
+def review_ready(plan, receipts, *, handed_off=()):
+    """Queue independent inspection from a complete plan and receipts so far.
+
+    Task IDs bind the attempt, source, input digest, execution context and
+    selector owners. The caller retains the plan and records handoffs. This
+    read-only view cannot accept a card, release a stage or change the roster.
+    """
+    _need(plan.get("review_sha256") == _review_digest(plan),
+          "review-ready needs the complete frozen plan from verify")
+    _need(isinstance(receipts, list), "expected receipt list")
+    _need(isinstance(handed_off, (list, tuple)) and all(
+        isinstance(key, str) and re.fullmatch("[0-9a-f]{64}", key) for key in handed_off
+    ), "expected review handoff IDs")
+    sent = set(handed_off)
+    tasks = _list(plan["tasks"])
+    cards = plan["cards"]
+    _need(isinstance(cards, dict) and cards, "missing card inventory")
+    required = {oid: set() for oid in cards}
+    for task in tasks:
+        tid = task["task_id"]
+        owners = task["owners"]
+        selectors = _list(task["selectors"])
+        _need(len(owners) == len(selectors) and set(owners) == set(selectors),
+              "review needs the full selector inventory")
+        for ids in owners.values():
+            for oid in _list(ids):
+                _need(oid in required, "unknown card owner")
+                required[oid].add(tid)
+    _need(all(required.values()), "card without verification tasks")
+    if plan["status"] == "ready":
+        scheduled = [tid for stage in plan["stages"] for tid in stage]
+        _need(len(scheduled) == len(tasks) and set(scheduled) == {t["task_id"] for t in tasks},
+              "review needs all stages, including unfinished work")
+
+    routed = route(plan, receipts)
+    pending, errors = defaultdict(set), defaultdict(list)
+    failures = []
+    for problem in routed["failures"]:
+        if problem["reason"] == "missing_receipt":
+            for oid in problem["oracle_ids"]:
+                pending[oid].add(problem["task_id"])
+        else:
+            for oid in problem["oracle_ids"]:
+                errors[oid].append(len(failures))
+            failures.append(problem)
+
+    rows, ready = {}, []
+    for oid in sorted(cards):
+        task_ids = sorted(required[oid])
+        key = sha256(json.dumps([oid, task_ids]).encode()).hexdigest()
+        if errors[oid]:
+            state = "blocked"
+        elif pending[oid]:
+            state = "waiting"
+        elif key in sent:
+            state = "handed_off"
+        else:
+            state = "ready"
+            ready.append(oid)
+        rows[oid] = dict(status=state, handoff_id=key, task_ids=task_ids,
+                         waiting=sorted(pending[oid]), failures=errors[oid])
+    return dict(head=plan["head"], tree=plan["tree"], attempt=plan["attempt"],
+                inputs_sha256=plan["inputs_sha256"], acceptance=False, ready=ready,
+                cards=rows, failures=failures)
+
 
 def screen(plan, receipts):
     """Release the remaining queue only after its exact early receipts pass."""

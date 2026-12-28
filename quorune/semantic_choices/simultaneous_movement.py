@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 from ..semantic_runtime.intents import MoveObjectsSimultaneouslyIntent
 from ..semantic_runtime.zone_move_intent import (
-    FrontFaceGraveyardCreatureReturnIntent,
+    FrontFaceGraveyardCreatureReturnIntent, SacrificeReturnMove,
     GroupedLibraryLandReturnIntent,
     ReturnedCreatureCounterIntent,
     LinkedGraveyardManaExileIntent,
@@ -250,6 +250,12 @@ def _prepare_movement_batch(host, intent, cards, graveyard_orders, require_grave
 
         move_batch = ZoneTransitionOwner(host).move_cards_simultaneously
     move_batch = _prepare_graveyard_entry(host, intent, cards, entry, move_batch)
+    if isinstance(intent, SacrificeReturnMove) and intent.destination == "battlefield":
+        from ..rules.sacrifice_return_monarch import prepare_entry
+        from ..zone_transitions import ZoneTransitionOwner
+
+        entry["effect_entry_counters"] = prepare_entry(host, intent, cards)
+        move_batch = ZoneTransitionOwner(host).move_cards_simultaneously
     if isinstance(intent, FrontFaceGraveyardCreatureReturnIntent):
         faces = _graveyard_creature_front_faces(host, cards)
         if faces:
@@ -390,6 +396,14 @@ def commit_simultaneous_movement(
         from ..relative_power_target import current_effective_creature_power
         frozen = {c.object_id: (c.logical_object_id, c.controller, current_effective_creature_power(host, c))
                   for c in cards}
+    if isinstance(intent, SacrificeReturnMove) and intent.destination == "graveyard":
+        from ..rules.sacrifice_battlefield_return import capture_resolution_payment
+
+        from ..rules.sacrifice_return_monarch import committed_result
+
+        with capture_resolution_payment(host, intent, cards) as capture:
+            _commit_inspected_movement(host, intent, cards, move_batch, entry, prepared_composition, hand_source)
+        return committed_result(host, intent, capture)
     moved = _commit_inspected_movement(
         host, intent, cards, move_batch, entry, prepared_composition, hand_source,
     )

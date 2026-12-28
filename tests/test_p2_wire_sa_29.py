@@ -18,19 +18,6 @@ from capability_registry_support import (
 )
 from card_setup_support import compile_exact_card_and_programs
 # Migrated to quorune/compiler/p2_wire_specs/sa_29_42.json:
-SPEAR_CAPS: tuple[str, ...] = (
-    'monarch.become_controller',
-    'permanent.destroy.effect',
-    'trigger.equipment.monarch_etb_and_attack_destroy',
-    'trigger.event.normalized_public_action',
-    'trigger.placement.apnap',
-)
-SPEAR_DEPS: tuple[str, ...] = (
-    'monarch.become_controller',
-    'permanent.destroy.effect',
-    'trigger.event.normalized_public_action',
-    'trigger.placement.apnap',
-)
 TRI_SENTINEL_CAPS: tuple[str, ...] = (
     'damage.amount.positive',
     'trigger.etb.each_opponent_up_to_one_creature_damage',
@@ -83,13 +70,6 @@ _DEFAULT_REGISTRY_PATH = (
 )
 
 _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...], tuple[str, ...]], ...] = (
-    (
-        "The Spear of Bashenga",
-        CAPABILITY_SPEAR_OF_BASHENGA,
-        SPEAR_DEPS,
-        SPEAR_CAPS,
-        ("301.5", "508.1", "603.2", "603.4", "701.7", "724.1", "724.2", "724.3", "724.4"),
-    ),
     (
         "Tri-Sentinel, Act of Vengeance",
         CAPABILITY_TRI_SENTINEL,
@@ -186,10 +166,10 @@ class P2WireSa29CompilerTests(unittest.TestCase):
             capability_registry=self.reg_with_caps,
             capability_profile="commander_review",
         )
-        self.assertFalse(spear_ir.faces[0].nodes[0].lowerable)
+        self.assertTrue(spear_ir.faces[0].nodes[0].lowerable)
         self.assertEqual(spear_ir.faces[0].nodes[1].template_id, "continuous-attached-fixed-characteristics-v1")
         self.assertTrue(spear_ir.faces[0].nodes[1].lowerable)
-        self.assertFalse(spear_ir.faces[0].nodes[2].lowerable)
+        self.assertTrue(spear_ir.faces[0].nodes[2].lowerable)
         self.assertEqual(spear_ir.faces[0].nodes[3].template_id, "printed-keyword-list-v1")
         self.assertTrue(spear_ir.faces[0].nodes[3].lowerable)
 
@@ -214,7 +194,9 @@ class P2WireSa29CompilerTests(unittest.TestCase):
         self.assertFalse(vision_ir.faces[0].nodes[1].lowerable)
 
     def test_p2_wire_sa_29_fail_closed_without_caps_or_none(self) -> None:
-        for card_name, cap_id, _, _, _ in _WIRED_CAP_SPECS:
+        requirements = [(card, cap) for card, cap, *_ in _WIRED_CAP_SPECS]
+        requirements.append(("The Spear of Bashenga", CAPABILITY_SPEAR_OF_BASHENGA))
+        for card_name, cap_id in requirements:
             with self.subTest(card=card_name):
                 record = self.db.lookup(card_name)
                 reg_missing = registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id)

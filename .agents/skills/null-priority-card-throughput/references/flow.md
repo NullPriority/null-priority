@@ -25,8 +25,11 @@ python -B scripts/flow.py settings --config overrides.json
 python -B scripts/flow.py pulse observation.json --config overrides.json
 python -B scripts/flow.py queue candidates.json
 python -B scripts/flow.py verify batch.json
+python -B scripts/flow.py review-ready observation.json
 python -B scripts/flow.py route observed-results.json
 ```
+
+Use `verify batch.json --pair-fixtures` for a new plan when long tasks delay early results. After each sealed receipt, use [review-ready](verification-plan.md#review-cards-as-their-evidence-arrives) to hand off finished cards. Preserve the full plan for the final route.
 
 The command reads JSON and prints one proposed decision. It never starts agents, edits the journal or grants acceptance. Use the campaign's existing controller to commit decisions and reconcile host receipts. For a new run choose the workflow in [flow.json](../flow.json). Apply partial overrides without editing the repository. For example `{"team":{"authors":8},"queue":{"packet_size":4},"checkpoint":{"elapsed_hours":2}}`.
 

@@ -180,6 +180,13 @@ class SemanticChoiceFactsQueryMixin:
         from ..rules.qualified_library_cast import OPERATION as QUALIFIED_LIBRARY_CAST, qualified_library_cast_options
         if effect.get("op") == QUALIFIED_LIBRARY_CAST:
             return qualified_library_cast_options(self, item=stack_item, actor=actor, effect=effect)
+        from ..concealed_linked_cast_model import OFFER as CONCEALED_OFFER
+        if effect.get("op") == CONCEALED_OFFER:
+            from ..rules.concealed_linked_cast import options
+            from .hideaway_play import hideaway_offer_instruction
+
+            hideaway_offer_instruction(effect, actor=actor, stack_ref=stack_item.ref if stack_item else None)
+            return options(self, item=stack_item, actor=actor)
         from ..hideaway_model import HIDEAWAY_PLAY_OPERATION
         if effect.get("op") == HIDEAWAY_PLAY_OPERATION:
             from ..rules.hideaway_play import hideaway_play_options

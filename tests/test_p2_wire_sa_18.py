@@ -106,10 +106,10 @@ class P2WireSA18CompilerTests(unittest.TestCase):
 
     def test_p2_wire_sa_18_handlers_discovered(self) -> None:
         assert_p2_handlers_discovered(
-            self, discover_p2_face_handlers, "p2_wire_sa_18", set(FAMILY_CARDS) - {"Lathiel, the Bounteous Dawn", "Phyrexian Processor", "Song of Freyalise"}
+            self, discover_p2_face_handlers, "p2_wire_sa_18", set(FAMILY_CARDS) - {"Lathiel, the Bounteous Dawn", "Phyrexian Processor", "Song of Freyalise", "Age of Ultron"}
         )
         registered = {name for handler in discover_p2_face_handlers() for name in handler.face_names}
-        self.assertFalse(registered.intersection({"Lathiel, the Bounteous Dawn", "Phyrexian Processor", "Song of Freyalise"}))
+        self.assertFalse(registered.intersection({"Lathiel, the Bounteous Dawn", "Phyrexian Processor", "Song of Freyalise", "Age of Ultron"}))
 
     def test_p2_wire_sa_18_all_cards_exact_with_caps(self) -> None:
         for card_name in FAMILY_CARDS:
@@ -160,10 +160,12 @@ class P2WireSA18CompilerTests(unittest.TestCase):
         ultron_nodes = {n.node_id: n for n in ultron_ir.faces[0].nodes}
         self.assertEqual(ultron_nodes["front:n1"].template_id, "ordinary-saga-chapter-1-v1")
         self.assertTrue(ultron_nodes["front:n1"].lowerable)
-        self.assertEqual(ultron_nodes["front:n2"].template_id, "p2-sa-18-age-of-ultron-ii-v1")
-        self.assertFalse(ultron_nodes["front:n2"].lowerable)
-        self.assertEqual(ultron_nodes["front:n3"].template_id, "p2-sa-18-age-of-ultron-iii-v1")
-        self.assertFalse(ultron_nodes["front:n3"].lowerable)
+        self.assertEqual(ultron_nodes["front:n2"].template_id, "saga-opponent-count-artifact-creature-token-v1")
+        self.assertEqual(ultron_nodes["front:n3"].template_id, "ordinary-saga-chapter-3-v1")
+        for index in (2, 3):
+            node = ultron_nodes[f"front:n{index}"]
+            self.assertTrue(node.exact and node.lowerable)
+            self.assertIn(AGE_OF_ULTRON_CAPABILITY, node.capability_dependencies)
 
         communion_ir = compile_oracle_card(
             self.db.lookup("Ancestral Communion"),

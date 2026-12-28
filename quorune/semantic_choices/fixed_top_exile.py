@@ -23,7 +23,7 @@ from .elected_nonland_exile import (
     complete_nonland_election, prepare_nonland_election, prepare_nonland_exile_scan,
 )
 from ..semantic_runtime.intents import MoveObjectsSimultaneouslyIntent
-from ..fixed_top_exile import ANNOUNCED_SUBSET, uses_type_grant
+from ..fixed_top_exile import ANNOUNCED_SUBSET, FREE_SUBSET_TO_HAND, uses_type_grant
 from ..targeted_exile_land_entry import (
     EXILE_LAND_ENTRY_PAYMENT_FIELD, TARGETED_EXILE_LAND_ENTRY_SCOPE, uses_targeted_exile_land_entry,
 )
@@ -109,13 +109,15 @@ def _chosen_impulse_candidates(rows, query):
 
 
 def _uncast_remainder(effect, rows, query):
-    if effect["instruction"]["scope"] != ANNOUNCED_SUBSET:
+    scope = effect["instruction"]["scope"]
+    if scope not in {ANNOUNCED_SUBSET, FREE_SUBSET_TO_HAND}:
         return ()
     refs = tuple(identity.ref for identity, _ in _chosen_impulse_candidates(rows, query))
     if not refs:
         return ()
+    destination = "hand" if scope == FREE_SUBSET_TO_HAND else "graveyard"
     return (MoveObjectsSimultaneouslyIntent(effect["instruction"]["player"], refs, ("exile",),
-            "graveyard", "Put uncast exiled cards into your graveyard", owned_only=True),)
+            destination, f"Put uncast exiled cards into your {destination}", owned_only=True),)
 
 
 def _finish_fixed_offer(effect, rows):
@@ -281,6 +283,8 @@ def _complete_offer(continuation, response, query):
             raise SemanticChoiceError("A play option cannot submit the same field twice")
         if cast is None or isinstance(cast, Mapping):
             cast = {**(cast or {}), **submitted} or None
+    if scope == FREE_SUBSET_TO_HAND and set(response) - {"action", "action_id", "choice", "choice_schema", "cast"}:
+        raise SemanticChoiceError("The resolving subset accepts only a cast selection or decline")
     if choice == "decline" and cast is None:
         return SemanticChoiceCompletion(intents=_uncast_remainder(effect, rows, query),
                                         prepend_effects=_finish_fixed_offer(effect, rows))
@@ -289,7 +293,7 @@ def _complete_offer(continuation, response, query):
         raise SemanticChoiceError(f"Choose one authorized {selection} or finish resolving")
     cast = dict(cast or {})
     selected = cast.get("cost_option")
-    if scope == DISTINCT_LANDS_PREFIX and (
+    if scope in {DISTINCT_LANDS_PREFIX, FREE_SUBSET_TO_HAND} and (
             not isinstance(selected, str) or cast.get("from", "exile") != "exile"
             or cast.get("pay", "auto") != "auto" or cast.get("auto_pay", True) is not True
             or any(key in cast for key in ("payment", "count", "supplier", "alternative_cost"))):
@@ -325,7 +329,7 @@ def _complete_offer(continuation, response, query):
         follow = (FrozenMap(next_offer),) if next_offer else ()
     else:
         follow = (_offer(effect["instruction"], remaining),) if remaining and scope in {
-            ANNOUNCED_SUBSET,
+            ANNOUNCED_SUBSET, FREE_SUBSET_TO_HAND,
             "each_library", EACH_NONLAND_EXILE_CAST_SCOPE, *RESOLVING_TOP_PLAY_SCOPES, TOTAL_MANA_EXILE_SCOPE,
         } else ()
     return intent_completion(intent=intent, prepend_effects=follow)

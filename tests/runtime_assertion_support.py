@@ -757,3 +757,200 @@ def assert_state_dict_roundtrip_hash(
     before_hash = authoritative_state_hash(session.engine.state)
     restored = GameState.from_dict(session.engine.state.to_dict())
     test_case.assertEqual(before_hash, authoritative_state_hash(restored))
+
+
+def _substitute_choice_owner(owner):
+    from dataclasses import fields
+
+    substitute = type("SubstituteHandler", (type(owner),), {})
+    return substitute(**{field.name: getattr(owner, field.name) for field in fields(owner) if field.init})
+
+
+def assert_trigger_choice_owner(test, name, ability, operation, handler_id, capabilities):
+    """Require one exact typed choice and leave other optional results alone."""
+    from quorune.card_programs.runtime_requirements import exact_choice_handler_type
+    from quorune.semantic_choices.registry import trigger_choice_factory
+
+    for other in ({"op": "offer_optional_effect", "player": "$controller", "effects": []},
+                  {"op": "connive", "card": "$source", "player": "$controller",
+                   "spec": {"schema_version": 1, "count": 1}},
+                  {"op": "offer_optional_counter_placement", "player": "$controller", "effect": {}}):
+        test.assertIsNone(trigger_choice_factory(other))
+        test.assertIsNone(exact_choice_handler_type(other))
+    from quorune.connive import FixedConniveSpec, connive_effect
+
+    single = connive_effect(FixedConniveSpec(), card="$target.0", player="$target.current_controller.0")
+    test.assertIsNone(exact_choice_handler_type(single, instructions=(single,)))
+    assert_current_choice_owner(test, name, ability, operation, handler_id, capabilities)
+
+
+def assert_current_choice_owner(test, name, ability_id, operation, handler_id, capabilities):
+    """Exercise dispatch and continuation ownership on cold and warm production bindings."""
+    from dataclasses import replace
+    from unittest.mock import patch
+
+    from quorune.card_programs import binding
+    from quorune.card_programs.runtime_requirements import deck_requirement_snapshot, needs_live_choice_binding
+    from quorune.semantic_choices.defaults import default_semantic_choice_registry
+    from quorune.semantic_choices.registry import SemanticChoiceRegistry
+    from quorune.semantic_runtime import SemanticHandlerRegistry
+    from test_controller_creature_keyword_absence import register_card
+
+    registry = test.registry
+    ready, semantics = register_card(test.db, registry, name)
+    test.assertTrue(ready["strict_capability_ready"], ready["blockers"])
+    record = test.db.lookup(name, fuzzy=False)
+    programs = list(semantics.programs_for_oracle(record.oracle_id))
+    program, = (p for p in programs if p.ability_id == ability_id)
+    effect, = (e for e in program.effects if e["op"] == operation)
+    test.assertTrue(needs_live_choice_binding(effect, instructions=program.effects))
+    expected = {"handler_id": handler_id, "schema_version": 1, "operation": operation,
+                "capability_dependencies": list(capabilities)}
+    profile = "commander_review"
+    lookup = "quorune.semantic_choices.defaults.default_semantic_choice_registry"
+    live = default_semantic_choice_registry()
+    owner = live.handler_for_operation(operation)
+    siblings = tuple(live.handler_for_operation(op) for op in live.operations if op != operation)
+
+    def bind(target):
+        return binding.bind_semantic_program_runtime(target, capability_registry=registry, profile=profile)
+
+    def provenance():
+        return binding.semantic_program_execution_provenance(
+            program, None, capability_registry=registry, profile=profile)
+
+    def denied():
+        result = bind(program)
+        test.assertFalse(result["strict"])
+        test.assertTrue(any(b.startswith("runtime_choice_owner:" + operation + ":")
+                            for b in result["blockers"]), result)
+        test.assertNotIn(operation, [h["operation"] for h in result["semantic_handlers"]])
+        test.assertNotIn(operation, result["unregistered_legacy_operations"])
+        receipt = provenance()
+        test.assertEqual(result["fingerprint"], receipt["runtime_binding_fingerprint"])
+        test.assertNotIn(handler_id, receipt["semantic_handler_ids"])
+
+    with patch(lookup, return_value=SemanticChoiceRegistry().freeze()):
+        denied()
+
+    with binding.deck_component_binding_snapshot(), deck_requirement_snapshot():
+        actual = bind(program)
+        test.assertTrue(actual["strict"], actual["blockers"])
+        test.assertEqual([expected], [h for h in actual["semantic_handlers"] if h["operation"] == operation])
+        test.assertEqual([], actual["unregistered_legacy_operations"])
+        test.assertEqual(set(program.capability_dependencies), set(actual["required_registered_capabilities"]))
+        warm = provenance()
+        test.assertIn(handler_id, warm["semantic_handler_ids"])
+        test.assertEqual(actual["fingerprint"], warm["runtime_binding_fingerprint"])
+        missing = capabilities[0]
+        kept = tuple(dep for dep in program.capability_dependencies if dep != missing)
+        closure = registry.closure(kept, profile=profile)
+        test.assertTrue(closure.trusted, closure.blockers)
+        stripped = replace(program, capability_dependencies=kept, capability_closure=closure.to_dict(),
+                           provenance={**program.provenance, "capability_closure_fingerprint": closure.fingerprint})
+        result = bind(stripped)
+        test.assertFalse(result["strict"])
+        test.assertIn("capability:undeclared_runtime_dependency:" + missing, result["blockers"])
+        test.assertNotIn("capability:closure_binding_mismatch", result["blockers"])
+        with patch(lookup, return_value=SemanticChoiceRegistry().freeze()):
+            test.assertTrue(any(b.startswith("runtime_choice_owner:" + operation + ":")
+                                for b in bind(stripped)["blockers"]))
+        split = SemanticChoiceRegistry((*siblings, owner))
+        del split._by_id[owner.handler_id]
+        alternate = _substitute_choice_owner(owner)
+        for variant, replacement in (
+            ("absent", SemanticChoiceRegistry(siblings)),
+            ("wrong_type", SemanticChoiceRegistry((*siblings, alternate,))),
+            ("wrong_id", SemanticChoiceRegistry((*siblings, replace(owner, handler_id="choice.substitute.v1"),))),
+            ("wrong_schema", SemanticChoiceRegistry((*siblings, replace(owner, schema_version=2),))),
+            ("missing_capability", SemanticChoiceRegistry((*siblings, replace(owner, capability_dependencies=()),))),
+            ("missing_continuation", split),
+        ):
+            with test.subTest(variant=variant), patch(lookup, return_value=replacement.freeze()):
+                denied()
+                for sibling in programs:
+                    if sibling is not program:
+                        test.assertTrue(bind(sibling)["strict"])
+        real = binding.default_semantic_handler_registry()
+        shadow = SemanticHandlerRegistry()
+        with patch.object(shadow, "describe", side_effect=lambda op: expected if op == operation else real.describe(op)), \
+                patch.object(binding, "default_semantic_handler_registry", return_value=shadow):
+            denied()
+        test.assertEqual(actual, bind(program))
+        test.assertEqual(warm, provenance())
+
+
+def assert_linked_choice_dispatch(test, game, operation, payment, decline):
+    """Exercise the actual engine lookup while leaving the binding registry pristine."""
+    from copy import deepcopy
+    from dataclasses import replace
+    from unittest.mock import patch
+
+    from quorune.record import authoritative_state_hash
+    from quorune.semantic_choices import defaults, engine_coordination
+    from quorune.semantic_choices.registry import SemanticChoiceRegistry
+
+    live = defaults.default_semantic_choice_registry()
+    owner = live.handler_for_operation(operation)
+    equal = replace(owner)
+    test.assertEqual(owner, equal)
+    test.assertIsNot(owner, equal)
+    substitute = type("Substitute", (type(owner),), {})()
+    stale = replace(owner, capability_dependencies=())
+
+    def damaged(by_operation, by_id):
+        result = SemanticChoiceRegistry(live.handler_for_operation(op) for op in live.operations)
+        result._by_operation[operation] = by_operation
+        result._by_id[owner.handler_id] = by_id
+        return result.freeze()
+
+    variants = {
+        "subclass": damaged(substitute, substitute),
+        "split_id": damaged(owner, equal),
+        "split_operation": damaged(equal, owner),
+        "stale": damaged(stale, stale),
+    }
+    lookup = "default_semantic_choice_registry"
+    command = {"action_id": "pass"}
+    # Stop at the pass that would prepare the choice, before the callback runs.
+    with patch.object(engine_coordination, lookup, return_value=variants["subclass"]):
+        for _ in range(12):
+            test.assertEqual("priority", game.state.pending_decision.kind)
+            actor, = game.pending_principals()
+            before = authoritative_state_hash(game.state)
+            result = game.act(actor, command)
+            if not result.ok:
+                test.assertIn("Choice owner differs", result.summary)
+                test.assertEqual(before, authoritative_state_hash(game.state))
+                break
+        else:
+            test.fail("Did not reach linked choice preparation")
+    for name, registry in variants.items():
+        with test.subTest(prepare=name), patch.object(engine_coordination, lookup, return_value=registry):
+            rejected = assert_rejected_action_preserves_state_hash(test, game, actor, command)
+            test.assertIn("Choice owner differs", rejected.summary)
+    test.assertEqual("semantic.choice", test.resolve(game).kind)
+    restored = test.replay(game, load=True)
+    saved = deepcopy(restored.state.pending_decision.continuation)
+    count = len(restored.commands)
+    for name, registry in variants.items():
+        for answer in (payment, decline):
+            with test.subTest(resume=name, answer=answer), patch.object(engine_coordination, lookup, return_value=registry):
+                test.assertIs(live, defaults.default_semantic_choice_registry())
+                rejected = assert_rejected_action_preserves_state_hash(
+                    test, restored, "pilot:A", {"action_id": "choose", **deepcopy(answer)},
+                )
+                test.assertIn("Choice owner differs", rejected.summary)
+                test.assertEqual(count, len(restored.commands))
+                test.assertEqual(saved, restored.state.pending_decision.continuation)
+    with patch.object(defaults, lookup, return_value=variants["split_id"]):
+        test.assertIs(live, engine_coordination.default_semantic_choice_registry())
+        assert_rejected_action_preserves_state_hash(
+            test, restored, "pilot:A", {"action_id": "choose", **deepcopy(decline)},
+        )
+        test.assertEqual(saved, restored.state.pending_decision.continuation)
+    for session in (game, restored):
+        accepted = session.act("pilot:A", {"action_id": "choose", **deepcopy(payment)})
+        test.assertTrue(accepted.ok, accepted.summary)
+    test.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(restored.state))
+    return restored

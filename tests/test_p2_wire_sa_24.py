@@ -20,7 +20,7 @@ LADY_LOKI_CAPS: tuple[str, ...] = ('damage.amount.positive', 'trigger.event.norm
 LIVING_LASER_CAPABILITY = 'trigger.attack.token_copy_self_nonlegendary_per_discard_exile_end_step'
 LIVING_LASER_CAPS: tuple[str, ...] = ('token.copy.optional_controlled_set', 'trigger.attack.token_copy_self_nonlegendary_per_discard_exile_end_step', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 LOKI_DECEIVER_CAPABILITY = 'trigger.attack.token_copy_other_villain_nonlegendary_illusion_sacrifice_end_step'
-LOKI_DECEIVER_CAPS: tuple[str, ...] = ('token.copy.optional_controlled_set', 'trigger.attack.token_copy_other_villain_nonlegendary_illusion_sacrifice_end_step', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+from quorune.rules.attacking_entry_copy import TEMPORARY_COPY_DEPENDENCIES as LOKI_DECEIVER_CAPS
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_24 import (
@@ -89,7 +89,9 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
     return build_wired_capability_registry(
         _DEFAULT_REGISTRY_PATH,
-        _WIRED_CAP_SPECS,
+        (spec for spec in _WIRED_CAP_SPECS if spec[1] not in {
+            KLAW_COMBAT_EXILE_PLAY_CAPABILITY, KLAW_PLAY_FROM_EXILE_CAPABILITY,
+        }),
         implementation_components=['quorune.compiler.p2_wire_sa_24', 'quorune.rules.p2_sa_24'],
         summary_template='Dedicated sa-24 lowering for {card_name}.',
         inputs=['oracle text matching canonical sa-24 clause'],
@@ -119,7 +121,7 @@ class P2WireSa24CompilerTests(unittest.TestCase):
             if handler.source == "p2_wire_sa_24"
             for name in handler.face_names
         }
-        self.assertEqual(claimed, set(RESIDUAL_CARDS))
+        self.assertEqual(claimed, set(RESIDUAL_CARDS) - {"Loki, the Deceiver"})
 
     def test_p2_wire_sa_24_all_cards_exact_with_caps(self) -> None:
         assert_p2_wire_all_cards_exact_with_caps(
@@ -147,8 +149,12 @@ class P2WireSa24CompilerTests(unittest.TestCase):
         )
         self.assertEqual(ir_klaw.faces[0].nodes[0].template_id, "printed-keyword-list-v1")
         self.assertTrue(ir_klaw.faces[0].nodes[0].exact)
-        self.assertFalse(ir_klaw.faces[0].nodes[1].lowerable)
-        self.assertFalse(ir_klaw.faces[0].nodes[2].lowerable)
+        _, play, hit = ir_klaw.faces[0].nodes
+        self.assertTrue(play.lowerable and hit.lowerable)
+        self.assertEqual("land.played", play.event)
+        self.assertEqual("damage.dealt.self", hit.event)
+        self.assertIn(KLAW_PLAY_FROM_EXILE_CAPABILITY, play.capability_dependencies)
+        self.assertIn(KLAW_COMBAT_EXILE_PLAY_CAPABILITY, hit.capability_dependencies)
 
         laser = self.db.lookup("Living Laser")
         ir_laser = compile_oracle_card(
@@ -171,7 +177,7 @@ class P2WireSa24CompilerTests(unittest.TestCase):
             "fixed-typed-effect-public-damage-trigger-v1",
         )
         self.assertTrue(ir_loki.faces[0].nodes[1].exact)
-        self.assertFalse(ir_loki.faces[0].nodes[0].lowerable)
+        self.assertTrue(ir_loki.faces[0].nodes[0].lowerable)
 
 
 class P2WireSa24RulingsTests(unittest.TestCase):

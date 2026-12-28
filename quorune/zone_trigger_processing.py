@@ -541,13 +541,25 @@ def dispatch_committed_discard_groups(host, occurrences, *, trigger_batch):
     counts = Counter(occurrence.owner for occurrence in discarded)
     if not counts or not event_has_capability_subscriber(host, DISCARD_BATCH_EVENT, DISCARD_BATCH_CAPABILITY):
         return
+    from .zone_transition_model import PUBLIC_ZONES
+
     track_nonland = event_has_capability_subscriber(host, DISCARD_BATCH_EVENT, DISCARD_PLAY_CAPABILITY)
+    track_lands = event_has_capability_subscriber(host, DISCARD_BATCH_EVENT, "life.change.effect")
+    land_discarders = set()
     nonland_counts: Counter[str] = Counter()
     public_nonlands: dict[str, list[dict[str, object]]] = {}
-    if track_nonland:
+    if track_nonland or track_lands:
         for occurrence in discarded:
             types, _, _ = type_parts(str(occurrence.previous_characteristics.get("type_line") or ""))
             if "land" in types:
+                if track_lands:
+                    arrival = host.state.cards.get(occurrence.object_id)
+                    if occurrence.discard_was_revealed or (
+                            occurrence.destination in PUBLIC_ZONES and arrival is not None and not arrival.face_down
+                            and arrival.logical_object_id == occurrence.current_logical_object_id):
+                        land_discarders.add(occurrence.owner)
+                continue
+            if not track_nonland:
                 continue
             nonland_counts[occurrence.owner] += 1
             # Hidden-information safety: expose ONLY public graveyard arrivals,
@@ -561,6 +573,9 @@ def dispatch_committed_discard_groups(host, occurrences, *, trigger_batch):
                 })
     for player, count in counts.items():
         context = {'previous_controller': player, 'discard_count': count}
+        if track_lands:
+            # Bind only the existence of a qualifying discard, never its concealed identity.
+            context["discarded_land"] = player in land_discarders
         if track_nonland:
             context['nonland_discard_count'] = nonland_counts.get(player, 0)
             context['nonland_discard_graveyard_cards'] = list(public_nonlands.get(player, ()))

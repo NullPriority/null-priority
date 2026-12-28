@@ -28,7 +28,39 @@ def _recipient_counter_binding(material_line):
     )
 
 
+def placement_copy_binding(material_line, card_name):
+    from ..counter_placement_event_model import (
+        PLACEMENT_COPY_DEPENDENCIES, PLACEMENT_COPY_TEMPLATE, placement_copy_condition,
+    )
+
+    match = re.fullmatch(
+        r"Whenever you put one or more counters on another creature, if it's not a (?P<subtype>Kree), "
+        r"(?P<body>you may put the same number and kind of counters on (?P<source>.+?)\.)",
+        material_line, re.I,
+    )
+    if not match or not (match["source"].casefold() == "this creature"
+                         or card_name and SourceReferenceSpec(card_name).matches(match["source"])):
+        return None
+    return FixedPublicEventBindingSpec(
+        event="counter.put", variant="counter_placement_one_or_more", body=match["body"],
+        template_id=PLACEMENT_COPY_TEMPLATE, mechanic=COUNTER_EVENT_MECHANIC,
+        condition=placement_copy_condition(match["subtype"].casefold()), capabilities=PLACEMENT_COPY_DEPENDENCIES,
+    )
+
+
+def placement_copy_result(binding, body):
+    from ..counter_placement_event_model import PLACEMENT_COPY_TEMPLATE, placement_copy_batch, placement_copy_condition
+
+    if (binding.template_id != PLACEMENT_COPY_TEMPLATE or binding.event.value != "counter.put"
+            or binding.body.casefold() != "you may " + body.casefold()
+            or binding.event_condition != placement_copy_condition("kree")):
+        return None
+    return (PLACEMENT_COPY_TEMPLATE, (placement_copy_batch("kree"),), None, ("cr-122-counters",)), True
+
+
 def counter_placement_event_binding_spec(material_line,*,card_name=None):
+    if copied := placement_copy_binding(material_line, card_name):
+        return copied
     if grouped := _recipient_counter_binding(material_line):
         return grouped
     match=re.fullmatch(r'Whenever (?:(?P<actor>you) put (?P<active_count>one or more|a|one) (?:(?P<active_kind>.+?) )?counter(?P<active_plural>s?) on (?P<active_subject>.+?)|'

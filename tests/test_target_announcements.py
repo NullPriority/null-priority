@@ -81,6 +81,36 @@ class TargetAnnouncementTests(unittest.TestCase):
         self.assertIsNone(target_announcement_binding_spec('Whenever a creature you control becomes the target of a spell, put a +1/+1 counter on it.', card_name='Witness'))
 
 
+_OPPOSING_TARGET_SOURCE = "Black Bolt, Inhuman King"
+
+
+def _opposing_target_originals(folder):
+    import json
+    import os
+
+    from scripts.build_test_database import export_fixture
+    from scripts.compact_ci_dependencies import read_card_fixture
+
+    originals = {
+        "pinned-ci-backfill-part-01-cards.json": _OPPOSING_TARGET_SOURCE,
+        "distinct-target-cost-cards.json": "Common Bond",
+        "announced-target-creature-control-cards.json": "Act of Aggression",
+        "activation-paid-sacrifice-stat-cards.json": "Darksteel Myr",
+    }
+    path = folder / "opposing-target-originals.json"
+    if pinned := os.environ.get("QUORUNE_PINNED_CARD_DB"):
+        export_fixture(Path(pinned), path, [], list(originals.values()))
+        return path
+    result = {"schema_version": 1, "cards": [], "rulings": []}
+    for filename, name in originals.items():
+        data = read_card_fixture(ROOT / "tests/fixtures" / filename)
+        card, = (row for row in data["cards"] if row["name"] == name)
+        result["cards"].append(card)
+        result["rulings"].extend(row for row in data["rulings"] if row["oracle_id"] == card["oracle_id"])
+    path.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+    return path
+
+
 class TargetAnnouncementActionTests(unittest.TestCase):
     # CR 115.7 and 603.2: one stack object newly targeting an object creates
     # one occurrence; copying/retargeting and casting remain distinct events.
@@ -95,6 +125,7 @@ class TargetAnnouncementActionTests(unittest.TestCase):
             ROOT / 'tests/fixtures/kicked-entry-triggers.json',
             ROOT / 'tests/fixtures/scryfall-exact-lists.json',
             ROOT / 'tests/fixtures/library-search-qualifier-cards.json',
+            _opposing_target_originals(path.parent),
             ROOT / 'tests/fixtures/target-announcements.json',
             ROOT / 'tests/fixtures/storm-cards.json',
             ROOT / 'tests/fixtures/partial-copy-targets-cards.json',
@@ -117,6 +148,7 @@ class TargetAnnouncementActionTests(unittest.TestCase):
             'Triton Fortune Hunter', 'Lagonna-Band Trailblazer', 'Tar Pit Warrior', 'Cloudshift',
             'Air Elemental', 'Llanowar Elves', 'Oran-Rief Recluse', 'Generic Payment Commander', 'Generic Payment Plains',
             'Astral Steel', 'Generic Copy Prior Spell Fixture',
+            _OPPOSING_TARGET_SOURCE, 'Darksteel Myr', 'Common Bond', 'Act of Aggression',
             'Battle Mammoth', 'Eternal Scourge', 'Stormchaser Drake', 'Illuminator Virtuoso', 'Boomerang'}
         records = tuple(record for record in self.db.iter_cards() if record.name in names and compile_oracle_card(record, capability_registry=self.registry, capability_profile='commander_review').status == 'exact')
         register_generated_programs(self.db, engine.semantics, records, trust_level='trusted', capability_registry=self.registry, capability_profile='commander_review', promote_exact_runtime_handlers=True, promote_exact_trigger_programs=True, promote_exact_effect_programs=True, promote_exact_capability_declarations=True)
@@ -155,6 +187,273 @@ class TargetAnnouncementActionTests(unittest.TestCase):
             result = replay_record(path, self.db, verify=True)
         self.assertTrue(result['ok'], {key: value for key, value in result.items() if key != 'events'})
         self.assertEqual(expected, result['final_state_hash'])
+
+    def test_opposing_target_exact_original_and_dependency_withdrawal(self):
+        from dataclasses import replace
+        from inherited_composition_fixture import InheritedNativeFixture
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from test_controller_creature_keyword_absence import register_card
+
+        record = self.db.lookup(_OPPOSING_TARGET_SOURCE)
+        self.assertEqual("a30f30e3-dbbf-4cb2-b3d0-76f57dffb2dd", record.oracle_id)
+        self.assertEqual([], list(self.db.rulings(record)))
+        binding, semantics = register_card(self.db, self.registry, record.name)
+        self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        flying, growth, voice = ir.faces[0].nodes
+        self.assertEqual(["printed-keyword-list-v1", "fixed-typed-effect-controller-spell-cast-trigger-v1",
+                          "opposing-announcement-controller-nonland-destroy-v1"],
+                         [node.template_id for node in (flying, growth, voice)])
+        self.assertEqual(record.oracle_text.splitlines()[-1], record.oracle_text[voice.span.start:voice.span.end])
+        program, = (p for p in semantics.programs_for_oracle(record.oracle_id) if p.event == "object.became_target")
+        for capability in ("trigger.becomes_target.opponent_destroy_nonland_permanent",
+                           "trigger.event.normalized_target_announcement", "trigger.placement.apnap",
+                           "trigger.effect.fixed_event", "target.permanent.characteristic_predicate",
+                           "target.revalidate_resolution", "permanent.destroy.effect"):
+            with self.subTest(capability=capability):
+                self.assertIn(capability, program.capability_dependencies)
+                InheritedNativeFixture.assert_shared_capability_required(self, record.oracle_id, capability)
+        for mutant in (
+            replace(program, event="spell.cast"),
+            replace(program, event_condition={"field": "card", "op": "eq", "value": "$source.ref"}),
+            replace(program, target_schema={**program.target_schema, "controller_seat": "$context.controller"}),
+            replace(program, target_schema={**program.target_schema, "types_none": []}),
+            replace(program, effects=({"op": "destroy", "card": "$source"},)),
+        ):
+            verdict = bind_semantic_program_runtime(mutant, capability_registry=self.registry, profile="commander_review")
+            self.assertFalse(verdict["strict"], verdict)
+        for variant in (record.oracle_text.replace("that player controls", "that player's teammate controls"),
+                        record.oracle_text.replace("an opponent controls", "your teammate controls"),
+                        record.oracle_text.replace("Black Bolt becomes", "Any Wizard becomes")):
+            changed = compile_oracle_card(replace(record, oracle_text=variant), capability_registry=self.registry,
+                                          capability_profile="commander_review")
+            self.assertNotEqual("exact", changed.status)
+
+    def _opposing_target_scene(self, mode):
+        session = self.session(1152290 + ("spell", "ability", "repeat", "stale", "protected", "empty", "transfer").index(mode))
+        engine = session.engine
+        source = self.add(engine, _OPPOSING_TARGET_SOURCE, ref="reacting-source")
+        land = self.add(engine, "Generic Payment Plains", ref="other-land", seat="B")
+        foreign = self.add(engine, "Air Elemental", ref="foreign-body", seat="C")
+        private = self.add(engine, "Shock", ref="unrelated-secret", zone="hand", seat="D")
+        if mode != "empty":
+            name = "Darksteel Myr" if mode == "protected" else "Air Elemental"
+            body = self.add(engine, name, ref="other-body", seat="B")
+        if mode == "stale":
+            self.add(engine, "Boomerang", ref="rescue", zone="hand", seat="B")
+        if mode == "transfer":
+            self.add(engine, "Act of Aggression", ref="change-control", zone="hand", seat="D")
+            session.state.players["D"].mana_pool["R"] = 5
+        if mode == "ability":
+            action = self.add(engine, "Prodigal Sorcerer", ref="other-ability", seat="B")
+        else:
+            spell = "Common Bond" if mode == "repeat" else "Giant Growth"
+            action = self.add(engine, spell, ref="other-spell", zone="hand", seat="B")
+        actions = self.priority(session, "B", {"G": 1, "W": 1, "C": 1, "U": 2})
+        issued = next(row for row in actions if row["id"] == "cast:" + action.ref
+                      or row["id"].startswith("activate:" + action.ref + ":"))
+        self.checkpoint(session)
+        scenario.accepted_action(self, session.act, "pilot:B", {
+            "action_id": issued["id"], "pay": "auto", "targets": [source.ref] * (2 if mode == "repeat" else 1),
+        })
+        if mode == "empty":
+            self.assertEqual(1, len(session.state.stack))
+            self.assertEqual("priority", session.state.pending_decision.kind)
+            self.resolve(session)
+            self.replay(session)
+            return
+        decision = session.state.pending_decision
+        self.assertEqual(("semantic.target", ["A"]), (decision.kind, decision.actors))
+        legal = session.packet("pilot:A", full=True)["decision"]["ctx"]["target_schema"]["legal_refs"]
+        self.assertEqual({body.ref, action.ref} if mode == "ability" else {body.ref}, set(legal))
+        import json
+        for principal in ("pilot:A", "pilot:B", "pilot:C", "spectator"):
+            self.assertNotIn(private.ref, json.dumps(session.packet(principal, full=True)))
+        for actor, refs in (("B", [body.ref]), ("A", [foreign.ref]), ("A", [land.ref]),
+                            ("A", [source.ref]), ("A", []), ("A", [body.ref, body.ref])):
+            before = authoritative_state_hash(session.state)
+            scenario.rejected_action(self, session.act, "pilot:" + actor, {"action_id": "choose", "targets": refs})
+            self.assertEqual(before, authoritative_state_hash(session.state))
+        self.replay(session)
+        scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "targets": [body.ref]})
+        self.assertEqual(2, len(session.state.stack))
+        trigger = session.state.stack[-1]
+        self.assertEqual(("A", [body.ref], "B"), (trigger.controller, trigger.targets, trigger.context["stack_controller"]))
+        if mode == "stale":
+            from test_ability_label_composition import AbilityLabelCompositionTests
+
+            AbilityLabelCompositionTests.advance(self, session, lambda s: s.state.priority_player == "B")
+            available = session.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+            rescue = next(row for row in available if row["id"] == "cast:rescue")
+            scenario.accepted_action(self, session.act, "pilot:B", {
+                "action_id": rescue["id"], "pay": "auto", "targets": [body.ref],
+            })
+        if mode == "transfer":
+            from test_ability_label_composition import AbilityLabelCompositionTests
+
+            AbilityLabelCompositionTests.advance(self, session, lambda s: s.state.priority_player == "D")
+            offered = session.packet("pilot:D", full=True)["decision"]["ctx"]["legal"]["actions"]
+            theft = next(row for row in offered if row["id"] == "cast:change-control")
+            mana_only, = (option for option in theft["cost_options"] if not option.get("additional_life"))
+            scenario.accepted_action(self, session.act, "pilot:D", {
+                "action_id": theft["id"], "cost_option": mana_only["id"], "pay": "auto", "targets": [body.ref],
+            })
+        self.replay(session)
+        self.resolve(session)
+        expected = {"stale": "hand", "protected": "battlefield", "transfer": "battlefield"}.get(mode, "graveyard")
+        if mode == "transfer":
+            self.assertEqual("D", session.state.cards[body.object_id].controller)
+        self.assertEqual(expected, session.state.cards[body.object_id].zone)
+        for card in (source, land, foreign):
+            self.assertEqual("battlefield", session.state.cards[card.object_id].zone)
+        if mode == "repeat":
+            self.assertEqual(2, session.state.cards[source.object_id].counters.get("+1/+1"))
+        self.replay(session)
+
+    def test_opposing_target_announcing_spell_and_ability_only_hit_their_own_controller(self):
+        for mode in ("spell", "ability", "repeat"):
+            with self.subTest(mode=mode):
+                self._opposing_target_scene(mode)
+
+    def test_opposing_target_excludes_allied_spells_and_abilities_with_replay(self):
+        from quorune.rules.variant_spec import Variant, VariantSpec
+
+        for index, (seat, ability) in enumerate((("C", False), ("B", False), ("C", True), ("B", True))):
+            with self.subTest(seat=seat, ability=ability):
+                session = self.session(1152310 + index)
+                engine = session.engine
+                order = tuple(session.state.turn_order)
+                teams = VariantSpec.resolve(Variant.ALTERNATING_TEAMS, order, teams=tuple("xyxy"), radius=None)
+                roster = teams.turn_start(order)
+                self.assertEqual({"B", "D"}, set(roster.opponents("A")))
+                session.state.config.multiplayer = teams
+                session.state.influence_snapshot = roster.influence
+                source = self.add(engine, _OPPOSING_TARGET_SOURCE, ref="team-source")
+                body = self.add(engine, "Air Elemental", seat=seat, ref="team-body")
+                other = self.add(engine, "Air Elemental", seat="D", ref="other-body")
+                if ability:
+                    action = self.add(engine, "Prodigal Sorcerer", seat=seat, ref="team-ability")
+                else:
+                    action = self.add(engine, "Giant Growth", seat=seat, ref="team-spell", zone="hand")
+                actions = self.priority(session, seat, {"G": 1})
+                issued = next(row for row in actions if row["id"] == "cast:" + action.ref
+                              or row["id"].startswith("activate:" + action.ref + ":"))
+                self.checkpoint(session)
+                scenario.accepted_action(self, session.act, "pilot:" + seat, {
+                    "action_id": issued["id"], "pay": "auto", "targets": [source.ref],
+                })
+                self.assertEqual(seat, session.state.stack[0].controller)
+                self.assertEqual([source.ref], session.state.stack[0].targets)
+                if seat == "C":
+                    # The ally also controls a valid nonland permanent. No trigger may be offered.
+                    self.assertEqual("priority", session.state.pending_decision.kind)
+                    self.assertEqual(1, len(session.state.stack))
+                else:
+                    pending = session.state.pending_decision
+                    self.assertEqual(("semantic.target", ["A"]), (pending.kind, pending.actors))
+                    offered = session.packet("pilot:A", full=True)["decision"]["ctx"]["target_schema"]["legal_refs"]
+                    self.assertEqual({body.ref, action.ref} if ability else {body.ref}, set(offered))
+                    before = authoritative_state_hash(session.state)
+                    scenario.rejected_action(self, session.act, "pilot:A", {"action_id": "choose", "targets": [other.ref]})
+                    self.assertEqual(before, authoritative_state_hash(session.state))
+                    scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "targets": [body.ref]})
+                    self.assertEqual(2, len(session.state.stack))
+                    trigger = session.state.stack[-1]
+                    self.assertEqual(("A", "B", [body.ref]), (trigger.controller, trigger.context["stack_controller"],
+                                                               trigger.targets))
+                self.replay(session)
+                self.resolve(session)
+                self.assertFalse(session.state.stack)
+                self.assertEqual("battlefield" if seat == "C" else "graveyard", session.state.cards[body.object_id].zone)
+                self.assertEqual("battlefield", session.state.cards[other.object_id].zone)
+                self.assertEqual("battlefield", session.state.cards[source.object_id].zone)
+                self.replay(session)
+
+    def test_opposing_target_absent_departed_and_indestructible_results(self):
+        for mode in ("empty", "stale", "protected", "transfer"):
+            with self.subTest(mode=mode):
+                self._opposing_target_scene(mode)
+
+    def test_opposing_target_own_cast_growth_flying_and_cleanup(self):
+        from test_ability_label_composition import AbilityLabelCompositionTests
+
+        session = self.session(1152298)
+        source = self.add(session.engine, _OPPOSING_TARGET_SOURCE, ref="own-source")
+        self.add(session.engine, "Giant Growth", ref="own-growth", zone="hand")
+        self.add(session.engine, "Llanowar Elves", ref="own-creature", zone="hand")
+        actions = self.priority(session, "A", {"G": 2})
+        self.checkpoint(session)
+
+        def stats():
+            return tuple(session.engine._numeric_stat(source.object_id, key) for key in ("power", "toughness"))
+
+        self.assertEqual((3, 3), stats())
+        visible = session.packet("pilot:B", full=True)["state"]["players"]["A"]["bf"]
+        self.assertIn("flying", [v.casefold() for v in next(c for c in visible if c["id"] == source.ref)["k"]])
+        cast = next(row for row in actions if row["id"] == "cast:own-creature")
+        scenario.accepted_action(self, session.act, "pilot:A", {"action_id": cast["id"], "pay": "auto"})
+        self.assertEqual(1, len(session.state.stack))
+        self.resolve(session)
+        self.assertEqual((3, 3), stats())
+        choices = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        cast = next(row for row in choices if row["id"] == "cast:own-growth")
+        scenario.accepted_action(self, session.act, "pilot:A", {
+            "action_id": cast["id"], "pay": "auto", "targets": [source.ref],
+        })
+        self.assertEqual(2, len(session.state.stack))
+        AbilityLabelCompositionTests.advance(self, session, lambda s: len(s.state.stack) == 1)
+        self.assertEqual((5, 5), stats())
+        self.resolve(session)
+        self.assertEqual((8, 8), stats())
+        AbilityLabelCompositionTests.advance(self, session, lambda s: s.state.active_player == "B")
+        self.assertEqual((3, 3), stats())
+        self.replay(session)
+
+    def test_opposing_target_triggered_ability_uses_its_controller_after_source_destruction(self):
+        session = self.session(1152299)
+        engine = session.engine
+        source = self.add(engine, _OPPOSING_TARGET_SOURCE, ref="flying-source")
+        recluse = self.add(engine, "Oran-Rief Recluse", ref="enemy-recluse", zone="hand", seat="B")
+        self.add(engine, "Air Elemental", ref="unrelated-flyer", seat="C")
+        self.priority(session, "B", {"G": 2, "C": 4})
+        engine.state.active_player = "B"
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
+        engine._grant_priority("B")
+        engine.pump()
+        actions = session.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+        cast = next(row for row in actions if row["id"] == "cast:" + recluse.ref)
+        self.checkpoint(session)
+        scenario.accepted_action(self, session.act, "pilot:B", {
+            "action_id": cast["id"], "cost_option": "kicked", "pay": "auto",
+        })
+        self.resolve(session)
+        scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "choose", "targets": [source.ref]})
+        legal = session.packet("pilot:A", full=True)["decision"]["ctx"]["target_schema"]["legal_refs"]
+        self.assertEqual([recluse.ref], legal)
+        scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "targets": legal})
+        self.assertEqual("triggered_ability", session.state.stack[-1].context["stack_kind"])
+        self.replay(session)
+        self.resolve(session)
+        self.assertEqual(["graveyard", "graveyard"], [session.state.cards[c.object_id].zone for c in (source, recluse)])
+        self.replay(session)
+
+    def test_opposing_target_wrong_controller_mutant_is_killed(self):
+        from quorune.rules import event_player_targets
+
+        original = event_player_targets.bound_event_player_controller_schema
+
+        def substitute(schema, context):
+            result = original(schema, context)
+            if schema and schema.get("controller_seat") == "$context.stack_controller":
+                return {**result, "controller_seat": "C"}
+            return result
+
+        self._opposing_target_scene("spell")
+        with mock.patch.object(event_player_targets, "bound_event_player_controller_schema", side_effect=substitute):
+            with self.assertRaisesRegex(AssertionError, "other-body"):
+                self._opposing_target_scene("spell")
 
     def test_detached_ability_copy_distinguishes_inheritance_and_new_incarnation(self):
         from quorune.model import StackItem

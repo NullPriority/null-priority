@@ -41,6 +41,14 @@ def _draw_placement(text, name):
 def _source_reward(text, card_name):
     """Recognize whole clauses, including a coordinated title's shortened name (CR 201.5)."""
     text = " ".join(text.casefold().split())
+    if text == (
+        "when the sixth plan counter is put on this enchantment, sacrifice it. "
+        "if you do, exile the top four cards of your library. you may cast any number of spells "
+        "from among them without paying their mana costs. put the rest into your hand."
+    ):
+        from ..rules.counter_threshold_reset import sacrifice_subset_reward
+
+        return sacrifice_subset_reward()
     if not text.startswith(("whenever you draw a card,", "when the tenth +1/+1 counter")):
         return None
     names = ["this creature"]
@@ -67,13 +75,17 @@ def counter_threshold_reset_node(*, node_id, line, material_line, span, capabili
                                  capability_profile, residuals, card_name=None):
     reward = _source_reward(material_line, card_name)
     if reward is not None:
+        from ..rules.counter_threshold_reset import SACRIFICE_SUBSET_TEMPLATE
+        from ..source_sacrifice_model import SOURCE_SACRIFICE_MECHANIC
+
         template, event, condition, effects, dependencies = reward
         return build_gated_triggered_node(
             node_id=node_id, line=line, span=span, dependencies=dependencies,
             capability_registry=capability_registry, capability_profile=capability_profile,
             residuals=residuals, event=event, template_id=template, effects=effects, event_condition=condition,
             reason="A draw or counter crossing requires its committed event and complete result",
-            mechanics=("cr-603-handling-triggered-abilities", "cr-122-counters"),
+            mechanics=("cr-603-handling-triggered-abilities", "cr-122-counters",
+                       *((SOURCE_SACRIFICE_MECHANIC, "sacrifice") if template == SACRIFICE_SUBSET_TEMPLATE else ())),
         )
     parsed = printed_threshold_reset(material_line)
     if parsed is None:

@@ -155,10 +155,14 @@ def observe(snapshot, cfg):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("operation", choices=["settings", "queue", "pulse", "verify", "screen", "route"])
+    p.add_argument("operation", choices=["settings", "queue", "pulse", "verify", "screen", "review-ready", "route"])
     p.add_argument("input", nargs="?")
     p.add_argument("--config", help="Partial JSON overlay on flow.json")
+    p.add_argument("--pair-fixtures", action="store_true",
+                   help="verify only: keep fixture groups separate and pair short catalog tasks first")
     args = p.parse_args(argv)
+    if args.pair_fixtures and args.operation != "verify":
+        p.error("--pair-fixtures requires verify")
     cfg = settings(read(args.config) if args.config else {})
     if args.operation == "settings":
         return cfg
@@ -184,9 +188,13 @@ def main(argv=None):
         trials = history.get("samples", [])
         requested = v.get("initial_processes") if not trials else limit
         v["max_processes"] = min(v["max_processes"], requested, limit)
-        return flow_verify.plan(data["cards"], v, resources=data["resources"], history=history)
+        return flow_verify.plan(data["cards"], v, resources=data["resources"], history=history,
+                                pair_fixtures=args.pair_fixtures)
     if args.operation == "screen":
         return flow_verify.screen(data["plan"], data["receipts"])
+    if args.operation == "review-ready":
+        return flow_verify.review_ready(data["plan"], data["receipts"],
+                                        handed_off=data.get("handed_off", ()))
     result = flow_verify.route(data["plan"], data["receipts"])
     result["acceptance"] = False
     return result

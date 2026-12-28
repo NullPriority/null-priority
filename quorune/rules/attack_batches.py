@@ -436,6 +436,12 @@ def _index_recipient(recipient, references, incarnations):
         raise AttackTransitionError("An attacked permanent must retain one reference, incarnation and defender")
 
 
+def attacks_current_monarch(recipient, monarch):
+    """Attacking a permanent defended by the monarch is not attacking the player."""
+    return (recipient.kind is AttackRecipientKind.PLAYER and type(monarch) is str
+            and bool(monarch) and recipient.reference == monarch)
+
+
 def declared_attack_groups(event: AttackTransitionEvent | DeclaredAttackGroups | None) -> DeclaredAttackGroups:
     """None denotes no declaration. Neither live attack edges nor observers add occurrences."""
     return event if isinstance(event, DeclaredAttackGroups) else DeclaredAttackGroups(event)
@@ -969,7 +975,15 @@ def _direct_player_attack_event_dependencies(program, condition):
 
 def qualified_attack_batch_runtime_dependencies(program):
     from .attack_event_results import player_attack_mode_dependencies
+    from .defended_attack_draw import attack_aura_dependencies
 
+    if required := attack_aura_dependencies(program):
+        return required
+
+    from .delayed_counter_shapes import monarch_attack_dependencies
+
+    if required := monarch_attack_dependencies(program):
+        return required
     if required := attack_pair_program_dependencies(program):
         return required
     if required := player_attack_mode_dependencies(program):

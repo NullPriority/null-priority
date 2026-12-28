@@ -3781,18 +3781,19 @@ class CommanderEngine(
             )
             return
         program = self.semantics.get(item.semantic_key)
-        if (
+        from .rules.monarch_transition import DEATH_MONARCH_EVENT, death_monarch_condition
+
+        delayed_monarch = item.context.get("event") == DEATH_MONARCH_EVENT
+        if delayed_monarch or (
             program is not None
             and "intervening_condition" in program.coverage
             and program.event_condition is not None
         ):
-            source = self.state.cards.get(item.source_object_id or "")
-            condition_holds = semantic_intervening_condition_matches(
-                self,
-                program,
-                source=source,
-                context=item.context,controller=item.controller,source_object_id=item.source_object_id,
-            )
+            condition_holds = (death_monarch_condition(self.state, item) if delayed_monarch
+                               else semantic_intervening_condition_matches(
+                                   self, program, source=self.state.cards.get(item.source_object_id or ""),
+                                   context=item.context, controller=item.controller, source_object_id=item.source_object_id,
+                               ))
             if not condition_holds:
                 self.state.stack.remove(item)
                 self._log(

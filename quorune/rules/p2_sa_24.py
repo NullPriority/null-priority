@@ -30,13 +30,12 @@ FAMILY_ID = "sa-24"
 
 RESIDUAL_CARDS: tuple[str, ...] = (
     "Kimoyo Beads",
-    "Klaw, Master of Sound",
     "Lady Loki, Agent of Chaos",
     "Living Laser",
     "Loki, the Deceiver",
 )
 
-ALREADY_EXACT_CARDS: tuple[str, ...] = ("Love on the Battlefield",)
+ALREADY_EXACT_CARDS: tuple[str, ...] = ("Klaw, Master of Sound", "Love on the Battlefield")
 
 FAMILY_CARDS: tuple[str, ...] = tuple(sorted(RESIDUAL_CARDS + ALREADY_EXACT_CARDS))
 

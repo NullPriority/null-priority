@@ -461,6 +461,52 @@ def _unresolved_source_materials(
     return tuple(unresolved), frozenset(legacy_coverage), source_lines, activation_lines, native_activation_slots, land
 
 
+def _generated_trigger_mismatches(oracle_ir: OracleCardIR, programs) -> Iterator[str]:
+    """A retained same-key trigger must still be discoverable in its compiled role."""
+    from .ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from .compiler.generated_program_identity import generated_ability_id
+    from .compiler.program_composition import _resolution_destination
+    from .util import stable_json
+
+    current = {
+        program.key: program for program in programs
+        if program.provenance.get("authored_by") == oracle_ir.compiler_version
+    }
+    if not current:
+        return
+    for face in oracle_ir.faces:
+        for node in face.nodes:
+            if node.kind not in {"triggered_ability", "granted_triggered_ability"}:
+                continue
+            if not node.exact or not node.lowerable:
+                continue
+            ability_id = generated_ability_id(
+                kind=node.kind, face_id=face.face_id, line=node.span.line,
+                static_declaration=False, node_id=node.node_id,
+            )
+            key = f"{oracle_ir.oracle_id}:{ability_id}"
+            program = current.get(key)
+            if program is None:
+                continue  # A reviewed overlay may own the event under a different key.
+            granted = node.kind == "granted_triggered_ability"
+            coverage = {"generated_oracle_ir", node.kind, *node.runtime_coverage, *node.mechanics}
+            if not granted and node.active_zone == "battlefield":
+                coverage.add(CURRENT_ABILITY_FRAGMENT_COVERAGE)
+            if (
+                program.ability_id != ability_id
+                or program.event != node.event or program.active_zone != node.active_zone
+                or program.provenance.get("face_id") != face.face_id
+                or program.provenance.get("source_span") != asdict(node.span)
+                or program.provenance.get("template_id") != node.template_id
+                or program.provenance.get("granted_only", False) is not granted
+                or set(program.coverage) != coverage
+                or program.destination != _resolution_destination(node, node.mechanics)
+                or stable_json(program.event_condition) != stable_json(node.event_condition)
+                or stable_json(program.trigger_limit) != stable_json(node.trigger_limit)
+            ):
+                yield f"triggered_ability:{ability_id}:source_mismatch"
+
+
 def _material_trigger_residuals(oracle_ir: OracleCardIR) -> Iterator[tuple[str, OracleResidual]]:
     """Find printed trigger gaps by face and source residual, including dependencies."""
     for face in oracle_ir.faces:

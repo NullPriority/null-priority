@@ -108,8 +108,9 @@ class P2WireSA25CompilerTests(unittest.TestCase):
 
     def test_p2_wire_sa_25_handlers_discovered(self) -> None:
         assert_p2_wire_handlers_discovered(
-            self, "p2_wire_sa_25", set(FAMILY_CARDS) - {"Moonstone, Harsh Mistress"},
-            (*ALREADY_EXACT_CARDS, "Moonstone, Harsh Mistress"), discover_fn=discover_p2_face_handlers,
+            self, "p2_wire_sa_25", set(FAMILY_CARDS) - {"Moonstone, Harsh Mistress", "M'Baku, Jabari Chieftain"},
+            (*ALREADY_EXACT_CARDS, "Moonstone, Harsh Mistress", "M'Baku, Jabari Chieftain"),
+            discover_fn=discover_p2_face_handlers,
         )
 
     def test_p2_wire_sa_25_all_cards_exact_with_caps(self) -> None:

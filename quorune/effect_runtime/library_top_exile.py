@@ -64,26 +64,30 @@ def apply_exile_top_library_card(host, effect, *, actor, operation, reason):
 def _apply_latest_exile(host, effect, *, actor, reason):
     from ..impulse_access import grant_latest_linked_normal_play, latest_exile_pair
     from ..rules.controller_top_exile_activation import (
-        LATEST_EXILE_FIELD, LATEST_EXILE_REQUIRED, controller_top_exile_runtime_dependencies,
+        LATEST_EXILE_FIELD, LATEST_EXILE_REQUIRED, controller_top_exile_runtime_dependencies, require_latest_cast,
     )
 
     runtime = effect.get("_runtime_source")
     ref = runtime.get("stack_ref") if isinstance(runtime, Mapping) else None
     item = next((candidate for candidate in host.state.stack if candidate.ref == ref), None)
-    if (item is None or item.kind not in {"activated_ability", "activated_ability_copy"}
+    version = effect.get(LATEST_EXILE_FIELD)
+    if (item is None or type(version) is not int or version not in (1, 2)
+            or version == 1 and item.kind not in {"activated_ability", "activated_ability_copy"}
             or item.controller != actor or actor not in host.active_seats or item.targets or item.modes
             or item.context.get("currently_resolving") is not True
             or set(effect) - {"op", "player", LATEST_EXILE_FIELD, "_runtime_source", "_replacement_selections", "reason"}
-            or effect.get("op") != "exile_top_library_card" or effect.get("player") != actor
-            or type(effect.get(LATEST_EXILE_FIELD)) is not int or effect[LATEST_EXILE_FIELD] != 1):
-        raise GameRuleError("Latest exile requires a resolving untargeted activation and its controller")
-    program = host.semantics.get(item.semantic_key)
-    if program is None or not host.semantic_program_is_current_trusted(program):
-        raise GameRuleError("Latest exile lost the original activation program")
+            or effect.get("op") != "exile_top_library_card" or effect.get("player") != actor):
+        raise GameRuleError("Latest exile requires a resolving untargeted ability and its controller")
     try:
-        required = controller_top_exile_runtime_dependencies(program)
-        if required != LATEST_EXILE_REQUIRED or not set(required) <= set(program.capability_dependencies):
-            raise ValueError("Latest exile lost a required authority")
+        if version == 2:
+            program = require_latest_cast(host, item, actor)
+        else:
+            program = host.semantics.get(item.semantic_key)
+            if program is None or not host.semantic_program_is_current_trusted(program):
+                raise GameRuleError("Latest exile lost the original activation program")
+            required = controller_top_exile_runtime_dependencies(program)
+            if required != LATEST_EXILE_REQUIRED or not set(required) <= set(program.capability_dependencies):
+                raise ValueError("Latest exile lost a required authority")
         source = ContinuousObjectIdentity(item.source_object_id, item.context.get("source_logical_object_id"))
         pair = latest_exile_pair(source, actor, program.key)
     except (TypeError, ValueError, KeyError) as exc:

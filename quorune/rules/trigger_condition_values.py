@@ -128,6 +128,10 @@ def _extended_board_and_copy_condition_actual(host, field, condition, *, source,
     if field == LEGENDARY_LAND_PLAY_FIELD:
         return True, committed_legendary_land_play(host, condition, source, context)
     from .monarch_capability_shapes import CONTROLLER_MONARCH_UPKEEP_FIELD, controller_monarch_condition_holds
+    from .monarch_conditions import ATTACK_FIELD as MONARCH_ATTACK_FIELD, EMPTY_FIELD, condition_holds as monarch_holds
+
+    if field in (MONARCH_ATTACK_FIELD, EMPTY_FIELD):
+        return True, monarch_holds(host, condition, context, source.controller)
     if field == CONTROLLER_MONARCH_UPKEEP_FIELD:
         return True, controller_monarch_condition_holds(host, condition, source.controller)
     if field == OPPONENT_MONARCH_UPKEEP_FIELD:

@@ -68,3 +68,39 @@ class CampaignFlowTests(unittest.TestCase):
             settings({"team": {"author": 13}})
         with self.assertRaises(ValueError):
             settings({"verification": {"reserve_gib": 1.99}})
+
+    def test_review_ready_cli_handoff_does_not_close_candidate(self):
+        import json
+        from pathlib import Path
+        import tempfile
+        from flow import main
+        from flow_verify import plan
+
+        cases = ["test_ready.A.test_ok", "test_pending.B.test_ok"]
+        cards = [dict(oracle_id=k, worker=k, write_paths=[k], tests=[s])
+                 for k, s in zip(("a", "b"), cases)]
+        schedule = plan(cards, dict(head="a"*40, tree="b"*40),
+                        resources=dict(cpu=8, slots=4, physical_free_gib=16, commit_free_gib=16,
+                                       peak_gib=1.5, peak_commit_gib=2))
+        results = [dict(task_id=t["task_id"], catalog=t["catalog"], environment=t["environment"],
+                        head=schedule["head"], tree=schedule["tree"], status="pass",
+                        cases=[dict(selector=cases[0], status="pass")])
+                   for t in schedule["tasks"] if cases[0] in t["selectors"]]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "input.json"
+            verify_input = dict(cards=cards, identity=dict(head="a"*40, tree="b"*40, attempt="pair"),
+                                resources=dict(cpu=8, slots=1, physical_free_gib=16, commit_free_gib=16,
+                                               peak_gib=1.5, peak_commit_gib=2))
+            path.write_text(json.dumps(verify_input), encoding="utf-8")
+            paired = main(["verify", str(path), "--pair-fixtures"])
+            self.assertEqual(len(paired["tasks"]), 4)
+            self.assertEqual(paired["processes"], 1)
+            data = dict(plan=schedule, receipts=results)
+            path.write_text(json.dumps(data), encoding="utf-8")
+            view = main(["review-ready", str(path)])
+            self.assertEqual(view["ready"], ["a"])
+            self.assertFalse(view["acceptance"])
+            self.assertEqual(main(["route", str(path)])["status"], "blocked")
+            data["handed_off"] = [view["cards"]["a"]["handoff_id"]]
+            path.write_text(json.dumps(data), encoding="utf-8")
+            self.assertEqual(main(["review-ready", str(path)])["ready"], [])

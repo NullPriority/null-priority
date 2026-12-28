@@ -151,6 +151,31 @@ def _actor_condition(actor: str, *, field: str) -> Mapping[str, Any] | None:
     raise ValueError("Public action actors require a closed controller relation")
 
 
+def exile_play_protection_node(*, material_line, card_name, **source):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..rules.event_subscriptions import EXILE_PLAY_PROTECTION_DEPENDENCIES, EXILE_PLAY_PROTECTION_TEMPLATE
+    from ..rules.permanent_resolution_choices import controlled_creature_protection_result
+    from ..rules.source_references import SourceReferenceSpec
+    from .gated_node import build_gated_triggered_node
+
+    match = re.fullmatch(
+        r"Whenever you play a card from exile, (?P<source>.+?) gains indestructible until end of turn\.",
+        " ".join(material_line.split()), re.I,
+    )
+    if not match or not (match["source"].casefold() == "this creature"
+                         or card_name and SourceReferenceSpec(card_name).matches(match["source"])):
+        return None
+    return build_gated_triggered_node(
+        **source, event=LAND_PLAY_EVENT, event_condition=physical_card_play_event_condition(from_exile=True),
+        template_id=EXILE_PLAY_PROTECTION_TEMPLATE,
+        effects=(controlled_creature_protection_result("$source.zone_object"),),
+        dependencies=EXILE_PLAY_PROTECTION_DEPENDENCIES,
+        mechanics=("cr-603-handling-triggered-abilities", "cr-611-continuous-effects", "indestructible"),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "fixed_multi_event_subscription"),
+        reason="Temporary protection requires one physical card cast or played as a land from exile",
+    )
+
+
 def _public_land_play_spec(material_line: str) -> FixedPublicEventBindingSpec | None:
     from ..rules.event_subscriptions import (
         LEGENDARY_PLAY_DRAW_LIFE_DEPENDENCIES, LEGENDARY_PLAY_DRAW_LIFE_TEMPLATE, legendary_land_or_cast_condition,

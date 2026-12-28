@@ -415,6 +415,7 @@ def _zone_move_copy_and_control_resolvers():
     from ..public_zone_moves import stack_spell_exile_runtime_dependencies
     from ..rules.opponent_spell_or_permanent_return import opponent_spell_or_permanent_return_runtime_dependencies
     from ..rules.mill_capability_shapes import committed_mill_followup_program_dependencies
+    from ..rules.impulse_access_capability_shapes import goblin_death_cast_dependencies
     from ..rules.impulse_spawn_settlement import upkeep_exile_type_tokens_program_dependencies
     from ..rules.milled_permanent_recovery import milled_permanent_recovery_runtime_dependencies
     from ..rules.destruction_regeneration_capability_shapes import kicked_entry_destruction_runtime_dependencies
@@ -449,6 +450,7 @@ def _zone_move_copy_and_control_resolvers():
         (stack_spell_exile_runtime_dependencies, 'stack_spell_exile'),
         (opponent_spell_or_permanent_return_runtime_dependencies, 'opponent_spell_or_permanent_return'),
         (committed_mill_followup_program_dependencies, 'milled_creature_tokens'),
+        (goblin_death_cast_dependencies, 'goblin_death_cast'),
         (upkeep_exile_type_tokens_program_dependencies, 'upkeep_exile_type_tokens'),
         (milled_permanent_recovery_runtime_dependencies, 'milled_permanent_recovery'),
         (kicked_entry_destruction_runtime_dependencies, 'kicked_entry_destruction'),

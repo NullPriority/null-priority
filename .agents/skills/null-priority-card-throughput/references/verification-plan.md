@@ -44,6 +44,67 @@ Pass a list with one receipt per task. Copy task_id, catalog and environment fro
 
 Use failures and their zero-based indexes in cards to contact affected writers. The rerun list isolates failing methods by context, widening to the affected task when evidence is incomplete. After a fix, rebuild that diagnostic subset from the original owners with new head, tree and attempt. Preserve every obligation for the complete current-source rerun. A diagnostic pass cannot clear the original cohort. Even a full pass describes only this submitted scope and confers no acceptance.
 
+### Review cards as their evidence arrives
+
+For a new plan with a long tail, use
+`python -B scripts/flow.py verify batch.json --pair-fixtures`. This keeps
+one task per fixture group and catalog, with the shortest combined pairs
+first inside each regular stage. Screen order, exclusive jobs, fixture
+sharing and process limits still apply. Even one worker can finish a pair
+before it starts a slower fixture. Use the default grouped plan when setup
+dominates. Neither mode releases a card from an unfinished task.
+
+At each sealed task receipt, run `python -B scripts/flow.py review-ready observation.json` from the skill directory. Use the original complete
+`plan` from `verify` and a cumulative `receipts` list for that attempt.
+Supply `handed_off` as an optional list of handoff IDs already assigned.
+Save the complete plan, including `review_sha256`, at dispatch. Check the
+digest against that saved copy and never recompute it to fit a subset.
+Older plans without that value continue through their original `route`.
+Keep the original failed attempts available for independent review.
+
+- `ready` lists Oracle IDs with a complete passing set of planned cases.
+  Send the reviewer the card, its clauses, the relevant diff, the exact
+  source and input pins, and the receipts for its task IDs immediately.
+  Include the shared owner proofs, original card and rulings, actual
+  catalog and session identities, replay and all applicable negatives.
+  A reviewer can identify a missing witness even when the plan is green.
+- Record the card's `handoff_id` only after assigning the review. Pass
+  it back to suppress repeat dispatch. Check `cards` on every update.
+  A new source, attempt or input digest creates a fresh key. If a prior
+  handoff becomes blocked, tell its reviewer and retain the old finding
+  with its original source. A handoff has no acceptance authority.
+- `waiting` names outstanding task IDs. Keep them in flight. An absent
+  receipt during execution is different from an execution failure. A
+  failed selector blocks its owners. A corrupt or stale receipt blocks
+  all owners of that task. An unknown receipt blocks the plan. Keep the
+  full result for `route` once execution ends.
+- If the author, shared dependency, fixture or scope of a failure is
+  uncertain, keep all affected cards open until the boundary is proven.
+  Route repairs immediately with the failed selector and observed reason.
+  Preserve passing siblings only under the existing input-identity policy.
+
+Plan paired compact and pinned jobs around small sets of cards that can
+finish together. For a shared supplier, check it once per identical input
+and record each affected ability and its unaffected siblings. Schedule
+the matching catalog before starting a long unrelated tail. Keep the
+fixture together when splitting would repeat expensive setup. Emit a
+durable receipt at each completed boundary. Unsealed log fragments and
+partial output from failed jobs cannot clear missing checks.
+
+For example, if two cards share a failing dependency test, both stay
+blocked. A third card with disjoint, complete evidence can enter review
+while those repairs run. Record its recommendation or exact missing case
+by Oracle ID. Leave unrelated CI, report generation and deck checks with
+their own owners. Wait for any that are required for the card in question.
+
+This command only proposes review work. It never starts a job, changes
+the ledger, or grants acceptance. Retain one independent formal decision
+for the entire sealed candidate. A failing candidate still requires
+repair or a newly assembled and sealed eligible cohort under the
+[acceptance contract](acceptance.md). Never subtract failed IDs from a
+result or count a local recommendation as a new acceptance. Deduplicate
+the controller's decisions by canonical Oracle ID against the baseline.
+
 ## First-pass checks
 
 ### Check the submitted bytes and actual data source

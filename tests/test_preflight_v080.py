@@ -43,6 +43,77 @@ class SemanticPreflightV2Tests(unittest.TestCase):
 
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
+    def test_seeded_trigger_roles_require_current_printed_source(self):
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE as fragment
+        from server.deck_readiness import programs_ready
+
+        # The Communicator is an existing grant control. Its own cast trigger and
+        # the equipped creature's attack trigger must remain independently usable.
+        control = "Starfleet Communicator"
+        cases = (
+            ("Loki, the Deceiver", "n1", "granted_only"),
+            ("Loki, the Deceiver", "n2", "one_or_more_event_batch"),
+            ("Loki, the Deceiver", "n1", "one_or_more_event_batch"),
+            ("Loki, the Deceiver", "n1", "ability_id"),
+            ("Loki, the Deceiver", "n1", "template_id"),
+            ("Glorious Purpose", "n1", "granted_triggered_ability"),
+            ("Glorious Purpose", "n2", "intervening_condition"),
+            ("Scarlet Witch, Chaotic Avenger", "n2", fragment),
+            ("M'Baku, Jabari Chieftain", "n1", "intervening_condition"),
+            ("Okoye, Mighty and Adored", "n2", "ability_id"),
+            ("The Spear of Bashenga", "n3", "template_id"),
+            ("Loki, the Deceiver", "n1", "destination"),
+            ("Glorious Purpose", "n1", "event_condition"),
+            ("Scarlet Witch, Chaotic Avenger", "n2", "strip_all"),
+            (control, "n2:granted", "granted_only"),
+        )
+        registry = SemanticRegistry()
+        names = dict.fromkeys(name for name, _, _ in cases)
+        deck = DeckDefinition("Trigger roles", [DeckEntry(name) for name in names], [])
+        self.assertTrue(programs_ready(assess_deck(self.db, deck, registry=registry)))
+        grant_id = self.db.lookup(control).oracle_id
+        child = registry.get(f"{grant_id}:trigger:front:n2:granted")
+        self.assertIs(child.provenance["granted_only"], True)
+        self.assertIn("granted_triggered_ability", child.coverage)
+        self.assertFalse(registry.get(f"{grant_id}:trigger:front:n1").provenance.get("granted_only"))
+        for name, suffix, field in cases:
+            with self.subTest(card=name, suffix=suffix, field=field):
+                oid = self.db.lookup(name).oracle_id
+                original = registry.get(f"{oid}:trigger:front:{suffix}")
+                if name != control:
+                    self.assertIn(fragment, original.coverage)
+                    self.assertFalse(original.provenance.get("granted_only"))
+                if field == "granted_only":
+                    changed = replace(original, provenance={**original.provenance, field: name != control})
+                elif field == "template_id":
+                    changed = replace(original, provenance={**original.provenance, field: "other"})
+                elif field == "ability_id":
+                    changed = replace(original, ability_id="trigger:front:n99")
+                elif field == "destination":
+                    changed = replace(original, destination="exile")
+                elif field == "event_condition":
+                    changed = replace(original, event_condition=None)
+                elif field == "strip_all":
+                    changed = replace(original, coverage=[])
+                else:
+                    changed = replace(original, coverage=sorted(set(original.coverage) ^ {field}))
+                self.assertNotEqual(original, changed)
+                registry.put(changed)
+                checked = {}
+                single = DeckDefinition("Retained trigger", [DeckEntry(name)], [])
+                report = assess_deck(self.db, single, registry=registry, checked_card_programs=checked)
+                row, = report["cards"]
+                self.assertIn(f"triggered_ability:{original.ability_id}:source_mismatch", row["unresolved"])
+                self.assertFalse(row["card_program_strict_capability_ready"])
+                self.assertFalse(row["oracle_ir"]["covered_by_existing_trusted_runtime"])
+                self.assertNotIn(oid, checked)
+                self.assertFalse(programs_ready(report))
+                self.assertFalse(report["card_rules_ready"])
+                self.assertFalse(report["trusted_only_ready"])
+                self.assertFalse(compact_deck_preflight(report)["card_behavior_ready"])
+                registry.put(original)
+        self.assertTrue(programs_ready(semantic_preflight(self.db, deck, registry=registry)))
+
     def test_deck_admission_requires_each_printed_trigger(self):
         caged_sun_id = "09b895ff-e729-48d1-bfc1-ea5fd7adda6a"
         caged_sun = {

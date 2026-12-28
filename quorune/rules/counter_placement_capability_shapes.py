@@ -163,6 +163,15 @@ def fixed_counter_placement_node_capabilities(*, effects, target_schema, mechani
         return source_counter_reflexive_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
         )
+    if (len(effects) == 2 and effects[0].get("card") == "$event.counter_object"
+            and effects[1].get("card") == SOURCE_ZONE_OBJECT):
+        from .controlled_connive_trigger import PLAN_DEPENDENCIES, plan_counter_effects
+
+        if (target_schema is not None or "cr-122-counters" not in mechanic_ids
+                or tuple(effects) != plan_counter_effects()
+                or any(type(effect["amount"]) is not int for effect in effects)):
+            return ()
+        return PLAN_DEPENDENCIES
     if (len(effects) == 2 and effects[0].get("card") == "$event.entry_object"
             and effects[1].get("card") == SOURCE_ZONE_OBJECT):
         from ..counter_placement_sets import closed_entrant_counter_pair

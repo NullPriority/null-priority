@@ -10,7 +10,9 @@ from ..counter_placement import CounterPlacementError, place_counters_on_refs
 from ..errors import GameRuleError
 from ..effect_contracts import effect_family_contract
 from ..model import GoadDesignation
-from ..rules.controller_private_top_exile_model import CONTROLLER_PRIVATE_TOP_EXILE_OPERATION
+from ..concealed_linked_cast_model import EXILE as CONCEALED_EXILE
+from ..rules.concealed_linked_cast import apply_exile as apply_concealed_exile
+from ..rules.controller_private_top_exile_model import CONTROLLER_PRIVATE_TOP_EXILE_OPERATION, EACH_PRIVATE_TOP_OPERATION
 from ..rules.private_opponent_top_exile import apply_controller_private_top_exile
 from ..opponent_library_exile import apply_each_opponent_top_exile, apply_opponent_library_exile_play
 from ..rules.target_graveyard_escape import apply_target_graveyard_escape
@@ -851,7 +853,9 @@ def zone_list(
 
 
 HANDLERS = {
+    CONCEALED_EXILE: apply_concealed_exile,
     CONTROLLER_PRIVATE_TOP_EXILE_OPERATION: apply_controller_private_top_exile,
+    EACH_PRIVATE_TOP_OPERATION: apply_controller_private_top_exile,
     EACH_OPPONENT_TOP_EXILE_OPERATION: apply_each_opponent_top_exile,
     OPPONENT_LIBRARY_EXILE_PLAY_OPERATION: apply_opponent_library_exile_play,
     'grant_next_spell_cost_reduction': apply_next_spell_cost_reduction,

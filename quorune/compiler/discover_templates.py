@@ -16,6 +16,7 @@ from ..impulse_access_model import ImpulseAccessDuration
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
 from ..rules.controller_private_top_exile_model import (
     CONTROLLER_PRIVATE_TOP_EXILE_MECHANIC, ControllerPrivateTopExile,
+    EACH_PRIVATE_TOP_MECHANIC, EachLibraryTopFreePlay,
 )
 from ..creature_subtypes import canonical_creature_subtype
 from .declared_effect_amounts import declared_effect_amount_template
@@ -191,6 +192,12 @@ _CONTROLLER_PRIVATE_TOP_PLAY = re.compile(
 
 
 def controller_private_top_play_template(text):
+    if " ".join(text.split()) == (
+        "Look at the top card of each player's library, then exile those cards face down. "
+        "You may play them without paying their mana costs for as long as they remain exiled."
+    ):
+        return ("each-library-top-private-free-play-v1", (EachLibraryTopFreePlay().instruction(),),
+                None, (EACH_PRIVATE_TOP_MECHANIC,))
     match = _CONTROLLER_PRIVATE_TOP_PLAY.fullmatch(" ".join(text.split()))
     subtype = canonical_creature_subtype(match["subtype"]) if match else None
     if subtype is None:

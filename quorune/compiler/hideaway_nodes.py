@@ -120,3 +120,32 @@ def hideaway_upkeep_mill_play_node(*, node_id, line, material_line, span, capabi
         effects=(_GRAVEYARD_MILL_EFFECT, hideaway_graveyard_effect()),
         mechanics=(HIDEAWAY_GRAVEYARD_MECHANIC, "cr-603-handling-triggered-abilities", "fixed-optional-effect-choice", "mill"),
     )
+
+
+def concealed_linked_cast_node(*, node_id, line, material_line, span, source_name, capability_registry,
+                               capability_profile, residuals):
+    from ..rules.source_references import SourceReferenceSpec
+    from ..concealed_linked_cast_model import REQUIRED, TEMPLATE, cast_effect, exile_effect
+    from .fixed_public_event_trigger_bindings import source_damage_incarnation_condition
+
+    if "exile them face down" not in material_line.casefold():
+        return None
+    name = SourceReferenceSpec(source_name).regex_pattern
+    if not re.fullmatch(
+        rf"Whenever {name} deals combat damage to a player, look at the top two cards of your library, "
+        r"then exile them face down\. Then you may cast a Hero or noncreature spell from among cards "
+        rf"exiled with {name} without paying its mana cost\.", " ".join(material_line.split()), re.I,
+    ):
+        return None
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=REQUIRED, capability_registry=capability_registry,
+        capability_profile=capability_profile, residuals=residuals, event="damage.dealt.self",
+        event_condition={"all": [
+            {"field": "target_kind", "op": "eq", "value": "player"},
+            {"field": "combat", "op": "truthy", "value": True},
+            source_damage_incarnation_condition(),
+        ]},
+        reason="Combat damage needs a private linked library batch and a single resolving cast",
+        template_id=TEMPLATE, effects=(exile_effect(), cast_effect()),
+        mechanics=("cr-603-handling-triggered-abilities", "combat-private-linked-spell-cast"),
+    )

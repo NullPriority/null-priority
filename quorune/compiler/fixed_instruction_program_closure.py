@@ -102,6 +102,12 @@ def is_closed_fixed_next_turn_draw_program(program: SemanticProgram) -> bool:
 def is_closed_fixed_instruction_program(program):
     from ..delayed_object_model import is_closed_paid_source_owner_hand_program
 
+    from ..rules.delayed_counter_shapes import MONARCH_ATTACK_CAPABILITY, monarch_attack_dependencies
+    from ..rules.rdup_5_common import is_closed_typed_program
+
+    if MONARCH_ATTACK_CAPABILITY in program.capability_dependencies:
+        return is_closed_typed_program(monarch_attack_dependencies, program)
+
     if is_closed_paid_source_owner_hand_program(program):
         return True
     from ..rules.matching_discard_counter import is_closed_matching_counter_program

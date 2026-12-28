@@ -694,6 +694,8 @@ def fixed_optional_effect_node_capabilities(
 
 
 _OPTIONAL_PRE_WRAPPER_ROUTES = (
+    (lambda wrapper: _lazy_attr(".controller_top_exile_activation", "CAST_LATEST_FIELD") in wrapper,
+     ".controller_top_exile_activation", "cast_latest_node_dependencies"),
     (lambda wrapper: _lazy_attr(".noncombat_damage_impulse", "FIELD") in wrapper,
      ".noncombat_damage_impulse", "node_dependencies"),
     (lambda wrapper: _lazy_attr(".optional_death_exile_return", "uses_result")(wrapper),

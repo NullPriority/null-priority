@@ -160,3 +160,100 @@ __all__ = [
     "fixed_monarch_node_capabilities",
     "is_closed_fixed_monarch_program",
 ]
+
+
+EQUIPMENT_MONARCH_CAPABILITY = "trigger.equipment.monarch_etb_and_attack_destroy"
+UNCLAIMED_ENTRY_TEMPLATE = "unclaimed-monarch-source-entry-v1"
+EQUIPPED_MONARCH_TEMPLATE = "equipped-attacker-monarch-destroy-v1"
+MONARCH_ATTACK_FIELD = "declared_attack_on_monarch"
+UNCLAIMED_ENTRY_DEPENDENCIES = (
+    EQUIPMENT_MONARCH_CAPABILITY, MONARCH_DESIGNATION_CAPABILITY,
+    "trigger.event.normalized_zone_change", "trigger.condition.fixed_public_state",
+    "trigger.effect.fixed_event", "trigger.placement.apnap",
+)
+
+
+def equipped_monarch_condition():
+    return {"all": [
+        {"field": "source_attachment_target_ref", "op": "eq", "value": "$context.card"},
+        {"field": MONARCH_ATTACK_FIELD, "op": "eq", "value": True},
+    ]}
+
+
+def monarch_target():
+    from ..compiler.direct_target import DirectPermanentTargetSpec
+    from ..object_predicate import PermanentStatePredicateSpec
+
+    return DirectPermanentTargetSpec(
+        types_none=("land",), controller_seat="$context.defending_player",
+        state_predicate=PermanentStatePredicateSpec(tapped=True),
+    ).to_target_schema()
+
+
+def equipped_monarch_dependencies():
+    from .permanent_predicate_capability_shapes import direct_target_predicate_capabilities
+
+    return (
+        EQUIPMENT_MONARCH_CAPABILITY, MONARCH_DESIGNATION_CAPABILITY,
+        "trigger.event.normalized_public_action", "attachment.reference.current_or_lki",
+        "trigger.effect.fixed_event", "trigger.placement.apnap", "permanent.destroy.effect",
+        "target.revalidate_resolution", *direct_target_predicate_capabilities(monarch_target()),
+    )
+
+
+def monarch_equipment_dependencies(program):
+    """Reject cross-wired occurrence, effect and target contracts independently of compiler admission."""
+    template = getattr(program, "provenance", {}).get("template_id")
+    condition = getattr(program, "event_condition", None) or {}
+    if (template not in (UNCLAIMED_ENTRY_TEMPLATE, EQUIPPED_MONARCH_TEMPLATE)
+            and EQUIPMENT_MONARCH_CAPABILITY not in getattr(program, "capability_dependencies", ())
+            and not (getattr(program, "event", None) == "permanent.enter.self"
+                     and native.contains_monarch_upkeep_leaf(condition, "no_current_monarch"))
+            and not (condition and native.contains_monarch_upkeep_leaf(condition, MONARCH_ATTACK_FIELD))):
+        return ()
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..replacement.immutable import immutable_fingerprint
+    from .dependency_validators import require_native_closed_turn_result
+
+    coverage = (CURRENT_ABILITY_FRAGMENT_COVERAGE,)
+    if template == UNCLAIMED_ENTRY_TEMPLATE:
+        from .monarch_conditions import no_monarch_leaf
+
+        event = "permanent.enter.self"
+        expected = (({"op": "become_monarch", "player": "$controller"},), None, no_monarch_leaf())
+        coverage += ("intervening_condition",)
+        dependencies = UNCLAIMED_ENTRY_DEPENDENCIES
+    elif template == EQUIPPED_MONARCH_TEMPLATE and "intervening_condition" not in program.coverage:
+        event = "creature.attacks"
+        expected = (({"op": "destroy", "card": "$target.0"},), monarch_target(), equipped_monarch_condition())
+        dependencies = equipped_monarch_dependencies()
+    else:
+        raise ValueError("Monarch entry and equipped attack require distinct printed subscriptions")
+    if (getattr(program, "destination", None) is not None or "one_or_more_event_batch" in program.coverage
+            or program.provenance.get("granted_only") or "granted_triggered_ability" in program.coverage
+            or immutable_fingerprint((program.effects, program.target_schema, program.event_condition))
+            != immutable_fingerprint(expected)):
+        raise ValueError("Monarch trigger changed its exact target, effect or condition")
+    require_native_closed_turn_result(
+        program, ("trigger:", event, "battlefield"), expected, coverage, template,
+        "Monarch trigger requires its complete battlefield subscription",
+    )
+    return dependencies
+
+
+def retained_monarch_target(item, schema):
+    """That player is the originally attacked seat even after reassignment or loss of the title."""
+    from ..replacement.immutable import immutable_fingerprint
+    from .attacker_mana_payment import _original_attack
+    from .attack_batches import attacks_current_monarch
+
+    context = item.context
+    _, assignment = _original_attack(context)
+    seat = assignment.recipient.defending_player
+    if (item.kind not in {"triggered_ability", "triggered_ability_copy"}
+            or context.get("event") != "creature.attacks"
+            or context.get(MONARCH_ATTACK_FIELD) is not True
+            or not attacks_current_monarch(assignment.recipient, seat)
+            or immutable_fingerprint(schema) != immutable_fingerprint({**monarch_target(), "controller_seat": seat})):
+        raise ValueError("The monarch target lost its original attacked player")
+    return schema

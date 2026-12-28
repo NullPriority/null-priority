@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from fixture_db_support import write_fixture_card_subset
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
@@ -76,12 +77,32 @@ class CounterPlacementEventCompilerTests(unittest.TestCase):
 
 
 @bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "replay")
-@bind_witness_methods(InheritedNativeFixture, "prepare", "cast", "assert_closed")
+@bind_witness_methods(InheritedNativeFixture, "prepare", "cast", "assert_closed", "until", "attack")
 class CounterPlacementEventRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'events.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
+        import os
+        from scripts.build_test_database import export_fixture
+
+        fixtures = ROOT / "tests/fixtures"
+        if pinned := os.environ.get("QUORUNE_PINNED_CARD_DB"):
+            observer = path.with_name("pinned-observer.json")
+            export_fixture(Path(pinned), observer, [], ["Captain Marvel, Apex Avenger", "Strionic Resonator"])
+            sources = [observer]
+        else:
+            sources = [
+                write_fixture_card_subset(fixtures, cls.temporary.name, "pinned-ci-backfill-part-01-cards.json",
+                                          {"Captain Marvel, Apex Avenger"}),
+                write_fixture_card_subset(fixtures, cls.temporary.name, "event-spell-copy-cards.json",
+                                          {"Strionic Resonator"}),
+            ]
+        sources.extend([
+            write_fixture_card_subset(fixtures, cls.temporary.name, "counter-prohibition-cards.json", {"Humble"}),
+            write_fixture_card_subset(fixtures, cls.temporary.name, "attacking-player-quantity-cards.json",
+                                      {"Giant Spider"}),
+        ])
+        build_fixture_database([*sources, ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/counter-replacement-cards.json',ROOT/'tests/fixtures/counter-doubling-cards.json',
             ROOT/'tests/fixtures/counter-placement-event-cards.json'],path)
         finish_bound_native_database(cls, path, deck_name='Counter occurrence witness')
@@ -113,6 +134,572 @@ class CounterPlacementEventRuntimeTests(unittest.TestCase):
             result = scenario.accepted_action(self, session.act, session.pending_principals()[0],{'action_id':'pass'})
         self.fail('Counter trigger sequence did not finish')
 
+    def test_counterkinds_current_choice_owner(self):
+        from runtime_assertion_support import assert_trigger_choice_owner
+
+        assert_trigger_choice_owner(
+            self, 'Captain Marvel, Apex Avenger', 'trigger:front:n2',
+            'offer_optional_counter_placement', 'choice.counter.optional-placement.v1',
+            (
+                'counter.producer.optional_fixed_event_trigger',
+            ),
+        )
+
+    def test_counterkinds_original_binding(self):
+        record = self.db.lookup("Captain Marvel, Apex Avenger")
+        self.assertEqual("6d86d783-7116-4426-8c0f-718c2d904887", record.oracle_id)
+        self.assertEqual(("{5}{R}{W}", "normal", "4", "4"),
+                         (record.mana_cost, record.layout, record.power, record.toughness))
+        self.assertFalse(self.db.rulings(record))
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        keywords, ability = ir.faces[0].nodes
+        self.assertEqual("Flying, double strike, indestructible", keywords.text)
+        self.assertEqual("counter.put", ability.event)
+        self.assertTrue(ability.lowerable and keywords.lowerable)
+        self.assertEqual((len(keywords.text) + 1, len(record.oracle_text)),
+                         (ability.span.start, ability.span.end))
+        self.assertEqual("offer_optional_counter_placement", ability.effects[0]["op"])
+        self.assertIsNone(ability.target_schema)
+        self.assertTrue({"counter.producer.optional_fixed_event_trigger", "counter.producer.fixed_multikind_effect",
+                         "trigger.event.normalized_counter_placement", "counter.placement.quantity_replacement"}
+                        <= set(ability.capability_dependencies))
+
+    def test_counterkinds_negative_boundary(self):
+        record = self.db.lookup("Captain Marvel, Apex Avenger")
+        for original, changed in (("on Captain Marvel.", "on another target creature."),
+                                  ("same number and kind", "same number or kind"),
+                                  ("not a Kree", "not a Kree or Hero")):
+            with self.subTest(changed=changed):
+                mutated = replace(record, oracle_text=record.oracle_text.replace(original, changed))
+                self.assertNotEqual("exact", compile_oracle_card(mutated, capability_registry=self.registry).status)
+
+    def test_counterkinds_privacy_rollback_replay(self):
+        game = self.session(286171)
+        source = self.add(game.engine, "Captain Marvel, Apex Avenger")
+        self.assert_closed(game, source)
+        body = self.add(game.engine, "Generic Bound Body", seat="C")
+        body.counters["+1/+1"] = 3
+        hidden = self.add(game.engine, "Generic Bound Growth", seat="D", zone="hand")
+        spell = self.add(game.engine, "Generic Counter Event Mixed Kinds", zone="hand")
+        scenario.prepare_checkpoint(self, game)
+        self.cast(game, "A", spell, [body.ref])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertEqual(["pilot:A"], list(game.pending_principals()))
+        self.assertNotIn(hidden.ref, str(game.packet("pilot:A", full=True)))
+        self.assertNotIn(hidden.ref, str(game.packet("pilot:B", full=True)))
+        put = {"action_id": "choose", "choice": "put"}
+        before = authoritative_state_hash(game.state)
+        self.assertNotIn(hidden.ref, str(game.packet("spectator", full=True)))
+        for seat, command in (
+            ("B", put), ("A", {**put, "choice": "vigilance"}),
+            ("A", {**put, "placement_source_identity": body.logical_object_id}),
+            ("A", {**put, "placements": [{"counter": "charge", "amount": 99}]}),
+        ):
+            self.assertFalse(game.act("pilot:" + seat, command).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        scenario.accepted_action(self, game.act, "pilot:A", put)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({"+1/+1": 4, "vigilance": 1}, game.state.cards[body.object_id].counters)
+        self.assertEqual({"+1/+1": 1, "vigilance": 1}, game.state.cards[source.object_id].counters)
+        after = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", put).ok)
+        self.assertEqual(after, authoritative_state_hash(game.state))
+        self.replay(game, load=True)
+
+    def test_counterkinds_decline_vector(self):
+        game = self.session(286172)
+        source = self.add(game.engine, "Captain Marvel, Apex Avenger")
+        body = self.add(game.engine, "Generic Bound Body")
+        spell = self.add(game.engine, "Generic Counter Event Mixed Kinds", zone="hand")
+        scenario.prepare_checkpoint(self, game)
+        self.cast(game, "A", spell, [body.ref])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(game.state.cards[source.object_id].counters)
+        self.assertEqual({"+1/+1": 1, "vigilance": 1}, game.state.cards[body.object_id].counters)
+        self.replay(game)
+
+    def test_counterkinds_one_kind_many(self):
+        game = self.session(286173)
+        source = self.add(game.engine, "Captain Marvel, Apex Avenger")
+        body = self.add(game.engine, "Generic Bound Body")
+        self.add(game.engine, "Branching Evolution")
+        spell = self.add(game.engine, "Generic Counter Event Two", zone="hand")
+        scenario.prepare_checkpoint(self, game)
+        self.cast(game, "A", spell, [body.ref])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertEqual({"+1/+1": 4}, game.state.cards[body.object_id].counters)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "put"})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({"+1/+1": 8}, game.state.cards[source.object_id].counters)
+        self.replay(game)
+
+    def test_counterkinds_another_creature(self):
+        game = self.session(286174)
+        source = self.add(game.engine, "Captain Marvel, Apex Avenger")
+        opposing = self.add(game.engine, "Captain Marvel, Apex Avenger", seat="B", ref="opposing-kree")
+        body = self.add(game.engine, "Generic Bound Body")
+        self.add(game.engine, "Forest", seat="B")
+        foreign = self.add(game.engine, "Battlegrowth", seat="B", zone="hand")
+        spells = [self.add(game.engine, "Generic Counter Event Two", zone="hand", ref=ref)
+                  for ref in ("on-source", "on-other-kree")]
+        scenario.prepare_checkpoint(self, game)
+        self.cast(game, "B", foreign, [body.ref])
+        # The opposing observer sees its own placement. A never receives a choice.
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertEqual(["pilot:B"], list(game.pending_principals()))
+        scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "choice": "decline"})
+        self.assertIsNone(self.resolve(game))
+        for spell, target in zip(spells, (source, opposing)):
+            self.cast(game, "A", spell, [target.ref])
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual({"+1/+1": 2}, game.state.cards[target.object_id].counters)
+        self.replay(game)
+
+    def test_counterkinds_separate_recipients(self):
+        game = self.session(286175)
+        source = self.add(game.engine, "Captain Marvel, Apex Avenger")
+        for ref in ("first-recipient", "second-recipient"):
+            self.add(game.engine, "Generic Bound Body", ref=ref)
+        spell = self.add(game.engine, "Generic Counter Event All", zone="hand")
+        scenario.prepare_checkpoint(self, game)
+        self.cast(game, "A", spell, [])
+        for choice in ("put", "decline"):
+            self.assertEqual("semantic.choice", self.resolve(game).kind)
+            scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": choice})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({"+1/+1": 4}, game.state.cards[source.object_id].counters)
+        self.replay(game)
+
+    def test_counterkinds_positive_resolution(self):
+        game = self.session(286176)
+        source = self.add(game.engine, "Captain Marvel, Apex Avenger", zone="hand")
+        entrant = self.add(game.engine, "Generic Counter Put Entry Observer", zone="hand")
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "R": 1, "W": 1})
+        self.cast(game, "A", source, [])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self.assertFalse(sum(game.state.players["A"].mana_pool.values()))
+        self.cast(game, "A", entrant, [])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "put"})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({"+1/+1": 2}, game.state.cards[source.object_id].counters)
+        self.assertEqual({"+1/+1": 2}, game.state.cards[entrant.object_id].counters)
+        self.replay(game, load=True)
+
+    def test_counterkinds_controller_and_incarnation(self):
+        for index, change in enumerate(("becomes Kree", "leaves as Kree", "recipient returns", "source returns")):
+            with self.subTest(change=change):
+                game = self.session(286177 + index)
+                source = self.add(game.engine, "Captain Marvel, Apex Avenger")
+                body = self.add(game.engine, "Generic Bound Body", seat="B")
+                spell = self.add(game.engine, "Generic Counter Event Two", zone="hand")
+                scenario.prepare_checkpoint(self, game)
+                self.cast(game, "A", spell, [body.ref])
+                while any(item.card_object_id == spell.object_id for item in game.state.stack):
+                    scenario.accepted_action(self, game.act, game.pending_principals()[0], {"action_id": "pass"})
+                trigger, = game.state.stack
+                self.assertEqual(("A", source.object_id), (trigger.controller, trigger.source_object_id))
+                # Exercise the second check independently of the original trigger filter.
+                if change.endswith("Kree"):
+                    game.state.cards[body.object_id].annotations["continuous_add_subtypes"] = ["Kree"]
+                if change != "becomes Kree":
+                    card = source if change == "source returns" else body
+                    game.engine.move_card(card.object_id, "exile", log=False)
+                    game.engine.move_card(card.object_id, "battlefield", controller=card.owner, log=False)
+                if change == "recipient returns":
+                    game.state.cards[body.object_id].annotations["continuous_add_subtypes"] = ["Kree"]
+                    self.assertEqual("semantic.choice", self.resolve(game).kind)
+                    scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "put"})
+                self.assertIsNone(self.resolve(game))
+                expected = {"+1/+1": 2} if change == "recipient returns" else {}
+                self.assertEqual(expected, game.state.cards[source.object_id].counters)
+
+    def test_counterkinds_printed_combat(self):
+        for block in (False, True):
+            with self.subTest(block=block):
+                game = self.session(286187 + int(block))
+                source = self.add(game.engine, "Captain Marvel, Apex Avenger", ref="double-striker")
+                source.acquired_control_turn_count = -1
+                ground = self.add(game.engine, "Generic Bound Body", seat="B")
+                spider = self.add(game.engine, "Giant Spider", seat="B")
+                murder = self.add(game.engine, "Murder", zone="hand")
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 1, "B": 2})
+                self.cast(game, "A", murder, [source.ref])
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+                self.attack(game, [(source, "B")])
+                self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
+                before = authoritative_state_hash(game.state)
+                self.assertFalse(game.act("pilot:B", {"action_id": "block",
+                                                      "blocks": {ground.ref: source.ref}}).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                scenario.accepted_action(self, game.act, "pilot:B", {
+                    "action_id": "block", "blocks": {spider.ref: source.ref} if block else {},
+                })
+                if not block:
+                    self.until(game, lambda s: s.state.players["B"].life == 36)
+                    self.assertEqual("combat", game.state.phase)
+                self.until(game, lambda s: s.state.phase == "postcombat_main")
+                self.assertEqual(40 if block else 32, game.state.players["B"].life)
+                self.assertEqual("graveyard" if block else "battlefield", game.state.cards[spider.object_id].zone)
+                self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+                self.replay(game, load=True)
+
+    def test_counterkinds_lost_keyword(self):
+        game = self.session(286189)
+        source = self.add(game.engine, "Captain Marvel, Apex Avenger")
+        humble = self.add(game.engine, "Humble", zone="hand")
+        murder = self.add(game.engine, "Murder", zone="hand")
+        target = self.add(game.engine, "Generic Bound Body")
+        spell = self.add(game.engine, "Generic Counter Event Two", zone="hand")
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2, "W": 1, "B": 2})
+        self.cast(game, "A", humble, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        current = game.state.cards[source.object_id]
+        self.assertFalse({"flying", "double strike", "indestructible"} & game.engine._combat_keywords(current))
+        self.cast(game, "A", spell, [target.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({"+1/+1": 2}, game.state.cards[target.object_id].counters)
+        self.assertFalse(game.state.cards[source.object_id].counters)
+        self.cast(game, "A", murder, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_counterkinds_token_and_trigger_order(self):
+        game = self.session(286190)
+        source = self.add(game.engine, "Captain Marvel, Apex Avenger")
+        observer = self.add(game.engine, "Herd Baloth", seat="B")
+        token_ref, = game.engine.create_token("B", name="", copy_of=observer.ref)
+        first = self.add(game.engine, "Generic Counter Event Two", zone="hand")
+        scenario.prepare_checkpoint(self, game, source, observer)
+        self.cast(game, "A", first, [token_ref])
+        while any(item.card_object_id == first.object_id for item in game.state.stack):
+            scenario.accepted_action(self, game.act, game.pending_principals()[0], {"action_id": "pass"})
+        self.assertEqual(["A", "B"], [item.controller for item in game.state.stack])
+        self.assertEqual(token_ref, game.state.stack[0].context["card"])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertEqual(["pilot:A"], list(game.pending_principals()))
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "put"})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({"+1/+1": 2}, game.state.cards[source.object_id].counters)
+        self.replay(game, load=True)
+
+    def test_counterkinds_dependency_withdrawal(self):
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.rules.capability_registry_storage import read_capability_registry_document
+
+        oid = "6d86d783-7116-4426-8c0f-718c2d904887"
+        record = self.db.by_oracle_id(oid)
+        oracle = ("Flying, double strike, indestructible\n"
+                  "Whenever you put one or more counters on another creature, if it's not a Kree, "
+                  "you may put the same number and kind of counters on Captain Marvel.")
+        expected = ("Captain Marvel, Apex Avenger", "{5}{R}{W}", "Legendary Creature — Human Kree Hero", oracle)
+        from scripts.compact_ci_dependencies import read_card_fixture
+        compact = read_card_fixture(ROOT / "tests/fixtures/pinned-ci-backfill-part-01-cards.json")
+        original, = [c for c in compact["cards"] if c["oracle_id"] == oid]
+        self.assertEqual(expected, tuple(original[k] for k in ("name", "mana_cost", "type_line", "oracle_text")))
+        self.assertFalse([r for r in compact["rulings"] if r["oracle_id"] == oid])
+        self.assertFalse(self.db.rulings(record))
+        self.assertEqual(expected, (record.name, record.mana_cost, record.type_line, record.oracle_text))
+        for capability in (
+            "trigger.counters.copy_non_kree_creature_counters_optional",
+            "trigger.event.normalized_counter_placement", "trigger.placement.apnap",
+            "counter.producer.optional_fixed_event_trigger", "counter.producer.fixed_multikind_effect",
+            "counter.placement.quantity_replacement",
+        ):
+            with self.subTest(withdrawn=capability):
+                value = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+                row = next(row for row in value["capabilities"] if row["id"] == capability)
+                self.assertEqual("trusted", row["status"])
+                row.update(status="blocked", blockers=["Placement capability withheld"])
+                registry = build_verified_capability_registry(value)
+                ir = compile_oracle_card(record, capability_registry=registry, capability_profile="commander_review")
+                self.assertNotEqual("exact", ir.status)
+                printed, copy = ir.faces[0].nodes
+                self.assertTrue(printed.exact)
+                self.assertFalse(copy.exact)
+                blockers = [b for r in ir.material_residuals for b in r.blockers]
+                self.assertTrue(any("status:" + capability + ":blocked" in b for b in blockers), blockers)
+                self.assertFalse(any("evidence_index:unverified" in b for b in blockers), blockers)
+
+    def test_counterkinds_source_bound_batch(self):
+        from quorune.semantic_runtime import SemanticNodeError, default_semantic_interpreter
+        from quorune.semantic_runtime.context import SemanticSourceContext
+
+        source = SemanticSourceContext("stack", "source", "source@1", "observer")
+        batch = {"op": "place_counter_batch", "card": "observer", "source": "observer",
+                 "placement_source_identity": "source@1", "placements": [
+                     {"counter": name, "amount": count}
+                     for name, count in (("+1/+1", 3), ("charge", 2), ("shield", 1), ("vigilance", 1))
+                 ]}
+
+        def lower(effect, origin):
+            return default_semantic_interpreter().lower_for_seats(
+                effect, actor="A", default_reason="Copied placement", source=origin,
+                seats=("A", "B"), active_seats=("A", "B"), apnap_order=("A", "B"),
+            )
+
+        intent, = lower(batch, source).intents
+        self.assertEqual(("A", "observer", "source@1"), (intent.actor, intent.object_ref, intent.recipient_identity))
+        self.assertEqual([("+1/+1", 3), ("charge", 2), ("shield", 1), ("vigilance", 1)],
+                         [(p.counter_name, p.amount) for p in intent.placements])
+        for case, change, origin in (
+            ("unbound", {}, None),
+            ("prior incarnation", {"placement_source_identity": "source@0"}, source),
+            ("forged source and recipient", {"card": "other", "source": "other",
+                                              "placement_source_identity": "other@2"}, source),
+            ("forged refs", {"card": "other", "source": "other"}, source),
+            ("different source", {"source": "other"}, source),
+            ("duplicate kind", {"placements": batch["placements"][:1] * 2}, source),
+            ("unmarked ordinary batch", {"placement_source_identity": None}, source),
+        ):
+            with self.subTest(case=case), self.assertRaises(SemanticNodeError):
+                candidate = {**batch, **change}
+                if case == "unmarked ordinary batch":
+                    del candidate["placement_source_identity"]
+                lower(candidate, origin)
+
+    def test_counterkinds_owner_mutant_killed(self):
+        def witness():
+            game = self.session(286181)
+            source = self.add(game.engine, "Captain Marvel, Apex Avenger")
+            body = self.add(game.engine, "Generic Bound Body")
+            spell = self.add(game.engine, "Generic Counter Event Two", zone="hand")
+            scenario.prepare_checkpoint(self, game)
+            self.cast(game, "A", spell, [body.ref])
+            pending = self.resolve(game)
+            self.assertEqual({"+1/+1": 2}, game.state.cards[body.object_id].counters)
+            self.assertFalse(game.state.cards[source.object_id].counters)
+            self.assertEqual("semantic.choice", getattr(pending, "kind", None), "Missing optional copy")
+            scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "put"})
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual({"+1/+1": 2}, game.state.cards[source.object_id].counters)
+
+        witness()
+        with patch("quorune.counter_placement_events.bind_placement_copy", return_value=None) as omitted:
+            with self.assertRaisesRegex(AssertionError, "Missing optional copy"):
+                witness()
+            omitted.assert_called_once()
+
+    def test_counterkinds_trigger_control_and_frozen_recipient(self):
+        game = self.session(286182)
+        source = self.add(game.engine, "Captain Marvel, Apex Avenger", ref="copy-source")
+        body = self.add(game.engine, "Generic Bound Body", seat="C", ref="original-recipient")
+        first = self.add(game.engine, "Generic Counter Event Two", zone="hand")
+        self.add(game.engine, "Forest", seat="B", ref="growth-land")
+        second = self.add(game.engine, "Battlegrowth", zone="hand", seat="B", ref="later-placement")
+        control = self.add(game.engine, "Generic Counter Event Control", zone="hand", seat="B")
+        scenario.prepare_checkpoint(self, game)
+        self.cast(game, "A", first, [body.ref])
+        while any(item.card_object_id == first.object_id for item in game.state.stack):
+            scenario.accepted_action(self, game.act, game.pending_principals()[0], {"action_id": "pass"})
+        trigger, = game.state.stack
+        self.assertEqual((source.object_id, "A", "A", body.ref, "C"),
+                         (trigger.source_object_id, trigger.controller, trigger.context["placing_player"],
+                          trigger.context["card"], trigger.context["controller"]))
+        self.cast(game, "B", second, [body.ref])
+        while any(item.card_object_id == second.object_id for item in game.state.stack):
+            scenario.accepted_action(self, game.act, game.pending_principals()[0], {"action_id": "pass"})
+        self.assertEqual({"+1/+1": 3}, game.state.cards[body.object_id].counters)
+        self.cast(game, "B", control, [source.ref])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertEqual("B", game.state.cards[source.object_id].controller)
+        self.assertEqual(["pilot:A"], list(game.pending_principals()))
+        command = {"action_id": "choose", "choice": "put"}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({"+1/+1": 2}, game.state.cards[source.object_id].counters)
+        self.assertEqual({"+1/+1": 3}, game.state.cards[body.object_id].counters)
+        self.replay(game, load=True)
+
+    def test_counterkinds_denied_trigger_binding(self):
+        from quorune.counter_placement_events import bind_placement_copy
+        from quorune.counter_placement_event_model import placement_copy_dependencies
+
+        game = self.session(286185)
+        source = self.add(game.engine, "Captain Marvel, Apex Avenger")
+        body = self.add(game.engine, "Generic Bound Body", seat="C")
+        spell = self.add(game.engine, "Generic Counter Event Two", zone="hand")
+        scenario.prepare_checkpoint(self, game)
+        self.cast(game, "A", spell, [body.ref])
+        while any(item.card_object_id == spell.object_id for item in game.state.stack):
+            scenario.accepted_action(self, game.act, game.pending_principals()[0], {"action_id": "pass"})
+        trigger, = game.state.stack
+        resolving = replace(trigger, context=dict(trigger.context, currently_resolving=True))
+        program = game.engine.semantics.get(trigger.semantic_key)
+        instruction, = program.effects
+        before = authoritative_state_hash(game.state)
+        positive = bind_placement_copy(game.engine, resolving, instruction)
+        self.assertEqual(("A", source.ref, source.logical_object_id),
+                         (positive["player"], positive["effect"]["card"],
+                          positive["effect"]["placement_source_identity"]))
+        for key, bad in (
+            ("placing_player", "B"), ("card", source.ref), ("counter_kind_index", True),
+            ("source_logical_object_id", body.logical_object_id), ("card_object_identity", source.logical_object_id),
+            ("placed_counter_kinds", {"+1/+1": 2, "shield": 0}), ("currently_resolving", False),
+        ):
+            with self.subTest(field=key), self.assertRaises(ValueError):
+                forged = replace(resolving, context={**resolving.context, key: bad})
+                bind_placement_copy(game.engine, forged, instruction)
+        with patch.object(game.engine, "semantic_program_is_current_trusted", return_value=False):
+            with self.assertRaises(ValueError):
+                bind_placement_copy(game.engine, resolving, instruction)
+        from quorune.replacement.immutable import FrozenMap, thaw_value
+
+        for field, replacement in (("counter_kind_index", True), ("amount", True), ("counter_kind_index", 1.0)):
+            condition = thaw_value(FrozenMap(program.event_condition))
+            term, = [c for c in condition["all"] if c.get("field") == field]
+            term["value"] = replacement
+            with self.subTest(field=field, value_type=type(replacement).__name__), self.assertRaises(ValueError):
+                placement_copy_dependencies(replace(program, event_condition=condition))
+        for label, copied_from in (("missing", None), ("boolean", True), ("empty", ""), ("self", resolving.ref)):
+            forged = replace(resolving, kind="triggered_ability_copy",
+                             context=dict(resolving.context, copied_from_stack=copied_from))
+            with self.subTest(copied_from=label), self.assertRaises(ValueError):
+                bind_placement_copy(game.engine, forged, instruction)
+        for version in (True, 2):
+            batch = dict(instruction["effect"])
+            batch["copy_committed_counters"] = {"version": version, "excluded_subtype": "kree"}
+            malformed = replace(program, effects=({**instruction, "effect": batch},))
+            with self.subTest(version=version), self.assertRaises(ValueError):
+                placement_copy_dependencies(malformed)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_counterkinds_copied_trigger_and_ordinary_observer(self):
+        game = self.session(286186)
+        source = self.add(game.engine, "Captain Marvel, Apex Avenger", ref="copy-observer")
+        patron = self.add(game.engine, "Generous Patron", ref="draw-observer")
+        body = self.add(game.engine, "Generic Bound Body", seat="C")
+        spell = self.add(game.engine, "Generic Counter Event Two", zone="hand")
+        resonator = self.add(game.engine, "Strionic Resonator")
+        scenario.prepare_checkpoint(self, game, source, patron, resonator, mana={"C": 2})
+        self.cast(game, "A", spell, [body.ref])
+        while any(item.card_object_id == spell.object_id for item in game.state.stack):
+            scenario.accepted_action(self, game.act, game.pending_principals()[0], {"action_id": "pass"})
+        self.order_triggers(game)
+        original, = [i for i in game.state.stack if i.source_object_id == source.object_id]
+        self.assertEqual(1, sum(i.source_object_id == patron.object_id for i in game.state.stack))
+        offered = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        activation, = [a for a in offered if a["id"].startswith("activate:" + resonator.ref + ":")]
+        scenario.accepted_action(self, game.act, "pilot:A", {
+            "action_id": activation["id"], "targets": [original.ref], "pay": "auto",
+        })
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        copy = game.state.stack[-1]
+        # CR 707.10. A copied ability retains its kind. Its stack reference and
+        # the recorded parent distinguish it from the still-pending original.
+        def assert_pending_copy(session):
+            parent, = [item for item in session.state.stack if item.ref == original.ref]
+            current = session.state.stack[-1]
+            self.assertEqual(("triggered_ability", "triggered_ability"), (parent.kind, current.kind))
+            self.assertNotEqual(parent.ref, current.ref)
+            self.assertNotIn("copied_from_stack", parent.context)
+            self.assertEqual((copy.ref, original.ref, source.object_id, original.semantic_key, "A"),
+                             (current.ref, current.context["copied_from_stack"], current.source_object_id,
+                              current.semantic_key, current.controller))
+            self.assertEqual((source.logical_object_id, body.logical_object_id, {"+1/+1": 2}),
+                             (current.context["source_logical_object_id"], current.context["card_object_identity"],
+                              current.context["placed_counter_kinds"]))
+            self.assertEqual(parent.context["placed_counter_kinds"], current.context["placed_counter_kinds"])
+            self.assertEqual(current.ref, session.state.pending_decision.continuation["stack_ref"])
+            self.assertEqual(["pilot:A"], session.pending_principals())
+
+        assert_pending_copy(game)
+        game = self.replay(game, load=True)
+        assert_pending_copy(game)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
+        self.assertFalse(game.state.cards[source.object_id].counters)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertEqual(original.ref, game.state.stack[-1].ref)
+        self.assertEqual(original.ref, game.state.pending_decision.continuation["stack_ref"])
+        self.assertNotIn(copy.ref, [item.ref for item in game.state.stack])
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "put"})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({"+1/+1": 2}, game.state.cards[source.object_id].counters)
+        self.assertEqual({"+1/+1": 2}, game.state.cards[body.object_id].counters)
+        self.assertEqual(8, len(game.state.players["A"].zones["hand"]))
+        self.replay(game, load=True)
+
+    def test_counterkinds_fault_and_resume(self):
+        from quorune import counter_placement
+        from quorune.errors import GameRuleError
+
+        game = self.session(286183)
+        source = self.add(game.engine, "Captain Marvel, Apex Avenger", ref="rollback-observer")
+        body = self.add(game.engine, "Generic Bound Body", seat="C")
+        spell = self.add(game.engine, "Generic Counter Event Mixed Kinds", zone="hand")
+        scenario.prepare_checkpoint(self, game)
+        self.cast(game, "A", spell, [body.ref])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        command = {"action_id": "choose", "choice": "put"}
+        game = self.replay(game, load=True)
+        actual = counter_placement.apply_counter_changes
+        vector = {"+1/+1": 1, "vigilance": 1}
+        for after_write in (False, True):
+            with self.subTest(after_write=after_write):
+                seen = []
+
+                def fail(host, plan):
+                    if after_write:
+                        actual(host, plan)
+                    seen.append(dict(host.state.cards[source.object_id].counters))
+                    raise GameRuleError("Interrupted placement copy")
+
+                before = authoritative_state_hash(game.state)
+                commands = len(game.commands)
+                with patch.object(counter_placement, "apply_counter_changes", side_effect=fail):
+                    result = game.act("pilot:A", command)
+                self.assertFalse(result.ok)
+                self.assertEqual([vector if after_write else {}], seen)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                self.assertEqual(commands, len(game.commands))
+                self.assertEqual(["pilot:A"], list(game.pending_principals()))
+                self.assertEqual(vector, game.state.cards[body.object_id].counters)
+                self.assertFalse(game.state.cards[source.object_id].counters)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(vector, game.state.cards[source.object_id].counters)
+        self.replay(game, load=True)
+
+    def test_counterkinds_pending_replacement(self):
+        game = self.session(286184)
+        source = self.add(game.engine, "Captain Marvel, Apex Avenger")
+        body = self.add(game.engine, "Generic Bound Body", seat="C")
+        self.add(game.engine, "Hardened Scales")
+        self.add(game.engine, "Branching Evolution")
+        spell = self.add(game.engine, "Generic Counter Event Two", zone="hand")
+        scenario.prepare_checkpoint(self, game)
+        self.cast(game, "A", spell, [body.ref])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        put = {"action_id": "choose", "choice": "put"}
+        scenario.accepted_action(self, game.act, "pilot:A", put)
+        self.assertEqual("replacement.order", game.state.pending_decision.kind)
+        game = self.replay(game, load=True)
+        self.assertEqual({"+1/+1": 2}, game.state.cards[body.object_id].counters)
+        self.assertFalse(game.state.cards[source.object_id].counters)
+        packet = game.packet("pilot:A", full=True)["decision"]
+        choice = {"action_id": "choose", "replacement": packet["ctx"]["options"][0]["id"]}
+        before = authoritative_state_hash(game.state)
+        for seat, attempt in (("B", choice), ("A", put), ("A", {**choice, "replacement": "invalid"})):
+            self.assertFalse(game.act("pilot:" + seat, attempt).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        while game.state.pending_decision is not None and game.state.pending_decision.kind == "replacement.order":
+            options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+            scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "replacement": options[0]["id"]})
+        self.assertIsNone(self.resolve(game))
+        self.assertIn(game.state.cards[source.object_id].counters["+1/+1"], (5, 6))
+        self.assertEqual({"+1/+1": 2}, game.state.cards[body.object_id].counters)
+        self.replay(game, load=True)
+
     def test_counter_subscribers_share_reads_then_refresh_after_ability_change(self):
         from types import SimpleNamespace
 
@@ -143,7 +730,11 @@ class CounterPlacementEventRuntimeTests(unittest.TestCase):
 
         with patch("quorune.trigger_discovery._event_programs_for_source", side_effect=program_views):
             events = (COUNTER_PLACEMENT_EVENT, SINGLE_COUNTER_EVENT, RECIPIENT_COUNTER_EVENT)
-            first = counter_event_subscribers(host)
+            from quorune import characteristic_read_frames as frames
+            with patch.object(frames, "characteristic_read_frame", wraps=frames.characteristic_read_frame) as frame:
+                first = counter_event_subscribers(host)
+            frame.assert_called_once_with(host)
+            self.assertFalse(first.needs_placement_vector)
             self.assertEqual(([source], [], [source]), tuple(first[event] for event in events))
             self.assertEqual([True], reads)
             enabled = False

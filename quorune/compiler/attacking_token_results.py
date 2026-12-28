@@ -8,6 +8,36 @@ _ENTRY_COPY_BODY = ("create a token that's a copy of another target attacking cr
                     "the token enters tapped and attacking.")
 
 
+def temporary_attacking_copy_node(*, node_id, line, span, material_line, card_name,
+                                  capability_registry, capability_profile, residuals):
+    """One declared attacker copies a different controlled permanent with a subtype."""
+    from ..rules.attacking_entry_copy import (
+        TEMPORARY_COPY_DEPENDENCIES, TEMPORARY_COPY_TEMPLATE, temporary_copy_effect, temporary_copy_target,
+    )
+    from .gated_node import build_gated_triggered_node
+    from .public_event_binding_spec import public_event_source_subject
+
+    head, _, body = " ".join(material_line.replace("’", "'").split()).casefold().partition(" attacks, ")
+    if (not head.startswith("whenever ")
+            or not public_event_source_subject(head[len("Whenever "):], card_name=card_name)
+            or body != (
+                "create a tapped and attacking token that's a copy of another target villain you control, "
+                "except it isn't legendary and it's an illusion in addition to its other types. "
+                "sacrifice that token at the beginning of the next end step."
+            )):
+        return None
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, residuals=residuals,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        event="creature.attacks", event_condition={"field": "card", "op": "eq", "value": "$source.ref"},
+        reason="The attacking copy requires a live controlled target, copiable exceptions and delayed sacrifice.",
+        template_id=TEMPORARY_COPY_TEMPLATE, dependencies=TEMPORARY_COPY_DEPENDENCIES,
+        effects=(temporary_copy_effect(),), target_schema=temporary_copy_target(),
+        mechanics=("cr-603-handling-triggered-abilities", ATTACKING_TOKEN_MECHANIC, "cr-111-tokens",
+                   "cr-115-targets", "cr-707-copying-objects"),
+    )
+
+
 def attacking_entry_copy_binding(text, *, card_name):
     from ..rules.attacking_entry_copy import CAPABILITY, condition
     from .fixed_public_event_trigger_bindings import _source_subject, _spec

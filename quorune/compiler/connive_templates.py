@@ -53,3 +53,39 @@ def fixed_connive_effect_template(text: str, *, source_name: str, source_is_perm
     except ValueError:return None
     return ('fixed-connive-v1',(connive_effect(spec,card=card,player=player),),schema,
             (CONNIVE_MECHANIC, 'cr-115-targets') if schema is not None else (CONNIVE_MECHANIC,))
+
+
+def combat_keyword_connive_node(*, card_name, material_line, **source):
+    """Bind the keyword and its pronoun to one announced permanent."""
+    text = " ".join(material_line.split())
+    if text.casefold() != (
+        "at the beginning of combat on your turn, target villain you control gains menace until end of turn. "
+        "it connives."
+    ):
+        return None
+    from ..rules.condition_schema_common import controller_step_condition
+    from ..rules.connive_capability_shapes import COMBAT_CONNIVE_TEMPLATE, combat_connive_dependencies
+    from .fixed_target_effect_sequences import fixed_target_characteristics_effect_template
+    from .gated_node import build_gated_triggered_node
+
+    clause = text.partition(", ")[2].rsplit(". ", 1)[0]
+    grant = fixed_target_characteristics_effect_template(clause, extended=True)
+    subject = clause.casefold().partition(" gains ")[0]
+    action = fixed_connive_effect_template(f"{subject} connives.", source_name=card_name)
+    if grant is None or action is None:
+        return None
+    _, grants, schema, grant_mechanics = grant.compiled()
+    _, instructions, recipient, action_mechanics = action
+    if schema != recipient:
+        return None
+    effects = (*grants, *instructions)
+    mechanics = tuple(dict.fromkeys(("cr-603-handling-triggered-abilities", *grant_mechanics, *action_mechanics)))
+    required = combat_connive_dependencies(effects, schema, mechanics)
+    if not required:
+        return None
+    return build_gated_triggered_node(
+        **source, event="step.begin", template_id=COMBAT_CONNIVE_TEMPLATE, effects=effects,
+        event_condition=controller_step_condition("beginning_combat"), target_schema=schema,
+        dependencies=required,
+        mechanics=mechanics, reason="The original controlled Villain gains menace before it connives",
+    )

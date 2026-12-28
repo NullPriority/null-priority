@@ -419,6 +419,9 @@ def resume_semantic_preparation(
             continuation.semantic_frame.to_dict(), item
         )
         actor = restored.semantic_choice_actor
+        from .engine_coordination import require_saved_trigger_choice
+
+        require_saved_trigger_choice(host, item, continuation, actor, registry=registry, handler=handler)
         preparation = _reprepare_saved_choice(host, item, actor, handler, continuation.effect)
         continue_semantic_preparation(
             host,

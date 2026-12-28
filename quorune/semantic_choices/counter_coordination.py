@@ -602,6 +602,9 @@ def resume_semantic_counter_completion(
             continuation.semantic_frame.to_dict(), item
         )
         actor = restored.semantic_choice_actor
+        from .engine_coordination import require_saved_trigger_choice
+
+        require_saved_trigger_choice(host, item, continuation, actor, registry=registry, handler=handler)
         completion = handler.complete(
             continuation,
             response,
@@ -664,6 +667,11 @@ def resume_semantic_intent_completion(
             continuation.semantic_frame.to_dict(), item
         )
         actor = restored.semantic_choice_actor
+        from .engine_coordination import require_saved_trigger_choice
+
+        require_saved_trigger_choice(
+            host, item, continuation, actor, registry=registry, handler=handler, suspended=restored,
+        )
         if restored.completed_choice is None:
             completion = handler.complete(continuation,response,host._semantic_choice_query(
                 actor,response=response,effect=continuation.effect,source_ref=_source_ref(host,item),stack_item=item))

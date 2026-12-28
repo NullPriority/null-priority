@@ -40,6 +40,30 @@ def _creature_growth_cast_node(*, node_id, line, material_line, span, card_name,
     )
 
 
+def _monarch_attack_watch_node(*, node_id, line, material_line, span,
+                               capability_registry, capability_profile, residuals):
+    if " ".join(material_line.casefold().split()).removesuffix(".") != (
+        "at the beginning of combat on your turn, put a +1/+1 counter on target creature. "
+        "whenever that creature attacks the monarch this turn, it gains double strike and trample until end of turn"
+    ):
+        return None
+    from ..rules.condition_schema_common import controller_step_condition
+    from ..rules.delayed_counter_shapes import (
+        MONARCH_ATTACK_TEMPLATE, MONARCH_DEPENDENCIES, MONARCH_MECHANICS,
+        monarch_attack_effects, monarch_attack_target,
+    )
+    from .gated_node import build_gated_triggered_node
+
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=MONARCH_DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        event="step.begin", event_condition=controller_step_condition("beginning_combat"),
+        reason="Combat counter requires a targeted incarnation and a turn-long monarch attack watch",
+        template_id=MONARCH_ATTACK_TEMPLATE, effects=monarch_attack_effects(),
+        target_schema=monarch_attack_target(), mechanics=MONARCH_MECHANICS,
+    )
+
+
 def _paid_counter_combat_node(*, node_id, line, material_line, span,
                               capability_registry, capability_profile, residuals):
     if " ".join(material_line.casefold().split()) != (
@@ -288,6 +312,13 @@ def _subtype_entry_result(*, node_id, line, material_line, span, card_name,
 
 def _early_subtype_and_attack_node(*, node_id, line, material_line, span, card_name,
                            capability_registry, capability_profile, residuals):
+    if "tapped and attacking token that" in material_line.casefold():
+        from .attacking_token_results import temporary_attacking_copy_node
+
+        if node := temporary_attacking_copy_node(
+                node_id=node_id, line=line, material_line=material_line, span=span, card_name=card_name,
+                capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals):
+            return node
     if "a Dragon" in material_line:
         if node := _subtype_entry_result(node_id=node_id, line=line, material_line=material_line,
                 span=span, card_name=card_name, capability_registry=capability_registry,
@@ -417,13 +448,14 @@ def _ordered_typed_event_builders():
     departure_search_node = _departure_land_search.departure_search_node
     counter_threshold_reset_node = _counter_threshold_reset.counter_threshold_reset_node
     controlled_commander_proliferate_node = _fixed_public_multi_event_bindings.controlled_commander_proliferate_node
+    from .monarch_templates import monarch_entry_or_attached_attack_node
     owned_commander_monarch_node = _fixed_public_multi_event_bindings.owned_commander_monarch_node
     owned_commander_page_node = _fixed_public_multi_event_bindings.owned_commander_page_node
     source_departure_land_bounded_hand_node = _hand_entry_templates.source_departure_land_bounded_hand_node
     source_commander_attack_node = _qualified_attack_batches.source_commander_attack_node
     retained_dice_counter_node = _retained_die_roll.retained_dice_counter_node
 
-    from .target_announcement_bindings import greatest_reveal_target_change_node
+    from .target_announcement_bindings import announcing_controller_destroy_node, greatest_reveal_target_change_node
     from .creature_power_damage_templates import entry_fight_draw_node
     from .scheduled_player_triggers import end_step_greater_land_tokens_node
     from .source_sacrifice_templates import death_source_sacrifice_token_node
@@ -431,12 +463,18 @@ def _ordered_typed_event_builders():
     from .crew_nodes import contributor_bonus_node
     from .command_source_triggers import command_source_upkeep_node
     from .convoke_cast_triggers import trigger_node as convoke_cast_trigger_node
+    from .event_counter_results import source_counter_trigger_node
 
+    from .fixed_public_action_event_bindings import exile_play_protection_node
+    from .opponent_library_exile_templates import self_damage_private_top_node
+    from .impulse_access_templates import goblin_death_cast_node
     # The first exact producer owns the original clause.
     return (
+        (source_counter_trigger_node, True),
         (command_source_upkeep_node, True),
         (death_source_sacrifice_token_node, False),
         (end_step_greater_land_tokens_node, False),
+        (goblin_death_cast_node, False),
         (death_toughness_return_node, True),
         (ordered_upkeep_power_node, False),
         (linked_damage_node, True),
@@ -444,15 +482,19 @@ def _ordered_typed_event_builders():
         (one_or_more_combat_proliferate_node, False),
         (noncombat_damage_impulse_node, False),
         (combat_hit_node, False),
+        (self_damage_private_top_node, True),
+        (exile_play_protection_node, True),
         (contributor_bonus_node, False),
         (grouped_tap_node, False),
         (greatest_reveal_target_change_node, True),
+        (announcing_controller_destroy_node, True),
         (target_announcing_player_damage_node, False),
         (_affected_player_damage_multiplier_node, True),
         (blocked_extra_combat_node, True),
         (opposing_hand_creature_exile_node, True),
         (_combat_artifact_result_node, True),
         (_artifact_counter_choice_node, False),
+        (_monarch_attack_watch_node, False),
         (_paid_counter_combat_node, False),
         (_created_token_combat_attack_node, False),
         (active_turn_second_action_node, False),
@@ -493,6 +535,7 @@ def _ordered_typed_event_builders():
         (source_return_search_node, False),
         (departure_search_node, True),
         (owned_commander_page_node, True),
+        (monarch_entry_or_attached_attack_node, True),
         (owned_commander_monarch_node, True),
         (controlled_commander_proliferate_node, True),
         (_fixed_public_multi_event_bindings.controlled_commander_counter_land_node, True),

@@ -1,14 +1,18 @@
 """Compile exact observer-owned trigger shapes before generic rules text."""
 
+from .impulse_access_templates import optional_latest_cast_node
 from .first_cast_reveal import first_cast_reveal_node
 from .florian_top_selection import florian_node
 from .level_up_granted_attack import level_up_granted_attack_node
 from .token_attack_play import token_attack_play_node
 from .attacker_cadet import attacker_damage_node
+from .connive_templates import combat_keyword_connive_node
+from .discard_result_templates import land_discard_life_node
 from .controlled_connive_trigger import controlled_connive_node
 from .death_or_exile import death_or_exile_node
 from .hero_exile_batch import hero_exile_batch_node
 from .graveyard_entry_counters import graveyard_entry_counter_node
+from .monarch_templates import intervening_monarch_node
 from .monarch_combat_creatures import monarch_combat_creatures_node
 from .bounty_target_and_death import bounty_node
 from .fight_block_group_draw import fight_block_node
@@ -202,6 +206,7 @@ def _chosen_opponent_hand_surplus_node(*, node_id, line, material_line, span, ca
 def typed_observer_node(*, card_name, **source):
     return (_chosen_opponent_hand_surplus_node(**source)
             or _deathtouch_combat_poison_node(**source)
+            or optional_latest_cast_node(**source)
             or first_cast_reveal_node(**source)
             or token_entry_ordinal_node(**source)
             or landfall_ordinal_node(card_name=card_name, **source)
@@ -233,8 +238,11 @@ def typed_observer_node(*, card_name, **source):
             or token_attack_play_node(**source)
             or _noncast_illusion_copy_node(**source)
             or florian_node(**source)
+            or intervening_monarch_node(**source)
             or monarch_combat_creatures_node(**source)
             or graveyard_entry_counter_node(card_name=card_name, **source)
+            or land_discard_life_node(**source)
+            or combat_keyword_connive_node(card_name=card_name, **source)
             or controlled_connive_node(**source)
             or death_or_exile_node(card_name=card_name, **source)
             or hero_exile_batch_node(**source)
@@ -262,6 +270,33 @@ def _equipped_death_reveal_node(*, node_id, line, material_line, span, capabilit
     )
 
 
+def _attack_aura_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals):
+    text = " ".join(material_line.casefold().split())
+    if text == ("whenever you attack enchanted player, that player loses 2 life. "
+                "you draw a card and gain 2 life."):
+        from ..rules.defended_attack_draw import ENCHANTED_ATTACK_TEMPLATE as template
+
+        mechanics = ("cr-603-handling-triggered-abilities", "cr-119-life")
+    elif text == "whenever a player attacks you, you may attach this aura to that player.":
+        from ..rules.defended_attack_draw import ATTACKER_AURA_TEMPLATE as template
+
+        mechanics = ("cr-603-handling-triggered-abilities", "cr-701-3-attach", "fixed-optional-effect-choice")
+    else:
+        return None
+    from ..attack_batch_model import DIRECT_PLAYER_ATTACK_EVENT
+    from ..rules.defended_attack_draw import attack_aura_result
+    from .gated_node import build_gated_triggered_node
+
+    condition, effects, dependencies = attack_aura_result(template)
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=dependencies,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        event=DIRECT_PLAYER_ATTACK_EVENT, template_id=template, event_condition=condition,
+        effects=effects, mechanics=mechanics,
+        reason="A direct attack Aura requires its declared players, attachment and ordered result",
+    )
+
+
 def specific_observer_node(*, card_name, **source):
     from .sorcerer_class_cast_damage import node as sorcerer_class_cast_damage_node
     from .discarded_creature_zombie_copy import node as discarded_creature_zombie_copy_node
@@ -277,7 +312,7 @@ def specific_observer_node(*, card_name, **source):
 
     for compiler in (
         _equipped_death_reveal_node, sorcerer_class_cast_damage_node, discarded_creature_zombie_copy_node,
-        postcombat_damage_life_draw_node, karazikar_attack_node,
+        postcombat_damage_life_draw_node, karazikar_attack_node, _attack_aura_node,
         nonhand_cast_entry_haste_node, infinity_upkeep_reanimation_node,
     ):
         if (node := compiler(**source)) is not None:

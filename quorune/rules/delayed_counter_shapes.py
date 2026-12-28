@@ -10,6 +10,9 @@ from ..delayed_object_model import DELAYED_OBJECT_CAPABILITY,DELAYED_OBJECT_MECH
 
 
 def delayed_counter_node_capabilities(*,effects,target_schema,mechanic_ids):
+    if any(MONARCH_ATTACK_FIELD in effect for effect in effects):
+        return (monarch_attack_capabilities(effects, target_schema)
+                if set(MONARCH_MECHANICS) <= set(mechanic_ids) else ())
     if set(PAIR_MECHANICS) <= set(mechanic_ids):
         return attack_pair_capabilities(effects, target_schema)
     if DELAYED_OBJECT_MECHANIC not in mechanic_ids or target_schema is not None or len(effects)!=1:return ()
@@ -217,3 +220,186 @@ def expire_combat_counters(host):
     for row in TriggerProcessingOwner(host)._active_delays():
         if WATCH_FIELD in row.condition:
             row.active = False
+
+
+MONARCH_ATTACK_CAPABILITY = "trigger.begin_combat.counter_delayed_attack_monarch_double_strike_trample"
+MONARCH_ATTACK_TEMPLATE = "combat-target-counter-watch-monarch-attack-v1"
+MONARCH_ATTACK_FIELD = "watched_attack_on_monarch"
+MONARCH_GRANT_FIELD = "declared_monarch_attack_grant"
+MONARCH_LABEL = "The attacking creature gains double strike and trample until end of turn"
+MONARCH_MECHANICS = ("cr-603-handling-triggered-abilities", "cr-115-targets", "cr-122-counters",
+                     "cr-603-7-delayed-triggered-ability")
+MONARCH_DEPENDENCIES = (
+    MONARCH_ATTACK_CAPABILITY, "trigger.effect.fixed_event", "trigger.placement.apnap",
+    "counter.producer.fixed_event_trigger", "counter.producer.fixed_effect", "target.revalidate_resolution",
+    "trigger.event.normalized_public_action", "variant.monarch.designate",
+    "continuous.resolution.fixed_characteristics_until_end_of_turn",
+    "combat.damage.participation.strike_steps", "combat.damage.assignment.trample",
+)
+
+
+def monarch_attack_target():
+    return {"zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"], "count": 1}
+
+
+def monarch_attack_effects():
+    return (
+        {"op": "place_counters", "counter": "+1/+1", "amount": 1, "card": "$target.0", "source": "$source"},
+        {"op": "delayed_trigger", MONARCH_ATTACK_FIELD: 1},
+    )
+
+
+def monarch_attack_capabilities(effects, schema):
+    from ..replacement.immutable import FrozenMap
+    from .counter_placement_capability_shapes import fixed_counter_placement_node_capabilities
+
+    if (not isinstance(schema, Mapping) or type(schema.get("count")) is not int
+            or FrozenMap(schema) != FrozenMap(monarch_attack_target()) or len(effects) != 2
+            or not all(isinstance(e, Mapping) for e in effects)
+            or tuple(map(dict, effects)) != monarch_attack_effects()
+            or type(effects[0]["amount"]) is not int or type(effects[1][MONARCH_ATTACK_FIELD]) is not int):
+        return ()
+    leaf = fixed_counter_placement_node_capabilities(
+        effects=effects[:1], target_schema=schema, mechanic_ids=MONARCH_MECHANICS,
+    )
+    return MONARCH_DEPENDENCIES if leaf and set(leaf) <= set(MONARCH_DEPENDENCIES) else ()
+
+
+def monarch_attack_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..replacement.immutable import FrozenMap
+    from .condition_schema_common import controller_step_condition
+    from .effect_shape_walkers import contains_nested_key
+
+    if not (MONARCH_ATTACK_CAPABILITY in program.capability_dependencies
+            or (program.provenance or {}).get("template_id") == MONARCH_ATTACK_TEMPLATE
+            or any(contains_nested_key((program.effects, program.handlers), k)
+                   for k in (MONARCH_ATTACK_FIELD, MONARCH_GRANT_FIELD))):
+        return ()
+    required = monarch_attack_capabilities(program.effects, program.target_schema)
+    if (not required or (program.event, program.active_zone) != ("step.begin", "battlefield")
+            or not isinstance(program.ability_id, str) or not program.ability_id.startswith("trigger:")
+            or (program.provenance or {}).get("template_id") != MONARCH_ATTACK_TEMPLATE
+            or program.provenance.get("granted_only") or "granted_triggered_ability" in program.coverage
+            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+            or program.destination is not None or "one_or_more_event_batch" in program.coverage
+            or FrozenMap(program.event_condition or {}) != FrozenMap(controller_step_condition("beginning_combat"))
+            or program.cost_schema is not None or program.trigger_limit is not None or program.handlers
+            or "intervening_condition" in program.coverage):
+        raise ValueError("The combat counter must precede one watch on the same mandatory target")
+    return required
+
+
+def schedule_monarch_attack(host, effect, *, actor):
+    from ..trigger_processing import DelayedTriggerOrigin, schedule_delayed_trigger
+
+    item, origin = DelayedTriggerOrigin.resolve_parent(host, effect, require_runtime=True)
+    program = host.semantics.get(item.semantic_key) if item and item.semantic_key else None
+    raw = {k: v for k, v in effect.items() if k not in {"_runtime_source", "reason"}}
+    if (origin is None or origin.kind != "ability" or origin.controller != actor
+            or program is None or not host.semantic_program_is_current_trusted(program)
+            or not (required := monarch_attack_dependencies(program))
+            or not set(required) <= set(program.capability_dependencies)
+            or item.context.get("targets_revalidated") is not True or len(item.targets) != 1
+            or type(raw.get(MONARCH_ATTACK_FIELD)) is not int or raw != monarch_attack_effects()[1]):
+        raise GameRuleError("The monarch watch requires its revalidated combat trigger")
+    # A replacement can prevent the placement. The second instruction is unconditional.
+    ref = host._semantic_value("$target.0", item)
+    if ref is None:
+        return None
+    snapshot = item.context.get("target_snapshots", {}).get(ref)
+    if not snapshot or not host._target_identity_matches_snapshot(ref, snapshot):
+        raise GameRuleError("The combat watch lost its originally targeted incarnation")
+    card = host.state.cards[snapshot["object_id"]]
+    return schedule_delayed_trigger(
+        host, origin=origin, event_kind="creature.attacks", label=MONARCH_LABEL, once=False,
+        expires_turn_sequence=host.state.turn_sequence, referred_object_ids=(card.object_id,),
+        condition={MONARCH_ATTACK_FIELD: 1, "object_id": card.object_id,
+                   "logical_object_id": card.logical_object_id, "reference": card.ref},
+        stack_template={"label": MONARCH_LABEL},
+    ).ref
+
+
+def validate_monarch_attack_watch(row):
+    c = row.condition
+    if (set(c) != {MONARCH_ATTACK_FIELD, "object_id", "logical_object_id", "reference"}
+            or type(c[MONARCH_ATTACK_FIELD]) is not int or c[MONARCH_ATTACK_FIELD] != 1
+            or not _valid_incarnation(c["object_id"], c["logical_object_id"])
+            or not _valid_incarnation(row.source_object_id, row.source_logical_object_id)
+            or any(type(v) is not str or not v for v in (c["reference"], row.controller))
+            or row.event_kind != "creature.attacks" or row.once is not False
+            or row.stack_template != {"label": MONARCH_LABEL} or row.label != MONARCH_LABEL
+            or type(row.created_turn_sequence) is not int or row.created_turn_sequence < 0
+            or type(row.expires_turn_sequence) is not int or row.created_turn_sequence != row.expires_turn_sequence
+            or list(row.referred_object_ids) != [c["object_id"]]):
+        raise ValueError("The monarch attack watch requires one creature incarnation and this turn")
+
+
+def _attack_grant():
+    return {"op": CHARACTERISTIC_OPERATION, MONARCH_GRANT_FIELD: 1}
+
+
+def validate_monarch_attack_item(row, item):
+    validate_monarch_attack_watch(row)
+    ctx = item.context
+    if (item.targets or ctx.get("dynamic_effects") != [_attack_grant()]
+            or type(ctx["dynamic_effects"][0][MONARCH_GRANT_FIELD]) is not int
+            or ctx.get("card") != row.condition["reference"]
+            or any(type(ctx.get(k)) is not str or not ctx[k] for k in ("event_id", "defender"))
+            or ctx["defender"] != ctx.get("declared_monarch")):
+        raise ValueError("Delayed grant must match the declared creature and monarch")
+
+
+def collect_monarch_attacks(host, event, members, monarch, pending):
+    from ..trigger_processing import TriggerProcessingOwner
+    from .attack_batches import attacks_current_monarch
+
+    if monarch is None or not any(row.active and MONARCH_ATTACK_FIELD in row.condition
+                                  for row in host.state.delayed_triggers):
+        return
+    owner = TriggerProcessingOwner(host)
+    declared = {(card.object_id, card.logical_object_id, card.reference)
+                for card, recipient in members if attacks_current_monarch(recipient, monarch)}
+    for row in owner._active_delays():
+        c = row.condition
+        if MONARCH_ATTACK_FIELD not in c or row.created_turn_sequence != host.state.turn_sequence:
+            continue
+        validate_monarch_attack_watch(row)
+        if (c["object_id"], c["logical_object_id"], c["reference"]) not in declared:
+            continue
+        item = owner.materialize_delayed_trigger(row)
+        item.context.update(event_id=event.transition_id, card=c["reference"], defender=monarch,
+                            declared_monarch=monarch, dynamic_effects=[_attack_grant()])
+        validate_monarch_attack_item(row, item)
+        pending.append(item)
+
+
+def apply_monarch_attack_grant(host, effect, *, actor, reason):
+    from ..continuous_effect_model import ContinuousOperation, Layer
+    from ..continuous_effect_state import (
+        ResolutionContinuousComponent, ResolutionEffectSource, create_resolution_continuous_effect_components,
+    )
+    from ..trigger_processing import DelayedTriggerOrigin
+
+    item, origin = DelayedTriggerOrigin.resolve_parent(host, effect, require_runtime=True)
+    raw = {k: v for k, v in effect.items() if k not in {"reason", "_runtime_source"}}
+    if (origin is None or origin.kind != "ability" or origin.controller != actor
+            or type(raw.get(MONARCH_GRANT_FIELD)) is not int or raw != _attack_grant()
+            or "delayed_trigger_ref" not in item.context):
+        raise GameRuleError("The attacking creature needs its delayed declaration receipt")
+    row = next(r for r in host.state.delayed_triggers if r.ref == item.context["delayed_trigger_ref"])
+    validate_monarch_attack_item(row, item)
+    c = row.condition
+    card = host.state.cards.get(c["object_id"])
+    if (card is None or card.zone != "battlefield" or card.phased_out
+            or card.logical_object_id != c["logical_object_id"] or card.ref != c["reference"]):
+        return []
+    component = ResolutionContinuousComponent(Layer.ABILITY, "6", (
+        ContinuousOperation("add_ability", "Double Strike"), ContinuousOperation("add_ability", "Trample"),
+    ))
+    create_resolution_continuous_effect_components(
+        host, source=ResolutionEffectSource.from_effect(effect), targets=(card,), components=(component,),
+    )
+    host._log(actor, "permanent.keyword", MONARCH_LABEL, {"object": card.ref, "reason": reason},
+              changed_objects=[card.object_id])
+    return [card.ref]

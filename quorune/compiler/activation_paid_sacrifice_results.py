@@ -366,6 +366,9 @@ def compile_activation_result(ability, *, source_name, text, compile_fixed, publ
             amount = ScalarEffectAmountSpec(ScalarAmountOrigin.TARGET, characteristic="mana_value")
             return ("destroy-target-source-power-v1", (*move[1], {**pump[1][0], "power": amount.to_dict()}),
                     move[2], tuple(dict.fromkeys((*move[3], *pump[3], SCALAR_AMOUNT_MECHANIC))))
+    from .monarch_templates import activated_sacrifice_return_monarch
+    if result := activated_sacrifice_return_monarch(ability, text, public_timing=public_timing):
+        return result
     if graveyard_result := graveyard_counter_batch(ability, text, public_timing):
         return graveyard_result
     if early := _early_activation_result(ability, text, source_name=source_name, public_timing=public_timing):
@@ -718,6 +721,14 @@ def activation_result_dependency_gate(**scope):
     """Resolve explicit activation result gates that inspect the original price."""
     from .target_player_sequences import compared_opponent_gate
 
+    from ..rules.sacrifice_return_monarch import CAPABILITY, MECHANIC, OP, node_capabilities
+    if MECHANIC in scope["mechanics"] or any(row.get("op") == OP for row in scope["effects"]):
+        required = node_capabilities(**{k: scope[k] for k in (
+            "effects", "target_schema", "mechanics", "active_zone", "cost_schema")})
+        if not required:
+            return DependencyGate(blockers=(f"capability:{CAPABILITY}",))
+        return explicit_capabilities_gate(required, capability_registry=scope["capability_registry"],
+                                          capability_profile=scope["capability_profile"])
     if compared := compared_opponent_gate(**scope):
         return compared
     from ..rules.fate_sweep import FIELD, DEPENDENCIES, validate_pair, price_matches

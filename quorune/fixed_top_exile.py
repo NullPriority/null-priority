@@ -46,6 +46,7 @@ from .rules.blocked_damage_cast import OFFER_SCOPE as DAMAGE_WINDOW_CAST_SCOPE
 TYPE_GRANT_SCOPE = "top_exile_one_per_type"
 TYPE_GRANT_MECHANIC = "top-exile-one-per-type"
 TYPE_GRANT_CAPABILITY = "zone.exile.turn_one_per_nonland_type"
+FREE_SUBSET_TO_HAND = "free_spell_subset_remainder_to_hand"
 ANNOUNCED_SUBSET = "announced_instant_sorcery_subset"
 DISTINCT_LANDS_PREFIX = "opponent_prefix_distinct_lands_one_spell"
 DISTINCT_LANDS_MECHANIC = "opponent-top-distinct-lands-one-spell"
@@ -68,13 +69,18 @@ def distinct_lands_prefix(*, player="$controller", supplier="$target.0", count=N
     return instruction
 
 
+def free_subset_to_hand(player="$controller"):
+    return {"op": FIXED_TOP_EXILE_OPERATION, "schema_version": 1, "scope": FREE_SUBSET_TO_HAND,
+            "player": player, "count": 4}
+
+
 def announced_spell_subset(player="$controller", count="$x"):
     return {"op": FIXED_TOP_EXILE_OPERATION, "schema_version": 1, "scope": ANNOUNCED_SUBSET,
             "player": player, "count": count}
 
 
 OWN_LIBRARY_EXILE_SCOPES = frozenset({
-    CHOSEN_IMPULSE_SCOPE, RESOLVING_TOP_PLAY_SCOPE, DAMAGE_WINDOW_CAST_SCOPE, TYPE_GRANT_SCOPE,
+    CHOSEN_IMPULSE_SCOPE, RESOLVING_TOP_PLAY_SCOPE, DAMAGE_WINDOW_CAST_SCOPE, TYPE_GRANT_SCOPE, FREE_SUBSET_TO_HAND,
 })
 
 
@@ -179,6 +185,13 @@ def validate_fixed_top_exile(effect, *, resolved=False):
         if type(effect.get(MARKER_FIELD)) is not int or dict(effect) != expected:
             raise ValueError("The d20 exile instruction changed")
         return CAST_SCOPE
+    if isinstance(effect, Mapping) and effect.get("scope") == FREE_SUBSET_TO_HAND:
+        player = effect.get("player")
+        if (not (_seat(player) if resolved else player == "$controller")
+                or type(effect.get("count")) is not int or type(effect.get("schema_version")) is not int
+                or dict(effect) != free_subset_to_hand(player)):
+            raise ValueError("The resolving spell subset needs its exact four-card controller instruction")
+        return FREE_SUBSET_TO_HAND
     if isinstance(effect, Mapping) and effect.get("scope") == ANNOUNCED_SUBSET:
         expected = announced_spell_subset()
         if resolved:

@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from ..source_sacrifice_model import (
     CAST_PARTICIPANT_SACRIFICE_DRAW_VERSION, FORMER_ATTACHMENT_SACRIFICE_VERSION,
     ESCAPE_ENTRY_SACRIFICE_VERSION, sacrifice_unless_escaped_effect,
+    SACRIFICE_FREE_SUBSET_VERSION,
     PAID_ENTRY_SACRIFICE_VERSION, SACRIFICE_TOKEN_CAPABILITY, SACRIFICE_TOKEN_VERSION,
     sacrifice_for_spirits_effect, sacrifice_spirit_group,
     REFLEXIVE_SEARCH_SACRIFICE_VERSION, SOURCE_SACRIFICE_FIELD, SOURCE_SACRIFICE_MECHANIC,
@@ -132,6 +133,10 @@ def fixed_source_sacrifice_runtime_dependencies(program):
             for child in value:
                 visit(child)
     visit((program.effects, program.handlers))
+    if SACRIFICE_FREE_SUBSET_VERSION in versions:
+        from .counter_threshold_reset import require_sacrifice_subset
+
+        required.update(require_sacrifice_subset(program))
     if SACRIFICE_TOKEN_VERSION in versions or SACRIFICE_TOKEN_CAPABILITY in getattr(program, "capability_dependencies", ()):
         required.update(_check_sacrifice_token_program(program))
     if required and program.active_zone != 'battlefield':
@@ -178,6 +183,7 @@ def is_closed_fixed_source_sacrifice_program(program):
         target_schema=program.target_schema, mechanic_ids=program.coverage)
     if required and program.effects[0].get(SOURCE_SACRIFICE_FIELD) in {
         CAST_PARTICIPANT_SACRIFICE_DRAW_VERSION, REFLEXIVE_SEARCH_SACRIFICE_VERSION, SACRIFICE_TOKEN_VERSION,
+        SACRIFICE_FREE_SUBSET_VERSION,
     }:
         try:
             fixed_source_sacrifice_runtime_dependencies(program)

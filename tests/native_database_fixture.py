@@ -39,6 +39,7 @@ def native_database_setup(
     *,
     filename: str,
     sources: tuple[str, ...],
+    original: tuple[str, str, str] | None = None,
     deck_name: str | None = None,
     commander: str = "Isamaru, Hound of Konda",
     land: str = "Plains",
@@ -58,10 +59,18 @@ def native_database_setup(
         if cleanup_temporary:
             cls.addClassCleanup(cls.temporary.cleanup)
         path = Path(cls.temporary.name) / filename
-        build_fixture_database(
-            [ROOT / "tests/fixtures" / name for name in sources],
-            path,
-        )
+        inputs = [ROOT / "tests/fixtures" / name for name in sources]
+        if original is not None:
+            from fixture_db_support import verified_original_fixture
+
+            filename_in_sources, card_name, oracle_id = original
+            if sources.count(filename_in_sources) != 1:
+                raise ValueError("Expected one compact source for the verified card")
+            index = sources.index(filename_in_sources)
+            inputs[index], _ = verified_original_fixture(
+                inputs[index], path.parent, card_name, oracle_id, keep_support=True,
+            )
+        build_fixture_database(inputs, path)
         finish_native_database(
             cls, path, deck_name=deck_name, commander=commander,
             land=land, land_count=land_count, registry=registry,
@@ -75,6 +84,7 @@ def bound_native_database_setup(
     *,
     filename: str,
     sources: tuple[str, ...],
+    original: tuple[str, str, str] | None = None,
     deck_name: str,
     land_count: int = 30,
     cleanup_temporary: bool = False,
@@ -82,7 +92,7 @@ def bound_native_database_setup(
 ) -> classmethod:
     """Build a native fixture with the shared Generic Bound commander and land."""
     return native_database_setup(
-        filename=filename, sources=sources, deck_name=deck_name,
+        filename=filename, sources=sources, deck_name=deck_name, original=original,
         commander="Generic Bound Commander", land="Generic Bound Plains",
         land_count=land_count, cleanup_temporary=cleanup_temporary,
         cleanup_database=cleanup_database,

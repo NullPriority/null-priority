@@ -12,7 +12,7 @@ from .fixed_top_exile import (CHOSEN_IMPULSE_SCOPES, OPPONENT_CHOSEN_IMPULSE_SCO
     ANNOUNCED_OPPONENT_FREE_PLAY_SCOPE, DAMAGE_WINDOW_CAST_SCOPE, RESOLVING_TOP_PLAY_SCOPE,
     RESOLVING_TOP_PLAY_SCOPES, fixed_top_exile_result_rows, validate_fixed_top_exile)
 from .fixed_top_exile import (
-    ANNOUNCED_SUBSET, DISTINCT_LANDS_CAPABILITY, DISTINCT_LANDS_PREFIX, announced_spell_subset, distinct_lands_prefix,
+    FREE_SUBSET_TO_HAND, ANNOUNCED_SUBSET, DISTINCT_LANDS_CAPABILITY, DISTINCT_LANDS_PREFIX, announced_spell_subset, distinct_lands_prefix,
 )
 from .land_exile_source_return_model import LAND_EXILE_RETURN_SCOPE
 from .rules.bargain_search import was_search_spell_bargained
@@ -48,20 +48,51 @@ def _prefix_member(identity):
     return discover_options_fingerprint((identity.to_dict(),))
 
 
-def bind_distinct_land_prefix(host, item, instruction):
-    """Lock one resolution-time count and the expected arrivals, without publishing library refs."""
+def require_subset_trigger(host, item, actor):
+    from .counter_transition_model import COUNTER_TRANSITION_EVENT
+    from .rules.counter_threshold_reset import require_sacrifice_subset
+
+    program = host.semantics.get(item.semantic_key) if item and item.semantic_key else None
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or item.kind not in {"triggered_ability", "triggered_ability_copy"}
+            or item.controller != actor or item.context.get("currently_resolving") is not True
+            or item.context.get("event") != COUNTER_TRANSITION_EVENT
+            or item.context.get("counter") != "plan" or not item.context.get("card_object_identity")
+            or type(item.context.get("before")) is not int or type(item.context.get("after")) is not int
+            or not 0 <= item.context["before"] < 6 <= item.context["after"]):
+        raise GameRuleError("The resolving subset requires the original plan counter crossing")
+    required = require_sacrifice_subset(program)
+    if not set(required) <= set(program.capability_dependencies):
+        raise GameRuleError("The resolving subset lost a required authority")
+
+
+def bind_sacrificed_subset(host, item, actor):
+    from .fixed_top_exile import free_subset_to_hand
+
+    require_subset_trigger(host, item, actor)
+    if FREE_SUBSET_TO_HAND in item.context:
+        raise GameRuleError("The resolving trigger already paid its source sacrifice")
+    instruction = free_subset_to_hand(actor)
+    members = _library_arrivals(host, actor, instruction["count"])
+    item.context[FREE_SUBSET_TO_HAND] = {"stack": item.ref, "remaining": members}
+    return instruction
+
+
+def _subset_members(host, item, actor):
+    require_subset_trigger(host, item, actor)
+    receipt = item.context.get(FREE_SUBSET_TO_HAND)
+    if (not isinstance(receipt, dict) or set(receipt) != {"stack", "remaining"} or receipt["stack"] != item.ref
+            or not isinstance(receipt["remaining"], list) or len(receipt["remaining"]) > 4
+            or not all(isinstance(member, str) for member in receipt["remaining"])
+            or len(set(receipt["remaining"])) != len(receipt["remaining"])):
+        raise GameRuleError("A resolving spell subset lost its original captured library tops")
+    return receipt["remaining"]
+
+
+def _library_arrivals(host, supplier, count):
     from .discover_model import discover_zone_counter
-    from .dynamic_characteristics import query_characteristic_count
-    from .rules.distinct_land_entry import controlled_distinct_lands_at_least
     from .rules.library_selection import LibrarySelectionObjectIdentity
 
-    if (validate_fixed_top_exile(instruction) != DISTINCT_LANDS_PREFIX
-            or len(item.targets) != 1 or DISTINCT_LANDS_PREFIX in item.context):
-        raise GameRuleError("The fixed opponent prefix requires a fresh activation")
-    supplier, = item.targets
-    _require_prefix_activation(host, item, item.controller, supplier)
-    count = query_characteristic_count(host, item, controlled_distinct_lands_at_least(1).quantity)
-    bound = distinct_lands_prefix(player=item.controller, supplier=supplier, count=count)
     library = host.state.players[supplier].zones["library"]
     members = []
     for key in reversed(library[-count:] if count else ()):
@@ -71,6 +102,22 @@ def bind_distinct_land_prefix(host, item, instruction):
         arrival = LibrarySelectionObjectIdentity(card.object_id,
             f"{card.object_id}@{discover_zone_counter(card) + 1}", card.ref)
         members.append(_prefix_member(arrival))
+    return members
+
+
+def bind_distinct_land_prefix(host, item, instruction):
+    """Lock one resolution-time count and the expected arrivals, without publishing library refs."""
+    from .dynamic_characteristics import query_characteristic_count
+    from .rules.distinct_land_entry import controlled_distinct_lands_at_least
+
+    if (validate_fixed_top_exile(instruction) != DISTINCT_LANDS_PREFIX
+            or len(item.targets) != 1 or DISTINCT_LANDS_PREFIX in item.context):
+        raise GameRuleError("The fixed opponent prefix requires a fresh activation")
+    supplier, = item.targets
+    _require_prefix_activation(host, item, item.controller, supplier)
+    count = query_characteristic_count(host, item, controlled_distinct_lands_at_least(1).quantity)
+    bound = distinct_lands_prefix(player=item.controller, supplier=supplier, count=count)
+    members = _library_arrivals(host, supplier, count)
     item.context[DISTINCT_LANDS_PREFIX] = {
         "stack": item.ref, "instruction": dict(bound), "members": members, "cast": None,
     }
@@ -105,6 +152,10 @@ def resolving_exile_library_refs(host, *, actor, effect):
         scope = validate_fixed_top_exile(effect, resolved=True)
         if effect["player"] != actor:
             raise StateInvariantError("The fixed top exile controller changed")
+        if scope == FREE_SUBSET_TO_HAND:
+            item = host.state.stack[-1] if host.state.stack else None
+            if _subset_members(host, item, actor) != _library_arrivals(host, actor, effect["count"]):
+                raise GameRuleError("The paid trigger lost its captured library prefix")
         if scope == DISTINCT_LANDS_PREFIX:
             item = host.state.stack[-1] if host.state.stack else None
             require_prefix_receipt(host, item, actor, effect["supplier"], instruction=effect)
@@ -289,6 +340,12 @@ def _discover_cast_option_pairs(host,*,item,actor,effect):
     if item is None:return ()
     progress = ExileCastProgress.from_dict(effect['progress'])
     require_discover_resolution(host, actor=actor, stack_ref=item.ref, progress=progress)
+    if FREE_SUBSET_TO_HAND in item.context:
+        members = _subset_members(host, item, actor)
+        if (progress.fixed_top_payment != "free" or progress.candidate is None
+                or progress.copy_parent_ref is not None or tuple(progress.exiled) != (progress.candidate,)
+                or progress.supplier != actor or _prefix_member(progress.candidate) not in members):
+            raise GameRuleError("The chosen spell was not among the remaining exiled cards")
     prefix_bound = DISTINCT_LANDS_PREFIX in item.context
     if prefix_bound:
         receipt = require_prefix_receipt(host, item, actor, progress.supplier)
@@ -319,6 +376,15 @@ def _discover_cast_option_pairs(host,*,item,actor,effect):
                     for row in rows)):
                 raise GameRuleError("The selected spell is outside the remaining d20 exile set")
 
+        from .rules.concealed_linked_cast import CAPABILITY, authorized
+
+        program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+        if program is not None and CAPABILITY in program.capability_dependencies:
+            if (progress.fixed_top_payment != "free" or not authorized(host, item, actor, card)):
+                raise GameRuleError("The selected card is outside this private link")
+            return _fixed_top_cast_option_pairs(
+                host, actor=actor, card=card, progress=progress, authorized_face_down=True, concealed=True,
+            )
         hideaway = progress.fixed_top_payment == "free" and authorized_hideaway_exile(
             host, item=item, actor=actor, card=card,
         )
@@ -393,6 +459,10 @@ def fixed_top_exile_cast_options(host, *, item, actor, effect):
     if instruction["player"] != actor:
         raise GameRuleError("Fixed top exile casting controller changed")
     scope = instruction["scope"]
+    if scope == FREE_SUBSET_TO_HAND or FREE_SUBSET_TO_HAND in item.context:
+        if (scope != FREE_SUBSET_TO_HAND
+                or _subset_members(host, item, actor) != [_prefix_member(identity) for _, identity in rows]):
+            raise GameRuleError("The free cast offer changed its linked exile group")
     if scope == DISTINCT_LANDS_PREFIX or DISTINCT_LANDS_PREFIX in item.context:
         if scope != DISTINCT_LANDS_PREFIX:
             raise GameRuleError("The opponent prefix cannot use a different casting permission")
@@ -486,13 +556,18 @@ def copy_producer(card):
 
 
 @characteristic_read_method
-def _fixed_top_cast_option_pairs(host, *, actor, card, progress, authorized_face_down=False, limit=None, spells_only=False):
+def _fixed_top_cast_option_pairs(host, *, actor, card, progress, authorized_face_down=False, limit=None, spells_only=False, concealed=False):
     if card.face_down and not authorized_face_down:
         return ()
     prefix = (f"{copy_producer(card)}:{card.ref}:" if progress.copy_parent_ref is not None
               else f"fixed-top:{progress.fixed_top_payment}:{card.ref}:")
     pairs = []
     for method, face in offered_cast_methods(host, card):
+        if concealed:
+            from .rules.concealed_linked_cast import eligible_face
+
+            if method is not None or not eligible_face(host, card, face, actor=actor):
+                continue
         if limit is not None or spells_only:
             from .public_quantity_reductions import public_mana_value
 
@@ -564,8 +639,11 @@ def execute_discover_cast(host,intent):
     from contextlib import nullcontext
     from .rules.hideaway_play import authorized_hideaway_exile
 
+    from .rules.concealed_linked_cast import authorized
+
     reveal = (card.face_down and intent.progress.fixed_top_payment == "free"
-              and authorized_hideaway_exile(host, item=item, actor=intent.actor, card=card))
+              and (authorized_hideaway_exile(host, item=item, actor=intent.actor, card=card)
+                   or authorized(host, item, intent.actor, card)))
     from .semantic_choices.energy_entry import scan_price
     from .energy_payment import execute_energy_payment
     price = scan_price(host, item, intent.actor, option) if producer == "exile-until-nonland" else ()
@@ -585,6 +663,8 @@ def execute_discover_cast(host,intent):
     if spell is None:
         raise StateInvariantError('The Discover choice created no spell')
     if intent.progress.fixed_top_payment == "free":
+        if FREE_SUBSET_TO_HAND in item.context:
+            _subset_members(host, item, intent.actor).remove(_prefix_member(intent.progress.candidate))
         if DISTINCT_LANDS_PREFIX in item.context:
             item.context[DISTINCT_LANDS_PREFIX]["cast"] = _prefix_member(intent.progress.candidate)
         if "wand_of_wonder_result" in item.context:

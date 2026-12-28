@@ -13,6 +13,41 @@ from .node_capability_shapes import fixed_source_characteristics_node_capabiliti
 from .fixed_stat_multipliers import fixed_stat_multiplier_node_capabilities, is_fixed_stat_multiplier
 
 
+SOURCE_ATTACK_COUNTER_TEMPLATE = "source-attack-counter-keyword-v1"
+
+
+def source_attack_counter_dependencies(effects, target_schema, mechanics):
+    from .node_capability_shapes import fixed_source_effect_sequence_node_capabilities
+
+    required = fixed_source_effect_sequence_node_capabilities(
+        effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+    )
+    if (not required or len(effects) != 2 or effects[0]["counter"] != "+1/+1"
+            or effects[0]["amount"] != 1 or effects[1].get("keyword") != "Indestructible"):
+        return ()
+    return (*required, "trigger.event.normalized_self_attack", "counter.producer.fixed_event_trigger",
+            "trigger.placement.apnap", "trigger.effect.fixed_event", "permanent.indestructible.ordinary")
+
+
+def source_attack_counter_runtime_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..replacement.immutable import thaw_value
+
+    marked = (getattr(program, "provenance", None) or {}).get("template_id") == SOURCE_ATTACK_COUNTER_TEMPLATE
+    if not marked and (program.event != "creature.attacks" or len(program.effects) != 2
+                       or program.effects[0].get("card") != "$source.zone_object"
+                       or program.effects[0].get("op") != "place_counters"
+                       or program.effects[1].get("keyword") != "Indestructible"):
+        return ()
+    required = source_attack_counter_dependencies(program.effects, program.target_schema, program.coverage)
+    if (not required or (program.event, program.active_zone) != ("creature.attacks", "battlefield")
+            or not program.ability_id.startswith("trigger:") or program.handlers or program.cost_schema is not None
+            or program.trigger_limit is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+            or thaw_value(program.event_condition) != {"field": "card", "op": "eq", "value": "$source.ref"}):
+        raise ValueError("A source attack grant requires its original counter, keyword and declaration")
+    return required
+
+
 PLAYER_ATTACK_MODE_TEMPLATE = "sole-player-attack-modes-v1"
 PLAYER_ATTACK_MODE_COVERAGE = "sole_player_attack_modes"
 _ATTACK_RESTRICTION_VERSION = "sole_player_attack_restriction_version"

@@ -1,4 +1,4 @@
-"""A completed connive can offer a Robot or place mandatory counters on controlled Villains."""
+"""Controlled creature connive triggers use the committed event and original recipients."""
 from ..native_rules import native
 native_controlled_creature_connive_payment = native.native_controlled_creature_connive_payment
 from .dependency_validators import require_exact_trigger_effects
@@ -15,6 +15,24 @@ VILLAIN_DEPENDENCIES = (
     VILLAIN_CAPABILITY, "hand.connive.fixed_count", "trigger.effect.fixed_event", "trigger.placement.apnap",
     "counter.producer.fixed_permanent_set_effect",
 )
+
+
+PLAN_CAPABILITY = "trigger.connive.plan_counter_and_sixth_sacrifice_exile_four_free_cast"
+PLAN_TEMPLATE = "controlled-creature-connive-counter-object-and-source-v1"
+PLAN_DEPENDENCIES = (
+    PLAN_CAPABILITY, "hand.connive.fixed_count", "trigger.effect.fixed_event", "trigger.placement.apnap",
+    "counter.producer.fixed_effect", "counter.producer.fixed_event_object", "counter.producer.fixed_event_trigger",
+    "counter.placement.quantity_replacement", "resolution.effect_sequence.fixed_clauses",
+)
+
+
+def plan_counter_effects():
+    from ..event_counter_reference import EVENT_COUNTER_OBJECT
+
+    return (
+        {"op": "place_counters", "card": EVENT_COUNTER_OBJECT, "counter": "+1/+1", "amount": 1, "source": "$source"},
+        {"op": "place_counters", "card": "$source.zone_object", "counter": "plan", "amount": 1, "source": "$source"},
+    )
 
 
 def villain_counter_effect():
@@ -46,6 +64,17 @@ def runtime_dependencies(program):
     from .effect_shape_walkers import contains_nested_key
     declared = set(getattr(program, "capability_dependencies", ()))
     template = (getattr(program, "provenance", None) or {}).get("template_id")
+    if PLAN_CAPABILITY in declared or template == PLAN_TEMPLATE:
+        require_exact_trigger_effects(
+            program, "permanent.connives", condition(), plan_counter_effects(),
+            "A plan requires the original creature connive and two independent counter placements",
+        )
+        if (template != PLAN_TEMPLATE or {CAPABILITY, VILLAIN_CAPABILITY} & declared
+                or {"one_or_more_event_batch", "intervening_condition"}.intersection(program.coverage)
+                or program.event_condition["all"][1]["value"] is not True
+                or any(type(effect["amount"]) is not int for effect in program.effects)):
+            raise ValueError("The creature and plan placements require one complete ungrouped connive")
+        return PLAN_DEPENDENCIES
     if not ({CAPABILITY, VILLAIN_CAPABILITY} & declared or program.event == "permanent.connives"
             or template == VILLAIN_TEMPLATE or contains_nested_key(program.event_condition, "conniver_is_creature")):
         return ()

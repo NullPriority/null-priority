@@ -1218,6 +1218,12 @@ def _bind_referenced_resolution_results(host, bind_combat_damaged_player_metric,
 
 
 def _bound_recipient_has_left(host, item, raw_effect, effect):
+    if effect.get("op") == "lose_life" and raw_effect.get("player") == "$context.defender":
+        from ..attack_batch_model import DIRECT_PLAYER_ATTACK_EVENT
+
+        recipient = host.state.players.get(effect.get("player"))
+        if item.context.get("event") == DIRECT_PLAYER_ATTACK_EVENT and recipient is not None and not recipient.in_game:
+            return True
     if (effect.get("op") == "discard_whole_hands"
             and tuple(raw_effect.get("players", ())) == ("$context.target",)):
         recipient, = effect["players"]

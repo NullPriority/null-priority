@@ -264,6 +264,47 @@ def setup_pinned_db_path_cls(cls: Any) -> None:
     cls.pinned_db = resolve_pinned_card_db()
 
 
+def verified_original_fixture(
+    compact: Path, folder: Path, name: str, oracle_id: str, *, keep_support: bool = False,
+) -> tuple[Path, dict]:
+    """Use the configured catalog for gameplay and keep the compact row as an independent control."""
+    import os
+    from scripts.build_test_database import export_fixture
+    from scripts.compact_ci_dependencies import read_card_fixture
+
+    data = read_card_fixture(compact)
+    if data.get("schema_version") != 1:
+        raise ValueError(f"Unsupported original fixture: {compact}")
+    card, = [c for c in data["cards"] if c["oracle_id"] == oracle_id or c["name"] == name]
+    if (card["oracle_id"], card["name"]) != (oracle_id, name):
+        raise ValueError(f"Unexpected compact identity for {name}")
+    rulings = [r for r in data.get("rulings", ()) if r["oracle_id"] == oracle_id]
+    expected = {"schema_version": 1, "cards": [card], "rulings": rulings}
+    selected = folder / f"original-{oracle_id}.json"
+    pinned = os.environ.get("QUORUNE_PINNED_CARD_DB")
+    if pinned is None and "QUORUNE_PINNED_ORACLE_SHA256" not in os.environ:
+        if keep_support:
+            return compact, expected
+        selected.write_text(json.dumps(expected), encoding="utf-8")
+        return selected, expected
+    if not pinned or not Path(pinned).is_absolute() or not Path(pinned).is_file():
+        raise ValueError("A pinned fixture requires an absolute catalog file")
+    export_fixture(Path(pinned), selected, deck_paths=[], extra_names=[name])
+    actual = read_card_fixture(selected)
+    if (actual.get("schema_version") != 1 or actual["cards"] != expected["cards"]
+            or actual["rulings"] != expected["rulings"]):
+        raise ValueError(f"Pinned card or rulings differ from {compact.name} for {name}")
+    if not keep_support:
+        return selected, expected
+
+    # Preserve the rest of this fixture without ever merging two copies of the primary.
+    combined = folder / f"with-support-{oracle_id}.json"
+    data["cards"] = [actual["cards"][0] if c["oracle_id"] == oracle_id else c for c in data["cards"]]
+    data["rulings"] = [r for r in data.get("rulings", ()) if r["oracle_id"] != oracle_id] + actual["rulings"]
+    combined.write_text(json.dumps(data), encoding="utf-8")
+    return combined, expected
+
+
 def write_fixture_card_subset(
     fixtures_dir: str | Path,
     folder: str | Path,

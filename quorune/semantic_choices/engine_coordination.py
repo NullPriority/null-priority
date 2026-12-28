@@ -44,6 +44,135 @@ from .untargeted_distribution import (
 )
 
 
+def _require_trigger_result(host, item, instruction, effect, continuation):
+    from ..semantic_runtime.values import resolve_semantic_value
+    from ..replacement.immutable import immutable_fingerprint
+
+    op = instruction["op"]
+    if op == "offer_optional_counter_placement":
+        from ..counter_placement_events import bind_placement_copy
+
+        expected = bind_placement_copy(host, item, instruction)
+    elif op == "connive":
+        from ..rules.connive_type_facts import ACTIVE, validate
+        from .connive import _validate
+
+        spec, retained, stage = _validate(effect, effect.get("player"))
+        if (not item.targets or retained.ref != item.targets[0] or spec.to_dict() != instruction["spec"]
+                or (continuation is not None and continuation.semantic_frame.pending_choice_id is not None
+                    and stage != "choose_discard")):
+            raise SemanticChoiceError("Connive lost its targeted instruction")
+        if ACTIVE in item.context:
+            snapshot = validate(item.context[ACTIVE])
+            if any(snapshot[k] != v for k, v in retained.to_dict().items()):
+                raise SemanticChoiceError("Connive lost its committed object")
+        elif stage == "choose_discard":
+            live = host.state.cards.get(retained.object_id)
+            if (live is None or live.ref != retained.ref or live.logical_object_id != retained.logical_object_id
+                    or live.controller != retained.controller):
+                raise SemanticChoiceError("Connive lost its original recipient")
+        return
+    else:
+        expected = resolve_semantic_value(host, thaw_value(instruction), item)
+    if expected is None or immutable_fingerprint(expected) != immutable_fingerprint(effect):
+        raise SemanticChoiceError("Choice lost its original triggered result")
+
+
+def _require_trigger_choice(host, item, original, effect, handler, registry, continuation):
+    from .registry import require_linked_choice_owner, trigger_choice_factory
+
+    if not original or len(original) > 2:
+        return False
+    instruction = original[-1]
+    owner = trigger_choice_factory(instruction, instructions=original)
+    if owner is None:
+        return False
+    op = instruction["op"]
+    if op != "connive" and len(original) != 1:
+        return False
+    from ..card_programs.binding import default_semantic_handler_registry
+    from . import defaults
+
+    if (op != effect.get("op") or default_semantic_handler_registry().describe(op) is not None
+            or not host.semantic_program_is_current_trusted(host.semantics.get(item.semantic_key))):
+        raise SemanticChoiceError("Triggered choice lost its original owner")
+    require_linked_choice_owner(registry, effect, handler, expected=owner)
+    current = defaults.default_semantic_choice_registry()
+    if current is not registry:
+        require_linked_choice_owner(current, effect, current.handler_for_operation(op), expected=owner)
+    if continuation is not None:
+        frame = continuation.semantic_frame
+        if (op in ("offer_optional_effect", "offer_optional_counter_placement") and frame.instruction_pointer != 0):
+            raise SemanticChoiceError("Triggered choice moved to another instruction")
+        if op == "connive" and effect.get("_connive_stage") == "choose_discard" and frame.instruction_pointer != 2:
+            raise SemanticChoiceError("Connive discard moved to another instruction")
+        if (continuation.handler_id != handler.handler_id or type(continuation.handler_version) is not int
+                or continuation.handler_version != handler.schema_version or continuation.remaining):
+            raise SemanticChoiceError("Triggered choice continuation changed")
+    try:
+        _require_trigger_result(host, item, instruction, effect, continuation)
+    except (TypeError, ValueError, KeyError) as exc:
+        raise SemanticChoiceError(str(exc)) from exc
+    return True
+
+
+def require_saved_trigger_choice(
+    host, item, continuation, actor, *, registry=None, handler=None, saved=None, suspended=None,
+):
+    if registry is None:
+        registry = default_semantic_choice_registry()
+    effect = continuation.effect
+    original = getattr(host.semantics.get(item.semantic_key), "effects", ())
+    if not original or len(original) > 2:
+        return
+    from .registry import trigger_choice_factory
+
+    if not trigger_choice_factory(original[-1], instructions=original):
+        return
+    if handler is None:
+        handler = registry.handler_for_operation(effect["op"])
+    if _require_trigger_choice(host, item, original, effect, handler, registry, continuation):
+        if actor != effect.get("player", item.controller):
+            raise SemanticChoiceError("Saved trigger choice actor changed")
+        if saved is not None and saved["kind"] == "prepared_semantic_request":
+            from ..replacement.immutable import immutable_fingerprint
+
+            # Rebuild the discard request from the already drawn hand, never the draw.
+            request_effect = effect
+            if effect["op"] == "connive":
+                from .connive import _phase
+
+                if effect.get("_connive_stage") != "choose_discard":
+                    raise SemanticChoiceError("Connive lost the pending discard")
+                request_effect = _phase(effect, "discard")
+            context = host._semantic_choice_context(item, actor, request_effect)
+            prepared = handler.prepare(request_effect, context)
+            if (prepared.request is None
+                    or immutable_fingerprint(prepared.continuation_effect) != immutable_fingerprint(effect)
+                    or immutable_fingerprint(prepared.request.payload()) != immutable_fingerprint(saved["payload"])):
+                raise SemanticChoiceError("Saved trigger choice no longer matches its offer")
+
+
+def _require_linked_choice_program(host, item, effect, handler, registry, *, continuation=None):
+    program = host.semantics.get(item.semantic_key)
+    original = getattr(program, "effects", ())
+    if _require_trigger_choice(host, item, original, effect, handler, registry, continuation):
+        return
+    from . import defaults
+    from .registry import linked_choice_handler_type, require_linked_choice_owner
+
+    expected = linked_choice_handler_type(original[0]) if len(original) == 1 else None
+    supplied = linked_choice_handler_type(effect)
+    if expected is None and supplied is None:
+        return
+    if supplied is not expected or not host.semantic_program_is_current_trusted(program):
+        raise SemanticChoiceError("Linked choice lost its original program")
+    require_linked_choice_owner(registry, effect, handler, expected=expected)
+    current = defaults.default_semantic_choice_registry()
+    if registry is not current:
+        require_linked_choice_owner(current, effect, current.handler_for_operation(effect["op"]), expected=expected)
+
+
 def _require_round_responder(handler, continuation, decision):
     if getattr(handler, "requires_round_responder", False) is not True:
         return
@@ -373,7 +502,11 @@ class SemanticChoiceCoordinationMixin(
             effect = expanded[0]
             if len(expanded) > 1:
                 remaining = (*expanded[1:], *remaining)
-        handler = registry.handler_for_operation(str(effect.get("op") or ""))
+        try:
+            handler = registry.handler_for_operation(str(effect.get("op") or ""))
+            _require_linked_choice_program(self, item, effect, handler, registry)
+        except SemanticChoiceError as exc:
+            raise GameRuleError(str(exc)) from exc
         seat = payer or (item.controller if uses_private_opponent_library_cast_selection(effect)
                          else str(effect.get("player") or item.controller))
         try:
@@ -521,6 +654,7 @@ class SemanticChoiceCoordinationMixin(
 
         try:
             item = choice_parent(self, continuation)
+            _require_linked_choice_program(self, item, continuation.effect, handler, registry, continuation=continuation)
         except SemanticChoiceError as exc:
             raise GameRuleError(str(exc)) from exc
         if item.kind == "triggered_ability":

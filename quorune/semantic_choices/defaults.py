@@ -48,7 +48,7 @@ from .stack_counter_name_scan import STACK_COUNTER_NAME_SCAN_HANDLERS
 from .discover_cast import DiscoverCastChoiceHandler
 from .fixed_top_exile import FIXED_TOP_EXILE_HANDLERS
 from .opponent_total_free_cast import OpponentTotalExileOnlyHandler, OpponentTotalFreeCastHandler
-from .hideaway_play import HideawayPlayChoiceHandler
+from .hideaway_play import ConcealedSpellChoiceHandler, HideawayPlayChoiceHandler
 from .exile_until_same_name import REPEATED_LIBRARY_EXILE_HANDLERS
 from .variable_library_selection import VariableLibrarySelectionHandler
 from .public_library_piles import PublicLibraryPilesHandler
@@ -147,6 +147,7 @@ from .fixed_library_selection import (
     FIXED_LIBRARY_SELECTION_CHOICE_HANDLERS,
 )
 from .payments import PAYMENT_CHOICE_HANDLERS
+from .sacrifice_return_monarch import SacrificeReturnMonarchHandler
 from .public_selection import PUBLIC_SELECTION_CHOICE_HANDLERS
 from .creature_parity_exile import CreatureParityExileHandler
 from .scalar import SCALAR_CHOICE_HANDLERS
@@ -271,6 +272,7 @@ _LINKED_SELECTION_HANDLERS = (
 
 
 _SOURCE_RESULT_HANDLERS = (
+    SacrificeReturnMonarchHandler,
     BorgAssimilationChoiceHandler,
     MonarchDamageTapStunHandler,
     OptionalElfCounterUntapHandler,
@@ -365,6 +367,7 @@ def _opening_semantic_choice_handlers():
         *FIXED_TOP_EXILE_HANDLERS,
         OpponentTotalFreeCastHandler(),
         OpponentTotalExileOnlyHandler(),
+        ConcealedSpellChoiceHandler(),
         HideawayPlayChoiceHandler(),
         *REPEATED_LIBRARY_EXILE_HANDLERS,
         VariableLibrarySelectionHandler(),

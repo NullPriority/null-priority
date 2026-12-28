@@ -7,7 +7,7 @@ from ..source_sacrifice_model import (
     CAST_PARTICIPANT_FIELD, ESCAPE_ENTRY_SACRIFICE_VERSION,
     FORMER_ATTACHMENT_SACRIFICE_VERSION, SOURCE_SACRIFICE_FIELD, UNATTACHMENT_SNAPSHOT,
     FixedSourceSacrificeIntent, fixed_source_sacrifice_dependencies,
-    SACRIFICE_TOKEN_VERSION, sacrifice_spirit_group,
+    SACRIFICE_FREE_SUBSET_VERSION, SACRIFICE_TOKEN_VERSION, sacrifice_spirit_group,
 )
 from .context import SemanticNodeError
 from .intents import IntentPlan, MoveObjectsSimultaneouslyIntent
@@ -46,6 +46,7 @@ def lower_fixed_source_sacrifice(effect, context, *, handler_id):
             reflexive_child=FrozenMap(effect[FIELD]) if FIELD in effect else None,
             escape_entry_guard=effect[SOURCE_SACRIFICE_FIELD] == ESCAPE_ENTRY_SACRIFICE_VERSION,
             unless_paid=effect.get("unless_paid"),
+            free_subset=effect[SOURCE_SACRIFICE_FIELD] == SACRIFICE_FREE_SUBSET_VERSION,
             create_spirits=effect[SOURCE_SACRIFICE_FIELD] == SACRIFICE_TOKEN_VERSION)
     except (TypeError, ValueError) as exc:
         raise SemanticNodeError(str(exc)) from exc
@@ -100,13 +101,22 @@ def apply_fixed_source_sacrifice(host, intent):
     if not isinstance(intent, FixedSourceSacrificeIntent):
         raise ValueError('Source sacrifice requires its immutable source intent')
     intent.__post_init__()
+    if intent.free_subset:
+        from ..discover_casting import require_subset_trigger
+
+        trigger = next((row for row in host.state.stack if row.ref == intent.source_stack_ref), None)
+        require_subset_trigger(host, trigger, intent.actor)
+        if (trigger.source_object_id != intent.object_id or trigger.context["card"] != intent.card_ref
+                or trigger.context["card_object_identity"] != intent.logical_object_id):
+            return CommittedQuantityFollowup(())
     if intent.create_spirits and not _require_sacrifice_token_source(host, intent):
         return CommittedQuantityFollowup(())
+    has_reward = intent.create_spirits or intent.free_subset
     card = host.state.cards.get(intent.object_id)
     if (card is None or card.ref != intent.card_ref
             or card.logical_object_id != intent.logical_object_id
             or card.zone != 'battlefield' or card.phased_out or card.controller != intent.actor):
-        return CommittedQuantityFollowup(()) if intent.create_spirits or intent.cast_participant is not None else None
+        return CommittedQuantityFollowup(()) if has_reward or intent.cast_participant is not None else None
     if (intent.escape_entry_guard or intent.unless_paid is not None) and _original_entry_exception(host, intent):
         return None
     from .triggered_token_movement import capture_triggered_token_move_cause, denies_triggered_token_move
@@ -114,8 +124,8 @@ def apply_fixed_source_sacrifice(host, intent):
     item = next((value for value in host.state.stack if value.ref == intent.source_stack_ref), None)
     cause = capture_triggered_token_move_cause(host, item, intent.actor)
     if denies_triggered_token_move(host, card, "graveyard", ZoneTransitionKind.SACRIFICE, cause):
-        return CommittedQuantityFollowup(()) if intent.create_spirits or intent.cast_participant is not None else None
-    if intent.create_spirits:
+        return CommittedQuantityFollowup(()) if has_reward or intent.cast_participant is not None else None
+    if has_reward:
         from ..sacrifice_prohibition_model import sacrifice_is_prohibited
 
         if sacrifice_is_prohibited(host.state, card):
@@ -131,13 +141,17 @@ def apply_fixed_source_sacrifice(host, intent):
         actor=intent.actor, object_refs=(card.ref,), expected_zones=('battlefield',),
         destination='graveyard', reason=intent.reason, transition_kind=ZoneTransitionKind.SACRIFICE,
         controlled_only=True, replacement_selections=intent.replacement_selections, triggered_movement_cause=cause))
-    if intent.create_spirits:
+    if has_reward:
         from ..rules.counted_sacrifice_tokens import committed_sacrifice_count
 
         # A replaced destination still pays the sacrifice. A different or unchanged
         # incarnation cannot contribute on a later trigger for the same death batch.
         if not committed_sacrifice_count(host, ((intent.object_id, intent.logical_object_id),)):
             return CommittedQuantityFollowup(())
+        if intent.free_subset:
+            from ..discover_casting import bind_sacrificed_subset
+
+            return CommittedQuantityFollowup((FrozenMap(bind_sacrificed_subset(host, item, intent.actor)),))
         return CommittedQuantityFollowup((FrozenMap({**sacrifice_spirit_group(), "controller": intent.actor}),))
     if reflexive is not None:
         departed = host.state.cards.get(intent.object_id)

@@ -231,6 +231,7 @@ def _prepare_op_bound_effect(host, item, raw_effect):
     from ..rules.dragon_attack_hand_entry import OPERATION as DRAGON_ATTACK_DRAW, bind as bind_dragon_attack_draw
     from ..rules.saga_treasure_sacrifice import OPERATION as SAGA_TREASURE_SACRIFICE, bind as bind_saga_treasure_sacrifice
     from ..rules.sacrificed_source_inheritance import OPERATION as SACRIFICED_SOURCE, bind as bind_sacrificed_source
+    from ..rules.sacrifice_return_monarch import OP as OWNER_RETURN, bind as bind_owner_return
 
     binding = {
         SORCERER_CLASS_DAMAGE: bind_sorcerer_class_damage,
@@ -250,6 +251,7 @@ def _prepare_op_bound_effect(host, item, raw_effect):
         DRAGON_ATTACK_DRAW: bind_dragon_attack_draw,
         SAGA_TREASURE_SACRIFICE: bind_saga_treasure_sacrifice,
         SACRIFICED_SOURCE: bind_sacrificed_source,
+        OWNER_RETURN: bind_owner_return,
     }.get(raw_effect.get("op"))
     if binding is not None:
         try:
@@ -363,6 +365,11 @@ def _prepare_cast_and_discard_instruction(host, item, raw_effect):
     from ..rules.snow_mana_search_life import FIELD as SNOW_SEARCH_LIFE, bind as bind_snow_search_life
 
     try:
+        if raw_effect.get("op") == "offer_optional_counter_placement":
+            from ..counter_placement_event_model import PLACEMENT_COPY_FIELD
+            if PLACEMENT_COPY_FIELD in (raw_effect.get("effect") or {}):
+                from ..counter_placement_events import bind_placement_copy
+                return True, bind_placement_copy(host, item, raw_effect)
         if "source_time_reward" in raw_effect:
             from ..rules.source_time_reward import bind
             return True, bind(host, item, raw_effect)

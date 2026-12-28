@@ -106,7 +106,8 @@ class CounterIntentMixin:
                           for ref in intent.object_refs)
             if intent.recipient_identity is not None and (
                     cards[0].logical_object_id != intent.recipient_identity
-                    or not intent.source_departure and cards[0].controller != intent.actor
+                    or not intent.source_departure and intent.source_ref != intent.object_ref
+                    and cards[0].controller != intent.actor
                     or cards[0].phased_out):
                 return ()
             results = place_counters(

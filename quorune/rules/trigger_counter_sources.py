@@ -15,10 +15,12 @@ def capture(host, source, program):
 
 def pin_departures(host, cards, *, error_type):
     from .discarded_card_cast import pin_discarded_card_cast_departure
+    from ..counter_placement_events import pin_placement_recipient_departures
     from .source_time_reward import pin_departure
     from .public_quantity_mana_shapes import pin_source_counter_mana_departures
 
-    for observe in (pin_source_counter_mana_departures, pin_discarded_card_cast_departure, pin_departure):
+    for observe in (pin_source_counter_mana_departures, pin_discarded_card_cast_departure,
+                    pin_departure, pin_placement_recipient_departures):
         observe(host, cards, error_type=error_type)
 
 

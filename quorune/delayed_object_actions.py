@@ -80,10 +80,12 @@ def collect_target_graveyard_triggers(host, occurrence, composition_departures, 
         return
     from .rules.watched_death_counter_draw import collect_watched_death_counter_draw
     from .rules.experience_target_death import collect_experience_death
+    from .rules.monarch_transition import collect_death_monarch
 
     collect_target_death_return(host, occurrence, composition_departures, pending)
     collect_watched_death_counter_draw(host, occurrence, pending)
     collect_experience_death(host, occurrence, pending)
+    collect_death_monarch(host, occurrence, pending)
 
 
 def collect_target_death_return(host, occurrence, composition_departures, pending) -> None:

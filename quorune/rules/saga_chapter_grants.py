@@ -62,10 +62,15 @@ def saga_chapter_grant_node_capabilities(*, effects, target_schema, mechanic_ids
 
 
 def saga_chapter_grant_runtime_dependencies(program):
+    if (getattr(program, "provenance", {}).get("template_id") == OPPONENT_TOKEN_TEMPLATE
+            or (ARTIFACT_CHAPTER_CAPABILITY in getattr(program, "capability_dependencies", ())
+                and program.event != "saga.chapter.3")):
+        return opponent_token_dependencies(program)
     nodes = tuple(nested_effects(program.effects))
     marked = tuple(node for node in nodes
                    if node.get("op") == COHORT_OPERATION or COHORT_FIELD in node)
-    if marked or COHORT_CAPABILITY in getattr(program, "capability_dependencies", ()):
+    if (marked or COHORT_CAPABILITY in getattr(program, "capability_dependencies", ())
+            or ARTIFACT_CHAPTER_CAPABILITY in getattr(program, "capability_dependencies", ())):
         if len(marked) != 1 or marked != tuple(program.effects):
             raise ValueError("A creature grant requires one complete chapter instruction")
         return _cohort_program_dependencies(program)
@@ -127,6 +132,72 @@ _FINAL_DEPS = (*_CHAPTER_DEPS, "counter.producer.fixed_permanent_set_effect",
 _KEYWORDS = ("Vigilance", "Trample", "Indestructible")
 
 
+ARTIFACT_CHAPTER_CAPABILITY = "saga.age_of_ultron.robot_villain_tokens_and_artifact_buff"
+OPPONENT_TOKEN_TEMPLATE = "saga-opponent-count-artifact-creature-token-v1"
+_ARTIFACT_DEPS = (*_CHAPTER_DEPS, ARTIFACT_CHAPTER_CAPABILITY, "combat.damage.assignment.deathtouch",
+                  "damage.result.deathtouch", "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                  "counter.producer.fixed_permanent_set_effect", "counter.placement.quantity_replacement")
+
+
+def opponent_token_instruction():
+    from ..characteristic_fragments import CharacteristicQuantityScope, CharacteristicQuantitySpec
+    from ..fixed_token_production import fixed_creature_token_characteristics, fixed_ordinary_token_name
+    from ..query_effect_amount_model import PublicQueryAmountSpec
+
+    amount = PublicQueryAmountSpec(CharacteristicQuantitySpec(
+        scope=CharacteristicQuantityScope.CONTROLLER_OPPONENT_COUNT, schema_version=2,
+    ))
+    subtypes = "Robot Villain"
+    return {"op": "create_token", "controller": "$controller", "quantity": amount.to_dict(),
+            "name": fixed_ordinary_token_name(subtypes),
+            "characteristics": fixed_creature_token_characteristics(
+                ("Artifact", "Creature"), subtypes, [], "2", "2",
+            )}
+
+
+def opponent_token_capabilities():
+    from ..query_effect_amount_model import PUBLIC_QUERY_AMOUNT_CAPABILITY
+    from .token_creation_capability_shapes import fixed_token_creation_node_capabilities
+
+    fixed = {**opponent_token_instruction(), "quantity": 1}
+    owned = fixed_token_creation_node_capabilities(
+        effects=(fixed,), target_schema=None, mechanic_ids={"cr-111-tokens"},
+    )
+    if not owned:
+        raise ValueError("The chapter requires an independently closed artifact creature token")
+    return (*owned, ARTIFACT_CHAPTER_CAPABILITY, "counter.producer.saga_lore", "trigger.placement.apnap",
+            "state_based.saga_final_chapter", PUBLIC_QUERY_AMOUNT_CAPABILITY, "quantity_expression.public_player_count")
+
+
+def opponent_token_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from .dependency_validators import require_exact_trigger_effects
+
+    if getattr(program, "provenance", {}).get("template_id") != OPPONENT_TOKEN_TEMPLATE:
+        raise ValueError("An opponent-count chapter requires its original token definition")
+    require_exact_trigger_effects(
+        program, "saga.chapter.2", None, (opponent_token_instruction(),),
+        "The token chapter requires a live opponent count and the original artifact creature",
+        required_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "saga_chapter_dispatch", "apnap_trigger_placement"),
+    )
+    return opponent_token_capabilities()
+
+
+def is_closed_opponent_token_chapter(program):
+    from .rdup_5_common import is_closed_native_program
+
+    return (getattr(program, "provenance", {}).get("template_id") == OPPONENT_TOKEN_TEMPLATE
+            and is_closed_native_program(opponent_token_dependencies, program))
+
+
+def artifact_creature_grant_instruction(player="$controller"):
+    from ..object_predicate import ObjectQuerySpec
+
+    query = ObjectQuerySpec(zones=("battlefield",), controller=player, types_all=("artifact", "creature"))
+    return {"op": COHORT_OPERATION, "schema_version": 2, "player": player, "query": query.canonical_dict(),
+            "duration": "until_end_of_turn", "keywords": ["Deathtouch"], "counter": {"+1/+1": 1}}
+
+
 def _mana_fragment(raw):
     grant = ability_fragment_from_dict(thaw_value(raw))
     if (not isinstance(grant, GrantedActivatedAbilitySpec) or grant.schema_version != 1
@@ -150,6 +221,12 @@ def saga_cohort_instruction(fragment=None, *, player="$controller"):
 
 
 def saga_cohort_dependencies(effect, *, player="$controller"):
+    if isinstance(effect, Mapping) and effect.get("schema_version") == 2:
+        if (type(effect["schema_version"]) is not int
+                or FrozenMap(effect) != FrozenMap(artifact_creature_grant_instruction(player))
+                or type(effect["counter"]["+1/+1"]) is not int):
+            raise ValueError("An artifact cohort requires the exact turn grant followed by one counter")
+        return _ARTIFACT_DEPS
     if (not isinstance(effect, Mapping) or type(effect.get("schema_version")) is not int
             or FrozenMap(effect) != FrozenMap(saga_cohort_instruction(effect.get("fragment"), player=player))):
         raise ValueError("Invalid creature chapter recipients, duration or result")
@@ -162,6 +239,8 @@ def _cohort_program_dependencies(program):
 
     effect, = program.effects
     required = saga_cohort_dependencies(effect)
+    if (ARTIFACT_CHAPTER_CAPABILITY in getattr(program, "capability_dependencies", ())) != (effect["schema_version"] == 2):
+        raise ValueError("The creature chapter lost its printed grant and placement order")
     valid = ("saga.chapter.1", "saga.chapter.2") if "fragment" in effect else ("saga.chapter.3",)
     span = program.provenance.get("source_span")
     face = program.provenance.get("face_id")
@@ -187,19 +266,21 @@ def _cohort_program_dependencies(program):
 
 @dataclass(frozen=True, slots=True)
 class SagaCreatureCohortHandler:
-    """Capture once before counter replacements. No priority or choice separates the instructions."""
+    """Capture once and preserve the printed order across counter replacements."""
 
     operation: str = COHORT_OPERATION
     handler_id: str = "choice.saga.creature-cohort.v1"
     schema_version: int = 1
-    rule_references: tuple[str, ...] = ("122.1a", "608.2c", "608.2h", "611.2c", "714.2")
+    rule_references: tuple[str, ...] = ("122.1a", "608.2c", "608.2h", "611.2c", "702.2a", "715.2")
     capability_dependencies: tuple[str, ...] = (COHORT_CAPABILITY,)
     continuation_fields: tuple[str, ...] = ("schema_version", "player", "query", "duration", "fragment", "counter", "keywords")
     private_data: tuple[str, ...] = ()
     projected_fields: tuple[str, ...] = ()
-    mutation_path: tuple[str, ...] = ("PlaceCountersIntent", "create_resolution_continuous_effect_components")
+    mutation_path: tuple[str, ...] = ("PlaceCountersIntent", "DomainEffectIntent",
+                                      "create_resolution_continuous_effect_components")
     replay_fixture: str = "saga-chapter-grants"
-    test_modules: tuple[str, ...] = ("tests.test_saga_chapter_grants", "tests.test_final_saga_chapter_native")
+    test_modules: tuple[str, ...] = ("tests.test_saga_chapter_grants", "tests.test_final_saga_chapter_native",
+                                     "tests.test_saga_controlled_keyword_counter")
 
     def prepare(self, effect, context):
         from ..object_predicate import ObjectQuerySpec
@@ -224,6 +305,20 @@ class SagaCreatureCohortHandler:
                 reason=context.stack_label, source_ref=context.source_ref,
             ),)
         retained = retained_keyword_grant_effect(player=actor, identities=identities, field=COHORT_FIELD)
+        if identities and effect["schema_version"] == 2:
+            from ..semantic_runtime.domain_intent import DomainEffectIntent
+
+            # CR 608.2c. Use the same captured identities for both instructions,
+            # committing the keyword before counter replacement choices are made.
+            source = context.query.resolution_source
+            if source is None or source.stack_ref != context.stack_ref:
+                raise SemanticChoiceError("The artifact grant needs its original resolving chapter")
+            grant = DomainEffectIntent(actor=actor, operation=retained["op"], reason=context.stack_label,
+                                       effect=FrozenMap({**retained, "_runtime_source": source.to_dict()}))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect), reason="Grant deathtouch, then place counters",
+                intents=(grant, *intents),
+            )
         return automatic_preparation(
             continuation_effect=FrozenMap(effect), reason="Grant abilities to the captured creatures",
             intents=intents, prepend_effects=(FrozenMap(retained),) if identities else (),
@@ -273,7 +368,7 @@ def apply_saga_cohort_grant(host, effect, *, actor, reason):
             _validate_mana_child(host, program, _mana_fragment(raw))
             operations = (ContinuousOperation("add_ability_fragment", thaw_value(raw)),)
         else:
-            operations = tuple(ContinuousOperation("add_ability", word) for word in _KEYWORDS)
+            operations = tuple(ContinuousOperation("add_ability", word) for word in program.effects[0]["keywords"])
         targets = tuple(
             card for subject in subjects
             if (card := host.state.cards.get(subject.object_id)) is not None

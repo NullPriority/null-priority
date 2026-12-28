@@ -102,7 +102,11 @@ class P2WireSA27CompilerTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_p2_wire_sa_27_handlers_discovered(self) -> None:
-        migrated = ("Puppet Master, String Puller", "Shang-Chi and the Ten Rings", "Rescue, Pepper Potts")
+        migrated = (
+            "Puppet Master, String Puller", "Shang-Chi and the Ten Rings",
+            "Scarlet Witch, Chaotic Avenger",
+            "Rescue, Pepper Potts",
+        )
         assert_p2_wire_handlers_discovered(
             self, "p2_wire_sa_27", tuple(name for name in FAMILY_CARDS if name not in migrated),
             (*ALREADY_EXACT_CARDS, *migrated), discover_fn=discover_p2_face_handlers,

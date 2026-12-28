@@ -165,7 +165,7 @@ class P2WireSA31CompilerTests(unittest.TestCase):
             for name in handler.face_names
         }
         self.assertIn("Redcap Gutter-Dweller", FAMILY_CARDS)
-        self.assertEqual(claimed, set(FAMILY_CARDS) - {"Redcap Gutter-Dweller"})
+        self.assertEqual(claimed, set(FAMILY_CARDS) - {"Redcap Gutter-Dweller", "Rundvelt Hordemaster"})
 
     def test_p2_wire_sa_31_all_cards_exact_with_caps(self) -> None:
         for card_name in FAMILY_CARDS:
@@ -218,9 +218,13 @@ class P2WireSA31CompilerTests(unittest.TestCase):
         self.assertTrue(rh_nodes["front:n1"].lowerable)
         self.assertEqual(
             rh_nodes["front:n2"].template_id,
-            "p2-sa-31-rundvelt-goblin-dies-impulse-v1",
+            "controlled-goblin-death-creature-cast-v1",
         )
-        self.assertFalse(rh_nodes["front:n2"].lowerable)
+        death = rh_nodes["front:n2"]
+        self.assertTrue(death.exact and death.lowerable)
+        self.assertEqual("permanent.graveyard", death.event)
+        self.assertIn(RUNDVELT_HORDEMASTER_CAPABILITY, death.capability_dependencies)
+        self.assertEqual(["fixed_impulse_access"], [row["op"] for row in death.effects])
 
         as_ir = compile_oracle_card(
             self.db.lookup("Armored Skyhunter"),

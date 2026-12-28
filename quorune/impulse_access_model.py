@@ -25,6 +25,8 @@ SHUFFLED_TOP_FREE_SPELL_VERSION = 18
 GRAVEYARD_PRICE_VERSION = 21
 GRAVEYARD_PRICE_CAPABILITY = "zone.impulse_access.graveyard_optional_price"
 IMPULSE_EXILE_SOURCE_POWER_VERSION = 22
+GOBLIN_DEATH_CAST_VERSION = 23
+GOBLIN_DEATH_CAST_INCARNATION = "goblin_creature_cast_exile_incarnation"
 
 
 def impulse_exile_source_power_effect(player="$controller"):
@@ -55,7 +57,7 @@ def graveyard_price_effect(player="$controller"):
 
 
 REPLACEMENT_RESUMABLE_IMPULSE_VERSIONS = frozenset({
-    GRAVEYARD_PRICE_VERSION,
+    GRAVEYARD_PRICE_VERSION, GOBLIN_DEATH_CAST_VERSION,
     UPKEEP_EXILE_TYPE_TOKENS_VERSION, LOYALTY_REMOVAL_IMPULSE_VERSION, OPPONENT_NEXT_TURN_TOP_EXILE_VERSION,
 })
 LOYALTY_REMOVAL_IMPULSE_INCARNATION_FIELD = "loyalty_removed_impulse_exile_incarnation"
@@ -70,7 +72,7 @@ def impulse_access_count_is_legal(count, version) -> bool:
         return False
     if version == GRAVEYARD_PRICE_VERSION:
         return count == 3
-    if version == IMPULSE_EXILE_SOURCE_POWER_VERSION:
+    if version in {IMPULSE_EXILE_SOURCE_POWER_VERSION, GOBLIN_DEATH_CAST_VERSION}:
         return count == 1
     if version == HIT_CAST_VERSION:
         return count > 0
@@ -111,6 +113,17 @@ class ImpulseAccessDuration(str, Enum):
     END_OF_NEXT_TURN = "until_end_of_next_turn"
     NEXT_END_STEP = "until_next_end_step"
     UNTIL_USED = "until_used"
+
+
+def goblin_death_cast_effect(player="$controller"):
+    return {"op": "fixed_impulse_access", "schema_version": GOBLIN_DEATH_CAST_VERSION,
+            "player": player, "count": 1, "duration": ImpulseAccessDuration.END_OF_NEXT_TURN.value}
+
+
+def validate_goblin_death_cast(effect, *, actor="$controller"):
+    if (not isinstance(effect, Mapping) or effect != goblin_death_cast_effect(actor)
+            or type(effect["schema_version"]) is not int or type(effect["count"]) is not int):
+        raise ValueError("Death access requires one controller card through the next turn")
 
 
 def spawn_settlement_impulse_effect():
@@ -194,7 +207,7 @@ def validate_top_free_instant_sorcery(effect: Mapping[str, Any], *, actor: str |
 
 
 def impulse_access_play_policy_is_legal(actor, supplier, duration, version):
-    if version == GRAVEYARD_PRICE_VERSION:
+    if version in {GRAVEYARD_PRICE_VERSION, GOBLIN_DEATH_CAST_VERSION}:
         return actor == supplier and duration is ImpulseAccessDuration.END_OF_NEXT_TURN
     if version == HIT_CAST_VERSION:
         return actor == supplier and duration is ImpulseAccessDuration.END_OF_TURN

@@ -51,6 +51,59 @@ def controlled_dragon_opponent_target_condition():
     ]}
 
 
+ANNOUNCING_CONTROLLER_DESTROY_CAPABILITY = "trigger.becomes_target.opponent_destroy_nonland_permanent"
+ANNOUNCING_CONTROLLER_DESTROY_TEMPLATE = "opposing-announcement-controller-nonland-destroy-v1"
+
+
+def source_opponent_announcement_condition():
+    return {"all": [
+        {"field": "card", "op": "eq", "value": "$source.ref"},
+        {"field": "stack_controller", "op": "ne", "value": "$source.controller"},
+    ]}
+
+
+def announcing_controller_destroy_result():
+    from ..compiler.direct_target import DirectPermanentTargetSpec
+
+    spec = DirectPermanentTargetSpec(types_none=("land",), controller_seat="$context.stack_controller")
+    return {"op": "destroy", "card": "$target.0"}, spec.to_target_schema()
+
+
+def announcing_controller_destroy_dependencies():
+    from .permanent_predicate_capability_shapes import direct_target_predicate_capabilities
+
+    _, schema = announcing_controller_destroy_result()
+    return (ANNOUNCING_CONTROLLER_DESTROY_CAPABILITY, TARGET_ANNOUNCEMENT_CAPABILITY,
+            "trigger.effect.fixed_event", "trigger.placement.apnap", "permanent.destroy.effect",
+            "target.revalidate_resolution", *direct_target_predicate_capabilities(schema))
+
+
+def announcing_controller_destroy_program_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..replacement.immutable import thaw_value
+    from ..util import stable_json
+
+    schema = getattr(program, "target_schema", None) or {}
+    if (ANNOUNCING_CONTROLLER_DESTROY_CAPABILITY not in program.capability_dependencies
+            and (getattr(program, "provenance", None) or {}).get("template_id") != ANNOUNCING_CONTROLLER_DESTROY_TEMPLATE
+            and "$context.stack_controller" not in (schema.get("controller_seat"), schema.get("owner_seat"))):
+        return ()
+    effect, expected = announcing_controller_destroy_result()
+    if ((program.event, program.active_zone) != (TARGET_ANNOUNCEMENT_EVENT, "battlefield")
+            or thaw_value(program.event_condition) != source_opponent_announcement_condition()
+            or stable_json(thaw_value(schema)) != stable_json(expected)
+            or thaw_value(program.effects) != [effect] or program.handlers or program.cost_schema is not None
+            or program.trigger_limit is not None or program.destination is not None
+            or not {CURRENT_ABILITY_FRAGMENT_COVERAGE, "destroy", "cr-115-targets",
+                    "trigger-event-normalized-target-announcement"}.issubset(program.coverage)):
+        raise ValueError("Nonland destruction requires the exact opposing source target occurrence")
+    return announcing_controller_destroy_dependencies()
+
+
+def is_closed_announcing_controller_destroy(program):
+    return is_closed_native_program(announcing_controller_destroy_program_dependencies, program)
+
+
 def target_announcing_player_damage_effect():
     return {"op": "damage", "target": "$context.stack_controller", "source": "$source", "amount": 3,
             TARGET_ANNOUNCING_PLAYER_DAMAGE_FIELD: 1}

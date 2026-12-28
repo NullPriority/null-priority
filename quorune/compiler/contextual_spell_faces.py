@@ -73,6 +73,10 @@ def _creature_parity_exile_face(*, face_id, face_name, oracle_text, material_row
 
 def compile_contextual_spell_face(*, record, effect_template, **face_arguments):
     """Lower a complete spell whose instructions depend on a rules context."""
+    from .monarch_templates import compile_fight_monarch_face
+
+    if watched := compile_fight_monarch_face(**face_arguments):
+        return watched
     if parity := _creature_parity_exile_face(**face_arguments):
         return parity
     from .exile_count_reveal import compile_face

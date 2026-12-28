@@ -2,74 +2,6 @@
   "schema_version": 1,
   "handlers": [
     {
-      "handler_id": "sa-29-the-spear-of-bashenga",
-      "card_name": "The Spear of Bashenga",
-      "face_name": "The Spear of Bashenga",
-      "source": "p2_wire_sa_29",
-      "nodes": [
-        {
-          "match": {
-            "equals": "When The Spear of Bashenga enters, if there is no monarch, you become the monarch."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "template_id": "p2-sa-29-spear-of-bashenga-etb-v1",
-          "effects": [
-            {
-              "op": "p2_sa_29_spear_of_bashenga_etb",
-              "p2_sa_29_version": 1
-            }
-          ],
-          "capability_deps": [
-            "monarch.become_controller",
-            "permanent.destroy.effect",
-            "trigger.equipment.monarch_etb_and_attack_destroy",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap"
-          ],
-          "reason": "The Spear of Bashenga ETB requires intervening-if monarch grant.",
-          "event": "permanent.enters_battlefield",
-          "mechanics": [
-            "p2-sa-29-monarch-etb",
-            "cr-603-4-intervening-if",
-            "cr-724-the-monarch"
-          ],
-          "node_index": 0
-        },
-        {
-          "match": {
-            "equals": "Whenever equipped creature attacks the monarch, destroy target tapped nonland permanent that player controls."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "template_id": "p2-sa-29-spear-of-bashenga-attack-v1",
-          "effects": [
-            {
-              "op": "p2_sa_29_spear_of_bashenga_attack",
-              "p2_sa_29_version": 1
-            }
-          ],
-          "capability_deps": [
-            "monarch.become_controller",
-            "permanent.destroy.effect",
-            "trigger.equipment.monarch_etb_and_attack_destroy",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap"
-          ],
-          "reason": "The Spear of Bashenga attack trigger requires monarch defender binding and tapped nonland target destruction.",
-          "event": "creature.attacks",
-          "mechanics": [
-            "p2-sa-29-equipped-attacks-monarch",
-            "cr-301-5-equipment",
-            "cr-701-7-destroy"
-          ],
-          "node_index": 2
-        }
-      ],
-      "expected_node_count": 4,
-      "require_siblings_exact": true
-    },
-    {
       "handler_id": "sa-29-tri-sentinel-act-of-vengeance",
       "card_name": "Tri-Sentinel, Act of Vengeance",
       "face_name": "Tri-Sentinel, Act of Vengeance",
@@ -407,45 +339,6 @@
             "create-goblin-tokens"
           ],
           "node_id": "front:n1",
-          "preserve_fields": [
-            "event_condition"
-          ]
-        }
-      ]
-    },
-    {
-      "handler_id": "sa-31-rundvelt-hordemaster",
-      "card_name": "Rundvelt Hordemaster",
-      "face_name": "Rundvelt Hordemaster",
-      "source": "p2_wire_sa_31",
-      "nodes": [
-        {
-          "match": {
-            "equals": "Whenever this creature or another Goblin you control dies, exile the top card of your library. If it's a Goblin creature card, you may cast that card until the end of your next turn."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "template_id": "p2-sa-31-rundvelt-goblin-dies-impulse-v1",
-          "effects": [
-            {
-              "op": "p2_sa_31_rundvelt_goblin_dies_impulse",
-              "p2_sa_31_version": 1
-            }
-          ],
-          "capability_deps": [
-            "trigger.event.normalized_public_action",
-            "trigger.goblin_dies.exile_top_goblin_creature_cast_next_turn",
-            "trigger.placement.apnap",
-            "zone.impulse_access.declared_count"
-          ],
-          "reason": "Rundvelt Hordemaster requires a dies trigger for itself or other controlled Goblins that exiles the top card and grants cast permission until end of next turn if it is a Goblin creature card.",
-          "event": "permanent.dies",
-          "mechanics": [
-            "dies-trigger",
-            "goblin-filter",
-            "impulse-cast-next-turn"
-          ],
-          "node_id": "front:n2",
           "preserve_fields": [
             "event_condition"
           ]

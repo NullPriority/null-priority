@@ -21,6 +21,37 @@ from ..rules.target_announcements import (
 from .fixed_public_event_trigger_bindings import _spec
 
 
+def announcing_controller_destroy_node(*, node_id, line, material_line, span, card_name,
+                                       capability_registry, capability_profile, residuals):
+    if "destroy target nonland permanent that player controls" not in material_line.casefold():
+        return None
+    from .oracle_source_text import without_ability_word_label
+    from .gated_node import build_gated_triggered_node
+    from ..rules.target_announcements import (
+        ANNOUNCING_CONTROLLER_DESTROY_TEMPLATE, announcing_controller_destroy_dependencies,
+        announcing_controller_destroy_result, source_opponent_announcement_condition,
+    )
+
+    body = without_ability_word_label(material_line)
+    match = re.fullmatch(
+        r"Whenever (?P<source>.+?) becomes the target of a spell or ability an opponent controls, "
+        r"destroy target nonland permanent that player controls\.", body or "", re.I,
+    )
+    if not match or not card_name or not SourceReferenceSpec(card_name).matches(match["source"]):
+        return None
+    effect, schema = announcing_controller_destroy_result()
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, residuals=residuals,
+        dependencies=announcing_controller_destroy_dependencies(),
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        event=TARGET_ANNOUNCEMENT_EVENT, event_condition=source_opponent_announcement_condition(),
+        template_id=ANNOUNCING_CONTROLLER_DESTROY_TEMPLATE, effects=(effect,), target_schema=schema,
+        mechanics=("cr-603-handling-triggered-abilities", "trigger-event-normalized-target-announcement",
+                   "destroy", "cr-115-targets"),
+        reason="Nonland destruction requires the opposing announcing controller and one current target",
+    )
+
+
 def target_announcing_player_damage_node(*, node_id, line, material_line, span, capability_registry,
                                           capability_profile, residuals):
     if not native_target_announcing_player_damage_text(" ".join(material_line.split())):

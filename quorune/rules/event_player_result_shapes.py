@@ -1160,6 +1160,10 @@ def _land_mana_tap_damage_dependencies(program):
 
 
 def _event_player_reference_is_closed(program,player,*,amount=None):
+    if player == "$context.stack_controller" and program.target_schema is not None:
+        from .target_announcements import announcing_controller_destroy_program_dependencies
+
+        return amount is None and bool(announcing_controller_destroy_program_dependencies(program))
     if player == "$context.controller" and program.event == "spell.cast_or_copy":
         return (type(amount) is int and amount == 1 and native.native_closed_turn_result(
             program, ("trigger:", "spell.cast_or_copy", "battlefield"),

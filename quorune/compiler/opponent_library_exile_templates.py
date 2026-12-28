@@ -45,6 +45,31 @@ _CONTROLLED_OPPONENT_LIBRARY_PLAY_BODY = (
 )
 
 
+def self_damage_private_top_node(*, material_line, card_name, **source):
+    from ..opponent_library_exile_model import SELF_DAMAGE_PRIVATE_TOP_DEPENDENCIES, damaged_player_private_top_effect
+    from ..replacement.immutable import thaw_value
+    from ..rules.combat_damage_library_access import COMBAT_DAMAGE_LIBRARY_CONDITION
+    from ..rules.source_references import SourceReferenceSpec
+    from .gated_node import build_gated_triggered_node
+
+    match = re.fullmatch(
+        r"Whenever (?P<source>.+?) deals combat damage to a player, look at the top card of that player's library, "
+        r"then exile it face down\. You may play it for as long as it remains exiled\. "
+        r"Mana of any type can be spent to cast a spell this way\.",
+        " ".join(material_line.split()).replace("’", "'"), re.I,
+    )
+    if not match or not (match["source"].casefold() == "this creature"
+                         or card_name and SourceReferenceSpec(card_name).matches(match["source"])):
+        return None
+    return build_gated_triggered_node(
+        **source, event="damage.dealt.self", event_condition=thaw_value(COMBAT_DAMAGE_LIBRARY_CONDITION),
+        template_id="self-damage-private-top-play-v1", effects=(damaged_player_private_top_effect(self_damage=True),),
+        dependencies=SELF_DAMAGE_PRIVATE_TOP_DEPENDENCIES,
+        mechanics=("cr-603-handling-triggered-abilities", EACH_OPPONENT_TOP_EXILE_MECHANIC),
+        reason="Private top exile needs a damaged player, a private viewer and paid play for the same exile object",
+    )
+
+
 def opponent_library_exile_play_spec(
     material_line: str,
 ) -> FixedPublicEventBindingSpec | None:

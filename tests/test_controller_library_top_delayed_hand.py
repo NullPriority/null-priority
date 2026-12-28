@@ -647,7 +647,7 @@ class LatestLinkedExileTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(bind(program)["strict"])
         return record
 
-    def _verified_withdrawals(self, record):
+    def _verified_withdrawals(self, record, required=None):
         from copy import deepcopy
         from common import ROOT
         from capability_evidence_support import build_verified_capability_registry
@@ -659,7 +659,7 @@ class LatestLinkedExileTests(InheritedNativeFixture, unittest.TestCase):
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
-        for dep in LATEST_EXILE_REQUIRED:
+        for dep in required or LATEST_EXILE_REQUIRED:
             with self.subTest(live_supplier=dep):
                 doc = deepcopy(raw)
                 row = next(r for r in doc["capabilities"] if r["id"] == dep)
@@ -727,6 +727,389 @@ class LatestLinkedExileTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(1, len(self._hits(game, source)))
         self.assertIsNone(self.resolve(game))
         self.assertEqual([36, 39, 39], [game.state.players[s].life for s in "BCD"])
+        self.replay(game, load=True)
+
+
+class CastLatestExileTests(InheritedNativeFixture, unittest.TestCase):
+    name = "Superior Foes of Spider-Man"
+    oracle_id = "a6a7af21-e52c-4f7f-a57f-bd365d075966"
+    _grant = LatestLinkedExileTests._grant
+    _offers = LatestLinkedExileTests._offers
+    _reject = LatestLinkedExileTests._reject
+    _start = LatestLinkedExileTests._start
+    _hits = LatestLinkedExileTests._hits
+    _verified_withdrawals = LatestLinkedExileTests._verified_withdrawals
+
+    @classmethod
+    def setUpClass(cls):
+        import os
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from common import DB_PATH, ROOT
+        from scripts.build_test_database import build_fixture_database, export_fixture, read_card_fixture
+
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        records = folder / "latest.json"
+        names = ["Isamaru, Hound of Konda", "Plains", "Forest", "Island", "Grizzly Bears", "Lightning Bolt",
+                 "Hill Giant", "Sliver Construct", "Stone Golem", "Unsummon", "Stifle", "Counterspell",
+                 "Strionic Resonator"]
+        if pinned := os.environ.get("QUORUNE_PINNED_CARD_DB"):
+            export_fixture(Path(pinned), records, [], [cls.name, *names])
+        else:
+            export_fixture(DB_PATH, records, [], names)
+            payload = read_card_fixture(records)
+            compact = read_card_fixture(ROOT / "tests/fixtures/pinned-ci-backfill-part-02-cards.json")
+            for key in ("cards", "rulings"):
+                payload[key].extend(row for row in compact[key] if row["oracle_id"] == cls.oracle_id)
+            records.write_text(json.dumps(payload), encoding="utf8")
+        db = folder / "latest.sqlite3"
+        build_fixture_database([records], db)
+        attach_fixture_db_deck(cls, db, "Cast and play latest", commander="Isamaru, Hound of Konda", land="Plains")
+
+    def _game(self, seed, *, cast=False):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, self.name, ref="observer", zone="hand" if cast else "battlefield")
+        self.assert_closed(game, source)
+        return game, source
+
+    def _top(self, game, name, ref):
+        card = self.add(game.engine, name, zone="library", ref=ref)
+        card.known_to.clear()
+        card.revealed_to.clear()
+        return card
+
+    def _answer(self, game, choice="apply"):
+        from scenario_protocol_fixture import accepted_action
+
+        self.assertEqual("semantic.choice", game.state.pending_decision.kind)
+        self.assertEqual(["pilot:A"], game.pending_principals())
+        accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": choice})
+
+    def _offer(self, game, source):
+        trigger, = self._hits(game, source)
+        self.assertEqual(("A", source.logical_object_id), (trigger.controller, trigger.context["source_logical_object_id"]))
+        self.assertFalse(trigger.targets)
+        self.assertGreaterEqual(trigger.context["mana_value"], 4)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        return trigger
+
+    def test_latest_cast_current_choice_owner(self):
+        from quorune.card_programs.runtime_requirements import needs_live_choice_binding
+        from quorune.rules.controller_top_exile_activation import CAST_LATEST_FIELD, cast_latest_offer
+        from runtime_assertion_support import assert_current_choice_owner
+
+        assert_current_choice_owner(
+            self, self.name, "trigger:front:n2", "offer_optional_effect",
+            "choice.effect.optional-fixed.v1", ("effect.choice.optional_fixed",),
+        )
+        unmarked = cast_latest_offer()
+        del unmarked[CAST_LATEST_FIELD]
+        self.assertFalse(needs_live_choice_binding(unmarked))
+
+    def test_latest_cast_dispatch_and_restore(self):
+        from runtime_assertion_support import assert_linked_choice_dispatch
+
+        game, _, first, later, _ = self._second_trigger(866021)
+        restored = assert_linked_choice_dispatch(
+            self, game, "offer_optional_effect", {"choice": "apply"}, {"choice": "decline"},
+        )
+        self.assertIsNone(self._grant(restored, first))
+        self.assertIsNotNone(self._grant(restored, later))
+        self.replay(restored, load=True)
+
+    def test_latest_cast_original_and_dependencies(self):
+        from quorune.card_programs.validation import rulings_source_hash
+        from quorune.replacement.immutable import thaw_value
+        from quorune.rules.controller_top_exile_activation import CAST_LATEST_REQUIRED, LATEST_EXILE_FIELD
+
+        card = self.db.by_oracle_id(self.oracle_id)
+        self.assertEqual((self.name, "{2}{R}", 3, "Creature \u2014 Human Rogue Villain", "3", "3", "normal"),
+                         (card.name, card.mana_cost, card.mana_value, card.type_line, card.power, card.toughness, card.layout))
+        self.assertFalse(card.faces)
+        self.assertEqual(("Trample",), card.keywords)
+        ruling, = self.db.rulings(card)
+        self.assertEqual(("2025-09-19", "wotc", "You must follow all normal timing rules when playing a land "
+                          "or casting a spell this way."), (ruling.published_at, ruling.source, ruling.comment))
+        params = {"capability_registry": self.registry, "capability_profile": _PROFILE}
+        ir = compile_oracle_card(card, **params)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertEqual(["Trample", "Whenever you cast a spell with mana value 4 or greater, you may exile the top "
+                          "card of your library. If you do, you may play that card until you exile another card with "
+                          "this creature."], [card.oracle_text[n.span.start:n.span.end] for n in ir.faces[0].nodes])
+        self.assertTrue(all(n.lowerable for n in ir.faces[0].nodes))
+        report, registry = register_card(self.db, self.registry, self.name)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        trigger, = registry.programs_for_oracle(card.oracle_id, event="spell.cast")
+        self.assertEqual("trigger:front:n2", trigger.ability_id)
+        self.assertEqual(rulings_source_hash(self.db, card), trigger.provenance["source_rulings_hash"])
+        self.assertEqual({"all": [{"field": "controller", "op": "eq", "value": "$source.controller"},
+                                  {"field": "mana_value", "op": "gte", "value": 4}]}, trigger.event_condition)
+        self._verified_withdrawals(card, CAST_LATEST_REQUIRED)
+
+        def binding(program):
+            return bind_semantic_program_runtime(program, capability_registry=self.registry, profile=_PROFILE)
+
+        for dep in CAST_LATEST_REQUIRED:
+            remaining = tuple(d for d in trigger.capability_dependencies if d != dep)
+            reduced = replace(trigger, capability_dependencies=remaining,
+                              capability_closure=self.registry.closure(remaining, profile=_PROFILE).to_dict())
+            self.assertIn("capability:undeclared_runtime_dependency:" + dep, binding(reduced)["blockers"])
+        offer, = thaw_value(trigger.effects)
+        child, = offer["effects"]
+        for change in ({LATEST_EXILE_FIELD: 1}, {LATEST_EXILE_FIELD: 2.0}, {"player": "$target.0"},
+                       {"without_mana_cost": True}):
+            self.assertFalse(binding(replace(trigger, effects=[{**offer, "effects": [{**child, **change}]}]))["strict"])
+        for changed in (replace(trigger, effects=[child]), replace(trigger, event_condition=None),
+                        replace(trigger, event="spell.copy")):
+            self.assertFalse(binding(changed)["strict"])
+        for old, new in (("4 or greater", "3 or greater"), ("you cast", "an opponent casts"),
+                         ("another card", "another spell"), ("play that card", "cast that card")):
+            altered = replace(card, oracle_text=card.oracle_text.replace(old, new))
+            self.assertNotEqual("exact", compile_oracle_card(altered, **params).status)
+
+    def test_latest_cast_normal_timing_and_private_replay(self):
+        from scenario_protocol_fixture import accepted_action
+
+        for index, name in enumerate(("Forest", "Grizzly Bears")):
+            with self.subTest(result=name):
+                game, source = self._game(866001 + index, cast=True)
+                spell = self.add(game.engine, "Hill Giant", zone="hand")
+                hidden = self._top(game, "Island", "hidden-next")
+                prize = self._top(game, name, "blind-prize")
+                self._start(game, mana={"C": 6, "G": 1, "R": 2})
+                self.cast_for(game, "A", source, reserve={"C": 4, "R": 1, "G": 1})
+                self.resolve_top(game)
+                self.assertIn("trample", game.engine._combat_keywords(game.state.cards[source.object_id]))
+                self.cast_for(game, "A", spell, reserve={"C": 1, "G": 1})
+                self._offer(game, source)
+                game = self.replay(game, load=True)
+                for viewer in ("pilot:A", "pilot:B", "pilot:C", "pilot:D", "spectator"):
+                    public = json.dumps(game.packet(viewer, full=True))
+                    self.assertNotIn(prize.ref, public)
+                    self.assertNotIn(hidden.ref, public)
+                command = {"action_id": "choose", "choice": "apply"}
+                self._reject(game, "B", command)
+                for bad in ({"choice": "cast"}, {"card": hidden.ref}, {"cards": [prize.ref]}, {"player": "C"}):
+                    self._reject(game, "A", {**command, **bad})
+                self._answer(game)
+                self._reject(game, "A", command)
+                self.assertIsNotNone(self._grant(game, prize))
+                for viewer in ("pilot:A", "pilot:B", "spectator"):
+                    public = json.dumps(game.packet(viewer, full=True))
+                    self.assertIn(prize.ref, public)
+                    self.assertNotIn(hidden.ref, public)
+                key = ("cast:" if index else "play-land:") + prize.ref
+                play = {"action_id": key, **({"pay": "auto"} if index else {})}
+                self.assertNotIn(key, self._offers(game))
+                self._reject(game, "A", play)
+                self.resolve_top(game)
+                self.assertIn(key, self._offers(game))
+                self._reject(game, "B", play)
+                if index:
+                    self._reject(game, "A", {"action_id": key, "pay": "manual", "payment": {}})
+                    self.cast_for(game, "A", prize)
+                    self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+                    self.resolve_top(game)
+                else:
+                    accepted_action(self, game.act, "pilot:A", play)
+                    self.assertEqual(0, game.state.players["A"].land_plays_remaining)
+                self.assertEqual("battlefield", game.state.cards[prize.object_id].zone)
+                self.assertIsNone(self._grant(game, prize))
+                self.replay(game, load=True)
+
+    def _second_trigger(self, seed, *, second=True):
+        game, source = self._game(seed)
+        small = self.add(game.engine, "Sliver Construct", zone="hand")
+        first = self.add(game.engine, "Hill Giant", zone="hand")
+        later = self.add(game.engine, "Stone Golem", zone="hand")
+        stifle = self.add(game.engine, "Stifle", zone="hand", seat="B")
+        if not second:
+            for oid in tuple(game.state.players["A"].zones["library"]):
+                game.engine.move_card(oid, "outside", log=False)
+        next_card = self._top(game, "Forest", "later-prize") if second else None
+        top = self._top(game, "Island", "earlier-prize")
+        self._start(game, mana={"C": 11, "R": 1}, B={"U": 1})
+        self.cast_for(game, "A", small, reserve={"C": 8, "R": 1})
+        self.assertFalse(self._hits(game, source))
+        self.resolve_top(game)
+        self.cast_for(game, "A", first, reserve={"C": 5})
+        self._offer(game, source)
+        self._answer(game)
+        self.resolve_top(game)
+        self.assertIsNotNone(self._grant(game, top))
+        self.cast_for(game, "A", later)
+        trigger, = self._hits(game, source)
+        self.assertEqual(5, trigger.context["mana_value"])
+        return game, source, top, next_card, stifle
+
+    def test_latest_cast_expiry_requires_successful_arrival(self):
+        for i, mode in enumerate(("empty", "decline", "counter", "redirect", "apply")):
+            with self.subTest(mode=mode):
+                game, source, first, later, stifle = self._second_trigger(866010 + i, second=mode != "empty")
+                if mode == "counter":
+                    self.cast_for(game, "B", stifle, [game.state.stack[-1].ref])
+                if mode not in {"empty", "counter"}:
+                    self._offer(game, source)
+                    if mode == "redirect":
+                        original = zone_replacements.collect_zone_change_replacement_effects
+                        replacement = ReplacementEffect(
+                            "test:redirect-optional-top", "test:destination", "zone.change", ReplacementClass.OTHER,
+                            conditions={"origin": {"eq": "library"}, "destination": {"eq": "exile"},
+                                        "object_ref": {"eq": later.ref}},
+                            operations=({"op": "set", "field": "destination", "value": "graveyard"},),
+                        )
+                        with patch.object(zone_replacements, "collect_zone_change_replacement_effects",
+                                          side_effect=lambda host, **kw: (*original(host, **kw), replacement)):
+                            self._answer(game)
+                            self.assertEqual("graveyard", game.state.cards[later.object_id].zone)
+                            self.assertIsNotNone(self._grant(game, first))
+                            self.assertIsNone(self._grant(game, later))
+                            self.replay(game, load=True)
+                        continue
+                    self._answer(game, "decline" if mode == "decline" else "apply")
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(mode != "apply", bool(self._grant(game, first)))
+                self.assertEqual("exile", game.state.cards[first.object_id].zone)
+                if later is not None:
+                    self.assertEqual(mode == "apply", bool(self._grant(game, later)))
+                    self.assertEqual("exile" if mode == "apply" else "library", game.state.cards[later.object_id].zone)
+                if mode == "apply":
+                    self._reject(game, "A", {"action_id": "play-land:" + first.ref})
+                self.replay(game, load=True)
+
+    def test_latest_cast_trample_lethal_assignment(self):
+        from scenario_protocol_fixture import accepted_action
+
+        game, source = self._game(866017)
+        source.acquired_control_turn_count = -1
+        bear = self.add(game.engine, "Grizzly Bears", seat="B")
+        self._start(game)
+        self.attack(game, [(source, "B")])
+        self.until(game, lambda g: g.state.pending_decision.kind == "combat.blockers")
+        accepted_action(self, game.act, "pilot:B", {"action_id": "block", "blocks": {bear.ref: source.ref}})
+        self.until(game, lambda g: g.state.pending_decision.kind == "combat.damage")
+
+        def damage(lethal):
+            return {"a": "dmg", "assignments": [
+                {"source": source.ref, "target": bear.ref, "amount": lethal},
+                {"source": source.ref, "target": "B", "amount": 3 - lethal},
+            ]}
+
+        self._reject(game, "A", damage(1))
+        accepted_action(self, game.act, "pilot:A", damage(2))
+        self.assertEqual(39, game.state.players["B"].life)
+        self.assertEqual("graveyard", game.state.cards[bear.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_latest_cast_source_left_and_returned(self):
+        game, source = self._game(866018)
+        old = source.logical_object_id
+        giant = self.add(game.engine, "Hill Giant", zone="hand")
+        golem = self.add(game.engine, "Stone Golem", zone="hand")
+        answer = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        counter = self.add(game.engine, "Counterspell", seat="C", zone="hand")
+        next_card = self._top(game, "Forest", "new-result")
+        first = self._top(game, "Island", "old-result")
+        self._start(game, mana={"C": 10, "R": 2}, B={"U": 1}, C={"U": 2})
+        self.cast_for(game, "A", giant, reserve={"C": 7, "R": 1})
+        self.cast_for(game, "B", answer, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        self.cast_for(game, "C", counter, [game.state.stack[0].ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[giant.object_id].zone)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self._answer(game)
+        self.assertIsNotNone(self._grant(game, first))
+        game = self.replay(game, load=True)
+        self.cast_for(game, "A", source, reserve={"C": 5})
+        self.resolve_top(game)
+        live = game.state.cards[source.object_id]
+        self.assertNotEqual(old, live.logical_object_id)
+        self.cast_for(game, "A", golem)
+        self._offer(game, live)
+        self._answer(game)
+        self.assertIsNone(self.resolve(game))
+        for prize in (first, next_card):
+            self.assertIsNotNone(self._grant(game, prize))
+            self.assertIn("play-land:" + prize.ref, self._offers(game))
+        self.replay(game, load=True)
+
+    def test_latest_cast_distinct_sources_and_copied_trigger(self):
+        from scenario_protocol_fixture import accepted_action
+
+        for copied in (False, True):
+            with self.subTest(copied=copied):
+                game, source = self._game(866030 + copied)
+                other = self.add(game.engine, "Strionic Resonator" if copied else self.name, ref="other")
+                foreign = self.add(game.engine, self.name, seat="B", ref="foreign")
+                giant = self.add(game.engine, "Hill Giant", zone="hand")
+                later = self._top(game, "Island", "second-result")
+                first = self._top(game, "Forest", "first-result")
+                self._start(game, mana={"C": 5, "R": 1})
+                self.cast_for(game, "A", giant, reserve={"C": 2})
+                if copied:
+                    hit, = self._hits(game, source)
+                    key, = [k for k in self._offers(game) if k.startswith("activate:" + other.ref + ":")]
+                    accepted_action(self, game.act, "pilot:A", {"action_id": key, "targets": [hit.ref], "pay": "auto"})
+                    self.resolve_top(game)
+                    self.assertEqual(hit.ref, game.state.stack[-1].context["copied_from_stack"])
+                else:
+                    self.assertEqual("trigger.order", game.state.pending_decision.kind)
+                    ctx = game.packet("pilot:A", full=True)["decision"]["ctx"]
+                    refs = [row["id"] for row in ctx["triggers"]]
+                    self.assertEqual(2, len(refs))
+                    order = {"action_id": "order", "triggers": refs[::-1]}
+                    self._reject(game, "B", order)
+                    accepted_action(self, game.act, "pilot:A", order)
+                self.assertFalse(self._hits(game, foreign))
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                self._answer(game)
+                self.assertIsNotNone(self._grant(game, first))
+                game = self.replay(game, load=True)
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                self._answer(game)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(not copied, bool(self._grant(game, first)))
+                self.assertIsNotNone(self._grant(game, later))
+                self.assertIsNone(self._grant(game, later, "B"))
+                self.replay(game, load=True)
+
+    def test_latest_cast_rollback_and_supersession_mutation(self):
+        from quorune import impulse_access
+        from quorune.errors import GameRuleError
+
+        game, source, first, later, _ = self._second_trigger(866020)
+        self._offer(game, source)
+        before = authoritative_state_hash(game.state)
+        grant = impulse_access.grant_latest_linked_normal_play
+
+        def fault(host, **kwargs):
+            grant(host, **kwargs)
+            self.assertIsNone(self._grant(game, first))
+            self.assertIsNotNone(self._grant(game, later))
+            raise GameRuleError("Injected after the new linked exile")
+
+        with patch.object(impulse_access, "grant_latest_linked_normal_play", side_effect=fault) as raised:
+            self._reject(game, "A", {"action_id": "choose", "choice": "apply"})
+            raised.assert_called_once()
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.assertIsNotNone(self._grant(game, first))
+        self.assertEqual("library", game.state.cards[later.object_id].zone)
+        mutant = self.replay(game, load=True)
+        restored = self.replay(game, load=True)
+        with patch.object(impulse_access, "_supersede_latest_play", return_value=None) as omitted:
+            self._answer(mutant)
+            omitted.assert_called_once()
+        self.assertIsNotNone(self._grant(mutant, first))
+        self.assertIsNotNone(self._grant(mutant, later))
+        for trial in (game, restored):
+            self._answer(trial)
+            self.assertIsNone(self._grant(trial, first))
+            self.assertIsNotNone(self._grant(trial, later))
+        self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(restored.state))
         self.replay(game, load=True)
 
 

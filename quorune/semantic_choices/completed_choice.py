@@ -303,7 +303,10 @@ def choice_parent(host, continuation):
 def resume_completed_choice(host,value):
     from .counter_coordination import continue_semantic_completion
     continuation,actor,response,completion=decode_remaining_completion(value)
+    from .engine_coordination import require_saved_trigger_choice
+
     item = choice_parent(host, continuation)
+    require_saved_trigger_choice(host, item, continuation, actor, saved=value)
     if value['kind']=='prepared_semantic_request':
         decision=host.permissions.issue(kind='semantic.choice',role='pilot',actors=[actor],allowed_actions=['choose'],
             payload_by_actor={actor:dict(value['payload'])},continuation=continuation.to_dict())
@@ -315,7 +318,9 @@ def resume_completed_choice(host,value):
 
 def validate_completed_choice_parent(host,value):
     continuation,_actor,_response,_completion=decode_remaining_completion(value)
-    choice_parent(host, continuation)
+    from .engine_coordination import require_saved_trigger_choice
+
+    require_saved_trigger_choice(host, choice_parent(host, continuation), continuation, _actor, saved=value)
 
 
 def finish_choice_intent_returns(host, waiting, saved):

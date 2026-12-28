@@ -1406,3 +1406,238 @@ class RandomHandExilePermissionTests(RandomHandExileFixture, unittest.TestCase):
         self.assertIsNone(self.resolve(game))
         self.assertEqual(card.ref, self.reveals(game)[0].details["object"])
         self.assertIsNotNone(self.grant(game, card))
+
+
+class ControlledDeathCastTests(InheritedNativeFixture, unittest.TestCase):
+    from test_qualified_public_history import QualifiedPublicHistoryNativeTests as _HistoryFixture
+
+    until = _HistoryFixture.until
+    SOURCE = "Rundvelt Hordemaster"
+    ORACLE = "1e080c7d-102c-4d28-bcb9-62b36d400d13"
+    CAPABILITY = "trigger.goblin_dies.exile_top_goblin_creature_cast_next_turn"
+
+    @classmethod
+    def setUpClass(cls):
+        from fixture_db_support import verified_original_fixture
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        root = ROOT / "tests/fixtures"
+        path = Path(cls.temporary.name)
+        subset, cls.original = verified_original_fixture(
+            root / "pinned-ci-backfill-part-01-cards.json", path, cls.SOURCE, cls.ORACLE,
+        )
+        db = path / "controlled-death.sqlite3"
+        build_fixture_database([
+            root / "bound-effect-program-cards.json", root / "chosen-type-event-cards.json",
+            root / "changeling-characteristics-cards.json", root / "upkeep-exile-type-tokens-cards.json",
+            subset,
+        ], db)
+        attach_fixture_db_deck(cls, db, "Controlled deaths and temporary spells")
+
+    def _reject(self, game, seat, command):
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:" + seat, command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def _death(self, game, source, *, red=0):
+        murder = self.add(game.engine, "Murder", zone="hand")
+        scenario.prepare_checkpoint(self, game, source, mana={"B": 2, "C": 1, "R": red})
+        self.cast(game, "A", murder, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertIsNone(self.resolve(game))
+
+    def test_original_death_cast_contract_and_withdrawal(self):
+        import os
+        from scripts.build_test_database import export_fixture
+        from scripts.compact_ci_dependencies import read_card_fixture
+
+        record = self.db.by_oracle_id(self.ORACLE)
+        self.assertEqual(self.SOURCE, record.name)
+        self.assertFalse(record.faces)
+        self.assertEqual(("1", "1", "{1}{R}"), (record.power, record.toughness, record.mana_cost))
+        ruling, = self.db.rulings(record)
+        self.assertEqual(("2022-09-09", "wotc"), (ruling.published_at, ruling.source))
+        self.assertEqual("If Rundvelt Hordemaster and one or more other Goblins you control die at the same "
+                         "time, its ability will trigger once for each of them.", ruling.comment)
+        if pinned := os.environ.get("QUORUNE_PINNED_CARD_DB"):
+            out = Path(self.temporary.name) / "pinned-death.json"
+            export_fixture(Path(pinned), out, [], [self.SOURCE])
+            subset = read_card_fixture(out)
+            for key in ("cards", "rulings"):
+                self.assertEqual(self.original[key], subset[key])
+        ir = self.assert_requires_capability(self.ORACLE, self.CAPABILITY)
+        self.assert_shared_capability_required(self.ORACLE, "zone.impulse_access.fixed")
+        self.assert_shared_capability_required(self.ORACLE, "trigger.event.normalized_zone_change")
+        self.assertNotEqual("exact", compile_oracle_card(record, capability_registry=None).status)
+        anthem, death = ir.faces[0].nodes
+        self.assertEqual("continuous-fixed-query-anthem-v2", anthem.template_id)
+        self.assertEqual("permanent.graveyard", death.event)
+        self.assertTrue(anthem.lowerable and death.lowerable)
+        bound, semantics = register_card(self.db, self.registry, self.SOURCE)
+        self.assertTrue(bound["strict_capability_ready"], bound)
+        program, = [p for p in semantics.programs_for_oracle(self.ORACLE)
+                    if self.CAPABILITY in p.capability_dependencies]
+        for mutation in ({"event_condition": None}, {"event": "permanent.leave"}, {"target_schema": {}},
+                         {"effects": [{**program.effects[0], "duration": "until_end_of_turn"}]},
+                         {"effects": [{**program.effects[0], "count": True}]},
+                         {"effects": [{**program.effects[0], "count": 2}]},
+                         {"effects": [{**program.effects[0], "player": "$context.controller"}]}):
+            with self.subTest(mutation=mutation):
+                result = bind_semantic_program_runtime(replace(program, **mutation),
+                                                       capability_registry=self.registry, profile=PROFILE)
+                self.assertFalse(result["strict"], result)
+        deps = tuple(k for k in program.capability_dependencies if k != self.CAPABILITY)
+        changed = replace(program, capability_dependencies=deps,
+                          capability_closure=self.registry.closure(deps, profile=PROFILE).to_dict())
+        refused = bind_semantic_program_runtime(changed, capability_registry=self.registry, profile=PROFILE)
+        self.assertIn("capability:undeclared_runtime_dependency:" + self.CAPABILITY, refused["blockers"])
+        for variant in ("another Goblin an opponent controls", "one or more Goblins you control"):
+            modified = replace(record, oracle_text=record.oracle_text.replace("another Goblin you control", variant))
+            result = compile_oracle_card(modified, capability_registry=self.registry)
+            self.assertFalse(any(self.CAPABILITY in n.capability_dependencies for n in result.faces[0].nodes))
+
+    def test_simultaneous_deaths_anthem_paid_cast_and_replay(self):
+        game = self.session(999101)
+        source = self.add(game.engine, self.SOURCE)
+        own = self.add(game.engine, "Raging Goblin", ref="own-goblin")
+        foreign = self.add(game.engine, "Raging Goblin", seat="B", ref="opposing-goblin")
+        other = self.add(game.engine, "Grizzly Bears")
+        private = self.add(game.engine, "Tarfire", seat="D", zone="hand", ref="hidden-spell")
+        wipe = self.add(game.engine, "Wrath of God", zone="hand")
+        third = self.add(game.engine, "Raging Goblin", zone="library", ref="death-third")
+        kindred = self.add(game.engine, "Tarfire", zone="library", ref="death-kindred")
+        castable = self.add(game.engine, "Raging Goblin", zone="library", ref="death-creature")
+        scenario.prepare_checkpoint(self, game, source, wipe, mana={"W": 2, "C": 2, "R": 1})
+        for obj, expected in ((source, 1), (own, 2), (foreign, 1), (other, 2)):
+            self.assertEqual((expected, expected), tuple(game.engine._numeric_stat(obj.object_id, field)
+                                                        for field in ("power", "toughness")))
+        self.cast(game, "A", wipe)
+        self.assertEqual("trigger.order", self.resolve(game).kind)
+        triggers = game.packet("pilot:A", full=True)["decision"]["ctx"]["triggers"]
+        self.assertEqual(2, len(triggers), "one trigger for each matching death")
+        order = {"action_id": "order", "triggers": [row["id"] for row in triggers]}
+        self._reject(game, "B", order)
+        self._reject(game, "A", {**order, "triggers": order["triggers"][:1]})
+        game = self.replay(game, load=True)
+        scenario.accepted_action(self, game.act, "pilot:A", order)
+        self.resolve_top(game)
+        self.assertEqual("exile", game.state.cards[castable.object_id].zone)
+        self.assertEqual("library", game.state.cards[kindred.object_id].zone)
+        for seat in "BCD":
+            packet = json.dumps(game.packet("pilot:" + seat, full=True))
+            self.assertIn(castable.ref, packet)
+            self.assertNotIn(kindred.ref, packet)
+        self.priority(game, "A")
+        cast = {"action_id": "cast:" + castable.ref, "pay": "auto"}
+        self._reject(game, "A", cast)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("library", game.state.cards[third.object_id].zone)
+        self.assertEqual("exile", game.state.cards[kindred.object_id].zone)
+        self.assertNotIn("temporary_play_permission", game.state.cards[kindred.object_id].annotations)
+        self.assertNotIn(private.ref, json.dumps(game.packet("pilot:A", full=True)))
+        self._reject(game, "A", {"action_id": "cast:" + kindred.ref, "targets": ["C"], "pay": "auto"})
+        self._reject(game, "C", cast)
+        self._reject(game, "A", {**cast, "pay": "manual", "payment": {}})
+        game = self.replay(game, load=True)
+        offer = self.action(game, "A", game.state.cards[castable.object_id])
+        self.assertTrue(any(option["requirements"].get("R") == 1 for option in offer["cost_options"]))
+        scenario.accepted_action(self, game.act, "pilot:A", cast)
+        self.assertEqual(0, game.state.players["A"].mana_pool.get("R", 0))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[castable.object_id].zone)
+        self.assertNotIn("temporary_play_permission", game.state.cards[castable.object_id].annotations)
+        self.replay(game, load=True)
+
+    def test_death_exiles_ineligible_and_handles_empty_library(self):
+        for idx, name in enumerate(("Grizzly Bears", "Tarfire", "Generic Bound Plains", None)):
+            with self.subTest(name=name):
+                game = self.session(999201 + idx)
+                source = self.add(game.engine, self.SOURCE)
+                if name:
+                    top = self.add(game.engine, name, zone="library", ref="ineligible-top")
+                else:
+                    FixedImpulseAccessRuntimeTests.clear_library(game.engine, "A")
+                self._death(game, source, red=1)
+                if name:
+                    arrived = game.state.cards[top.object_id]
+                    self.assertEqual("exile", arrived.zone)
+                    self.assertNotIn("temporary_play_permission", arrived.annotations, "ineligible arrival")
+                    self._reject(game, "A", {"action_id": "play-land:" + arrived.ref})
+                else:
+                    self.assertFalse(game.state.players["A"].zones["exile"])
+                    self.assertTrue(game.state.players["A"].in_game)
+                self.replay(game, load=True)
+
+    def test_death_cast_no_free_mana_and_next_turn_expiry(self):
+        from quorune.impulse_access import current_temporary_play_permission
+
+        game = self.session(999301)
+        source = self.add(game.engine, self.SOURCE)
+        top = self.add(game.engine, "Raging Goblin", zone="library", ref="next-turn-top")
+        self._death(game, source)
+        cast = {"action_id": "cast:" + top.ref, "pay": "auto"}
+        self._reject(game, "A", cast)
+        arrived = game.state.cards[top.object_id]
+        grant = current_temporary_play_permission(game.state, "A", arrived)
+        self.assertIsNotNone(grant)
+        self.assertFalse(grant["without_mana_cost"] or grant["allow_land"])
+        self.assertTrue(grant["allow_spell"])
+        self.assertIsNone(current_temporary_play_permission(game.state, "B", arrived))
+        for mutation in ({"allow_land": True}, {"without_mana_cost": True},
+                         {"duration": "until_end_of_turn"}, {"goblin_creature_cast_exile_incarnation": "stale"}):
+            self.assertFalse(temporary_play_permission_is_current(game.state, "A", arrived, {**grant, **mutation}))
+        turn = game.state.players["A"].turns_begun
+        self.until(game, lambda s: s.state.active_player == "A" and s.state.players["A"].turns_begun == turn + 1
+                   and s.state.phase == "precombat_main")
+        self.assertIsNotNone(current_temporary_play_permission(game.state, "A", game.state.cards[top.object_id]))
+        game = self.replay(game, load=True)
+        self.until(game, lambda s: s.state.active_player == "B")
+        self.assertNotIn("temporary_play_permission", game.state.cards[top.object_id].annotations)
+        self.replay(game, load=True)
+
+    def test_death_cast_permission_cannot_follow_reexile(self):
+        game = self.session(999401)
+        source = self.add(game.engine, self.SOURCE)
+        top = self.add(game.engine, "Raging Goblin", zone="library", ref="linked-goblin")
+        pull = self.add(game.engine, "Pull from Eternity", seat="B", zone="hand")
+        crypt = self.add(game.engine, "Tormod's Crypt", seat="B")
+        self.add(game.engine, "Generic Bound Plains", seat="B")
+        self._death(game, source, red=1)
+        incarnation = game.state.cards[top.object_id].logical_object_id
+        self.cast(game, "B", pull, [top.ref])
+        self.resolve_top(game)
+        self.priority(game, "B")
+        ability, = game.engine._activated_abilities(game.state.cards[crypt.object_id])
+        scenario.accepted_action(self, game.act, "pilot:B", {
+            "action_id": f"activate:{crypt.ref}:{ability.ability_id}", "targets": ["A"], "pay": "auto",
+        })
+        self.resolve_top(game)
+        arrived = game.state.cards[top.object_id]
+        self.assertEqual("exile", arrived.zone)
+        self.assertNotEqual(incarnation, arrived.logical_object_id)
+        self.assertNotIn("temporary_play_permission", arrived.annotations)
+        self.priority(game, "A")
+        self._reject(game, "A", {"action_id": "cast:" + top.ref, "pay": "auto"})
+        self.replay(game, load=True)
+
+    def test_mutated_death_filter_is_detected(self):
+        with patch("quorune.impulse_access._is_exiled_goblin_creature", return_value=True):
+            self.assert_mutation_detected(type(self)("test_death_exiles_ineligible_and_handles_empty_library"),
+                                          failures=3)
+
+
+    def test_next_turn_cast_consumes_the_grant_for_a_changeling(self):
+        game = self.session(999501)
+        source = self.add(game.engine, self.SOURCE)
+        self.add(game.engine, "Generic Bound Plains", ref="generic-cost")
+        top = self.add(game.engine, "Universal Automaton", zone="library", ref="all-types")
+        self._death(game, source)
+        turn = game.state.players["A"].turns_begun
+        self.until(game, lambda s: s.state.active_player == "A" and s.state.players["A"].turns_begun == turn + 1
+                   and s.state.phase == "precombat_main")
+        self.cast(game, "A", game.state.cards[top.object_id])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[top.object_id].zone)
+        self.assertNotIn("temporary_play_permission", game.state.cards[top.object_id].annotations)
+        self.replay(game, load=True)

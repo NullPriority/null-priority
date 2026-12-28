@@ -1,9 +1,6 @@
 """Typed rules helpers for Stage A ``sa-21`` (6 newest Commander precon cards).
 
 Cards covered with residual baseline IR (wired via ``quorune.compiler.p2_wire_sa_21``):
-- Fight for the Throne (front:n1: +1/+1 counter on target creature you control, fight target
-  creature an opponent controls, delayed dies-this-turn trigger with intervening-if commander
-  check to become the monarch)
 - First Family (front:n1: draw X cards and gain X life, X = colors among permanents you control
   and spells you've cast this turn)
 - Flame On! (front:n1: X +1/+1 counters on target creature where X = noncreature, nonland cards
@@ -38,7 +35,6 @@ from .p2_common import (
 FAMILY_ID = "sa-21"
 
 RESIDUAL_CARDS: tuple[str, ...] = (
-    "Fight for the Throne",
     "First Family",
     "Flame On!",
     "Galactus, Devourer of Worlds",
@@ -47,6 +43,7 @@ RESIDUAL_CARDS: tuple[str, ...] = (
 
 ALREADY_EXACT_CARDS: tuple[str, ...] = (
     "Falcon and Redwing",
+    "Fight for the Throne",
 )
 
 FAMILY_CARDS: tuple[str, ...] = tuple(sorted((*RESIDUAL_CARDS, *ALREADY_EXACT_CARDS)))

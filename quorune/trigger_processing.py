@@ -408,9 +408,13 @@ class TriggerProcessingOwner:
         self.state.delayed_triggers.append(trigger)
         from .rules.watched_combat_draw import WATCHED_COMBAT_DRAW_FIELD
 
-        from .rules.delayed_counter_shapes import WATCH_FIELD
+        from .rules.delayed_counter_shapes import MONARCH_ATTACK_FIELD, WATCH_FIELD
 
-        public_condition = ({WATCH_FIELD: 1} if WATCH_FIELD in condition
+        from .rules.monarch_transition import DEATH_MONARCH_FIELD
+
+        public_condition = ({DEATH_MONARCH_FIELD: 1} if DEATH_MONARCH_FIELD in condition
+                            else {MONARCH_ATTACK_FIELD: 1} if MONARCH_ATTACK_FIELD in condition
+                            else {WATCH_FIELD: 1} if WATCH_FIELD in condition
                             else {WATCHED_COMBAT_DRAW_FIELD: 1} if WATCHED_COMBAT_DRAW_FIELD in condition
                             else copy.deepcopy(frozen_condition))
         self.host._log(
@@ -428,8 +432,8 @@ class TriggerProcessingOwner:
         event_kind: str,
         context: Mapping[str, Any],
     ) -> bool:
-        # These subscriptions are consumed by the committed damage batch alone.
-        if "declared_combat_counter" in trigger.condition:
+        # Only committed damage or attack batches can deliver these events.
+        if "declared_combat_counter" in trigger.condition or "watched_attack_on_monarch" in trigger.condition:
             return False
         if not trigger.active or trigger.event_kind != event_kind:
             return False
@@ -1424,6 +1428,13 @@ def validate_delayed_receipt(state: Any, item: StackItem) -> None:
     copied = "copied_from_stack" in item.context
     if copied:
         _require_copy_parent(item)
+    if "watched_attack_on_monarch" in row.condition:
+        from .rules.delayed_counter_shapes import validate_monarch_attack_item
+
+        try:
+            validate_monarch_attack_item(row, item)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise GameRuleError(str(exc)) from exc
     if "declared_combat_counter" in row.condition:
         from .rules.delayed_counter_shapes import validate_combat_counter_item
 
@@ -1884,7 +1895,8 @@ def expire_watched_combat_draw_triggers(host: TriggerProcessingHost, *, include_
 
     for trigger in host.state.delayed_triggers:
         if (trigger.active
-                and (WATCHED_COMBAT_DRAW_FIELD in trigger.condition or REFLECTION_FIELD in trigger.condition)
+                and (WATCHED_COMBAT_DRAW_FIELD in trigger.condition or REFLECTION_FIELD in trigger.condition
+                     or "watched_attack_on_monarch" in trigger.condition)
                 and _delay_expired(trigger.expires_turn_sequence, host.state.turn_sequence,
                                    include_current_turn=include_current_turn)):
             trigger.active = False
@@ -1962,7 +1974,10 @@ def expire_target_death_return_triggers(host: TriggerProcessingHost, *, include_
     from .rules.experience_target_death import EVENT as TARGET_DEATH_EXPERIENCE_EVENT
     from .rules.watched_death_counter_draw import EVENT as WATCHED_DEATH_COUNTER_DRAW_EVENT, FIGHT_EVENT
 
-    events = {TARGET_DEATH_RETURN_EVENT, TARGET_DEATH_EXPERIENCE_EVENT, WATCHED_DEATH_COUNTER_DRAW_EVENT, FIGHT_EVENT}
+    from .rules.monarch_transition import DEATH_MONARCH_EVENT
+
+    events = {TARGET_DEATH_RETURN_EVENT, TARGET_DEATH_EXPERIENCE_EVENT, WATCHED_DEATH_COUNTER_DRAW_EVENT,
+              FIGHT_EVENT, DEATH_MONARCH_EVENT}
     for trigger in host.state.delayed_triggers:
         if (trigger.active and trigger.event_kind in events
                 and _delay_expired(trigger.expires_turn_sequence, host.state.turn_sequence,

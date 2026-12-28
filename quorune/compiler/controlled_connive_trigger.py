@@ -14,6 +14,15 @@ def controlled_connive_node(*, node_id, line, material_line, span, capability_re
         dependencies, template = DEPENDENCIES, TEMPLATE
         reason = "Controlled Connive needs its committed creature fact, optional mana and fixed token"
     elif normalized.casefold() == (
+        "whenever a creature you control connives, put a +1/+1 counter on that creature "
+        "and a plan counter on this enchantment."
+    ):
+        from ..rules.controlled_connive_trigger import PLAN_DEPENDENCIES, PLAN_TEMPLATE, plan_counter_effects
+
+        dependencies, template = PLAN_DEPENDENCIES, PLAN_TEMPLATE
+        effects, target, mechanics = plan_counter_effects(), None, ("cr-122-counters",)
+        reason = "Connive must retain the original creature and observing permanent independently"
+    elif normalized.casefold() == (
         "whenever a creature you control connives, put a +1/+1 counter on each villain you control."
     ):
         from .counter_placement_templates import fixed_counter_placement_set_effect_template

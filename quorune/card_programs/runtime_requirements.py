@@ -454,11 +454,46 @@ def _get_program_accessors():
     return program_type, _SEMANTIC_PROGRAM_KEY_VALUES
 
 
-def needs_live_choice_binding(effect) -> bool:
+def exact_choice_handler_type(effect, *, instructions=()):
+    """Identify the choice contract from the instruction, independent of declared authority."""
+    operation = effect.get("op")
+    if operation in ("offer_optional_counter_placement", "connive", "offer_optional_effect"):
+        from ..semantic_choices.registry import trigger_choice_factory
+
+        if owner := trigger_choice_factory(effect, instructions=instructions):
+            return owner
+    if operation in ("offer_optional_effect", "offer_creature_sacrifice_return_monarch"):
+        from ..semantic_choices.registry import linked_choice_handler_type
+
+        return linked_choice_handler_type(effect)
+    if operation == "offer_one_concealed_linked_spell":
+        from ..semantic_choices.hideaway_play import ConcealedSpellChoiceHandler
+
+        return ConcealedSpellChoiceHandler
+    if operation == "choose_fixed_attacking_token_destinations":
+        from ..rules.attacking_entry_copy import TEMPORARY_COPY_VERSION
+
+        version = effect.get("token_entry_version")
+        if type(version) is int and version == TEMPORARY_COPY_VERSION:
+            from ..semantic_choices.fixed_attacking_tokens import FixedAttackingTokenDestinationHandler
+
+            return FixedAttackingTokenDestinationHandler
+    if operation == "grant_saga_creature_cohort":
+        version = effect.get("schema_version")
+        if type(version) is int and version == 2:
+            from ..rules.saga_chapter_grants import SagaCreatureCohortHandler
+
+            return SagaCreatureCohortHandler
+    return None
+
+
+def needs_live_choice_binding(effect, *, instructions=()) -> bool:
     """Recheck choice owners whose registrations are outside the program digest."""
     if not isinstance(effect, Mapping):
         return False
     operation = effect.get("op")
+    if exact_choice_handler_type(effect, instructions=instructions) is not None:
+        return True
     if operation in ("choose_creature_mana_parity_exile", "cast_paid_attack_graveyard_spell"):
         return True
     if operation == "offer_optional_mana_payment":
@@ -477,7 +512,7 @@ def _program_digest(program) -> bytes | None:
     if type(program) is not program_type:
         return None
     # Program slots do not include the current semantic choice handlers.
-    if any(needs_live_choice_binding(effect) for effect in program.effects):
+    if any(needs_live_choice_binding(effect, instructions=program.effects) for effect in program.effects):
         return None
     # SemanticProgram is mutable. Key every slot's complete current content
     # so even a changed nested result cannot use the earlier requirements.

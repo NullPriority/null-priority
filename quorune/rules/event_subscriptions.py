@@ -225,6 +225,14 @@ LAND_PLAY_EVENT = "land.played"
 DRAW_EXCEPT_FIRST_OWN_STEP_EVENT = "card.draw_except_first_draw_step"
 PHYSICAL_CARD_PLAY_TEMPLATE = "fixed-physical-card-play-trigger-v1"
 PHYSICAL_EXILE_PLAY_TREASURE_TEMPLATE = "fixed-physical-exile-play-treasure-v1"
+EXILE_PLAY_PROTECTION_TEMPLATE = "physical-exile-play-source-protection-v1"
+EXILE_PLAY_PROTECTION_CAPABILITY = "trigger.play_from_exile.self_indestructible_eot"
+EXILE_PLAY_PROTECTION_DEPENDENCIES = (
+    EXILE_PLAY_PROTECTION_CAPABILITY, "trigger.event.normalized_public_action",
+    "trigger.event.normalized_spell_cast", "trigger.subscription.fixed_multi_event",
+    "trigger.effect.fixed_event", "trigger.placement.apnap",
+    "continuous.resolution.fixed_characteristics_until_end_of_turn", "permanent.indestructible.ordinary",
+)
 PLAYED_LAND_REFERENCE_FIELD = "played_land_reference"
 LEGENDARY_PLAY_DRAW_LIFE_CAPABILITY = "trigger.subscription.controlled_legendary_land_or_spell"
 LEGENDARY_LAND_PLAY_FIELD = "committed_legendary_land_play"
@@ -367,6 +375,18 @@ def committed_legendary_land_play(host, condition, source, context):
 
 def physical_card_play_runtime_dependencies(program) -> tuple[str, ...]:
     template = program.provenance.get("template_id")
+    if (template == EXILE_PLAY_PROTECTION_TEMPLATE
+            or EXILE_PLAY_PROTECTION_CAPABILITY in program.capability_dependencies):
+        from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from .permanent_resolution_choices import controlled_creature_protection_result
+
+        if (template != EXILE_PLAY_PROTECTION_TEMPLATE
+                or not _is_simple_untargeted_program(program, event=LAND_PLAY_EVENT)
+                or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+                or stable_json(program.event_condition) != stable_json(physical_card_play_event_condition(from_exile=True))
+                or stable_json(program.effects) != stable_json((controlled_creature_protection_result("$source.zone_object"),))):
+            raise EventSubscriptionError("Temporary protection requires a physical land or spell played from exile")
+        return EXILE_PLAY_PROTECTION_DEPENDENCIES
     if template == OTHER_LAND_PLAY_SACRIFICE_TEMPLATE:
         from ..source_sacrifice_model import fixed_source_sacrifice_effect
 
@@ -1169,6 +1189,11 @@ def _recheck_priority_event_conditions(host, program, *, context, controller, so
     )
 
     try:
+        from .monarch_conditions import recheck as recheck_monarch
+
+        monarch = recheck_monarch(host, program, context, controller)
+        if monarch is not None:
+            return monarch
         from ..source_damage_death import OPPOSING_DEATH_DRAW_COVERAGE, recheck_opposing_death_draw
 
         if OPPOSING_DEATH_DRAW_COVERAGE in program.coverage:
