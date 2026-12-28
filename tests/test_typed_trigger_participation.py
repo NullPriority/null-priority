@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
-from inherited_composition_fixture import InheritedNativeFixture
+from inherited_composition_fixture import InheritedNativeFixture, SelectedCatalogFixture
 
 from quorune.ability_fragments import ability_fragment_to_dict,ability_fragment_from_dict
 from quorune.compiler.trigger_participation_templates import static_trigger_multiplier_handler
@@ -657,6 +657,173 @@ class TypedTriggerParticipationNativeTests(unittest.TestCase):
         self.assertTrue(s.act('pilot:A',payload).ok)
         self.assertIsNone(self.resolve(s));self.assertEqual(hand+2,len(s.state.players['A'].zones['hand']))
         self.replay(s,load=True)
+
+
+class ArtifactOrCreatureEntryProhibitionTests(SelectedCatalogFixture, unittest.TestCase):
+    source_name = "Karn, Argent Defender"
+    capability = "trigger.participation.prohibition"
+
+    def setUp(self):
+        self.use_selected_catalog()
+
+    def test_full_entry_wording_preserves_typed_prohibition_and_near_misses(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.oracle_ir import compile_oracle_card
+
+        record = self.db.lookup(self.source_name, fuzzy=False)
+        self.assertEqual("aecc621f-67da-41a7-9d47-05ded302ae35", record.oracle_id)
+        self.assertEqual(("{2}", "Legendary Artifact Creature — Golem", "1", "3"),
+                         (record.mana_cost, record.type_line, record.power, record.toughness))
+        self.assertEqual(["2026-08-21"] * 5, [r.published_at for r in self.db.rulings(record)])
+        text = "Artifacts and creatures entering the battlefield don't cause abilities to trigger."
+        self.assertEqual(text, record.oracle_text)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(record, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertTrue(node.lowerable)
+        self.assertEqual(text, text[node.span.start:node.span.end])
+        self.assertIn(self.capability, node.capability_dependencies)
+        handler, = node.handlers
+        self.assertEqual("ability.static.trigger-prohibition.v2", handler["handler_id"])
+        self.assertEqual("prevent_artifact_creature_enters", ability_fragment_from_dict(handler["fragment"]).rule)
+        self.assertEqual(static_trigger_multiplier_handler(text.replace(" the battlefield", ""))[1], handler)
+        for old, new in (("and creatures", "and lands"), ("entering", "leaving"),
+                         ("abilities", "activated abilities"), ("creatures", "creatures you control")):
+            with self.subTest(new=new):
+                altered = replace(record, oracle_text=text.replace(old, new))
+                self.assertNotEqual("exact", compile_oracle_card(altered, **options).status)
+        self.assert_shared_capability_required(record.oracle_id, self.capability)
+        game = self.session(6032600)
+        source = self.add(game.engine, self.source_name)
+        self.assert_closed(game, source)
+        program, = (p for p in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if self.capability in p.capability_dependencies)
+        self.assertEqual("trusted", program.trust_level)
+        self.assertFalse(program.requires_arbiter)
+        bound = bind_semantic_program_runtime(program, capability_registry=self.registry, profile="commander_review")
+        self.assertTrue(bound["strict"], bound["blockers"])
+
+    def test_cast_prevents_own_and_foreign_observers_until_removed(self):
+        import json
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        game = self.session(6032601)
+        source = self.add(game.engine, self.source_name, zone="hand")
+        warden = self.add(game.engine, "Soul Warden", seat="B")
+        before = self.add(game.engine, "Elvish Visionary", zone="hand")
+        removal = self.add(game.engine, "Naturalize", zone="hand")
+        after = self.add(game.engine, "Cloudkin Seer", zone="hand")
+        hidden = self.add(game.engine, "Sol Ring", zone="hand", seat="C", ref="private-ring")
+        scenario.prepare_checkpoint(self, game, source, warden, before, removal, after,
+                                    mana={"C": 6, "G": 2, "U": 1})
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:B", {"action_id": "cast:" + source.ref, "pay": "auto"},
+        )
+        self.cast(game, "A", source)
+        self.resolve_top(game)
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self.assertFalse(game.state.stack)
+        count = len(game.state.players["A"].zones["hand"])
+        self.cast(game, "A", before)
+        self.resolve_top(game)
+        self.assertFalse(game.state.stack)
+        self.assertEqual(count - 1, len(game.state.players["A"].zones["hand"]))
+        self.assertEqual(40, game.state.players["B"].life)
+        game = self.replay(game, load=True)
+        self.cast(game, "A", removal, [game.state.cards[source.object_id].ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        count = len(game.state.players["A"].zones["hand"])
+        self.cast(game, "A", after)
+        self.resolve_top(game)
+        self.assertEqual(1, self.trigger_count(game, after))
+        self.assertEqual(1, self.trigger_count(game, warden))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(count, len(game.state.players["A"].zones["hand"]))
+        self.assertEqual(41, game.state.players["B"].life)
+        game = self.replay(game, load=True)
+        for viewer in ("pilot:A", "pilot:B", "pilot:D", "spectator"):
+            self.assertNotIn(hidden.ref, json.dumps(game.packet(viewer, full=True)))
+
+    def test_artifact_entry_prohibition_preserves_exit_and_existing_stack_items(self):
+        for early in (False, True):
+            with self.subTest(prohibition_present_at_entry=early):
+                game = self.session(6032602 + early)
+                source = self.add(game.engine, self.source_name, seat="B", zone="battlefield" if early else "hand")
+                self.add(game.engine, "Vedalken Orrery", seat="B")
+                artifact = self.add(game.engine, "Ichor Wellspring", zone="hand")
+                removal = self.add(game.engine, "Naturalize", zone="hand")
+                game.state.players["B"].mana_pool["C"] = 2
+                scenario.prepare_checkpoint(self, game, source, artifact, removal, mana={"C": 3, "G": 1})
+                count = len(game.state.players["A"].zones["hand"])
+                self.cast(game, "A", artifact)
+                self.resolve_top(game)
+                self.assertEqual(int(not early), self.trigger_count(game, artifact))
+                if not early:
+                    self.cast(game, "B", source)
+                    self.resolve_top(game)
+                    self.assertEqual(1, self.trigger_count(game, artifact))
+                    self.resolve_top(game)
+                self.assertEqual(count - int(early), len(game.state.players["A"].zones["hand"]))
+                self.cast(game, "A", removal, [game.state.cards[artifact.object_id].ref])
+                self.resolve_top(game)
+                self.assertEqual("graveyard", game.state.cards[artifact.object_id].zone)
+                self.assertEqual(1, self.trigger_count(game, artifact))
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(count - int(early), len(game.state.players["A"].zones["hand"]))
+                self.replay(game, load=True)
+
+    def test_landfall_uses_actual_entering_types_including_land_animation(self):
+        for index, (land, animated, expected) in enumerate((
+                ("Forest", False, 1), ("Darksteel Citadel", False, 0), ("Forest", True, 0))):
+            with self.subTest(land=land, animated=animated):
+                game = self.session(6032610 + index)
+                source = self.add(game.engine, self.source_name, seat="B")
+                observer = self.add(game.engine, "Rampaging Baloths")
+                entering = self.add(game.engine, land, zone="hand")
+                if animated:
+                    self.assert_closed(game, self.add(game.engine, "Nature's Revolt"))
+                scenario.prepare_checkpoint(self, game, source, observer)
+                scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "play-land:" + entering.ref})
+                live = game.state.cards[entering.object_id]
+                types = game.engine._type_parts(game.engine._effective_card_data(live)["type_line"])[0]
+                self.assertIn("land", types)
+                self.assertEqual(animated, "creature" in types)
+                self.assertEqual(land == "Darksteel Citadel", "artifact" in types)
+                self.assertEqual(expected, self.trigger_count(game, observer))
+                self.assertIsNone(self.resolve(game))
+                tokens = [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"]
+                self.assertEqual(expected, len(tokens))
+                self.replay(game, load=True)
+
+    def test_simultaneous_entry_prevents_both_events_but_preserves_replacements(self):
+        game = self.session(6032614)
+        warden = self.add(game.engine, "Soul Warden", seat="C")
+        artifact = self.add(game.engine, "Ichor Wellspring", zone="graveyard")
+        source = self.add(game.engine, self.source_name, seat="B", zone="graveyard")
+        stone = self.add(game.engine, "Worn Powerstone", zone="graveyard")
+        spell = self.add(game.engine, "Open the Vaults", zone="hand")
+        creature = self.add(game.engine, "Fertilid", zone="hand")
+        scenario.prepare_checkpoint(self, game, source, warden, artifact, stone, spell, creature,
+                                    mana={"W": 2, "G": 1, "C": 6})
+        count = len(game.state.players["A"].zones["hand"])
+        self.cast(game, "A", spell)
+        self.resolve_top(game)
+        self.assertFalse(game.state.stack)
+        for permanent in (source, artifact, stone):
+            self.assertEqual("battlefield", game.state.cards[permanent.object_id].zone)
+        self.assertTrue(game.state.cards[stone.object_id].tapped)
+        self.assertEqual(40, game.state.players["C"].life)
+        self.assertEqual(count - 1, len(game.state.players["A"].zones["hand"]))
+        game = self.replay(game, load=True)
+        self.cast(game, "A", creature)
+        self.resolve_top(game)
+        self.assertEqual(2, game.state.cards[creature.object_id].counters["+1/+1"])
+        self.assertFalse(game.state.stack)
+        self.assertEqual(40, game.state.players["C"].life)
+        self.replay(game, load=True)
 
 
 class PowerGatedDelneyNativeTests(InheritedNativeFixture, unittest.TestCase):

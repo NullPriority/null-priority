@@ -109,6 +109,7 @@ def _typed_participation(text,source_name):
         "If a triggered ability of a colorless spell you control or another colorless permanent you control triggers, that ability triggers an additional time":'colorless_spell_or_another_permanent',
         "Creatures entering don't cause abilities to trigger":'prevent_creature_enters',
         "Artifacts and creatures entering don't cause abilities to trigger":'prevent_artifact_creature_enters',
+        "Artifacts and creatures entering the battlefield don't cause abilities to trigger":'prevent_artifact_creature_enters',
         "Creatures entering or dying don't cause abilities to trigger":'prevent_creature_enters_dies',
         "Permanents entering don't cause abilities of permanents your opponents control to trigger":'prevent_opponent_permanent_enters',
     }
