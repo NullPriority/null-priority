@@ -4,6 +4,30 @@ from ..declared_cost_conditions import bargain_announced_damage, validate_declar
 from ..resolution_conditions import RESOLUTION_CONDITION_CAPABILITY, RESOLUTION_CONDITION_MECHANIC
 
 
+def bargain_announced_damage_runtime_dependencies(program):
+    """Bind announced damage branches to the single original spell target."""
+    from ..query_effect_amount_model import DECLARED_AMOUNT_CAPABILITY, cast_x_runtime_dependencies
+    from ..replacement.immutable import thaw_value
+    from ..resolution_conditions import RESOLUTION_CONDITION_OPERATION
+
+    if not any(effect.get("op") == RESOLUTION_CONDITION_OPERATION
+               and effect.get("schema_version") == 12
+               and DECLARED_AMOUNT_CAPABILITY in cast_x_runtime_dependencies(effect)
+               for effect in program.effects):
+        return ()
+    effects = thaw_value(tuple(program.effects))
+    if ((program.event, program.active_zone) != ("resolve", "stack") or program.event_condition is not None
+            or len(effects) != 1):
+        raise ValueError("Announced Bargain damage requires the complete resolving spell")
+    required = declared_cost_condition_capabilities(
+        effects=effects, target_schema=thaw_value(program.target_schema),
+        mechanic_ids=program.coverage, cost_schema=program.cost_schema,
+    )
+    if DECLARED_AMOUNT_CAPABILITY not in required or not bargain_announced_damage(effects[0]):
+        raise ValueError("Announced Bargain damage requires one creature or planeswalker and both X branches")
+    return required
+
+
 def declared_cost_condition_capabilities(*, effects, target_schema, mechanic_ids, cost_schema=None):
     from .capabilities import capability_dependencies_for_node
     if effects and 'target_binding' in effects[-1]:

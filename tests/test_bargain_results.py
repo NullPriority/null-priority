@@ -62,14 +62,18 @@ class StonesplitterBoltTests(fixtures.BargainFixture, unittest.TestCase):
                 validate_declared_cost_instruction(changed)
         self.assertIn(DECLARED_AMOUNT_CAPABILITY, program.capability_dependencies)
         kept = tuple(k for k in program.capability_dependencies if k != DECLARED_AMOUNT_CAPABILITY)
-        for malformed in (
-            replace(program, target_schema={**program.target_schema, "count": 2}),
-            replace(program, capability_dependencies=kept,
-                    capability_closure=self.registry.closure(kept, profile=profile).to_dict()),
-        ):
-            self.assertFalse(bind_semantic_program_runtime(
-                malformed, capability_registry=self.registry, profile=profile,
-            )["strict"])
+        with self.subTest(denial="two targets"):
+            wrong_count = replace(program, target_schema={**program.target_schema, "count": 2})
+            report = bind_semantic_program_runtime(wrong_count, capability_registry=self.registry, profile=profile)
+            self.assertFalse(report["strict"])
+            self.assertTrue(any(b.startswith("runtime_same_target_replacement:invalid:")
+                                for b in report["blockers"]), report["blockers"])
+        with self.subTest(denial="missing announced amount authority"):
+            stripped = replace(program, capability_dependencies=kept,
+                               capability_closure=self.registry.closure(kept, profile=profile).to_dict())
+            report = bind_semantic_program_runtime(stripped, capability_registry=self.registry, profile=profile)
+            self.assertFalse(report["strict"])
+            self.assertIn("capability:undeclared_runtime_dependency:" + DECLARED_AMOUNT_CAPABILITY, report["blockers"])
 
     def scene(self, seed):
         from common import resolve_pinned_card_db
