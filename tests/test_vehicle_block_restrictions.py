@@ -17,7 +17,6 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 
 
-STOMPER = "Demolition Stomper"
 ORACLE_ID = "282e5e5f-365a-4e11-aeac-ead71d1cf68a"
 RESTRICTION = "This Vehicle can't be blocked by creatures with power 2 or less."
 
@@ -40,7 +39,7 @@ class VehicleBlockRestrictionTests(unittest.TestCase):
         ], [commander])
 
     def test_vehicle_uses_source_bound_stat_evasion_and_retains_crew(self):
-        record = self.db.lookup(STOMPER, fuzzy=False)
+        record = self.db.lookup("Demolition Stomper", fuzzy=False)
         self.assertEqual(ORACLE_ID, record.oracle_id)
         self.assertEqual(13, len(self.db.rulings(record)))
 
@@ -70,7 +69,7 @@ class VehicleBlockRestrictionTests(unittest.TestCase):
         game = self.session(seed)
         self.assertIs(self.db, game.engine.card_db)
         game.state.config.semantic_policy = "trusted_only"
-        vehicle = self.add(game.engine, STOMPER, ref="stomper", zone=zone)
+        vehicle = self.add(game.engine, "Demolition Stomper", ref="stomper", zone=zone)
         self.assertEqual(ORACLE_ID, vehicle.oracle_id)
         binding = self.binding(game, vehicle)
         self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
