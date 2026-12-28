@@ -108,18 +108,19 @@ class RetainedDiceRuntimeTests(SelectedCatalogFixture, unittest.TestCase):
         self.assertFalse(ir.material_residuals)
         node, = ir.faces[0].nodes
         self.assertEqual(card.oracle_text, card.oracle_text[node.span.start:node.span.end])
-        self.assertEqual(RETAINED_EVENT, node.event)
+        self.assertEqual("random.dice.rolled", node.event)
         self.assertTrue(node.lowerable)
         binding, generated = register_card(self.db, self.registry, TRICKSTER)
         self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
         self.assertEqual("capability_closed", binding["trust_basis"])
-        trigger, = (p for p in generated.programs_for_oracle(card.oracle_id) if p.event == RETAINED_EVENT)
+        trigger, = (p for p in generated.programs_for_oracle(card.oracle_id) if p.event == "random.dice.rolled")
         self.assertEqual({"field": "player", "op": "eq", "value": "$source.controller"}, trigger.event_condition)
         for capability in (TRIGGER_CAPABILITY, "token.creation.fixed_definition", "combat.block.flying"):
             self.assertIn(capability, trigger.capability_dependencies)
             self.assert_shared_capability_required(card.oracle_id, capability)
         effect, = trigger.effects
-        for mutant in (replace(trigger, event_condition={"field": "player", "op": "eq", "value": "opponent"}),
+        for mutant in (replace(trigger, event=RETAINED_EVENT),
+                       replace(trigger, event_condition={"field": "player", "op": "eq", "value": "opponent"}),
                        replace(trigger, effects=({**effect, "controller": "$opponent"},)),
                        replace(trigger, effects=({**effect, "quantity": True},))):
             self.assertFalse(bind_semantic_program_runtime(
@@ -155,6 +156,80 @@ class RetainedDiceRuntimeTests(SelectedCatalogFixture, unittest.TestCase):
                              [(entry.source_object_id, entry.controller) for entry in pending])
             self.assertFalse(any(card.is_token for card in game.state.cards.values()))
 
+    def test_controller_roll_includes_direct_numeric_and_table_producers(self):
+        from quorune.model import StackItem
+        from quorune.rules.random_selection import RollPlan
+        from quorune.semantic_runtime.damage_removal_09_runtime import CONTACT_OTHER_PLANE_OP, bind_p2_b7_08_effect
+
+        self.use_selected_catalog()
+        game = self.session(706152)
+        source = self.add(game.engine, TRICKSTER)
+        self.assert_closed(game, source)
+        RollPlan(6, count=3).publish_occurrence(
+            game.engine, controller="A", stack_ref="direct-three", instruction_pointer=0,
+        )
+        self.assertEqual(3, sum(event.code == "die.roll" for event in game.state.events))
+        self.assertEqual(1, sum(len(batch.items) for batch in game.state.pending_trigger_batches))
+        # The table binder publishes its roll only on initial binding. A resumed
+        # choice consumes the same result without starting another instruction.
+        item = StackItem("table", "table", "spell", "A", "Contact Other Plane")
+        bound = bind_p2_b7_08_effect(game.engine, item, {"op": CONTACT_OTHER_PLANE_OP, "player": "$controller"})
+        self.assertIn(bound["roll_result"], range(1, 21))
+        self.assertEqual(bound, bind_p2_b7_08_effect(game.engine, item, bound))
+        pending = [entry for batch in game.state.pending_trigger_batches for entry in batch.items]
+        self.assertEqual([source.object_id] * 2, [entry.source_object_id for entry in pending])
+
+    def test_mixed_stored_dice_publish_only_one_controller_trigger_per_instruction(self):
+        from quorune.model import StackItem
+        from quorune.rules.stored_dice import LinkedRollProgram, StoredDiceInstruction
+
+        self.use_selected_catalog()
+        game = self.session(706153)
+        source = self.add(game.engine, TRICKSTER)
+        carrier = self.add(game.engine, "Grizzly Bears")
+        self.assert_closed(game, source)
+        pair = "mixed-store"
+        for count, op in enumerate(("store_dice", "reroll_stored_dice"), start=1):
+            ref = f"linked-{count}"
+            item = StackItem(ref, ref, "triggered_ability", "A", "Stored dice",
+                             source_object_id=carrier.object_id,
+                             context={"currently_resolving": True, "source_logical_object_id": carrier.logical_object_id})
+            game.state.stack.append(item)
+            effect = {"op": op, "ability_pair": pair}
+            if op == "store_dice":
+                effect["kinds"] = [6, 8]
+            else:
+                command = StoredDiceInstruction.bind(game.engine, ability_pair=pair, instruction_pointer=0)
+                item.context["stored_dice_answer"] = {
+                    "instruction": command.to_dict(), "actor": "A", "selected": [1, 0],
+                }
+            result = LinkedRollProgram.compile(game.engine, item, effect, 0).resolve(game.engine)
+            self.assertEqual([6, 8], [slot.sides for slot in result.slots])
+            self.assertEqual(2 * count, sum(event.code == "die.roll" for event in game.state.events))
+            pending = [entry for batch in game.state.pending_trigger_batches for entry in batch.items]
+            self.assertEqual([source.object_id] * count, [entry.source_object_id for entry in pending])
+            self.assertIs(item, game.state.stack.pop())
+
+    def test_planar_table_roll_triggers_without_a_numeric_result(self):
+        from quorune.engine import CommanderEngine
+        from quorune.semantics import SemanticRegistry
+        from tests import test_planar_roll as planar
+
+        self.use_selected_catalog()
+        fixture = planar.PlanarRollTests()
+        fixture.setUp()
+        state = fixture.host.state
+        state.planar_table = fixture.table
+        engine = CommanderEngine(self.db, state, SemanticRegistry(include_builtin_packs=False))
+        source = self.add(engine, TRICKSTER, seat=fixture.a)
+        self.add(engine, TRICKSTER, seat=fixture.b, ref="foreign-observer")
+        table, staged = fixture.table.forced(engine, fixture.a)
+        self.assertIs(staged.card_db, self.db)
+        self.assertEqual((), table.events[-1].results)
+        self.assertFalse(engine.state.pending_trigger_batches)
+        trigger, = [entry for batch in staged.state.pending_trigger_batches for entry in batch.items]
+        self.assertEqual((source.object_id, fixture.a), (trigger.source_object_id, trigger.controller))
+
     def test_cast_observer_then_resolve_one_flying_token_after_two_extra_dice(self):
         from quorune.aerial_blocking import aerial_block_verdict
         from quorune.keyword_abilities import normalized_effective_keywords
@@ -170,7 +245,7 @@ class RetainedDiceRuntimeTests(SelectedCatalogFixture, unittest.TestCase):
         dragon.acquired_control_turn_count = -1
         scenario.prepare_checkpoint(self, game, source, dragon, *guides, mana={"U": 1, "C": 2})
         observer, = (program for program in game.engine.semantics.programs_for_oracle(source.oracle_id)
-                     if program.event == RETAINED_EVENT)
+                     if program.event == "random.dice.rolled")
         self.assertTrue(game.engine.semantic_program_is_current_trusted(observer))
         self._act(game, "B", valid=False, action_id=f"cast:{source.ref}", pay="auto")
         self.cast(game, "A", source)
