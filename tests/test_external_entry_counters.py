@@ -613,7 +613,136 @@ class ExternalEntryCounterTests(unittest.TestCase):
         self.assertEqual(before,bad.to_dict())
 
 
-from inherited_composition_fixture import InheritedNativeFixture
+from inherited_composition_fixture import InheritedNativeFixture, SelectedCatalogFixture
+
+
+class ControlledCreatureEntryTests(SelectedCatalogFixture, unittest.TestCase):
+    source_name = "Deanna Troi, Psychic Counsel"
+    finish_entry = ExternalEntryCounterTests.finish_entry
+
+    def setUp(self):
+        self.use_selected_catalog()
+
+    def test_plural_entry_clause_matches_the_singular_fixed_one_native_contract(self):
+        from quorune.compiler.external_entry_counters import external_entry_counter_handler
+        from quorune.external_entry_counter_model import EXTERNAL_ENTRY_COUNTER_CAPABILITY
+        from quorune.oracle_ir import compile_oracle_card
+
+        card = self.db.lookup(self.source_name, fuzzy=False)
+        self.assertEqual("cf612cbe-7af8-48fd-875e-a669e05cfb49", card.oracle_id)
+        self.assertEqual(("{1}{W}", "Legendary Creature — Betazoid Human Advisor", "2", "2"),
+                         (card.mana_cost, card.type_line, card.power, card.toughness))
+        text = "Other creatures you control enter with an additional +1/+1 counter on them."
+        self.assertEqual(text, card.oracle_text)
+        singular = "Each other creature you control enters with an additional +1/+1 counter on it."
+        expected = external_entry_counter_handler(singular, source_name="Renata, Called to the Hunt")
+        self.assertEqual(expected, external_entry_counter_handler(text, source_name=card.name))
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual((0, len(text)), (node.span.start, node.span.end))
+        self.assertEqual("external-additional-entry-counter-v1", node.template_id)
+        self.assertIn(EXTERNAL_ENTRY_COUNTER_CAPABILITY, node.capability_dependencies)
+        self.assertIn("counter.placement.quantity_replacement", node.capability_dependencies)
+        handler, = node.handlers
+        self.assertEqual("replacement.zone.external-entry-counter.v1", handler["handler_id"])
+        self.assertEqual({
+            "schema_version": 1, "amount_source": "fixed_one", "required_subtype": None,
+            "excluded_subtype": None, "add_mutant": False,
+        }, dict(handler["entry_counter"]))
+        for altered in (text.replace("you control", "your opponents control"), text.replace("Other ", ""),
+                        text.replace("+1/+1", "-1/-1"), text.replace("an additional", "two additional"),
+                        text.replace("them.", "them if you attacked this turn.")):
+            self.assertIsNone(external_entry_counter_handler(altered, source_name=card.name), altered)
+
+    def test_other_creatures_enter_with_counters_only_while_the_source_is_present(self):
+        import json
+        from quorune.record import authoritative_state_hash
+
+        game = self.session(61412096)
+        source = self.add(game.engine, self.source_name, zone="hand")
+        existing = self.add(game.engine, "Grizzly Bears")
+        entrant = self.add(game.engine, "Memnite", zone="hand")
+        artifact = self.add(game.engine, "Sol Ring", zone="hand")
+        later = self.add(game.engine, "Memnite", zone="hand", ref="later-entrant")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        self.add(game.engine, "Island", seat="B")
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2, "W": 1})
+        programs = game.engine.semantics.programs_for_oracle(source.oracle_id)
+        self.assertTrue(programs)
+        self.assertTrue(all(game.engine.semantic_program_is_current_trusted(p) for p in programs))
+        cast = self.action(game, "A", source)
+        command = {"action_id": cast["id"], "pay": "manual", "payment": {"C": 1, "W": 1}}
+        before = authoritative_state_hash(game.state)
+        scenario.rejected_action(self, game.act, "pilot:C", command)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertEqual("stack", game.state.cards[source.object_id].zone)
+        game = self.finish_entry(game)
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        for card in (existing, source):
+            self.assertFalse(game.state.cards[card.object_id].counters)
+        self.cast_for(game, "A", artifact)
+        game = self.finish_entry(game)
+        self.assertFalse(game.state.cards[artifact.object_id].counters)
+        self.cast_for(game, "A", entrant)
+        self.assertFalse(game.state.cards[entrant.object_id].counters)
+        self.resolve_top(game)
+        self.assertFalse(game.state.stack)
+        self.assertEqual({"+1/+1": 1}, game.state.cards[entrant.object_id].counters)
+        self.assertEqual((2, 2), tuple(game.engine._numeric_stat(entrant.object_id, stat)
+                                      for stat in ("power", "toughness")))
+        for seat in "ACD":
+            self.assertNotIn(bounce.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+        game = self.replay(game, load=True)
+        self.cast_for(game, "A", later)
+        self.cast_for(game, "B", bounce, [game.state.cards[source.object_id].ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        game = self.finish_entry(game)
+        self.assertEqual("battlefield", game.state.cards[later.object_id].zone)
+        self.assertFalse(game.state.cards[later.object_id].counters)
+        self.assertEqual({"+1/+1": 1}, game.state.cards[entrant.object_id].counters)
+        self.replay(game, load=True)
+
+    def test_simultaneous_entries_are_excluded_then_only_the_current_controllers_tokens_benefit(self):
+        game = self.session(61412097)
+        source = self.add(game.engine, self.source_name, seat="B", zone="graveyard")
+        companion = self.add(game.engine, "Grizzly Bears", seat="C", zone="graveyard")
+        rise = self.add(game.engine, "Rise of the Dark Realms", zone="hand")
+        own = self.add(game.engine, "Raise the Alarm", zone="hand")
+        foreign = self.add(game.engine, "Raise the Alarm", seat="B", zone="hand", ref="owner-alarm")
+        self.add(game.engine, "Plains", seat="B")
+        self.add(game.engine, "Wastes", seat="B")
+        scenario.prepare_checkpoint(self, game, source, rise, mana={"B": 2, "C": 8, "W": 1})
+        self.cast_for(game, "A", rise, reserve={"W": 1})
+        game = self.finish_entry(game)
+        for card, owner in ((source, "B"), (companion, "C")):
+            current = game.state.cards[card.object_id]
+            self.assertEqual(("battlefield", owner, "A"), (current.zone, current.owner, current.controller))
+            self.assertFalse(current.counters)
+        self.cast_for(game, "A", own)
+        self.cast_for(game, "B", foreign)
+        game = self.finish_entry(game)
+        for controller, expected in (("A", 1), ("B", 0)):
+            tokens = [c for c in game.state.cards.values()
+                      if c.zone == "battlefield" and c.is_token and c.controller == controller]
+            self.assertEqual(2, len(tokens))
+            self.assertEqual([expected, expected], [c.counters.get("+1/+1", 0) for c in tokens])
+        self.replay(game, load=True)
+
+    def test_additional_entry_counter_is_subject_to_counter_replacement(self):
+        game = self.session(61412098)
+        source = self.add(game.engine, self.source_name)
+        scales = self.add(game.engine, "Hardened Scales")
+        entrant = self.add(game.engine, "Grizzly Bears", zone="hand")
+        scenario.prepare_checkpoint(self, game, source, scales, mana={"C": 1, "G": 1})
+        self.cast_for(game, "A", entrant)
+        game = self.finish_entry(game)
+        self.assertEqual({"+1/+1": 2}, game.state.cards[entrant.object_id].counters)
+        self.assertEqual((4, 4), tuple(game.engine._numeric_stat(entrant.object_id, stat)
+                                      for stat in ("power", "toughness")))
+        self.replay(game, load=True)
 
 
 class DeathCountExternalEntryCounterTests(InheritedNativeFixture, unittest.TestCase):
