@@ -246,6 +246,11 @@ _INDEFINITE_SOURCE_ANIMATION = re.compile(
     r"(?P<description>[^.]+?) creature(?: with (?P<abilities>[^.]+?))?"
     r"(?P<retain> in addition to its other types)?", re.I,
 )
+_RETAINING_ARTIFACT_LAND = re.compile(
+    r"(?P<subject>this land) becomes a (?P<p>[0-9]{1,2})/(?P<t>[0-9]{1,2}) "
+    r"(?P<description>[a-z]+) artifact creature that['’]s still a land"
+    r"(?:\. \(This effect lasts indefinitely\.\))?", re.I,
+)
 _ADDITIVE_CARD_TYPE = re.compile(
     r"(?P<subject>(?:another )?target .+?) "
     r"(?:gets (?P<power>[+-]\d+)/(?P<toughness>[+-]\d+) and )?"
@@ -258,7 +263,9 @@ _FIXED_PROTECTION_SUFFIX = re.compile(
 
 
 def _indefinite_source_animation(text, *, source_name, source_is_permanent, source_card_types):
-    match = _INDEFINITE_SOURCE_ANIMATION.fullmatch(text.removesuffix("."))
+    body = text.removesuffix(".")
+    artifact_land = _RETAINING_ARTIFACT_LAND.fullmatch(body)
+    match = artifact_land or _INDEFINITE_SOURCE_ANIMATION.fullmatch(body)
     if match is None:
         return None
     selected = _subject(match["subject"], source_name=source_name,
@@ -268,7 +275,7 @@ def _indefinite_source_animation(text, *, source_name, source_is_permanent, sour
     parsed = _animation_description(match["description"])
     if parsed is None or parsed[0] is not None or not parsed[1]:
         return None
-    abilities = match["abilities"] or ""
+    abilities = "" if artifact_land else (match["abilities"] or "")
     protection = _FIXED_PROTECTION_SUFFIX.search(abilities)
     color = _COLOR_NAMES[protection["color"].casefold()] if protection is not None else None
     if protection is not None:
@@ -276,8 +283,9 @@ def _indefinite_source_animation(text, *, source_name, source_is_permanent, sour
     keywords = _keyword_list(abilities, extended=True) if abilities else ()
     if keywords is None:
         return None
-    retain = match["retain"] is not None
-    settings = FixedResolutionCharacteristicsSpec(card_types=("Creature",), creature_subtypes=parsed[1],
+    retain = artifact_land is not None or match["retain"] is not None
+    settings = FixedResolutionCharacteristicsSpec(
+        card_types=("Artifact", "Creature") if artifact_land else ("Creature",), creature_subtypes=parsed[1],
         retain_types=retain, retain_creature_subtypes=retain,
         keywords=keywords, base_power=int(match["p"]), base_toughness=int(match["t"]))
     spec = IndefiniteSourceAnimationSpec(settings, color)
