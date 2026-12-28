@@ -25,6 +25,7 @@ from ..protection import (
     protection_verdict,
 )
 from ..targets import TargetGroup
+from ..target_restrictions import other_aura_prohibited
 from ..target_protection_engine_adapter import (
     player_protection_allows_attachment,
 )
@@ -200,9 +201,10 @@ def legal_aura_target_refs(
         if (
             isinstance(target, CardInstance)
             and target.zone == "battlefield"
-            and not _protection_allows_attachment(
-                host, aura, target, controller=controller, source_data=source_data
-            )
+            and (other_aura_prohibited(host, aura, target)
+                 or not _protection_allows_attachment(
+                     host, aura, target, controller=controller, source_data=source_data
+                 ))
         ):
             continue
         refs.append(str(row["ref"]))

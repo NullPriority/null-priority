@@ -11,6 +11,10 @@ from .descriptor_template_common import descriptor_envelope
 
 
 def target_restriction_specs(text,*,source_name):
+    if text.strip().casefold() == (
+        "enchanted creature can't be the target of spells and can't be enchanted by other auras."
+    ):
+        return (TargetRestrictionSpec('attached_creature', ('spell',), excludes_other_auras=True),)
     source=SourceReferenceSpec(source_name).regex_pattern
     match=re.fullmatch(rf'(?P<subject>this creature|{source}|enchanted creature|creatures you control|creatures|cards in graveyards) '
         r"can't be the targets? of (?P<quality>.+?)\.?",text.strip(),re.I)
@@ -55,6 +59,10 @@ def target_restriction_node(*,node_id,line,material_line,span,source_name,card_t
         material="Enchanted creature can't be the target of spells."
     specs=target_restriction_specs(material,source_name=source_name)
     if specs is None:return None
+    if any(spec.excludes_other_auras for spec in specs):
+        if 'enchantment' not in card_types:
+            return None
+        capabilities += ('attachment.aura.simple_object',)
     descriptor=descriptor_envelope(
         TARGET_RESTRICTION_HANDLER,
         'characteristics.evaluate',
