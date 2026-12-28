@@ -5456,6 +5456,23 @@
       "symbol": "SemanticPreflightV2Tests.test_exact_land_lines_require_current_bound_entry_and_grant_pairs"
     },
     {
+      "card_names": [
+        "Glorious Purpose",
+        "Loki, the Deceiver",
+        "M'Baku, Jabari Chieftain",
+        "Okoye, Mighty and Adored",
+        "Scarlet Witch, Chaotic Avenger",
+        "Starfleet Communicator",
+        "The Spear of Bashenga"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The trigger mutation table pairs six printed sources with the Communicator's granted trigger as a positive control.",
+      "source": "tests/test_preflight_v080.py",
+      "symbol": "SemanticPreflightV2Tests.test_seeded_trigger_roles_require_current_printed_source"
+    },
+    {
       "card_names": [],
       "deck_files": [],
       "fixture_files": [],
