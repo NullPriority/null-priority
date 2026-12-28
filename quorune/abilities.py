@@ -1020,7 +1020,8 @@ def _ability_zones(
     # your graveyard is harmless.
     if not re.search(
         r"\b(?:sacrifice(?! (?:another|a|an)\b| (?:one|two|three|four|five|six|seven|eight|nine|ten|\d+) (?:other )?(?:basic )?lands?\b| (?:two|three|four|five|six|seven|eight|nine|ten|[2-9]|10) foods?\b)"
-        r"|exile(?! (?:another|(?:two|three|four|five|six|seven|eight|nine|ten|[2-9]|10) other) [a-z][a-z -]* cards? from your graveyard\b)"
+        r"|exile(?! (?:another [a-z][a-z -]* cards?|(?:two|three|four|five|six|seven|eight|nine|ten|[2-9]|10) other "
+        r"(?:cards|[a-z][a-z -]* cards?)) from your graveyard\b)"
         r"|put|return|discard|destroy)\b",
         lower_cost,
     ):

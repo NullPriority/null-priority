@@ -306,9 +306,16 @@ class GraveyardSelfReturnCostTests(SelectedCatalogFixture, unittest.TestCase):
 
     def test_counted_unrestricted_other_cards_requires_graveyard_source(self):
         from capability_registry_support import registry_downgrading
+        from quorune.abilities import activation_origin_allowed, parse_activated_abilities
 
         card = self.db.lookup(self.name, fuzzy=False)
         self.assertEqual("51926430-b98a-424d-9347-c36938132825", card.oracle_id)
+        ability, = parse_activated_abilities(card_name=card.name, oracle_text=card.oracle_text)
+        self.assertEqual(("graveyard",), ability.zones)
+        self.assertTrue(activation_origin_allowed(ability, "graveyard"))
+        widened = replace(ability, zones=("graveyard", "battlefield", "hand"))
+        self.assertFalse(activation_origin_allowed(widened, "battlefield"))
+        self.assertFalse(activation_origin_allowed(widened, "hand"))
         options = dict(capability_registry=self.registry, capability_profile="commander_review")
         ir = compile_oracle_card(card, **options)
         self.assertEqual("exact", ir.status, ir.material_residuals)
