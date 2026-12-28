@@ -265,6 +265,53 @@ def _optional_combat_dealer_blink_result(binding, body, *, card_name):
     return ("optional-combat-dealer-owner-return-v1", (owned,), None, mechanics), True
 
 
+def _filtered_damage_destroy_result(binding, body):
+    from ..rules.damage_permanent_recipients import (
+        FILTERED_DAMAGE_DESTROY_TEMPLATE, FILTERED_DAMAGE_MECHANIC,
+        damaged_creature_destroy_effect, enchanted_damage_condition,
+    )
+
+    enchanted = binding.event_condition == enchanted_damage_condition()
+    expected = "destroy the other creature." if enchanted else "destroy that creature."
+    if (binding.event.value != "damage.dealt" or binding.active_zone != "battlefield"
+            or body != binding.body or body.casefold() != expected):
+        return None
+    return (
+        FILTERED_DAMAGE_DESTROY_TEMPLATE, (damaged_creature_destroy_effect(),), None,
+        ("destroy", FILTERED_DAMAGE_MECHANIC),
+    ), True
+
+
+def _combat_damage_recipient_result(binding, body):
+    from ..native_rules import native
+    from ..rules.damage_permanent_recipients import (
+        DAMAGED_CREATURE_DESTROY_TEMPLATE, DAMAGED_CREATURE_EXILE_TEMPLATE,
+        damaged_creature_counter_effect, damaged_creature_destroy_effect, damaged_creature_exile_effect,
+        is_combat_damage_to_creature_by_subtype, is_source_combat_damage_to_creature,
+    )
+
+    if (body == binding.body and is_source_combat_damage_to_creature(binding.event_condition)
+            and (counter := native.DamageEventBindings.damaged_creature_counter(body))):
+        return ("combat-damaged-creature-counter-v1", (damaged_creature_counter_effect(counter),),
+                None, ("cr-122-counters",)), True
+    if (body == binding.body
+            and re.fullmatch(r"destroy that creature\. (?:it|the creature) can['’]t be regenerated\.", " ".join(body.split()), re.I)
+            and (is_source_combat_damage_to_creature(binding.event_condition)
+                 or is_combat_damage_to_creature_by_subtype(binding.event_condition))):
+        return (
+            DAMAGED_CREATURE_DESTROY_TEMPLATE,
+            (damaged_creature_destroy_effect(regeneration_prohibited=True),),
+            None,
+            ("destroy", "regeneration-prohibition"),
+        ), True
+    action = native.DestructionCompiler.combat_damaged_creature_immediate_action(body)
+    if action and is_source_combat_damage_to_creature(binding.event_condition):
+        if action == "destroy":
+            return (DAMAGED_CREATURE_DESTROY_TEMPLATE, (damaged_creature_destroy_effect(),), None, ("destroy",)), True
+        return (DAMAGED_CREATURE_EXILE_TEMPLATE, (damaged_creature_exile_effect(),), None, ("exile",)), True
+    return None
+
+
 def occurrence_object_result(binding,body,*,effect_template,card_name):
     from ..rules.opponent_mana_tap_lands import (
         OPPONENT_MANA_TAP_LANDS_TEMPLATE,
@@ -314,48 +361,12 @@ def occurrence_object_result(binding,body,*,effect_template,card_name):
             mechanics = (*mechanics, "cr-111-tokens", "flying")
         return (DAMAGE_DEALER_RESULT_TEMPLATE, damage_dealer_result_effects(binding.variant), None, mechanics), True
     if binding.variant == DAMAGE_PERMANENT_VARIANT:
-        from ..native_rules import native
-        DestructionCompiler = native.DestructionCompiler
-        from ..rules.damage_permanent_recipients import (
-            DAMAGED_CREATURE_DESTROY_TEMPLATE, DAMAGED_CREATURE_EXILE_TEMPLATE,
-            FILTERED_DAMAGE_DESTROY_TEMPLATE, FILTERED_DAMAGE_MECHANIC,
-            enchanted_damage_condition, is_filtered_damage_to_creature,
-            damaged_creature_destroy_effect, damaged_creature_exile_effect,
-            is_combat_damage_to_creature_by_subtype, is_source_combat_damage_to_creature,
-        )
-
-        from ..native_rules import native
-        from ..rules.damage_permanent_recipients import damaged_creature_counter_effect
+        from ..rules.damage_permanent_recipients import is_filtered_damage_to_creature
 
         if is_filtered_damage_to_creature(binding.event_condition):
-            enchanted = binding.event_condition == enchanted_damage_condition()
-            expected = "destroy the other creature." if enchanted else "destroy that creature."
-            if (binding.event.value != "damage.dealt" or binding.active_zone != "battlefield"
-                    or body != binding.body or body.casefold() != expected):
-                return None
-            return (
-                FILTERED_DAMAGE_DESTROY_TEMPLATE, (damaged_creature_destroy_effect(),), None,
-                ("destroy", FILTERED_DAMAGE_MECHANIC),
-            ), True
-        if (body == binding.body and is_source_combat_damage_to_creature(binding.event_condition)
-                and (counter := native.DamageEventBindings.damaged_creature_counter(body))):
-            return ("combat-damaged-creature-counter-v1", (damaged_creature_counter_effect(counter),),
-                    None, ("cr-122-counters",)), True
-        if (body == binding.body
-                and re.fullmatch(r"destroy that creature\. (?:it|the creature) can['’]t be regenerated\.", " ".join(body.split()), re.I)
-                and (is_source_combat_damage_to_creature(binding.event_condition)
-                     or is_combat_damage_to_creature_by_subtype(binding.event_condition))):
-            return (
-                DAMAGED_CREATURE_DESTROY_TEMPLATE,
-                (damaged_creature_destroy_effect(regeneration_prohibited=True),),
-                None,
-                ("destroy", "regeneration-prohibition"),
-            ), True
-        action = DestructionCompiler.combat_damaged_creature_immediate_action(body)
-        if action and is_source_combat_damage_to_creature(binding.event_condition):
-            if action == "destroy":
-                return (DAMAGED_CREATURE_DESTROY_TEMPLATE, (damaged_creature_destroy_effect(),), None, ("destroy",)), True
-            return (DAMAGED_CREATURE_EXILE_TEMPLATE, (damaged_creature_exile_effect(),), None, ("exile",)), True
+            return _filtered_damage_destroy_result(binding, body)
+        if result := _combat_damage_recipient_result(binding, body):
+            return result
     if body == binding.body and binding.variant in {DAMAGE_PERMANENT_VARIANT, 'source_block_pair_counterpart'}:
         from ..native_rules import native
 
