@@ -8,7 +8,7 @@ from .fixed_numbers import fixed_number
 
 _TARGET_NAME_MULTIZONE = re.compile(
     r"Exile target (?P<qualifier>artifact|nonblack creature|nonbasic land|enchantment)\. "
-    r"Search its controller['’]s graveyard, hand, and library for all cards with the same name as "
+    r"Search its controller['’]s graveyard, hand, and library for (?P<count>all|any number of) cards with the same name as "
     r"that (?P<subject>artifact|creature|land|enchantment) and exile them\. Then that player shuffles\.",
     re.I,
 )
@@ -92,7 +92,12 @@ def targeted_library_exile_template(text):
     if match is not None:
         qualifier = match["qualifier"].casefold()
         if qualifier.split()[-1] == match["subject"].casefold():
-            return TargetNameMultizoneExileTemplate(TargetNameMultizoneExileSpec(qualifier))
+            any_number = match["count"].casefold() == "any number of"
+            try:
+                spec = TargetNameMultizoneExileSpec(qualifier, any_number)
+            except ValueError:
+                return None
+            return TargetNameMultizoneExileTemplate(spec)
         return None
     spec = targeted_library_exile_spec(text)
     if spec is None or spec.schema_version == TARGET_OPPONENT_EXILE_LIFE_SEARCH_VERSION:

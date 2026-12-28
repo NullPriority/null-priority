@@ -34,10 +34,13 @@ _TARGET_NAME_MULTIZONE_QUALIFIERS = frozenset(("artifact", "nonblack creature", 
 @dataclass(frozen=True, slots=True)
 class TargetNameMultizoneExileSpec:
     qualifier: str
+    any_number: bool = False
 
     def __post_init__(self):
         if type(self.qualifier) is not str or self.qualifier not in _TARGET_NAME_MULTIZONE_QUALIFIERS:
             raise TargetedLibrarySearchError("Name exile requires a closed permanent target")
+        if type(self.any_number) is not bool or (self.any_number and self.qualifier != "nonbasic land"):
+            raise TargetedLibrarySearchError("Optional public matches require the nonbasic land search")
 
     def target_schema(self):
         schema = {"zones": ["battlefield"], "categories": ["permanent"], "count": 1,
@@ -50,7 +53,8 @@ class TargetNameMultizoneExileSpec:
 
     def effect(self, *, searching_player="$controller", target="$target.0"):
         return {"op": "search", "schema_version": TARGET_NAME_MULTIZONE_EXILE_VERSION,
-                "searching_player": searching_player, "name_target": target, "target_qualifier": self.qualifier}
+                "searching_player": searching_player, "name_target": target, "target_qualifier": self.qualifier,
+                **({"any_number": True} if self.any_number else {})}
 
     @classmethod
     def from_effect(cls, effect, *, actor=None):
@@ -60,7 +64,7 @@ class TargetNameMultizoneExileSpec:
             raise TargetedLibrarySearchError("Name exile requires its explicit version")
         target = "$target.0" if actor is None else effect.get("name_target")
         searcher = "$controller" if actor is None else actor
-        spec = cls(effect.get("target_qualifier"))
+        spec = cls(effect.get("target_qualifier"), effect.get("any_number", False))
         if (type(target) is not str or not target or (actor is not None and target.startswith("$"))
                 or FrozenMap(effect) != FrozenMap(spec.effect(searching_player=searcher, target=target))):
             raise TargetedLibrarySearchError("Name exile requires its original resolving controller and target")
@@ -200,10 +204,23 @@ def _target_name_multizone_card_groups(host, actor, effect):
     raw = effect.get(_TARGET_NAME_MULTIZONE_MATCHES)
     if not isinstance(raw, (list, tuple)) or FrozenMap({"entries": raw}) != FrozenMap({"entries": current}):
         raise TargetedLibrarySearchError("The captured public and hidden name candidates changed")
+    # Read the public-zone obligation from the resolving program, never from a
+    # response or saved choice field. Hidden matches can always be left behind.
+    capture = effect[TARGET_NAME_MULTIZONE_CAPTURE]
+    item = next((row for row in host.state.stack if row.ref == capture["stack"]), None)
+    if (item is None or item.controller != actor or item.kind not in {"spell", "spell_copy"}
+            or tuple(item.targets) != (capture["target"]["ref"],)):
+        raise TargetedLibrarySearchError("Name search requires the original spell, actor and target")
+    program = host.semantics.get(item.semantic_key)
+    if (program is None or (program.event, program.active_zone) != ("resolve", "stack")
+            or len(program.effects) != 1 or TARGET_NAME_MULTIZONE_EXILE_CAPABILITY not in program.capability_dependencies
+            or not host.semantic_program_is_current_trusted(program)):
+        raise TargetedLibrarySearchError("Name search lost its trusted resolving program")
+    spec = TargetNameMultizoneExileSpec.from_effect(program.effects[0])
     mandatory, optional = [], []
     for row in current:
         card = host.state.cards[row["identity"]["object_id"]]
-        (mandatory if row["zone"] == "graveyard" else optional).append(card)
+        (mandatory if row["zone"] == "graveyard" and not spec.any_number else optional).append(card)
     return tuple(mandatory), tuple(optional)
 
 
@@ -399,7 +416,7 @@ def move_targeted_library_exile(host, context, values, replacement_selections=()
         required, optional = _target_name_multizone_card_groups(host, context.seat, context.effect)
         legal = {card.ref: card for card in optional}
         if len(values) != len(set(values)) or any(ref not in legal for ref in values):
-            raise TargetedLibrarySearchError("The name search selected a foreign or repeated hidden candidate")
+            raise TargetedLibrarySearchError("The name search selected a foreign or repeated candidate")
         cards = (*required, *(legal[ref] for ref in values))
     else:
         cards = targeted_library_exile_cards(host, context.seat, context.effect, values)
