@@ -9502,6 +9502,20 @@
       ]
     },
     {
+      "id": "vehicle-block-restrictions",
+      "patterns": [
+        "quorune/declaration_restrictions.py",
+        "tests/test_vehicle_block_restrictions.py",
+        "tests/fixtures/vehicle-self-attack-cards.json"
+      ],
+      "test_modules": [
+        "test_vehicle_block_restrictions",
+        "test_combat_declaration_restrictions",
+        "test_ordinary_crew",
+        "test_vehicle_self_attack_binding"
+      ]
+    },
+    {
       "id": "each-graveyard-mill-and-locked-subtype-consumers",
       "patterns": [
         "quorune/compiler/graveyard_return_choice_templates.py",

@@ -4721,6 +4721,7 @@
       "test_ui_travel_vote",
       "test_unleash_rules",
       "test_untargeted_untap",
+      "test_vehicle_block_restrictions",
       "test_vehicle_self_attack_binding",
       "test_villainous_choice",
       "test_ward_discard_replay"
