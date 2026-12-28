@@ -317,6 +317,7 @@ test("@browser-lifecycle opens the exact saved row and carries selected artwork 
     const stale = await staleContext.newPage();
     await stale.addInitScript(value => sessionStorage.setItem("commander-browser-tab", value), tab);
     await abortDeckEditorMedia(stale);
+    await allowArtwork(stale);
     await stale.goto("/#/decks/owned/" + listed.id);
     const staleArtwork = stale.getByRole("button", { name: "Artwork for " + canonical, exact: true });
     await expect(staleArtwork).toBeVisible();

@@ -273,3 +273,14 @@
   background-color: var(--surface);
   border-color: var(--line);
 }
+.game-shell[data-tabletop] [data-meridian-rail] :is(.card-inspector-panel,.activity-panel,.stack-panel) {
+  background-color: var(--surface);
+}
+.game-shell[data-tabletop] [data-meridian-rail] :is(.inspector-text,select,textarea) {
+  background-color: var(--surface-raised);
+  color: var(--ink);
+}
+.game-shell[data-tabletop] [data-meridian-rail] .stack-row.resolves-next {
+  background-color: #223942;
+  border-color: var(--accent);
+}

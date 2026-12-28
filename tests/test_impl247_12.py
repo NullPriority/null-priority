@@ -257,7 +257,8 @@ class IndependentKickerTests(unittest.TestCase):
     def test_fixed_trigger_requires_the_original_printed_source_on_recheck(self):
         fixed = compile_fixed_mana_kicker(material_line="Kicker {G}", oracle_line="Kicker {G}", line_index=0)
         program = SimpleNamespace(
-            oracle_id="printed", capability_dependencies=(SOURCE_KICKED_CAST_CAPABILITY,), effects=(), coverage=(),
+            oracle_id="printed", event="spell.cast", capability_dependencies=(SOURCE_KICKED_CAST_CAPABILITY,),
+            effects=(), coverage=(),
             event_condition={"all": [
                 {"field": "controller", "op": "eq", "value": "$source.controller"},
                 {"field": "card", "op": "eq", "value": "$source.ref"},
