@@ -974,9 +974,11 @@ class BoundTargetControllerRuntimeTests(unittest.TestCase):
                 self.replay(session)
 
     def test_ickspitter_binding_cast_and_summoning_sickness(self):
+        from inherited_composition_fixture import SelectedCatalogFixture
         from quorune.card_programs.binding import bind_semantic_program_runtime
         from quorune.target_controller_information import TARGET_CONTROLLER_INFORMATION_CAPABILITY
 
+        SelectedCatalogFixture.use_selected_catalog(self)
         card = self.db.lookup("Rakdos Ickspitter", fuzzy=False)
         self.assertEqual("329f6e2e-6c37-4e98-bd45-bd252f1a2bd9", card.oracle_id)
         self.assertEqual(("{1}{B}{R}", "Creature — Thrull", "1", "1"),
@@ -989,6 +991,7 @@ class BoundTargetControllerRuntimeTests(unittest.TestCase):
             self.assertEqual("exact", ir.status, ir.material_residuals)
             self.assertFalse(ir.material_residuals)
         session = self.session(725130)
+        self.assertIs(session.engine.card_db, self.db)
         source = self.add(session.engine, card.name, zone="hand")
         self.add(session.engine, "Grizzly Bears", seat="B")
         program, = [p for p in session.engine.semantics.programs_for_oracle(card.oracle_id)
@@ -1012,11 +1015,14 @@ class BoundTargetControllerRuntimeTests(unittest.TestCase):
         self.assertFalse(any(session.state.players["A"].mana_pool.values()))
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertFalse(any(row["id"].startswith(f"activate:{source.ref}:") for row in actions))
-        self.replay(session, load=True)
+        restored = self.replay(session, load=True)
+        self.assertIs(restored.engine.card_db, self.db)
 
     def test_ickspitter_rechecks_target_and_controller_after_response(self):
+        from inherited_composition_fixture import SelectedCatalogFixture
         from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
+        SelectedCatalogFixture.use_selected_catalog(self)
         cases = (
             ("Blind with Anger", {"C": 3, "R": 1}, "target", "C", 1),
             ("Djeru's Resolve", {"W": 1}, "target", "B", 0),
@@ -1027,11 +1033,12 @@ class BoundTargetControllerRuntimeTests(unittest.TestCase):
             with self.subTest(reply=spell, respond_to=respond_to):
                 session = self.session(725131 + index)
                 engine = session.engine
+                self.assertIs(engine.card_db, self.db)
                 source = self.add(engine, "Rakdos Ickspitter")
                 source.acquired_control_turn_count = -1
                 target = self.add(engine, "Grizzly Bears", seat="B")
                 reply = self.add(engine, spell, seat="C", zone="hand", ref="ickspitter-reply")
-                private = self.add(engine, "Generic Bound Growth", seat="C", zone="hand", ref="private-ickspitter")
+                private = self.add(engine, "Giant Growth", seat="C", zone="hand", ref="private-ickspitter")
                 engine.state.players["C"].mana_pool.update(payment)
                 action = self.ready(session, source, {})
                 self.assertTrue(action["id"].startswith(f"activate:{source.ref}:"))
@@ -1054,6 +1061,7 @@ class BoundTargetControllerRuntimeTests(unittest.TestCase):
                 assert_rejected_action_preserves_state_hash(self, session, "pilot:A", command)
                 self._reply(session, "C", reply, source if respond_to == "source" else target, payment)
                 session = self.replay(session, load=True)
+                self.assertIs(session.engine.card_db, self.db)
                 self.assertIsNone(self.resolve(session))
                 victim = session.state.cards[target.object_id]
                 self.assertEqual("hand" if loser is None else "battlefield", victim.zone)
