@@ -37,6 +37,7 @@ class PlayerDepartureSnapshot:
     survivors: frozenset[str]
     observers: DepartureTriggerSnapshot
     permanents: tuple[tuple[CardInstance, ZoneDepartureSnapshot], ...]
+    phased_holds: tuple[tuple[CardInstance, ZoneDepartureSnapshot], ...] = ()
 
 
 def _publishes_losses(state):
@@ -54,6 +55,7 @@ def prepare_player_elimination_departures(
     """Share one pre-loss roster with all simultaneous zone departures (CR 603.10f)."""
     from .zone_transition_model import capture_simultaneous_departure
     from .zone_trigger_processing import capture_departure_trigger_sources
+    from .conditional_exile_model import CONDITIONAL_EXILE_BINDINGS
 
     from .rules.staged_cast_lifecycles import reveal_foretold_cards
 
@@ -77,17 +79,20 @@ def prepare_player_elimination_departures(
         return None
     departing = sorted(
         (card for card in host.state.cards.values()
-         if card.owner in seats and card.zone == "battlefield" and not card.phased_out),
+         if card.owner in seats and card.zone == "battlefield"
+         and (not card.phased_out or CONDITIONAL_EXILE_BINDINGS in card.annotations)),
         key=lambda card: (card.ref, card.object_id),
     )
     with characteristic_read_frame(host):
         before = capture_departure_trigger_sources(host, semantic_events=True, origin="battlefield")
-        permanents = tuple(
-            capture_simultaneous_departure(host, card, source_snapshot=before)
-            for card in departing
-        )
+        permanents = []
+        phased_holds = []
+        for card in departing:
+            # CR 702.26k: these also leave the game, but aren't trigger observers.
+            batch = phased_holds if card.phased_out else permanents
+            batch.append(capture_simultaneous_departure(host, card, source_snapshot=before))
         # Even a player with no permanents may have controlled a borrowed observer.
-        return PlayerDepartureSnapshot(tuple(seats), survivors, before, permanents)
+        return PlayerDepartureSnapshot(tuple(seats), survivors, before, tuple(permanents), tuple(phased_holds))
 
 
 def settle_still_controlled_permanents(host, seat: str | Sequence[str], *, publish_departures: bool) -> None:
@@ -130,7 +135,8 @@ def publish_player_elimination_events(
             or frozenset(host.active_seats) != departures.survivors
             or any(host.state.players[seat].in_game for seat in seats)):
         raise StateInvariantError("Player loss publication requires the committed eliminated seats")
-    if any(card.zone != "outside" for card, _ in departures.permanents):
+    owned = (*departures.permanents, *departures.phased_holds)
+    if any(card.zone != "outside" for card, _ in owned):
         raise StateInvariantError("An owned permanent failed to leave with its owner")
     zones = ZoneTransitionOwner(host)
     pending: list[StackItem] = []
@@ -154,6 +160,13 @@ def publish_player_elimination_events(
                 trigger_batch=pending,
             )
     enqueue_trigger_batch(host, pending)
+    # CR 800.4a, 610.3d. Deferred removal skips the ordinary post-move
+    # return. Complete all such effects together after every owner has left.
+    held = tuple((card, before) for card, before in owned if before.conditional_returns)
+    if held:
+        from .conditional_exile_return import return_from_departure_snapshots
+
+        return_from_departure_snapshots(host, held)
 
 
 class PlayerResultEventError(ValueError):
