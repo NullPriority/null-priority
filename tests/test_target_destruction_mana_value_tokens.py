@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
-from inherited_composition_fixture import InheritedNativeFixture
+from inherited_composition_fixture import InheritedNativeFixture, SelectedCatalogFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -27,7 +27,7 @@ from runtime_assertion_support import assert_rejected_action_preserves_state_has
 PROFILE = "commander_review"
 
 
-class TargetDestructionManaValueTokenTests(InheritedNativeFixture, unittest.TestCase):
+class TargetDestructionManaValueTokenTests(SelectedCatalogFixture, unittest.TestCase):
     setUpClass = native_database_setup(
         filename="target-destruction-mana-value-tokens.sqlite3",
         sources=("target-destruction-mana-value-tokens-cards.json",),
@@ -155,6 +155,143 @@ class TargetDestructionManaValueTokenTests(InheritedNativeFixture, unittest.Test
                             capability_closure=self.registry.closure(deps, profile=PROFILE).to_dict())
         result = bind_semantic_program_runtime(withdrawn, capability_registry=self.registry, profile=PROFILE)
         self.assertIn("capability:undeclared_runtime_dependency:" + SCALAR_AMOUNT_CAPABILITY, result["blockers"])
+
+    def test_nonblack_mutation_requires_one_original_target_and_prohibited_regeneration(self):
+        from quorune.compiler import regex_working_set as regex
+        from quorune.native_rules import native
+        from quorune.rules.target_destruction_mana_value_tokens import target_destruction_mana_token_node_capabilities
+
+        self.use_selected_catalog()
+        record = self.db.by_oracle_id("6f705338-b00b-4a6d-924f-443e7c5670b7")
+        self.assertEqual("Death Mutation", record.name)
+        parse = native.native_target_mana_value_token_grammar
+        self.assertEqual(("Destroy target nonblack creature. It can't be regenerated.", "1/1 green Saproling"),
+                         parse(record.oracle_text, regex))
+        for before, after in (("nonblack ", ""), ("nonblack ", "nonred "),
+                              (" It can't be regenerated.", ""), ("that creature", "that artifact"),
+                              ("mana value", "power"), ("nonblack creature", "nonblack artifact")):
+            with self.subTest(before=before, after=after):
+                self.assertIsNone(parse(record.oracle_text.replace(before, after), regex))
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile=PROFILE)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        report, semantics = register_card(self.db, self.registry, record.name)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        self.assertEqual("capability_closed", report["trust_basis"])
+        program, = semantics.programs_for_oracle(record.oracle_id)
+        self.assertIn(TARGET_DESTRUCTION_MANA_TOKEN_CAPABILITY, program.capability_dependencies)
+        self.assertIn("permanent.destroy.regeneration_prohibition", program.capability_dependencies)
+        first, token = program.effects
+        self.assertEqual({"op": "destroy", "card": "$target.0", "regeneration_prohibited": True}, dict(first))
+        self.assertIs(True, first["regeneration_prohibited"])
+        self.assertEqual(TARGET_DESTRUCTION_MANA_TOKEN_AMOUNT.to_dict(), dict(token["quantity"]))
+        schema = program.target_schema
+        self.assertEqual(("creature",), tuple(schema["types_any"]))
+        self.assertEqual(("B",), tuple(schema["colors_none"]))
+        for wrong, target in (({**first, "card": "$target.1"}, schema),
+                              ({**first, "regeneration_prohibited": 1}, schema),
+                              ({"op": "destroy", "card": "$target.0"}, schema),
+                              (first, {**schema, "colors_none": ["R"]}),
+                              (first, {**schema, "count": True}), (first, {**schema, "count": 1.0})):
+            with self.subTest(effect=wrong, target=target):
+                self.assertEqual((), target_destruction_mana_token_node_capabilities(
+                    effects=(wrong, token), target_schema=target))
+
+    def test_nonblack_mutation_uses_copied_mana_value_despite_a_real_regeneration_shield(self):
+        self.use_selected_catalog()
+        game = self.session(76350700)
+        spell = self.add(game.engine, "Death Mutation", zone="hand")
+        clone = self.add(game.engine, "Clone", zone="hand")
+        model = self.add(game.engine, "Grizzly Bears", seat="B")
+        black = self.add(game.engine, "Black Knight", seat="C")
+        multicolor = self.add(game.engine, "Lady Orca", seat="D")
+        hollow = self.add(game.engine, "Yavimaya Hollow", seat="B")
+        hidden = self.add(game.engine, "Death Mutation", zone="hand", seat="D", ref="unrelated-mutation")
+        self.ready(game, spell, clone, hollow, mana={"C": 9, "U": 1, "B": 1, "G": 1})
+        self.cast_for(game, "A", clone, reserve={"C": 6, "B": 1, "G": 1})
+        self.assertEqual("replacement.order", self.resolve(game).kind)
+        choices = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        copy, = (row for row in choices if model.ref in row["id"] and not row["id"].startswith("decline:"))
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "replacement": copy["id"]})
+        self.assertIsNone(self.resolve(game))
+        target = game.state.cards[clone.object_id]
+        self.assertEqual(2, game.engine._effective_card_data(target)["mana_value"])
+        self.priority(game, "A")
+        action = self.action(game, "A", spell)
+        legal = action["target_schema"]["groups"][0]["legal_refs"]
+        self.assertIn(target.ref, legal)
+        self.assertIn(model.ref, legal)
+        self.assertNotIn(black.ref, legal)
+        self.assertNotIn(multicolor.ref, legal)
+        self.assertNotIn(hollow.ref, legal)
+        command = {"action_id": action["id"], "targets": [target.ref], "pay": "auto"}
+        self.reject(game, "B", command)
+        self.reject(game, "A", {**command, "action_id": "cast:" + hidden.ref})
+        for refs in ([], [black.ref], [multicolor.ref], [hollow.ref], [target.ref, model.ref]):
+            self.reject(game, "A", {**command, "targets": refs})
+        self.cast(game, "A", spell, [target.ref])
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self.regenerate(game, hollow, target)
+        self.assert_saprolings(game, 0)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        current = game.state.cards[clone.object_id]
+        self.assertEqual("graveyard", current.zone)
+        self.assertEqual(4, game.engine._effective_card_data(current)["mana_value"])
+        self.assertEqual("battlefield", game.state.cards[model.object_id].zone)
+        self.assert_saprolings(game, 2)
+        for card in game.state.cards.values():
+            if card.is_token and card.zone == "battlefield":
+                data = game.engine._effective_card_data(card)
+                self.assertEqual(["G"], list(data["colors"]))
+                self.assertIn("Saproling", data["type_line"])
+                self.assertIn("Creature", data["type_line"])
+        destroyed, = [row for row in game.state.events if row.code == "permanent.destroyed"]
+        creation, = [row for row in game.state.events if row.code == "token.create"]
+        self.assertLess(game.state.events.index(destroyed), game.state.events.index(creation))
+        for principal in ("pilot:A", "pilot:B", "pilot:C", "spectator"):
+            self.assertNotIn(hidden.ref, json.dumps(game.packet(principal, full=True)))
+        self.replay(game, load=True)
+
+    def test_nonblack_mutation_distinguishes_indestructible_zero_and_departed_targets(self):
+        self.use_selected_catalog()
+        cases = (("Darksteel Myr", None, "battlefield", 3), ("Memnite", None, "graveyard", 0),
+                 ("Grizzly Bears", "Boomerang", "hand", 0), ("Grizzly Bears", "Aphotic Wisps", "battlefield", 0))
+        for index, (name, reply, destination, count) in enumerate(cases):
+            with self.subTest(target=name, response=reply):
+                game = self.session(76350701 + index)
+                spell = self.add(game.engine, "Death Mutation", zone="hand")
+                target = self.add(game.engine, name, seat="B")
+                response = self.add(game.engine, reply, seat="B", zone="hand") if reply else None
+                if reply == "Aphotic Wisps":
+                    game.state.players["B"].mana_pool["B"] = 1
+                self.ready(game, spell, target, *((response,) if response else ()), mana={"C": 6, "B": 1, "G": 1})
+                self.cast(game, "A", spell, [target.ref])
+                if response:
+                    self.cast(game, "B", response, [target.ref])
+                    self.resolve_top(game)
+                    if reply == "Aphotic Wisps":
+                        current = game.state.cards[target.object_id]
+                        self.assertIn("B", game.engine._effective_card_data(current)["colors"])
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(destination, game.state.cards[target.object_id].zone)
+                self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+                self.assert_saprolings(game, count)
+                self.replay(game, load=True)
+
+    def test_nonblack_mutation_cannot_be_cast_off_turn_or_without_a_legal_target(self):
+        self.use_selected_catalog()
+        for index, (active, name) in enumerate((("B", "Grizzly Bears"), ("A", "Black Knight"))):
+            with self.subTest(active=active, creature=name):
+                game = self.session(76350705 + index)
+                spell = self.add(game.engine, "Death Mutation", zone="hand")
+                target = self.add(game.engine, name, seat="B")
+                scenario.prepare_checkpoint(self, game, spell, active=active, actor="A",
+                                            mana={"C": 6, "B": 1, "G": 1})
+                actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                self.assertNotIn("cast:" + spell.ref, {row["id"] for row in actions})
+                self.reject(game, "A", {"action_id": "cast:" + spell.ref, "targets": [target.ref], "pay": "auto"})
+                self.assert_saprolings(game, 0)
 
     def test_paid_artifact_mutation_uses_the_actual_copy_mana_value_through_exile_and_replay(self):
         game = self.session(76350001)

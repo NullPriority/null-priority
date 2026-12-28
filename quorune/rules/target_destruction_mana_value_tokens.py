@@ -89,7 +89,8 @@ def _target_destruction_scope(first, schema):
         return None
     ordinary = {"op": "destroy", "card": "$target.0"}
     baseline = {"zones": ["battlefield"], "categories": ["permanent"], "count": 1}
-    if (FrozenMap(schema) == FrozenMap({**baseline, "types_any": ["artifact"]})
+    if (FrozenMap(schema) in (FrozenMap({**baseline, "types_any": ["artifact"]}),
+                              FrozenMap({**baseline, "types_any": ["creature"], "colors_none": ["B"]}))
             and dict(first) == {**ordinary, "regeneration_prohibited": True}
             and first["regeneration_prohibited"] is True):
         return "permanent.destroy.regeneration_prohibition"
