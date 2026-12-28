@@ -506,6 +506,15 @@ def compile_fixed_public_alternative_cost(
         if plain is None:
             return None
         kind = FixedPublicAlternativeCostKind.PLAIN
+        if plain["land"] and plain["payment"].casefold() == "tap an untapped creature you control":
+            from ..public_alternative_costs import LAND_CONDITIONED_TAP_PRICE_VERSION, single_creature_tap_payment
+
+            return FixedPublicAlternativeCostSpec(
+                ability_id=f"ab{line_index + 1}", line_index=line_index, oracle_line=oracle_line,
+                kind=kind, condition=_condition(kind, plain), cost_text=None, mana_requirements=_zero_mana(),
+                additional_costs=(FrozenMap(single_creature_tap_payment()),),
+                schema_version=LAND_CONDITIONED_TAP_PRICE_VERSION,
+            )
         parsed = _payment(plain.group("payment"))
         if parsed is None:
             return None

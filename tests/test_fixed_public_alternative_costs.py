@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from common import minimal_card_record
-from inherited_composition_fixture import InheritedNativeFixture
+from inherited_composition_fixture import InheritedNativeFixture, SelectedCatalogFixture
 from scripts.build_test_database import build_fixture_database
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.continuous_effect_model import (
@@ -1225,6 +1225,132 @@ class ForceOfWillNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.resolve_top(game)
         self.assertEqual("graveyard", self._current(game, target).zone)
         self.replay(game, load=True)
+
+class LandConditionedTapPriceTests(SelectedCatalogFixture, unittest.TestCase):
+    oracle_id = "2731c237-eda1-4b74-a294-502d574f4435"
+
+    def setUp(self):
+        self.use_selected_catalog()
+        self.record = self.db.by_oracle_id(self.oracle_id)
+        self.assertEqual("Ramosian Rally", self.record.name)
+
+    def test_rally_requires_the_exact_price_and_tap_capability(self):
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.preflight import semantic_preflight
+        from quorune.rules.tap_additional_cost import TAP_ADDITIONAL_COST_CAPABILITY
+        from quorune.semantics import SemanticRegistry
+
+        registry = SemanticRegistry()
+        deck = DeckDefinition("Land-conditioned tap price", [DeckEntry(self.record.name)], [])
+        report = semantic_preflight(self.db, deck, registry=registry, collect_source_diagnostics=True)
+        row, = report["cards"]
+        self.assertEqual(("fully_playable", [], True), (row["status"], row["unresolved"], row["source_hash_match"]))
+        self.assertEqual(0, row["oracle_ir"]["material_residual_count"])
+        self.assertTrue(report["card_rules_ready"], row)
+        self.assertTrue(report["trusted_only_ready"], report["strict_binding_blockers"])
+        self.assertEqual(row["card_program_fingerprint"], registry.card_program_for_oracle(self.oracle_id).fingerprint)
+
+        ir = self.assert_requires_capability(self.oracle_id, TAP_ADDITIONAL_COST_CAPABILITY)
+        node, = (n for n in ir.faces[0].nodes if TAP_ADDITIONAL_COST_CAPABILITY in n.capability_dependencies)
+        price = node.handlers[0]["alternative_cost"]
+        self.assertEqual("plains", price["condition"]["basic_land_type"])
+        self.assertEqual(price, FixedPublicAlternativeCostSpec.from_dict(price).to_dict())
+        tap, = price["additional_costs"]
+        for altered in (
+            {**price, "condition": FixedPublicAlternativeCondition(FixedPublicAlternativeConditionKind.ALWAYS).to_dict()},
+            {**price, "additional_costs": []},
+            {**price, "additional_costs": [{**tap, "count": True}]},
+            {**price, "additional_costs": [{**tap, "permanent_types": ["artifact"]}]},
+        ):
+            with self.assertRaises(FixedPublicAlternativeCostError):
+                FixedPublicAlternativeCostSpec.from_dict(altered)
+        for payment in ("tap a tapped creature you control", "tap an untapped creature an opponent controls"):
+            text = self.record.oracle_text.replace("tap an untapped creature you control", payment)
+            self.assertTrue(compile_oracle_card(card_record(text), capability_registry=self.registry,
+                                                capability_profile="commander_review").material_residuals)
+
+    def _position(self, seed):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, self.record.name, zone="hand", ref="private-rally")
+        self.assert_closed(game, source)
+        programs = game.engine.semantics.programs_for_oracle(self.oracle_id)
+        self.assertTrue(programs)
+        self.assertTrue(all(game.engine.semantic_program_is_current_trusted(p) for p in programs))
+        donor = self.add(game.engine, "Grizzly Bears", ref="new-bears")
+        donor.acquired_control_turn_count = game.state.players["A"].turns_begun
+        return game, source, donor
+
+    def test_rally_taps_before_responses_and_buffs_only_the_resolution_cohort_until_cleanup(self):
+        game, source, donor = self._position(112619991)
+        land = self.add(game.engine, "Tundra")
+        land.tapped = True
+        tapped = self.add(game.engine, "Grizzly Bears", ref="tapped-bears")
+        tapped.tapped = True
+        enemy = self.add(game.engine, "Grizzly Bears", seat="B", ref="enemy-bears")
+        returning = self.add(game.engine, "Memnite")
+        reply = self.add(game.engine, "Unsummon", seat="B", zone="hand", ref="private-reply")
+        game.state.players["B"].mana_pool.update({"U": 1})
+        scenario.prepare_checkpoint(self, game, reply, mana={})
+        self.assertNotIn(source.ref, json.dumps(game.packet("pilot:B", full=True)))
+        self.assertNotIn(reply.ref, json.dumps(game.packet("pilot:A", full=True)))
+        action = self.action(game, "A", source)
+        option, = (row for row in action["cost_options"] if row["id"] != "normal")
+        choice = option["choice_schema"]["tap_cost_cards"]
+        self.assertEqual((1, 1), (choice["minimum"], choice["maximum"]))
+        self.assertEqual({donor.ref, returning.ref}, set(choice["legal_refs"]))
+        command = {"action_id": action["id"], "cost_option": option["id"], "pay": "auto",
+                   "tap_cost_cards": [donor.ref]}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+        for invalid in ([], [enemy.ref], [tapped.ref], [land.ref], [donor.ref, returning.ref]):
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**command, "tap_cost_cards": invalid})
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertTrue(game.state.cards[donor.object_id].tapped)
+        self.assertFalse(game.state.cards[returning.object_id].tapped)
+        self.assertEqual(0, game.state.stack[-1].context["mana_spent_total"])
+        self.assertEqual(4, game.engine.card_record(game.state.cards[source.object_id]).mana_value)
+
+        def stats(card):
+            return tuple(game.engine._numeric_stat(card.object_id, key) for key in ("power", "toughness"))
+
+        self.assertEqual((2, 2), stats(donor))
+        self.cast_for(game, "B", reply, [returning.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[returning.object_id].zone)
+        self.assertEqual((2, 2), stats(donor))
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertEqual((3, 3), stats(donor))
+        self.assertEqual((3, 3), stats(tapped))
+        self.assertEqual((2, 2), stats(enemy))
+        self.cast_for(game, "A", returning)
+        self.resolve_top(game)
+        self.assertEqual("battlefield", game.state.cards[returning.object_id].zone)
+        self.assertEqual((1, 1), stats(returning))
+        self.until(game, lambda s: s.state.active_player == "B" and s.state.step == "upkeep")
+        self.assertEqual((2, 2), stats(donor))
+        self.assertEqual((2, 2), stats(tapped))
+        self.replay(game, load=True)
+
+    def test_rally_opponents_plains_does_not_discount_ordinary_cast(self):
+        game, source, donor = self._position(112619992)
+        self.add(game.engine, "Plains", seat="B", ref="opposing-plains")
+        self.add(game.engine, "Forest").tapped = True
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "W": 1})
+        action = self.action(game, "A", source)
+        self.assertEqual(["normal"], [row["id"] for row in action["cost_options"]])
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {
+            "action_id": action["id"], "cost_option": "plain-alternative-ab1",
+            "tap_cost_cards": [donor.ref], "pay": "auto",
+        })
+        self.cast_for(game, "A", source)
+        self.assertEqual(4, game.state.stack[-1].context["mana_spent_total"])
+        self.assertFalse(game.state.cards[donor.object_id].tapped)
+        self.resolve_top(game)
+        self.assertEqual(3, game.engine._numeric_stat(donor.object_id, "power"))
+        self.replay(game, load=True)
+
 
 class WhiteAndFourFlyingTapsTests(InheritedNativeFixture, unittest.TestCase):
     register_fixture_cards_on_add = False
