@@ -971,6 +971,7 @@ impl ScopedCommittedMill {
             " from among them",
             " from among the milled cards",
             " from among those cards",
+            " from among the cards milled this way",
             " milled this way",
         ]
         .iter()
@@ -997,7 +998,7 @@ impl ScopedCommittedMill {
     fn valid_hand_filter(count: u8, minimum: u8, maximum: u8, selector: &str) -> bool {
         matches!(
             (count, minimum, maximum, selector),
-            (2 | 4, 0, 1, "permanent")
+            (2 | 4 | 5, 0, 1, "permanent")
                 | (
                     4,
                     0,

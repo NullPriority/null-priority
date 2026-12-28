@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from inherited_composition_fixture import InheritedNativeFixture
+from inherited_composition_fixture import InheritedNativeFixture, SelectedCatalogFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -29,7 +29,7 @@ CARD = "Bramble Familiar // Fetch Quest"
 SILENT_KING = "Szarekh, the Silent King"
 
 
-class CommittedMillBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
+class CommittedMillBattlefieldTests(SelectedCatalogFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temporary = TemporaryDirectory()
@@ -440,6 +440,104 @@ class CommittedMillBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual("graveyard", game.state.cards[prior.object_id].zone)
                 self.assertEqual(40 + life, game.state.players["A"].life)
                 self.replay(game, load=True)
+
+    def test_five_card_permanent_mill_requires_its_optional_single_public_selection(self):
+        from quorune.compiler.mill_templates import committed_mill_card_template
+        from quorune.native_rules import native
+        from quorune.rules.milled_creature_land_to_hand import MILL_HAND_CAPABILITY
+
+        self.use_selected_catalog()
+        card = self.db.lookup("Wasteful Harvest", fuzzy=False)
+        self.assertEqual("d44627c0-1617-4706-bbeb-0169745364c7", card.oracle_id)
+        self.assertEqual(("Instant", "{2}{G}"), (card.type_line, card.mana_cost))
+        ruling, = self.db.rulings(card)
+        self.assertIn('cards "milled this way" in exile', ruling.comment)
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertFalse(ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertIsNone(node.target_schema)
+        self.assertIn(MILL_HAND_CAPABILITY, node.capability_dependencies)
+        effect, = node.effects
+        self.assertEqual(("mill", "$controller", 5), (effect["op"], effect["player"], effect["count"]))
+        self.assertEqual({"schema_version": 4, "kind": "filtered_public_mill_to_hand", "count": 5,
+                          "minimum": 0, "maximum": 1, "selector": "permanent"}, effect["followup"])
+        body = card.oracle_text.partition(" (")[0]
+        self.assertEqual((5, 0, 1, "permanent"), native.ScopedCommittedMill.filtered_hand(body.casefold()))
+        for wrong in (body.replace("five", "six"), body.replace("You may put", "Put"),
+                      body.replace("a permanent card", "up to two permanent cards"),
+                      body.replace("from among the cards milled this way", "from your graveyard"),
+                      body.replace("a permanent card", "a target permanent card")):
+            self.assertNotEqual(wrong, body)
+            self.assertIsNone(committed_mill_card_template(wrong))
+
+    def test_five_card_permanent_mill_selects_only_its_own_arrivals_and_replays(self):
+        self.use_selected_catalog()
+        full = ("Forest", "Unsummon", "Sol Ring", "Counterspell", "Grizzly Bears")
+        for index, (names, zone, eligible) in enumerate((
+            (full, "graveyard", (0, 2, 4)), (full, "exile", (0, 2, 4)),
+            (full[:2], "graveyard", (0,)), (("Unsummon",), "graveyard", ()), ((), "graveyard", ()),
+        )):
+            with self.subTest(count=len(names), zone=zone):
+                game = self.session(7011950 + index)
+                spell = self.add(game.engine, "Wasteful Harvest", zone="hand")
+                prior = self.add(game.engine, "Forest", ref="older-land", zone=zone)
+                if zone == "exile":
+                    self.assert_closed(game, self.add(game.engine, "Rest in Peace", seat="C"))
+                if len(names) < 5:
+                    for oid in tuple(game.state.players["A"].zones["library"]):
+                        game.engine.move_card(oid, "exile", reason="Arrange short library", log=False)
+                milled = self.arrange_mill(game, names)
+                scenario.prepare_checkpoint(self, game, spell, mana={"C": 2, "G": 1})
+                self.priority(game, "A")
+                actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                offer = next(row for row in actions if row["id"] == "cast:" + spell.ref)
+                library = list(game.state.players["A"].zones["library"])
+                command = {"action_id": offer["id"], "pay": "auto"}
+                before = authoritative_state_hash(game.state)
+                scenario.rejected_action(self, game.act, "pilot:B", command)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                scenario.accepted_action(self, game.act, "pilot:A", command)
+                self.assertEqual(library, game.state.players["A"].zones["library"])
+                self.assertEqual("priority", game.state.pending_decision.kind)
+                pending = self.resolve(game)
+                self.assertEqual(library[:len(library) - len(names)], game.state.players["A"].zones["library"])
+                self.assertTrue(all(game.state.cards[c.object_id].zone == zone for c in milled))
+                if not eligible:
+                    self.assertIsNone(pending)
+                    self.assertTrue(game.state.players["A"].in_game)
+                    self.assertEqual(zone, game.state.cards[prior.object_id].zone)
+                    self.replay(game, load=True)
+                    continue
+                self.assertEqual(["A"], pending.actors)
+                allowed = [milled[i].ref for i in eligible]
+                rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["objects"]
+                self.assertEqual(set(allowed), {row["id"] for row in rows})
+                for viewer in "BCD":
+                    self.assertIsNone(game.packet("pilot:" + viewer, full=True)["decision"])
+                if zone == "exile":
+                    stale = self.replay(game, load=True)
+                    old = stale.state.cards[milled[0].object_id]
+                    identity = old.logical_object_id
+                    stale.engine.move_card(old.object_id, "hand", reason="Invalidate the public arrival")
+                    stale.engine.move_card(old.object_id, "exile", reason="Return as a new object")
+                    self.assertNotEqual(identity, stale.state.cards[old.object_id].logical_object_id)
+                    before = authoritative_state_hash(stale.state)
+                    scenario.rejected_action(self, stale.act, "pilot:A", {"action_id": "choose", "cards": allowed[:1]})
+                    self.assertEqual(before, authoritative_state_hash(stale.state))
+                for actor, refs in (("B", allowed[:1]), ("A", [prior.ref]), ("A", [milled[1].ref]),
+                                    ("A", allowed[:1] * 2), ("A", [allowed[0], allowed[-1]])):
+                    before = authoritative_state_hash(game.state)
+                    scenario.rejected_action(self, game.act, "pilot:" + actor, {"action_id": "choose", "cards": refs})
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                for selection in ([], allowed[-1:]):
+                    branch = self.replay(game, load=True)
+                    scenario.accepted_action(self, branch.act, "pilot:A", {"action_id": "choose", "cards": selection})
+                    self.assertIsNone(self.resolve(branch))
+                    for card in (*milled, prior):
+                        self.assertEqual("hand" if card.ref in selection else zone, branch.state.cards[card.object_id].zone)
+                    self.assertEqual(zone, branch.state.cards[spell.object_id].zone)
+                    self.replay(branch, load=True)
 
     def test_filtered_mill_rejects_changed_schema_amount_selector_and_unknown_linkage(self):
         from quorune.rules.milled_creature_land_to_hand import FilteredMillHandChoice, mill_hand_node_capabilities
