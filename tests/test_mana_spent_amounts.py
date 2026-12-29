@@ -7,6 +7,8 @@ from tests.engine_card_fixture_support import bind_witness_methods
 
 from dataclasses import replace
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -17,6 +19,8 @@ from quorune.preflight import card_semantic_status
 from quorune.record import authoritative_state_hash
 from quorune.scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
 import test_compound_damage_recipients as controls
+from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_teardown
 from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
@@ -327,3 +331,357 @@ class ManaSpentAmountRuntimeTests(unittest.TestCase):
         with patch('quorune.mana_spent_amounts.resolve_spent_mana_color_amount', side_effect=inherited):
             with self.assertRaises(AssertionError):
                 getattr(type(self)(method), method)()
+
+
+_CONVERGE_TOKEN_FIXTURE = {
+    'schema_version': 1,
+    'source': 'pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813',
+    'cards': [
+        {
+            'oracle_id': '1f514b02-7827-4087-a6b7-bd6a3f520a64',
+            'name': 'Unified Front', 'mana_cost': '{3}{W}', 'type_line': 'Sorcery', 'cmc': 4.0,
+            'oracle_text': (
+                'Converge — Create a 1/1 white Kor Ally creature token for each color of mana spent to '
+                'cast this spell.'
+            ),
+            'power': None, 'toughness': None, 'loyalty': None, 'defense': None,
+            'layout': 'normal', 'released_at': '2015-10-02', 'faces': [],
+            'colors': ['W'], 'color_identity': ['W'], 'keywords': ['Converge'], 'produced_mana': [],
+            'legalities': {
+                'alchemy': 'not_legal', 'brawl': 'not_legal', 'commander': 'legal',
+                'competitivebrawl': 'not_legal', 'duel': 'legal', 'future': 'not_legal',
+                'gladiator': 'not_legal', 'historic': 'not_legal', 'legacy': 'legal',
+                'modern': 'legal', 'oathbreaker': 'legal', 'oldschool': 'not_legal',
+                'pauper': 'not_legal', 'paupercommander': 'not_legal', 'penny': 'not_legal',
+                'pioneer': 'legal', 'predh': 'not_legal', 'premodern': 'not_legal',
+                'standard': 'not_legal', 'standardbrawl': 'not_legal', 'timeless': 'not_legal',
+                'tlr': 'not_legal', 'vintage': 'legal',
+            },
+        },
+        {
+            'oracle_id': '7596fe49-c9cf-4415-ac1b-156cbbf9604e',
+            'name': 'Sweep the Skies', 'mana_cost': '{X}{U}{U}', 'type_line': 'Sorcery', 'cmc': 2.0,
+            'oracle_text': (
+                'Converge — Create a 1/1 colorless Thopter artifact creature token with flying for each '
+                'color of mana spent to cast this spell.'
+            ),
+            'power': None, 'toughness': None, 'loyalty': None, 'defense': None,
+            'layout': 'normal', 'released_at': '2021-06-18', 'faces': [],
+            'colors': ['U'], 'color_identity': ['U'], 'keywords': ['Converge'], 'produced_mana': [],
+            'legalities': {
+                'alchemy': 'not_legal', 'brawl': 'not_legal', 'commander': 'legal',
+                'competitivebrawl': 'not_legal', 'duel': 'legal', 'future': 'not_legal',
+                'gladiator': 'not_legal', 'historic': 'not_legal', 'legacy': 'legal',
+                'modern': 'legal', 'oathbreaker': 'legal', 'oldschool': 'not_legal',
+                'pauper': 'not_legal', 'paupercommander': 'not_legal', 'penny': 'not_legal',
+                'pioneer': 'not_legal', 'predh': 'not_legal', 'premodern': 'not_legal',
+                'standard': 'not_legal', 'standardbrawl': 'not_legal', 'timeless': 'not_legal',
+                'tlr': 'legal', 'vintage': 'legal',
+            },
+        },
+    ],
+    'rulings': [
+        {
+            'oracle_id': '1f514b02-7827-4087-a6b7-bd6a3f520a64',
+            'published_at': '2015-08-25', 'source': 'wotc',
+            'comment': (
+                'If a spell with a converge ability is copied, no mana was spent to cast the copy, so the '
+                'number of colors of mana spent to cast the spell will be zero. The number of colors '
+                'spent to cast the original spell is not copied.'
+            ),
+        },
+        {
+            'oracle_id': '1f514b02-7827-4087-a6b7-bd6a3f520a64',
+            'published_at': '2015-08-25', 'source': 'wotc',
+            'comment': (
+                'If there are any alternative or additional costs to cast a spell with a converge '
+                'ability, the mana spent to pay those costs will count. For example, if an effect makes '
+                'sorcery spells cost {1} more to cast, you could pay {W}{U}{B}{R} to cast Radiant Flames '
+                'and deal 4 damage to each creature.'
+            ),
+        },
+        {
+            'oracle_id': '1f514b02-7827-4087-a6b7-bd6a3f520a64',
+            'published_at': '2015-08-25', 'source': 'wotc',
+            'comment': (
+                'If you cast a spell with converge without spending any mana to cast it (perhaps because '
+                'an effect allowed you to cast it without paying its mana cost), then the number of '
+                'colors spent to cast it will be zero.'
+            ),
+        },
+        {
+            'oracle_id': '1f514b02-7827-4087-a6b7-bd6a3f520a64',
+            'published_at': '2015-08-25', 'source': 'wotc',
+            'comment': (
+                'The maximum number of colors of mana you can spend to cast a spell is five. Colorless is '
+                'not a color. Note that the cost of a spell with converge may limit how many colors of '
+                'mana you can spend.'
+            ),
+        },
+        {
+            'oracle_id': '1f514b02-7827-4087-a6b7-bd6a3f520a64',
+            'published_at': '2015-08-25', 'source': 'wotc',
+            'comment': (
+                'Unless a spell or ability allows you to, you can’t choose to pay more mana for a spell '
+                'with a converge ability just to spend more colors of mana. Likewise, if a spell or '
+                'ability reduces the amount of mana it costs you to cast a spell with converge, you can’t '
+                'ignore that cost reduction in order to spend more colors of mana.'
+            ),
+        },
+        {
+            'oracle_id': '7596fe49-c9cf-4415-ac1b-156cbbf9604e',
+            'published_at': '2021-06-18', 'source': 'wotc',
+            'comment': (
+                'If a spell with a converge ability is copied, no mana was spent to cast the copy, so the '
+                'number of colors of mana spent to cast the spell will be zero. The number of colors '
+                'spent to cast the original spell is not copied.'
+            ),
+        },
+        {
+            'oracle_id': '7596fe49-c9cf-4415-ac1b-156cbbf9604e',
+            'published_at': '2021-06-18', 'source': 'wotc',
+            'comment': (
+                'If there are any alternative or additional costs to cast a spell with a converge '
+                'ability, the colors of mana spent to pay those costs will count.'
+            ),
+        },
+        {
+            'oracle_id': '7596fe49-c9cf-4415-ac1b-156cbbf9604e',
+            'published_at': '2021-06-18', 'source': 'wotc',
+            'comment': (
+                'If you cast a spell with converge without spending any mana to cast it (perhaps because '
+                'an effect allowed you to cast it without paying its mana cost), then the number of '
+                'colors spent to cast it will be zero.'
+            ),
+        },
+        {
+            'oracle_id': '7596fe49-c9cf-4415-ac1b-156cbbf9604e',
+            'published_at': '2021-06-18', 'source': 'wotc',
+            'comment': (
+                'The maximum number of colors of mana you can spend to cast a spell is five. Colorless is '
+                'not a color. Note that the cost of a spell with converge may limit how many colors of '
+                'mana you can spend.'
+            ),
+        },
+        {
+            'oracle_id': '7596fe49-c9cf-4415-ac1b-156cbbf9604e',
+            'published_at': '2021-06-18', 'source': 'wotc',
+            'comment': (
+                "Unless a spell or ability allows you to, you can't choose to pay more mana for a spell "
+                'with a converge ability just to spend more colors of mana. Likewise, if a spell or '
+                "ability reduces the amount of mana it costs you to cast a spell with converge, you can't "
+                'ignore that cost reduction in order to spend more colors of mana.'
+            ),
+        },
+        {
+            'oracle_id': '7596fe49-c9cf-4415-ac1b-156cbbf9604e',
+            'published_at': '2021-06-18', 'source': 'wotc',
+            'comment': (
+                'You can choose any value for X. Choosing a higher value for X lets you pay more mana and '
+                'thus spend more colors of mana to cast it. For example, if you choose 0 for the value of '
+                "X and pay {U}{U} to cast Sweep the Skies, you'll create one Thopter. If you choose 4 for "
+                "the value of X and pay {W}{U}{U}{B}{R}{G}, you'll create five Thopters."
+            ),
+        },
+    ],
+}
+
+
+@bind_witness_methods(ManaSpentAmountRuntimeTests, 'session', 'add', 'prepare', 'checkpoint', 'cast',
+                      'resolve', 'replay', 'binding', 'actions', 'action', 'private_replay')
+class ConvergeTokenRuntimeTests(unittest.TestCase):
+    register_fixture_cards_on_add = True
+    resolve_top = InheritedNativeFixture.resolve_top
+    tearDownClass = native_database_teardown()
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / 'tests' / 'fixtures'
+        shared = json.loads((fixtures / 'shared-card-records.json').read_bytes())['cards']
+        support = [shared[name] for name in ('Island', 'Swamp', 'Mountain', 'Wastes', 'Goblin Electromancer')]
+        payload = {**_CONVERGE_TOKEN_FIXTURE, 'cards': [*_CONVERGE_TOKEN_FIXTURE['cards'], *support]}
+        source = folder / 'converge-tokens.json'
+        source.write_text(json.dumps(payload), encoding='utf-8')
+        database = folder / 'converge-tokens.sqlite3'
+        native_fixture.build_fixture_database([
+            fixtures / 'bound-effect-program-cards.json',
+            fixtures / 'actual-mana-spent-library-selection-cards.json',
+            source,
+        ], database)
+        native_fixture.finish_bound_native_database(cls, database, deck_name='Converge tokens')
+
+    def test_whole_spell_binds_the_token_definition_and_only_the_paid_color_quantity(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+
+        for index, name in enumerate(('Unified Front', 'Sweep the Skies')):
+            with self.subTest(name=name):
+                game = self.session(732200 + index)
+                spell = self.add(game.engine, name, zone='hand')
+                card = self.db.lookup(name, fuzzy=False)
+                ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile='commander_review')
+                self.assertEqual('exact', ir.status, ir.material_residuals)
+                self.assertFalse(ir.material_residuals)
+                node, = (node for node in ir.faces[0].nodes if node.kind == 'spell_ability')
+                self.assertEqual('spent-mana-color-count-result-v1', node.template_id)
+                self.assertEqual(card.oracle_text, node.text)
+                self.assertEqual(node.text, card.oracle_text[node.span.start:node.span.end])
+                self.assertIsNone(node.target_schema)
+                binding = self.binding(game, spell)
+                self.assertTrue(binding['strict_capability_ready'], binding)
+                self.assertEqual('capability_closed', binding['trust_basis'])
+                status = card_semantic_status(card, game.engine.semantics, db=self.db,
+                    capability_registry=self.registry, capability_profile='commander_review')
+                self.assertEqual('fully_playable', status['status'], status['unresolved'])
+                program, = (p for p in game.engine.semantics.programs_for_oracle(card.oracle_id)
+                            if p.event == 'resolve')
+                effect, = program.effects
+                self.assertEqual(('create_token', '$controller'), (effect['op'], effect['controller']))
+                self.assertEqual(ScalarEffectAmountSpec(ScalarAmountOrigin.CAST_MANA_COLOR_COUNT, schema_version=6),
+                                 ScalarEffectAmountSpec.from_dict(effect['quantity']))
+                for required in (MANA_COLOR_AMOUNT_CAPABILITY, 'quantity_expression.scalar_effect_amount',
+                                 'token.creation.fixed_definition'):
+                    self.assertIn(required, program.capability_dependencies)
+                    remaining = tuple(c for c in program.capability_dependencies if c != required)
+                    changed = replace(program, capability_dependencies=remaining,
+                        capability_closure=self.registry.closure(remaining, profile='commander_review').to_dict())
+                    bound = bind_semantic_program_runtime(changed, capability_registry=self.registry,
+                                                          profile='commander_review')
+                    self.assertFalse(bound['strict'], required)
+                for text in (card.oracle_text.replace('this spell', 'that spell'),
+                             card.oracle_text.replace('for each color', 'for each type'),
+                             card.oracle_text + ' Then draw a card for each token created this way.'):
+                    changed = compile_oracle_card(replace(card, oracle_text=text),
+                        capability_registry=self.registry, capability_profile='commander_review')
+                    self.assertTrue(changed.material_residuals, text)
+
+    def lands(self, game, symbols, seat='A'):
+        names = dict(zip('WUBRGC', ('Plains', 'Island', 'Swamp', 'Mountain', 'Forest', 'Wastes')))
+        return [self.add(game.engine, names[symbol], seat=seat, ref=f'converge-{seat}-{index}')
+                for index, symbol in enumerate(symbols)]
+
+    def assert_tokens(self, game, spell, count):
+        tokens = [card for card in game.state.cards.values() if card.is_token and card.zone == 'battlefield']
+        self.assertEqual(count, len(tokens))
+        self.assertEqual(1 if count else 0, len({card.zone_timestamp for card in tokens}))
+        name, type_line, colors, flying = {
+            'Unified Front': ('Kor Ally Token', 'Token Creature — Kor Ally', ['W'], False),
+            'Sweep the Skies': ('Thopter Token', 'Token Artifact Creature — Thopter', [], True),
+        }[spell.printed_name]
+        for card in tokens:
+            self.assertEqual((name, 'A', 'A', False), (card.printed_name, card.owner, card.controller, card.tapped))
+            data = game.engine._copyable_characteristics(card)
+            self.assertEqual((type_line, colors), (data['type_line'], list(data['colors'])))
+            self.assertEqual((1, 1), tuple(game.engine._numeric_stat(card.object_id, field)
+                                          for field in ('power', 'toughness')))
+            self.assertEqual(flying, 'flying' in game.engine._combat_keywords(card))
+
+    def test_copies_spend_nothing_while_originals_keep_their_payment_and_token_properties(self):
+        for index, (name, lands, x, colors) in enumerate((
+            ('Unified Front', 'WUBR', None, 'WUBR'),
+            ('Sweep the Skies', 'WUUBRG', 4, 'WUBRG'),
+        )):
+            with self.subTest(name=name):
+                game = self.session(732210 + index)
+                spell = self.add(game.engine, name, zone='hand')
+                copy = self.add(game.engine, 'Twincast', seat='B', zone='hand')
+                hidden = self.add(game.engine, 'Generic Bound Growth', seat='C', zone='hand')
+                self.lands(game, lands)
+                self.lands(game, 'UU', seat='B')
+                scenario.prepare_checkpoint(self, game)
+                command = {'action_id': self.action(game, spell)['id'], 'pay': 'auto'}
+                if x is not None:
+                    command['x'] = x
+                assert_rejected_action_preserves_state_hash(self, game, 'pilot:D', command)
+                assert_rejected_action_preserves_state_hash(self, game, 'pilot:A', {**command, 'targets': ['B']})
+                scenario.accepted_action(self, game.act, 'pilot:A', command)
+                original, = game.state.stack
+                self.assertEqual(tuple(colors), original.mana_colors_spent)
+                self.cast(game, 'B', copy, [original.ref])
+                self.resolve_top(game)
+                original, duplicate = game.state.stack
+                self.assertEqual(('spell_copy', ()), (duplicate.kind, duplicate.mana_colors_spent))
+                if x is not None:
+                    self.assertEqual((x, x), (original.x_value, duplicate.x_value))
+                game = self.replay(game, load=True)
+                self.resolve_top(game)
+                self.assert_tokens(game, spell, 0)
+                original, = game.state.stack
+                self.assertEqual(tuple(colors), original.mana_colors_spent)
+                self.assertIsNone(self.resolve(game))
+                self.assert_tokens(game, spell, len(colors))
+                self.assertEqual('graveyard', game.state.cards[spell.object_id].zone)
+                self.private_replay(game, hidden)
+
+    def test_repetition_colorless_and_tax_only_count_distinct_paid_colors(self):
+        for index, (name, lands, x, taxed, colors) in enumerate((
+            ('Sweep the Skies', 'UU', 0, False, 'U'),
+            ('Sweep the Skies', 'UUWWCC', 4, False, 'WU'),
+            ('Unified Front', 'WWCC', None, False, 'W'),
+            ('Unified Front', 'WUBRG', None, True, 'WUBRG'),
+        )):
+            with self.subTest(name=name, lands=lands, taxed=taxed):
+                game = self.session(732220 + index)
+                spell = self.add(game.engine, name, zone='hand')
+                if taxed:
+                    tax = self.add(game.engine, 'Sphere of Resistance', seat='B')
+                    self.assertTrue(self.binding(game, tax)['strict_capability_ready'])
+                sources = self.lands(game, lands)
+                scenario.prepare_checkpoint(self, game)
+                command = {'action_id': self.action(game, spell)['id'], 'pay': 'auto'}
+                if x is not None:
+                    assert_rejected_action_preserves_state_hash(self, game, 'pilot:A', {**command, 'x': x + 1})
+                    command['x'] = x
+                scenario.accepted_action(self, game.act, 'pilot:A', command)
+                item, = game.state.stack
+                self.assertEqual(tuple(colors), item.mana_colors_spent)
+                if x is not None:
+                    self.assertEqual(x, item.x_value)
+                self.assertTrue(all(game.state.cards[land.object_id].tapped for land in sources))
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assert_tokens(game, spell, len(colors))
+                self.replay(game, load=True)
+
+    def test_free_payment_makes_zero_tokens_and_cannot_inflate_x(self):
+        for index, name in enumerate(('Unified Front', 'Sweep the Skies')):
+            with self.subTest(name=name):
+                game = self.session(732230 + index)
+                spell = self.add(game.engine, name, zone='hand')
+                grant = self.add(game.engine, 'Omniscience')
+                self.assertTrue(self.binding(game, grant)['strict_capability_ready'])
+                scenario.prepare_checkpoint(self, game)
+                offer = self.action(game, spell)
+                option, = (row['id'] for row in offer['cost_options'] if row['id'].startswith('battlefield-alternative:'))
+                command = {'action_id': offer['id'], 'pay': 'auto', 'cost_option': option}
+                if name == 'Sweep the Skies':
+                    assert_rejected_action_preserves_state_hash(self, game, 'pilot:A', {**command, 'x': 4})
+                    command['x'] = 0
+                scenario.accepted_action(self, game.act, 'pilot:A', command)
+                self.assertEqual((), game.state.stack[-1].mana_colors_spent)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual('graveyard', game.state.cards[spell.object_id].zone)
+                self.assert_tokens(game, spell, 0)
+                self.replay(game, load=True)
+
+    def test_mandatory_cost_reduction_rejects_a_fourth_color_even_when_available(self):
+        game = self.session(732240)
+        spell = self.add(game.engine, 'Unified Front', zone='hand')
+        reducer = self.add(game.engine, 'Goblin Electromancer')
+        self.assertTrue(self.binding(game, reducer)['strict_capability_ready'])
+        lands = self.lands(game, 'WUBR')
+        scenario.prepare_checkpoint(self, game)
+        for land in lands:
+            action, = (row for row in self.actions(game) if row['id'].startswith(f'activate:{land.ref}:'))
+            scenario.accepted_action(self, game.act, 'pilot:A', {'action_id': action['id']})
+        self.assertEqual([1] * 4, [game.state.players['A'].mana_pool[color] for color in 'WUBR'])
+        command = {'action_id': self.action(game, spell)['id'], 'pay': 'manual'}
+        assert_rejected_action_preserves_state_hash(self, game, 'pilot:A',
+            {**command, 'payment': {'W': 1, 'U': 1, 'B': 1, 'R': 1}})
+        scenario.accepted_action(self, game.act, 'pilot:A', {**command, 'payment': {'W': 1, 'U': 1, 'B': 1}})
+        self.assertEqual(('W', 'U', 'B'), game.state.stack[-1].mana_colors_spent)
+        self.assertEqual(1, game.state.players['A'].mana_pool['R'])
+        self.assertIsNone(self.resolve(game))
+        self.assert_tokens(game, spell, 3)
+        self.replay(game, load=True)
