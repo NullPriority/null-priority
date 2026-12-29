@@ -161,6 +161,29 @@ def role_token_nodes(*, record, face_id, node_id, line, material_line, span, sou
     if parsed is None:
         return None
     role, target_ref, target_schema = parsed
+    prefix = ()
+    first = material_line[:match.start()].rstrip()
+    if ("sorcery" in printed_card_types and match.end() == len(material_line)
+            and match[0].casefold() == "create a wicked role token attached to up to one target creature you control."
+            and first.casefold() in {"destroy target creature or enchantment.", "target opponent discards two cards."}):
+        from .typed_token_ability_nodes import _spell_outer_node
+
+        # Each printed target is independent. The spell composer scopes both references,
+        # including the optional recipient, and keeps the Role children on their own span.
+        if not line.startswith(material_line):
+            return None
+        required = _spell_outer_node(
+            node_id=f"{node_id}:before-role", line=first, shell=first,
+            span=replace(span, end=span.start + len(first)), source_name=source_name,
+            effect_template=effect_template, trusted_mechanics=trusted_mechanics,
+            capability_registry=capability_registry, capability_profile=capability_profile,
+        )
+        if required is None or required.target_schema is None:
+            return None
+        prefix = (required,)
+        line = line[match.start():]
+        span = replace(span, start=span.start + match.start())
+        material_line = match[0]
     compiled = role_definition_children(role=role, record=record, face_id=face_id, node_id=node_id,
         line=line, span=span, capability_registry=capability_registry, capability_profile=capability_profile)
     if compiled is None:
@@ -218,4 +241,4 @@ def role_token_nodes(*, record, face_id, node_id, line, material_line, span, sou
             return None
         result.append(replace(node, capability_dependencies=deps, capability_closure=bound.reachable,
             capability_profile=bound.profile, capability_fingerprint=bound.fingerprint))
-    return (*result, *children)
+    return (*prefix, *result, *children)
