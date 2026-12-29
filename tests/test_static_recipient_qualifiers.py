@@ -323,3 +323,407 @@ class StaticRecipientQualifierNativeTests(InheritedNativeFixture,unittest.TestCa
                 result=s.act('pilot:A',command);self.assertTrue(result.ok,result.summary);self.assertIsNone(self.resolve(s))
                 self.assertEqual('battlefield' if pay else 'graveyard',s.state.cards[source.object_id].zone)
                 self.assertEqual((2,4) if pay else (2,2),self.stats(s,bear));self.finish(s,private)
+
+
+_QUALIFIED_GRANT_FIXTURE = {
+    "schema_version": 1,
+    "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+    "cards": [
+        {
+            "oracle_id": "b3c5b7b6-8002-41f2-87fc-1ed7f9e103ee",
+            "name": "That Which Was Taken",
+            "mana_cost": "{5}",
+            "type_line": "Legendary Artifact",
+            "oracle_text": (
+                "{4}, {T}: Put a divinity counter on target permanent other than That Which Was "
+                "Taken.\nEach permanent with a divinity counter on it has indestructible."
+            ),
+            "power": None,
+            "toughness": None,
+            "loyalty": None,
+            "defense": None,
+            "layout": "normal",
+            "released_at": "2005-02-04",
+            "colors": [],
+            "color_identity": [],
+            "keywords": [],
+            "produced_mana": [],
+            "legalities": {
+                "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal",
+                "competitivebrawl": "not_legal", "duel": "legal", "future": "not_legal",
+                "gladiator": "not_legal", "historic": "not_legal", "legacy": "legal",
+                "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+                "pauper": "not_legal", "paupercommander": "not_legal", "penny": "legal",
+                "pioneer": "not_legal", "predh": "legal", "premodern": "not_legal",
+                "standard": "not_legal", "standardbrawl": "not_legal", "timeless": "not_legal",
+                "tlr": "not_legal", "vintage": "legal",
+            },
+            "faces": [],
+            "cmc": 5.0,
+        },
+        {
+            "oracle_id": "7083dedd-b246-4fe0-b1ca-00c490ed9c6b",
+            "name": "Cavalry Master",
+            "mana_cost": "{2}{W}{W}",
+            "type_line": "Creature — Human Knight",
+            "oracle_text": (
+                "Flanking (Whenever a creature without flanking blocks this creature, the blocking "
+                "creature gets -1/-1 until end of turn.)\nOther creatures you control with flanking have "
+                "flanking. (Each instance of flanking triggers separately.)"
+            ),
+            "power": "3",
+            "toughness": "3",
+            "loyalty": None,
+            "defense": None,
+            "layout": "normal",
+            "released_at": "2006-10-06",
+            "colors": ["W"],
+            "color_identity": ["W"],
+            "keywords": ["Flanking"],
+            "produced_mana": [],
+            "legalities": {
+                "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal",
+                "competitivebrawl": "not_legal", "duel": "legal", "future": "not_legal",
+                "gladiator": "not_legal", "historic": "not_legal", "legacy": "legal",
+                "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+                "pauper": "not_legal", "paupercommander": "not_legal", "penny": "legal",
+                "pioneer": "not_legal", "predh": "legal", "premodern": "not_legal",
+                "standard": "not_legal", "standardbrawl": "not_legal", "timeless": "not_legal",
+                "tlr": "not_legal", "vintage": "legal",
+            },
+            "faces": [],
+            "cmc": 4.0,
+        },
+    ],
+    "rulings": [
+        {
+            "oracle_id": "b3c5b7b6-8002-41f2-87fc-1ed7f9e103ee",
+            "published_at": "2005-02-01",
+            "source": "wotc",
+            "comment": (
+                "The divinity counters created by That Which Was Taken are the same type of counter as "
+                "those used by the Myojin creatures in the Champions of Kamigawa set."
+            ),
+        },
+        {
+            "oracle_id": "b3c5b7b6-8002-41f2-87fc-1ed7f9e103ee",
+            "published_at": "2013-07-01",
+            "source": "wotc",
+            "comment": (
+                "Permanents with divinity counters on them have indestructible only while That Which Was "
+                "Taken is on the battlefield."
+            ),
+        },
+        {
+            "oracle_id": "b3c5b7b6-8002-41f2-87fc-1ed7f9e103ee",
+            "published_at": "2014-02-01",
+            "source": "wotc",
+            "comment": (
+                "One That Which Was Taken can put divinity counters on another That Which Was Taken."
+            ),
+        },
+        {
+            "oracle_id": "7083dedd-b246-4fe0-b1ca-00c490ed9c6b",
+            "published_at": "2006-09-25",
+            "source": "wotc",
+            "comment": (
+                "Cavalry Master adds only one instance of flanking per creature, even if that creature "
+                "already has multiple instances of flanking."
+            ),
+        },
+        {
+            "oracle_id": "7083dedd-b246-4fe0-b1ca-00c490ed9c6b",
+            "published_at": "2006-09-25",
+            "source": "wotc",
+            "comment": (
+                "If a creature without flanking is given flanking by another effect, then this ability "
+                "will grant a second instance. Similarly, if a creature loses flanking, then it won’t "
+                "get the Calvary Master instance either."
+            ),
+        },
+    ],
+}
+
+
+class QualifiedKeywordGrantTests(InheritedNativeFixture, unittest.TestCase):
+    reject = StaticRecipientQualifierNativeTests.reject
+    finish = StaticRecipientQualifierNativeTests.finish
+    activate = StaticRecipientQualifierNativeTests.activate
+    stats = StaticRecipientQualifierNativeTests.stats
+
+    @classmethod
+    def setUpClass(cls):
+        from native_database_fixture import finish_native_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        root = Path(cls.temporary.name)
+        pool = json.loads((ROOT / "tests/fixtures/shared-card-records.json").read_bytes())["cards"]
+        names = ("Isamaru, Hound of Konda", "Plains", "Island", "Swamp", "Grizzly Bears", "Craw Wurm",
+                 "Counterspell", "Disenchant", "Murder", "Unsummon", "Turn to Frog", "Vampire Hexmage", "Sol Ring")
+        cards = [*_QUALIFIED_GRANT_FIXTURE["cards"], *(pool[name] for name in names)]
+        fixture = root / "qualified-grants.json"
+        fixture.write_text(json.dumps({**_QUALIFIED_GRANT_FIXTURE, "cards": cards}), encoding="utf-8")
+        path = root / "qualified-grants.sqlite3"
+        build_fixture_database([fixture], path)
+        finish_native_database(cls, path, deck_name="Qualified keyword grants")
+
+    def board(self, seed):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        private = self.add(game.engine, "Counterspell", seat="C", zone="hand", ref="private-removal")
+        return game, private
+
+    def lands(self, game, seat, name, count):
+        return [self.add(game.engine, name, seat=seat, ref=f"{name}-{seat}-{i}") for i in range(count)]
+
+    def has_indestructible(self, game, card):
+        return "indestructible" in game.engine._combat_keywords(game.state.cards[card.object_id])
+
+    def flanking(self, game, card):
+        from quorune.ability_fragments import CombatKeywordTriggerKind, CombatKeywordTriggerSpec
+
+        fragments = game.engine._effective_ability_fragments(game.state.cards[card.object_id])
+        return sum(isinstance(f, CombatKeywordTriggerSpec) and f.kind is CombatKeywordTriggerKind.FLANKING
+                   for f in fragments)
+
+    def test_both_original_grants_keep_their_printed_siblings_and_runtime_dependencies(self):
+        from dataclasses import asdict
+        from quorune.ability_fragments import CombatKeywordTriggerKind, CombatKeywordTriggerSpec
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.semantic_runtime.continuous_components import FixedQueryKeywordGrantHandler
+        from scripts.build_test_database import _card_payload
+        from test_controller_creature_keyword_absence import register_card
+
+        profile = "commander_review"
+        for expected in _QUALIFIED_GRANT_FIXTURE["cards"]:
+            name = expected["name"]
+            with self.subTest(name=name):
+                card = self.db.lookup(name, fuzzy=False)
+                self.assertEqual(expected, {**_card_payload(card), "faces": list(card.faces)})
+                self.assertCountEqual([r for r in _QUALIFIED_GRANT_FIXTURE["rulings"] if r["oracle_id"] == card.oracle_id],
+                                      [asdict(row) for row in self.db.rulings(card)])
+                ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile=profile)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertEqual((), ir.material_residuals)
+                for node in ir.faces[0].nodes:
+                    self.assertEqual(node.text, card.oracle_text[node.span.start:node.span.end])
+                report, semantics = register_card(self.db, self.registry, name)
+                self.assertTrue(report["strict_capability_ready"], report["blockers"])
+                self.assertEqual("capability_closed", report["trust_basis"])
+                programs = semantics.programs_for_oracle(card.oracle_id)
+                grant, = [p for p in programs if p.event == "characteristics.evaluate"]
+                decoded = FixedQueryKeywordGrantHandler().validate(grant.handlers[0])
+                if name == "Cavalry Master":
+                    self.assertTrue(any(p.event == "continuous" for p in programs))
+                    self.assertEqual(("source_controller", True), (decoded.target_controller, decoded.exclude_source))
+                    self.assertEqual(ObjectQuerySpec(zones=("battlefield",), types_all=("creature",),
+                                                     keywords_all=("flanking",)), decoded.predicate)
+                    self.assertEqual((CombatKeywordTriggerSpec(CombatKeywordTriggerKind.FLANKING, 1),),
+                                     decoded.fragments)
+                    owner = "combat.trigger.flanking"
+                else:
+                    self.assertTrue(any(p.event == "activate" for p in programs))
+                    self.assertEqual(("any", False), (decoded.target_controller, decoded.exclude_source))
+                    self.assertEqual((), decoded.predicate.types_all)
+                    self.assertEqual(("Indestructible",), decoded.abilities)
+                    state = decoded.predicate.state_predicate
+                    self.assertEqual(("divinity", 1), (state.counter_name, state.minimum_counter_count))
+                    owner = "permanent.indestructible.ordinary"
+                base = "continuous.ability.fixed_query_keyword_grant"
+                self.assertTrue({base, owner} <= set(grant.capability_dependencies))
+                deps = tuple(key for key in grant.capability_dependencies if key != base)
+                missing = replace(grant, capability_dependencies=deps,
+                                  capability_closure=self.registry.closure(deps, profile=profile).to_dict())
+                result = bind_semantic_program_runtime(missing, capability_registry=self.registry, profile=profile)
+                self.assertFalse(result["strict"], result)
+                self.assertIn("capability:undeclared_runtime_dependency:" + base, result["blockers"])
+
+    def test_verified_grant_query_and_keyword_withdrawals_block_the_printed_abilities(self):
+        from functools import cache
+
+        withdraw = cache(self.verified_dependency_withdrawal())
+        for name, owner in (("Cavalry Master", "combat.trigger.flanking"),
+                            ("That Which Was Taken", "permanent.indestructible.ordinary")):
+            card = self.db.lookup(name, fuzzy=False)
+            for capability in ("continuous.ability.fixed_query_keyword_grant",
+                               "state_query.permanent.public_state_predicate", owner):
+                with self.subTest(name=name, capability=capability):
+                    self.assert_shared_capability_required(card.oracle_id, capability, withdraw=withdraw)
+
+    def test_only_the_closed_counter_and_existing_keyword_grants_use_this_route(self):
+        for text in (
+            "Each permanent with exactly one divinity counter on it has indestructible.",
+            "Each permanent with a divinity counter on it has hexproof.",
+            "Each permanent with a divinity counter on another permanent has indestructible.",
+            "Other creatures you control without flanking have flanking.",
+            "Other creatures with flanking have flanking.",
+            "Other creatures you control with flanking have flanking and haste.",
+            "Other creatures you control with flanking have flanking during combat.",
+        ):
+            self.assertIsNone(recipient_qualified_static_handler(text), text)
+        for record in _QUALIFIED_GRANT_FIXTURE["cards"]:
+            text = record["oracle_text"].splitlines()[-1]
+            with patch("quorune.compiler.continuous_templates.fixed_query_keyword_grant_handler", return_value=None):
+                self.assertIsNone(recipient_qualified_static_handler(text))
+
+    def test_existing_divinity_counters_protect_all_controllers_only_while_source_remains(self):
+        game, private = self.board(1116240)
+        source = self.add(game.engine, "That Which Was Taken", zone="hand")
+        bearer = self.add(game.engine, "Grizzly Bears", seat="B")
+        bearer.counters["divinity"] = 1
+        artifact = self.add(game.engine, "Sol Ring", seat="D")
+        artifact.counters["divinity"] = 2
+        other = self.add(game.engine, "Grizzly Bears", ref="different-counter")
+        other.counters["charge"] = 1
+        kill = self.add(game.engine, "Murder", seat="C", zone="hand")
+        remove = self.add(game.engine, "Disenchant", seat="B", zone="hand")
+        self.lands(game, "A", "Plains", 5)
+        self.lands(game, "C", "Swamp", 3)
+        self.lands(game, "B", "Plains", 2)
+        scenario.prepare_checkpoint(self, game, source, kill, remove)
+        self.assertFalse(self.has_indestructible(game, bearer))
+        self.cast(game, "A", source)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([True, True, False, False],
+                         [self.has_indestructible(game, c) for c in (bearer, artifact, other, source)])
+        self.cast(game, "C", kill, [bearer.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[bearer.object_id].zone)
+        self.cast(game, "B", remove, [source.ref])
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        for card, count in ((bearer, 1), (artifact, 2)):
+            self.assertEqual(count, game.state.cards[card.object_id].counters["divinity"])
+            self.assertFalse(self.has_indestructible(game, card))
+        self.finish(game, private)
+
+    def test_paid_activation_excludes_itself_but_can_protect_a_second_copy_until_counter_removal(self):
+        game, private = self.board(1116241)
+        source = self.add(game.engine, "That Which Was Taken", ref="source")
+        target = self.add(game.engine, "That Which Was Taken", seat="B", ref="other-copy")
+        hexmage = self.add(game.engine, "Vampire Hexmage", seat="C")
+        lands = self.lands(game, "A", "Plains", 4)
+        scenario.prepare_checkpoint(self, game, source, target, hexmage)
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = [row for row in actions if row["id"].startswith("activate:" + source.ref + ":")]
+        refs = offer["target_schema"]["legal_refs"]
+        self.assertNotIn(source.ref, refs)
+        self.assertTrue({target.ref, hexmage.ref, lands[0].ref} <= set(refs))
+        self.reject(game, "A", {"action_id": offer["id"], "targets": [source.ref], "pay": "auto"})
+        self.activate(game, "A", source, targets=[target.ref])
+        self.assertTrue(all(game.state.cards[c.object_id].tapped for c in (source, *lands)))
+        self.assertFalse(self.has_indestructible(game, target))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(1, game.state.cards[target.object_id].counters["divinity"])
+        self.assertTrue(self.has_indestructible(game, target))
+        self.assertFalse(self.has_indestructible(game, source))
+        self.activate(game, "C", hexmage, targets=[target.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(self.has_indestructible(game, target))
+        self.assertNotIn("divinity", game.state.cards[target.object_id].counters)
+        self.finish(game, private)
+
+    def test_layer_six_adds_one_instance_per_giver_after_flanking_changes(self):
+        from quorune.ability_fragments import CombatKeywordTriggerKind, CombatKeywordTriggerSpec, canonical_ability_fragments
+        from quorune.compiler.continuous_templates import fixed_query_keyword_grant_handler
+        from quorune.continuous_effects import (
+            CharacteristicState, ContinuousEffect, ContinuousOperation, Layer, evaluate_continuous_effects,
+        )
+        from quorune.semantic_runtime import ContinuousEffectSourceContext, default_continuous_effect_component_registry
+
+        def lower(descriptor, timestamp):
+            context = ContinuousEffectSourceContext(
+                source_object_id=f"giver-{timestamp}", source_ref=f"G{timestamp}", source_controller="A",
+                source_timestamp=timestamp, component_id="grant",
+            )
+            effect, = default_continuous_effect_component_registry().lower(descriptor, context)
+            return effect
+
+        rule = self.db.lookup("Cavalry Master").oracle_text.splitlines()[-1]
+        descriptor = recipient_qualified_static_handler(rule)[1]
+        first, second = (lower(descriptor, stamp) for stamp in (1, 2))
+        grant = lower(fixed_query_keyword_grant_handler("Creatures you control have flanking.")[1], 3)
+        lose = ContinuousEffect(
+            effect_id="lose", source_id="removal", layer=Layer.ABILITY, sublayer="6", timestamp=4,
+            operations=(ContinuousOperation("remove_ability", "Flanking"),),
+        )
+        receiver = {"object_id": "body", "logical_object_id": "body@0", "ref": "body",
+                    "zone": "battlefield", "controller": "A", "owner": "A"}
+        fragment = CombatKeywordTriggerSpec(CombatKeywordTriggerKind.FLANKING, 1)
+        for printed, effects, expected in (
+            (0, (first, second), 0),
+            (0, (first, grant), 2),
+            (2, (first,), 3),
+            (2, (first, second), 4),
+            (2, (first, second, lose), 0),
+        ):
+            with self.subTest(printed=printed, expected=expected):
+                base = CharacteristicState(name="Knight", controller="A", card_types={"Creature"},
+                                           abilities=["Flanking"] if printed else [],
+                                           ability_fragments=[fragment] * printed, power=3, toughness=3)
+                current = evaluate_continuous_effects(base, effects, context=receiver).characteristics
+                self.assertEqual((fragment,) * expected, canonical_ability_fragments(current["ability_fragments"]))
+
+    def test_flanking_grants_leave_with_a_giver_but_three_block_triggers_remain(self):
+        from quorune.block_transitions import BlockKeywordTriggerOccurrence
+
+        game, private = self.board(1116242)
+        first, second = [self.add(game.engine, "Cavalry Master", ref=f"master-{i}") for i in range(2)]
+        for card in (first, second):
+            card.acquired_control_turn_count = -1
+        third = self.add(game.engine, "Cavalry Master", zone="hand", ref="later-master")
+        foreign = self.add(game.engine, "Cavalry Master", seat="B", ref="foreign-master")
+        ordinary = self.add(game.engine, "Grizzly Bears")
+        blocker = self.add(game.engine, "Craw Wurm", seat="B")
+        bounce = self.add(game.engine, "Unsummon", seat="D", zone="hand")
+        self.lands(game, "A", "Plains", 4)
+        self.lands(game, "D", "Island", 1)
+        scenario.prepare_checkpoint(self, game, third, bounce)
+        self.assertEqual([2, 2, 1, 0], [self.flanking(game, c) for c in (first, second, foreign, ordinary)])
+        self.cast(game, "A", third)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([3, 3, 3, 1, 0], [self.flanking(game, c) for c in (first, second, third, foreign, ordinary)])
+        self.attack(game, [(first, "B"), (second, "B")])
+        self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
+        block = {"action_id": "block", "blocks": {blocker.ref: first.ref, foreign.ref: second.ref}}
+        self.reject(game, "C", block)
+        scenario.accepted_action(self, game.act, "pilot:B", block)
+        self.assertEqual("trigger.order", game.state.pending_decision.kind)
+        game = self.replay(game, load=True)
+        batch, = game.state.pending_trigger_batches
+        refs = [item.ref for item in batch.items]
+        self.assertEqual(3, len(refs))
+        order = {"action_id": "order", "triggers": refs}
+        self.reject(game, "B", order)
+        scenario.accepted_action(self, game.act, "pilot:A", order)
+        occurrences = [BlockKeywordTriggerOccurrence.from_dict(item.context["block_keyword_trigger"])
+                       for item in game.state.stack]
+        self.assertCountEqual([0, 1, 2], [row.instance_index for row in occurrences])
+        self.assertEqual(3, len({row.occurrence_id for row in occurrences}))
+        self.assertTrue(all(row.source.object_id == first.object_id and row.affected.object_id == blocker.object_id
+                            for row in occurrences))
+        self.cast(game, "D", bounce, [third.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[third.object_id].zone)
+        self.assertEqual(2, self.flanking(game, first))
+        game = self.replay(game, load=True)
+        for expected in ((5, 3), (4, 2), (3, 1)):
+            self.resolve_top(game)
+            self.assertEqual(expected, self.stats(game, blocker))
+        self.assertEqual((3, 3), self.stats(game, foreign))
+        self.finish(game, private)
+
+    def test_losing_abilities_ends_both_flanking_eligibility_and_the_grant_to_other_creatures(self):
+        game, private = self.board(1116243)
+        first = self.add(game.engine, "Cavalry Master", ref="first-master")
+        second = self.add(game.engine, "Cavalry Master", ref="second-master")
+        change = self.add(game.engine, "Turn to Frog", zone="hand", seat="B")
+        self.lands(game, "B", "Island", 2)
+        scenario.prepare_checkpoint(self, game, first, change)
+        self.assertEqual([2, 2], [self.flanking(game, card) for card in (first, second)])
+        self.cast(game, "B", change, [second.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([1, 0], [self.flanking(game, card) for card in (first, second)])
+        self.finish(game, private)
