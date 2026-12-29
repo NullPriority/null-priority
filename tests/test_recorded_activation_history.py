@@ -60,26 +60,6 @@ _SUBTYPE_ENTRY_FIXTURE = {
     "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
     "cards": [
         {
-            "oracle_id": "70c268af-3fb4-42b8-a87a-d06d33c1c641",
-            "name": "Cleaving Reaper", "mana_cost": "{3}{B}{B}", "cmc": 5.0,
-            "type_line": "Creature — Angel Berserker",
-            "oracle_text": (
-                "Flying, trample\nPay 3 life: Return this card from your graveyard to your hand. Activate "
-                "only if you had an Angel or Berserker enter the battlefield under your control this turn."
-            ),
-            "power": "5", "toughness": "3", "loyalty": None, "defense": None, "layout": "normal",
-            "released_at": "2022-11-21", "colors": ["B"], "color_identity": ["B"],
-            "keywords": ["Flying", "Trample"], "faces": [], "produced_mana": [],
-            "legalities": {
-                "alchemy": "not_legal", "brawl": "legal", "commander": "legal", "competitivebrawl": "legal",
-                "duel": "legal", "future": "not_legal", "gladiator": "legal", "historic": "legal",
-                "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
-                "pauper": "not_legal", "paupercommander": "not_legal", "penny": "legal", "pioneer": "legal",
-                "predh": "not_legal", "premodern": "not_legal", "standard": "not_legal",
-                "standardbrawl": "not_legal", "timeless": "legal", "tlr": "not_legal", "vintage": "legal",
-            },
-        },
-        {
             "oracle_id": "5bb06e6f-e3af-4caa-b66d-77248ad46b61",
             "name": "Lilypad Village", "mana_cost": "", "cmc": 0.0,
             "type_line": "Land",
@@ -102,16 +82,6 @@ _SUBTYPE_ENTRY_FIXTURE = {
         },
     ],
     "rulings": [
-        {
-            "oracle_id": "70c268af-3fb4-42b8-a87a-d06d33c1c641",
-            "published_at": "2021-02-05", "source": "wotc",
-            "comment": (
-                "The Angel or Berserker doesn't have to still be under your control in order to activate "
-                "Cleaving Reaper's ability. Additionally, the Angel or Berserker could have entered the "
-                "battlefield under your control at any point in the turn, even before Cleaving Reaper was "
-                "put into the graveyard."
-            ),
-        },
         {
             "oracle_id": "5bb06e6f-e3af-4caa-b66d-77248ad46b61",
             "published_at": "2024-07-26", "source": "wotc",
@@ -147,6 +117,8 @@ class ControlledSubtypeEntryActivationTests(ActivatedOracleFixture, unittest.Tes
         database = directory / "entry-restrictions.sqlite3"
         build_fixture_database([
             source,
+            write_fixture_card_subset(fixtures, directory, "recorded-activation-history-cards.json",
+                                      {"Cleaving Reaper"}),
             write_fixture_card_subset(fixtures, directory, "attacking-card-entry-cards.json", {"Typhoid Rats"}),
             write_fixture_card_subset(fixtures, directory, "activation-public-state-cards.json",
                                       {"Kitsa, Otterball Elite"}),
