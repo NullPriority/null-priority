@@ -766,6 +766,31 @@ def opponent_attack_draw_cast_binding_spec(material_line: str):
     return None
 
 
+def _controller_library_counter_spec(material_line, *, card_name):
+    """Bind one occurrence per completed controller action, before any payment."""
+    match = re.fullmatch(
+        r"Whenever you scry or surveil, (?:"
+        r"(?P<team>put a \+1/\+1 counter on each creature you control\.)|"
+        r"(?P<paid>you may pay \{2\}\. If you do, put a \+1/\+1 counter on "
+        r"(?P<source>[^.]+?) and draw a card\.)(?: \(Draw after you scry or surveil\.\))?)",
+        material_line, re.I,
+    )
+    if match is None:
+        return None
+    if match["paid"] and not (card_name and SourceReferenceSpec(card_name).matches(match["source"])):
+        return None
+    controller = {"field": "player", "op": "eq", "value": "$source.controller"}
+    subscriptions = tuple(
+        FixedEventSubscription(event, controller) for event in ("player.scried", "player.surveilled")
+    )
+    return _spec(
+        "player.scried", "independent_dual_event", match["team"] or match["paid"],
+        "fixed-counter-public-multi-event-trigger-v1", "trigger-event-normalized-public-action",
+        condition=fixed_event_subscription_condition(subscriptions),
+        capabilities=("trigger.subscription.fixed_multi_event",),
+    )
+
+
 def fixed_public_multi_event_binding_spec(
     material_line: str,
     *,
@@ -791,7 +816,8 @@ def fixed_public_multi_event_binding_spec(
         return transitions
     from .cast_or_attack_source_exile import cast_or_attack_source_exile_binding
 
-    paired = (cast_or_attack_source_exile_binding(material_line, card_name=card_name)
+    paired = (_controller_library_counter_spec(material_line, card_name=card_name)
+              or cast_or_attack_source_exile_binding(material_line, card_name=card_name)
               or _source_block_pair_spec(material_line)
               or _color_cast_or_land_entry_spec(material_line)
               or _entry_or_cast_origin_spec(material_line)
