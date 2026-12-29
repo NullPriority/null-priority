@@ -1041,7 +1041,19 @@ def _cycling_event_snapshot(
     program: Any,
     ability: Any,
 ) -> tuple[Any, Mapping[str, Any], str] | None:
-    if program is None or not ability.discard_source:
+    if not ability.discard_source:
+        return None
+    from ..hand_zone_cycling_grant import (
+        granted_cycling_event_snapshot,
+        is_granted_hand_zone_cycling_ability,
+    )
+
+    if is_granted_hand_zone_cycling_ability(ability):
+        snapshot = granted_cycling_event_snapshot(host, proposal, source, ability)
+        if snapshot is None:
+            raise GameRuleError("Cycling requires the original hand source")
+        return snapshot
+    if program is None:
         return None
 
     from ...semantic_runtime.cycling_abilities import cycling_specs_from_descriptors

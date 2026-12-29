@@ -95,6 +95,36 @@ def target_protection_verdict_for_row(
             if bound_source is not None
             else protection_verdict_for_ref(host, characteristics, source_ref, source_player=acting_controller)
         )
+    if target_is_player and verdict is not ProtectionVerdict.BLOCKED and player is not None:
+        from .rules.extra_turn_player_protection import (
+            PROTECTION_FROM_PLAYERS_UNTIL_NEXT_TURN_KEY,
+            protection_from_player_verdict_for_player,
+        )
+
+        if PROTECTION_FROM_PLAYERS_UNTIL_NEXT_TURN_KEY in (getattr(player, "stats", None) or {}):
+            player_source = bound_source
+            if player_source is None and source_ref is not None:
+                from .protection import source_characteristics_for_ref
+
+                data = source_characteristics_for_ref(host, source_ref)
+                if data is not None:
+                    player_source = ProtectionSource.from_characteristics(data)
+            controller = getattr(acting_source, "source_controller", None)
+            if (
+                player_source is not None
+                and getattr(acting_source, "kind", None) == "ability"
+                and controller is not None
+                and player_source.source_controller != controller
+            ):
+                player_source = replace(player_source, source_controller=controller)
+            extra_verdict = protection_from_player_verdict_for_player(
+                host, protected_controller, player_source, source_player=acting_controller
+            )
+            if extra_verdict is ProtectionVerdict.BLOCKED or (
+                extra_verdict is ProtectionVerdict.UNRESOLVED
+                and verdict is ProtectionVerdict.ALLOWED
+            ):
+                verdict = extra_verdict
     snapshot = TargetProtectionSnapshot(
         acting_controller=acting_controller,
         protected_controller=protected_controller,
@@ -133,13 +163,32 @@ def player_protection_allows_attachment(
     player = host.state.players.get(seat)
     if player is None:
         return False
+    from .rules.extra_turn_player_protection import (
+        PROTECTION_FROM_PLAYERS_UNTIL_NEXT_TURN_KEY,
+        protection_from_player_verdict_for_player,
+    )
+
+    has_extra = PROTECTION_FROM_PLAYERS_UNTIL_NEXT_TURN_KEY in (getattr(player, "stats", None) or {})
     characteristics = current_player_protection_characteristics(host, seat)
-    if not characteristics["ability_fragments"]:
+    if not characteristics["ability_fragments"] and not has_extra:
         return True
     source = ProtectionSource.from_characteristics(
         host._effective_card_data(aura) if source_data is None else source_data
     )
-    return protection_verdict(characteristics, source, source_player=controller) is ProtectionVerdict.ALLOWED
+    if (
+        characteristics["ability_fragments"]
+        and protection_verdict(characteristics, source, source_player=controller)
+        is not ProtectionVerdict.ALLOWED
+    ):
+        return False
+    if has_extra:
+        return (
+            protection_from_player_verdict_for_player(
+                host, seat, source, source_player=controller
+            )
+            is ProtectionVerdict.ALLOWED
+        )
+    return True
 
 
 __all__ = [

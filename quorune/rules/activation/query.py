@@ -99,6 +99,7 @@ def current_activation_catalog(host, card, data, *, allow_historical=False):
     from ...semantic_runtime.tokens_counters_08_runtime import rex_brain_exile_activated_abilities
     from ...semantic_runtime.static_control_01_runtime import bigger_on_the_inside_granted_abilities
     from ...semantic_runtime.graveyard_encore_grants import granted_graveyard_encore_abilities
+    from ..hand_zone_cycling_grant import granted_hand_zone_cycling_abilities
 
     abilities.extend(_typed_granted_abilities(host, fragments))
     abilities.extend(linked_exile_activated_abilities(host, card, fragments))
@@ -106,6 +107,8 @@ def current_activation_catalog(host, card, data, *, allow_historical=False):
     abilities.extend(rex_brain_exile_activated_abilities(host, card, fragments))
     abilities.extend(bigger_on_the_inside_granted_abilities(host, card))
     abilities.extend(granted_graveyard_encore_abilities(host, card))
+    if getattr(card, "zone", None) == "hand":
+        abilities.extend(granted_hand_zone_cycling_abilities(host, card))
     return tuple(abilities)
 
 

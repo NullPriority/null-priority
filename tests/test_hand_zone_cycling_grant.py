@@ -530,7 +530,6 @@ class HandZoneCyclingGrantEngineTests(InheritedNativeFixture, unittest.TestCase)
             return orig_trusted(engine_self, p)
 
         with (
-            patch.object(activation_query, "current_activation_catalog", side_effect=catalog_hook),
             patch.object(engine_cls, "_effective_static_component_keys", _fake_keys),
             patch.object(SemanticRegistry, "get", _fake_get),
             patch.object(SemanticRegistry, "programs_for_event", _fake_for_event),

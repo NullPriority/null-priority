@@ -1460,8 +1460,10 @@ def active_resolution_declaration_rule_effects(
 
 
 def expire_zone_departure_effects(state: Any, card: Any) -> None:
+    from .rules.bounty_counter_death_reward import expire_card_death_reward_grants
     from .rules.exile_spell_copy_grant import exile_spell_copy_grant_effect
 
+    expire_card_death_reward_grants(card)
     journal = state.continuous_effects
     if not journal:
         return

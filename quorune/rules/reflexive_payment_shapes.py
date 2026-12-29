@@ -437,9 +437,14 @@ def reflexive_payment_runtime_dependencies(program):
         if defender_stats or attack_evasion:
             raise ValueError("Attack result authority lost its original reflexive payment")
         return ()
-    from .gy_free_spell_cast_exile import PAYMENT_FIELD as GY_FREE_PAYMENT_FIELD
+    from .gy_free_spell_cast_exile import (
+        PAYMENT_FIELD as GY_FREE_PAYMENT_FIELD,
+        gy_free_spell_cast_exile_runtime_dependencies,
+    )
     if any(GY_FREE_PAYMENT_FIELD in effect for effect in effects):
-        return ()
+        if len(effects) == 1 and gy_free_spell_cast_exile_runtime_dependencies(program):
+            return ()
+        raise ValueError("Invalid reflexive graveyard free-cast payment effect")
     owned = reflexive_payment_node_capabilities(
         effects=effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
     )

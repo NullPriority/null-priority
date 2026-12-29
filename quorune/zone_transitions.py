@@ -1152,6 +1152,19 @@ class ZoneTransitionOwner:
         )
         from .death_history_names import capture_departure_rules_names
         characteristics = capture_departure_rules_names(self.host, card, characteristics) if semantic_events else characteristics
+        if semantic_events and card.zone == "battlefield":
+            from .rules.bounty_counter_death_reward import (
+                ANNOTATION_KEY as _DEATH_REWARD_ANNOTATION_KEY,
+                read_card_death_reward_grants,
+            )
+
+            if isinstance(card.annotations, Mapping) and _DEATH_REWARD_ANNOTATION_KEY in card.annotations:
+                captured_grants = read_card_death_reward_grants(card)
+                if captured_grants:
+                    characteristics = {
+                        **characteristics,
+                        _DEATH_REWARD_ANNOTATION_KEY: tuple(grant.to_dict() for grant in captured_grants),
+                    }
         if card.zone == "battlefield":
             capture_explore_source_departure(self.host, card)
             from .connive import capture_connive_source_departure

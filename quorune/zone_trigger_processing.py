@@ -913,8 +913,27 @@ def dispatch_zone_change_occurrence(
             context = small_creature_death_context(host, context, occurrence, composition_departures)
             collect_target_graveyard_triggers(host, occurrence, composition_departures, pending)
         if event.kind == "creature.dies":
+            from types import SimpleNamespace
+            from .rules.bounty_counter_death_reward import (
+                ANNOTATION_KEY as _DEATH_REWARD_ANNOTATION_KEY,
+                resolve_granted_death_rewards,
+            )
             from .rules.departure_counter_copy import departure_counter_copy_context
 
+            raw_death_rewards = occurrence.previous_characteristics.get(_DEATH_REWARD_ANNOTATION_KEY)
+            if raw_death_rewards:
+                resolve_granted_death_rewards(
+                    host,
+                    SimpleNamespace(
+                        object_id=occurrence.object_id,
+                        logical_object_id=occurrence.previous_logical_object_id,
+                        ref=occurrence.card_ref,
+                        controller=occurrence.previous_controller,
+                        annotations={_DEATH_REWARD_ANNOTATION_KEY: raw_death_rewards},
+                    ),
+                    last_known_controller=occurrence.previous_controller,
+                    last_known_counters=occurrence.previous_counters,
+                )
             context = departure_counter_copy_context(host, event.kind, context, occurrence)
         if event.kind == "permanent.leave":
             from .aura.runtime import collect_reanimating_aura_departure

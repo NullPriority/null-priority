@@ -524,6 +524,12 @@ def effect_program_is_closed(program, *, recognizers, recursive_is_closed, compo
     if has_announced_mana_value_limit(program.target_schema):
         from .announced_mana_value_target import closed_announced_mana_value_target_program
         return closed_announced_mana_value_target_program(program, body_is_closed=recursive_is_closed)
+    from ..rules.variable_mv_gy_exile_token import (
+        has_variable_mv_gy_exile_token_program,
+        is_closed_variable_mv_gy_exile_token_program,
+    )
+    if has_variable_mv_gy_exile_token_program(program):
+        return is_closed_variable_mv_gy_exile_token_program(program)
 
     from ..rules.graveyard_exile_branches import is_closed_graveyard_exile_branch_spell
     from ..rules.graveyard_exile_tokens import (

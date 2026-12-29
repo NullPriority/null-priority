@@ -666,14 +666,23 @@ class TurnStepOwner:
             )
 
     def _departure_expiry_players(self) -> frozenset[str]:
-        players = next_turn_expiry_players(self.state)
+        from .rules.extra_turn_player_protection import (
+            PROTECTION_FROM_PLAYERS_UNTIL_NEXT_TURN_KEY,
+        )
+
+        players = set(next_turn_expiry_players(self.state))
+        players.update(
+            seat
+            for seat, record in self.state.players.items()
+            if PROTECTION_FROM_PLAYERS_UNTIL_NEXT_TURN_KEY in (getattr(record, "stats", None) or ())
+        )
         if self.state.departed_turn_boundary_version == 1:
             from .turn_history import departed_last_turn_players
-            players = players.union(departed_last_turn_players(self.state))
-            players = players.union(
+            players.update(departed_last_turn_players(self.state))
+            players.update(
                 designation.player for card in self.state.cards.values() for designation in card.goaded_by
             )
-        return players
+        return frozenset(players)
 
     def retire_departed_turns(self, seat: str) -> None:
         retain_boundary = seat in self._departure_expiry_players()
@@ -695,7 +704,12 @@ class TurnStepOwner:
         if skip is not None:
             self.consume_skip(skip)
         else:
+            from .rules.extra_turn_player_protection import (
+                expire_player_protection_from_players,
+            )
+
             expire_next_turn_continuous_effects(self.state, seat, departed_turn=True)
+            expire_player_protection_from_players(self.state, seat)
             expire_next_turn_damage_modifiers(self.state, seat)
             if self.state.departed_turn_boundary_version == 1:
                 from .turn_history import expire_last_turn
@@ -821,7 +835,13 @@ class TurnStepOwner:
         self.state.current_turn = entry
         self.state.active_player = entry.player
         self.state.reset_upkeep_completion()
+        from .rules.extra_turn_player_protection import (
+            expire_player_protection_from_players,
+        )
+
         expire_next_turn_continuous_effects(self.state, entry.player)
+        for member in TeamCombat.turn_members(self.state, entry.player):
+            expire_player_protection_from_players(self.state, member)
         self.state.turn_sequence += 1
         if getattr(self.state, "planar_table", None) is not None and self.state.started:
             self.state.planar_table = self.state.planar_table.begin_turn(self.state)

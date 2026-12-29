@@ -620,7 +620,6 @@ def prepare_colored_hand_reveal_shrink(effect: Mapping[str, Any], context: Any) 
         public_context=FrozenMap({
             "stack": context.stack_ref,
             "operation": OPERATION,
-            "objects": [{"id": row.ref, "name": row.printed_name} for row in legal],
         }),
         continuation_effect=FrozenMap({
             **dict(normalized),

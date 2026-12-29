@@ -23,6 +23,7 @@ def extension_choice_handlers():
     from .strata_scythe_choices import STRATA_SCYTHE_CHOICE_HANDLERS
     from .tahngarth_first_mate import TAHNGARTH_FIRST_MATE_CHOICE_HANDLERS
     from .trench_gorger import TRENCH_GORGER_CHOICE_HANDLERS
+    from .extended_resolution_choices import EXTENDED_RESOLUTION_CHOICE_HANDLERS
     from ..semantic_runtime.goldwardens_gambit_runtime import DistinctEquipmentChoiceHandler
 
     return (
@@ -45,4 +46,5 @@ def extension_choice_handlers():
         *ROAR_OF_RESISTANCE_CHOICE_HANDLERS,
         *STRATA_SCYTHE_CHOICE_HANDLERS,
         *TRENCH_GORGER_CHOICE_HANDLERS,
+        *EXTENDED_RESOLUTION_CHOICE_HANDLERS,
     )
