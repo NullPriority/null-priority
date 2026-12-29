@@ -97,44 +97,6 @@ def _closed_query(
     )
 
 
-_SUPPORTED_QUERY_SHAPES = frozenset(
-    {
-        (
-            ColorSetRelation.CONTROLLER,
-            ColorSetSelection.CHOOSE_ONE,
-            ("battlefield",),
-            (),
-            ("creature", "planeswalker"),
-            ("legendary",),
-        ),
-        (
-            ColorSetRelation.CONTROLLER,
-            ColorSetSelection.CHOOSE_ONE,
-            ("battlefield",),
-            (),
-            (),
-            ("legendary",),
-        ),
-        (
-            ColorSetRelation.CONTROLLER,
-            ColorSetSelection.ONE_EACH,
-            ("battlefield",),
-            (),
-            (),
-            (),
-        ),
-        (
-            ColorSetRelation.OWNER,
-            ColorSetSelection.CHOOSE_ONE,
-            ("graveyard",),
-            ("creature",),
-            (),
-            ("legendary",),
-        ),
-    }
-)
-
-
 @dataclass(frozen=True, slots=True)
 class ColorSetActivatedManaAbilitySpec:
     ability_id: str
@@ -322,14 +284,7 @@ class ColorSetActivatedManaAbilitySpec:
             raise ColorSetManaAbilityError(
                 "Color-set mana query exceeds the closed supported predicate grammar"
             )
-        shape = (
-            self.relation,
-            self.selection,
-            query.zones,
-            query.types_all,
-            query.types_any,
-            query.supertypes_all,
-        )
+        shape = (self.relation, self.selection, query)
         if shape not in _SUPPORTED_QUERY_SHAPES:
             raise ColorSetManaAbilityError(
                 "Color-set mana query is not a supported canonical shape"
@@ -507,6 +462,16 @@ _TEMPLATES: dict[
             supertypes_all=("legendary",),
         ),
     ),
+    "choose a color of a permanent you control. add one mana of that color.": (
+        ColorSetRelation.CONTROLLER,
+        ColorSetSelection.CHOOSE_ONE,
+        _closed_query(zones=("battlefield",)),
+    ),
+    "choose a color of a card in your graveyard. add one mana of that color.": (
+        ColorSetRelation.OWNER,
+        ColorSetSelection.CHOOSE_ONE,
+        _closed_query(zones=("graveyard",)),
+    ),
     "for each color among permanents you control, add one mana of that color.": (
         ColorSetRelation.CONTROLLER,
         ColorSetSelection.ONE_EACH,
@@ -522,6 +487,9 @@ _TEMPLATES: dict[
         ),
     ),
 }
+_SUPPORTED_QUERY_SHAPES = frozenset(
+    template for template in _TEMPLATES.values() if template[2] is not None
+)
 
 
 def compile_color_set_activated_mana_ability(
