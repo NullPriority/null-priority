@@ -75,7 +75,7 @@
 .em-deck-comparison dt { color: var(--muted); font-size: .75rem; }
 .em-deck-comparison dd { margin: 0; font-weight: 600; }
 @media (prefers-reduced-motion: no-preference) { .em-starter:hover img { transform: scale(1.045); } }
-@media (min-width: 950px) and (max-height: 800px) {
+@media (min-width: 950px) and (max-height: 900px) {
   .em-entry { gap: .95rem; }
   .em-hero { min-height: 11.3rem; padding-block: .95rem; }
   .em-hero > div { gap: .44rem; }
@@ -148,4 +148,97 @@
   .ember-march .em-start-strip .em-primary { padding-inline: .54rem; font-size: .85rem; }
   .em-starter-info .em-identity { left: .2rem; }
   .em-starter-info { padding-inline: .38rem; }
+}
+
+/* Keep the six portraits and start action together. The full gallery opens on demand. */
+.em-gallery-actions, .em-roster-tools, .em-roster-tools label {
+  display: flex; flex-wrap: wrap; gap: .4rem 1.05rem; align-items: center;
+}
+.em-gallery-actions .em-link { gap: .32rem; min-height: 36px; }
+.em-roster-tools {
+  justify-content: space-between; padding: .35rem 0 .85rem; margin-bottom: .9rem;
+  border-bottom: 1px solid var(--line); font-size: .87rem;
+}
+.em-roster-tools label { gap: .5rem; }
+.em-roster-tools select { min-height: 40px; width: auto; }
+.em-roster-tools > span, .em-compare-intro { color: var(--muted); font-size: .84rem; }
+.em-commanders.em-roster {
+  grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 1fr;
+  gap: .72rem; padding: 2px;
+}
+.em-roster .em-starter .em-card-art { min-height: clamp(5rem, 12.5svh, 8.5rem); }
+.em-roster .em-starter-info { padding: .5rem .65rem .62rem; }
+.em-roster .em-starter-info strong { font-size: 1.17rem; overflow-wrap: anywhere; }
+.em-starter-info > span:not(.em-identity) { overflow-wrap: anywhere; }
+.em-starter-info strong { overflow-wrap: anywhere; }
+.em-bracket {
+  display: inline-flex; align-items: center; justify-content: center; vertical-align: middle;
+  border: 1px solid #d6ac65a6; border-radius: .34rem; color: #ffe4a1; background: #0d1827ee;
+  padding: .14rem .38rem; font: 750 .76rem/1.15 var(--em-sans, system-ui, sans-serif);
+  letter-spacing: .04em; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.em-starter > .em-bracket { position: absolute; top: .68rem; left: .68rem; box-shadow: 0 2px 5px #0006; }
+.em-signatures {
+  display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .63rem; row-gap: .12rem;
+  line-height: 1.25; min-width: 0;
+}
+.em-signatures > span {
+  color: var(--muted); font: 650 .7rem/1.3 system-ui, sans-serif; letter-spacing: .055em; text-transform: uppercase;
+}
+.ember-march .em-signatures .em-card-link {
+  font-size: .82rem; font-weight: 550; line-height: 1.32; color: #ffe2a6; overflow-wrap: anywhere;
+  text-decoration: underline; text-decoration-color: #f4c47666; text-underline-offset: .17em; text-decoration-thickness: 1px;
+}
+.em-chosen .em-ally-hint { display: grid; gap: .18rem; }
+.em-chosen .em-ally-hint .em-link { font-size: inherit; padding: 0; }
+.em-mentor-preview {
+  display: grid; gap: .36rem; margin-top: .85rem; padding: .78rem .9rem;
+  border: 1px solid var(--line); background: var(--surface); border-radius: .6rem;
+}
+.em-mentor-preview strong { font-size: .9rem; }
+.ember-march .em-mentor-preview p { font-size: .86rem; }
+.em-mentor-preview .em-link { text-align: start; }
+.em-compare-starters article { min-width: 0; display: flex; flex-direction: column; }
+.em-compare-starters article > .em-inline { gap: .43rem; font-size: .84rem; color: var(--muted); }
+.em-compare-starters .em-row { flex-wrap: nowrap; }
+.em-compare-starters .em-row .em-card-link { overflow-wrap: anywhere; }
+.em-compare-starters article > dl { margin-top: auto; padding-top: .44rem; }
+.em-compare-starters .em-quiet { justify-content: center; }
+@media (max-width: 1090px) {
+  .em-chooser-title { gap: .15rem; }
+  .em-gallery-actions { width: 100%; justify-content: space-between; }
+}
+@media (min-width: 761px) and (max-height: 820px) {
+  .em-main:has(.em-entry) { padding-top: .6rem; }
+  .em-entry { gap: .7rem; }
+  .em-entry-form { gap: .5rem; }
+  .em-chosen { gap: .32rem; }
+  .em-start-strip { padding-top: .4rem; }
+  .em-chosen > p { line-height: 1.32; }
+}
+@media (max-width: 760px) {
+  .em-commanders.em-roster { grid-template-columns: repeat(3,minmax(0,1fr)); gap: .6rem; }
+  .em-roster .em-starter .em-card-art { min-height: 6rem; }
+  .em-chooser-title .em-gallery-actions { gap: .2rem .7rem; }
+  .em-gallery-actions .em-link { min-height: 32px; }
+  .em-starter > .em-bracket { top: .34rem; left: .32rem; font-size: .69rem; padding: .13rem .26rem; }
+  .em-selection { gap: .42rem; }
+  .em-signatures { row-gap: .3rem; }
+  .em-compare-starters .em-row .em-card-link { font-size: 1.05rem; }
+}
+@media (max-width: 520px) {
+  .em-commanders.em-roster { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .em-roster .em-starter-info strong { font-size: 1rem; }
+  .em-roster-tools { gap: .45rem .68rem; padding-top: 0; }
+  .em-roster-tools label { font-size: .8rem; }
+  .em-compare-starters article { padding: .73rem; }
+}
+@media (max-width: 385px) {
+  .em-hero { padding-block: .75rem; gap: .55rem; }
+  .em-hero > div { gap: .29rem; }
+  .ember-march .em-hero p { font-size: .82rem; }
+  .em-entry-layout { gap: .7rem; }
+  .em-starter-info strong { font-size: .95rem; }
+  .em-starter-info > span:not(.em-identity) { font-size: .71rem; }
+  .em-roster-tools > span { width: 100%; order: 3; }
 }

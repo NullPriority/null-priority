@@ -24,9 +24,9 @@ function commander(catalog: Catalog, id: string | undefined): Commander | undefi
   };
 }
 
-function identity(gameId: string, save: CampaignSave, catalog: Catalog): Duel | undefined {
+function identity(save: CampaignSave, catalog: Catalog): Duel | undefined {
   const active = save.state?.active;
-  if (save.game_id !== gameId || !save.state || !active) return;
+  if (!save.state || !active || (save.state.content_version && catalog.version !== save.state.content_version)) return;
   const enemy = catalog.enemies[active.enemy];
   const hero = commander(catalog, save.state.loadouts[save.state.selected]?.deck.commander);
   const opponent = commander(catalog, enemy?.commander);
@@ -47,8 +47,11 @@ export function CampaignDuelScope({ gameId, guestId, lifecycle, opening, childre
     if (!scope) return;
     const request = new AbortController();
     const { signal } = request;
-    Promise.all([campaignApi.read(signal), campaignApi.catalog(signal)]).then(([save, catalog]) => {
-      const duel = identity(gameId, save, catalog);
+    campaignApi.read(signal).then(async save => {
+      if (signal.aborted) return;
+      // A resumed duel keeps its original roster even after a catalog update.
+      const duel = save.game_id === gameId && save.state?.active
+        ? identity(save, await campaignApi.catalog(signal, save.state.content_version)) : undefined;
       if (!signal.aborted) setData(duel ? { scope, duel } : undefined);
     }).catch(() => {
       // The ordinary table and return control stay available if the optional identity is offline.

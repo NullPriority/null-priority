@@ -133,11 +133,21 @@ test("Campaign draw on a phone is never described as winning a defense", async (
 
 test("A different game in the active save cannot label the current duel", async ({ page }) => {
   const table = await duel(page, "unrelated");
-  await expect.poll(() => table.requests.length).toBeGreaterThanOrEqual(2);
+  await expect.poll(() => table.requests.includes("GET /campaign")).toBe(true);
   await table.publish(true);
   await expect(page.getByTestId("game-over-banner")).toContainText("You win!");
   await expect(page.getByTestId("campaign-duel-objective")).toHaveCount(0);
   await expect(page.getByTestId("campaign-matchup")).toHaveCount(0);
+  expect(table.requests).not.toContain("GET /campaign/catalog");
+});
+
+test("A resumed campaign duel keeps the saved commander and faction from its own edition", async ({ page }) => {
+  const table = await duel(page, "legacy");
+  await expect(page.getByTestId("campaign-duel-objective")).toHaveText(table.title);
+  await expect(page.getByTestId("player-B")).toContainText("Goreclaw");
+  await table.publish(true);
+  await expect(page.getByTestId("campaign-matchup")).toContainText("The Long Caravan");
+  await expect(page.getByTestId("campaign-matchup")).not.toContainText("New rival");
 });
 
 test("Ordinary tables skip campaign reads and keep relevant command errors", async ({ page }) => {

@@ -74,3 +74,25 @@
   .em-ally-offer h3 { font-size: 1.18rem; }
   .em-dialog:has(.em-allies) .em-confirm .em-actions { justify-content: start; }
 }
+
+.em-leader-current, .em-invitation { border-block-start: 1px solid #577b895e; padding-block-start: .8rem; }
+.em-alliance .em-invitation { gap: .7rem; flex-wrap: wrap; }
+.em-alliance .em-invitation h3 { font-size: clamp(1.08rem, 1.5vw, 1.32rem); }
+.em-alliance .em-invitation p { color: var(--muted); margin-top: .14rem; }
+.em-ally-offer, .em-ally-offer > div, .em-ally-choice small { min-width: 0; overflow-wrap: anywhere; }
+.em-ally-offer > span { flex-shrink: 0; }
+.em-ally-choice > span { overflow-wrap: anywhere; }
+.em-ally-choice .em-bracket { font-size: .7rem; }
+.em-leaders .em-ally-choice { min-height: 5.8rem; }
+.em-ally-choice:only-child { grid-column: 1/-1; grid-template-columns: minmax(5rem, .34fr) minmax(0,1fr); }
+.em-alliance-plans .em-signatures { margin-block: .1rem .3rem; }
+.em-leaders { grid-template-columns: repeat(auto-fit,minmax(min(100%,14rem),1fr)); }
+.em-leaders .em-ally-choice[aria-pressed=true] small { color: #97e2d4; }
+@media (max-width: 550px) {
+  .em-leaders { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .em-alliance .em-invitation > button { width: 100%; }
+  .em-ally-offer { gap: .6rem; }
+  .em-ally-choice:only-child { grid-template-columns: 1fr; }
+  .em-alliance .em-leader-current { align-items: start; flex-direction: column; gap: .3rem; }
+  .em-alliance .em-leader-current .em-link { min-height: 36px; }
+}

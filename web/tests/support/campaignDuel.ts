@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { canonicalizeState } from "./tableAuth";
 
 // Only public campaign presentation and the pilot's own projection are supplied.
-export async function duel(page: Page, mode: "campaign" | "unrelated" | "ordinary" | "classic" | "boss" = "campaign", device: { environment?: string; scene?: boolean } = {}) {
+export async function duel(page: Page, mode: "campaign" | "unrelated" | "ordinary" | "classic" | "boss" | "legacy" = "campaign", device: { environment?: string; scene?: boolean } = {}) {
   const id = "4".repeat(32), room = "5".repeat(32), guest = "6".repeat(32);
   const title = "Defend Stonebridge";
   const hero = { id: "3364bad6-6d0a-4141-b410-86e3d9e1916e", name: "Juri, Master of the Revue" };
@@ -12,6 +12,7 @@ export async function duel(page: Page, mode: "campaign" | "unrelated" | "ordinar
   const catalog = { cards: { [hero.id]: hero, [enemy.id]: enemy }, towns: { crossroads: { name: "Stonebridge" } },
     enemies: { guard: { name: mode === "boss" ? "The Ashen Court" : "The Long Caravan", commander: enemy.id } } };
   const save = { game_id: mode === "unrelated" ? "0".repeat(32) : id, state: {
+    content_version: mode === "legacy" ? "ember-march-v1" : undefined,
     selected: "Siege", loadouts: { Siege: { deck: { commander: hero.id } } },
     active: mode === "boss" ? { title: "The final assault", town: null, kind: "boss", enemy: "guard", assisted: true }
       : { title, town: "crossroads", kind: "defense", enemy: "guard" },
@@ -40,7 +41,13 @@ export async function duel(page: Page, mode: "campaign" | "unrelated" | "ordinar
     if (path === "/me") return send({ guest: { guest_id: guest, display_name: "River", expires_at: "2099-01-01" } });
     if (path === "/me/table-preferences") return send({ guest_id: guest, preferences: {}, colors: null });
     if (path === "/campaign") return send(save);
-    if (path === "/campaign/catalog") return send(catalog);
+    if (path === "/campaign/catalog") {
+      if (mode !== "legacy") return send(catalog);
+      const version = new URL(route.request().url()).searchParams.get("version");
+      return version === save.state.content_version
+        ? send({ ...catalog, version })
+        : send({ ...catalog, version: "ember-march-v2", enemies: { guard: { name: "New rival", commander: hero.id } } });
+    }
     if (path === "/rooms/" + room) return send({ room: { game_id: id, room_id: room, status: "active",
       owner_guest_id: guest, seat_count: 2, seats: [], format_profile: "commander_duel", spectator: false } });
     if (path === "/games/" + id) return send({ game: lifecycle() });

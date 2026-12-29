@@ -24,11 +24,12 @@ export function FieldGuide({ catalog, guest, onClose, onRestart }: {
       <section><h3>Choose your next expedition</h3>
         <p>Between crises, liberate a town to undo its upgrades or raid for a focused pack.
           After six expeditions the boss waits until you are ready. Retry freely or set aside all occupation upgrades for one attempt.</p></section>
-      {catalog.initial_starters && <section><h3>Recruit an ally</h3>
-        <p>Begin with one color to meet allies at {catalog.refuge} after your second expedition.
-          Recruit one two-color commander for free before the siege ends, or keep your original plan.
-          Switch leaders between duels after claiming your cards. Each keeps their own loadouts.
-          When available, Siege keeps most of your original deck and Field starts with the ally’s full kit.</p></section>}
+      {catalog.initial_starters && <section><h3>Meet commanders at {catalog.refuge}</h3>
+        <p>With a one-color start, choose a mentor of the same color after expedition 1.
+          A two-color ally can join after expedition 2, and a second after expedition 5.
+          These choices are free and optional, even after losses. An advanced two-color start skips recruitment.</p>
+        <p>Claim pending rewards before switching leaders. Each keeps separate loadouts and shares your collection.
+          Field has the full new deck. When available, Siege carries most of your active one-color deck into an alliance.</p></section>}
       <section><h3>Work from {catalog.refuge}</h3>
         <p>You always have a refuge. Try the deck in free practice, buy answers and switch cards between duels.
           Ordinary multiplayer collections stay separate. Packs grant their cards when the duel settles, even if you skip opening them.</p></section>

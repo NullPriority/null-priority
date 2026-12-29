@@ -3,7 +3,7 @@ import type { Guest } from "../api";
 import { ServiceNotices } from "../ServiceNotices";
 import { CardLink, Dialog } from "./Collection";
 import { Icon } from "./CampaignIcons";
-import { AllyPreview, Identity, initialLeaders, StarterCards, StarterGallery } from "./StarterGallery";
+import { AllyPreview, Bracket, Identity, initialLeaders, Signatures, StarterCards, StarterGallery } from "./StarterGallery";
 import { PreviewPack } from "./PreviewPack";
 import { CampaignPlayer } from "./CampaignPlayer";
 import type { Apply, Catalog } from "./types";
@@ -17,9 +17,9 @@ export function CampaignEntry({ catalog, guest, apply, busy, replacing, onBack }
   const [inspect, setInspect] = useState(false);
   const [name, setName] = useState("Traveler");
   const [confirm, setConfirm] = useState(false);
-  const chosen = catalog.starters[id];
+  const chosen = catalog.starters[id] ?? initialLeaders(catalog)[0];
   const commander = catalog.cards[chosen.deck.commander];
-  const start = () => void apply({ op: "new", starter: id, ...(replacing ? { confirm: true } : {}) }, name);
+  const start = () => void apply({ op: "new", starter: chosen.id, ...(replacing ? { confirm: true } : {}) }, name);
   function submit(event: FormEvent) {
     event.preventDefault();
     if (replacing) setConfirm(true);
@@ -40,9 +40,13 @@ export function CampaignEntry({ catalog, guest, apply, busy, replacing, onBack }
       <StarterGallery catalog={catalog} chosen={chosen} onSelect={setId} busy={busy} />
       <form className="em-entry-form" onSubmit={submit}>
         <div className="em-chosen" aria-live="polite">
-          <div className="em-row"><span className="em-kicker">{chosen.name}</span><Identity card={commander} /></div>
+          <div className="em-row">
+            <span className="em-kicker">{chosen.name} <Bracket starter={chosen} /></span>
+            <Identity card={commander} />
+          </div>
           <h2>{commander.name}</h2>
           <p>{chosen.plan}</p>
+          <Signatures catalog={catalog} starter={chosen} />
           {catalog.initial_starters && <AllyPreview key={chosen.id} catalog={catalog} starter={chosen} />}
           <small>100 cards · {chosen.reserves.length} reserves · {catalog.rules.life} life</small>
           <div className="em-inline">

@@ -15,7 +15,7 @@ async function fit(page: Page, width: number, name: string) {
   await capture(page, name);
 }
 
-async function begin(page: Page, commander = "Isamaru, Hound of Konda") {
+async function begin(page: Page, commander = "Sram, Senior Edificer") {
   await page.goto("/campaign");
   await expect(page.getByRole("heading", { name: "The Ember March" })).toBeVisible({ timeout: 45000 });
   await page.getByLabel("Guest name").fill("River");
@@ -59,8 +59,24 @@ test("Campaign live · compare starters and preview both packs without a guest o
   await page.goto("/#/campaign");
   const gallery = page.getByRole("group", { name: "Choose your commander" });
   await expect(gallery).toBeVisible({ timeout: 45000 });
-  const total = await gallery.getByRole("button").count();
-  expect(total).toBe(6);
+  await expect(gallery.getByRole("button")).toHaveCount(6);
+  await expect(gallery.getByRole("button").first()).toHaveAccessibleName("Sram, Senior Edificer");
+  await expect(gallery.getByRole("button").first()).toContainText(/B[12]/);
+  const showAll = page.getByRole("button", { name: "Show all 13" });
+  await showAll.click();
+  const roster = page.getByRole("dialog", { name: "All starting commanders" });
+  const all = roster.getByRole("group", { name: "All commanders" });
+  await expect(all.getByRole("button")).toHaveCount(13);
+  await expect(all.getByRole("button", { name: /Balmor|Juri|Emmara|Elas il-Kor/ })).toHaveCount(0);
+  const total = await all.getByRole("button").count();
+  await capture(page, "all-starters");
+  await roster.getByLabel("Filter commanders by color").selectOption("W");
+  await expect(all.getByRole("button", { name: /Kemba/ })).toBeVisible();
+  await expect(all.getByRole("button", { name: /Torbran/ })).toHaveCount(0);
+  await all.getByRole("button", { name: /Kemba/ }).click();
+  await expect(roster).toHaveCount(0);
+  await expect(gallery.getByRole("button", { name: /Kemba/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".em-chosen .em-signatures").getByRole("button").first()).toBeVisible();
   await expect(gallery.getByRole("button", { name: /Balmor|Juri|Emmara|Elas il-Kor/ })).toHaveCount(0);
   await expect(gallery.getByRole("button", { name: /Tatyova/ })).toContainText("Advanced");
   await expect(page.getByRole("button", { name: "Privacy Notice" })).toBeAttached();
@@ -71,6 +87,7 @@ test("Campaign live · compare starters and preview both packs without a guest o
   await allies.click();
   const previewRoutes = page.getByRole("dialog", { name: "Allies for Goreclaw" });
   await expect(previewRoutes.getByRole("article")).toHaveCount(2);
+  await expect(previewRoutes).toContainText("Rishkar");
   await expect(previewRoutes).toContainText("Add Blue");
   await expect(previewRoutes).toContainText("Add White");
   await capture(page, "routes");
@@ -222,7 +239,7 @@ async function checkAlliance(page: Page) {
   page.on("request", request => {
     if (request.url().endsWith("/api/v1/campaign") && request.method() === "POST") {
       const op = request.postDataJSON().action.op;
-      if (op === "lead" || op === "recruit") actions.push(op);
+      if (op === "lead" || op === "recruit" || op === "mentor") actions.push(op);
     }
   });
   const nav = page.getByRole("navigation", { name: "Campaign" });
@@ -230,6 +247,15 @@ async function checkAlliance(page: Page) {
   await map.click();
   const review = page.getByRole("button", { name: "Review allies" });
   await expect(review).toHaveCount(0);
+  await page.getByRole("button", { name: /^Meet your mentors?$/ }).click();
+  const mentor = page.getByRole("dialog", { name: "Choose a mentor" });
+  const mentors = mentor.getByRole("group", { name: "Available mentors" });
+  await expect(mentors.getByRole("button", { name: /Kemba/ })).toBeVisible();
+  await expect(mentors.getByRole("button", { name: /Adeline/ })).toBeVisible();
+  await expect(mentor).toContainText("without spending an alliance");
+  await capture(page, "mentors");
+  await mentor.getByRole("button", { name: "Not now" }).click();
+  expect(actions).toEqual([]);
   await page.getByRole("button", { name: "Review duel · Raid the supply caravan" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Start duel" }).click();
   await page.getByTestId("action-keep").click({ timeout: 150000 });
@@ -271,8 +297,8 @@ async function checkAlliance(page: Page) {
   const save: CampaignSave = await received.json();
   expect(save.state?.recruits).toEqual([save.state?.starter]);
   expect(save.state?.selected).toBe("Siege");
-  expect(save.state?.origin).toBe("isamaru");
-  expect(save.state?.starter).not.toBe("isamaru");
+  expect(save.state?.origin).toBe("sram");
+  expect(save.state?.starter).not.toBe("sram");
   expect(save.state?.step).toBe(3);
   expect(save.state?.gold).toBe(100);
   const selectors = page.getByRole("group", { name: "Campaign commanders" });
@@ -293,7 +319,7 @@ async function checkAlliance(page: Page) {
   await expect(page.getByRole("button", { name: "Use Field loadout" })).toBeEnabled();
   await selectors.getByRole("button").first().click();
   await expect(selectors.getByRole("button").first()).toHaveAttribute("aria-pressed", "true", { timeout: 90000 });
-  await expect(page.getByText("Isamaru, Hound of Konda · Field loadout")).toBeVisible();
+  await expect(page.getByText("Sram, Senior Edificer · Field loadout")).toBeVisible();
   await page.reload();
   await selectors.getByRole("button").last().click();
   await expect(page.getByText(/· Siege loadout/)).toBeVisible({ timeout: 90000 });

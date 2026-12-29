@@ -15,7 +15,7 @@ function SwapList({ catalog, plan }: { catalog: Catalog; plan: Bridge }) {
 }
 
 function Retained({ plan }: { plan: Bridge }) {
-  return <>Keep {99 - plan.lands - plan.spells} of the 99 library cards from your original {plan.origin_slot} loadout.
+  return <>Keep {99 - plan.lands - plan.spells} of the 99 library cards from your {plan.origin_slot} loadout at recruitment.
     Change {plan.lands} {plan.lands === 1 ? "land" : "lands"} and {plan.spells} {plan.spells === 1 ? "spell" : "spells"}.</>;
 }
 
@@ -43,7 +43,7 @@ export function AllianceLoadouts({ catalog, plan, gradual, setGradual, children 
 
 export function ChooseBuild({ catalog, state, apply, busy }: Controls) {
   const plan = state.bridges?.[state.starter];
-  if (!plan || state.starter === state.origin || state.active || state.pending) return null;
+  if (!plan || !state.recruits?.includes(state.starter) || state.active || state.pending) return null;
   if (!plan.available) return <p>{plan.reason || "A gradual rebuild was unavailable. Your full kit is ready."}</p>;
   const gradual = state.selected === "Siege";
   const name = gradual ? "Field" : "Siege";
