@@ -1076,19 +1076,23 @@ _UPKEEP_HAND_FIXTURE = {
 class UpkeepHandConditionTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        from fixture_db_support import write_fixture_card_subset
+
         cls.temporary = tempfile.TemporaryDirectory()
         root = Path(cls.temporary.name)
         fixtures = ROOT / "tests/fixtures"
         shared = json.loads((fixtures / "shared-card-records.json").read_bytes())["cards"]
         support = [shared[name] for name in (
-            "Plains", "Mountain", "Island", "Shock", "Inspiration", "Cloudshift", "Strionic Resonator", "Jace Beleren",
+            "Plains", "Mountain", "Island", "Shock", "Inspiration", "Cloudshift", "Jace Beleren",
         )]
+        copier = write_fixture_card_subset(fixtures, root, "fixed-qualified-stack-copy-cards.json",
+                                           ["Strionic Resonator"])
         file = root / "upkeep-hand.json"
         file.write_text(json.dumps({
             **_UPKEEP_HAND_FIXTURE, "cards": [*_UPKEEP_HAND_FIXTURE["cards"], *support],
         }), encoding="utf-8")
         path = root / "upkeep-hand.sqlite3"
-        build_fixture_database([fixtures / "bound-effect-program-cards.json", file], path)
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", copier, file], path)
         finish_bound_native_database(cls, path, deck_name="Controller hand thresholds")
 
     def trim_hand(self, game, size, seat="A"):
@@ -1135,7 +1139,12 @@ class UpkeepHandConditionTests(InheritedNativeFixture, unittest.TestCase):
                     previous = "you control seven or more permanents"
                     self.assertIsNone(node.target_schema)
                     self.assertIn("permanent.return.owner_hand", node.capability_dependencies)
-                    self.assertEqual({"op": "bounce", "card": "$source"}, effect)
+                    self.assertEqual({"op": "bounce", "card": "$source.zone_object"}, effect)
+                    activation = replace(card, oracle_text="{U}: Return this creature to its owner's hand.")
+                    unchanged = compile_oracle_card(activation, **options)
+                    self.assertEqual("exact", unchanged.status, unchanged.material_residuals)
+                    ability, = unchanged.faces[0].nodes
+                    self.assertEqual(({"op": "bounce", "card": "$source"},), ability.effects)
                 sibling = replace(card, oracle_text=card.oracle_text.replace(clause, previous))
                 control = compile_oracle_card(sibling, **options)
                 self.assertEqual("exact", control.status, control.material_residuals)

@@ -117,6 +117,15 @@ def _bound_source_return_result(binding, body, *, card_name):
         if returned is not None:
             return returned
     if binding.variant in {"your upkeep", "your end step"} and body == binding.body:
+        if (binding.variant == "your upkeep" and binding.event.value == "step.begin"
+                and binding.active_zone == "battlefield" and binding.public_state_condition is not None):
+            from .self_return_templates import fixed_self_return_effect_template
+            from .source_self_effect_templates import pin_source_result_incarnation
+
+            # The hand check may still pass after a blink, but the returning creature is a new object.
+            self_return = fixed_self_return_effect_template(body)
+            if self_return is not None and self_return.source_kind == "creature":
+                return pin_source_result_incarnation(self_return.compiled())
         return_choice = fixed_controller_return_choice_template(body)
         if return_choice is not None:
             return return_choice.compiled()
