@@ -20,8 +20,9 @@ _COST = re.compile(r'^Replicate (?P<cost>(?:\{(?:0|[1-9]\d*|[WUBRGC])\})+)(?:\s+
 
 def printed_replicate_specs(record):
     """Decode all lines atomically, preserving physical order across line 9."""
-    types, _, _ = type_parts(record.type_line)
-    if record.layout != 'normal' or record.faces or not {'instant', 'sorcery'} & types:
+    types, subtypes, _ = type_parts(record.type_line)
+    if (record.layout != 'normal' or record.faces
+            or not ({'instant', 'sorcery'} & types or ('enchantment' in types and 'aura' in subtypes))):
         return ()
     specs = []
     for index, raw in enumerate(record.oracle_text.splitlines(), 1):
@@ -69,8 +70,8 @@ def replicate_static_node(*, record, node_id, line, material_line, span,
             or not 1 <= span.line <= len(record.oracle_text.splitlines())
             or record.oracle_text.splitlines()[span.line - 1].strip() != line.strip()):
         rid = append_residual(residuals, kind='keyword_grammar', text=line, span=span,
-            reason='Replicate requires one positive fixed ordinary-mana instance on a normal instant or sorcery',
-            blockers=('variable/nonmana/repeated/granted instances and permanent spells',))
+            reason='Replicate requires one positive fixed ordinary-mana instance on a normal instant, sorcery, or Aura enchantment',
+            blockers=('variable/nonmana/repeated/granted instances and non-Aura permanent spells',))
         return OracleNode(node_id=node_id, kind='keyword_ability', text=line, span=span, active_zone='all',
             event='unresolved', lowerable=False, exact=False, residual_ids=(rid,))
     descriptor = {'handler_id': REPLICATE_HANDLER, 'schema_version': 1, 'event': 'cast.cost',
