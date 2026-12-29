@@ -3,6 +3,92 @@
     {
       "applicability": {
         "exclusions": [
+          "Other recipients, subtype replacement, other zones, duplicate or unlinked choices, and unrepresented printed siblings"
+        ],
+        "inputs": [
+          "an intact same-face plain entry choice and exact self subtype addition",
+          "entering creature and its prospective current creature types",
+          "retained canonical subtype and current source incarnation"
+        ],
+        "outputs": [
+          "one controller-authorized designation through ordinary replacement processing",
+          "prospective creature subtype for subsequent entry replacements",
+          "one additive live subtype while the source applies and exact saved replay"
+        ],
+        "summary": "One linked creature-type entry designation adds the selected subtype to the prospective source creature, then applies the same retained subtype to that live source incarnation in layer four."
+      },
+      "blockers": [],
+      "dependencies": [
+        "zone.entry.public_designation"
+      ],
+      "dependency_fail_closed_rationale": "Both exact descriptors require the independent self subtype capability. Without a linked, complete source the old entry guard remains.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.characteristics.self_chosen_creature_type_addition",
+      "implementation_components": [
+        "quorune.compiler.entry_designation_templates._compose_self_chosen_subtype_entry",
+        "quorune.semantic_runtime.cross_zone_type_additions.SelfChosenCreatureSubtypeHandler",
+        "quorune.semantic_runtime.entry_designations.SelfChosenSubtypeEntryHandler",
+        "quorune.replacement.application._apply_sequence_operation",
+        "quorune.card_programs.reviewed_overlay.shadowed_reviewed_self_chosen_subtype_keys"
+      ],
+      "implementation_mutation_rationale": "Explicit omission and genuine withdrawal restore unsupported entry authority for both originals, while the ordinary Warrior result retains its original owner.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce",
+        "test_paid_throne_retains_printed_type_and_its_independent_trigger_envelope"
+      ],
+      "multiplayer_tests": [
+        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce",
+        "test_paid_throne_retains_printed_type_and_its_independent_trigger_envelope"
+      ],
+      "negative_tests": [
+        "test_unrepresented_sibling_and_unlinked_or_duplicate_choices_still_fail_closed",
+        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce"
+      ],
+      "official_rules": [
+        "205.1b",
+        "205.3d",
+        "205.3m",
+        "400.7",
+        "607.2d",
+        "611.3b",
+        "613.1d",
+        "614.12",
+        "614.12a",
+        "616.1"
+      ],
+      "positive_tests": [
+        "test_both_originals_bind_the_exact_prospective_and_live_type_owners",
+        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce",
+        "test_paid_throne_retains_printed_type_and_its_independent_trigger_envelope"
+      ],
+      "privacy_tests": [
+        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce",
+        "test_paid_throne_retains_printed_type_and_its_independent_trigger_envelope"
+      ],
+      "replay_tests": [
+        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce",
+        "test_paid_throne_retains_printed_type_and_its_independent_trigger_envelope"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Ambiguous P/T placement or malformed symbols",
           "Unrepresented child abilities",
           "Unowned characteristic applicability cycles",
@@ -15819,10 +15905,11 @@
           "arbitrary totals and counter kinds",
           "unbounded targets",
           "choosing or redistributing on resolution",
-          "unrepresented effect siblings"
+          "unrepresented effect siblings",
+          "Other zone events, activated distributions and chapter programs transplanted into entry triggers"
         ],
         "inputs": [
-          "one ordinary Saga chapter",
+          "One ordinary Saga chapter with lore authority or an independently bound normalized self-entry trigger",
           "one to three unique controlled battlefield creatures",
           "positive integer shares using exactly three counters"
         ],
@@ -15831,7 +15918,7 @@
           "one canonical simultaneous placement for still-valid original slots",
           "exact replay of the allocation and surviving shares"
         ],
-        "summary": "Announce and publish all three fixed +1/+1 counter shares on the original Saga trigger target slots."
+        "summary": "Announce three fixed +1/+1 counters on the original target slots of an ordinary Saga chapter or a permanent’s own entry trigger."
       },
       "blockers": [],
       "dependencies": [
@@ -15854,15 +15941,19 @@
       "implementation_mutation_rationale": "The native alternatives preserve the respective one-counter and two-counter surviving shares. Equalizing the split or redistributing the departed share changes the asserted outcome.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_original_trigger_publishes_either_split_and_replays_the_surviving_share"
+        "test_original_trigger_publishes_either_split_and_replays_the_surviving_share",
+        "test_removing_the_source_only_loses_shares_announced_for_it"
       ],
       "multiplayer_tests": [
-        "test_original_trigger_publishes_either_split_and_replays_the_surviving_share"
+        "test_original_trigger_publishes_either_split_and_replays_the_surviving_share",
+        "test_armament_dragon_announces_split_loses_illegal_share_and_replays"
       ],
       "negative_tests": [
         "test_original_allocations_retain_slot_authority_after_a_target_is_lost",
         "test_replacement_intent_identity_round_trips_exact_counter_shares",
-        "test_original_trigger_publishes_either_split_and_replays_the_surviving_share"
+        "test_original_trigger_publishes_either_split_and_replays_the_surviving_share",
+        "test_entry_allocation_cannot_claim_an_unrelated_chapter_or_lose_its_event",
+        "test_armament_dragon_compiles_exact_and_rejects_adjacent_boundaries"
       ],
       "official_rules": [
         "115.3",
@@ -15875,12 +15966,15 @@
       ],
       "positive_tests": [
         "test_original_allocations_retain_slot_authority_after_a_target_is_lost",
-        "test_original_trigger_publishes_either_split_and_replays_the_surviving_share"
+        "test_original_trigger_publishes_either_split_and_replays_the_surviving_share",
+        "test_armament_dragon_announces_split_loses_illegal_share_and_replays",
+        "test_every_positive_division_is_announced_before_resolution_and_replays"
       ],
       "privacy_tests": [],
       "replay_tests": [
         "test_original_trigger_publishes_either_split_and_replays_the_surviving_share",
-        "test_replacement_intent_identity_round_trips_exact_counter_shares"
+        "test_replacement_intent_identity_round_trips_exact_counter_shares",
+        "test_armament_dragon_announces_split_loses_illegal_share_and_replays"
       ],
       "required_evidence": [
         "positive",
@@ -15895,7 +15989,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -20704,7 +20798,7 @@
     {
       "applicability": {
         "exclusions": [
-          "spell copies and cast predicates outside the exact Magecraft, Heroic and controlled instant-copy source-counter bindings",
+          "Spell copies and cast predicates outside the represented cast bindings, including variants of the controlled nonowned spell condition",
           "opponent or arbitrary-player draws or life gains",
           "attack triggers for another object, attack-recipient predicates, attacks-alone or aggregate attack events outside exact Battalion, and objects put onto the battlefield attacking",
           "multi-subtype, multiword-subtype, characteristic-qualified, one-or-more aggregated, alternate-zone, and combined zone-change events",
@@ -20721,7 +20815,8 @@
           "current battlefield source and controller",
           "immutable normalized event facts",
           "closed source-controller, opponent, source-exclusion, token, one-word subtype, caster-relation, cast-card-type, source-target, cast-or-copy, controlled-enchantment, and sealed attacker-count predicates",
-          "A committed spell-copy receipt with its origin stack reference, matching controller and instant type"
+          "A committed spell-copy receipt with its origin stack reference, matching controller and instant type",
+          "A normalized spell cast by the source controller with a different owner, for one fixed +1/+1 counter on each creature that player controls"
         ],
         "outputs": [
           "one ordinary triggered CardProgram",
@@ -20732,7 +20827,7 @@
           "exact continuation replay",
           "One ordinary source-counter trigger per qualifying instant copy, independent of the copied spell's later fate"
         ],
-        "summary": "Compile and resolve one exact counter-producing effect, including a paid counter result inside an independently represented fixed resolution payment, triggered by a represented beginning-of-step, fixed public permanent-entry or creature-death subject, single-subtype permanent entry, controlled-land-entry, closed spell-cast subject, source-self attack, Heroic, Magecraft, Constellation, Battalion, controller-life-gain, controller-card-draw, controller-second-draw, repeatable public sacrifice, or typed discard event through ordinary APNAP trigger placement and the canonical resumable counter transaction. A separate fine producer admits a mandatory fixed source-counter result over an already closed public subscription with observer incarnation pinning. A separate fine producer also admits one mandatory fixed direct-target counter with its unchanged target schema and revalidation. A controlled instant spell copy committed to the stack produces one mandatory +1/+1 counter on the observing permanent's original battlefield incarnation. The normalized event distinguishes copies from casts, other controllers, noninstants, copied cards and copied abilities."
+        "summary": "Compile and resolve one exact counter-producing effect, including a paid counter result inside an independently represented fixed resolution payment, triggered by a represented beginning-of-step, fixed public permanent-entry or creature-death subject, single-subtype permanent entry, controlled-land-entry, closed spell-cast subject, source-self attack, Heroic, Magecraft, Constellation, Battalion, controller-life-gain, controller-card-draw, controller-second-draw, repeatable public sacrifice, or typed discard event through ordinary APNAP trigger placement and the canonical resumable counter transaction. A separate fine producer admits a mandatory fixed source-counter result over an already closed public subscription with observer incarnation pinning. A separate fine producer also admits one mandatory fixed direct-target counter with its unchanged target schema and revalidation. A controlled instant spell copy committed to the stack produces one mandatory +1/+1 counter on the observing permanent's original battlefield incarnation. The normalized event distinguishes copies from casts, other controllers, noninstants, copied cards and copied abilities. A cast of a nonowned spell uses the controller and owner captured by the normalized cast event."
       },
       "blockers": [],
       "dependencies": [
@@ -20758,7 +20853,9 @@
         "quorune.semantic_runtime.counter_placement_handlers.FixedCounterPlacementHandler",
         "quorune.spell_copy_engine_adapter.dispatch_normalized_spell_copy_event",
         "quorune.trigger_discovery.dispatch_semantic_event",
-        "quorune.zone_trigger_processing.dispatch_zone_change_occurrence"
+        "quorune.zone_trigger_processing.dispatch_zone_change_occurrence",
+        "quorune.compiler.spell_cast_predicates.FixedSpellCastSubject",
+        "quorune.rules.counter_placement_capability_shapes.fixed_counter_placement_set_node_capabilities"
       ],
       "implementation_mutation_rationale": "Focused compiler mutations remove the shared normalized-event lowering or the single-subtype entry grammar and prove every represented trigger in those families loses exact trust. The instant-copy controls omit fixed public source-counter compilation, normalized spell-copy dispatch and placement intents independently, then exercise the unmodified legal continuation.",
       "implementation_mutation_status": "killed",
@@ -20799,7 +20896,8 @@
         "test_source_named_artifact_entry_player_counter_trigger_compiles_exactly",
         "test_subtype_entry_trigger_filters_and_uses_replacement_owner",
         "test_targeted_cast_triggers_heroic_and_magecraft_in_one_batch",
-        "test_zone_entry_counter_triggers_apply_typed_subject_relations"
+        "test_zone_entry_counter_triggers_apply_typed_subject_relations",
+        "test_sacrifice_and_both_sorcery_timing_checks_with_an_owned_cast_control"
       ],
       "multiplayer_tests": [
         "test_actual_counter_replacement_applies_once_to_one_event_sized_placement",
@@ -20824,7 +20922,8 @@
         "test_kalamax_locked_choices_and_replay",
         "test_kalamax_real_copy_occurrences",
         "test_kalamax_source_incarnation_and_order",
-        "test_opponent_death_counter_trigger_uses_previous_controller"
+        "test_opponent_death_counter_trigger_uses_previous_controller",
+        "test_borrowed_instant_puts_the_trigger_above_it_and_countering_the_spell_preserves_the_trigger"
       ],
       "negative_tests": [
         "test_action_counter_dependency_and_parser_omission_fail_closed",
@@ -20860,7 +20959,8 @@
         "test_unknown_costs_results_and_siblings_remain_residual",
         "test_unknown_marker_price_target_and_scalar_variants_fail_closed",
         "test_verified_cost_and_counter_withdrawal_preserve_unrelated_results",
-        "test_whole_frame_and_each_dependency_are_required_without_coverage"
+        "test_whole_frame_and_each_dependency_are_required_without_coverage",
+        "test_both_printed_abilities_bind_and_unrepresented_conditions_stay_residual"
       ],
       "official_rules": [
         "115.1",
@@ -20921,7 +21021,8 @@
         "test_singular_token_entry_batch_variant_mutant_is_killed",
         "test_singular_token_entry_retains_unrepresented_qualifiers_and_unknown_results",
         "test_singular_token_entry_verified_zone_owner_withdrawal_preserves_unrelated_draw",
-        "test_source_named_artifact_entry_player_counter_trigger_compiles_exactly"
+        "test_source_named_artifact_entry_player_counter_trigger_compiles_exactly",
+        "test_borrowed_instant_puts_the_trigger_above_it_and_countering_the_spell_preserves_the_trigger"
       ],
       "privacy_tests": [
         "test_actual_counter_replacement_applies_once_to_one_event_sized_placement",
@@ -20969,7 +21070,8 @@
         "test_kalamax_source_binding_and_omission",
         "test_kalamax_source_incarnation_and_order",
         "test_noncreature_nonland_discard_trigger_uses_replaced_public_result_and_private_choice",
-        "test_pending_sacrifice_trigger_does_not_modify_blinked_source"
+        "test_pending_sacrifice_trigger_does_not_modify_blinked_source",
+        "test_borrowed_instant_puts_the_trigger_above_it_and_countering_the_spell_preserves_the_trigger"
       ],
       "required_evidence": [
         "positive",
@@ -20985,7 +21087,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 14
+      "version": 15
     },
     {
       "applicability": {
@@ -36165,6 +36267,86 @@
         "interaction",
         "multiplayer",
         "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Free activations, additional or substituted costs, other amounts and other combinations of endpoints",
+          "A new incarnation of a departed subject or destination"
+        ],
+        "inputs": [
+          "One of the closed mana prices and its matching target and direction",
+          "{1}{W} from the source to a creature or any target, or from the enchanted creature to any target",
+          "{1} from a controlled legendary creature to the controller, or {W} from a target white creature to the source without a control restriction"
+        ],
+        "outputs": [
+          "One replacement for the original subject and destination incarnations through the end of the turn",
+          "Unaffected remainder keeps its original recipient"
+        ],
+        "summary": "A paid battlefield activation redirects the next one damage this turn between its exact revalidated endpoints."
+      },
+      "blockers": [],
+      "dependencies": [
+        "damage.amount.positive",
+        "damage.result.creature_mark",
+        "damage.result.player_life",
+        "target.revalidate_resolution"
+      ],
+      "dependency_fail_closed_rationale": "Withdrawing this result blocks the printed instruction. Recomputing the closure after removing its direct grant still fails runtime binding.",
+      "dependency_fail_closed_status": "passed",
+      "id": "damage.redirection.next_point_paid",
+      "implementation_components": [
+        "quorune.rules.finite_damage_redirection.finite_damage_redirection_node_capabilities",
+        "quorune.rules.finite_damage_redirection.finite_damage_redirection_runtime_dependencies",
+        "quorune.effect_runtime.finite_damage_redirection.finite_damage_redirection_subjects",
+        "quorune.replacement.damage_redirection.split_finite_redirection"
+      ],
+      "implementation_mutation_rationale": "Reversing the subject and destination or redirecting to the controller fails the paid white-creature binding.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_white_creature_redirection_does_not_follow_a_blink_or_survive_the_turn"
+      ],
+      "multiplayer_tests": [
+        "test_daughter_of_autumn_redirects_one_damage_from_white_creature_to_self_and_replays"
+      ],
+      "negative_tests": [
+        "test_paid_redirection_requires_the_exact_price_and_subject_direction",
+        "test_paid_finite_redirection_rejects_unrepresented_variants"
+      ],
+      "official_rules": [
+        "115.1",
+        "120.4b",
+        "602.2",
+        "608.2b",
+        "614.5",
+        "614.9",
+        "616.1"
+      ],
+      "positive_tests": [
+        "test_daughter_of_autumn_redirects_one_damage_from_white_creature_to_self_and_replays",
+        "test_zealous_inquisitor_redirects_one_damage_to_opposing_creature_and_replays",
+        "test_zhalfirin_crusader_redirects_one_damage_to_opponent_player_and_replays",
+        "test_ward_of_piety_redirects_one_damage_from_enchanted_creature_to_player_and_replays",
+        "test_vassals_duty_redirects_one_damage_from_owned_legendary_to_controller_and_replays"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "test_daughter_of_autumn_redirects_one_damage_from_white_creature_to_self_and_replays"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
         "replay"
       ],
       "status": "trusted",
@@ -81376,212 +81558,6 @@
       "replay_tests": [
         "test_paid_regeneration_and_redirected_destruction_replay_without_an_extra_token",
         "test_actual_zero_targets_and_a_lost_original_target_never_create_tokens"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Chosen types, other target cardinalities and unrepresented attachment subjects",
-          "Recursive attachment closure, hidden zones, extra followups and implicit regeneration prohibition",
-          "Historical affected-set layouts are unchanged"
-        ],
-        "inputs": [
-          "Closed four-scope AttachmentDestructionSetSpec",
-          "Current effective battlefield rows and reciprocal object/player attachment owner",
-          "Canonical legal creature/land target where specified and APNAP controller view"
-        ],
-        "outputs": [
-          "One deduplicated immutable affected set before any movement",
-          "Existing shield, regeneration, indestructible, replacement ordering and canonical zone transaction"
-        ],
-        "summary": "One explicitly versioned current attachment selected destruction set, including a simultaneous creature-and-attachment union, through the existing destruction transaction."
-      },
-      "blockers": [],
-      "dependencies": [
-        "permanent.destroy.fixed_set"
-      ],
-      "dependency_fail_closed_rationale": "New payload independently requires this fine capability even without coverage; closed version/schema, target relation and compiler-shape checks reject unsupported fields.",
-      "dependency_fail_closed_status": "passed",
-      "id": "permanent.destroy.attached_set",
-      "implementation_components": [
-        "quorune.attachment_destruction_model.AttachmentDestructionSetSpec",
-        "quorune.attachment_destruction_model.current_attachment_destruction_rows",
-        "quorune.attachment_destruction_model.select_attachment_destruction_rows",
-        "quorune.compiler.attached_destruction_sets.attached_destruction_set_template",
-        "quorune.destruction_sets.snapshot_destruction_set",
-        "quorune.rules.destruction_regeneration_capability_shapes.mass_destruction_node_capabilities"
-      ],
-      "implementation_mutation_rationale": "Fresh unrestricted affected-set substitution is rejected by actual Strip Bare source/action and survivor assertions.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_actual_end_hostilities_destroys_one_simultaneous_union_and_preserves_later_death_token",
-        "test_actual_strip_bare_targets_only_the_creature_and_destroys_its_foreign_attachments",
-        "test_actual_witchbane_orb_untargeted_etb_removes_only_own_curses_then_hexproof_rejects_spell",
-        "test_actual_street_sweeper_mandatory_land_target_includes_empty_set_and_survives_source_departure",
-        "test_fault_after_first_attachment_movement_restores_the_entire_set_and_retries",
-        "test_actual_strip_bare_uses_current_attachments_after_a_real_squire_move",
-        "test_actual_strip_bare_allows_empty_set_and_rechecks_anchor_hexproof",
-        "test_actual_competing_replacements_retain_the_new_set_identity_through_pending_replay"
-      ],
-      "multiplayer_tests": [
-        "test_actual_end_hostilities_destroys_one_simultaneous_union_and_preserves_later_death_token",
-        "test_actual_strip_bare_targets_only_the_creature_and_destroys_its_foreign_attachments",
-        "test_actual_witchbane_orb_untargeted_etb_removes_only_own_curses_then_hexproof_rejects_spell",
-        "test_actual_street_sweeper_mandatory_land_target_includes_empty_set_and_survives_source_departure",
-        "test_actual_competing_replacements_retain_the_new_set_identity_through_pending_replay"
-      ],
-      "negative_tests": [
-        "test_unknown_or_incomplete_new_fields_and_target_scope_mismatches_reject",
-        "test_other_attachment_kinds_subjects_followups_and_extra_targets_stay_unrepresented",
-        "test_new_target_schema_cannot_be_withdrawn_or_reinterpreted_as_player_target",
-        "test_fine_dependency_is_owned_by_new_payload_without_coverage_annotations",
-        "test_actual_registered_set_dependency_remains_required_without_coverage"
-      ],
-      "official_rules": [
-        "115.1a",
-        "115.1d",
-        "122.1c",
-        "301.5",
-        "301.5d",
-        "303.4b",
-        "303.4e",
-        "400.7",
-        "608.2b",
-        "608.2c",
-        "608.2h",
-        "700.1",
-        "701.3a",
-        "701.3b",
-        "701.8a",
-        "701.8b",
-        "701.8c",
-        "702.12b",
-        "702.26b",
-        "702.26c",
-        "702.26f"
-      ],
-      "positive_tests": [
-        "test_all_four_exact_clauses_use_existing_destroy_all_and_matching_anchor_targets",
-        "test_four_complete_originals_close_normally_and_unrepresented_choice_neighbors_do_not",
-        "test_actual_end_hostilities_destroys_one_simultaneous_union_and_preserves_later_death_token",
-        "test_actual_strip_bare_targets_only_the_creature_and_destroys_its_foreign_attachments",
-        "test_actual_witchbane_orb_untargeted_etb_removes_only_own_curses_then_hexproof_rejects_spell",
-        "test_actual_street_sweeper_mandatory_land_target_includes_empty_set_and_survives_source_departure"
-      ],
-      "privacy_tests": [
-        "test_actual_end_hostilities_destroys_one_simultaneous_union_and_preserves_later_death_token"
-      ],
-      "replay_tests": [
-        "test_actual_end_hostilities_destroys_one_simultaneous_union_and_preserves_later_death_token",
-        "test_actual_strip_bare_targets_only_the_creature_and_destroys_its_foreign_attachments",
-        "test_actual_witchbane_orb_untargeted_etb_removes_only_own_curses_then_hexproof_rejects_spell",
-        "test_actual_street_sweeper_mandatory_land_target_includes_empty_set_and_survives_source_departure",
-        "test_fault_after_first_attachment_movement_restores_the_entire_set_and_retries",
-        "test_actual_strip_bare_uses_current_attachments_after_a_real_squire_move",
-        "test_actual_strip_bare_allows_empty_set_and_rechecks_anchor_hexproof",
-        "test_actual_competing_replacements_retain_the_new_set_identity_through_pending_replay"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Multiple choosers, additional effect clauses, regeneration prohibition, targeted destruction, noncreature permanents, and duration or designation choices"
-        ],
-        "inputs": [
-          "one authentic resolving item and its controller",
-          "one canonical creature subtype",
-          "the effective type parts of phased-in battlefield creatures"
-        ],
-        "outputs": [
-          "a recorded subtype choice",
-          "an ordinary simultaneous creature destruction",
-          "the existing regeneration, indestructible, and zone-change behavior",
-          "exact v3 choice and result replay"
-        ],
-        "summary": "The resolving controller chooses one existing creature type, then applies ordinary simultaneous destruction to current battlefield creatures of that type or its complement."
-      },
-      "blockers": [],
-      "dependencies": [
-        "permanent.destroy.fixed_set"
-      ],
-      "dependency_fail_closed_rationale": "Only the exact typed untargeted choice and two closed result scopes return the independent destruction capability. Malformed dependencies and unsupported neighbors fail before mutation.",
-      "dependency_fail_closed_status": "passed",
-      "id": "permanent.destroy.chosen_creature_type_set",
-      "implementation_components": [
-        "quorune.compiler.destruction_templates.destruction_effect_template",
-        "quorune.rules.destruction_result_model.ChosenCreatureTypeDestruction",
-        "quorune.semantic_choices.scalar.ChooseCreatureTypeHandler",
-        "quorune.rules.destruction_regeneration_capability_shapes.mass_destruction_node_capabilities",
-        "quorune.destruction_sets.resolve_destruction_set"
-      ],
-      "implementation_mutation_rationale": "Omitting the exact compiler grammar restores the sole material spell residual on both complete originals.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_actual_extinction_destroys_matching_players_creatures_and_regeneration_applies",
-        "test_actual_kindred_dominance_uses_live_creature_types_and_one_choice_before_death_triggers"
-      ],
-      "multiplayer_tests": [
-        "test_actual_extinction_destroys_matching_players_creatures_and_regeneration_applies",
-        "test_actual_kindred_dominance_uses_live_creature_types_and_one_choice_before_death_triggers"
-      ],
-      "negative_tests": [
-        "test_wire_is_one_closed_creature_choice_and_ordinary_simultaneous_set",
-        "test_actual_kindred_dominance_uses_live_creature_types_and_one_choice_before_death_triggers"
-      ],
-      "official_rules": [
-        "117.2e",
-        "205.3e",
-        "205.3m",
-        "608.2c",
-        "608.2d",
-        "613.1d",
-        "701.8a",
-        "701.8c",
-        "702.12b",
-        "702.26b",
-        "702.73a"
-      ],
-      "positive_tests": [
-        "test_complete_originals_bind_their_own_match_and_complement_with_no_targets",
-        "test_actual_extinction_destroys_matching_players_creatures_and_regeneration_applies",
-        "test_actual_kindred_dominance_uses_live_creature_types_and_one_choice_before_death_triggers"
-      ],
-      "privacy_tests": [
-        "test_actual_kindred_dominance_uses_live_creature_types_and_one_choice_before_death_triggers"
-      ],
-      "replay_tests": [
-        "test_actual_extinction_destroys_matching_players_creatures_and_regeneration_applies",
-        "test_actual_kindred_dominance_uses_live_creature_types_and_one_choice_before_death_triggers"
       ],
       "required_evidence": [
         "positive",

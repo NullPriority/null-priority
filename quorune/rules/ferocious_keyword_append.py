@@ -20,6 +20,7 @@ SPELL_MASTERY_KEYWORD_TEMPLATE = "spell-mastery-controlled-creatures-keyword-v1"
 FATEFUL_HOUR_KEYWORD_TEMPLATE = "fateful-hour-controlled-creatures-keyword-v1"
 INFUSION_KEYWORD_TEMPLATE = "infusion-same-target-counters-keywords-v1"
 DELIRIUM_KEYWORD_TEMPLATE = "delirium-same-target-keyword-v1"
+TURN_CHOICE_KEYWORD_CAPABILITY = "resolution.effect.controller_turn_same_target_keywords"
 TURN_CHOICE_KEYWORD_TEMPLATE = "turn-choice-same-target-keywords-v1"
 _CHARACTERISTIC_MECHANICS = ("cr-611-continuous-effects", "cr-115-targets")
 _CONTROLLED_CREATURES_PREDICATE = FrozenMap(
@@ -350,7 +351,7 @@ def _turn_choice_keyword_append_capabilities(*, effects, target_schema, mechanic
     ):
         return ()
     return (
-        FEROCIOUS_KEYWORD_CAPABILITY, RESOLUTION_CONDITION_CAPABILITY,
+        TURN_CHOICE_KEYWORD_CAPABILITY, RESOLUTION_CONDITION_CAPABILITY,
         "continuous.resolution.fixed_characteristics_until_end_of_turn",
         "target.revalidate_resolution",
         "combat.damage.assignment.trample",
@@ -513,6 +514,7 @@ _ALLOWED_TEMPLATES = (
 def ferocious_keyword_append_program_dependencies(program):
     template_id = program.provenance.get("template_id")
     marked = (FEROCIOUS_KEYWORD_CAPABILITY in program.capability_dependencies
+              or TURN_CHOICE_KEYWORD_CAPABILITY in program.capability_dependencies
               or template_id in _ALLOWED_TEMPLATES)
     if not marked and not uses_ferocious_keyword_append(program.effects):
         return ()
@@ -522,6 +524,7 @@ def ferocious_keyword_append_program_dependencies(program):
     )
     if (not capabilities or (program.event, program.active_zone) != ("resolve", "stack")
             or template_id not in _ALLOWED_TEMPLATES
+            or (TURN_CHOICE_KEYWORD_CAPABILITY in capabilities) != (template_id == TURN_CHOICE_KEYWORD_TEMPLATE)
             or program.event_condition is not None or program.handlers):
         raise ValueError("Ferocious keyword continuation requires the original resolving spell")
     return capabilities

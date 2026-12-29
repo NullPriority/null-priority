@@ -360,6 +360,25 @@ class ArmamentDragonCounterDistributionTests(InheritedNativeFixture, unittest.Te
                 report, _ = register_card(self.db, self.registry, name)
                 self.assertFalse(report["strict_capability_ready"], report)
 
+    def test_entry_allocation_cannot_claim_an_unrelated_chapter_or_lose_its_event(self):
+        from capability_registry_support import assert_program_authority
+        from quorune.announced_counter_allocation import ANNOUNCED_COUNTER_CAPABILITY
+        from quorune.rules.counter_target_set_shapes import counter_distribution_program_dependencies
+
+        card = self.db.lookup("Armament Dragon")
+        report, programs = register_card(self.db, self.registry, card.name)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        entry, = (p for p in programs.programs_for_oracle(card.oracle_id) if p.event == "permanent.enter.self")
+        denied = assert_program_authority(
+            self, self.registry, card, entry, ANNOUNCED_COUNTER_CAPABILITY,
+            independent=("counter.producer.saga_lore",),
+        )
+        self.assertTrue(denied.faces[0].nodes[0].exact)
+        self.assertIn("trigger.event.normalized_zone_change", counter_distribution_program_dependencies(entry))
+        for event in ("saga.chapter.1", "saga.chapter.invalid", "permanent.enter.other", "activate"):
+            with self.subTest(event=event), self.assertRaises(ValueError):
+                counter_distribution_program_dependencies(replace(entry, event=event))
+
     def test_armament_dragon_compiles_exact_and_rejects_adjacent_boundaries(self) -> None:
         from quorune.announced_counter_allocation import ANNOUNCED_COUNTER_CAPABILITY, COUNTER_ALLOCATION_FIELD
         from quorune.compiler.counter_resolution_effect_templates import (

@@ -982,3 +982,33 @@ def assert_whole_admission(
     testcase.assertTrue(binding["strict_capability_ready"], binding)
 
 
+def assert_program_authority(test, registry, card, program, required, *, independent=()):
+    """Check the original binding, a recomputed omission and registry withdrawal."""
+    from dataclasses import replace
+    from quorune.card_programs.binding import bind_semantic_program_runtime
+    from quorune.oracle_ir import compile_oracle_card
+
+    profile = "commander_review"
+    options = dict(capability_registry=registry, profile=profile)
+    original = bind_semantic_program_runtime(program, **options)
+    test.assertTrue(original["strict"], original["blockers"])
+    test.assertIn(required, original["required_registered_capabilities"])
+    test.assertIn(required, program.capability_dependencies)
+    test.assertFalse(set(independent).intersection(program.capability_dependencies))
+    remaining = tuple(c for c in program.capability_dependencies if c != required)
+    closure = registry.closure(remaining, profile=profile)
+    test.assertTrue(closure.trusted, closure.blockers)
+    mutant = replace(program, capability_dependencies=remaining, capability_closure=closure.to_dict())
+    refused = bind_semantic_program_runtime(mutant, **options)
+    test.assertFalse(refused["strict"])
+    test.assertIn("capability:undeclared_runtime_dependency:" + required, refused["blockers"])
+    raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
+    next(row for row in raw["capabilities"] if row["id"] == required).update(
+        status="blocked", blockers=["Withdraw one typed result"],
+    )
+    blocked = CapabilityRegistry(raw)
+    blocked.mark_evidence_verified(registry.evidence_fingerprint)
+    ir = compile_oracle_card(card, capability_registry=blocked, capability_profile=profile)
+    test.assertNotEqual("exact", ir.status)
+    test.assertTrue(any(required in reason for r in ir.material_residuals for reason in r.blockers))
+    return ir

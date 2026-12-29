@@ -266,6 +266,21 @@ def is_closed_fixed_vehicle_token_program(program):
     return bool(closure) and set(closure[0]).issubset(program.capability_dependencies)
 
 
+def _predefined_token_requires_binding(effect, data):
+    from ..fixed_token_production import POWERSTONE_TOKEN_CHARACTERISTICS, SHARD_TOKEN_CHARACTERISTICS
+
+    if not isinstance(data, Mapping):
+        return False
+    return (
+        effect.get("name") == "Shard Token"
+        or data.get("activated_ability_profile") == SHARD_TOKEN_CHARACTERISTICS["activated_ability_profile"]
+        or data.get("activated_ability_profile") == POWERSTONE_TOKEN_CHARACTERISTICS["activated_ability_profile"]
+        or data.get("type_line") == SHARD_TOKEN_CHARACTERISTICS["type_line"]
+        or data.get("type_line") == POWERSTONE_TOKEN_CHARACTERISTICS["type_line"]
+        or (data.get("type_line") == "Token Artifact — Food" and data.get("keywords"))
+    )
+
+
 def token_definition_payload_dependencies(value: Any, mechanics: Sequence[str] = ()) -> tuple[str, ...]:
     """Infer fixed token and selected creator dependencies from the payload.
 
@@ -356,15 +371,7 @@ def token_definition_payload_dependencies(value: Any, mechanics: Sequence[str] =
     targeted = _is_create_token_effect(value) and "target" in value
     target_dependencies = ("target.revalidate_resolution",) if targeted else ()
     if _is_create_token_effect(value):
-        from ..fixed_token_production import SHARD_TOKEN_CHARACTERISTICS
-
-        data = value.get("characteristics")
-        if isinstance(data, Mapping) and (
-            value.get("name") == "Shard Token"
-            or data.get("activated_ability_profile") == SHARD_TOKEN_CHARACTERISTICS["activated_ability_profile"]
-            or data.get("type_line") == SHARD_TOKEN_CHARACTERISTICS["type_line"]
-            or (data.get("type_line") == "Token Artifact — Food" and data.get("keywords"))
-        ):
+        if _predefined_token_requires_binding(value, value.get("characteristics")):
             if targeted:
                 if value.get("target") != "$target.0" or "controller" in value:
                     raise ValueError("Invalid predefined token creator")

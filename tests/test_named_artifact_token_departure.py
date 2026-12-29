@@ -190,6 +190,35 @@ class ControlledDepartureTokenTests(InheritedNativeFixture, unittest.TestCase):
         return [row["id"] for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 if row["id"].startswith(f"activate:{source.ref}:")]
 
+    def test_restricted_token_requires_both_definition_and_mana_authorities(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.token_creation_capability_shapes import token_definition_payload_dependencies
+        from test_controller_creature_keyword_absence import register_card
+
+        report, registry = register_card(self.db, self.registry, self.refinery)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        program, = (p for p in registry.programs_for_oracle(report["oracle_id"]) if p.event == "permanent.leave")
+        options = dict(capability_registry=self.registry, profile="commander_review")
+        bound = bind_semantic_program_runtime(program, **options)
+        self.assertTrue(bound["strict"], bound["blockers"])
+        for removed in ("token.creation.fixed_definition", "mana.activated.restricted_fixed_output"):
+            with self.subTest(removed=removed):
+                self.assertIn(removed, bound["required_registered_capabilities"])
+                self.assertIn(removed, program.capability_dependencies)
+                remaining = tuple(c for c in program.capability_dependencies if c != removed)
+                closure = self.registry.closure(remaining, profile="commander_review")
+                self.assertTrue(closure.trusted, closure.blockers)
+                changed = replace(program, capability_dependencies=remaining, capability_closure=closure.to_dict())
+                rejected = bind_semantic_program_runtime(changed, **options)
+                self.assertFalse(rejected["strict"])
+                self.assertIn("capability:undeclared_runtime_dependency:" + removed, rejected["blockers"])
+        effect, = program.effects
+        for field, replacement in (("activated_ability_profile", None), ("type_line", "Token Artifact")):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "Unrepresented predefined token"):
+                characteristics = {**effect["characteristics"], field: replacement}
+                token_definition_payload_dependencies({**effect, "characteristics": characteristics})
+
     def test_printed_departures_bind_fixed_tokens_and_reject_adjacent_clauses(self):
         cases = (
             (self.refinery, "trigger.event.normalized_zone_change", "Powerstone Token", (

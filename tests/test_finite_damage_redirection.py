@@ -815,6 +815,29 @@ class PaidFiniteDamageRedirectionTests(InheritedNativeFixture, unittest.TestCase
                 self.assertEqual((2, 0), tuple(game.state.cards[c.object_id].marked_damage for c in (target, source)))
                 self.replay(game, load=True)
 
+    def test_paid_redirection_requires_the_exact_price_and_subject_direction(self):
+        from capability_registry_support import assert_program_authority
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.finite_damage_redirection import PAID_DAMAGE_REDIRECTION_CAPABILITY
+        from test_controller_creature_keyword_absence import register_card
+
+        card = self.db.lookup("Daughter of Autumn")
+        report, semantics = register_card(self.db, self.registry, card.name)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        program, = (p for p in semantics.programs_for_oracle(card.oracle_id) if p.event == "activate")
+        assert_program_authority(
+            self, self.registry, card, program, PAID_DAMAGE_REDIRECTION_CAPABILITY,
+            independent=(FINITE_DAMAGE_REDIRECTION_CAPABILITY,),
+        )
+        effect, = program.effects
+        self.assertEqual(("$target.0", "$source"), (effect["subject"], effect["destination"]))
+        for subject, destination in (("$source", "$target.0"), ("$target.0", "$controller")):
+            with self.subTest(subject=subject, destination=destination):
+                changed = replace(program, effects=({**effect, "subject": subject, "destination": destination},))
+                actual = bind_semantic_program_runtime(changed, capability_registry=self.registry, profile="commander_review")
+                self.assertFalse(actual["strict"], actual)
+                self.assertTrue(actual["blockers"])
+
     def test_paid_finite_redirection_rejects_unrepresented_variants(self):
         inquisitor = self.db.lookup("Zealous Inquisitor")
         crusader = self.db.lookup("Zhalfirin Crusader")
@@ -833,7 +856,10 @@ class PaidFiniteDamageRedirectionTests(InheritedNativeFixture, unittest.TestCase
         node, = compiled.faces[0].nodes
         self.assertEqual("activate", node.event)
         self.assertEqual(node.text, daughter.oracle_text[node.span.start:node.span.end])
-        self.assertIn(FINITE_DAMAGE_REDIRECTION_CAPABILITY, node.capability_dependencies)
+        from quorune.rules.finite_damage_redirection import PAID_DAMAGE_REDIRECTION_CAPABILITY
+
+        self.assertIn(PAID_DAMAGE_REDIRECTION_CAPABILITY, node.capability_dependencies)
+        self.assertNotIn(FINITE_DAMAGE_REDIRECTION_CAPABILITY, node.capability_dependencies)
         self.assertIn("target.revalidate_resolution", node.capability_dependencies)
         for source, text in (
             (inquisitor, inquisitor.oracle_text.replace("next 1", "next 2")),

@@ -554,6 +554,29 @@ class SpellMasteryKeywordAppendTests(SelectedCatalogFixture, unittest.TestCase):
                 self.assertFalse(self.keywords(game, target))
                 self.replay(game, load=True)
 
+    def test_turn_choice_requires_its_branches_independently_of_ferocious(self):
+        from capability_registry_support import assert_program_authority
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.ferocious_keyword_append import TURN_CHOICE_KEYWORD_CAPABILITY
+        from test_controller_creature_keyword_absence import register_card
+
+        self._turn_spell_catalog()
+        card = self.db.lookup("Stolen Vitality")
+        report, semantics = register_card(self.db, self.registry, card.name)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        program, = (p for p in semantics.programs_for_oracle(card.oracle_id) if p.event == "resolve")
+        assert_program_authority(
+            self, self.registry, card, program, TURN_CHOICE_KEYWORD_CAPABILITY,
+            independent=(FEROCIOUS_KEYWORD_CAPABILITY, "condition.creature.fixed_numeric_exists"),
+        )
+        pump, wrapper = program.effects
+        opposite = dict(wrapper, effects=wrapper["otherwise_effects"], otherwise_effects=wrapper["effects"])
+        for altered in (opposite, dict(wrapper, otherwise_effects=[])):
+            changed = replace(program, effects=(pump, altered))
+            result = bind_semantic_program_runtime(changed, capability_registry=self.registry, profile="commander_review")
+            self.assertFalse(result["strict"], result)
+            self.assertTrue(result["blockers"])
+
     def test_stolen_vitality_branches_on_controller_turn(self):
         from quorune.rules.ferocious_keyword_append import TURN_CHOICE_KEYWORD_TEMPLATE
 

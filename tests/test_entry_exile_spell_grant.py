@@ -122,6 +122,35 @@ class ActivatedExileSpellTests(InheritedNativeFixture, unittest.TestCase):
         build_fixture_database([fixtures / "bound-effect-program-cards.json", fixture], path)
         native_fixture.finish_bound_native_database(cls, path, deck_name="Opponent graveyard activation")
 
+    def test_targeted_spell_grant_requires_an_original_opposing_card_and_a_matching_price(self):
+        from capability_registry_support import assert_program_authority
+        from quorune.rules.opponents_graveyards_exile_cast import CAPABILITY, TARGET_CAPABILITY
+        from test_controller_creature_keyword_absence import register_card
+
+        card = self.db.lookup("Nita, Forum Conciliator")
+        report, semantics = register_card(self.db, self.registry, card.name)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        activation, = (p for p in semantics.programs_for_oracle(card.oracle_id) if p.event == "activate")
+        denied = assert_program_authority(
+            self, self.registry, card, activation, TARGET_CAPABILITY,
+            independent=(CAPABILITY, "casting.permission.source_graveyard_exile", "zone.linked_exile_return.fixed"),
+        )
+        self.assertEqual([True, False], [n.exact for n in denied.faces[0].nodes])
+        self.assertIn("activation.selected_zone_change.fixed", activation.capability_dependencies)
+        effect, = activation.effects
+        result = bind_semantic_program_runtime(
+            replace(activation, cost_schema=None), capability_registry=self.registry, profile="commander_review",
+        )
+        self.assertFalse(result["strict"], result)
+        self.assertTrue(result["blockers"])
+        # Malformed effect payloads are rejected before the binder can return a report.
+        for field, value in (("exile_on_graveyard", False), ("card", "$target.1")):
+            changed = replace(activation, effects=({**effect, field: value},))
+            with self.subTest(field=field), self.assertRaisesRegex(
+                ValueError, "Targeted exile cast changed its single spell or replacement",
+            ):
+                bind_semantic_program_runtime(changed, capability_registry=self.registry, profile="commander_review")
+
     def test_both_printed_abilities_bind_and_unrepresented_conditions_stay_residual(self):
         game = self.session(807170)
         source = self.add(game.engine, "Nita, Forum Conciliator")
@@ -143,7 +172,11 @@ class ActivatedExileSpellTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("fully_playable", status["status"], status["unresolved"])
         programs = game.engine.semantics.programs_for_oracle(card.oracle_id)
         activation, = (program for program in programs if program.event == "activate")
-        required = "casting.permission.opponents_graveyard_exile_pool"
+        from quorune.rules.opponents_graveyards_exile_cast import CAPABILITY, TARGET_CAPABILITY
+
+        required = TARGET_CAPABILITY
+        self.assertNotIn(CAPABILITY, activation.capability_dependencies)
+        self.assertNotIn("zone.linked_exile_return.fixed", activation.capability_dependencies)
         self.assertIn(required, activation.capability_dependencies)
         remaining = tuple(cap for cap in activation.capability_dependencies if cap != required)
         changed = replace(activation, capability_dependencies=remaining,

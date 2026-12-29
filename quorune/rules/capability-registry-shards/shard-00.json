@@ -33543,19 +33543,20 @@
       "applicability": {
         "exclusions": [
           "zero/variable/nonmana/multiple/granted instances",
-          "permanent spells",
+          "Permanent spells without separate Aura Replicate authority",
           "unrepresented sibling bodies"
         ],
         "inputs": [
           "one complete admitted instance",
           "server-validated optional count and total payment",
-          "locked source spell and choices"
+          "locked source spell and choices",
+          "For a printed Aura, a typed Aura price and the separate permanent-copy authorization"
         ],
         "outputs": [
           "repeated additional price before total modifiers",
           "one correlated copy trigger and independently retargetable copies"
         ],
-        "summary": "One printed fixed ordinary-mana Replicate cost on a normal instant or sorcery. Paid multiplicity creates one independent cast trigger using the existing typed copy-target owner."
+        "summary": "Bind the printed fixed ordinary-mana Replicate price and paid multiplicity. Instants and sorceries use the spell copy owner. An Aura additionally requires the independently bound Aura copy extension."
       },
       "blockers": [],
       "dependencies": [
@@ -33599,7 +33600,8 @@
         "test_original_replicate_cards_require_complete_normal_admission",
         "test_replicate_copies_revalidate_departed_targets_and_reject_illegal_new_targets",
         "test_replicate_source_span_and_paired_dependency_boundary",
-        "test_replicate_spec_is_immutable_and_payment_count_is_instance_correlated"
+        "test_replicate_spec_is_immutable_and_payment_count_is_instance_correlated",
+        "test_aura_copy_binding_requires_the_extension_even_with_recomputed_closure"
       ],
       "official_rules": [
         "115.7d",
@@ -33622,7 +33624,8 @@
         "test_original_replicate_cards_require_complete_normal_admission",
         "test_replicate_copies_revalidate_departed_targets_and_reject_illegal_new_targets",
         "test_replicate_source_span_and_paired_dependency_boundary",
-        "test_replicate_spec_is_immutable_and_payment_count_is_instance_correlated"
+        "test_replicate_spec_is_immutable_and_payment_count_is_instance_correlated",
+        "test_actual_changing_loyalty_replicates_aura_token_copies_and_retargets"
       ],
       "privacy_tests": [
         "test_actual_pyromatics_pays_repeated_total_cost_and_retargets_independent_copies",
@@ -33632,7 +33635,8 @@
         "test_actual_pyromatics_pays_repeated_total_cost_and_retargets_independent_copies",
         "test_countered_original_retains_paid_copy_trigger_without_recursive_casts",
         "test_free_base_retains_optional_replicate_cost_and_zero_creates_no_trigger",
-        "test_replicate_copies_revalidate_departed_targets_and_reject_illegal_new_targets"
+        "test_replicate_copies_revalidate_departed_targets_and_reject_illegal_new_targets",
+        "test_actual_changing_loyalty_replicates_aura_token_copies_and_retargets"
       ],
       "required_evidence": [
         "positive",
@@ -33648,20 +33652,22 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Other permanent types, untyped prices, unverified aura targets and further replication of the copies"
         ],
         "inputs": [
-          "Compiled card program node gated by casting.additional_cost.replicate_fixed_mana_aura and its trusted dependencies."
+          "Printed Aura Replicate cost with the Aura scope set and a closed Aura target",
+          "Revalidated optional payment count and the correlated cast trigger"
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_32_all_cards_exact_with_caps, test_p2_wire_sa_32_fail_closed_without_caps_or_none, test_p2_wire_sa_32_ruling_changing_loyalty_replicate."
+          "Independently counterable copies, each revalidating the selected target",
+          "Token attachments for legal copies without another cast event"
         ],
-        "summary": "Hub-verified P2 wiring capability casting.additional_cost.replicate_fixed_mana_aura (P2_wire_sa_32_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "Use the verified fixed Replicate price on a targeted Aura. Each paid copy can be retargeted, countered or resolved as a token with its own attachment."
       },
       "blockers": [],
       "dependencies": [
@@ -33673,18 +33679,23 @@
       "id": "casting.additional_cost.replicate_fixed_mana_aura",
       "implementation_components": [
         "quorune.compiler.p2_wire_specs.sa_29_42",
-        "quorune.rules.p2_sa_32.resolve_changing_loyalty_replicate"
+        "quorune.rules.p2_sa_32.resolve_changing_loyalty_replicate",
+        "quorune.replicate_model.FixedManaReplicateSpec",
+        "quorune.semantic_runtime.replicate.FixedManaReplicateHandler"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_32_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_32_ruling_changing_loyalty_replicate"
+        "test_p2_wire_sa_32_ruling_changing_loyalty_replicate",
+        "test_changing_loyalty_countered_original_still_copies_and_each_copy_is_counterable"
       ],
       "multiplayer_tests": [
         "test_p2_wire_sa_32_ruling_changing_loyalty_replicate"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_32_fail_closed_without_caps_or_none"
+        "test_p2_wire_sa_32_fail_closed_without_caps_or_none",
+        "test_aura_copy_binding_requires_the_extension_even_with_recomputed_closure",
+        "test_changing_loyalty_countering_replicate_leaves_only_the_original_aura"
       ],
       "official_rules": [
         "303.4a",
@@ -33696,14 +33707,16 @@
       ],
       "positive_tests": [
         "test_p2_wire_sa_32_all_cards_exact_with_caps",
-        "test_p2_wire_sa_32_ruling_changing_loyalty_replicate"
+        "test_p2_wire_sa_32_ruling_changing_loyalty_replicate",
+        "test_actual_changing_loyalty_replicates_aura_token_copies_and_retargets"
       ],
       "privacy_tests": [
         "test_p2_wire_sa_32_fail_closed_without_caps_or_none"
       ],
       "replay_tests": [
         "test_p2_wire_sa_32_all_cards_exact_with_caps",
-        "test_p2_wire_sa_32_ruling_changing_loyalty_replicate"
+        "test_p2_wire_sa_32_ruling_changing_loyalty_replicate",
+        "test_actual_changing_loyalty_replicates_aura_token_copies_and_retargets"
       ],
       "required_evidence": [
         "positive",
@@ -33719,7 +33732,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -49440,6 +49453,87 @@
         "interaction",
         "multiplayer",
         "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Self-exiling spells and linked pools with a delayed return",
+          "Lands, own cards, new incarnations, inherited permissions on copies and a different caster"
+        ],
+        "inputs": [
+          "An independently bound entry trigger or battlefield activation, including any sacrifice and timing restrictions",
+          "One instant or sorcery in an opponent’s graveyard under the original target schema"
+        ],
+        "outputs": [
+          "Ordinary casting cost with permission to spend mana of any type",
+          "Exile the resulting spell instead of putting it into a graveyard using its exact cast incarnation",
+          "Uncast cards remain exiled when the turn ends"
+        ],
+        "summary": "A battlefield entry trigger or a paid activation exiles one targeted opposing graveyard spell and authorizes its controller to cast the exiled original this turn."
+      },
+      "blockers": [],
+      "dependencies": [
+        "target.revalidate_resolution",
+        "zone.change.destination_replacement"
+      ],
+      "dependency_fail_closed_rationale": "Withdrawing this result blocks the printed instruction. Recomputing the closure after removing its direct grant still fails runtime binding.",
+      "dependency_fail_closed_status": "passed",
+      "id": "casting.permission.targeted_opposing_graveyard_spell",
+      "implementation_components": [
+        "quorune.rules.opponents_graveyards_exile_cast.exile_pool_node_capabilities",
+        "quorune.rules.opponents_graveyards_exile_cast.exile_pool_runtime_dependencies",
+        "quorune.rules.opponents_graveyards_exile_cast.current_graveyard_exile_cast_permission",
+        "quorune.rules.opponents_graveyards_exile_cast.commit_targeted_exile_rider",
+        "quorune.rules.cast_grant_riders.cast_grant_rider_replacements"
+      ],
+      "implementation_mutation_rationale": "Removing the activation price, redirecting the target slot or removing the ordinary exile replacement fails independent binding.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_sacrifice_and_both_sorcery_timing_checks_with_an_owned_cast_control"
+      ],
+      "multiplayer_tests": [
+        "test_borrowed_instant_puts_the_trigger_above_it_and_countering_the_spell_preserves_the_trigger"
+      ],
+      "negative_tests": [
+        "test_targeted_spell_grant_requires_an_original_opposing_card_and_a_matching_price",
+        "test_both_printed_abilities_bind_and_unrepresented_conditions_stay_residual"
+      ],
+      "official_rules": [
+        "117.1a",
+        "400.3",
+        "400.7",
+        "406.3",
+        "602.2",
+        "603.6",
+        "608.2b",
+        "608.2c",
+        "609.4b",
+        "611.2a",
+        "614.5"
+      ],
+      "positive_tests": [
+        "test_borrowed_instant_puts_the_trigger_above_it_and_countering_the_spell_preserves_the_trigger",
+        "test_entry_exiles_only_opposing_spell_pays_colorless_and_exiles_again"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "test_declined_instant_stays_exiled_and_expires_even_with_mana_available",
+        "test_borrowed_instant_puts_the_trigger_above_it_and_countering_the_spell_preserves_the_trigger"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
         "replay"
       ],
       "status": "trusted",
@@ -81931,92 +82025,6 @@
         "commander_review"
       ],
       "version": 10
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Other recipients, subtype replacement, other zones, duplicate or unlinked choices, and unrepresented printed siblings"
-        ],
-        "inputs": [
-          "an intact same-face plain entry choice and exact self subtype addition",
-          "entering creature and its prospective current creature types",
-          "retained canonical subtype and current source incarnation"
-        ],
-        "outputs": [
-          "one controller-authorized designation through ordinary replacement processing",
-          "prospective creature subtype for subsequent entry replacements",
-          "one additive live subtype while the source applies and exact saved replay"
-        ],
-        "summary": "One linked creature-type entry designation adds the selected subtype to the prospective source creature, then applies the same retained subtype to that live source incarnation in layer four."
-      },
-      "blockers": [],
-      "dependencies": [
-        "zone.entry.public_designation"
-      ],
-      "dependency_fail_closed_rationale": "Both exact descriptors require the independent self subtype capability. Without a linked, complete source the old entry guard remains.",
-      "dependency_fail_closed_status": "passed",
-      "id": "continuous.characteristics.self_chosen_creature_type_addition",
-      "implementation_components": [
-        "quorune.compiler.entry_designation_templates._compose_self_chosen_subtype_entry",
-        "quorune.semantic_runtime.cross_zone_type_additions.SelfChosenCreatureSubtypeHandler",
-        "quorune.semantic_runtime.entry_designations.SelfChosenSubtypeEntryHandler",
-        "quorune.replacement.application._apply_sequence_operation",
-        "quorune.card_programs.reviewed_overlay.shadowed_reviewed_self_chosen_subtype_keys"
-      ],
-      "implementation_mutation_rationale": "Explicit omission and genuine withdrawal restore unsupported entry authority for both originals, while the ordinary Warrior result retains its original owner.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce",
-        "test_paid_throne_retains_printed_type_and_its_independent_trigger_envelope"
-      ],
-      "multiplayer_tests": [
-        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce",
-        "test_paid_throne_retains_printed_type_and_its_independent_trigger_envelope"
-      ],
-      "negative_tests": [
-        "test_unrepresented_sibling_and_unlinked_or_duplicate_choices_still_fail_closed",
-        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce"
-      ],
-      "official_rules": [
-        "205.1b",
-        "205.3d",
-        "205.3m",
-        "400.7",
-        "607.2d",
-        "611.3b",
-        "613.1d",
-        "614.12",
-        "614.12a",
-        "616.1"
-      ],
-      "positive_tests": [
-        "test_both_originals_bind_the_exact_prospective_and_live_type_owners",
-        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce",
-        "test_paid_throne_retains_printed_type_and_its_independent_trigger_envelope"
-      ],
-      "privacy_tests": [
-        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce",
-        "test_paid_throne_retains_printed_type_and_its_independent_trigger_envelope"
-      ],
-      "replay_tests": [
-        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce",
-        "test_paid_throne_retains_printed_type_and_its_independent_trigger_envelope"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
     }
   ]
 }

@@ -9,6 +9,7 @@ from .rdup_4_common import has_fixed_mana_price, is_closed_redirection_program, 
 
 
 FINITE_DAMAGE_REDIRECTION_CAPABILITY = "damage.redirection.next_point_to_controlled_creature"
+PAID_DAMAGE_REDIRECTION_CAPABILITY = "damage.redirection.next_point_paid"
 FINITE_DAMAGE_REDIRECTION_MECHANIC = "fixed-next-point-damage-redirection"
 FINITE_DAMAGE_REDIRECTION_TEMPLATE = "fixed-next-point-damage-redirection-v1"
 _ANY_TARGET_PREDICATE = "player_or_creature_or_planeswalker"
@@ -121,14 +122,18 @@ def finite_damage_redirection_node_capabilities(*, effects, target_schema, mecha
             and raw_target == schema
             and raw_effect == instruction
         ):
-            return (FINITE_DAMAGE_REDIRECTION_CAPABILITY, "target.revalidate_resolution")
+            authority = (PAID_DAMAGE_REDIRECTION_CAPABILITY if price["generic"] or price["white"]
+                         else FINITE_DAMAGE_REDIRECTION_CAPABILITY)
+            return (authority, "target.revalidate_resolution")
     return ()
 
 
 def finite_damage_redirection_runtime_dependencies(program):
     if (
         FINITE_DAMAGE_REDIRECTION_MECHANIC not in program.coverage
-        and FINITE_DAMAGE_REDIRECTION_CAPABILITY not in program.capability_dependencies
+        and not {FINITE_DAMAGE_REDIRECTION_CAPABILITY, PAID_DAMAGE_REDIRECTION_CAPABILITY}.intersection(
+            program.capability_dependencies
+        )
         and not any(uses_finite_damage_redirection(effect) for effect in
                     nested_effects((*program.effects, *program.handlers)))
     ):

@@ -1242,6 +1242,7 @@ _SPECIAL_NODE_COVERED_MECHANICS_LITERALS = {
     'quantity_expression.target_player_public_query': 'target-player-public-query-amount',
     'casting.resolution.targeted_graveyard': 'targeted-resolving-graveyard-cast',
     'casting.permission.opponents_graveyard_exile_pool': 'opponents-graveyard-exile-pool-cast',
+    'casting.permission.targeted_opposing_graveyard_spell': 'opponents-graveyard-exile-pool-cast',
     'casting.permission.owned_graveyard_until_cleanup_with_exile': 'owned-graveyard-play-exile-turn',
     "casting.flashback.target_printed_mana_until_cleanup": "target-graveyard-printed-flashback",
     "library.exile.each_opponent_top_free_one_turn_play": "each-opponent-top-exile-free-one-turn-play",

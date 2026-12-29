@@ -294,7 +294,7 @@
       "mechanic_id": "vanishing"
     }
   ],
-  "capability_count": 4437,
+  "capability_count": 4440,
   "effective_date": "2026-11-06",
   "format": "sharded-v1",
   "profiles": [
@@ -302,44 +302,44 @@
     "commander_duel",
     "commander_review"
   ],
-  "registry_version": 1504,
+  "registry_version": 1505,
   "schema_version": 1,
   "shard_count": 5,
   "shards": [
     {
       "count": 888,
       "first_id": "ability.grant.attack_double_source_counter_power_draw",
-      "last_id": "continuous.characteristics.self_chosen_creature_type_addition",
+      "last_id": "continuous.characteristics.query_power_toughness_definition",
       "path": "capability-registry-shards/shard-00.json",
-      "sha256": "1970af9329df14f29236d36277b7cd041b94c2f78c9c4d5c1eaaf2707cc0559f"
+      "sha256": "50ad8fd511c32e6fcb029f6d507ca8b26ce029913c15c5e3ba10a37609959a6a"
     },
     {
       "count": 888,
-      "first_id": "continuous.characteristics.station_symbols",
-      "last_id": "permanent.destroy.chosen_creature_type_set",
+      "first_id": "continuous.characteristics.self_chosen_creature_type_addition",
+      "last_id": "permanent.destroy.announced_targets_controller_tokens",
       "path": "capability-registry-shards/shard-01.json",
-      "sha256": "029ede083b8f917165ae1658b78efa709bedfc4c7cab455cc7fec2b285933188"
+      "sha256": "5f57214484d6d6eda5e50e3883f96709655d8fd7ab4268a2204f1f2a83bd3d25"
     },
     {
-      "count": 887,
-      "first_id": "permanent.destroy.chosen_type_set",
-      "last_id": "spell.turtle_tracks.any_number_players_search_basic_land",
+      "count": 888,
+      "first_id": "permanent.destroy.attached_set",
+      "last_id": "spell.turn_order_choose_creature_you_dont_control_destroy",
       "path": "capability-registry-shards/shard-02.json",
-      "sha256": "3b28f1333bd98e2b74c2716c16a09f66ed01d6781b4a21262bc2bdecd911061d"
+      "sha256": "4eb51626da453d2938c1492332d7f9e5465cf5543a44a4f33f6c927ab9e795dc"
     },
     {
-      "count": 887,
-      "first_id": "spell.unlicensed_disintegration.destroy_and_conditional_damage",
-      "last_id": "trigger.etb.royal_guard_legendary_indestructible_while_controlled",
+      "count": 888,
+      "first_id": "spell.turn_watcher.opponent_nontoken_creature_etb_token_copy",
+      "last_id": "trigger.etb.reveal_top_five_land_to_bf_rest_graveyard",
       "path": "capability-registry-shards/shard-03.json",
-      "sha256": "8cd2ea3c6c8bd870b243c65f72d83030f4035dd182021c5b5a15d4dc3f7878aa"
+      "sha256": "635138eeb92dbd2d636241b7427935626958952a59c7d4f42e31da41b3bc98c3"
     },
     {
-      "count": 887,
-      "first_id": "trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens",
+      "count": 888,
+      "first_id": "trigger.etb.royal_guard_legendary_indestructible_while_controlled",
       "last_id": "zone.turn_history.permanent_death",
       "path": "capability-registry-shards/shard-04.json",
-      "sha256": "911e9c781fad7e215f31fcdb2a96de5c3dd409eb9f8dae68cc7d6c179692df97"
+      "sha256": "a1b5a9aee149d36ecc7f3a508d42e63e635b6eb262e6f6b45daf712c7bb578ae"
     }
   ],
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829"

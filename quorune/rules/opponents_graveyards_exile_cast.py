@@ -23,9 +23,9 @@ TARGET_INSTRUCTION = FrozenMap({
     "card": "$target.0", "exile_on_graveyard": True,
 })
 RIDER = "exiled_spell_graveyard_replacement"
+TARGET_CAPABILITY = "casting.permission.targeted_opposing_graveyard_spell"
 TARGET_REQUIREMENTS = (
-    CAPABILITY, "zone.change.destination_replacement", "target.revalidate_resolution",
-    "casting.permission.source_graveyard_exile",
+    TARGET_CAPABILITY, "zone.change.destination_replacement", "target.revalidate_resolution",
 )
 DELAYED_MARKER = "opponents_graveyard_exile_pool_due"
 PERMISSION_FIELD = "opponents_graveyard_exile_cast"
@@ -74,8 +74,12 @@ def exile_pool_runtime_dependencies(program):
         return ()
     required = exile_pool_node_capabilities(program.effects, program.target_schema, program.coverage)
     if required == TARGET_REQUIREMENTS:
-        is_entry = program.event == "permanent.enter.self" and program.cost_schema is None
-        is_activated = program.event == "activate" and program.cost_schema is not None
+        from .rdup_4_common import matching_activation_catalog
+
+        is_entry = (program.event == "permanent.enter.self" and program.cost_schema is None
+                    and not program.handlers)
+        is_activated = (program.event == "activate" and program.cost_schema is not None
+                        and program.ability_id.startswith("ability:") and matching_activation_catalog(program))
         if (program.active_zone != "battlefield" or not (is_entry or is_activated)
                 or program.event_condition is not None):
             raise ValueError("The targeted exile cast grant requires its original entry trigger or battlefield activation")
@@ -185,7 +189,7 @@ def _targeted_exile(host, effect, body, actor, reason):
     program = host.semantics.get(item.semantic_key)
     if (program is None or not host.semantic_program_is_current_trusted(program)
             or exile_pool_runtime_dependencies(program) != TARGET_REQUIREMENTS):
-        raise GameRuleError("Targeted graveyard exile requires the trusted entry grant")
+        raise GameRuleError("Targeted graveyard exile requires its trusted trigger or activation")
     card = host._resolve_object(actor, body["card"], zones={"graveyard"}, owned_only=False)
     if card.owner == actor or not card.is_card_object or card.face_down:
         raise GameRuleError("The player must target a card in an opponent's graveyard")
