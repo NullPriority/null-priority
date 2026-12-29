@@ -14,6 +14,7 @@ from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.compiler.fixed_public_characteristic_sets import fixed_public_characteristic_set_effect_template
 from quorune.oracle_ir import compile_oracle_card
+from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_fixed_overload as overload
@@ -433,3 +434,333 @@ class QualifiedCreatureSetActivationTests(InheritedNativeFixture, unittest.TestC
                 self.cleanup(game)
                 self._assert_stats(game, (source, (3, 3)), (ally, (1, 1)), (late, (1, 1)))
                 self.finish(game, private)
+
+
+_CONTROLLED_GRANTS = {
+    "schema_version": 1,
+    "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+    "cards": [
+        {
+            "oracle_id": "77b98632-e103-44fa-a940-2c3b2897b60f",
+            "name": "Swarm Surge", "mana_cost": "{2}{B}", "cmc": 3.0,
+            "type_line": "Sorcery",
+            "oracle_text": (
+                "Devoid (This card has no color.)\nCreatures you control get +2/+0 until end of turn. "
+                "Colorless creatures you control also gain first strike until end of turn."
+            ),
+            "power": None, "toughness": None, "loyalty": None, "defense": None, "layout": "normal",
+            "released_at": "2015-10-02", "colors": [], "color_identity": ["B"], "keywords": ["Devoid"],
+            "faces": [], "produced_mana": [],
+            "legalities": {
+                "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal",
+                "competitivebrawl": "not_legal", "duel": "legal", "future": "not_legal",
+                "gladiator": "not_legal", "historic": "not_legal", "legacy": "legal", "modern": "legal",
+                "oathbreaker": "legal", "oldschool": "not_legal", "pauper": "legal",
+                "paupercommander": "legal", "penny": "legal", "pioneer": "legal", "predh": "not_legal",
+                "premodern": "not_legal", "standard": "not_legal", "standardbrawl": "not_legal",
+                "timeless": "not_legal", "tlr": "legal", "vintage": "legal",
+            },
+        },
+        {
+            "oracle_id": "e89b3133-4cd6-44fb-ae86-a01b86bb970c",
+            "name": "Sanctified Charge", "mana_cost": "{4}{W}", "cmc": 5.0,
+            "type_line": "Instant",
+            "oracle_text": (
+                "Creatures you control get +2/+1 until end of turn. White creatures you control also gain "
+                "first strike until end of turn. (They deal combat damage before creatures without first "
+                "strike.)"
+            ),
+            "power": None, "toughness": None, "loyalty": None, "defense": None, "layout": "normal",
+            "released_at": "2014-07-18", "colors": ["W"], "color_identity": ["W"], "keywords": [], "faces": [],
+            "produced_mana": [],
+            "legalities": {
+                "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal",
+                "competitivebrawl": "not_legal", "duel": "legal", "future": "not_legal",
+                "gladiator": "not_legal", "historic": "not_legal", "legacy": "legal", "modern": "legal",
+                "oathbreaker": "legal", "oldschool": "not_legal", "pauper": "legal",
+                "paupercommander": "legal", "penny": "legal", "pioneer": "legal", "predh": "not_legal",
+                "premodern": "not_legal", "standard": "not_legal", "standardbrawl": "not_legal",
+                "timeless": "not_legal", "tlr": "not_legal", "vintage": "legal",
+            },
+        },
+    ],
+    "rulings": [
+        {
+            "oracle_id": "77b98632-e103-44fa-a940-2c3b2897b60f",
+            "published_at": "2015-08-25", "source": "wotc",
+            "comment": (
+                "A card with devoid is just colorless. It’s not colorless and the colors of mana in its "
+                "mana cost."
+            ),
+        },
+        {
+            "oracle_id": "77b98632-e103-44fa-a940-2c3b2897b60f",
+            "published_at": "2015-08-25", "source": "wotc",
+            "comment": (
+                "A colorless creature given first strike by Swarm Surge won’t lose first strike if it "
+                "stops being colorless later in the turn."
+            ),
+        },
+        {
+            "oracle_id": "77b98632-e103-44fa-a940-2c3b2897b60f",
+            "published_at": "2015-08-25", "source": "wotc",
+            "comment": (
+                "Cards with devoid use frames that are variations of the transparent frame traditionally "
+                "used for Eldrazi. The top part of the card features some color over a background based on "
+                "the texture of the hedrons that once imprisoned the Eldrazi. This coloration is intended "
+                "to aid deckbuilding and game play."
+            ),
+        },
+        {
+            "oracle_id": "77b98632-e103-44fa-a940-2c3b2897b60f",
+            "published_at": "2015-08-25", "source": "wotc",
+            "comment": (
+                "Devoid works in all zones, not just on the battlefield."
+            ),
+        },
+        {
+            "oracle_id": "77b98632-e103-44fa-a940-2c3b2897b60f",
+            "published_at": "2015-08-25", "source": "wotc",
+            "comment": (
+                "If a card loses devoid, it will still be colorless. This is because effects that change "
+                "an object’s color (like the one created by devoid) are considered before the object loses "
+                "devoid."
+            ),
+        },
+        {
+            "oracle_id": "77b98632-e103-44fa-a940-2c3b2897b60f",
+            "published_at": "2015-08-25", "source": "wotc",
+            "comment": (
+                "Other cards and abilities can give a card with devoid color. If that happens, it’s just "
+                "the new color, not that color and colorless."
+            ),
+        },
+    ],
+}
+
+
+class ControlledFirstStrikeSetTests(InheritedNativeFixture, unittest.TestCase):
+    """CR 611.2c. Both grants lock the creatures that qualify as the spell resolves."""
+
+    reject = SingularCharacteristicNativeTests.reject
+    finish = SingularCharacteristicNativeTests.finish
+    cleanup = SingularCharacteristicNativeTests.cleanup
+    cases = (("Swarm Surge", "Swamp", 3, 0, False), ("Sanctified Charge", "Plains", 5, 1, True))
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        shared = json.loads((fixtures / "shared-card-records.json").read_bytes())["cards"]
+        support = ("Swamp", "Plains", "Island", "Twincast", "Suntail Hawk", "Memnite", "Cruel Celebrant",
+                   "Counterspell", "Moonlace", "Humble")
+        source = folder / "controlled-grants.json"
+        source.write_text(json.dumps({
+            **_CONTROLLED_GRANTS, "cards": [*_CONTROLLED_GRANTS["cards"], *(shared[n] for n in support)],
+        }), encoding="utf-8")
+        path = folder / "controlled-grants.sqlite3"
+        build_fixture_database([
+            fixtures / "bound-effect-program-cards.json", source,
+            write_fixture_card_subset(fixtures, folder, "target-choice-color-cards.json", {"Distorting Lens"}),
+            write_fixture_card_subset(fixtures, folder, "recipient-control-cards.json", {"Thoughtlace"}),
+            write_fixture_card_subset(fixtures, folder, "colorless-nonland-target-cards.json",
+                                      {"Forerunner of Slaughter"}),
+        ], path)
+        finish_bound_native_database(cls, path, deck_name="Controlled grants")
+
+    def test_two_independent_untargeted_sets_have_their_own_exact_predicates(self):
+        settings = {"capability_profile": "commander_review", "capability_registry": self.registry}
+        for name, _, _, toughness, white_grant in self.cases:
+            with self.subTest(name=name):
+                record = self.db.lookup(name, fuzzy=False)
+                ir = compile_oracle_card(record, **settings)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertFalse(ir.material_residuals)
+                face, = ir.faces
+                spell, = [n for n in face.nodes if n.kind == "spell_ability"]
+                printed = record.oracle_text.splitlines()[-1]
+                self.assertEqual(printed, record.oracle_text[spell.span.start:spell.span.end])
+                self.assertIsNone(spell.target_schema)
+                self.assertTrue({
+                    "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                    "resolution.effect_program.closed_components", "combat.damage.participation.strike_steps",
+                }.issubset(spell.capability_closure), spell.capability_closure)
+                team, subset = spell.effects
+                all_creatures = ObjectQuerySpec(
+                    zones=("battlefield",), types_all=("creature",), controller="$controller",
+                )
+                qualifier = {"colors_all": ("W",)} if white_grant else {"colorless": True}
+                qualified = replace(all_creatures, **qualifier)
+                for effect, query, stats, keywords in (
+                    (team, all_creatures, (2, toughness), ()), (subset, qualified, (0, 0), ("first strike",)),
+                ):
+                    self.assertEqual("modify_all_matching_permanents_until_end_of_turn", effect["op"])
+                    self.assertEqual(query, ObjectQuerySpec.from_dict(effect["predicate"]))
+                    self.assertEqual(stats, (effect["power"], effect["toughness"]))
+                    self.assertEqual(keywords, tuple(k.casefold() for k in effect.get("keywords", ())))
+                if not white_grant:
+                    devoid, = [n for n in face.nodes if n.event == "continuous"]
+                    self.assertEqual("all", devoid.active_zone)
+                    self.assertIn("continuous.characteristics.devoid", devoid.capability_dependencies)
+                    self.assertEqual(("B",), record.color_identity)
+                for old, new in (("also gain", "may also gain"), ("first strike until", "first strike if able until"),
+                                 ("until end of turn.", "until your next turn.")):
+                    changed = replace(record, oracle_text=record.oracle_text.replace(old, new, 1))
+                    self.assertTrue(compile_oracle_card(changed, **settings).material_residuals, changed.oracle_text)
+
+    def check(self, game, card, stats, strike):
+        live = game.state.cards[card.object_id]
+        self.assertEqual("battlefield", live.zone)
+        actual = tuple(game.engine._numeric_stat(live.object_id, stat) for stat in ("power", "toughness"))
+        self.assertEqual(stats, actual, card.ref)
+        self.assertEqual(strike, "first strike" in game.engine._combat_keywords(live), card.ref)
+
+    def recolor(self, game, lens, target, color):
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        ability, = [row for row in actions if row["id"].startswith("activate:" + lens.ref + ":")]
+        result = game.act("pilot:A", {"action_id": ability["id"], "targets": [target.ref], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.reject(game, "A", {"action_id": "choose", "choice": "C"})
+        result = game.act("pilot:A", {"action_id": "choose", "choice": color})
+        self.assertTrue(result.ok, result.summary)
+        live = game.state.cards[target.object_id]
+        self.assertEqual({color}, set(game.engine._effective_card_data(live)["colors"]))
+
+    def test_color_at_resolution_locks_first_strike_and_late_entries_get_neither_grant(self):
+        for i, (name, land, price, toughness, white_grant) in enumerate(self.cases):
+            with self.subTest(name=name):
+                game = self.session(998060 + i)
+                game.state.config.semantic_policy = "trusted_only"
+                source = self.add(game.engine, name, zone="hand")
+                colorless = self.add(game.engine, "Memnite")
+                white = self.add(game.engine, "Suntail Hawk")
+                mixed = self.add(game.engine, "Cruel Celebrant")
+                other = self.add(game.engine, "Grizzly Bears")
+                change = self.add(game.engine, "Memnite", ref="recolored-in-response")
+                eligible = "Suntail Hawk" if white_grant else "Memnite"
+                enemy = self.add(game.engine, eligible, seat="B", ref="opponent")
+                late = self.add(game.engine, eligible, zone="hand", ref="later")
+                secret = self.add(game.engine, "Counterspell", seat="C", zone="hand", ref="unrelated-hand-card")
+                lenses = [self.add(game.engine, "Distorting Lens", ref=f"lens-{j}") for j in range(2 + white_grant)]
+                for j in range(price + white_grant):
+                    self.add(game.engine, land, ref=f"fund-{j}")
+                if not white_grant:
+                    moonlace = self.add(game.engine, "Moonlace", zone="hand", seat="B")
+                    self.add(game.engine, "Island", seat="B")
+                prepare_checkpoint(self, game, source, lenses[0])
+                self.reject(game, "D", {"action_id": "cast:" + source.ref, "pay": "auto"})
+                self.cast_for(game, "A", source)
+                self.assertEqual([], game.state.stack[-1].targets)
+                self.assertEqual(price, game.state.stack[-1].context["mana_spent_total"])
+                self.recolor(game, lenses[0], change, "W")
+                self.check(game, change, (1, 1), False)
+                self.assertEqual(1, len(game.state.stack))
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                bonus = (3, 1 + toughness)
+                self.check(game, colorless, bonus, not white_grant)
+                self.check(game, white, bonus, white_grant)
+                self.check(game, change, bonus, white_grant)
+                self.check(game, mixed, (3, 2 + toughness), white_grant)
+                self.check(game, other, (4, 2 + toughness), False)
+                self.check(game, enemy, (1, 1), False)
+                self.assertNotIn("first strike", game.engine._combat_keywords(game.state.cards[lenses[0].object_id]))
+                recipient = white if white_grant else colorless
+                self.recolor(game, lenses[1], recipient, "U")
+                self.check(game, recipient, bonus, True)
+                if white_grant:
+                    self.recolor(game, lenses[2], other, "W")
+                else:
+                    self.cast_for(game, "B", moonlace, [other.ref])
+                    self.assertIsNone(self.resolve(game))
+                    self.assertFalse(game.engine._effective_card_data(game.state.cards[other.object_id])["colors"])
+                self.check(game, other, (4, 2 + toughness), False)
+                self.cast_for(game, "A", late)
+                self.assertIsNone(self.resolve(game))
+                self.check(game, late, (1, 1), False)
+                self.check(game, recipient, bonus, True)
+                self.cleanup(game)
+                for card in (white, colorless, change, late, enemy):
+                    self.check(game, card, (1, 1), False)
+                self.check(game, mixed, (1, 2), False)
+                self.check(game, other, (2, 2), False)
+                self.finish(game, secret)
+
+    def test_copies_lock_each_controllers_own_creatures_and_ignore_phased_out_objects(self):
+        for i, (name, land, price, toughness, white_grant) in enumerate(self.cases):
+            with self.subTest(name=name):
+                game = self.session(998070 + i)
+                source = self.add(game.engine, name, zone="hand")
+                copy = self.add(game.engine, "Twincast", seat="B", zone="hand")
+                matching = "Suntail Hawk" if white_grant else "Memnite"
+                teams = {
+                    seat: (self.add(game.engine, matching, seat=seat, ref="match-" + seat),
+                           self.add(game.engine, "Grizzly Bears", seat=seat, ref="other-" + seat))
+                    for seat in "AB"
+                }
+                phased = self.add(game.engine, matching, ref="phased")
+                phased.phased_out = True
+                for j in range(price):
+                    self.add(game.engine, land, ref=f"fund-{j}")
+                for j in range(2):
+                    self.add(game.engine, "Island", seat="B", ref=f"copy-fund-{j}")
+                prepare_checkpoint(self, game, source, copy)
+                self.cast_for(game, "A", source)
+                self.cast_for(game, "B", copy, [game.state.stack[-1].ref])
+                self.resolve_top(game)
+                self.assertEqual(("spell_copy", "B"), (game.state.stack[-1].kind, game.state.stack[-1].controller))
+                self.resolve_top(game)
+                self.check(game, teams["A"][0], (1, 1), False)
+                self.check(game, teams["A"][1], (2, 2), False)
+                self.check(game, teams["B"][0], (3, 1 + toughness), True)
+                self.check(game, teams["B"][1], (4, 2 + toughness), False)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                for hit, miss in teams.values():
+                    self.check(game, hit, (3, 1 + toughness), True)
+                    self.check(game, miss, (4, 2 + toughness), False)
+                self.check(game, phased, (1, 1), False)
+                self.cleanup(game)
+                for hit, miss in teams.values():
+                    self.check(game, hit, (1, 1), False)
+                    self.check(game, miss, (2, 2), False)
+                loaded = self.replay(game, load=True)
+                self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(loaded.state))
+
+    def test_devoid_uses_no_black_color_and_a_later_stack_color_change_expires_on_departure(self):
+        game = self.session(998080)
+        source = self.add(game.engine, "Swarm Surge", zone="hand")
+        for zone in ("library", "graveyard", "exile"):
+            card = self.add(game.engine, "Swarm Surge", zone=zone, ref=f"devoid-{zone}")
+            self.assertFalse(game.engine._effective_card_data(card)["colors"])
+        recipient = self.add(game.engine, "Forerunner of Slaughter")
+        recolor = self.add(game.engine, "Thoughtlace", zone="hand", seat="B")
+        remove = self.add(game.engine, "Humble", zone="hand", seat="B")
+        self.add(game.engine, "Island", seat="B")
+        for i in range(2):
+            self.add(game.engine, "Plains", seat="B", ref=f"answer-{i}")
+        for i in range(3):
+            self.add(game.engine, "Swamp", ref=f"mana-{i}")
+        prepare_checkpoint(self, game, source, recolor, recipient, remove)
+        self.assertFalse(game.engine._effective_card_data(source)["colors"])
+        self.cast_for(game, "A", source)
+        ref = game.state.stack[-1].ref
+        self.assertEqual(set(), game.engine._source_colors_for_ref(ref))
+        self.cast_for(game, "B", recolor, [ref])
+        self.resolve_top(game)
+        self.assertEqual({"U"}, game.engine._source_colors_for_ref(ref))
+        self.cast_for(game, "B", remove, [recipient.ref])
+        self.resolve_top(game)
+        changed = game.engine._effective_card_data(game.state.cards[recipient.object_id])
+        self.assertNotIn("Devoid", changed["keywords"])
+        self.assertFalse(changed["colors"])
+        self.check(game, recipient, (0, 1), False)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertFalse(game.engine._effective_card_data(game.state.cards[source.object_id])["colors"])
+        self.check(game, recipient, (2, 1), True)
+        self.replay(game, load=True)

@@ -87,11 +87,36 @@ def _opponent_set_then_surveil(text):
     return program.compiled()
 
 
+def _controlled_stats_then_first_strike(text):
+    """Resolve a team bonus and a narrower keyword grant as two ordered sets."""
+    from .closed_effect_programs import closed_effect_program_template
+
+    text = text.removesuffix(" (they deal combat damage before creatures without first strike.)")
+    bonus, _, grant = text.partition(". ")
+    color = {
+        "creatures you control get +2/+0 until end of turn": "colorless",
+        "creatures you control get +2/+1 until end of turn": "white",
+    }.get(bonus)
+    if color is None or grant != f"{color} creatures you control also gain first strike until end of turn.":
+        return None
+
+    program = closed_effect_program_template(
+        text.replace(" also gain ", " gain ", 1),
+        compile_component=lambda clause: _fixed_stat_set(clause, clause) or (None, (), None, ()),
+    )
+    if (program is None or program.target_schema is not None or program.component_effect_counts != (1, 1)
+            or any(effect["op"] != "modify_all_matching_permanents_until_end_of_turn" for effect in program.effects)):
+        return None
+    return program.compiled()
+
+
 def fixed_public_characteristic_set_effect_template(oracle_line: str):
     normalized = " ".join(oracle_line.split())
     folded = normalized.casefold()
     if folded.startswith("creatures target opponent controls get ") and ". surveil " in folded:
         return _opponent_set_then_surveil(normalized)
+    if folded.startswith("creatures you control get +2/+") and " also gain first strike " in folded:
+        return _controlled_stats_then_first_strike(folded)
     # The public query grammar distinguishes the nonartifact type filter
     # from hyphenated creature subtype exclusions. Both omit the quantifier.
     if folded.startswith("all nonartifact creatures get ") or (
