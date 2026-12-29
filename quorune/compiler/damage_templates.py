@@ -1305,6 +1305,36 @@ def _static_redirect_to_source_handler(normalized):
     )
 
 
+def fixed_recipient_prevention_template(text, *, card_types, subtypes):
+    """Bind equipped and self prevention only to the corresponding printed permanent."""
+    if (not text.casefold().startswith("if a source would deal ") or "class" in subtypes
+            or "instant" in card_types or "sorcery" in card_types):
+        return None
+    recipient = re.fullmatch(
+        r"If a source would deal (?:damage to equipped creature, prevent (?P<fixed>[1-9][0-9]*) of that damage|"
+        r"(?P<threshold>[1-9][0-9]*) or less damage to this creature, prevent that damage)\.",
+        text, re.I,
+    )
+    if recipient is None:
+        return None
+    from ..semantic_runtime.damage_replacements import (
+        EQUIPPED_PREVENTION_DEPENDENCIES, EQUIPPED_PREVENTION_HANDLER, SELF_THRESHOLD_PREVENTION_HANDLER,
+        fixed_recipient_prevention_descriptor,
+    )
+
+    if recipient["fixed"]:
+        if "artifact" not in card_types or "equipment" not in subtypes:
+            return None
+        return ("fixed-prevention-equipped-creature-v4",
+                fixed_recipient_prevention_descriptor(EQUIPPED_PREVENTION_HANDLER, int(recipient["fixed"])),
+                EQUIPPED_PREVENTION_DEPENDENCIES)
+    if "creature" not in card_types:
+        return None
+    return ("fixed-prevention-self-threshold-v4",
+            fixed_recipient_prevention_descriptor(SELF_THRESHOLD_PREVENTION_HANDLER, int(recipient["threshold"])),
+            "damage.prevention.static_fixed")
+
+
 def _special_static_prevention_handler(normalized):
     """Lower static prevention with an independent remainder or result."""
     if re.fullmatch(

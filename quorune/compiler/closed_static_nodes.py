@@ -213,6 +213,16 @@ def closed_static_card_node(*, record, node_id, line, material_line, span,
     )
     if redirection is not None:
         return redirection
+    from .damage_templates import fixed_recipient_prevention_template
+
+    prevention = fixed_recipient_prevention_template(material_line, card_types=card_types, subtypes=subtypes)
+    if prevention is not None:
+        return runtime_handler_node(
+            node_id=node_id, line=line, span=span, compiled=prevention,
+            kind="prevention_effect", event="damage", runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason="Fixed damage prevention requires the current source or its equipped creature",
+            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        )
     if material_line.casefold().startswith("as an additional cost to cast this spell,"):
         from .permanent_additional_cost_nodes import permanent_announced_x_price
 
