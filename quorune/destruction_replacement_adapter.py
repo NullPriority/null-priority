@@ -93,7 +93,8 @@ def prepare_replaced_destructions(
 ):
     from .destruction import DestructionDisposition, DestructionEntry, DestructionPlan
     protections = current_umbra_armor_protections(host)
-    requested = tuple(event_order) if event_order else tuple(request.object_id for request in requests)
+    supplied_order = tuple(event_order)
+    requested = supplied_order or tuple(request.object_id for request in requests)
     if len(requested) != len(set(requested)) or set(requested) != {request.object_id for request in requests}:
         raise ValueError("Destruction replacement event order must cover each request once")
     needed = set(requested)
@@ -140,12 +141,13 @@ def prepare_replaced_destructions(
             shield_changes.append(CounterChange("permanent", object_id, "shield", -1,
                                                 "battlefield", subject.logical_object_id))
     destroyed = tuple(entry.object_id for entry in entries if entry.disposition is DestructionDisposition.DESTROY)
-    ordered = tuple(value for value in event_order if value in destroyed)
+    ordered = tuple(value for value in supplied_order if value in destroyed)
     ordered += tuple(value for value in destroyed if value not in ordered)
     return DestructionPlan(
         cause, actor, reason, tuple(entries), plan_counter_changes(host, shield_changes),
         regeneration_prohibited, ordered, tuple(replacement_selections[resolved.consumed_selections:]),
         requested_object_ids=requested, replacement_subjects=subjects,
+        supplied_event_order=supplied_order,
         umbra_protections=relevant,
         destruction_replacement_selections=tuple(replacement_selections[:resolved.consumed_selections]),
         damage_clear_object_ids=resolved.damage_clear_object_ids,
