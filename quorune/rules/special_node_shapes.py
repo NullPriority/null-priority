@@ -307,6 +307,23 @@ def _independent_cohort_result_capabilities(effects, target_schema, mechanics, c
         return attack_copy_modified_node_capabilities(effects, target_schema, mechanics)
     if LOOK_TOP_POWER_MECHANIC in mechanics:
         return attack_look_top_power_node_capabilities(effects, target_schema, mechanics)
+    from .modal_command_leaves import (
+        MILL_THEN_RETURN_TEMPLATE,
+        mill_then_return_graveyard_card_capabilities,
+        power_damage_then_sacrifice_capabilities,
+    )
+    if cost_schema is None and (
+        cmd_power_sac := power_damage_then_sacrifice_capabilities(
+            effects, target_schema, mechanics
+        )
+    ):
+        return cmd_power_sac
+    if cost_schema is None and (
+        cmd_mill_ret := mill_then_return_graveyard_card_capabilities(
+            effects, target_schema, mechanics
+        )
+    ):
+        return cmd_mill_ret
     from .equipped_combat_subtype_deathtouch import (
         ATTACK_BLOCK_FIELD as EQUIPPED_SUBTYPE_DEATHTOUCH_FIELD,
         equipped_combat_damage_token_node_capabilities,
@@ -994,6 +1011,12 @@ def special_node_capabilities(*,effects,target_schema,mechanics,cost_schema=None
 
     if GRANTED_UNTAP_MECHANIC in mechanics:
         return granted_untap_node(effects, target_schema, cost_schema)
+    from .active_opponent_graveyard_entry import (
+        active_opponent_graveyard_entry_node_capabilities,
+        is_active_opponent_graveyard_entry_effect,
+    )
+    if any(is_active_opponent_graveyard_entry_effect(e) for e in effects):
+        return active_opponent_graveyard_entry_node_capabilities(effects, target_schema)
     independent = _independent_cohort_result_capabilities(effects, target_schema, mechanics, cost_schema)
     if independent is not None:
         return independent

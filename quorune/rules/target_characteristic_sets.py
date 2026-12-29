@@ -202,6 +202,11 @@ def characteristic_set_runtime_dependencies(program):
     def visit(value,target_schema,coverage):
         if isinstance(value,Mapping):
             definitions=value.get('modes')
+            if isinstance(definitions,Mapping):
+                from .modal_command_leaves import shared_x_command_modal_capabilities, uses_shared_x_command_modal
+                if uses_shared_x_command_modal(value):
+                    dependencies.update(shared_x_command_modal_capabilities(value))
+                    return
             if isinstance(definitions,Mapping) and any(isinstance(d,Mapping) and 'mechanics' in d for d in definitions.values()):
                 from .modal_capability_shapes import fixed_choose_one_modal_branches,fixed_nonrepeating_modal_branches
                 from ..compiler.modal_templates import FIXED_CHOOSE_ONE_MODAL_MECHANIC,FIXED_NONREPEATING_MODAL_MECHANIC

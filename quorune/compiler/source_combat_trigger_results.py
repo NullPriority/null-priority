@@ -243,10 +243,12 @@ def _bound_source_combat_result(binding, body, *, allow_optional, card_name):
             return "fixed-blocked-defender-random-discard-v1", (effect,), None, result[3]
     from .affected_player_sacrifice_templates import most_lands_attack_sacrifice_result
     from .event_player_choice_templates import attacked_defender_exile_result
+    from .keyword_filtered_gy_return_templates import keyword_filtered_gy_return_result
     from .next_spell_cost_templates import recurring_attack_spell_cost_template
     from .temporary_cast_restrictions import attacked_defender_cast_restriction
 
     return (attacked_defender_cast_restriction(binding, body)
             or attacked_defender_exile_result(binding, body)
+            or keyword_filtered_gy_return_result(binding, body)
             or recurring_attack_spell_cost_template(binding, body)
             or most_lands_attack_sacrifice_result(binding, body))

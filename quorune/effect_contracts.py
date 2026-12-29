@@ -117,6 +117,7 @@ EFFECT_FAMILY_CONTRACTS = (
                 "grant_equipped_and_controlled_subtype_keyword_eot",
                 "attack_copy_attacking_modified_creatures",
                 "attack_look_top_power_permanent",
+                "active_opponent_graveyard_entry",
                 "counter_opponent_abilities",
                 "counter_or_destroy_blue",
                 "counter_stack",

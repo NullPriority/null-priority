@@ -1391,6 +1391,12 @@ HANDLERS = {
     'attack_look_top_power_permanent': lambda host, effect, *, actor, operation, reason: __import__(
         'quorune.rules.backup_attack_triggers', fromlist=('resolve_attack_look_top_power',),
     ).resolve_attack_look_top_power(host, effect, actor=actor, reason=reason),
+    'active_opponent_graveyard_entry': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.active_opponent_graveyard_entry',
+        fromlist=('resolve_active_opponent_graveyard_entry',),
+    ).resolve_active_opponent_graveyard_entry(
+        host, effect, actor=actor, reason=reason,
+    ),
     'control_next_turn': _apply_control_next_turn,
     'counter_opponent_abilities': lambda host, effect, *, actor, operation, reason: __import__(
         'quorune.rules.opponent_ability_sweep', fromlist=('apply_counter_opponent_abilities',),

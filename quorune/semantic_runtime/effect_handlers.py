@@ -557,6 +557,20 @@ def _domain_capabilities(operation):
             "trigger.event.normalized_public_action",
             "trigger.placement.apnap",
         )
+    if operation == "active_opponent_graveyard_entry":
+        return (
+            "activation.tap_untap_cost.haste",
+            "combat.attack.haste",
+            "combat.goad.fixed_instruction",
+            "continuous.resolution.fixed_keyword_zone_object",
+            "permanent.exile.effect",
+            "target.revalidate_resolution",
+            "trigger.delayed.fixed_object_action",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement",
+            "zone.reanimate.fixed_haste_and_departure",
+            "zone.reanimate.fixed_target",
+        )
     if operation == "return_uncast_random_hand_exile":
         from ..rules.random_hand_exile_cast import DEPENDENCIES
 

@@ -109,6 +109,18 @@ def limited_trigger_node(*, line: str, material_line: str, compile_inner: Callab
     if resolution_match is None:
         if departure_draw := _graveyard_departure_draw_node(line, match["body"], arguments):
             return departure_draw
+        from .artifact_leave_turn_trigger_templates import artifact_leave_turn_trigger_node
+        if artifact_leave := artifact_leave_turn_trigger_node(
+            node_id=arguments["node_id"],
+            line=line,
+            material_line=material_line,
+            span=arguments["span"],
+            trusted_mechanics=arguments["trusted_mechanics"],
+            capability_registry=arguments["capability_registry"],
+            capability_profile=arguments["capability_profile"],
+            residuals=arguments["residuals"],
+        ):
+            return artifact_leave
         grouped_copy = _graveyard_entry_copy_trigger(line, match["body"], arguments)
         if grouped_copy is not None:
             return grouped_copy

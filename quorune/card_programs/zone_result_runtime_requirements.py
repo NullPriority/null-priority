@@ -355,6 +355,8 @@ def _zone_move_counter_and_return_resolvers():
         attack_look_top_power_runtime_dependencies,
         attack_reanimate_nonland_runtime_dependencies,
     )
+    from ..rules.active_opponent_graveyard_entry import active_opponent_graveyard_entry_runtime_dependencies
+    from ..rules.keyword_filtered_gy_return import keyword_filtered_gy_return_runtime_dependencies
     from ..rules.landfall_plains_return import landfall_return_runtime_dependencies
     from ..rules.sacrifice_battlefield_return import program_dependencies as sacrifice_return_dependencies
     from ..rules.commander_return_choice import commander_return_runtime_dependencies
@@ -417,6 +419,8 @@ def _zone_move_counter_and_return_resolvers():
         (attack_reanimate_nonland_runtime_dependencies, 'attack_reanimate_nonland'),
         (attack_copy_modified_runtime_dependencies, 'attack_copy_modified'),
         (attack_look_top_power_runtime_dependencies, 'attack_look_top_power'),
+        (active_opponent_graveyard_entry_runtime_dependencies, 'active_opponent_graveyard_entry'),
+        (keyword_filtered_gy_return_runtime_dependencies, 'keyword_filtered_gy_return'),
         (landfall_return_runtime_dependencies, 'landfall_plains_graveyard_return'),
         (sacrifice_return_dependencies, 'sacrifice_battlefield_return'),
         (commander_return_runtime_dependencies, 'commander_return'),

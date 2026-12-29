@@ -91,9 +91,12 @@ def _life_mode():
 
 def uses_announced_x_modal(schema):
     from .commander_mode_pairs import marked
+    from .modal_command_leaves import uses_shared_x_command_modal
     if marked(schema):
         return True
     if uses_ordered_x_modal(schema):
+        return True
+    if uses_shared_x_command_modal(schema):
         return True
     if uses_shrink_graveyard_x_modal(schema):
         return True
@@ -117,6 +120,9 @@ def validate_announced_x_modal_schema(schema):
         return
     if uses_ordered_x_modal(schema):
         return validate_ordered_x_modal_schema(schema)
+    from .modal_command_leaves import uses_shared_x_command_modal, validate_shared_x_command_modal_schema
+    if uses_shared_x_command_modal(schema):
+        return validate_shared_x_command_modal_schema(schema)
     if uses_shrink_graveyard_x_modal(schema):
         return validate_shrink_graveyard_x_modal_schema(schema)
     modes = schema.get("modes") if isinstance(schema, Mapping) else None
@@ -145,6 +151,9 @@ def announced_x_modal_dependencies(schema):
                 *announced_x_damage_set_dependencies(schema["modes"]["mode_1"]["effects"][0]))
     if uses_ordered_x_modal(schema):
         return ORDERED_X_MODAL_DEPENDENCIES
+    from .modal_command_leaves import shared_x_command_modal_capabilities, uses_shared_x_command_modal
+    if uses_shared_x_command_modal(schema):
+        return shared_x_command_modal_capabilities(schema)
     if uses_shrink_graveyard_x_modal(schema):
         return SHRINK_GRAVEYARD_X_MODAL_DEPENDENCIES
     return DEPENDENCIES
@@ -167,6 +176,9 @@ def announced_x_modal_runtime_dependencies(program):
 def bind_announced_x_modal_targets(schema, declared_x):
     if uses_ordered_x_modal(schema):
         return bind_ordered_x_modal_targets(schema, declared_x)
+    from .modal_command_leaves import bind_shared_x_command_modal_targets, uses_shared_x_command_modal
+    if uses_shared_x_command_modal(schema):
+        return bind_shared_x_command_modal_targets(schema, declared_x)
     if uses_shrink_graveyard_x_modal(schema):
         return bind_shrink_graveyard_x_modal_targets(schema, declared_x)
     validate_announced_x_modal_schema(schema)

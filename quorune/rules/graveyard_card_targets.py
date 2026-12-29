@@ -939,7 +939,15 @@ def public_graveyard_return_target_spec(schema: Mapping[str, Any]) -> PublicGrav
 
 def targeted_graveyard_return_node_capabilities(*, effects, target_schema, mechanic_ids):
     from .death_toughness_return import PREDICATE, death_toughness_node_capabilities
+    from .keyword_filtered_gy_return import (
+        is_keyword_filtered_gy_return_schema,
+        keyword_filtered_gy_return_node_capabilities,
+    )
 
+    if is_keyword_filtered_gy_return_schema(target_schema):
+        return keyword_filtered_gy_return_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+        )
     if isinstance(target_schema, Mapping) and target_schema.get("predicate") == PREDICATE:
         return death_toughness_node_capabilities(effects, target_schema, mechanic_ids)
     if isinstance(target_schema, Mapping) and "source_exclusion" in target_schema:

@@ -431,6 +431,7 @@ _CAPABILITY_SHAPED_EFFECT_OPERATIONS = frozenset({
     "reverse_turn_order",
     "explore",
     "connive",
+    "active_opponent_graveyard_entry",
     "goad",
     "detain_permanents",
     "restrict_permanent_actions_until_next_turn",
@@ -833,6 +834,13 @@ def _compiled_activated_effect(
             None,
             (FREE_ONE_TURN_PLAY_MECHANIC,),
         )
+    from .active_opponent_graveyard_entry_templates import (
+        active_opponent_graveyard_entry_body,
+    )
+    if active_gy_entry := active_opponent_graveyard_entry_body(
+        text, source_is_permanent=True,
+    ):
+        return active_gy_entry
     return _activated_search_and_sequence_effect(
         text, card_name=card_name, effect_template=effect_template,
         source_is_creature=source_is_creature,

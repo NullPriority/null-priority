@@ -187,7 +187,9 @@ def announced_x_modal_template(record, material_rows):
         return FixedNonrepeatingModalTemplate(component_template_ids=("x-ground-damage", "up-to-x-destroy"),
             minimum_modes=1, maximum_modes=2, context_prefix="", _target_schema=schema, mechanic_ids=mechanics)
     if len(material_rows) == 5:
-        return _ordered_x_modal_template(material_rows)
+        from .modal_command_leaves_templates import shared_x_command_modal_template
+
+        return _ordered_x_modal_template(material_rows) or shared_x_command_modal_template(record, material_rows)
     if len(material_rows) != 3 or material_rows[0][1] != _HEADER:
         return None
     first, second = (row[1] for row in material_rows[1:])

@@ -247,6 +247,7 @@ def _specialized_modal_dependencies(effects, target_schema, mechanic_values) -> 
     """Return None only when the ordinary modal branch checks must run."""
     from .announced_x_modal import announced_x_modal_dependencies, uses_announced_x_modal
     from .announced_x_ordered_modes import uses_ordered_x_modal
+    from .modal_command_leaves import uses_shared_x_command_modal
     from ..semantic_choices.controlled_counter_action import dependencies
     try:
         from .commander_mode_pairs import dependencies as paired, marked
@@ -268,8 +269,11 @@ def _specialized_modal_dependencies(effects, target_schema, mechanic_values) -> 
         return (FIXED_NONREPEATING_MODAL_CAPABILITY, *counters) if not effects and set(mechanic_values) == expected else ()
 
     if uses_announced_x_modal(target_schema):
-        expected_mechanic = (FIXED_NONREPEATING_MODAL_MECHANIC if uses_ordered_x_modal(target_schema)
-                             else FIXED_CHOOSE_ONE_MODAL_MECHANIC)
+        expected_mechanic = (
+            FIXED_NONREPEATING_MODAL_MECHANIC
+            if uses_ordered_x_modal(target_schema) or uses_shared_x_command_modal(target_schema)
+            else FIXED_CHOOSE_ONE_MODAL_MECHANIC
+        )
         if effects or expected_mechanic not in mechanic_values:
             return ()
         try:

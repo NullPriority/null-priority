@@ -94,7 +94,14 @@ def _lazy_family_covered_mechanics(supplied: set[str]) -> set[str]:
         (LILIANA_MINUS_X_CAPABILITY, LILIANA_MINUS_X_MECHANIC),
         (LILIANA_EMBLEM_CAPABILITY, LILIANA_EMBLEM_MECHANIC),
     )
-    return {mech for cap, mech in pairs if cap in supplied}
+    covered = {mech for cap, mech in pairs if cap in supplied}
+    from .modal_command_leaves import SHARED_X_COMMAND_DEPENDENCIES, SHARED_X_COMMAND_MODAL_MECHANIC
+    from .active_opponent_graveyard_entry import DEPENDENCIES as ACTIVE_OPP_GY_DEPS, MECHANIC as ACTIVE_OPP_GY_MECH
+    if set(SHARED_X_COMMAND_DEPENDENCIES) <= supplied:
+        covered.add(SHARED_X_COMMAND_MODAL_MECHANIC)
+    if set(ACTIVE_OPP_GY_DEPS) <= supplied:
+        covered.add(ACTIVE_OPP_GY_MECH)
+    return covered
 
 
 def _zone_and_target_covered_mechanics(supplied: set[str]) -> set[str]:
