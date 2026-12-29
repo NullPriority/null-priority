@@ -346,6 +346,16 @@ class ControlledCountModifierTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_exact_live_queries_and_both_trigger_programs_bind_independently(self):
         from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.reflexive_payment_shapes import reflexive_payment_parts
+
+        def assert_required(program, capability):
+            self.assertIn(capability, program.capability_dependencies)
+            deps = [cap for cap in program.capability_dependencies if cap != capability]
+            closure = self.registry.closure(deps, profile="commander_review").to_dict() if deps else None
+            stripped = replace(program, capability_dependencies=deps, capability_closure=closure)
+            denied = bind_semantic_program_runtime(stripped, capability_registry=self.registry, profile="commander_review")
+            self.assertFalse(denied["strict"])
+            self.assertIn("capability:undeclared_runtime_dependency:" + capability, denied["blockers"])
 
         game = self.session(763201)
         for name, owner in ((self.THORIN, "continuous.power_toughness.live_quantity"),
@@ -360,6 +370,9 @@ class ControlledCountModifierTests(InheritedNativeFixture, unittest.TestCase):
                 entry, modifier = ir.faces[0].nodes
                 self.assertEqual(card.oracle_text.splitlines(), [entry.text, modifier.text])
                 self.assertTrue(entry.exact and modifier.exact)
+                programs = game.engine.semantics.programs_for_oracle(card.oracle_id)
+                trigger, = (p for p in programs if p.ability_id.startswith("trigger:"))
+                static, = (p for p in programs if owner in p.capability_dependencies)
                 descriptor, = modifier.handlers
                 if name == self.THORIN:
                     self.assertEqual("permanent.enter", entry.event)
@@ -373,25 +386,38 @@ class ControlledCountModifierTests(InheritedNativeFixture, unittest.TestCase):
                                      ObjectQuerySpec.from_dict(condition["predicate"]))
                     query = ObjectQuerySpec(zones=("battlefield",), types_all=("artifact",), token=True)
                 else:
-                    self.assertIn("trigger.reflexive.selected_sacrifice", entry.capability_dependencies)
-                    self.assertEqual("offer_optional_mana_payment", entry.effects[0]["op"])
+                    self.assertEqual("permanent.enter.self", entry.event)
+                    self.assertIsNone(entry.target_schema)
+                    self.assertIsNone(trigger.target_schema)
+                    effect, = entry.effects
+                    self.assertEqual([effect], list(trigger.effects))
+                    self.assertEqual(("offer_optional_mana_payment", 4, "$controller"),
+                                     (effect["op"], effect["schema_version"], effect["player"]))
+                    payment, child = reflexive_payment_parts(effect)
+                    self.assertEqual(("sacrifice", 2, 1), (payment.kind, payment.schema_version, payment.amount))
+                    self.assertEqual(ObjectQuerySpec(zones=("battlefield",), controller="$controller",
+                                                     types_any=("creature", "planeswalker"), known_to_actor=True),
+                                     payment.predicate)
+                    self.assertEqual(1, child.schema_version)
+                    self.assertIsNone(child.target_schema)
+                    result, = child.to_dict()["effects"]
+                    self.assertEqual(("choose_cards_apnap", "$controller", "opponents", "battlefield", 1, "sacrifice"),
+                                     tuple(result[key] for key in ("op", "actor", "players", "zone", "count", "then")))
+                    self.assertNotIn("target", result)
+                    self.assertEqual(ObjectQuerySpec(zones=("battlefield",), types_all=("creature",)),
+                                     ObjectQuerySpec.from_dict(result["predicate"]))
+                    for capability in ("trigger.reflexive.fixed_action_result", "choice.affected_player.fixed_sacrifice"):
+                        self.assertIn(capability, entry.capability_dependencies)
+                        assert_required(trigger, capability)
                     raw = descriptor["fragment"]["value"]
                     query = ObjectQuerySpec(zones=("graveyard",), types_any=("creature", "planeswalker"), token=False)
                 self.assertEqual((1, 0), (raw["power"], raw["toughness"]))
                 self.assertEqual(CharacteristicQuantitySpec(Scope.CONTROLLER_ZONE, schema_version=2, query=query),
                                  CharacteristicQuantitySpec.from_dict(raw["quantity"]))
-                programs = game.engine.semantics.programs_for_oracle(card.oracle_id)
-                trigger, = (p for p in programs if p.ability_id.startswith("trigger:"))
-                static, = (p for p in programs if owner in p.capability_dependencies)
                 for program in (trigger, static):
                     self.assertEqual("trusted", program.trust_level)
                     self.assertFalse(program.requires_arbiter)
-                deps = [cap for cap in static.capability_dependencies if cap != owner]
-                stripped = replace(static, capability_dependencies=deps,
-                                   capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
-                self.assertFalse(bind_semantic_program_runtime(
-                    stripped, capability_registry=self.registry, profile="commander_review",
-                )["strict"])
+                assert_required(static, owner)
                 adjacent = replace(card, oracle_text=card.oracle_text.replace("for each", "for each tapped or exiled"))
                 denied = compile_oracle_card(adjacent, capability_registry=self.registry, capability_profile="commander_review")
                 self.assertTrue(denied.material_residuals)
