@@ -281,7 +281,12 @@ class ReanimateAndSuspectTests(InheritedNativeFixture, unittest.TestCase):
         basic.write_text(json.dumps(base), encoding="utf-8")
         extra = folder / "it-doesnt-add-up.json"
         extra.write_text(
-            json.dumps({"cards": [IT_DOESNT_ADD_UP_RECORD], "rulings": IT_DOESNT_ADD_UP_RULINGS}),
+            json.dumps({
+                "schema_version": 1,
+                "source": "Pinned It Doesn't Add Up",
+                "cards": [IT_DOESNT_ADD_UP_RECORD],
+                "rulings": IT_DOESNT_ADD_UP_RULINGS,
+            }),
             encoding="utf-8",
         )
         path = folder / "reanimate-and-suspect.sqlite3"
@@ -349,7 +354,7 @@ class ReanimateAndSuspectTests(InheritedNativeFixture, unittest.TestCase):
         before_reject = authoritative_state_hash(game.state)
         self.priority(game, "A")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
-        cast_action, = [row for row in actions if row["id"].startswith(f"cast:{spell.ref}:")]
+        cast_action, = [row for row in actions if row["id"] == f"cast:{spell.ref}"]
         # Wrong seat and wrong target (battlefield object) must roll back identically.
         self.assertFalse(game.act("pilot:B", {"action_id": cast_action["id"], "targets": [corpse.ref], "pay": "auto"}).ok)
         self.assertFalse(game.act("pilot:A", {"action_id": cast_action["id"], "targets": [other.ref], "pay": "auto"}).ok)
@@ -383,7 +388,7 @@ class ReanimateAndSuspectTests(InheritedNativeFixture, unittest.TestCase):
         scenario.prepare_checkpoint(self, game, mana={"C": 3, "B": 2})
         self.cast_for(game, "A", spell, [corpse.ref])
         # Simulate target leaving graveyard before resolution (e.g. exiled in response).
-        game.engine.move_card(corpse.object_id, "exile", putting_player="B", reason="test_exile")
+        game.engine.move_card(corpse.object_id, "exile", reason="test_exile")
         self.assertIsNone(self.resolve(game))
         after = game.state.cards[corpse.object_id]
         self.assertEqual("exile", after.zone)
