@@ -3253,6 +3253,8 @@ class OpponentCreatureSetNativeTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertEqual("return_graveyard_targets_to_owner_hand", returned["op"])
                     followup = "choice.modal.fixed_one"
                 else:
+                    self.assertEqual("closed-effect-program-v1", node.template_id)
+                    self.assertIn("resolution.effect_program.closed_components", node.capability_dependencies)
                     schema = node.target_schema
                     shrink, surveil = node.effects
                     self.assertEqual({"op": "surveil", "player": "$controller", "count": 2}, surveil)
@@ -3281,8 +3283,12 @@ class OpponentCreatureSetNativeTests(InheritedNativeFixture, unittest.TestCase):
                 binding = {"capability_registry": self.registry, "profile": "commander_review"}
                 bound = bind_semantic_program_runtime(program, **binding)
                 self.assertTrue(bound["strict"], bound)
-                for cap in ("continuous.resolution.fixed_characteristics_until_end_of_turn", followup):
+                required = ("continuous.resolution.fixed_characteristics_until_end_of_turn", followup)
+                if not modal:
+                    required += ("resolution.effect_program.closed_components",)
+                for cap in required:
                     self.assertIn(cap, program.capability_dependencies)
+                    self.assertIn(cap, bound["required_registered_capabilities"])
                     deps = tuple(c for c in program.capability_dependencies if c != cap)
                     reduced = replace(program, capability_dependencies=deps,
                                       capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
@@ -3323,7 +3329,17 @@ class OpponentCreatureSetNativeTests(InheritedNativeFixture, unittest.TestCase):
         return game.state.stack[-1].ref
 
     def _surveil(self, game, top, below):
+        from quorune.semantic_choices.defaults import default_semantic_choice_registry
+        from quorune.semantic_choices.surveil import SurveilChoiceHandler
+
         self.assertEqual("semantic.choice", game.state.pending_decision.kind)
+        registry = default_semantic_choice_registry()
+        descriptor = registry.describe_exact_choice(SurveilChoiceHandler())
+        self.assertEqual(["library.surveil.fixed_controller"], descriptor["capability_dependencies"])
+        handler, pending = registry.decode_continuation(game.state.pending_decision.continuation)
+        self.assertIs(handler, registry.handler_for_operation("surveil"))
+        self.assertEqual(("choice.library.surveil.v1", 1), (pending.handler_id, pending.handler_version))
+        self.assertEqual(game.state.stack[-1].ref, pending.stack_ref)
         choice = game.packet("pilot:A", full=True)["decision"]["ctx"]
         self.assertEqual([top.ref, below.ref], [row["id"] for row in choice["objects"]])
         for seat in "BCD":

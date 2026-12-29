@@ -68,9 +68,30 @@ def controller_subtype_stat_untap_template(oracle_line: str, *, spell=False):
     )
 
 
+def _opponent_set_then_surveil(text):
+    """Bind both instructions through the ordered program's independent runtime checks."""
+    from .closed_effect_programs import closed_effect_program_template
+    from .surveil_templates import fixed_surveil_effect_template
+
+    def component(clause):
+        if surveil := fixed_surveil_effect_template(clause):
+            return surveil.compiled()
+        return _fixed_stat_set(clause, clause) or (None, (), None, ())
+
+    program = closed_effect_program_template(text, compile_component=component)
+    if (program is None or program.component_effect_counts != (1, 1)
+            or program.component_template_ids[0] != FIXED_PUBLIC_CHARACTERISTIC_SET_TEMPLATE_ID
+            or program.effects[1]["op"] != "surveil"
+            or program.target_schema != player_target_schema("opponent")):
+        return None
+    return program.compiled()
+
+
 def fixed_public_characteristic_set_effect_template(oracle_line: str):
     normalized = " ".join(oracle_line.split())
     folded = normalized.casefold()
+    if folded.startswith("creatures target opponent controls get ") and ". surveil " in folded:
+        return _opponent_set_then_surveil(normalized)
     # The public query grammar distinguishes the nonartifact type filter
     # from hyphenated creature subtype exclusions. Both omit the quantifier.
     if folded.startswith("all nonartifact creatures get ") or (
@@ -78,6 +99,10 @@ def fixed_public_characteristic_set_effect_template(oracle_line: str):
     ):
         normalized = normalized[4:]
         oracle_line = normalized
+    return _fixed_stat_set(oracle_line, normalized)
+
+
+def _fixed_stat_set(oracle_line, normalized):
     return native.compile_fixed_public_stat_set(
         oracle_line, normalized, TargetPlayerStatUntapSpec,
         SameNameCreatureStats, same_name_stat_target_schema, SAME_NAME_STAT_MECHANICS, int,
