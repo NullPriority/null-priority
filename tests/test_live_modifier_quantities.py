@@ -22,6 +22,8 @@ from quorune.dynamic_characteristics import query_characteristic_count
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from inherited_composition_fixture import InheritedNativeFixture
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class LiveModifierQuantityModelTests(unittest.TestCase):
@@ -261,6 +263,306 @@ class LiveModifierQuantityModelTests(unittest.TestCase):
 
 NAMES=("Death's Shadow",'Civic Saber','Hedron Matrix','Blessing of the Nephilim','Mycosynth Fiend',
     'Hold the Gates','Sliver Legion','Champion of the Flame','Meishin, the Mind Cage')
+
+
+class ControlledCountModifierTests(InheritedNativeFixture, unittest.TestCase):
+    THORIN = "Thorin, King of Durin's Folk"
+    WINTER = "Winter, Tormented Loner"
+
+    @classmethod
+    def setUpClass(cls):
+        import json
+        from fixture_db_support import write_fixture_card_subset
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        common = {
+            "layout": "normal", "loyalty": None, "defense": None, "produced_mana": [], "faces": [],
+        }
+        formats = {
+            "brawl": "legal", "commander": "legal", "competitivebrawl": "legal", "duel": "legal",
+            "gladiator": "legal", "historic": "legal", "legacy": "legal", "oathbreaker": "legal",
+            "oldschool": "not_legal", "pauper": "not_legal", "paupercommander": "not_legal",
+            "predh": "not_legal", "premodern": "not_legal", "timeless": "legal", "vintage": "legal",
+        }
+        fixture = folder / "controlled-counts.json"
+        fixture.write_text(json.dumps({
+            "schema_version": 1,
+            "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+            "cards": [
+                {**common, "oracle_id": "6aabead3-3c81-40b8-8a8d-8f817094d84d", "name": cls.THORIN,
+                 "mana_cost": "{3}{R}{W}", "cmc": 5.0, "type_line": "Legendary Creature — Dwarf Noble",
+                 "power": "4", "toughness": "4", "colors": ["R", "W"], "color_identity": ["R", "W"],
+                 "keywords": ["Treasure"], "released_at": "2026-08-14",
+                 "legalities": {**formats, "alchemy": "not_legal", "future": "not_legal", "modern": "not_legal",
+                                "penny": "not_legal", "pioneer": "not_legal", "standard": "not_legal",
+                                "standardbrawl": "not_legal", "tlr": "not_legal"},
+                 "oracle_text": "Whenever Thorin or another Dwarf you control enters, create a Treasure token.\n"
+                                "Other Dwarves you control get +1/+0 for each artifact token you control."},
+                {**common, "oracle_id": "84eaac2e-74ce-4a16-9faa-409df7c58eb3", "name": cls.WINTER,
+                 "mana_cost": "{2}{B}", "cmc": 3.0, "type_line": "Legendary Creature — Human Warlock",
+                 "power": "0", "toughness": "3", "colors": ["B"], "color_identity": ["B"],
+                 "keywords": [], "released_at": "2026-10-02",
+                 "legalities": {**formats, "alchemy": "legal", "future": "legal", "modern": "legal",
+                                "penny": "legal", "pioneer": "legal", "standard": "legal",
+                                "standardbrawl": "legal", "tlr": "legal"},
+                 "oracle_text": "When Winter enters, you may sacrifice a creature or planeswalker. "
+                                "When you do, each opponent sacrifices a creature of their choice.\n"
+                                "Winter gets +1/+0 for each creature and planeswalker card in your graveyard."},
+            ],
+            "rulings": [],
+        }), encoding="utf-8")
+        support = {
+            "bound-effect-program-cards.json": {
+                "Generic Bound Commander", "Generic Bound Plains", "Generic Bound Growth", "Grizzly Bears",
+                "Control Magic", "Unsummon",
+            },
+            "announced-x-public-damage-set-cards.json": {"Plains", "Swamp", "Mountain", "Island", "Vedalken Orrery"},
+            "fixed-emblem-event-cards.json": {"Jace Beleren"},
+            "cid-dual-zone-anthem-cards.json": {"Firdoch Core"},
+            "compound-damage-recipient-cards.json": {"Generic Compound Walker"},
+            "creature-subtype-library-top-search-cards.json": {"Dwarven Trader"},
+            "fixed-direct-phasing-cards.json": {"Reality Ripple"},
+            "attached-return-composition-cards.json": {"Tormod's Crypt"},
+        }
+        pieces = [write_fixture_card_subset(ROOT / "tests/fixtures", folder, filename, names)
+                  for filename, names in support.items()]
+        database = folder / "controlled-counts.sqlite3"
+        build_fixture_database([fixture, *pieces], database)
+        finish_bound_native_database(cls, database, deck_name="Live controlled counts")
+
+    def _lands(self, game, seat, name, count):
+        for i in range(count):
+            self.add(game.engine, name, seat=seat, ref=f"{seat}-{name}-{i}")
+
+    def _stats(self, game, *cards):
+        return [tuple(game.engine._numeric_stat(card.object_id, key) for key in ("power", "toughness"))
+                for card in cards]
+
+    def _choose_cards(self, game, seat, *cards):
+        command = {"action_id": "choose", "cards": [card.ref for card in cards]}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:D", command)
+        scenario.accepted_action(self, game.act, "pilot:" + seat, command)
+
+    def test_exact_live_queries_and_both_trigger_programs_bind_independently(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+
+        game = self.session(763201)
+        for name, owner in ((self.THORIN, "continuous.power_toughness.live_quantity"),
+                            (self.WINTER, "continuous.characteristics.query_count_modifier")):
+            with self.subTest(name=name):
+                source = self.add(game.engine, name, zone="hand")
+                self.assert_closed(game, source)
+                card = self.db.lookup(name, fuzzy=False)
+                ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertFalse(ir.material_residuals)
+                entry, modifier = ir.faces[0].nodes
+                self.assertEqual(card.oracle_text.splitlines(), [entry.text, modifier.text])
+                self.assertTrue(entry.exact and modifier.exact)
+                descriptor, = modifier.handlers
+                if name == self.THORIN:
+                    self.assertEqual("permanent.enter", entry.event)
+                    self.assertEqual("create_token", entry.effects[0]["op"])
+                    self.assertIn("continuous.power_toughness.fixed_anthem", modifier.capability_dependencies)
+                    raw = descriptor["modifier"]
+                    condition = descriptor["condition"]
+                    self.assertEqual(("source_controller", True, False),
+                                     (condition["target_controller"], condition["exclude_source"], raw["exclude_recipient"]))
+                    self.assertEqual(ObjectQuerySpec(zones=("battlefield",), subtypes_all=("dwarf",)),
+                                     ObjectQuerySpec.from_dict(condition["predicate"]))
+                    query = ObjectQuerySpec(zones=("battlefield",), types_all=("artifact",), token=True)
+                else:
+                    self.assertIn("trigger.reflexive.selected_sacrifice", entry.capability_dependencies)
+                    self.assertEqual("offer_optional_mana_payment", entry.effects[0]["op"])
+                    raw = descriptor["fragment"]["value"]
+                    query = ObjectQuerySpec(zones=("graveyard",), types_any=("creature", "planeswalker"), token=False)
+                self.assertEqual((1, 0), (raw["power"], raw["toughness"]))
+                self.assertEqual(CharacteristicQuantitySpec(Scope.CONTROLLER_ZONE, schema_version=2, query=query),
+                                 CharacteristicQuantitySpec.from_dict(raw["quantity"]))
+                programs = game.engine.semantics.programs_for_oracle(card.oracle_id)
+                trigger, = (p for p in programs if p.ability_id.startswith("trigger:"))
+                static, = (p for p in programs if owner in p.capability_dependencies)
+                for program in (trigger, static):
+                    self.assertEqual("trusted", program.trust_level)
+                    self.assertFalse(program.requires_arbiter)
+                deps = [cap for cap in static.capability_dependencies if cap != owner]
+                stripped = replace(static, capability_dependencies=deps,
+                                   capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+                self.assertFalse(bind_semantic_program_runtime(
+                    stripped, capability_registry=self.registry, profile="commander_review",
+                )["strict"])
+                adjacent = replace(card, oracle_text=card.oracle_text.replace("for each", "for each tapped or exiled"))
+                denied = compile_oracle_card(adjacent, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertTrue(denied.material_residuals)
+                self.assertTrue(denied.faces[0].nodes[0].exact)
+
+    def test_bare_subtype_scaling_rejects_changed_scopes_and_keeps_kindred(self):
+        from copy import deepcopy
+        from quorune.compiler.live_modifier_quantities import quantified_public_modifier_handler
+        from quorune.semantic_runtime.quantified_anthems import QuantifiedAnthemHandler
+
+        text = "Other Dwarves you control get +1/+0 for each artifact token you control."
+        descriptor, = quantified_public_modifier_handler(text)[1]
+        handler = QuantifiedAnthemHandler()
+        base, quantity, _ = handler.validate(descriptor)
+        self.assertEqual((), base.predicate.types_all)
+        self.assertEqual(("dwarf",), base.predicate.subtypes_all)
+        for section, key, value in (
+            ("condition", "exclude_source", False), ("condition", "target_controller", "any"),
+            ("condition", "predicate", replace(base.predicate, types_all=("creature",)).to_dict()),
+            ("modifier", "quantity", replace(quantity, query=replace(quantity.query, token=False)).to_dict()),
+            ("modifier", "power", 2), ("modifier", "exclude_recipient", True),
+        ):
+            changed = deepcopy(descriptor)
+            changed[section][key] = value
+            with self.assertRaises(ValueError):
+                handler.validate(changed)
+        for adjacent in (text.replace("Other ", ""), text.replace("artifact token", "artifact"),
+                         text.replace("+1/+0", "+1/+1"), text.replace("you control.", "an opponent controls.")):
+            self.assertIsNone(quantified_public_modifier_handler(adjacent), adjacent)
+
+    def test_treasure_enters_after_the_trigger_and_follows_current_control_and_phasing(self):
+        game = self.session(763202)
+        source = self.add(game.engine, self.THORIN, zone="hand")
+        dwarf = self.add(game.engine, "Dwarven Trader")
+        foreign = self.add(game.engine, "Dwarven Trader", seat="B", ref="other-dwarf")
+        bear = self.add(game.engine, "Grizzly Bears")
+        core = self.add(game.engine, "Firdoch Core", zone="hand")
+        ripple = self.add(game.engine, "Reality Ripple", seat="C", zone="hand")
+        control = self.add(game.engine, "Control Magic", seat="B", zone="hand")
+        bounce = self.add(game.engine, "Unsummon", seat="D", zone="hand")
+        self.add(game.engine, "Vedalken Orrery", seat="B")
+        self.add(game.engine, "Tormod's Crypt")
+        game.engine.create_token("A", name="Soldier", characteristics={
+            "type_line": "Token Creature — Soldier", "power": "1", "toughness": "1",
+        })
+        game.engine.create_token("B", name="Metal", quantity=2, characteristics={"type_line": "Token Artifact"})
+        self._lands(game, "A", "Mountain", 4)
+        self._lands(game, "A", "Plains", 4)
+        for seat, count in (("B", 4), ("C", 2), ("D", 1)):
+            self._lands(game, seat, "Island", count)
+        scenario.prepare_checkpoint(self, game, source, ripple, control, bounce)
+        self.cast_for(game, "A", source)
+        self.resolve_top(game)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertEqual([(4, 4), (1, 1), (1, 1), (2, 2)], self._stats(game, source, dwarf, foreign, bear))
+        self.resolve_top(game)
+        treasure, = [c for c in game.state.cards.values() if c.is_token and c.controller == "A"
+                     and c.zone == "battlefield" and "treasure" in c.printed_name.casefold()]
+        self.assertEqual([(4, 4), (2, 1), (1, 1), (2, 2)], self._stats(game, source, dwarf, foreign, bear))
+        self.cast_for(game, "C", ripple, [treasure.ref])
+        self.resolve_top(game)
+        self.assertTrue(game.state.cards[treasure.object_id].phased_out)
+        self.assertEqual([(1, 1)], self._stats(game, dwarf))
+        self.cast_for(game, "A", core)
+        self.resolve_top(game)
+        types, subtypes, _ = game.engine._type_parts(game.engine._effective_card_data(game.state.cards[core.object_id])["type_line"])
+        self.assertIn("kindred", types)
+        self.assertNotIn("creature", types)
+        self.assertIn("dwarf", subtypes)
+        self.assertEqual(1, self.trigger_count(game, source))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([(2, 1), (1, 1)], self._stats(game, dwarf, foreign))
+        self.cast_for(game, "B", control, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("B", game.state.cards[source.object_id].controller)
+        self.assertEqual([(4, 4), (1, 1), (3, 1)], self._stats(game, source, dwarf, foreign))
+        self.cast_for(game, "D", bounce, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        self.assertEqual([(1, 1), (1, 1)], self._stats(game, dwarf, foreign))
+        self.replay(game, load=True)
+
+    def test_optional_sacrifice_creates_a_separate_reflexive_trigger_and_apnap_choices(self):
+        import json
+
+        for index, payment in enumerate(("decline", "creature", "planeswalker", "source")):
+            with self.subTest(payment=payment):
+                game = self.session(763210 + index)
+                winter = self.add(game.engine, self.WINTER, zone="hand")
+                own = self.add(game.engine, "Dwarven Trader")
+                walker = self.add(game.engine, "Jace Beleren")
+                walker.counters["loyalty"] = 3
+                artifact = self.add(game.engine, "Tormod's Crypt")
+                victims = {seat: self.add(game.engine, "Grizzly Bears", seat=seat, ref=f"chosen-{seat}") for seat in "BC"}
+                others = [self.add(game.engine, "Dwarven Trader", seat=seat, ref=f"spared-{seat}") for seat in "BC"]
+                hidden = self.add(game.engine, "Generic Bound Growth", seat="D", zone="hand", ref="winter-private")
+                self._lands(game, "A", "Swamp", 3)
+                scenario.prepare_checkpoint(self, game, winter)
+                self.cast_for(game, "A", winter)
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                parent = game.state.stack[-1]
+                self.assertFalse(parent.targets)
+                for ineligible in (artifact, victims["B"]):
+                    assert_rejected_action_preserves_state_hash(
+                        self, game, "pilot:A", {"action_id": "choose", "cards": [ineligible.ref]},
+                    )
+                game = self.replay(game, load=True)
+                if payment == "decline":
+                    self._choose_cards(game, "A")
+                    self.assertIsNone(self.resolve(game))
+                    self.assertFalse(game.state.stack)
+                    self.assertEqual([(0, 3)], self._stats(game, winter))
+                    self.assertTrue(all(game.state.cards[c.object_id].zone == "battlefield" for c in victims.values()))
+                else:
+                    price = {"creature": own, "planeswalker": walker, "source": winter}[payment]
+                    self._choose_cards(game, "A", price)
+                    self.assertEqual("graveyard", game.state.cards[price.object_id].zone)
+                    child, = game.state.stack
+                    self.assertEqual(parent.ref, child.context["reflexive_parent"])
+                    self.assertFalse(child.targets)
+                    if payment != "source":
+                        self.assertEqual([(1, 3)], self._stats(game, winter))
+                    self.assertEqual("choice.apnap", self.resolve(game).kind)
+                    self._choose_cards(game, "B", victims["B"])
+                    self.assertEqual("battlefield", game.state.cards[victims["B"].object_id].zone)
+                    self.assertEqual(["pilot:C"], list(game.pending_principals()))
+                    self.assertNotIn(hidden.ref, json.dumps(game.packet("pilot:C", full=True)))
+                    game = self.replay(game, load=True)
+                    self._choose_cards(game, "C", victims["C"])
+                    self.assertIsNone(self.resolve(game))
+                    self.assertTrue(all(game.state.cards[c.object_id].zone == "graveyard" for c in victims.values()))
+                    self.assertTrue(all(game.state.cards[c.object_id].zone == "battlefield" for c in others))
+                    if payment != "source":
+                        self.assertEqual([(1, 3)], self._stats(game, winter))
+                self.assertNotIn(hidden.ref, json.dumps(game.packet("pilot:A", full=True)))
+                self.replay(game, load=True)
+
+    def test_graveyard_quantity_ignores_tokens_before_state_based_actions(self):
+        from quorune.compiler.live_modifier_quantities import source_modifier_quantity
+
+        quantity = source_modifier_quantity("creature and planeswalker card in your graveyard")
+        token = SimpleNamespace(zone="graveyard", object_kind="token", phased_out=False)
+        player = SimpleNamespace(zones={"graveyard": ["token"]})
+        host = SimpleNamespace(state=SimpleNamespace(players={"A": player}, cards={"token": token}))
+        self.assertEqual(0, query_characteristic_count(host, SimpleNamespace(controller="A"), quantity))
+
+    def test_graveyard_union_counts_dual_types_once_and_rebinds_after_control_change(self):
+        game = self.session(763220)
+        winter = self.add(game.engine, self.WINTER)
+        dual = self.add(game.engine, "Generic Compound Walker", zone="graveyard")
+        self.add(game.engine, "Grizzly Bears", zone="graveyard")
+        self.add(game.engine, "Jace Beleren", zone="graveyard")
+        self.add(game.engine, "Island", zone="graveyard", ref="nonmatching-grave-card")
+        self.add(game.engine, "Dwarven Trader", seat="B", zone="graveyard")
+        control = self.add(game.engine, "Control Magic", seat="B", zone="hand")
+        crypt = self.add(game.engine, "Tormod's Crypt", seat="C")
+        self._lands(game, "B", "Island", 4)
+        scenario.prepare_checkpoint(self, game, winter, control, crypt, actor="B", active="B")
+        self.assertEqual([(3, 3)], self._stats(game, winter))
+        self.cast_for(game, "B", control, [winter.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(("B", [(1, 3)]), (game.state.cards[winter.object_id].controller, self._stats(game, winter)))
+        self.priority(game, "C")
+        actions = game.packet("pilot:C", full=True)["decision"]["ctx"]["legal"]["actions"]
+        activate, = (row for row in actions if row["id"].startswith(f"activate:{crypt.ref}:"))
+        scenario.accepted_action(self, game.act, "pilot:C", {"action_id": activate["id"], "targets": ["B"], "pay": "auto"})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([(0, 3)], self._stats(game, winter))
+        self.assertEqual("graveyard", game.state.cards[dual.object_id].zone)
+        self.replay(game, load=True)
 
 
 class LiveModifierQuantityRuntimeTests(unittest.TestCase):

@@ -14,6 +14,11 @@ from .descriptor_template_common import descriptor_envelope
 
 def source_modifier_quantity(text):
     text=' '.join(text.strip().rstrip('.').split())
+    if text.casefold() == "creature and planeswalker card in your graveyard":
+        return CharacteristicQuantitySpec(
+            Scope.CONTROLLER_ZONE, schema_version=2,
+            query=ObjectQuerySpec(zones=("graveyard",), types_any=("creature", "planeswalker"), token=False),
+        )
     if text.casefold()=='your life total':
         return CharacteristicQuantitySpec(Scope.CONTROLLER_LIFE_TOTAL,schema_version=4)
     if text.casefold() == "opponent whose life total is less than half their starting life total":
@@ -53,7 +58,7 @@ def quantified_public_modifier_handler(text, *, source_name: str | None = None):
     from ..semantic_runtime.quantified_anthems import (
         QuantifiedAnthemHandler, QUANTIFIED_ANTHEM_HANDLER, QUANTIFIED_ANTHEM_CAPABILITY,
         RECIPIENT_ATTACK_ANTHEM_CAPABILITY, recipient_attack_anthem_descriptor,
-        controlled_dual_zone_subtype_quantity, dual_zone_subtype_anthem_dependencies,
+        controlled_artifact_token_quantity, controlled_dual_zone_subtype_quantity, dual_zone_subtype_anthem_dependencies,
     )
     if " ".join(text.split()).casefold() == "each creature you control gets +1/+0 for each time it has attacked this turn.":
         return ("continuous-recipient-attack-anthem-v1", (recipient_attack_anthem_descriptor(),),
@@ -78,7 +83,11 @@ def quantified_public_modifier_handler(text, *, source_name: str | None = None):
         r"(?P<controlled>[a-z]+) you control and each (?P<buried>[a-z]+) card in your graveyard",
         phrase, re.I,
     )
-    if dual is not None:
+    if fixed is not None and not predicate.types_all and phrase.casefold() == "artifact token you control":
+        if fixed["abilities"] is not None:
+            return None
+        quantity = controlled_artifact_token_quantity()
+    elif dual is not None:
         subtype = canonical_creature_subtype_surface(dual["controlled"])
         if subtype is None or subtype != canonical_creature_subtype_surface(dual["buried"]):
             return None
