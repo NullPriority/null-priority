@@ -365,7 +365,11 @@ class P2Sb18Vault11Tests(unittest.TestCase):
         dispatch_saga_chapters(eng, saga, previous_lore=0, trigger_batch=batch)
         enqueue_trigger_batch(eng, batch)
         eng._grant_priority(eng.state.active_player)
+        eng.pump()
+        self.assertEqual("priority", eng.state.pending_decision.kind)
+        self.assertEqual(["A", "C"], list(eng.state.pending_decision.actors))
         _resolve_until_choice_or_idle(session)
+        self.assertFalse(eng.state.stack)
         soldiers = [c for c in eng.state.cards.values() if c.zone == "battlefield" and c.printed_name == "Human Soldier"]
         self.assertEqual(["A", "A"], [card.controller for card in soldiers])
 
