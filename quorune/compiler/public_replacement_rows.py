@@ -94,8 +94,10 @@ def _compile_public_replacement_rows(compile_effect, oracle_text, rows, source_n
             or material.casefold().startswith("spell mastery — if ")
             or material.casefold().startswith("fateful hour — if ")
             or material.casefold().startswith("infusion — if ")
+            or material.casefold().startswith("delirium — if ")
         ):
             from ..rules.ferocious_keyword_append import (
+                DELIRIUM_KEYWORD_TEMPLATE,
                 FATEFUL_HOUR_KEYWORD_TEMPLATE,
                 FEROCIOUS_KEYWORD_TEMPLATE,
                 INFUSION_KEYWORD_TEMPLATE,
@@ -105,6 +107,7 @@ def _compile_public_replacement_rows(compile_effect, oracle_text, rows, source_n
             previous = result[-1]
             combined = previous[1] + " " + material
             if compile_effect(combined, card_name=source_name)[0] in (
+                DELIRIUM_KEYWORD_TEMPLATE,
                 FEROCIOUS_KEYWORD_TEMPLATE,
                 SPELL_MASTERY_KEYWORD_TEMPLATE,
                 FATEFUL_HOUR_KEYWORD_TEMPLATE,

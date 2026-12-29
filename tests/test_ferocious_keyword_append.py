@@ -231,6 +231,72 @@ _EFFLORESCENCE_CARD = {
 }
 
 
+_VIOLENT_URGE_CARD = {
+    "oracle_id": "0ef80a38-f464-4d1f-9e81-d4087d6ecc9b",
+    "name": "Violent Urge",
+    "mana_cost": "{R}",
+    "cmc": 1.0,
+    "type_line": "Instant",
+    "oracle_text": (
+        "Target creature gets +1/+0 and gains first strike until end of turn.\n"
+        "Delirium \u2014 If there are four or more card types among cards in your graveyard, "
+        "that creature gains double strike until end of turn."
+    ),
+    "power": None,
+    "toughness": None,
+    "loyalty": None,
+    "defense": None,
+    "colors": ["R"],
+    "color_identity": ["R"],
+    "keywords": ["Delirium"],
+    "produced_mana": [],
+    "layout": "normal",
+    "released_at": "2024-09-27",
+    "faces": [],
+    "legalities": {
+        "alchemy": "legal", "brawl": "legal", "commander": "legal", "competitivebrawl": "legal",
+        "duel": "legal", "future": "not_legal", "gladiator": "legal", "historic": "legal",
+        "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+        "pauper": "not_legal", "paupercommander": "not_legal", "penny": "not_legal", "pioneer": "legal",
+        "predh": "not_legal", "premodern": "not_legal", "standard": "legal", "standardbrawl": "legal",
+        "timeless": "legal", "tlr": "legal", "vintage": "legal",
+    },
+}
+
+_STOLEN_VITALITY_CARD = {
+    "oracle_id": "bd7454f3-57bc-44f4-bd58-54e883c699fd",
+    "name": "Stolen Vitality",
+    "mana_cost": "{1}{R}",
+    "cmc": 2.0,
+    "type_line": "Instant",
+    "oracle_text": (
+        "Target creature gets +3/+1 until end of turn. If it's your turn, that creature gains trample "
+        "until end of turn. Otherwise, it gains first strike until end of turn. "
+        "(A creature with trample can deal excess combat damage to the player or planeswalker it's attacking. "
+        "A creature with first strike deals combat damage before creatures without first strike.)"
+    ),
+    "power": None,
+    "toughness": None,
+    "loyalty": None,
+    "defense": None,
+    "colors": ["R"],
+    "color_identity": ["R"],
+    "keywords": [],
+    "produced_mana": [],
+    "layout": "normal",
+    "released_at": "2022-01-28",
+    "faces": [],
+    "legalities": {
+        "alchemy": "not_legal", "brawl": "legal", "commander": "legal", "competitivebrawl": "legal",
+        "duel": "legal", "future": "not_legal", "gladiator": "legal", "historic": "legal",
+        "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+        "pauper": "legal", "paupercommander": "legal", "penny": "not_legal", "pioneer": "legal",
+        "predh": "not_legal", "premodern": "not_legal", "standard": "not_legal", "standardbrawl": "not_legal",
+        "timeless": "legal", "tlr": "legal", "vintage": "legal",
+    },
+}
+
+
 class SpellMasteryKeywordAppendTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -247,6 +313,7 @@ class SpellMasteryKeywordAppendTests(InheritedNativeFixture, unittest.TestCase):
         extra = Path(cls.temporary.name) / "spell-mastery-keyword-append-cards.json"
         extra.write_text(json.dumps({"schema_version": 1, "cards": [
             _KYTHEONS_TACTICS_CARD, _BREAK_OF_DAY_CARD, _EFFLORESCENCE_CARD,
+            _VIOLENT_URGE_CARD, _STOLEN_VITALITY_CARD,
         ]}), encoding="utf-8")
         path = Path(cls.temporary.name) / "spell-mastery-keyword.sqlite3"
         build_fixture_database([
@@ -400,5 +467,85 @@ class SpellMasteryKeywordAppendTests(InheritedNativeFixture, unittest.TestCase):
                 game = self.replay(game, load=True)
                 self.until(game, lambda match: match.state.active_player == "B")
                 self.assertEqual((4, 4), self.stats(game, target))
+                self.assertFalse(self.keywords(game, target))
+                self.replay(game, load=True)
+
+    def test_violent_urge_and_stolen_vitality_compile_with_exact_conditions_and_reject_variants(self):
+        from quorune.rules.ferocious_keyword_append import (
+            DELIRIUM_KEYWORD_TEMPLATE, TURN_CHOICE_KEYWORD_TEMPLATE,
+            controller_turn_condition, delirium_condition,
+        )
+
+        violent_urge = self.db.lookup("Violent Urge")
+        ir = compile_oracle_card(violent_urge, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(DELIRIUM_KEYWORD_TEMPLATE, node.template_id)
+        self.assertEqual(1, node.target_schema["count"])
+        self.assertEqual(delirium_condition().to_dict(), node.effects[2]["condition"])
+        self.assertEqual(["Double Strike"], [c["keyword"] for c in node.effects[2]["effects"]])
+        self.assertTrue(compile_oracle_card(
+            replace(violent_urge, oracle_text=violent_urge.oracle_text.replace("four or more", "five or more")),
+            capability_registry=self.registry, capability_profile="commander_review",
+        ).material_residuals)
+
+        stolen = self.db.lookup("Stolen Vitality")
+        ir = compile_oracle_card(stolen, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(TURN_CHOICE_KEYWORD_TEMPLATE, node.template_id)
+        self.assertEqual(1, node.target_schema["count"])
+        self.assertEqual((3, 1), (node.effects[0]["power"], node.effects[0]["toughness"]))
+        self.assertEqual(controller_turn_condition().to_dict(), node.effects[1]["condition"])
+        self.assertEqual(["Trample"], [c["keyword"] for c in node.effects[1]["effects"]])
+        self.assertEqual(["First Strike"], [c["keyword"] for c in node.effects[1]["otherwise_effects"]])
+        self.assertTrue(compile_oracle_card(
+            replace(stolen, oracle_text=stolen.oracle_text.replace("+3/+1", "+2/+1")),
+            capability_registry=self.registry, capability_profile="commander_review",
+        ).material_residuals)
+
+    def test_violent_urge_grants_double_strike_only_with_delirium(self):
+        gy_cards = ("Unsummon", "Kytheon's Tactics", "Grizzly Bears", "Generic Bound Plains")
+        for count in (3, 4):
+            with self.subTest(gy_type_count=count):
+                game = self.session(7021980 + count)
+                spell = self.add(game.engine, "Violent Urge", zone="hand")
+                target = self.add(game.engine, "Grizzly Bears", ref="delirium-target")
+                for idx, name in enumerate(gy_cards[:count]):
+                    self.add(game.engine, name, zone="graveyard", ref=f"delirium-gy-{idx}")
+                self.assert_closed(game, spell)
+                scenario.prepare_checkpoint(self, game, mana={"R": 1})
+                self.cast_for(game, "A", spell, (target.ref,))
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual((3, 2), self.stats(game, target))
+                expected = {"first strike", "double strike"} if count >= 4 else {"first strike"}
+                self.assertEqual(expected, self.keywords(game, target))
+                game = self.replay(game, load=True)
+                self.until(game, lambda match: match.state.active_player == "B")
+                self.assertEqual((2, 2), self.stats(game, target))
+                self.assertFalse(self.keywords(game, target))
+                self.replay(game, load=True)
+
+    def test_stolen_vitality_branches_on_controller_turn(self):
+        for own_turn in (True, False):
+            with self.subTest(own_turn=own_turn):
+                game = self.session(7021990 + own_turn)
+                spell = self.add(game.engine, "Stolen Vitality", zone="hand")
+                target = self.add(game.engine, "Grizzly Bears", ref="vitality-target")
+                self.assert_closed(game, spell)
+                if own_turn:
+                    scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 1})
+                else:
+                    game.state.players["A"].mana_pool.update({"C": 1, "R": 1})
+                    scenario.prepare_checkpoint(self, game, actor="B", active="B")
+                self.cast_for(game, "A", spell, (target.ref,))
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual((5, 3), self.stats(game, target))
+                expected = {"trample"} if own_turn else {"first strike"}
+                self.assertEqual(expected, self.keywords(game, target))
+                game = self.replay(game, load=True)
+                turn = game.state.turn_sequence
+                self.until(game, lambda match: match.state.turn_sequence > turn)
+                self.assertEqual((2, 2), self.stats(game, target))
                 self.assertFalse(self.keywords(game, target))
                 self.replay(game, load=True)

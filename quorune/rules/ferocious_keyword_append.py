@@ -5,7 +5,12 @@ from collections.abc import Mapping
 from ..continuous_conditions import FixedPublicStateConditionKind, FixedPublicStateConditionSpec, FixedPublicStateFact
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap, thaw_value
-from ..resolution_conditions import RESOLUTION_CONDITION_CAPABILITY, RESOLUTION_CONDITION_MECHANIC, RESOLUTION_CONDITION_OPERATION
+from ..resolution_conditions import (
+    RESOLUTION_ALTERNATIVE_SCHEMA_VERSION,
+    RESOLUTION_CONDITION_CAPABILITY,
+    RESOLUTION_CONDITION_MECHANIC,
+    RESOLUTION_CONDITION_OPERATION,
+)
 from ..target_numeric import TargetNumericCharacteristic, TargetNumericCharacteristicSpec, TargetNumericComparison
 
 
@@ -14,6 +19,8 @@ FEROCIOUS_KEYWORD_TEMPLATE = "ferocious-same-target-keywords-v1"
 SPELL_MASTERY_KEYWORD_TEMPLATE = "spell-mastery-controlled-creatures-keyword-v1"
 FATEFUL_HOUR_KEYWORD_TEMPLATE = "fateful-hour-controlled-creatures-keyword-v1"
 INFUSION_KEYWORD_TEMPLATE = "infusion-same-target-counters-keywords-v1"
+DELIRIUM_KEYWORD_TEMPLATE = "delirium-same-target-keyword-v1"
+TURN_CHOICE_KEYWORD_TEMPLATE = "turn-choice-same-target-keywords-v1"
 _CHARACTERISTIC_MECHANICS = ("cr-611-continuous-effects", "cr-115-targets")
 _CONTROLLED_CREATURES_PREDICATE = FrozenMap(
     ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), controller="$controller").to_dict()
@@ -37,6 +44,19 @@ def infusion_life_gained_condition():
         fact=FixedPublicStateFact.CONTROLLER_LIFE_GAINED_THIS_TURN,
         schema_version=4,
     )
+
+
+def delirium_condition():
+    return FixedPublicStateConditionSpec(
+        FixedPublicStateConditionKind.PUBLIC_FACT_AT_LEAST,
+        amount=4,
+        fact=FixedPublicStateFact.CONTROLLER_GRAVEYARD_DISTINCT_CARD_TYPES,
+        schema_version=4,
+    )
+
+
+def controller_turn_condition():
+    return FixedPublicStateConditionSpec(FixedPublicStateConditionKind.CONTROLLER_TURN)
 
 
 def spell_mastery_condition():
@@ -269,11 +289,82 @@ def _infusion_keyword_append_capabilities(*, effects, target_schema, mechanic_id
     )
 
 
+def _delirium_keyword_append_capabilities(*, effects, target_schema, mechanic_ids, cost_schema=None):
+    required_mechanics = {
+        RESOLUTION_CONDITION_MECHANIC, *_CHARACTERISTIC_MECHANICS,
+        "first-strike", "double-strike",
+    }
+    if (
+        len(effects) != 3 or FrozenMap(target_schema or {}) != _TARGET
+        or cost_schema is not None or not required_mechanics.issubset(mechanic_ids)
+    ):
+        return ()
+    pump, first_strike, wrapper = effects
+    expected_pump = {"op": "modify_stats_until_end_of_turn", "card": "$target.0", "power": 1, "toughness": 0}
+    expected_wrapper = {
+        "op": RESOLUTION_CONDITION_OPERATION, "player": "$controller",
+        "condition": delirium_condition().to_dict(), "effects": [_keyword("Double Strike")],
+        "mechanic_ids": [*_CHARACTERISTIC_MECHANICS, "double-strike"],
+        "prefix_mechanic_ids": [*_CHARACTERISTIC_MECHANICS, "first-strike"],
+    }
+    if (
+        FrozenMap(pump) != FrozenMap(expected_pump)
+        or FrozenMap(first_strike) != FrozenMap(_keyword("First Strike"))
+        or FrozenMap(wrapper) != FrozenMap(expected_wrapper)
+    ):
+        return ()
+    return (
+        FEROCIOUS_KEYWORD_CAPABILITY, RESOLUTION_CONDITION_CAPABILITY,
+        "continuous.resolution.fixed_characteristics_until_end_of_turn",
+        "target.revalidate_resolution",
+        "combat.damage.participation.strike_steps",
+    )
+
+
+def _turn_choice_keyword_append_capabilities(*, effects, target_schema, mechanic_ids, cost_schema=None):
+    required_mechanics = {
+        RESOLUTION_CONDITION_MECHANIC, *_CHARACTERISTIC_MECHANICS,
+        "trample", "first-strike",
+    }
+    if (
+        len(effects) != 2 or FrozenMap(target_schema or {}) != _TARGET
+        or cost_schema is not None or not required_mechanics.issubset(mechanic_ids)
+    ):
+        return ()
+    pump, wrapper = effects
+    expected_pump = {"op": "modify_stats_until_end_of_turn", "card": "$target.0", "power": 3, "toughness": 1}
+    expected_wrapper = {
+        "op": RESOLUTION_CONDITION_OPERATION,
+        "schema_version": RESOLUTION_ALTERNATIVE_SCHEMA_VERSION,
+        "player": "$controller",
+        "condition": controller_turn_condition().to_dict(),
+        "effects": [_keyword("Trample")],
+        "mechanic_ids": [*_CHARACTERISTIC_MECHANICS, "trample"],
+        "otherwise_effects": [_keyword("First Strike")],
+        "otherwise_mechanic_ids": [*_CHARACTERISTIC_MECHANICS, "first-strike"],
+        "prefix_mechanic_ids": list(_CHARACTERISTIC_MECHANICS),
+    }
+    if (
+        FrozenMap(pump) != FrozenMap(expected_pump)
+        or FrozenMap(wrapper) != FrozenMap(expected_wrapper)
+    ):
+        return ()
+    return (
+        FEROCIOUS_KEYWORD_CAPABILITY, RESOLUTION_CONDITION_CAPABILITY,
+        "continuous.resolution.fixed_characteristics_until_end_of_turn",
+        "target.revalidate_resolution",
+        "combat.damage.assignment.trample",
+        "combat.damage.participation.strike_steps",
+    )
+
+
 def ferocious_keyword_append_capabilities(*, effects, target_schema, mechanic_ids, cost_schema=None):
     for helper in (
         _spell_mastery_keyword_append_capabilities,
         _fateful_hour_keyword_append_capabilities,
         _infusion_keyword_append_capabilities,
+        _delirium_keyword_append_capabilities,
+        _turn_choice_keyword_append_capabilities,
     ):
         matched = helper(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids, cost_schema=cost_schema,
@@ -345,8 +436,57 @@ def _uses_infusion_keyword_append(effects):
     )
 
 
+def _uses_delirium_keyword_append(effects):
+    if len(effects) != 3:
+        return False
+    pump, first_strike, wrapper = effects
+    if (
+        not isinstance(pump, Mapping)
+        or pump.get("op") != "modify_stats_until_end_of_turn"
+        or FrozenMap(first_strike) != FrozenMap(_keyword("First Strike"))
+        or not isinstance(wrapper, Mapping)
+        or wrapper.get("op") != RESOLUTION_CONDITION_OPERATION
+        or "schema_version" in wrapper
+    ):
+        return False
+    children = wrapper.get("effects")
+    return (
+        isinstance(children, (list, tuple)) and len(children) == 1
+        and isinstance(children[0], Mapping)
+        and FrozenMap(children[0]) == FrozenMap(_keyword("Double Strike"))
+    )
+
+
+def _uses_turn_choice_keyword_append(effects):
+    if len(effects) != 2:
+        return False
+    pump, wrapper = effects
+    if (
+        not isinstance(pump, Mapping)
+        or pump.get("op") != "modify_stats_until_end_of_turn"
+        or not isinstance(wrapper, Mapping)
+        or wrapper.get("op") != RESOLUTION_CONDITION_OPERATION
+        or wrapper.get("schema_version") != RESOLUTION_ALTERNATIVE_SCHEMA_VERSION
+    ):
+        return False
+    children = wrapper.get("effects")
+    otherwise = wrapper.get("otherwise_effects")
+    return (
+        isinstance(children, (list, tuple)) and len(children) == 1
+        and isinstance(otherwise, (list, tuple)) and len(otherwise) == 1
+        and isinstance(children[0], Mapping) and isinstance(otherwise[0], Mapping)
+        and FrozenMap(children[0]) == FrozenMap(_keyword("Trample"))
+        and FrozenMap(otherwise[0]) == FrozenMap(_keyword("First Strike"))
+    )
+
+
 def uses_ferocious_keyword_append(effects):
-    if _uses_spell_mastery_keyword_append(effects) or _uses_infusion_keyword_append(effects):
+    if (
+        _uses_spell_mastery_keyword_append(effects)
+        or _uses_infusion_keyword_append(effects)
+        or _uses_delirium_keyword_append(effects)
+        or _uses_turn_choice_keyword_append(effects)
+    ):
         return True
     if len(effects) != 2 or FrozenMap(effects[0]) != FrozenMap(_keyword("Double Strike")):
         return False
@@ -365,6 +505,8 @@ _ALLOWED_TEMPLATES = (
     SPELL_MASTERY_KEYWORD_TEMPLATE,
     FATEFUL_HOUR_KEYWORD_TEMPLATE,
     INFUSION_KEYWORD_TEMPLATE,
+    DELIRIUM_KEYWORD_TEMPLATE,
+    TURN_CHOICE_KEYWORD_TEMPLATE,
 )
 
 
