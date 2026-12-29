@@ -1,4 +1,4 @@
-"""Printed results that remove defender from the creature that blocked."""
+"""Bound trigger results for the source as an attacker or blocker."""
 
 from ..creature_subtypes import canonical_creature_subtype
 from ..source_block_defender_model import SOURCE_BLOCK_DEFENDER_MECHANIC, SourceBlockDefenderSpec
@@ -13,6 +13,11 @@ _SUBTYPES_AND_LOSS = re.compile(
 
 
 def source_block_defender_result(binding, body: str):
+    if binding.event.value == "land.enter":
+        from .source_block_pairs import optional_landfall_block_pair_result
+
+        pair = optional_landfall_block_pair_result(binding, body)
+        return (pair, False) if pair is not None else None
     if (
         binding.event.value != "creature.blocks"
         or binding.variant != "this_creature_blocks"

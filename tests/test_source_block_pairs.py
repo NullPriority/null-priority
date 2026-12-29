@@ -12,7 +12,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
+from common import ROOT, packet_without_decision_capability
+from inherited_composition_fixture import InheritedNativeFixture
+from quorune.preflight import card_semantic_status
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash as reject_unchanged
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -453,3 +456,408 @@ class SourceBlockPairTests(unittest.TestCase):
         method = 'test_source_blink_before_or_after_resolution_does_not_follow_the_returned_source'
         with patch('quorune.rules.source_block_pairs.pair_identity_matches', side_effect=lambda identity,card: identity.object_id == card.object_id):
             with self.assertRaises(AssertionError):getattr(type(self)(method), method)()
+
+
+_LANDFALL_PAIR_FIXTURE = {
+    "schema_version": 1,
+    "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+    "cards": [{
+        "oracle_id": "661a99ef-8d5b-4aac-98f6-52b17a8ecf52",
+        "name": "Turntimber Basilisk", "mana_cost": "{1}{G}{G}", "cmc": 3.0, "type_line": "Creature — Basilisk",
+        "oracle_text": (
+            "Deathtouch (Any amount of damage this deals to a creature is enough to destroy "
+            "it.)\nLandfall — Whenever a land you control enters, you may have target creature block this "
+            "creature this turn if able."
+        ),
+        "power": "2", "toughness": "1", "loyalty": None, "defense": None,
+        "layout": "normal", "released_at": "2019-11-07", "faces": [],
+        "colors": ["G"], "color_identity": ["G"], "keywords": ["Deathtouch", "Landfall"], "produced_mana": [],
+        "legalities": {
+            "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal",
+            "competitivebrawl": "not_legal", "duel": "legal", "future": "not_legal",
+            "gladiator": "not_legal", "historic": "not_legal", "legacy": "legal",
+            "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+            "pauper": "not_legal", "paupercommander": "not_legal", "penny": "legal",
+            "pioneer": "not_legal", "predh": "legal", "premodern": "not_legal",
+            "standard": "not_legal", "standardbrawl": "not_legal", "timeless": "not_legal",
+            "tlr": "legal", "vintage": "legal",
+        },
+    }],
+    "rulings": [
+        {
+            "oracle_id": "661a99ef-8d5b-4aac-98f6-52b17a8ecf52",
+            "published_at": "2009-10-01", "source": "wotc",
+            "comment": (
+                "Deciding to have the targeted creature block doesn't force you to attack with Turntimber "
+                "Basilisk that turn. If Turntimber Basilisk doesn't attack, the targeted creature is free to "
+                "block whichever creature its controller chooses, or block no creatures at all."
+            ),
+        },
+        {
+            "oracle_id": "661a99ef-8d5b-4aac-98f6-52b17a8ecf52",
+            "published_at": "2009-10-01", "source": "wotc",
+            "comment": (
+                "If Turntimber Basilisk's landfall ability triggers multiple times during the same turn, you "
+                "can have multiple creatures block it that turn if able."
+            ),
+        },
+        {
+            "oracle_id": "661a99ef-8d5b-4aac-98f6-52b17a8ecf52",
+            "published_at": "2009-10-01", "source": "wotc",
+            "comment": (
+                "If you choose to have the targeted creature block but that creature isn't able to block "
+                "Turntimber Basilisk (for example, because the targeted creature can block only creatures "
+                "with flying), the requirement to block does nothing. The targeted creature is free to block "
+                "whichever creature its controller chooses, or block no creatures at all."
+            ),
+        },
+        {
+            "oracle_id": "661a99ef-8d5b-4aac-98f6-52b17a8ecf52",
+            "published_at": "2009-10-01", "source": "wotc",
+            "comment": (
+                "Tapped creatures, creatures that can't block as the result of an effect, creatures with "
+                "unpaid costs to block (such as those from War Cadence), and creatures that aren't "
+                "controlled by the defending player are exempt from effects that would require them to "
+                "block. Such creatures can be targeted by Turntimber Basilisk's landfall ability, but the "
+                "requirement to block does nothing."
+            ),
+        },
+        {
+            "oracle_id": "661a99ef-8d5b-4aac-98f6-52b17a8ecf52",
+            "published_at": "2009-10-01", "source": "wotc",
+            "comment": (
+                "You decide whether to have the targeted creature block Turntimber Basilisk this turn if "
+                "able at the time the landfall ability resolves, not at the time Turntimber Basilisk attacks."
+            ),
+        },
+        {
+            "oracle_id": "661a99ef-8d5b-4aac-98f6-52b17a8ecf52",
+            "published_at": "2024-11-08", "source": "wotc",
+            "comment": (
+                "A landfall ability doesn't trigger if a permanent already on the battlefield becomes a land."
+            ),
+        },
+        {
+            "oracle_id": "661a99ef-8d5b-4aac-98f6-52b17a8ecf52",
+            "published_at": "2024-11-08", "source": "wotc",
+            "comment": (
+                "A landfall ability triggers whenever a land you control enters for any reason. It triggers "
+                "whenever you play a land, as well as whenever a spell or ability puts a land onto the "
+                "battlefield under your control."
+            ),
+        },
+        {
+            "oracle_id": "661a99ef-8d5b-4aac-98f6-52b17a8ecf52",
+            "published_at": "2024-11-08", "source": "wotc",
+            "comment": (
+                "Whenever a land you control enters, each landfall ability of the permanents you control "
+                "will trigger. You can put them \u00a0\u00a0on the stack in any order. The last ability you put on the "
+                "stack will be the first one to resolve (As a result, you can have those abilities resolve "
+                "in the order of your choosing.)."
+            ),
+        },
+    ],
+}
+
+
+class LandfallSourceBlockPairTests(InheritedNativeFixture, unittest.TestCase):
+    scene = SourceBlockPairTests.scene
+    pairs = SourceBlockPairTests.pairs
+    attack = SourceBlockPairTests.attack
+    blockers = SourceBlockPairTests.blockers
+    block = SourceBlockPairTests.block
+    advance = InheritedNativeFixture.until
+
+    @classmethod
+    def setUpClass(cls):
+        from fixture_db_support import write_fixture_card_subset
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        root = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        shared = json.loads((fixtures / "shared-card-records.json").read_bytes())["cards"]
+        support = [shared[n] for n in (
+            "Plains", "Rampant Growth", "Icy Manipulator", "Pacifism", "Song of the Dryads", "Wind Drake",
+        )]
+        support.append({
+            **shared["Pacifism"], "name": "Block Cost Rule", "oracle_id": "fixture:landfall-block-cost",
+            "type_line": "Enchantment", "keywords": [],
+            "oracle_text": "Creatures can't block unless their controller pays {1} for each of those creatures.",
+        })
+        flyer = write_fixture_card_subset(fixtures, root, "activated-source-damage-pairs.json", ["Stormcloud Djinn"])
+        extra = root / "landfall-blocking.json"
+        extra.write_text(json.dumps({
+            **_LANDFALL_PAIR_FIXTURE, "cards": [*_LANDFALL_PAIR_FIXTURE["cards"], *support],
+        }), encoding="utf-8")
+        path = root / "landfall-blocking.sqlite3"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json",
+                                fixtures / "source-specific-blocking-cards.json", extra, flyer], path)
+        finish_bound_native_database(cls, path, deck_name="Optional landfall blocking")
+
+    def test_landfall_keeps_a_mandatory_creature_target_and_one_optional_required_pair(self):
+        from types import SimpleNamespace
+        from quorune.compiler.source_block_defender import source_block_defender_result
+
+        game = self.session(756300)
+        source = self.add(game.engine, "Turntimber Basilisk")
+        card = self.db.by_oracle_id(source.oracle_id)
+        self.assertEqual("661a99ef-8d5b-4aac-98f6-52b17a8ecf52", card.oracle_id)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertFalse(ir.material_residuals)
+        node, = (node for node in ir.faces[0].nodes if node.event == "land.enter")
+        self.assertEqual(node.text, card.oracle_text[node.span.start:node.span.end])
+        self.assertEqual({"field": "controller", "op": "eq", "value": "$source.controller"}, node.event_condition)
+        self.assertEqual((1, ["creature"]), (node.target_schema["count"], node.target_schema["types_any"]))
+        wrapper, = node.effects
+        self.assertEqual(("offer_optional_effect", "$controller"), (wrapper["op"], wrapper["player"]))
+        child, = wrapper["effects"]
+        self.assertEqual({"op": "grant_declaration_restriction_until_end_of_turn", "card": "$target.0",
+                          "restriction": {"kind": "source_block_pair", "schema_version": 2, "required": True}}, child)
+        self.assert_closed(game, source)
+        status = card_semantic_status(card, game.engine.semantics, db=self.db, **options)
+        self.assertEqual("fully_playable", status["status"], status["unresolved"])
+        program, = (p for p in game.engine.semantics.programs_for_oracle(card.oracle_id) if p.event == "land.enter")
+        self.assertIn("effect.choice.optional_fixed", program.capability_dependencies)
+        self.assertIn(CAPABILITY, program.capability_dependencies)
+        deps = tuple(dep for dep in program.capability_dependencies if dep != CAPABILITY)
+        changed = replace(program, capability_dependencies=deps,
+                          capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+        denied = bind_semantic_program_runtime(changed, capability_registry=self.registry, profile="commander_review")
+        self.assertFalse(denied["strict"])
+        self.assertIn("capability:undeclared_runtime_dependency:" + CAPABILITY, denied["blockers"])
+        for old, new in (("a land you control", "a land an opponent controls"),
+                         ("block this creature", "block it"), ("block this creature", "block equipped creature"),
+                         ("this turn if able", "next turn if able"), ("target creature", "up to one target creature")):
+            changed = replace(card, oracle_text=card.oracle_text.replace(old, new))
+            self.assertTrue(compile_oracle_card(changed, **options).material_residuals, new)
+        pronoun = "you may have target creature block it this turn if able."
+        for event, variant in (("permanent.enter.self", "source_enters"), ("creature.attacks", "equipped_attacks")):
+            binding = SimpleNamespace(event=SimpleNamespace(value=event), variant=variant,
+                                      active_zone="battlefield", body=pronoun)
+            self.assertIsNone(source_block_defender_result(binding, pronoun))
+
+    def play_land(self, game, land, seat="A"):
+        self.priority(game, seat)
+        actions = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = (r for r in actions if r.get("card") == land.ref and r["action"] == "play_land")
+        scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": offer["id"]})
+        self.assertEqual("battlefield", game.state.cards[land.object_id].zone)
+
+    def decide(self, game, *, apply=True):
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+        command = {"action_id": "choose", "choice": "apply" if apply else "decline"}
+        reject_unchanged(self, game, "pilot:B", command)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertIsNone(self.resolve(game))
+
+    def test_played_land_requires_the_announced_blocker_against_the_source_and_deathtouch_kills_it(self):
+        game, source, chosen, free, other = self.scene("Turntimber Basilisk", 756301, zone="hand")
+        land = self.add(game.engine, "Forest", zone="hand", ref="played-forest")
+        haste = self.add(game.engine, "Expedite", zone="hand")
+        hidden = self.add(game.engine, "Generic Bound Growth", seat="C", zone="hand", ref="private-growth")
+        for i in range(4):
+            self.add(game.engine, "Forest", ref=f"green-{i}")
+        self.add(game.engine, "Mountain")
+        self.add(game.engine, "Mountain", ref="spare-mountain")
+        scenario.prepare_checkpoint(self, game, source)
+        self.cast_for(game, "A", source)
+        self.assertIsNone(self.resolve(game))
+        self.cast_for(game, "A", haste, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.play_land(game, land)
+        self.assertEqual(("semantic.target", ["pilot:A"]), (game.state.pending_decision.kind, game.pending_principals()))
+        for refs in ([], [land.ref], [chosen.ref, free.ref]):
+            reject_unchanged(self, game, "pilot:A", {"action_id": "choose", "targets": refs})
+        game = self.replay(game, load=True)
+        self.target(game, "A", [chosen.ref])
+        self.assertEqual([chosen.ref], game.state.stack[-1].targets)
+        self.assertFalse(self.pairs(game))
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertFalse(self.pairs(game))
+        for seat in "ABCD":
+            packet = packet_without_decision_capability(game.packet("pilot:" + seat, full=True))
+            self.assertEqual(seat == "C", hidden.ref in json.dumps(packet))
+        game = self.replay(game, load=True)
+        self.decide(game)
+        pair, = self.pairs(game)
+        self.assertTrue(pair.required)
+        self.assertEqual((source.object_id, chosen.object_id), (pair.attacker.object_id, pair.blocker.object_id))
+        self.attack(game, {source.ref: "B", other.ref: "B"})
+        self.blockers(game)
+        self.block(game, {}, valid=False)
+        self.block(game, {chosen.ref: [other.ref], free.ref: [source.ref]}, valid=False)
+        self.block(game, {chosen.ref: [source.ref]})
+        self.advance(game, lambda s: s.state.phase == "postcombat_main")
+        self.assertEqual(["graveyard", "graveyard", "battlefield"],
+                         [game.state.cards[c.object_id].zone for c in (chosen, source, free)])
+        self.replay(game, load=True)
+
+    def test_spell_arrival_adds_a_second_required_blocker_without_erasing_the_first(self):
+        game, source, first, second, _ = self.scene("Turntimber Basilisk", 756302)
+        land = self.add(game.engine, "Forest", zone="hand", ref="played-forest")
+        self.add(game.engine, "Forest", ref="starting-forest")
+        growth = self.add(game.engine, "Rampant Growth", zone="hand")
+        found = self.add(game.engine, "Plains", zone="library", ref="searched-plains")
+        scenario.prepare_checkpoint(self, game, source, growth)
+        self.play_land(game, land)
+        self.target(game, "A", [first.ref])
+        self.decide(game)
+        self.cast_for(game, "A", growth)
+        self.assertEqual("semantic.search", self.resolve(game).kind)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "search_cards": [found.ref]})
+        self.assertTrue(game.state.cards[found.object_id].tapped)
+        self.target(game, "A", [second.ref])
+        self.decide(game)
+        self.assertEqual({first.object_id, second.object_id}, {r.blocker.object_id for r in self.pairs(game)})
+        game = self.replay(game, load=True)
+        self.attack(game, {source.ref: "B"})
+        self.blockers(game)
+        self.block(game, {first.ref: [source.ref]}, valid=False)
+        self.block(game, {first.ref: [source.ref], second.ref: [source.ref]})
+        self.replay(game, load=True)
+
+    def test_decline_inability_and_not_attacking_leave_the_defender_free_and_expire(self):
+        cases = ("decline", "stay home", "already tapped", "retap", "pacified", "flying only", "foreign", "cost")
+        for i, case in enumerate(cases):
+            with self.subTest(case=case):
+                game, source, chosen, _, other = self.scene("Turntimber Basilisk", 756310 + i)
+                land = self.add(game.engine, "Forest", zone="hand")
+                if case == "already tapped":
+                    chosen.tapped = True
+                if case == "retap":
+                    device = self.add(game.engine, "Icy Manipulator")
+                if case == "pacified":
+                    answer = self.add(game.engine, "Pacifism", zone="hand")
+                    self.add(game.engine, "Plains")
+                if case == "flying only":
+                    chosen = self.add(game.engine, "Stormcloud Djinn", seat="B")
+                    other = self.add(game.engine, "Wind Drake")
+                    other.acquired_control_turn_count = -1
+                if case == "foreign":
+                    chosen = self.add(game.engine, "Grizzly Bears", seat="C")
+                if case == "cost":
+                    price = self.add(game.engine, "Block Cost Rule")
+                    self.assert_closed(game, price)
+                    self.add(game.engine, "Plains", seat="B")
+                scenario.prepare_checkpoint(self, game, source)
+                self.play_land(game, land)
+                self.target(game, "A", [chosen.ref])
+                self.decide(game, apply=case != "decline")
+                self.assertEqual(0 if case == "decline" else 1, len(self.pairs(game)))
+                if case == "retap":
+                    self.priority(game, "A")
+                    rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                    ability, = (row for row in rows if row["id"].startswith(f"activate:{device.ref}:"))
+                    scenario.accepted_action(self, game.act, "pilot:A",
+                        {"action_id": ability["id"], "targets": [chosen.ref], "pay": "auto"})
+                    self.assertIsNone(self.resolve(game))
+                    self.assertTrue(game.state.cards[chosen.object_id].tapped)
+                if case == "pacified":
+                    self.cast_for(game, "A", answer, [chosen.ref])
+                    self.assertIsNone(self.resolve(game))
+                attacks = {other.ref: "B"}
+                if case != "stay home":
+                    attacks[source.ref] = "B"
+                self.attack(game, attacks)
+                self.blockers(game)
+                if case in ("already tapped", "retap", "pacified", "foreign", "flying only"):
+                    self.block(game, {chosen.ref: [source.ref]}, valid=False)
+                free = case in ("stay home", "decline", "flying only")
+                self.block(game, {chosen.ref: [other.ref]} if free else {})
+                if case == "stay home":
+                    turn = game.state.turn_sequence
+                    self.advance(game, lambda current: current.state.turn_sequence > turn)
+                    self.assertFalse(self.pairs(game))
+                self.replay(game, load=True)
+
+    def test_blink_cannot_transfer_the_requirement_to_the_returned_attacker_or_blocker(self):
+        for i, role in enumerate(("target in response", "blocker", "source")):
+            with self.subTest(role=role):
+                game, source, chosen, _, other = self.scene("Turntimber Basilisk", 756330 + i)
+                land = self.add(game.engine, "Forest", zone="hand")
+                changed, seat = (source, "A") if role == "source" else (chosen, "B")
+                original = changed.logical_object_id
+                blink = self.add(game.engine, "Cloudshift", seat=seat, zone="hand")
+                self.add(game.engine, "Plains", seat=seat)
+                if role == "source":
+                    haste = self.add(game.engine, "Expedite", zone="hand")
+                    self.add(game.engine, "Mountain")
+                scenario.prepare_checkpoint(self, game, source, blink)
+                self.play_land(game, land)
+                self.target(game, "A", [chosen.ref])
+                if role != "target in response":
+                    self.decide(game)
+                self.cast_for(game, seat, blink, [changed.ref])
+                self.assertIsNone(self.resolve(game))
+                self.assertNotEqual(original, game.state.cards[changed.object_id].logical_object_id)
+                if role == "target in response":
+                    self.assertFalse(self.pairs(game))
+                else:
+                    pair, = self.pairs(game)
+                    identity = pair.attacker if role == "source" else pair.blocker
+                    self.assertEqual(original, identity.logical_object_id)
+                if role == "source":
+                    self.cast_for(game, "A", haste, [game.state.cards[source.object_id].ref])
+                    self.assertIsNone(self.resolve(game))
+                game = self.replay(game, load=True)
+                self.attack(game, {source.ref: "B", other.ref: "B"})
+                self.blockers(game)
+                self.block(game, {chosen.ref: [other.ref]})
+                self.replay(game, load=True)
+
+    def test_an_opponents_land_and_an_existing_permanent_becoming_a_land_do_not_trigger(self):
+        game, source, _, _, _ = self.scene("Turntimber Basilisk", 756340)
+        land = self.add(game.engine, "Forest", seat="B", zone="hand")
+        self.prepare(game, actor="B", active="B")
+        game.state.current_turn = replace(game.state.current_turn, player="B")
+        game.state.last_normal_turn_player = "B"
+        self.checkpoint(game)
+        self.play_land(game, land, seat="B")
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.assertIsNone(self.resolve(game))
+        self.replay(game, load=True)
+
+        game, source, _, _, other = self.scene("Turntimber Basilisk", 756341)
+        change = self.add(game.engine, "Song of the Dryads", zone="hand")
+        for i in range(3):
+            self.add(game.engine, "Forest", ref=f"forest-{i}")
+        scenario.prepare_checkpoint(self, game, source, change)
+        self.cast_for(game, "A", change, [other.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertIn("Land", game.engine._effective_card_data(game.state.cards[other.object_id])["type_line"])
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.assertFalse(self.pairs(game))
+        self.replay(game, load=True)
+
+    def test_two_landfall_sources_are_ordered_then_targeted_and_resolve_in_reverse_order(self):
+        game, source, first, second, _ = self.scene("Turntimber Basilisk", 756342)
+        another = self.add(game.engine, "Turntimber Basilisk", ref="second-basilisk")
+        land = self.add(game.engine, "Forest", zone="hand")
+        scenario.prepare_checkpoint(self, game, source, another)
+        self.play_land(game, land)
+        decision = game.state.pending_decision
+        self.assertEqual(("trigger.order", ["A"]), (decision.kind, decision.actors))
+        refs = [row["id"] for row in reversed(decision.payload_by_actor["A"]["triggers"])]
+        self.assertEqual(2, len(refs))
+        command = {"action_id": "order", "triggers": refs}
+        reject_unchanged(self, game, "pilot:B", command)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.target(game, "A", [first.ref])
+        self.target(game, "A", [second.ref])
+        self.assertEqual(refs, [item.ref for item in game.state.stack])
+        bottom, top = game.state.stack
+        self.assertEqual({source.object_id, another.object_id}, {bottom.source_object_id, top.source_object_id})
+        self.assertEqual({first.ref, second.ref}, {bottom.targets[0], top.targets[0]})
+        game = self.replay(game, load=True)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "apply"})
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        pair, = self.pairs(game)
+        expected = first if top.targets == [first.ref] else second
+        self.assertEqual((top.source_object_id, expected.object_id), (pair.attacker.object_id, pair.blocker.object_id))
+        self.decide(game, apply=False)
+        self.assertEqual([pair], self.pairs(game))
+        self.replay(game, load=True)
