@@ -515,11 +515,16 @@ class ConvergeTokenRuntimeTests(unittest.TestCase):
     def test_whole_spell_binds_the_token_definition_and_only_the_paid_color_quantity(self):
         from quorune.card_programs.binding import bind_semantic_program_runtime
 
-        for index, name in enumerate(('Unified Front', 'Sweep the Skies')):
+        for index, (name, oracle_id) in enumerate((
+            ('Unified Front', '1f514b02-7827-4087-a6b7-bd6a3f520a64'),
+            ('Sweep the Skies', '7596fe49-c9cf-4415-ac1b-156cbbf9604e'),
+        )):
             with self.subTest(name=name):
                 game = self.session(732200 + index)
                 spell = self.add(game.engine, name, zone='hand')
-                card = self.db.lookup(name, fuzzy=False)
+                self.assertEqual(oracle_id, spell.oracle_id)
+                card = self.db.by_oracle_id(spell.oracle_id)
+                self.assertEqual(name, card.name)
                 ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile='commander_review')
                 self.assertEqual('exact', ir.status, ir.material_residuals)
                 self.assertFalse(ir.material_residuals)
@@ -540,6 +545,8 @@ class ConvergeTokenRuntimeTests(unittest.TestCase):
                 self.assertEqual(('create_token', '$controller'), (effect['op'], effect['controller']))
                 self.assertEqual(ScalarEffectAmountSpec(ScalarAmountOrigin.CAST_MANA_COLOR_COUNT, schema_version=6),
                                  ScalarEffectAmountSpec.from_dict(effect['quantity']))
+                if name == 'Sweep the Skies':
+                    self.assertIn('combat.block.flying', program.capability_dependencies)
                 for required in (MANA_COLOR_AMOUNT_CAPABILITY, 'quantity_expression.scalar_effect_amount',
                                  'token.creation.fixed_definition'):
                     self.assertIn(required, program.capability_dependencies)
@@ -549,6 +556,7 @@ class ConvergeTokenRuntimeTests(unittest.TestCase):
                     bound = bind_semantic_program_runtime(changed, capability_registry=self.registry,
                                                           profile='commander_review')
                     self.assertFalse(bound['strict'], required)
+                    self.assertIn('capability:undeclared_runtime_dependency:' + required, bound['blockers'])
                 for text in (card.oracle_text.replace('this spell', 'that spell'),
                              card.oracle_text.replace('for each color', 'for each type'),
                              card.oracle_text + ' Then draw a card for each token created this way.'):
