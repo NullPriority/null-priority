@@ -155,6 +155,17 @@ def _lazy_family_covered_mechanics(supplied: set[str]) -> set[str]:
         covered.add(ETB_SAC_RAND_MECH)
     if set(ETB_MILL_RET_DEPS) <= supplied:
         covered.add(ETB_MILL_RET_MECH)
+    from .verse_counter_upkeep_enchantment import (
+        MODE_DEPENDENCIES as VERSE_MODE_DEPS,
+        MODE_MECHANICS as VERSE_MODE_MECHS,
+        UPKEEP_DEPENDENCIES as VERSE_UPKEEP_DEPS,
+        UPKEEP_MECHANIC as VERSE_UPKEEP_MECH,
+    )
+    if set(VERSE_UPKEEP_DEPS) <= supplied:
+        covered.add(VERSE_UPKEEP_MECH)
+    for _mode, _deps in VERSE_MODE_DEPS.items():
+        if set(_deps) <= supplied:
+            covered.add(VERSE_MODE_MECHS[_mode])
     covered.update(_wave_family_covered_mechanics(supplied))
     return covered
 
@@ -177,27 +188,24 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
         SHADOW_KIN_MECHANIC as SKMC_MECH,
     )
     from .exile_self_and_nonflying_attacker import DEPENDENCIES as ESN_DEPS, MECHANIC as ESN_MECH
-    from .end_step_combat_name_life_loss import DEPENDENCIES as ECN_DEPS, MECHANIC as ECN_MECH
     from .end_step_damaged_opponent_counter import DEPENDENCIES as EDC_DEPS, MECHANIC as EDC_MECH
+    from .end_step_combat_name_life_loss import DEPENDENCIES as ECN_DEPS, MECHANIC as ECN_MECH
     from .etb_damage_and_tap_matching import DEPENDENCIES as EDTM_DEPS, MECHANIC as EDTM_MECH
     from .dies_distribute_source_counters import DEPENDENCIES as DDSC_DEPS, MECHANIC as DDSC_MECH
     from .opponent_choose_lone_blocker import DEPENDENCIES as OCLB_DEPS, MECHANIC as OCLB_MECH
     from .search_opp_lib_onto_bf import DEPENDENCIES as SOLB_DEPS, MECHANIC as SOLB_MECH
     from .search_lib_any_number_exile import DEPENDENCIES as SLNE_DEPS, MECHANIC as SLNE_MECH
-    from .next_loyalty_ability_copy import (
-        DEPENDENCIES as NEXT_LOYALTY_COPY_DEPS,
-        MECHANIC as NEXT_LOYALTY_COPY_MECH,
-    )
     from .etb_each_opponent_effect import (
         OPPONENT_TOKEN_DEPENDENCIES as ETB_OPP_TOKEN_DEPS,
         OPPONENT_TOKEN_MECHANIC as ETB_OPP_TOKEN_MECH,
         PARTY_DRAIN_DEPENDENCIES as ETB_PARTY_DRAIN_DEPS,
         PARTY_DRAIN_MECHANIC as ETB_PARTY_DRAIN_MECH,
     )
+    from .next_loyalty_ability_copy import (
+        DEPENDENCIES as NEXT_LOYALTY_COPY_DEPS,
+        MECHANIC as NEXT_LOYALTY_COPY_MECH,
+    )
     for deps, mech in (
-        (ETB_OPP_TOKEN_DEPS, ETB_OPP_TOKEN_MECH),
-        (ETB_PARTY_DRAIN_DEPS, ETB_PARTY_DRAIN_MECH),
-        (NEXT_LOYALTY_COPY_DEPS, NEXT_LOYALTY_COPY_MECH),
         (RH_DRAW_DEPS, RH_DRAW_MECH),
         (PAD_DEPS, PAD_MECH),
         (MAL_DEPS, MAL_MECH),
@@ -210,10 +218,16 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
         (UCPK_DEPS, UCPK_MECH),
         (SKMC_DEPS, SKMC_MECH),
         (ESN_DEPS, ESN_MECH),
-        (ECN_DEPS, ECN_MECH),
         (EDC_DEPS, EDC_MECH),
+        (ECN_DEPS, ECN_MECH),
         (EDTM_DEPS, EDTM_MECH),
         (DDSC_DEPS, DDSC_MECH),
+        (OCLB_DEPS, OCLB_MECH),
+        (SOLB_DEPS, SOLB_MECH),
+        (SLNE_DEPS, SLNE_MECH),
+        (ETB_OPP_TOKEN_DEPS, ETB_OPP_TOKEN_MECH),
+        (ETB_PARTY_DRAIN_DEPS, ETB_PARTY_DRAIN_MECH),
+        (NEXT_LOYALTY_COPY_DEPS, NEXT_LOYALTY_COPY_MECH),
         (
             (
                 "casting.payment.delve",
@@ -225,9 +239,6 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
             ),
             "attack-return-linked-exile-type-hand",
         ),
-        (OCLB_DEPS, OCLB_MECH),
-        (SOLB_DEPS, SOLB_MECH),
-        (SLNE_DEPS, SLNE_MECH),
     ):
         if set(deps) <= supplied:
             covered.add(mech)

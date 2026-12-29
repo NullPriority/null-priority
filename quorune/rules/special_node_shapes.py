@@ -94,15 +94,17 @@ def special_or_modal_node_capabilities(
             return ()
         return etb_mill_return_type_or_counter_node_capabilities(effects, target_schema)
 
-    from .next_loyalty_ability_copy import (
-        MECHANIC as NEXT_LOYALTY_COPY_MECH,
-        next_loyalty_ability_copy_node_capabilities,
+    from .verse_counter_upkeep_enchantment import (
+        MODE_MECHANICS as VERSE_SAC_MECHANICS,
+        UPKEEP_MECHANIC as VERSE_UPKEEP_MECHANIC,
+        verse_counter_sacrifice_node_capabilities,
+        verse_counter_upkeep_node_capabilities,
     )
 
-    if NEXT_LOYALTY_COPY_MECH in mechanics:
-        return next_loyalty_ability_copy_node_capabilities(
-            effects=effects, target_schema=target_schema, cost_schema=cost_schema,
-        )
+    if VERSE_UPKEEP_MECHANIC in mechanics:
+        return verse_counter_upkeep_node_capabilities(effects, target_schema) if cost_schema is None else ()
+    if any(m in mechanics for m in VERSE_SAC_MECHANICS.values()):
+        return verse_counter_sacrifice_node_capabilities(effects)
 
     from .etb_each_opponent_effect import (
         OPPONENT_TOKEN_MECHANIC as ETB_OPP_TOKEN_MECH,
@@ -114,6 +116,16 @@ def special_or_modal_node_capabilities(
         if cost_schema is not None:
             return ()
         return etb_each_opponent_effect_node_capabilities(effects, target_schema)
+
+    from .next_loyalty_ability_copy import (
+        MECHANIC as NEXT_LOYALTY_COPY_MECH,
+        next_loyalty_ability_copy_node_capabilities,
+    )
+
+    if NEXT_LOYALTY_COPY_MECH in mechanics:
+        return next_loyalty_ability_copy_node_capabilities(
+            effects=effects, target_schema=target_schema, cost_schema=cost_schema,
+        )
 
     from .attack_return_linked_exile import (
         MECHANIC as ATTACK_RETURN_LINKED_EXILE_MECH,
@@ -1239,15 +1251,15 @@ def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
         MECHANIC as EXILE_NONFLYING_MECH,
         exile_self_and_nonflying_attacker_node_capabilities,
     )
-    from .end_step_combat_name_life_loss import (
-        DEPENDENCIES as END_STEP_COMBAT_NAME_LIFE_LOSS_DEPS,
-        MECHANIC as END_STEP_COMBAT_NAME_LIFE_LOSS_MECH,
-        validate_effect_dict as validate_end_step_combat_name_life_loss_effect,
-    )
     from .end_step_damaged_opponent_counter import (
         DEPENDENCIES as END_STEP_DMG_CTR_DEPS,
         MECHANIC as END_STEP_DMG_CTR_MECH,
         validate_effect_dict as validate_end_step_dmg_ctr_effect,
+    )
+    from .end_step_combat_name_life_loss import (
+        DEPENDENCIES as END_STEP_COMBAT_NAME_LIFE_LOSS_DEPS,
+        MECHANIC as END_STEP_COMBAT_NAME_LIFE_LOSS_MECH,
+        validate_effect_dict as validate_end_step_combat_name_life_loss_effect,
     )
     from .etb_damage_and_tap_matching import (
         DEPENDENCIES as ETB_DMG_TAP_MATCHING_DEPS,
@@ -1350,20 +1362,20 @@ def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
         return exile_self_and_nonflying_attacker_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
         )
-    if END_STEP_COMBAT_NAME_LIFE_LOSS_MECH in mechanics:
-        if cost_schema is not None or target_schema is not None or len(effects) != 1:
-            return ()
-        try:
-            validate_end_step_combat_name_life_loss_effect(effects[0])
-            return END_STEP_COMBAT_NAME_LIFE_LOSS_DEPS
-        except (TypeError, ValueError, KeyError):
-            return ()
     if END_STEP_DMG_CTR_MECH in mechanics:
         if cost_schema is not None or target_schema is not None or len(effects) != 1:
             return ()
         try:
             validate_end_step_dmg_ctr_effect(effects[0])
             return END_STEP_DMG_CTR_DEPS
+        except (TypeError, ValueError, KeyError):
+            return ()
+    if END_STEP_COMBAT_NAME_LIFE_LOSS_MECH in mechanics:
+        if cost_schema is not None or target_schema is not None or len(effects) != 1:
+            return ()
+        try:
+            validate_end_step_combat_name_life_loss_effect(effects[0])
+            return END_STEP_COMBAT_NAME_LIFE_LOSS_DEPS
         except (TypeError, ValueError, KeyError):
             return ()
     if ETB_DMG_TAP_MATCHING_MECH in mechanics:

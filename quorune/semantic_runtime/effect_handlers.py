@@ -639,13 +639,15 @@ def _domain_capabilities(operation):
         from ..rules.etb_mill_return_type_or_counter import DEPENDENCIES
 
         return DEPENDENCIES
-    if operation in {"schedule_next_loyalty_ability_copy", "resolve_next_loyalty_ability_copy"}:
+    if operation == "verse_counter_upkeep_may_put":
         return (
-            "trigger.event.normalized_damage",
+            "counter.producer.fixed_effect",
             "trigger.effect.fixed_event",
             "trigger.placement.apnap",
-            "target.revalidate_resolution",
         )
+    if operation == "verse_counter_sacrifice_resolve":
+        # Exact per-mode dependencies are enforced by verse_counter_sacrifice_program_dependencies.
+        return ("cost.sacrifice.fixed_source_resolution",)
     if operation == "etb_or_attack_distinct_powers_double_strike":
         return (
             "trigger.effect.fixed_event",
@@ -676,6 +678,10 @@ def _domain_capabilities(operation):
         return (
             "life.change.effect",
         )
+    if operation in {"schedule_next_loyalty_ability_copy", "resolve_next_loyalty_ability_copy"}:
+        from ..rules.next_loyalty_ability_copy import DEPENDENCIES
+
+        return DEPENDENCIES
     if operation == "etb_opponent_sacrifice_unless_pay":
         return (
             "choice.affected_player.fixed_sacrifice",
@@ -906,5 +912,6 @@ DOMAIN_EFFECT_HANDLERS = tuple(
                          "search_lib_any_number_exile",
                          "etb_each_may_discard_search_basic",
                          "resolve_next_loyalty_ability_copy",
-                         "return_linked_exile_to_owner_hand"}
+                         "return_linked_exile_to_owner_hand",
+                         "verse_counter_sacrifice_resolve"}
 )

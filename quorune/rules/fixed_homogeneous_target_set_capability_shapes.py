@@ -561,6 +561,10 @@ def announced_target_runtime_dependencies(program: Any) -> tuple[str, ...]:
 
         if any(effect.get("op") == ANNOUNCED_UNBLOCKABLE_POWER2_OPERATION for effect in program.effects):
             return announced_unblockable_power2_runtime_dependencies(program)
+        from .verse_counter_upkeep_enchantment import ACTIVATED_OPERATION as VERSE_SACRIFICE_OP, verse_counter_sacrifice_program_dependencies
+
+        if any(effect.get("op") == VERSE_SACRIFICE_OP for effect in program.effects):
+            return verse_counter_sacrifice_program_dependencies(program)
     effects = tuple(effect for effect in program.effects if _is_announced_target_effect(effect))
     if not parameterized and not effects:
         return ()

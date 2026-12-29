@@ -1560,6 +1560,12 @@ HANDLERS = {
         hand_replacement_selections=effect.get('hand_replacement_selections') or (),
         counter_replacement_selections=effect.get('counter_replacement_selections') or (),
     ),
+    'verse_counter_upkeep_may_put': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.verse_counter_upkeep_enchantment', fromlist=('execute_verse_counter_upkeep',),
+    ).execute_verse_counter_upkeep(host, effect, actor=actor, operation=operation, reason=reason),
+    'verse_counter_sacrifice_resolve': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.verse_counter_upkeep_enchantment', fromlist=('execute_verse_counter_sacrifice',),
+    ).execute_verse_counter_sacrifice(host, effect, actor=actor, operation=operation, reason=reason),
     'etb_or_attack_distinct_powers_double_strike': lambda host, effect, *, actor, operation, reason: __import__(
         'quorune.rules.etb_or_attack_triggers', fromlist=('apply_etb_or_attack_distinct_powers_double_strike',),
     ).apply_etb_or_attack_distinct_powers_double_strike(
@@ -1820,6 +1826,16 @@ HANDLERS = {
         ),
         reason=reason,
     ),
+    'each_opponent_damaged_this_game_by_name_loses_life_gained_this_turn': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.end_step_combat_name_life_loss', fromlist=('EndStepCombatNameLifeLossSpec', 'resolve_end_step_combat_name_life_loss'),
+    ).resolve_end_step_combat_name_life_loss(
+        host,
+        controller=actor,
+        spec=__import__('quorune.rules.end_step_combat_name_life_loss', fromlist=('EndStepCombatNameLifeLossSpec',)).EndStepCombatNameLifeLossSpec.from_mapping(
+            effect['end_step_combat_name_life_loss']
+        ),
+        reason=reason,
+    ),
     'search_opp_lib_onto_bf': lambda host, effect, *, actor, operation, reason: __import__(
         'quorune.rules.search_opp_lib_onto_bf', fromlist=('apply_search_opp_lib_onto_bf_host',),
     ).apply_search_opp_lib_onto_bf_host(
@@ -1888,12 +1904,6 @@ HANDLERS = {
         operation=operation,
         reason=reason,
     ),
-    'schedule_next_loyalty_ability_copy': lambda host, effect, *, actor, operation, reason: __import__(
-        'quorune.rules.next_loyalty_ability_copy', fromlist=('schedule_next_loyalty_ability_copy',),
-    ).schedule_next_loyalty_ability_copy(host, effect, actor=actor, operation=operation, reason=reason),
-    'resolve_next_loyalty_ability_copy': lambda host, effect, *, actor, operation, reason: __import__(
-        'quorune.rules.next_loyalty_ability_copy', fromlist=('resolve_next_loyalty_ability_copy',),
-    ).resolve_next_loyalty_ability_copy(host, effect, actor=actor, operation=operation, reason=reason),
     'etb_each_opponent_declaration_token': lambda host, effect, *, actor, operation, reason: __import__(
         'quorune.rules.etb_each_opponent_effect', fromlist=('resolve_etb_opponent_declaration_token',),
     ).resolve_etb_opponent_declaration_token(
@@ -1910,16 +1920,6 @@ HANDLERS = {
         ),
         reason=reason,
         replacement_selections=effect.get('_replacement_selections') or effect.get('replacement_selections') or (),
-    ),
-    'each_opponent_damaged_this_game_by_name_loses_life_gained_this_turn': lambda host, effect, *, actor, operation, reason: __import__(
-        'quorune.rules.end_step_combat_name_life_loss', fromlist=('EndStepCombatNameLifeLossSpec', 'resolve_end_step_combat_name_life_loss'),
-    ).resolve_end_step_combat_name_life_loss(
-        host,
-        controller=actor,
-        spec=__import__('quorune.rules.end_step_combat_name_life_loss', fromlist=('EndStepCombatNameLifeLossSpec',)).EndStepCombatNameLifeLossSpec.from_dict(
-            effect['end_step_combat_name_life_loss']
-        ),
-        reason=reason,
     ),
     'etb_each_opponent_party_drain': lambda host, effect, *, actor, operation, reason: __import__(
         'quorune.rules.etb_each_opponent_effect', fromlist=('resolve_etb_party_drain',),
@@ -1939,6 +1939,12 @@ HANDLERS = {
         operation=operation,
         reason=reason,
     ),
+    'schedule_next_loyalty_ability_copy': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.next_loyalty_ability_copy', fromlist=('schedule_next_loyalty_ability_copy',),
+    ).schedule_next_loyalty_ability_copy(host, effect, actor=actor, operation=operation, reason=reason),
+    'resolve_next_loyalty_ability_copy': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.next_loyalty_ability_copy', fromlist=('resolve_next_loyalty_ability_copy',),
+    ).resolve_next_loyalty_ability_copy(host, effect, actor=actor, operation=operation, reason=reason),
     'return_linked_exile_to_owner_hand': lambda host, effect, *, actor, operation, reason: __import__(
         'quorune.rules.attack_return_linked_exile', fromlist=('resolve_return_linked_exile_to_owner_hand',),
     ).resolve_return_linked_exile_to_owner_hand(host, effect, actor=actor, operation=operation, reason=reason),

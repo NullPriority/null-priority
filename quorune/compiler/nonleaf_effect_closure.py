@@ -116,6 +116,10 @@ def direct_effect_program_is_closed(program):
         return True
     if is_closed_life_gain_loss(program):
         return True
+    from ..rules.verse_counter_upkeep_enchantment import is_closed_verse_counter_sacrifice_program
+
+    if is_closed_verse_counter_sacrifice_program(program):
+        return True
     if (
         len(program.effects) == 1
         and program.target_schema is None

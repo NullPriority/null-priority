@@ -595,7 +595,9 @@ def _activation_target_submission(
         else getattr(program, "target_schema", None)
     )
     from .graveyard_copy import bind_activation_targets
+    from ..verse_counter_upkeep_enchantment import bind_verse_counter_target_schema
     try:
+        target_schema = bind_verse_counter_target_schema(source, program, target_schema)
         target_schema = bind_activation_targets(program, ability, target_schema, response, announced_x=announced_x,
             target_limit=len(host.state.cards)+len(host.state.players)+len(host.state.stack))
     except ValueError as exc:
@@ -1069,7 +1071,9 @@ def _resolve_offer_target_and_cost_schemas(
     )
     unbound_target_schema = target_schema
     from ...activation_x import bind_activation_target_cardinality
+    from ..verse_counter_upkeep_enchantment import bind_verse_counter_target_schema
     try:
+        target_schema = bind_verse_counter_target_schema(source, program, target_schema)
         target_schema = bind_activation_target_cardinality(selected, target_schema, {}, hint=True,
             target_limit=len(host.state.cards)+len(host.state.players)+len(host.state.stack))
     except ValueError:

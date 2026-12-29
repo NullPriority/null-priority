@@ -1345,6 +1345,7 @@ def _activation_source_and_mana_information(
     from ...public_quantity_mana_runtime import capture_mana_source_information
     from ..exile_creature_value_mana import committed_information, is_ability as is_exile_creature_mana
     from ..sacrificed_source_inheritance import capture as capture_sacrificed_source_inheritance
+    from ..verse_counter_upkeep_enchantment import capture_sacrificed_source_verse_lki
 
     selected_creature_mana = is_exile_creature_mana(ability)
     if selected_creature_mana:
@@ -1377,6 +1378,14 @@ def _activation_source_and_mana_information(
             )
         ):
             raise ActivationProposalError("Stale sacrifice counter snapshot", reason="stale_source")
+    verse_lki_facts = capture_sacrificed_source_verse_lki(host, program, source)
+    if verse_lki_facts:
+        if (
+            not ability.sacrifice_source or source.logical_object_id != source_incarnation
+            or source.phased_out or source.controller != proposal.seat
+        ):
+            raise ActivationProposalError("The original sacrifice source changed before verse LKI payment", reason="stale_source")
+        sacrificed_source_facts = {**(sacrificed_source_facts or {}), **verse_lki_facts}
     origin = _commit_source_cost(host, source, ability, response, actor=proposal.seat, source_incarnation=source_incarnation)
     return ("battlefield" if selected_creature_mana else origin), information, sacrificed_source_facts
 

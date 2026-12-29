@@ -3678,7 +3678,8 @@
       "test_variable_resolution_mana",
       "test_white_plume_adventurer",
       "test_zone_exchange",
-      "test_zone_transition_owner"
+      "test_zone_transition_owner",
+      "tests.test_verse_counter_upkeep_enchantment"
     ],
     "functional-08": [
       "test_702_disguise",

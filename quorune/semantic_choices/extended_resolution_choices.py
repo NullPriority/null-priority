@@ -2004,9 +2004,11 @@ class SearchLibAnyNumberExileChoiceHandler:
 from ..rules.etb_mill_return_type_or_counter import EtbMillReturnTypeOrCounterChoiceHandler
 from ..rules.etb_each_may_discard_search_basic import EtbEachMayDiscardSearchBasicChoiceHandler
 from ..rules.dies_distribute_source_counters import DiesDistributeSourceCountersChoiceHandler
+from .verse_prevention_choice import VerseCounterSacrificeChoiceHandler
 
 EXTENDED_RESOLUTION_CHOICE_HANDLERS = (
     DiesDistributeSourceCountersChoiceHandler(),
+    VerseCounterSacrificeChoiceHandler(),
     OptionalPayXSearchChoiceHandler(),
     DynamicPunisherSacrificeChoiceHandler(),
     TurnDiedGyBatchReturnChoiceHandler(),

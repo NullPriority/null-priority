@@ -485,6 +485,7 @@ def _compile_fixed_or_announced_activation(ability, source_name, text, compile_f
     from ..rules.landmark_counter_transform import compile_result as landmark_counter_transform_result
     from ..rules.linked_entry_vehicle_copy import compile_result as compile_linked_entry_vehicle_copy
     from ..rules.sacrificed_source_inheritance import template as sacrificed_source_inheritance_template
+    from .verse_counter_upkeep_enchantment_templates import verse_counter_sacrifice_activated_template
 
     from .source_power_legendary_search import source_power_legendary_search
     from .subtype_graveyard_play import subtype_graveyard_play
@@ -504,6 +505,11 @@ def _compile_fixed_or_announced_activation(ability, source_name, text, compile_f
         or chosen_temporary_keyword_removal_template(ability, text=text, source_name=source_name)
         or source_sacrifice_power_life_result(ability, text, public_timing=public_timing)
         or sacrificed_source_inheritance_template(ability, text, source_name=source_name, public_timing=public_timing)
+        or (
+            verse_counter_sacrifice_activated_template(text, source_is_enchantment=True)
+            if ability.sacrifice_source and "this enchantment" in text.casefold()
+            else None
+        )
         or sacrificed_source_counter_token_result(ability, text, source_name=source_name, public_timing=public_timing)
         or activation_paid_sacrifice_result(ability, source_name=source_name,
                 text=text, compile_fixed=compile_fixed)
@@ -928,12 +934,14 @@ def _remaining_activation_dependency_gate(scope, explicit_capabilities_gate):
     from ..rules.surveil_nonland_return import recovery_surveil_activation_capabilities
     from ..rules.grouped_controller_tap_state import grouped_loyalty_activation_dependencies
     from ..rules.sacrificed_source_inheritance import node_capabilities as inheritance_capabilities
+    from ..rules.verse_counter_upkeep_enchantment import verse_counter_sacrifice_node_capabilities
 
     result_scope = {key: scope[key] for key in ("effects", "target_schema", "mechanics", "active_zone", "cost_schema")}
     if scoped_result := (announced_stun_activation_capabilities(**result_scope)
                          or recovery_surveil_activation_capabilities(**result_scope)
                          or grouped_loyalty_activation_dependencies(**result_scope)
-                         or inheritance_capabilities(**result_scope)):
+                         or inheritance_capabilities(**result_scope)
+                         or verse_counter_sacrifice_node_capabilities(scope["effects"])):
         return explicit_capabilities_gate(
             scoped_result, capability_registry=scope["capability_registry"], capability_profile=scope["capability_profile"],
         )
