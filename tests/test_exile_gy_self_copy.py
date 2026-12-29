@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import os
-from pathlib import Path
-import sqlite3
 import unittest
 
+from common import resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.compiler.public_exile_followup_templates import (
     public_exile_followup_template,
@@ -18,8 +16,6 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.token_creation_capability_shapes import fixed_token_creation_node_capabilities
 from quorune.token_copy_recipes import TokenCopyRecipeSpec
 
-PINNED_DB_DEFAULT = Path(r"F:\NullPriority-development\night-1221\pinned-bulk.sqlite3")
-COMPACT_F6_DB_DEFAULT = Path(r"F:\NullPriority-development\pr617-integration-evidence\arc29\compact-f6.sqlite3")
 TARGET_ORACLE_ID = "1f266fa4-6667-49db-9d24-dfbabf1449ca"
 EXPECTED_ORACLE_TEXT = (
     "Uchuulon's power is equal to the number of Crabs, Oozes, and/or Horrors you control.\n"
@@ -69,13 +65,6 @@ REQUIRED_TRUSTED_CAPABILITIES = (
 PROFILES = ("traditional", "commander_duel", "commander_review")
 
 
-def _active_db_path() -> Path:
-    configured = os.environ.get("QUORUNE_TEST_CARD_DB")
-    if configured:
-        return Path(configured)
-    return PINNED_DB_DEFAULT
-
-
 def _should_reject_compile_literal(_text: str):
     raise AssertionError("Self-copy template must not delegate to compile_literal")
 
@@ -84,7 +73,7 @@ class ExileGySelfCopyTemplateTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.registry = load_default_capability_registry()
-        cls.db_path = _active_db_path()
+        cls.db_path = resolve_pinned_card_db()
 
     def test_exact_generic_self_copy_template_output(self) -> None:
         for text, source_name in (
@@ -298,19 +287,6 @@ class ExileGySelfCopyTemplateTests(unittest.TestCase):
         self.assertTrue(self.db_path.exists(), f"Missing card DB: {self.db_path}")
         db = CardDatabase(self.db_path)
         self.addCleanup(db.close)
-        con = sqlite3.connect(self.db_path)
-        try:
-            count = con.execute(
-                "SELECT count(*) FROM cards WHERE oracle_id=?",
-                (TARGET_ORACLE_ID,),
-            ).fetchone()[0]
-        finally:
-            con.close()
-        if count == 0:
-            # compact-f6 does not include this oracle_id; still verify compiler
-            # contract works independently of the specific card record.
-            self.assertEqual(self.db_path.name, COMPACT_F6_DB_DEFAULT.name)
-            return
         card = db.by_oracle_id(TARGET_ORACLE_ID)
         self.assertEqual(card.mana_cost, "{3}{B}")
         self.assertEqual(card.mana_value, 4.0)

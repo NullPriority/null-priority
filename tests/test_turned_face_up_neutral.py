@@ -11,15 +11,12 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import replace
-import os
 from pathlib import Path
 import re
-import sqlite3
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
 
-from common import keep_all, load_fixture_decks, make_session
+from common import keep_all, load_fixture_decks, make_session, resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.compiler.fixed_counter_trigger_nodes import fixed_counter_trigger_binding
 from quorune.compiler.turned_face_up_effect_templates import (
@@ -61,6 +58,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.replacement.immutable import freeze_value
 from quorune.morph import MORPH_FACE_DOWN_ANNOTATION, face_down_characteristics
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.p2_morph_flip_triggers import (
     MorphFlipTriggerBinding,
     MorphFlipTriggerKind,
@@ -73,12 +71,6 @@ from quorune.rules.p2_morph_flip_triggers import (
     resolve_willbender_retarget,
 )
 
-
-PINNED_DB_DEFAULT = Path(r"F:\NullPriority-development\night-1221\pinned-bulk.sqlite3")
-COMPACT_F6_DB_DEFAULT = Path(
-    r"F:\NullPriority-development\pr617-integration-evidence\arc29\compact-f6.sqlite3"
-)
-EXPECTED_PINNED_SHA = "0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813"
 
 TARGET_ORACLE_IDS = (
     "0aae277e-e58e-4115-b5fd-0459451e17ec",
@@ -107,17 +99,6 @@ _UUID_RE = re.compile(
     r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b",
     re.IGNORECASE,
 )
-
-
-def _oracle_source_sha256(path: Path) -> str | None:
-    conn = sqlite3.connect(path)
-    try:
-        row = conn.execute(
-            "SELECT value FROM metadata WHERE key = 'oracle_source_sha256'"
-        ).fetchone()
-    finally:
-        conn.close()
-    return str(row[0]) if row else None
 
 
 class _FakeProgram:
@@ -448,104 +429,27 @@ class TurnedFaceUpNeutralTemplateTests(unittest.TestCase):
             validate_source_turn_up_runtime_binding(mismatched, counter_exile_free_cast_effect())
 
     def test_tfu_neutral_pinned_bulk_and_compact_f6_route_through_hub_hook(self) -> None:
-        pinned_path = Path(os.environ.get("QUORUNE_PINNED_CARD_DB") or PINNED_DB_DEFAULT)
-        if not pinned_path.is_file():
-            self.skipTest(f"Pinned bulk DB missing: {pinned_path}")
-        if pinned_path == PINNED_DB_DEFAULT:
-            self.assertEqual(EXPECTED_PINNED_SHA, _oracle_source_sha256(pinned_path))
-
-        from quorune.compiler import bound_trigger_result_templates as btrt
-        from quorune.compiler import trigger_result_templates as trt
-        from quorune.rules import special_node_shapes as sns
-
-        orig_bound = btrt.bound_trigger_effect_template
-        orig_special = sns.special_or_modal_node_capabilities
-
-        def patched_bound(binding, body, *, card_name, effect_template, source_counter_variants):
-            if (
-                binding.event.value == TURN_FACE_UP_EVENT
-                and binding.variant == SOURCE_TURNED_FACE_UP_VARIANT
-            ):
-                if matched := source_turned_face_up_effect_template(binding, body):
-                    return matched, False
-            return orig_bound(
-                binding,
-                body,
-                card_name=card_name,
-                effect_template=effect_template,
-                source_counter_variants=source_counter_variants,
-            )
-
-        def patched_special(
-            *,
-            effects,
-            target_schema,
-            mechanics,
-            mechanic_values,
-            cost_schema,
-            modal_mechanics,
-            modal_resolver,
-        ):
-            turned_up = source_turned_face_up_node_capabilities(
-                effects=effects,
-                target_schema=target_schema,
-                mechanic_ids=mechanics,
-                cost_schema=cost_schema,
-            )
-            if turned_up is not None:
-                return turned_up
-            return orig_special(
-                effects=effects,
-                target_schema=target_schema,
-                mechanics=mechanics,
-                mechanic_values=mechanic_values,
-                cost_schema=cost_schema,
-                modal_mechanics=modal_mechanics,
-                modal_resolver=modal_resolver,
-            )
-
-        expected_templates = {
-            TARGET_ORACLE_IDS[0]: RETARGET_SINGLE_TARGET_TEMPLATE,
-            TARGET_ORACLE_IDS[1]: OPTIONAL_CONTROL_EXCHANGE_TEMPLATE,
-            TARGET_ORACLE_IDS[2]: COUNTER_EXILE_FREE_CAST_TEMPLATE,
-        }
-
-        db_paths = [pinned_path]
-        if COMPACT_F6_DB_DEFAULT.is_file():
-            db_paths.append(COMPACT_F6_DB_DEFAULT)
-
-        with (
-            patch.object(btrt, "bound_trigger_effect_template", side_effect=patched_bound),
-            patch.object(trt, "bound_trigger_effect_template", side_effect=patched_bound),
-            patch.object(sns, "special_or_modal_node_capabilities", side_effect=patched_special),
-        ):
-            for db_path in db_paths:
-                db = CardDatabase(db_path)
-                try:
-                    for oid in TARGET_ORACLE_IDS:
-                        rec = db.by_oracle_id(oid)
-                        self.assertIsNotNone(rec, f"Missing {oid} in {db_path}")
-                        ir = compile_oracle_card(rec)
-                        lines = [line.strip() for line in rec.oracle_text.splitlines() if line.strip()]
-                        binding = fixed_counter_trigger_binding(lines[1], card_name=rec.name)
-                        self.assertIsNotNone(binding)
-                        matched = source_turned_face_up_effect_template(binding, binding.body)
-                        self.assertIsNotNone(matched)
-                        self.assertEqual(expected_templates[oid], matched[0])
-                        # Confirm line 2 moved past "trigger effect has no exact generic template"
-                        residuals = [
-                            r.reason
-                            for face in ir.faces
-                            for r in face.residuals
-                            if getattr(r.span, "line", None) == 2
-                        ]
-                        self.assertNotIn(
-                            "trigger effect has no exact generic template",
-                            residuals,
-                            f"{rec.name} in {db_path.name} still lacked generic template: {residuals}",
-                        )
-                finally:
-                    db.close()
+        """Use the installed registrations on whichever catalog the test runner selected."""
+        expected_templates = (RETARGET_SINGLE_TARGET_TEMPLATE, OPTIONAL_CONTROL_EXCHANGE_TEMPLATE,
+                              COUNTER_EXILE_FREE_CAST_TEMPLATE)
+        registry = load_default_capability_registry()
+        with CardDatabase(resolve_pinned_card_db()) as db:
+            for oid, expected in zip(TARGET_ORACLE_IDS, expected_templates, strict=True):
+                with self.subTest(oracle_id=oid):
+                    card = db.by_oracle_id(oid)
+                    line = card.oracle_text.splitlines()[1].strip()
+                    binding = fixed_counter_trigger_binding(line, card_name=card.name)
+                    self.assertIsNotNone(binding)
+                    template, effects, schema, _ = source_turned_face_up_effect_template(binding, binding.body)
+                    self.assertEqual(expected, template)
+                    ir = compile_oracle_card(
+                        card, capability_registry=registry, capability_profile="commander_review"
+                    )
+                    self.assertEqual("exact", ir.status, ir.material_residuals)
+                    trigger, = (node for face in ir.faces for node in face.nodes
+                                if node.event == TURN_FACE_UP_EVENT)
+                    self.assertEqual(effects, trigger.effects)
+                    self.assertEqual(schema, trigger.target_schema)
 
 
 class TurnedFaceUpNeutralRuntimeTests(unittest.TestCase):
@@ -553,16 +457,7 @@ class TurnedFaceUpNeutralRuntimeTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        pinned_path = Path(os.environ.get("QUORUNE_PINNED_CARD_DB") or PINNED_DB_DEFAULT)
-        if not pinned_path.is_file():
-            raise unittest.SkipTest(f"Pinned bulk DB missing: {pinned_path}")
-        if pinned_path == PINNED_DB_DEFAULT:
-            actual_sha = _oracle_source_sha256(pinned_path)
-            if actual_sha != EXPECTED_PINNED_SHA:
-                raise AssertionError(
-                    f"Unexpected oracle_source_sha256: {actual_sha!r} != {EXPECTED_PINNED_SHA!r}"
-                )
-        cls.db = CardDatabase(pinned_path)
+        cls.db = CardDatabase(resolve_pinned_card_db())
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.prepared_rules_by_players = {}
 

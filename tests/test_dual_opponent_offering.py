@@ -12,6 +12,8 @@ from unittest.mock import patch
 from common import packet_without_decision_capability, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+import scenario_protocol_fixture as scenario
 from quorune.carddb import CardDatabase
 from quorune.compiler.dual_opponent_offering_templates import (
     dual_opponent_offering_spell_compiler,
@@ -26,6 +28,7 @@ from quorune.semantic_choices.model import SemanticChoiceError
 DRAW_UNTAP_ORACLE_ID = "73ec7a0b-274a-4a10-a173-ff1625d62fce"
 TOKEN_LIFE_ORACLE_ID = "3db8466c-864f-48ba-b617-f2c863dfdcbd"
 SACRIFICE_RETURN_ORACLE_ID = "348201c4-79de-4278-9896-d8b1567cc5cc"
+SYLVAN_OFFERING_ORACLE_ID = "732aaa4b-22ea-49e2-b09f-e6169f726537"
 
 DRAW_UNTAP_TEXT = (
     "Choose an opponent. You and that player each draw three cards.\n"
@@ -283,6 +286,70 @@ class DualOpponentOfferingEngineTests(InheritedNativeFixture, unittest.TestCase)
 
     def _give_player_hexproof(self, game, seat: str, ref: str) -> None:
         self.add(game.engine, "Leyline of Sanctity", seat=seat, ref=ref)
+
+    def test_sylvan_offering_pays_x_and_chooses_each_token_recipient_during_resolution(self) -> None:
+        """CR 107.3a, 111.2–3, 115.1a, 601.2, 608.2c–d, 704.4 and 704.5f."""
+        record = self.db.by_oracle_id(SYLVAN_OFFERING_ORACLE_ID)
+        self.assertEqual((record.name, record.mana_cost, record.type_line), ("Sylvan Offering", "{X}{G}", "Sorcery"))
+
+        def tokens(game):
+            found = []
+            for card in game.state.cards.values():
+                if not card.is_token or card.zone != "battlefield":
+                    continue
+                data = game.engine._effective_card_data(card)
+                self.assertEqual(card.owner, card.controller)
+                self.assertEqual(data["colors"], ["G"])
+                found.append((card.controller, data["type_line"], data["power"], data["toughness"]))
+            return found
+
+        def choose(game, seat):
+            decision = game.packet("pilot:A", full=True)["decision"]
+            self.assertEqual((decision["kind"], decision["actor"]), ("semantic.choice", "A"))
+            action, = decision["legal_actions"]
+            self.assertEqual(action["choice_schema"]["field"], "choice")
+            self.assertCountEqual(action["choice_schema"]["legal_values"], ["B", "C", "D"])
+            command = {"action_id": action["id"], "choice": seat}
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**command, "choice": "A"})
+            scenario.accepted_action(self, game.act, "pilot:A", command)
+
+        for x, second in ((3, "C"), (0, "B")):
+            with self.subTest(x=x, second=second):
+                game = self.session(80620008 + x)
+                game.state.config.semantic_policy = "trusted_only"
+                spell = self.add(game.engine, record.name, zone="hand")
+                self.assertEqual(spell.oracle_id, record.oracle_id)
+                self._give_player_hexproof(game, "B", "hex-b-offering")
+                mana = {"G": 1, **({"C": x} if x else {})}
+                scenario.prepare_checkpoint(self, game, spell, mana=mana)
+                offer = self.action(game, "A", spell)
+                price, = offer["cost_options"]
+                self.assertEqual(price["choice_schema"]["x"]["maximum"], x)
+                self.assertIsNone(price.get("target_schema"))
+                cast = {"action_id": offer["id"], "cost_option": price["id"], "x": x,
+                        "pay": "manual", "payment": mana}
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**cast, "x": x + 1})
+                scenario.accepted_action(self, game.act, "pilot:A", cast)
+                self.assertEqual(game.state.cards[spell.object_id].zone, "stack")
+                self.assertEqual(game.state.stack[-1].x_value, x)
+                self.assertFalse(game.state.stack[-1].targets)
+                self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+                self.assertEqual(self.resolve(game).kind, "semantic.choice")
+                self.assertEqual(tokens(game), [])
+
+                # Both choices are untargeted. Even a 0/0 survives until the whole spell resolves.
+                choose(game, "B")
+                trees = [(seat, "Creature — Treefolk", str(x), str(x)) for seat in "AB"]
+                self.assertCountEqual(tokens(game), trees)
+                self.assertEqual(game.state.cards[spell.object_id].zone, "stack")
+                game = self.replay(game, load=True)
+                choose(game, second)
+                self.assertFalse(game.state.stack)
+                self.assertEqual(game.state.cards[spell.object_id].zone, "graveyard")
+                elves = [(seat, "Creature — Elf Warrior", "1", "1") for seat in ("A", second) for _ in range(x)]
+                self.assertCountEqual(tokens(game), trees + elves if x else [])
+                self.replay(game, load=True)
 
     def test_draw_and_untap_different_opponents_hexproof_and_lands_stay_tapped(self) -> None:
         game = self.session(80620001)

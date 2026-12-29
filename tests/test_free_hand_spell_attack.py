@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
-from copy import deepcopy
 from dataclasses import FrozenInstanceError
 import json
 from pathlib import Path
@@ -13,17 +11,13 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-import scenario_protocol_fixture as scenario
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-from quorune.carddb import CardDatabase
 from quorune.compiler.free_hand_spell_attack_templates import (
     free_hand_spell_attack_body,
     free_hand_spell_attack_result,
     free_hand_spell_attack_template,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
-from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import FrozenMap
 from quorune.rules import free_hand_spell_attack as owner
@@ -32,13 +26,9 @@ from quorune.rules.capabilities import (
     load_default_capability_registry,
     read_capability_registry_document,
 )
-from quorune.semantic_choices import coordination_facts, public_selection
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_runtime import effect_handlers
-from quorune.semantics import SemanticProgram, SemanticRegistry
-from quorune.effect_runtime import damage_life_and_turns
+from quorune.semantics import SemanticProgram
 from scripts.build_test_database import build_fixture_database
-import test_bound_effect_programs as compiler_controls
 import test_public_condition_self_replacements as controls
 from native_database_fixture import finish_bound_native_database, native_database_teardown
 
@@ -109,86 +99,6 @@ def _make_program(registry: CapabilityRegistry, **overrides) -> SemanticProgram:
     }
     defaults.update(overrides)
     return SemanticProgram(**defaults)
-
-
-@contextmanager
-def _hub_hooks():
-    """Patch the exact minimal hub hook sites in-process without modifying shared files."""
-    orig_prepare = public_selection._prepare_special_public_choice
-    orig_complete = public_selection.PublicObjectChoiceHandler.complete
-    orig_options = coordination_facts.SemanticChoiceFactsQueryMixin._semantic_choice_authorized_cast_options
-    orig_handlers = dict(damage_life_and_turns.HANDLERS)
-    orig_domain_caps = effect_handlers._domain_capabilities
-
-    def _patched_prepare(effect, context):
-        if owner.FIELD in effect:
-            return owner.prepare_free_hand_spell_attack(effect, context)
-        return orig_prepare(effect, context)
-
-    def _patched_complete(self, continuation, response, query):
-        if owner.FIELD in continuation.effect:
-            return owner.complete_free_hand_spell_attack(continuation, response, query)
-        return orig_complete(self, continuation, response, query)
-
-    def _patched_options(self, actor, effect, source_ref, stack_item=None):
-        if isinstance(effect, (dict, FrozenMap)) or hasattr(effect, "get"):
-            if owner.FIELD in effect:
-                return owner.free_hand_spell_attack_options(
-                    self, item=stack_item, actor=actor, effect=effect,
-                )
-        return orig_options(self, actor, effect, source_ref, stack_item=stack_item)
-
-    def _patched_domain_caps(operation):
-        if operation == owner.OPERATION:
-            return owner.DEPENDENCIES
-        return orig_domain_caps(operation)
-
-    # Also register the domain operation contract in-memory for DomainEffectIntent lowering.
-    from quorune import effect_contracts
-    orig_contracts = effect_contracts.EFFECT_FAMILY_CONTRACTS
-    patched_contracts = []
-    for contract in orig_contracts:
-        if contract.semantic_family == "damage-life-and-turns.v1":
-            from dataclasses import replace
-            patched_contracts.append(
-                replace(contract, operations=frozenset({*contract.operations, owner.OPERATION}))
-            )
-        else:
-            patched_contracts.append(contract)
-
-    patched_handlers = {
-        **orig_handlers,
-        owner.OPERATION: owner.execute_free_hand_spell_attack,
-    }
-
-    with (
-        patch.object(public_selection, "_prepare_special_public_choice", side_effect=_patched_prepare),
-        patch.object(
-            public_selection.PublicObjectChoiceHandler,
-            "complete",
-            autospec=True,
-            side_effect=_patched_complete,
-        ),
-        patch.object(
-            coordination_facts.SemanticChoiceFactsQueryMixin,
-            "_semantic_choice_authorized_cast_options",
-            autospec=True,
-            side_effect=_patched_options,
-        ),
-        patch.object(damage_life_and_turns, "HANDLERS", patched_handlers),
-        patch.object(effect_handlers, "_domain_capabilities", side_effect=_patched_domain_caps),
-        patch.object(effect_contracts, "EFFECT_FAMILY_CONTRACTS", tuple(patched_contracts)),
-    ):
-        # Refresh derived contract lookup cache if present.
-        if hasattr(effect_contracts, "effect_operation_contracts"):
-            if hasattr(effect_contracts.effect_operation_contracts, "cache_clear"):
-                effect_contracts.effect_operation_contracts.cache_clear()
-        try:
-            yield
-        finally:
-            if hasattr(effect_contracts, "effect_operation_contracts"):
-                if hasattr(effect_contracts.effect_operation_contracts, "cache_clear"):
-                    effect_contracts.effect_operation_contracts.cache_clear()
 
 
 class FreeHandSpellAttackModelAndTemplateTests(unittest.TestCase):
@@ -329,40 +239,18 @@ class FreeHandSpellAttackRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp = tempfile.TemporaryDirectory()
         base_fixture = ROOT / "tests/fixtures/bound-effect-program-cards.json"
-        base_data = json.loads(base_fixture.read_text(encoding="utf-8"))
-        template_card = next(
-            row for row in base_data["cards"] if row["name"] == "Generic Bound Body"
-        )
-        synthetic_source = {
-            **template_card,
-            "oracle_id": "11111111-1111-4111-8111-11111111f001",
-            "name": "Generic Attack Free Spell Source",
-            "mana_cost": "{3}{U}",
-            "cmc": 4.0,
-            "type_line": "Creature — Wizard",
-            "oracle_text": EXACT_TRIGGER,
-            "power": "3",
-            "toughness": "3",
-            "colors": ["U"],
-            "color_identity": ["U"],
-        }
-        source_fixture = Path(cls.temp.name) / "synthetic-source.json"
-        source_fixture.write_text(
-            json.dumps({**base_data, "cards": [synthetic_source], "rulings": []}),
-            encoding="utf-8",
-        )
         path = Path(cls.temp.name) / "free-hand-spell-attack.sqlite3"
         build_fixture_database(
             [
                 base_fixture,
                 ROOT / "tests/fixtures/bounded-hand-cast-cards.json",
-                source_fixture,
+                ROOT / "tests/fixtures/commander-trigger-and-payment-cards.json",
             ],
             path,
         )
         finish_bound_native_database(cls, path, deck_name="Free hand spell attack")
         cls.card_names_by_role = cls._resolve_fixture_roles()
-        cls.card_names_by_role["attack_source"] = "Generic Attack Free Spell Source"
+        cls.card_names_by_role["attack_source"] = "Surtland Elementalist"
 
     tearDownClass = native_database_teardown(temporary_attribute="temp")
 
@@ -412,26 +300,16 @@ class FreeHandSpellAttackRuntimeTests(unittest.TestCase):
             raise AssertionError(f"Missing neutral fixture roles: {missing}")
         return roles
 
-    def _register_attack_trigger(self, game, source_card):
-        from quorune.card_programs.validation import card_source_hashes
-
-        record = self.db.lookup(source_card.printed_name, fuzzy=False)
-        oracle_hash, rulings_hash = card_source_hashes(self.db, record)
-        program = _make_program(
-            self.registry,
-            key=f"semantic:{record.oracle_id}:attack-free-hand",
-            oracle_id=record.oracle_id,
-            label="Whenever this creature attacks, cast an instant or sorcery spell from hand for free.",
-            provenance={
-                "template_id": owner.TEMPLATE,
-                "source_oracle_hash": oracle_hash,
-                "source_rulings_hash": rulings_hash,
-                "authored_by": "test-suite",
-                "review_status": "reviewed",
-            },
-        )
-        game.engine.semantics.put(program)
-        return program
+    def _registered_attack_trigger(self, game, source_card):
+        # Use the ordinary source registration performed by the game fixture.
+        # This test starts at the stack boundary and cannot certify declaration.
+        matches = [
+            program for program in game.engine.semantics.programs_for_oracle(source_card.oracle_id)
+            if owner.is_free_hand_spell_attack_program(program)
+        ]
+        self.assertEqual(len(matches), 1)
+        self.assertTrue(game.engine.semantic_program_is_current_trusted(matches[0]))
+        return matches[0]
 
     def _push_resolving_attack_trigger(self, game, source_card, program, *, controller="A"):
         from quorune.model import StackItem
@@ -513,10 +391,55 @@ class FreeHandSpellAttackRuntimeTests(unittest.TestCase):
         game = self.start(seed)
         attacker = self.add(game.engine, self.card_names_by_role["attack_source"], seat="A", ref="attack-source-a")
         attacker.acquired_control_turn_count = -1
-        program = self._register_attack_trigger(game, attacker)
+        program = self._registered_attack_trigger(game, attacker)
         self.prepare(game, mana=mana or {k: 0 for k in "CWUBRG"})
         self.checkpoint(game)
         return game, attacker, program
+
+    def test_declared_attack_offers_a_private_cast_and_resolves_through_priority(self):
+        game = self.start(940107)
+        game.state.config.semantic_policy = "trusted_only"
+        attacker = self.add(game.engine, "Surtland Elementalist", seat="A", ref="attack-source")
+        self.assertEqual("b1a3b2ab-d9f8-4a0a-b2e2-aaa9989b2e41", attacker.oracle_id)
+        attacker.acquired_control_turn_count = -1
+        spell = self.add(game.engine, self.card_names_by_role["generic_sorcery"], seat="A",
+                         zone="hand", ref="private-sorcery")
+        self.prepare(game, mana={k: 0 for k in "CWUBRG"})
+        self.checkpoint(game)
+        self.advance(game, lambda g: g.state.pending_decision is not None
+                     and g.state.pending_decision.kind == "combat.attackers")
+        attack = {"action_id": "attack", "attacks": {attacker.ref: "B"}}
+        self.reject(game, attack, "C")
+        result = game.act("pilot:A", attack)
+        self.assertTrue(result.ok, result.summary)
+        trigger, = game.state.stack
+        self.assertEqual("triggered_ability", trigger.kind)
+        self.assertEqual(attacker.object_id, trigger.source_object_id)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertEqual(["pilot:A"], list(game.pending_principals()))
+        for observer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+            self.assertNotIn(spell.ref, json.dumps(game.packet(observer, full=True)))
+        action, = game.packet("pilot:A", full=True)["decision"]["legal_actions"]
+        schema = action["choice_schema"]
+        self.assertCountEqual(["cast", "decline"], schema["legal_values"])
+        option, = schema["cast_options"]
+        self.assertEqual(spell.ref, option["card"])
+        cast = {"card": spell.ref, "cost_option": option["id"], "targets": ["B"]}
+        command = {"action_id": action["id"], "choice": "cast", "cast": cast}
+        self.reject(game, command, "B")
+        self.reject(game, {**command, "cast": {**cast, "targets": ["A"]}}, "A")
+        life = game.state.players["B"].life
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("stack", game.state.cards[spell.object_id].zone)
+        self.assertEqual("priority", game.state.pending_decision.kind)
+        self.assertEqual(life, game.state.players["B"].life)
+        self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+        game = self.replay(game, load=True)
+        self.resolve(game)
+        self.assertEqual(life - 1, game.state.players["B"].life)
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        self.replay(game, load=True)
 
     def test_positive_instant_and_sorcery_cast_ignore_combat_timing_and_respect_privacy(self):
         for role, target_ref in (
@@ -531,79 +454,77 @@ class FreeHandSpellAttackRuntimeTests(unittest.TestCase):
                 sentinel = self.add(game.engine, self.card_names_by_role["privacy_instant"], seat="A", zone="hand", ref="sentinel-private-hand-token")
                 foreign = self.add(game.engine, self.card_names_by_role["generic_instant"], seat="C", zone="hand", ref="foreign-hand-spell")
 
-                with _hub_hooks():
-                    item = self._push_resolving_attack_trigger(game, attacker, program)
-                    prep, _ = self._prepare_choice(game, item)
-                    self.assertIsNotNone(prep.request)
-                    ctx = prep.request.public_context
-                    options = ctx["cast_options"]
-                    offered_refs = {opt["card"] for opt in options}
-                    self.assertIn(spell.ref, offered_refs)
-                    self.assertIn(sentinel.ref, offered_refs)
-                    self.assertNotIn(creature_in_hand.ref, offered_refs)
-                    self.assertNotIn(land_in_hand.ref, offered_refs)
-                    self.assertNotIn(foreign.ref, offered_refs)
+                item = self._push_resolving_attack_trigger(game, attacker, program)
+                prep, _ = self._prepare_choice(game, item)
+                self.assertIsNotNone(prep.request)
+                ctx = prep.request.public_context
+                options = ctx["cast_options"]
+                offered_refs = {opt["card"] for opt in options}
+                self.assertIn(spell.ref, offered_refs)
+                self.assertIn(sentinel.ref, offered_refs)
+                self.assertNotIn(creature_in_hand.ref, offered_refs)
+                self.assertNotIn(land_in_hand.ref, offered_refs)
+                self.assertNotIn(foreign.ref, offered_refs)
 
-                    # Multiplayer hidden-info privacy: opponents must not see controller's hand cards.
-                    for seat in ("B", "C", "D"):
-                        packet_text = json.dumps(game.packet(f"pilot:{seat}", full=True))
-                        self.assertNotIn(sentinel.ref, packet_text)
-                        self.assertNotIn(spell.ref, packet_text)
-                        self.assertNotIn(foreign.ref, packet_text if seat != "C" else "___none___")
-                    spectator_text = json.dumps(game.packet("spectator", full=True))
-                    self.assertNotIn(sentinel.ref, spectator_text)
-                    self.assertNotIn(spell.ref, spectator_text)
+                # Multiplayer hidden-info privacy: opponents must not see controller's hand cards.
+                for seat in ("B", "C", "D"):
+                    packet_text = json.dumps(game.packet(f"pilot:{seat}", full=True))
+                    self.assertNotIn(sentinel.ref, packet_text)
+                    self.assertNotIn(spell.ref, packet_text)
+                    self.assertNotIn(foreign.ref, packet_text if seat != "C" else "___none___")
+                spectator_text = json.dumps(game.packet("spectator", full=True))
+                self.assertNotIn(sentinel.ref, spectator_text)
+                self.assertNotIn(spell.ref, spectator_text)
 
-                    # Execute the free cast atomically without paying mana.
-                    option = next(opt for opt in options if opt["card"] == spell.ref)
-                    response = {
-                        "choice": "cast",
-                        "cast": {
-                            "card": spell.ref,
-                            "cost_option": option["id"],
-                            "targets": [target_ref],
-                        },
-                    }
-                    completion = self._accept_choice_via_engine(game, item, prep, response)
-                    self.assertEqual(1, len(completion.intents))
-                    intent = completion.intents[0]
-                    self.assertEqual(owner.OPERATION, intent.operation)
-                    owner.execute_free_hand_spell_attack(
-                        game.engine,
-                        intent.effect,
-                        actor="A",
-                        operation=intent.operation,
-                        reason=intent.reason,
-                    )
-                    self.assertEqual("stack", game.state.cards[spell.object_id].zone)
-                    self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
-                    self.assertEqual("hand", game.state.cards[sentinel.object_id].zone)
-                    self.assertEqual("hand", game.state.cards[creature_in_hand.object_id].zone)
+                # Execute the free cast atomically without paying mana.
+                option = next(opt for opt in options if opt["card"] == spell.ref)
+                response = {
+                    "choice": "cast",
+                    "cast": {
+                        "card": spell.ref,
+                        "cost_option": option["id"],
+                        "targets": [target_ref],
+                    },
+                }
+                completion = self._accept_choice_via_engine(game, item, prep, response)
+                self.assertEqual(1, len(completion.intents))
+                intent = completion.intents[0]
+                self.assertEqual(owner.OPERATION, intent.operation)
+                owner.execute_free_hand_spell_attack(
+                    game.engine,
+                    intent.effect,
+                    actor="A",
+                    operation=intent.operation,
+                    reason=intent.reason,
+                )
+                self.assertEqual("stack", game.state.cards[spell.object_id].zone)
+                self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+                self.assertEqual("hand", game.state.cards[sentinel.object_id].zone)
+                self.assertEqual("hand", game.state.cards[creature_in_hand.object_id].zone)
 
     def test_decline_and_no_legal_targets_leave_hand_unchanged(self):
         game, attacker, program = self._setup_attack_scenario(940110)
         untargetable = self.add(game.engine, self.card_names_by_role["target_artifact_instant"], seat="A", zone="hand", ref="no-legal-target")
         self.add(game.engine, self.card_names_by_role["attacker_body"], seat="A", zone="hand", ref="creature-only")
 
-        with _hub_hooks():
-            item = self._push_resolving_attack_trigger(game, attacker, program)
-            prep, _ = self._prepare_choice(game, item)
-            self.assertIsNone(prep.request)
-            self.assertIsNotNone(prep.auto_continue)
-            self.assertEqual("hand", game.state.cards[untargetable.object_id].zone)
+        item = self._push_resolving_attack_trigger(game, attacker, program)
+        prep, _ = self._prepare_choice(game, item)
+        self.assertIsNone(prep.request)
+        self.assertIsNotNone(prep.auto_continue)
+        self.assertEqual("hand", game.state.cards[untargetable.object_id].zone)
 
-            legal_spell = self.add(game.engine, self.card_names_by_role["generic_instant"], seat="A", zone="hand", ref="decline-target-spell")
-            prep2, _ = self._prepare_choice(game, item)
-            self.assertIsNotNone(prep2.request)
-            completion = self._accept_choice_via_engine(game, item, prep2, {"choice": "decline"})
-            self.assertEqual((), completion.intents)
-            self.assertEqual("hand", game.state.cards[legal_spell.object_id].zone)
+        legal_spell = self.add(game.engine, self.card_names_by_role["generic_instant"], seat="A", zone="hand", ref="decline-target-spell")
+        prep2, _ = self._prepare_choice(game, item)
+        self.assertIsNotNone(prep2.request)
+        completion = self._accept_choice_via_engine(game, item, prep2, {"choice": "decline"})
+        self.assertEqual((), completion.intents)
+        self.assertEqual("hand", game.state.cards[legal_spell.object_id].zone)
 
     def test_wrong_actor_tampered_payload_and_rollback_preserve_state_hash(self):
         game = self.start(940120)
         attacker = self.add(game.engine, self.card_names_by_role["attack_source"], seat="A", ref="attack-source-a")
         attacker.acquired_control_turn_count = -1
-        program = self._register_attack_trigger(game, attacker)
+        program = self._registered_attack_trigger(game, attacker)
         spell = self.add(game.engine, self.card_names_by_role["generic_instant"], seat="A", zone="hand", ref="rollback-spell")
         self.prepare(game, mana={k: 0 for k in "CWUBRG"})
         item = self._push_resolving_attack_trigger(game, attacker, program)
@@ -611,92 +532,89 @@ class FreeHandSpellAttackRuntimeTests(unittest.TestCase):
         checkpoint_hash = authoritative_state_hash(game.state)
         replayed = self.replay(game, load=True)
         self.assertEqual(checkpoint_hash, authoritative_state_hash(replayed.state))
-        with _hub_hooks():
-            prep, _ = self._prepare_choice(game, item)
-            option = next(opt for opt in prep.request.public_context["cast_options"] if opt["card"] == spell.ref)
+        prep, _ = self._prepare_choice(game, item)
+        option = next(opt for opt in prep.request.public_context["cast_options"] if opt["card"] == spell.ref)
 
-            # Wrong actor rejected in prepare and options.
-            with self.assertRaises(SemanticChoiceError):
-                self._prepare_choice(game, item, actor="B")
-            with self.assertRaises(GameRuleError):
-                owner.free_hand_spell_attack_options(
-                    game.engine, item=item, actor="B", effect=owner.free_hand_spell_attack_effect(player="B"),
-                )
+        # Wrong actor rejected in prepare and options.
+        with self.assertRaises(SemanticChoiceError):
+            self._prepare_choice(game, item, actor="B")
+        with self.assertRaises(GameRuleError):
+            owner.free_hand_spell_attack_options(
+                game.engine, item=item, actor="B", effect=owner.free_hand_spell_attack_effect(player="B"),
+            )
 
-            # Internal and forged fields rejected cleanly.
-            for bad_cast in (
-                {"card": spell.ref, "cost_option": option["id"], "free": True},
-                {"card": spell.ref, "cost_option": option["id"], "_mana_payment_id": "forged"},
-            ):
-                with self.subTest(bad_cast=bad_cast):
-                    with self.assertRaises(SemanticChoiceError):
-                        self._accept_choice_via_engine(
-                            game, item, prep, {"choice": "cast", "cast": bad_cast},
-                        )
+        # Internal and forged fields rejected cleanly.
+        for bad_cast in (
+            {"card": spell.ref, "cost_option": option["id"], "free": True},
+            {"card": spell.ref, "cost_option": option["id"], "_mana_payment_id": "forged"},
+        ):
+            with self.subTest(bad_cast=bad_cast):
+                with self.assertRaises(SemanticChoiceError):
+                    self._accept_choice_via_engine(
+                        game, item, prep, {"choice": "cast", "cast": bad_cast},
+                    )
 
-            bad_origin = self._accept_choice_via_engine(
-                game,
-                item,
-                prep,
-                {"choice": "cast", "cast": {"card": spell.ref, "cost_option": option["id"], "from": "graveyard"}},
-            ).intents[0]
-            before_bad_origin_hash = authoritative_state_hash(game.state)
+        bad_origin = self._accept_choice_via_engine(
+            game,
+            item,
+            prep,
+            {"choice": "cast", "cast": {"card": spell.ref, "cost_option": option["id"], "from": "graveyard"}},
+        ).intents[0]
+        before_bad_origin_hash = authoritative_state_hash(game.state)
+        with self.assertRaises(GameRuleError):
+            owner.execute_free_hand_spell_attack(
+                game.engine, bad_origin.effect, actor="A", operation=bad_origin.operation, reason=bad_origin.reason,
+            )
+        self.assertEqual(before_bad_origin_hash, authoritative_state_hash(game.state))
+
+        completion = self._accept_choice_via_engine(
+            game,
+            item,
+            prep,
+            {"choice": "cast", "cast": {"card": spell.ref, "cost_option": option["id"], "targets": ["A"]}},
+        )
+        intent = completion.intents[0]
+        before_hash = authoritative_state_hash(game.state)
+
+        # Rollback on failure inside commit transaction leaves authoritative_state_hash untouched.
+        real_cast = game.engine._cast
+
+        def fail_after_cast(*args, **kwargs):
+            real_cast(*args, **kwargs)
+            raise GameRuleError("Injected in-transaction cast failure")
+
+        with patch.object(game.engine, "_cast", side_effect=fail_after_cast):
             with self.assertRaises(GameRuleError):
                 owner.execute_free_hand_spell_attack(
-                    game.engine, bad_origin.effect, actor="A", operation=bad_origin.operation, reason=bad_origin.reason,
+                    game.engine, intent.effect, actor="A", operation=intent.operation, reason=intent.reason,
                 )
-            self.assertEqual(before_bad_origin_hash, authoritative_state_hash(game.state))
-
-            completion = self._accept_choice_via_engine(
-                game,
-                item,
-                prep,
-                {"choice": "cast", "cast": {"card": spell.ref, "cost_option": option["id"], "targets": ["A"]}},
-            )
-            intent = completion.intents[0]
-            before_hash = authoritative_state_hash(game.state)
-
-            # Rollback on failure inside commit transaction leaves authoritative_state_hash untouched.
-            real_cast = game.engine._cast
-
-            def fail_after_cast(*args, **kwargs):
-                real_cast(*args, **kwargs)
-                raise GameRuleError("Injected in-transaction cast failure")
-
-            with patch.object(game.engine, "_cast", side_effect=fail_after_cast):
-                with self.assertRaises(GameRuleError):
-                    owner.execute_free_hand_spell_attack(
-                        game.engine, intent.effect, actor="A", operation=intent.operation, reason=intent.reason,
-                    )
-            self.assertEqual(before_hash, authoritative_state_hash(game.state))
-            self.assertEqual("hand", game.state.cards[spell.object_id].zone)
+        self.assertEqual(before_hash, authoritative_state_hash(game.state))
+        self.assertEqual("hand", game.state.cards[spell.object_id].zone)
 
     def test_tax_effect_mandatory_additional_cost_and_rule_of_law_enforced(self):
         # 1) Tax creature increases cost even when casting without paying mana cost.
         game, attacker, program = self._setup_attack_scenario(940130, mana={k: 0 for k in "CWUBRG"})
         self.add(game.engine, self.card_names_by_role["tax_creature"], seat="B", ref="tax-b")
         spell = self.add(game.engine, self.card_names_by_role["generic_instant"], seat="A", zone="hand", ref="taxed-spell")
-        with _hub_hooks():
-            item = self._push_resolving_attack_trigger(game, attacker, program)
-            prep, _ = self._prepare_choice(game, item)
-            self.assertIsNone(prep.request)
-            self.assertEqual("hand", game.state.cards[spell.object_id].zone)
+        item = self._push_resolving_attack_trigger(game, attacker, program)
+        prep, _ = self._prepare_choice(game, item)
+        self.assertIsNone(prep.request)
+        self.assertEqual("hand", game.state.cards[spell.object_id].zone)
 
         # 2) Mandatory discard additional cost blocks cast when fewer than 2 other cards in hand.
         game2, attacker2, program2 = self._setup_attack_scenario(940131)
         discard_sorc = self.add(game2.engine, self.card_names_by_role["discard_two_sorcery"], seat="A", zone="hand", ref="discard-sorc")
         self.add(game2.engine, self.card_names_by_role["basic_land"], seat="A", zone="hand", ref="only-one-spare")
-        with _hub_hooks():
-            item2 = self._push_resolving_attack_trigger(game2, attacker2, program2)
-            prep2, _ = self._prepare_choice(game2, item2)
-            self.assertIsNone(prep2.request)
-            self.assertEqual("hand", game2.state.cards[discard_sorc.object_id].zone)
+        item2 = self._push_resolving_attack_trigger(game2, attacker2, program2)
+        prep2, _ = self._prepare_choice(game2, item2)
+        self.assertIsNone(prep2.request)
+        self.assertEqual("hand", game2.state.cards[discard_sorc.object_id].zone)
 
         # 3) Static cast prohibition (one spell per turn) suppresses offers after first spell.
         game3 = self.start(940132)
         attacker3 = self.add(game3.engine, self.card_names_by_role["attack_source"], seat="A", ref="attack-source-a")
         attacker3.acquired_control_turn_count = -1
-        program3 = self._register_attack_trigger(game3, attacker3)
+        program3 = self._registered_attack_trigger(game3, attacker3)
         self.add(game3.engine, self.card_names_by_role["one_spell_rule"], seat="B", ref="prohibition-b")
         first = self.add(game3.engine, self.card_names_by_role["generic_instant"], seat="A", zone="hand", ref="first-spell")
         second = self.add(game3.engine, self.card_names_by_role["generic_sorcery"], seat="A", zone="hand", ref="second-spell")
@@ -704,11 +622,10 @@ class FreeHandSpellAttackRuntimeTests(unittest.TestCase):
         self.checkpoint(game3)
         self.cast(game3, first, ["A"])
         self.resolve(game3)
-        with _hub_hooks():
-            item3 = self._push_resolving_attack_trigger(game3, attacker3, program3)
-            prep3, _ = self._prepare_choice(game3, item3)
-            self.assertIsNone(prep3.request)
-            self.assertEqual("hand", game3.state.cards[second.object_id].zone)
+        item3 = self._push_resolving_attack_trigger(game3, attacker3, program3)
+        prep3, _ = self._prepare_choice(game3, item3)
+        self.assertIsNone(prep3.request)
+        self.assertEqual("hand", game3.state.cards[second.object_id].zone)
 
     def test_optional_kicker_offered_alongside_free_base_price(self):
         mana = {k: 0 for k in "CWUBRG"}
@@ -716,16 +633,15 @@ class FreeHandSpellAttackRuntimeTests(unittest.TestCase):
         game, attacker, program = self._setup_attack_scenario(940140, mana=mana)
         kicker_spell = self.add(game.engine, self.card_names_by_role["kicker_instant"], seat="A", zone="hand", ref="kicker-hand")
         self.add(game.engine, self.card_names_by_role["attacker_body"], seat="B", ref="bounce-target-b")
-        with _hub_hooks():
-            item = self._push_resolving_attack_trigger(game, attacker, program)
-            prep, _ = self._prepare_choice(game, item)
-            self.assertIsNotNone(prep.request)
-            kicker_opts = [
-                opt
-                for opt in prep.request.public_context["cast_options"]
-                if opt["card"] == kicker_spell.ref
-            ]
-            self.assertTrue(any(opt.get("kind") == "kicker" for opt in kicker_opts), kicker_opts)
+        item = self._push_resolving_attack_trigger(game, attacker, program)
+        prep, _ = self._prepare_choice(game, item)
+        self.assertIsNotNone(prep.request)
+        kicker_opts = [
+            opt
+            for opt in prep.request.public_context["cast_options"]
+            if opt["card"] == kicker_spell.ref
+        ]
+        self.assertTrue(any(opt.get("kind") == "kicker" for opt in kicker_opts), kicker_opts)
 
     def test_mutant_removing_spell_type_filter_is_killed(self):
         game, attacker, program = self._setup_attack_scenario(940150)
@@ -733,14 +649,13 @@ class FreeHandSpellAttackRuntimeTests(unittest.TestCase):
         self.add(game.engine, self.card_names_by_role["generic_instant"], seat="A", zone="hand", ref="mutant-instant-hand")
 
         def witness():
-            with _hub_hooks():
-                item = self._push_resolving_attack_trigger(game, attacker, program)
-                try:
-                    prep, _ = self._prepare_choice(game, item)
-                    offered = {opt["card"] for opt in prep.request.public_context["cast_options"]}
-                    self.assertNotIn(creature_hand.ref, offered, "creature leaked into instant/sorcery offer")
-                finally:
-                    game.state.stack.pop()
+            item = self._push_resolving_attack_trigger(game, attacker, program)
+            try:
+                prep, _ = self._prepare_choice(game, item)
+                offered = {opt["card"] for opt in prep.request.public_context["cast_options"]}
+                self.assertNotIn(creature_hand.ref, offered, "creature leaked into instant/sorcery offer")
+            finally:
+                game.state.stack.pop()
 
         witness()
         with patch.object(owner, "_permits_proposed_spell", return_value=True):

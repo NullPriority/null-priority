@@ -66,7 +66,12 @@ def direct_effect_program_is_closed(program):
     from ..activation_x import announced_artifact_tap_dependencies
     from ..rules.extra_turn_shapes import turn_reversal_runtime_dependencies
     from ..rules import sacrifice_power_emblem
+    from ..rules.active_opponent_graveyard_entry import (
+        is_active_opponent_graveyard_entry_effect, is_closed_active_opponent_entry,
+    )
 
+    if any(is_active_opponent_graveyard_entry_effect(effect) for effect in program.effects):
+        return is_closed_active_opponent_entry(program)
     if any(sacrifice_power_emblem.uses_effect(effect) for effect in program.effects):
         from ..emblem_program_model import EMBLEM_PROGRAM_CAPABILITY
 

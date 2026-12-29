@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
@@ -19,6 +20,8 @@ from quorune.compiler.active_opponent_graveyard_entry_templates import (
 )
 from quorune.continuous_effect_state import ResolutionEffectSource
 from quorune.continuous_effect_values import ContinuousEffectDuration
+from quorune.deck import DeckDefinition, DeckEntry
+from quorune.engine import TURN_STEPS
 from quorune.errors import GameRuleError
 from quorune.record import authoritative_state_hash
 from quorune.rules import active_opponent_graveyard_entry as owner
@@ -363,6 +366,132 @@ class ActiveOpponentGraveyardEntryEngineTests(InheritedNativeFixture, unittest.T
         self.assertEqual(entered.zone, "graveyard")
         self.assertIn(entered.object_id, game.state.players["A"].zones["graveyard"])
         self.assertNotIn(entered.object_id, game.state.players["B"].zones["graveyard"])
+
+
+class RegisteredActiveOpponentEntryTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.db = CardDatabase(_active_card_db_path())
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition(
+            "Active opponent entry",
+            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 35)],
+            ["Isamaru, Hound of Konda"],
+        )
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def _stage(self, seed, active="B"):
+        game = self.session(seed)
+        engine = game.engine
+        source = self.add(engine, "The Beamtown Bullies", ref="entry-source")
+        target = self.add(engine, "Grizzly Bears", ref="entry-card", zone="graveyard")
+        self.add(engine, "Isamaru, Hound of Konda", ref="legendary-card", zone="graveyard")
+        self.add(engine, "Grizzly Bears", ref="foreign-card", zone="graveyard", seat="B")
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, actor="A", active=active)
+        engine.permissions.invalidate_current()
+        game.state.pending_decision = None
+        game.state.phase = "postcombat_main"
+        game.state.step = "main"
+        game.state.phase_index = TURN_STEPS.index(("postcombat_main", "main"))
+        game.state.priority_passes = []
+        engine._grant_priority("A")
+        engine.pump()
+        self.checkpoint(game)
+        return game, source, target
+
+    def _offers(self, game, source):
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        return [row for row in actions if row["id"].startswith(f"activate:{source.ref}:")]
+
+    def test_real_activation_registration_and_mutations(self):
+        from quorune.compiler.program_generation import _is_closed_effect_program
+        from server.deck_readiness import assess_deck
+
+        report = assess_deck(self.db, DeckDefinition("Entry", [DeckEntry("The Beamtown Bullies", 1)], []))
+        card, = report["cards"]
+        self.assertEqual(card["status"], "fully_playable")
+        self.assertEqual(card["trust_level"], "trusted")
+        self.assertTrue(card["source_hash_match"])
+        self.assertTrue(card["card_program_strict_capability_ready"])
+        self.assertTrue(card["card_program_runtime_binding"]["compatible_ready"])
+        self.assertFalse(card["unresolved"])
+
+        game, source, _target = self._stage(80502802, active="A")
+        self.assertFalse(self._offers(game, source))
+        program, = [p for p in game.engine.semantics.programs_for_oracle(source.oracle_id) if p.event == "activate"]
+        self.assertTrue(game.engine.semantic_program_is_current_trusted(program))
+        self.assertFalse(program.requires_arbiter)
+        self.assertTrue(_is_closed_effect_program(program))
+        schema = owner.active_opponent_graveyard_entry_target_schema()
+        schema["groups"][0]["controller_relation"] = "any"
+        reduced = [c for c in program.capability_dependencies if c != "combat.goad.fixed_instruction"]
+        for invalid in (
+            replace(program, cost_schema={**program.cost_schema, "tap_source": False}),
+            replace(program, handlers=[]),
+            replace(program, effects=[{**program.effects[0], "controller": "B"}]),
+            replace(program, effects=[{**program.effects[0], "goad": False}]),
+            replace(program, target_schema=schema),
+            replace(program, target_schema=owner.active_opponent_graveyard_entry_target_schema(supertypes_none=())),
+            replace(program, capability_dependencies=reduced,
+                    capability_closure=self.registry.closure(reduced, profile="commander_review").to_dict()),
+        ):
+            self.assertFalse(_is_closed_effect_program(invalid))
+
+    def test_real_activation_pays_tap_waits_for_priority_and_exiles_at_end_step(self):
+        game, source, target = self._stage(80502803)
+        action, = self._offers(game, source)
+        groups = action["target_schema"]["groups"]
+        self.assertEqual([group["legal_refs"] for group in groups], [["B"], [target.ref]])
+
+        def command(seat, ref):
+            return {"action_id": action["id"], "pay": "auto", "targets": {"target_0": [seat], "target_1": [ref]}}
+
+        before = authoritative_state_hash(game.state)
+        for actor, opponent, card in (
+            ("B", "B", target.ref), ("A", "C", target.ref), ("A", "B", "legendary-card"),
+            ("A", "B", "foreign-card"),
+        ):
+            self.assertFalse(game.act(f"pilot:{actor}", command(opponent, card)).ok)
+            self.assertEqual(authoritative_state_hash(game.state), before)
+        result = game.act("pilot:A", command("B", target.ref))
+        self.assertTrue(result.ok, result.summary)
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertEqual(game.state.cards[target.object_id].zone, "graveyard")
+        ability, = game.state.stack
+        self.assertEqual((ability.controller, list(ability.targets)), ("A", ["B", target.ref]))
+        self.assertEqual(game.state.pending_decision.kind, "priority")
+        self.resolve_top(game)
+        entered = game.state.cards[target.object_id]
+        self.assertEqual((entered.zone, entered.owner, entered.controller), ("battlefield", "A", "B"))
+        self.assertIn("A", active_goading_players(game.engine, entered))
+        self.assertIn("Haste", game.engine._effective_card_data(entered)["keywords"])
+        delay, = [d for d in game.state.delayed_triggers if d.active]
+        self.assertEqual((delay.controller, delay.condition), ("A", {"phase": "ending", "step": "end_step"}))
+        self.until(game, lambda current: current.state.step == "end_step" and bool(current.state.stack))
+        self.assertEqual(game.state.stack[-1].controller, "A")
+        self.resolve_top(game)
+        self.assertEqual(game.state.cards[target.object_id].zone, "exile")
+        self.replay(game)
+
+    def test_illegal_graveyard_target_at_resolution_keeps_the_paid_tap(self):
+        game, source, target = self._stage(80502804)
+        action, = self._offers(game, source)
+        result = game.act("pilot:A", {
+            "action_id": action["id"], "pay": "auto",
+            "targets": {"target_0": ["B"], "target_1": [target.ref]},
+        })
+        self.assertTrue(result.ok, result.summary)
+        game.engine.move_card(target.object_id, "exile", reason="response", semantic_events=True)
+        self.checkpoint(game)
+        self.resolve_top(game)
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertEqual(game.state.cards[target.object_id].zone, "exile")
+        self.assertFalse([d for d in game.state.delayed_triggers if d.active])
+        self.replay(game)
 
 
 if __name__ == "__main__":

@@ -351,10 +351,10 @@ def _validate_effect_payload(effect: Any, *, resolved: bool) -> dict[str, Any]:
 
 def _matches_exact_effect(effect: Any) -> bool:
     try:
-        _validate_effect_payload(effect, resolved=False)
+        raw = _validate_effect_payload(effect, resolved=False)
     except ValueError:
         return False
-    return True
+    return raw["controller"] == "$controller"
 
 
 def active_opponent_graveyard_entry_node_capabilities(
@@ -394,6 +394,35 @@ def active_opponent_graveyard_entry_runtime_dependencies(program: Any) -> tuple[
     return required
 
 
+def is_closed_active_opponent_entry(program: Any) -> bool:
+    """Require an authenticated tap activation with the same targets and complete effect."""
+    from ..compiler.activated_costs import activated_ability_cost, plain_tap_activation_price_is_closed
+    from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
+    from ..semantic_runtime.context import SemanticNodeError
+    from ..util import stable_json
+
+    try:
+        required = active_opponent_graveyard_entry_runtime_dependencies(program)
+        if (
+            not required or not set(required).issubset(program.capability_dependencies)
+            or program.destination is not None or len(program.handlers) != 1
+            or not plain_tap_activation_price_is_closed(program.cost_schema)
+        ):
+            return False
+        ability = ActivatedAbilityCatalogHandler().validate(program.handlers[0])
+        return (
+            program.ability_id == f"ability:{ability.ability_id}"
+            and ability.builtin_semantic_key == program.key
+            and ability.zones == ("battlefield",)
+            and not ability.mana_ability and not ability.sorcery_speed
+            and not ability.activation_conditions and ability.activation_limit is None
+            and plain_tap_activation_price_is_closed(activated_ability_cost(ability))
+            and stable_json(thaw_value(ability.target_schema)) == stable_json(thaw_value(program.target_schema))
+        )
+    except (KeyError, TypeError, ValueError, SemanticNodeError):
+        return False
+
+
 def _card_characteristics(host: Any, card: Any) -> tuple[set[str], set[str]]:
     data = host._effective_card_data(card)
     if not isinstance(data, Mapping):
@@ -411,14 +440,10 @@ def _schema_from_live_stack(host: Any, source: ResolutionEffectSource) -> Mappin
     item = next((entry for entry in stack if getattr(entry, "ref", None) == source.stack_ref), None)
     if item is None:
         return None
-    semantics = getattr(host, "semantics", None)
-    semantic_key = getattr(item, "semantic_key", None)
-    if not isinstance(semantics, Mapping) or not semantic_key:
-        return None
-    program = semantics.get(semantic_key)
-    if program is None:
-        return None
-    return getattr(program, "target_schema", None)
+    program = host.semantics.get(item.semantic_key)
+    if not is_closed_active_opponent_entry(program) or not host.semantic_program_is_current_trusted(program):
+        raise GameRuleError("Active-opponent entry needs its trusted resolving activation")
+    return program.target_schema
 
 
 def _fizzle(

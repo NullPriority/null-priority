@@ -4,13 +4,10 @@ from __future__ import annotations
 
 from dataclasses import replace
 import json
-import os
-from pathlib import Path
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
 
-from common import ROOT, registry_without_capability, resolve_pinned_card_db
+from common import registry_without_capability, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_teardown
 from quorune.carddb import CardDatabase
@@ -23,29 +20,8 @@ from quorune.compiler.ir_model import SourceSpan
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
 from quorune.rules import hand_zone_cycling_grant as owner
-from quorune.rules.activation import query as activation_query
-from quorune.rules.capabilities import (
-    CapabilityRegistry,
-    load_default_capability_registry,
-    read_capability_registry_document,
-)
-from quorune import semantics as semantics_module
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticProgram
-
-
-_ORIG_VALIDATE_HANDLERS = semantics_module.validate_runtime_handler_descriptors
-
-
-def _validate_with_hand_cycling_handler(handlers):
-    handler = owner.HandZoneCyclingGrantHandler()
-    others = []
-    for descriptor in handlers:
-        if isinstance(descriptor, dict) and descriptor.get("handler_id") == owner.HANDLER_ID:
-            handler.validate(descriptor)
-        else:
-            others.append(descriptor)
-    if others:
-        _ORIG_VALIDATE_HANDLERS(tuple(others))
 
 
 LAND_GRANT_LINE = "Each land card in your hand has cycling {R}."
@@ -56,13 +32,6 @@ CREATURE_GRANT_LINE = (
 LAND_GRANT_ORACLE_ID = "10da681b-50bd-4a1b-9934-f0c90e0af55c"
 CREATURE_GRANT_ORACLE_ID = "e445825a-e70e-4796-99be-4a7c4080b8cc"
 COMPOUND_GRANT_ORACLE_ID = "65ea3638-1766-4096-88a8-662a0d6faf0c"
-
-
-def _active_card_db_path() -> Path:
-    env = os.environ.get("MTG_CARD_DB")
-    if env:
-        return Path(env)
-    return resolve_pinned_card_db()
 
 
 def _make_static_grant_program(
@@ -77,101 +46,41 @@ def _make_static_grant_program(
         card_type=card_type,
         cost_text=cost_text,
     )
-    if trusted:
-        closure = (
-            _registry_with_hand_cycling_capability(load_default_capability_registry())
-            .closure(owner.FULL_DEPENDENCIES, profile="commander_review")
-            .to_dict()
-        )
-    else:
-        closure = (
-            load_default_capability_registry()
-            .closure(owner.FULL_DEPENDENCIES, profile="commander_review")
-            .to_dict()
-        )
-    with patch.object(
-        semantics_module,
-        "validate_runtime_handler_descriptors",
-        side_effect=_validate_with_hand_cycling_handler,
-    ):
-        return SemanticProgram(
-            key=program_key,
-            label=f"Each {card_type} card in your hand has cycling {cost_text}.",
-            oracle_id=oracle_id,
-            ability_id="static:front:n1",
-            active_zone="battlefield",
-            event=owner.EVENT,
-            effects=(),
-            handlers=(descriptor,),
-            coverage=("current_ability_fragment_required",),
-            capability_dependencies=owner.FULL_DEPENDENCIES,
-            capability_closure=closure,
-            trust_level="trusted" if trusted else "provisional",
-            requires_arbiter=not trusted,
-            provenance=(
-                {
-                    "authored_by": "test-fixture",
-                    "review_status": "reviewed",
-                    "source_oracle_hash": "a" * 64,
-                    "source_rulings_hash": "b" * 64,
-                }
-                if trusted
-                else {}
-            ),
-            tests=("test_positive_activation_negative_scopes_privacy_rollback_and_replay",) if trusted else (),
-        )
-
-
-_EXTENDED_REGISTRY_CACHE: CapabilityRegistry | None = None
-
-
-def _registry_with_hand_cycling_capability(base: CapabilityRegistry) -> CapabilityRegistry:
-    global _EXTENDED_REGISTRY_CACHE
-    if _EXTENDED_REGISTRY_CACHE is not None:
-        return _EXTENDED_REGISTRY_CACHE
-    raw = json.loads(
-        json.dumps(
-            read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-        )
+    closure = load_default_capability_registry().closure(
+        owner.FULL_DEPENDENCIES, profile="commander_review"
+    ).to_dict()
+    return SemanticProgram(
+        key=program_key,
+        label=f"Each {card_type} card in your hand has cycling {cost_text}.",
+        oracle_id=oracle_id,
+        ability_id="static:front:n1",
+        active_zone="battlefield",
+        event=owner.EVENT,
+        effects=(),
+        handlers=(descriptor,),
+        coverage=("current_ability_fragment_required",),
+        capability_dependencies=owner.FULL_DEPENDENCIES,
+        capability_closure=closure,
+        trust_level="trusted" if trusted else "provisional",
+        requires_arbiter=not trusted,
+        provenance=(
+            {
+                "authored_by": "test-fixture",
+                "review_status": "reviewed",
+                "source_oracle_hash": "a" * 64,
+                "source_rulings_hash": "b" * 64,
+            }
+            if trusted
+            else {}
+        ),
+        tests=("test_positive_activation_negative_scopes_privacy_rollback_and_replay",) if trusted else (),
     )
-    raw_caps = raw["capabilities"]
-    if not any(entry["id"] == owner.CAPABILITY_ID for entry in raw_caps):
-        template_entry = next(
-            entry for entry in raw_caps if entry["id"] == "continuous.ability.hand_ninjutsu_grant"
-        )
-        new_entry = json.loads(json.dumps(template_entry))
-        new_entry["id"] = owner.CAPABILITY_ID
-        new_entry["dependencies"] = list(owner.DEPENDENCIES)
-        new_entry["blockers"] = []
-        new_entry["official_rules"] = list(owner.RULE_REFERENCES)
-        new_entry["applicability"] = {
-            "summary": "Static hand-zone cycling grants for one card type in controller's hand.",
-            "inputs": ["One live battlefield permanent grant and one matching hand card."],
-            "outputs": ["One fixed ordinary-mana cycling activation bound to the grantor incarnation."],
-            "exclusions": ["Opponents' hands, non-matching card types, non-hand zones, complex costs."],
-        }
-        new_entry["implementation_components"] = [
-            "quorune.rules.hand_zone_cycling_grant.HandZoneCyclingGrantHandler",
-            "quorune.rules.hand_zone_cycling_grant.granted_hand_zone_cycling_abilities",
-            "quorune.compiler.hand_zone_cycling_grant_templates.compile_hand_zone_cycling_grant_nodes",
-        ]
-        new_entry["dependency_fail_closed_rationale"] = (
-            "Requires activation.cycling.hand, zone.draw.library_to_hand, and fixed_public_state."
-        )
-        new_entry["implementation_mutation_rationale"] = (
-            "Mutating predicate type, zone, or owner removes the grant."
-        )
-        raw_caps.append(new_entry)
-    extended = CapabilityRegistry(raw)
-    extended.mark_evidence_verified(base.evidence_fingerprint)
-    _EXTENDED_REGISTRY_CACHE = extended
-    return _EXTENDED_REGISTRY_CACHE
 
 
 class HandZoneCyclingGrantUnitTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db_path = _active_card_db_path()
+        cls.db_path = resolve_pinned_card_db()
         cls.registry = load_default_capability_registry()
         cls.db = CardDatabase(cls.db_path)
         cls.addClassCleanup(cls.db.close)
@@ -247,13 +156,12 @@ class HandZoneCyclingGrantUnitTests(unittest.TestCase):
         self.assertEqual(residuals, [])
 
         # With the capability registered, lowering emits an exact static node.
-        extended = _registry_with_hand_cycling_capability(self.registry)
         nodes = compile_hand_zone_cycling_grant_nodes(
             node_id="front:n1",
             line=LAND_GRANT_LINE,
             material_line=LAND_GRANT_LINE,
             span=span,
-            capability_registry=extended,
+            capability_registry=self.registry,
             capability_profile="commander_review",
             residuals=residuals,
         )
@@ -268,12 +176,9 @@ class HandZoneCyclingGrantUnitTests(unittest.TestCase):
         self.assertEqual(residuals, [])
 
     def test_oracle_db_contracts_match_and_compound_selector_fails_closed(self) -> None:
-        try:
-            land_rec = self.db.by_oracle_id(LAND_GRANT_ORACLE_ID)
-            creature_rec = self.db.by_oracle_id(CREATURE_GRANT_ORACLE_ID)
-            compound_rec = self.db.by_oracle_id(COMPOUND_GRANT_ORACLE_ID)
-        except KeyError:
-            self.skipTest(f"Required pinned oracle IDs absent from {self.db_path.name}")
+        land_rec = self.db.by_oracle_id(LAND_GRANT_ORACLE_ID)
+        creature_rec = self.db.by_oracle_id(CREATURE_GRANT_ORACLE_ID)
+        compound_rec = self.db.by_oracle_id(COMPOUND_GRANT_ORACLE_ID)
 
         land_line = land_rec.oracle_text.splitlines()[0].strip()
         creature_line = creature_rec.oracle_text.splitlines()[1].strip()
@@ -447,7 +352,7 @@ class HandZoneCyclingGrantUnitTests(unittest.TestCase):
 class HandZoneCyclingGrantEngineTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db_path = _active_card_db_path()
+        cls.db_path = resolve_pinned_card_db()
         cls.registry = load_default_capability_registry()
         cls.db = CardDatabase(cls.db_path)
         cls.deck = DeckDefinition(
@@ -461,21 +366,6 @@ class HandZoneCyclingGrantEngineTests(InheritedNativeFixture, unittest.TestCase)
 
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
-    def _install_grant_hook(self, grantor_card, *, card_type: str = "land", cost_text: str = "{R}"):
-        program = _make_static_grant_program(
-            oracle_id=grantor_card.oracle_id,
-            card_type=card_type,
-            cost_text=cost_text,
-            program_key=f"{grantor_card.oracle_id}:static:front:n1",
-        )
-        orig_catalog = activation_query.current_activation_catalog
-
-        def _catalog_with_hand_cycling(host, card, data, *, allow_historical=False):
-            base = orig_catalog(host, card, data, allow_historical=allow_historical)
-            return (*base, *owner.granted_hand_zone_cycling_abilities(host, card))
-
-        return program, _catalog_with_hand_cycling
-
     def _cycling_offers(self, game, card, seat: str = "A"):
         return [
             offer
@@ -486,7 +376,9 @@ class HandZoneCyclingGrantEngineTests(InheritedNativeFixture, unittest.TestCase)
 
     def test_positive_activation_negative_scopes_privacy_rollback_and_replay(self) -> None:
         game = self.session(82801001)
-        grantor = self.add(game.engine, "Grizzly Bears", seat="A", ref="hand-cycle-grantor")
+        grantor = self.add(game.engine, "Tectonic Reformation", seat="A", ref="hand-cycle-grantor")
+        self.assertEqual(grantor.oracle_id, LAND_GRANT_ORACLE_ID)
+        self.assert_closed(game, grantor)
         mana_land = self.add(game.engine, "Mountain", seat="A", ref="hand-cycle-mana-src")
         self.add(game.engine, "Mountain", seat="A", ref="hand-cycle-mana-src-2")
         hand_land = self.add(game.engine, "Mountain", seat="A", zone="hand", ref="hand-cycle-land-sentinel-a")
@@ -498,107 +390,68 @@ class HandZoneCyclingGrantEngineTests(InheritedNativeFixture, unittest.TestCase)
             library_a.remove(top_draw.object_id)
         library_a.append(top_draw.object_id)
 
-        program, catalog_hook = self._install_grant_hook(grantor, card_type="land", cost_text="{R}")
+        self.prepare(game)
+        self.checkpoint(game)
 
-        from quorune.semantics import SemanticRegistry
+        # Tap the real battlefield land for {R} before activating cycling.
+        tap_offer = next(
+            offer
+            for offer in game.engine._priority_action_hints("A")["actions"]
+            if offer.get("source") == mana_land.ref and offer["id"].startswith("activate:")
+        )
+        tap_res = game.act("pilot:A", {"action_id": tap_offer["id"]})
+        self.assertTrue(tap_res.ok, tap_res.summary)
 
-        engine_cls = type(game.engine)
-        orig_keys = engine_cls._effective_static_component_keys
-        orig_get = SemanticRegistry.get
-        orig_for_event = SemanticRegistry.programs_for_event
-        orig_trusted = engine_cls.semantic_program_is_current_trusted
+        # Positive: controller's land in hand has cycling {R}.
+        land_offers = self._cycling_offers(game, hand_land, "A")
+        self.assertEqual(len(land_offers), 1)
+        cycle_offer = land_offers[0]
 
-        def _fake_keys(engine_self, source):
-            if source.object_id == grantor.object_id and source.zone == "battlefield":
-                return (program.key,)
-            return orig_keys(engine_self, source)
+        # Negative: nonland in controller's hand and opponent's land in hand do NOT get cycling.
+        self.assertEqual(self._cycling_offers(game, hand_nonland, "A"), [])
+        self.assertEqual(self._cycling_offers(game, opp_land, "B"), [])
 
-        def _fake_get(reg_self, key):
-            if key == program.key:
-                return program
-            return orig_get(reg_self, key)
+        # Privacy sentinel: hidden hand card and top library card never leak to opponents.
+        for seat in ("B", "C", "D"):
+            packet_text = json.dumps(game.packet(f"pilot:{seat}", full=True))
+            self.assertNotIn(hand_land.ref, packet_text)
+            self.assertNotIn(top_draw.ref, packet_text)
 
-        def _fake_for_event(reg_self, event):
-            base = orig_for_event(reg_self, event)
-            if event == owner.EVENT:
-                return (*base, program)
-            return base
+        # Rollback: forged activation by wrong seat preserves authoritative_state_hash.
+        before_forged = authoritative_state_hash(game.state)
+        forged = game.act("pilot:B", {"action_id": cycle_offer["id"], "pay": "auto"})
+        self.assertFalse(forged.ok)
+        self.assertEqual(authoritative_state_hash(game.state), before_forged)
 
-        def _fake_trusted(engine_self, p):
-            if p is program:
-                return True
-            return orig_trusted(engine_self, p)
+        # Activate cycling {R}: discard hand land to graveyard and place draw on stack.
+        hand_before = len(game.state.players["A"].zones["hand"])
+        gy_before = len(game.state.players["A"].zones["graveyard"])
+        res = game.act("pilot:A", {"action_id": cycle_offer["id"], "pay": "auto"})
+        self.assertTrue(res.ok, res.summary)
+        self.assertEqual(game.state.cards[hand_land.object_id].zone, "graveyard")
+        self.assertEqual(len(game.state.players["A"].zones["graveyard"]), gy_before + 1)
+        self.assertEqual(len(game.state.players["A"].zones["hand"]), hand_before - 1)
+        self.assertEqual(game.state.players["A"].mana_pool.get("R", 0), 0)
+        self.assertEqual(len(game.state.stack), 1)
 
-        with (
-            patch.object(engine_cls, "_effective_static_component_keys", _fake_keys),
-            patch.object(SemanticRegistry, "get", _fake_get),
-            patch.object(SemanticRegistry, "programs_for_event", _fake_for_event),
-            patch.object(engine_cls, "semantic_program_is_current_trusted", _fake_trusted),
-        ):
-            self.prepare(game)
-            self.checkpoint(game)
+        # Resolve stack item -> draw top sentinel card privately.
+        self.resolve_top(game)
+        self.assertEqual(game.state.cards[top_draw.object_id].zone, "hand")
+        self.assertEqual(len(game.state.players["A"].zones["hand"]), hand_before)
+        for seat in ("B", "C", "D"):
+            packet_text = json.dumps(game.packet(f"pilot:{seat}", full=True))
+            self.assertNotIn(top_draw.ref, packet_text)
 
-            # Tap the real battlefield land for {R} before activating cycling.
-            tap_offer = next(
-                offer
-                for offer in game.engine._priority_action_hints("A")["actions"]
-                if offer.get("source") == mana_land.ref and offer["id"].startswith("activate:")
-            )
-            tap_res = game.act("pilot:A", {"action_id": tap_offer["id"]})
-            self.assertTrue(tap_res.ok, tap_res.summary)
+        # Replay check reproduces the exact authoritative state hash after full paid cycling + draw.
+        expected_hash = authoritative_state_hash(game.state)
+        replayed = self.replay(game, load=True)
+        self.assertEqual(authoritative_state_hash(replayed.state), expected_hash)
 
-            # Positive: controller's land in hand has cycling {R}.
-            land_offers = self._cycling_offers(game, hand_land, "A")
-            self.assertEqual(len(land_offers), 1)
-            cycle_offer = land_offers[0]
-
-            # Negative: nonland in controller's hand and opponent's land in hand do NOT get cycling.
-            self.assertEqual(self._cycling_offers(game, hand_nonland, "A"), [])
-            self.assertEqual(self._cycling_offers(game, opp_land, "B"), [])
-
-            # Privacy sentinel: hidden hand card and top library card never leak to opponents.
-            for seat in ("B", "C", "D"):
-                packet_text = json.dumps(game.packet(f"pilot:{seat}", full=True))
-                self.assertNotIn(hand_land.ref, packet_text)
-                self.assertNotIn(top_draw.ref, packet_text)
-
-            # Rollback: forged activation by wrong seat preserves authoritative_state_hash.
-            before_forged = authoritative_state_hash(game.state)
-            forged = game.act("pilot:B", {"action_id": cycle_offer["id"], "pay": "auto"})
-            self.assertFalse(forged.ok)
-            self.assertEqual(authoritative_state_hash(game.state), before_forged)
-
-            # Activate cycling {R}: discard hand land to graveyard and place draw on stack.
-            hand_before = len(game.state.players["A"].zones["hand"])
-            gy_before = len(game.state.players["A"].zones["graveyard"])
-            res = game.act("pilot:A", {"action_id": cycle_offer["id"], "pay": "auto"})
-            self.assertTrue(res.ok, res.summary)
-            self.assertEqual(game.state.cards[hand_land.object_id].zone, "graveyard")
-            self.assertEqual(len(game.state.players["A"].zones["graveyard"]), gy_before + 1)
-            self.assertEqual(len(game.state.players["A"].zones["hand"]), hand_before - 1)
-            self.assertEqual(game.state.players["A"].mana_pool.get("R", 0), 0)
-            self.assertEqual(len(game.state.stack), 1)
-
-            # Resolve stack item -> draw top sentinel card privately.
-            self.resolve_top(game)
-            self.assertEqual(game.state.cards[top_draw.object_id].zone, "hand")
-            self.assertEqual(len(game.state.players["A"].zones["hand"]), hand_before)
-            for seat in ("B", "C", "D"):
-                packet_text = json.dumps(game.packet(f"pilot:{seat}", full=True))
-                self.assertNotIn(top_draw.ref, packet_text)
-
-            # Replay check reproduces the exact authoritative state hash after full paid cycling + draw.
-            expected_hash = authoritative_state_hash(game.state)
-            replayed = self.replay(game, load=True)
-            self.assertEqual(authoritative_state_hash(replayed.state), expected_hash)
-
-            # Remove grantor from battlefield -> remaining land in hand immediately loses cycling.
-            another_land = self.add(game.engine, "Mountain", seat="A", zone="hand", ref="hand-cycle-land-after")
-            self.assertEqual(len(self._cycling_offers(game, another_land, "A")), 1)
-            game.engine.state.players["A"].zones["battlefield"].remove(grantor.object_id)
-            grantor.zone = "graveyard"
-            game.engine.state.players["A"].zones["graveyard"].append(grantor.object_id)
-            self.assertEqual(self._cycling_offers(game, another_land, "A"), [])
+        # Remove grantor from battlefield -> remaining land in hand immediately loses cycling.
+        another_land = self.add(game.engine, "Mountain", seat="A", zone="hand", ref="hand-cycle-land-after")
+        self.assertEqual(len(self._cycling_offers(game, another_land, "A")), 1)
+        game.engine.move_card(grantor.object_id, "graveyard", semantic_events=True, reason="destroy")
+        self.assertEqual(self._cycling_offers(game, another_land, "A"), [])
 
 
 if __name__ == "__main__":

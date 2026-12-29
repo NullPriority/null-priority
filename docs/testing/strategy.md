@@ -2,7 +2,7 @@
 title: "Testing strategy"
 status: "current"
 authoritative_source: "tests, quick gate, sharded PR certification, and nightly assurance"
-verified: "2026-08-12"
+verified: "2026-12-29"
 audience: "all contributors"
 maintenance: "hand-maintained"
 ---
@@ -51,6 +51,39 @@ positive witness. Preserve a remaining exclusion with a deliberately
 constructed boundary fixture or another independently justified case. Do not
 derive expected support from the compiler under test or repeatedly substitute
 an unrelated real card without naming the blocker being protected.
+
+### Evidence for a playable card
+
+A compiler fix can remove a blocker while a card is still missing its legal
+action. Record that progress separately. To review a claim that a card plays
+correctly, follow one Oracle ID through the following checks.
+
+1. Map each rules clause, face and alternate cost to a test and an expected
+   outcome derived from the card and the rules. Verify admission with the
+   ordinary capability registry and the same catalog the game uses.
+2. Start before the event that matters. Cast the card, activate the offered
+   ability or declare the attack through the session. Check payment and
+   timing, the priority window, the choices offered and the resolved result.
+   A test that inserts an ability on the stack covers only the steps after
+   insertion. Keep synthetic fixtures and patched handlers for smaller unit
+   tests and deliberate failure injection.
+3. Exercise a plausible mistake. For example, change the acting seat,
+   remove a target in response or underpay. Check the expected rejection
+   or resolution and verify that a rejected command changes no state.
+   Include an interaction that could change the outcome. Check hidden
+   information from another seat and replay through the important decision.
+4. Run the named cases on both the compact and pinned catalogs. Use
+   `resolve_pinned_card_db()` from `tests/common.py` and include required
+   catalog rows in the shared fixtures. A missing required row must fail the
+   witness. Record the tested revision, database identity, selectors,
+   results and skips together. Recheck affected cases after integration.
+
+Review the link between the claimed effect and its assertion. A passing
+test of a different card, a skipped case or a successful preflight alone
+leaves that effect unverified. The [rules assurance model](../rules/assurance-model.md)
+describes the wider interaction and evidence requirements.
+
+### Fixture ownership
 
 A test-created `SemanticProgram` that borrows a runtime card's Oracle identity
 must declare its own explicit `ability_id`. Test-shard validation enforces this

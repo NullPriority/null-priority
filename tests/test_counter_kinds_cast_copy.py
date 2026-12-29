@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import copy
-import os
-from pathlib import Path
-import sqlite3
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from common import resolve_pinned_card_db
+from quorune.carddb import CardDatabase
 from quorune.compiler.commander_cast_copy_nodes import (
     cast_source_copy_node,
     counter_kinds_cast_copy_node,
@@ -47,7 +46,6 @@ TRIGGER_LINE = (
     "When you cast this spell, copy it for each kind of counter among permanents you control. "
     "You may choose new targets for the copies."
 )
-PINNED_DB = Path(r"F:\NullPriority-development\night-1221\pinned-bulk.sqlite3")
 
 
 def _card(
@@ -287,21 +285,9 @@ class CounterKindsCompilerTests(unittest.TestCase):
         self.assertIsNone(land_node)
 
     def test_pinned_catalog_line_matches_oracle_text(self) -> None:
-        db_env = os.environ.get("QUORUNE_CARD_DB")
-        db_path = Path(db_env) if db_env else PINNED_DB
-        if not db_path.is_file():
-            self.skipTest(f"Card database not found: {db_path}")
-        con = sqlite3.connect(str(db_path))
-        try:
-            row = con.execute(
-                "SELECT oracle_text, type_line FROM cards WHERE oracle_id = ?",
-                (ORACLE_ID,),
-            ).fetchone()
-        finally:
-            con.close()
-        if row is None:
-            self.skipTest(f"Oracle ID {ORACLE_ID} not present in subset {db_path.name}")
-        oracle_text, type_line = row
+        with CardDatabase(resolve_pinned_card_db()) as db:
+            record = db.by_oracle_id(ORACLE_ID)
+        oracle_text, type_line = record.oracle_text, record.type_line
         first_line = oracle_text.splitlines()[0].strip()
         self.assertEqual(TRIGGER_LINE, first_line)
         node = counter_kinds_cast_copy_node(
