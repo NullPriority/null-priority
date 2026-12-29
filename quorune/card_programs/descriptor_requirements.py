@@ -950,6 +950,15 @@ def _affected_quantity_payload_dependencies(
         return _m_rules_any_number_target_shapes.selected_player_payload_dependencies(value)
     if (value.get("op") == "choose_cards_apnap" and value.get("zone") == "hand"
             and value.get("then") == "exile" and value.get("predicate") is not None):
+        if "grant_linked_normal_play" in value:
+            from ..rules.special_node_shapes import combat_damage_hand_exile_linked_play_capabilities
+
+            required = combat_damage_hand_exile_linked_play_capabilities(
+                effects=(value,), target_schema=None, mechanic_ids=(),
+            )
+            if not required:
+                raise ValueError("Linked combat-damage hand exile lacks its closed instruction")
+            return required
         return _m_rules_affected_player_discard_capability_shapes.fixed_hand_exile_payload_dependencies(value)
     if _m_library_order_model.is_affected_hand_top_choice(value):
         return _m_rules_affected_player_discard_capability_shapes.fixed_hand_top_apnap_payload_dependencies(value)

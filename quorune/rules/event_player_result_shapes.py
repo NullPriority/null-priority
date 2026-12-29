@@ -734,7 +734,8 @@ def fixed_event_player_result_node_capabilities(*,effects,target_schema,mechanic
         occurrence = is_occurrence_controller_reference(player)
         if occurrence:
             single_gain = len(effects) == 1 and effect['op'] == 'life' and effect.get(field) == 1
-            if index != 0 or (effect['op'] != 'lose_life' and not single_gain) or type(effect.get(field)) is not int:
+            single_draw = len(effects) == 1 and effect['op'] == 'draw' and effect.get(field) == 1
+            if index != 0 or (effect['op'] != 'lose_life' and not single_gain and not single_draw) or type(effect.get(field)) is not int:
                 return ()
             if len(effects) == 2:
                 gain = effects[1]
@@ -1271,8 +1272,11 @@ def _event_player_reference_is_closed(program,player,*,amount=None):
             (), "fixed-typed-effect-magecraft-spell-action-trigger-v1",
         ))
     if player=='$controller':return True
-    if program.event == 'creature.blocks' and is_occurrence_controller_reference(player):
-        return _blocking_controller_event_is_closed(program) and (amount is None or type(amount) is int)
+    if program.event in {'creature.blocks', 'creature.becomes_blocked_by'} and is_occurrence_controller_reference(player):
+        return (
+            (_blocking_controller_event_is_closed(program) if program.event == 'creature.blocks' else _blocking_counterpart_event_is_closed(program))
+            and (amount is None or type(amount) is int)
+        )
     from .event_subscriptions import FixedEventSubscriptionSet
     try:
         subscriptions=FixedEventSubscriptionSet.from_condition(program.event_condition)

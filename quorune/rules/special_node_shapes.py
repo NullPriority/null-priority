@@ -18,6 +18,43 @@ _LAZY_IMPORTS__SHARED_AND_SOURCE_RESULT_CAPABILITIES = None
 _LAZY_IMPORTS_SPECIAL_NODE_CAPABILITIES = None
 _LAZY_IMPORTS_SPECIAL_NODE_COVERED_MECHANICS = None
 
+
+def combat_damage_hand_exile_linked_play_capabilities(*, effects, target_schema, mechanic_ids):
+    from ..object_predicate import ObjectQuerySpec
+
+    if target_schema is not None or len(effects) != 1 or not isinstance(effects[0], MappingABC):
+        return ()
+    expected = {
+        "op": "choose_cards_apnap",
+        "actor": "$controller",
+        "players": ["$context.target"],
+        "target": "$context.target",
+        "zone": "hand",
+        "predicate": ObjectQuerySpec(zones=("hand",)).to_dict(),
+        "count": 1,
+        "then": "exile",
+        "hidden": True,
+        "prompt": "Choose a card from your hand to exile.",
+        "grant_linked_normal_play": True,
+    }
+    effect = effects[0]
+    if (
+        dict(effect) != expected
+        or type(effect.get("count")) is not int
+        or effect.get("hidden") is not True
+        or effect.get("grant_linked_normal_play") is not True
+    ):
+        return ()
+    return (
+        "choice.affected_player.fixed_hand_exile",
+        "zone.exile.latest_linked_normal_play",
+        "trigger.event.normalized_damage",
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap",
+        "zone.change.destination_replacement",
+    )
+
+
 def special_or_modal_node_capabilities(
     *, effects, target_schema, mechanics, mechanic_values, cost_schema, modal_mechanics, modal_resolver,
 ):
@@ -56,6 +93,17 @@ def special_or_modal_node_capabilities(
         if cost_schema is not None:
             return ()
         return etb_mill_return_type_or_counter_node_capabilities(effects, target_schema)
+
+    from .etb_each_opponent_effect import (
+        OPPONENT_TOKEN_MECHANIC as ETB_OPP_TOKEN_MECH,
+        PARTY_DRAIN_MECHANIC as ETB_PARTY_DRAIN_MECH,
+        etb_each_opponent_effect_node_capabilities,
+    )
+
+    if ETB_OPP_TOKEN_MECH in mechanics or ETB_PARTY_DRAIN_MECH in mechanics:
+        if cost_schema is not None:
+            return ()
+        return etb_each_opponent_effect_node_capabilities(effects, target_schema)
 
     reversal = turn_reversal_dependencies(effects, target_schema, mechanic_values, cost_schema)
     if reversal is not None:
@@ -153,6 +201,19 @@ def special_or_modal_node_capabilities(
         from .time_travel import time_travel_node_capabilities
         return time_travel_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema,
+        )
+    if any(
+        isinstance(e, MappingABC) and e.get("op") == "choose_cards_apnap" and "grant_linked_normal_play" in e
+        for e in effects
+    ):
+        return (
+            special_trigger_envelope_capabilities(
+                combat_damage_hand_exile_linked_play_capabilities(
+                    effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+                ),
+                mechanics,
+            )
+            if cost_schema is None else ()
         )
     from .cast_spell_suspend import cast_spell_suspend_node_capabilities
 

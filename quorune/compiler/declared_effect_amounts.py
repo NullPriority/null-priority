@@ -923,6 +923,14 @@ def declared_amount_shape_context(
             if (isinstance(nested, (list, tuple)) and len(nested) == 1
                     and isinstance(nested[0], Mapping) and nested[0].get("op") == "search"):
                 return {**effect, "effects": [project_instruction(nested[0])]}
+        if (effect.get("op") == "offer_optional_mana_payment"
+                and set(effect) == {"op", "player", "cost", "effects"}
+                and effect.get("player") == "$controller"):
+            nested = effect.get("effects")
+            if (isinstance(nested, (list, tuple)) and len(nested) == 1
+                    and isinstance(nested[0], Mapping)
+                    and nested[0].get("op") == "modify_all_matching_permanents_until_end_of_turn"):
+                return {**effect, "effects": [project_instruction(nested[0])]}
         if (contains_public_query_effect_amount(effect) and not contains_declared_effect_amount(effect)):
             if not {CLOSED_EFFECT_PROGRAM_MECHANIC, PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC} <= mechanics:
                 raise PublicQueryAmountError("Independent amounts require a closed ordered instruction")

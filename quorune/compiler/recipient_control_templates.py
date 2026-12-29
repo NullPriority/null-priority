@@ -35,9 +35,28 @@ def _source_control_reflexive(text, card_name):
             (RECIPIENT_CONTROL_MECHANIC, "cr-115-targets", "cr-611-continuous-effects"))
 
 
+RANDOM_OPPONENT_SOURCE_CONTROL_TEMPLATE = "fixed-random-opponent-source-control-v1"
+_RANDOM_OPPONENT_SOURCE_CONTROL = re.compile(
+    r"target opponent chosen at random gains control of (?P<subject>.+?)\.?",
+    re.I,
+)
+
+
 def recipient_control_effect_template(text,*,card_name,source_is_permanent=None):
     if source_is_permanent is True and (reflexive := _source_control_reflexive(text, card_name)):
         return reflexive
+    if source_is_permanent is True and (rand_match := _RANDOM_OPPONENT_SOURCE_CONTROL.fullmatch(text.strip())):
+        subject = rand_match["subject"]
+        if source_self_permanent_type(subject) or SourceReferenceSpec(card_name).matches(subject):
+            return (
+                RANDOM_OPPONENT_SOURCE_CONTROL_TEMPLATE,
+                (recipient_control_effect(card="$source.zone_object", controller="$target.0"),),
+                {
+                    "groups": [{**player_target_schema("opponent"), "id": "recipient"}],
+                    "random_target": True,
+                },
+                (RECIPIENT_CONTROL_MECHANIC, "cr-115-targets", "cr-611-continuous-effects"),
+            )
     handoff=_target_mana_value_handoff(text) or _chosen_other_player_handoff(text)
     if handoff is not None:return handoff
     match=re.fullmatch(r'(?P<recipient>target (?:player|opponent)|an opponent) gains control of (?P<subject>.+?)\.?',text.strip(),re.I)

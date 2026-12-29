@@ -96,6 +96,17 @@ def _bound_trigger_combat_and_end_step_result(binding, body, *, card_name, effec
         if result[0] is not None:
             return ("controller-end-step-self-return-v1", result[1], None,
                     (FIXED_SELF_RETURN_MECHANIC,)), False
+    if _is_binding(binding, body, "step.begin", "your end step"):
+        from .recipient_control_templates import (
+            RANDOM_OPPONENT_SOURCE_CONTROL_TEMPLATE,
+            recipient_control_effect_template,
+        )
+
+        rand_control = recipient_control_effect_template(
+            body, card_name=card_name, source_is_permanent=True,
+        )
+        if rand_control is not None and rand_control[0] == RANDOM_OPPONENT_SOURCE_CONTROL_TEMPLATE:
+            return rand_control, False
     if (_is_binding(binding, body, "creature.blocks", "this_creature_blocks")
             and body.replace("’", "'").casefold().removesuffix(".") == "return it to its owner's hand"):
         from .self_return_templates import FIXED_SELF_RETURN_MECHANIC

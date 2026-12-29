@@ -40,7 +40,9 @@ def typed_attacker_requirements(
     """Return attack requirements, including designations independent of abilities."""
 
     from .rules.chosen_attack_turn import chosen_attack_turn_requirements
+    from .rules.etb_each_opponent_effect import controlled_attack_each_combat_requirements
     result = list(chosen_attack_turn_requirements(host.state, attacker))
+    result.extend(controlled_attack_each_combat_requirements(host, attacker))
     from .rules.temporary_attack_requirements import current_combat_token_attack_requirement
     requirement = current_combat_token_attack_requirement(host, attacker)
     if requirement is not None:

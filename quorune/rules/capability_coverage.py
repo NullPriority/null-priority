@@ -155,6 +155,12 @@ def _lazy_family_covered_mechanics(supplied: set[str]) -> set[str]:
         covered.add(ETB_SAC_RAND_MECH)
     if set(ETB_MILL_RET_DEPS) <= supplied:
         covered.add(ETB_MILL_RET_MECH)
+    covered.update(_wave_family_covered_mechanics(supplied))
+    return covered
+
+
+def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
+    covered: set[str] = set()
     from .reveal_hand_draw_per_match import DEPENDENCIES as RH_DRAW_DEPS, MECHANIC as RH_DRAW_MECH
     from .prevent_all_damage_loses_ability import DEPENDENCIES as PAD_DEPS, MECHANIC as PAD_MECH
     from .mana_activation_limit_eot_sacrifice import DEPENDENCIES as MAL_DEPS, MECHANIC as MAL_MECH
@@ -168,7 +174,15 @@ def _lazy_family_covered_mechanics(supplied: set[str]) -> set[str]:
     from .opponent_choose_lone_blocker import DEPENDENCIES as OCLB_DEPS, MECHANIC as OCLB_MECH
     from .search_opp_lib_onto_bf import DEPENDENCIES as SOLB_DEPS, MECHANIC as SOLB_MECH
     from .search_lib_any_number_exile import DEPENDENCIES as SLNE_DEPS, MECHANIC as SLNE_MECH
+    from .etb_each_opponent_effect import (
+        OPPONENT_TOKEN_DEPENDENCIES as ETB_OPP_TOKEN_DEPS,
+        OPPONENT_TOKEN_MECHANIC as ETB_OPP_TOKEN_MECH,
+        PARTY_DRAIN_DEPENDENCIES as ETB_PARTY_DRAIN_DEPS,
+        PARTY_DRAIN_MECHANIC as ETB_PARTY_DRAIN_MECH,
+    )
     for deps, mech in (
+        (ETB_OPP_TOKEN_DEPS, ETB_OPP_TOKEN_MECH),
+        (ETB_PARTY_DRAIN_DEPS, ETB_PARTY_DRAIN_MECH),
         (RH_DRAW_DEPS, RH_DRAW_MECH),
         (PAD_DEPS, PAD_MECH),
         (MAL_DEPS, MAL_MECH),

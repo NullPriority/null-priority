@@ -639,6 +639,16 @@ def _domain_capabilities(operation):
         from ..rules.etb_mill_return_type_or_counter import DEPENDENCIES
 
         return DEPENDENCIES
+    if operation == "etb_each_opponent_declaration_token":
+        return (
+            "token.creation.fixed_distributed",
+            "token.creation.fixed_definition",
+            "combat.declaration.typed_components",
+        )
+    if operation == "etb_each_opponent_party_drain":
+        return (
+            "life.change.effect",
+        )
     if operation == "etb_opponent_sacrifice_unless_pay":
         return (
             "choice.affected_player.fixed_sacrifice",

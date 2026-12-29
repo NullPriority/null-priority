@@ -161,6 +161,8 @@ EFFECT_FAMILY_CONTRACTS = (
                 "tap_any_number_creatures_gain_life",
                 "modify_pt_per_blocker_beyond_first_eot",
                 "etb_any_player_sac_land_top_library",
+                "etb_each_opponent_declaration_token",
+                "etb_each_opponent_party_drain",
                 "upkeep_destroy_least_power_self_sac",
                 "exile_self_and_nonflying_attacker",
                 "put_self_counter_if_damaged_opponent_this_turn",

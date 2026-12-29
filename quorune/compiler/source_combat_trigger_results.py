@@ -186,6 +186,33 @@ def _bound_source_combat_result(binding, body, *, allow_optional, card_name):
         treasure = fixed_token_creation_effect_template("Create a Treasure token.")
         return ("combat-damage-recipient-treasure-and-top-cast-v1", (treasure.effect, combat_damage_cast_exile_effect()),
                 None, (*treasure.mechanics, IMPULSE_ACCESS_MECHANIC_ID))
+    if ((binding.event.value, binding.variant, binding.active_zone)
+            == ("damage.dealt.self", "source_combat_damage_player", "battlefield")
+            and body == binding.body and FrozenMap(binding.event_condition or {}) == COMBAT_DAMAGE_LIBRARY_CONDITION
+            and " ".join(body.split()).casefold() == (
+                "that player exiles a card from their hand. "
+                "you may play that card for as long as it remains exiled."
+            )):
+        from ..object_predicate import ObjectQuerySpec
+
+        return (
+            "combat-damage-recipient-hand-exile-linked-play-v1",
+            ({
+                "op": "choose_cards_apnap",
+                "actor": "$controller",
+                "players": ["$context.target"],
+                "target": "$context.target",
+                "zone": "hand",
+                "predicate": ObjectQuerySpec(zones=("hand",)).to_dict(),
+                "count": 1,
+                "then": "exile",
+                "hidden": True,
+                "prompt": "Choose a card from your hand to exile.",
+                "grant_linked_normal_play": True,
+            },),
+            None,
+            ("fixed-affected-player-hand-exile", "cr-402-hand"),
+        )
     if exiled_search := equipped_exiled_target_search_result(binding, body):
         return exiled_search
     if land_set := combat_recipient_land_tap_untap_result(binding, body):

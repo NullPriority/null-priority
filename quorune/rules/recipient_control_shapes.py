@@ -45,6 +45,19 @@ def _player_schema(schema):
     return isinstance(schema,Mapping) and type(schema.get('count')) is int and any(schema=={'zones':['player'],'categories':['player'],'player_relation':relation,'count':1} for relation in ('any','opponent'))
 
 
+def _random_opponent_player_schema(schema):
+    if (not isinstance(schema, Mapping) or set(schema) != {'groups', 'random_target'}
+            or type(schema['random_target']) is not bool or schema['random_target'] is not True):
+        return False
+    groups = schema['groups']
+    if not isinstance(groups, (list, tuple)) or len(groups) != 1 or not isinstance(groups[0], Mapping):
+        return False
+    group = groups[0]
+    return (group.get('id') == 'recipient' and type(group.get('count')) is int
+            and dict(group) == {'id': 'recipient', 'zones': ['player'], 'categories': ['player'],
+                                'player_relation': 'opponent', 'count': 1})
+
+
 def recipient_control_node_capabilities(*,effects,target_schema,mechanic_ids):
     if len(effects)!=1 or not {RECIPIENT_CONTROL_MECHANIC,'cr-611-continuous-effects'}<=set(mechanic_ids):return ()
     effect=effects[0]
@@ -87,6 +100,9 @@ def recipient_control_node_capabilities(*,effects,target_schema,mechanic_ids):
     if effect['controller']!='$target.0' or effect['source']!='$source' or 'cr-115-targets' not in mechanic_ids:return ()
     required={RECIPIENT_CONTROL_CAPABILITY,'continuous.control.fixed_resolution','target.revalidate_resolution'}
     if effect['card']=='$source.zone_object':
+        if _random_opponent_player_schema(target_schema):
+            required.add('target.announcement.random_public_single')
+            return tuple(sorted(required))
         return tuple(sorted(required)) if _player_schema(target_schema) else ()
     if effect['card']!='$target.1' or not isinstance(target_schema,Mapping) or set(target_schema)!={'groups'}:return ()
     groups=target_schema['groups']
@@ -134,6 +150,8 @@ def recipient_control_runtime_dependencies(program):
                     required.update(unblocked_control)
                 elif value['source']!='$source' or value['controller']!='$target.0' or value['card'] not in {'$target.1','$source.zone_object'}:
                     raise ValueError('Recipient control payload lost its subject or recipient role')
+                if value.get('schema_version') == 1 and value['card'] == '$source.zone_object' and _random_opponent_player_schema(schema):
+                    required.add('target.announcement.random_public_single')
                 required.add(RECIPIENT_CONTROL_CAPABILITY)
             elif value.get('op')==CHOOSE_CONTROL_RECIPIENT_OPERATION:
                 version=value.get('schema_version')

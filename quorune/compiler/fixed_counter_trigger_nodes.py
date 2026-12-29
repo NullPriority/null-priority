@@ -1244,6 +1244,34 @@ def _early_trigger_node(*, material_line, **kwargs):
     if "at the beginning of your next upkeep" in folded and "when this creature dies" in folded:
         if node := _self_death_next_upkeep_node(material_line=material_line, **kwargs):
             return node
+    if (
+        ("each opponent creates" in folded and "can't block" in folded)
+        or "creatures in your party" in folded
+    ):
+        if node := _etb_each_opponent_effect_node(material_line=material_line, **kwargs):
+            return node
+
+
+def _etb_each_opponent_effect_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals, **_unused):
+    from ..rules.etb_each_opponent_effect import (
+        OPPONENT_TOKEN_DEPENDENCIES,
+        PARTY_DRAIN_DEPENDENCIES,
+        TEMPLATE_OPPONENT_TOKEN,
+        compile_etb_each_opponent_template,
+    )
+    compiled = compile_etb_each_opponent_template(material_line, source_is_permanent=True)
+    if compiled is None:
+        return None
+    deps = OPPONENT_TOKEN_DEPENDENCIES if compiled[0] == TEMPLATE_OPPONENT_TOKEN else PARTY_DRAIN_DEPENDENCIES
+    return _build_simple_trigger_node(
+        node_id=node_id, line=line, span=span, active_zone="battlefield", event="permanent.enter.self",
+        event_condition={"field": "card", "op": "eq", "value": "$source.ref"},
+        compiled=compiled, dependencies=deps,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        reason="ETB each-opponent effect requires its trusted runtime",
+    )
+
+
 def _build_simple_trigger_node(
     *, node_id: str, line: str, span: SourceSpan, active_zone: str, event: str,
     event_condition: Mapping[str, Any] | None, compiled: Any, dependencies: Sequence[str],

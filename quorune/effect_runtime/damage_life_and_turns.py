@@ -1822,4 +1822,30 @@ HANDLERS = {
         operation=operation,
         reason=reason,
     ),
+    'etb_each_opponent_declaration_token': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.etb_each_opponent_effect', fromlist=('resolve_etb_opponent_declaration_token',),
+    ).resolve_etb_opponent_declaration_token(
+        host,
+        _strip_runtime_keys(
+            effect,
+            ('stack_ref', 'stack_item', 'replacement_selections', '_replacement_selections', 'reason', '_runtime_source'),
+        ),
+        actor=actor,
+        stack_ref=(
+            effect.get('stack_ref')
+            or getattr(effect.get('stack_item'), 'ref', None)
+            or (effect.get('_runtime_source') or {}).get('stack_ref')
+        ),
+        reason=reason,
+        replacement_selections=effect.get('_replacement_selections') or effect.get('replacement_selections') or (),
+    ),
+    'etb_each_opponent_party_drain': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.etb_each_opponent_effect', fromlist=('resolve_etb_party_drain',),
+    ).resolve_etb_party_drain(
+        host,
+        _strip_runtime_keys(effect, ('stack_item', 'reason', '_runtime_source')),
+        actor=actor,
+        stack_item=effect.get('stack_item'),
+        reason=reason,
+    ),
 }
