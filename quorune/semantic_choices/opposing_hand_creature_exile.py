@@ -10,7 +10,7 @@ from ..rules.opposing_hand_creature_exile import (
 )
 from ..semantic_runtime.zone_move_intent import OpposingHandCreatureExileIntent
 from .model import (
-    ReferenceSetChoice, SemanticChoiceCompletion, SemanticChoiceError,
+    ObjectChoice, ReferenceSetChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 
@@ -26,6 +26,22 @@ def _opponent_hands(query, actor):
 def _creatures(hands):
     return tuple(row for _seat, hand in hands for row in hand
                  if row.physical_card and "creature" in row.types and not row.face_down)
+
+
+def _public_selection(candidates):
+    groups = {}
+    for row in candidates:
+        groups.setdefault(row.owner, []).append(row.ref)
+    refs = tuple(row.ref for row in candidates)
+    count = len(groups)
+    if count == 1 or count == len(refs):
+        # Cardinality and distinctness alone describe every legal selection.
+        return ReferenceSetChoice("cards", refs, minimum=count, maximum=count)
+    # Exact count + one per revealed group also forces the singleton groups.
+    # Reuse the shared form constraint without exposing incarnation identities.
+    limits = [{"refs": group, "maximum": 1} for group in groups.values()]
+    return ObjectChoice("cards", refs, ("hand",), minimum=count, maximum=count,
+                        schema_extras=FrozenMap({"subset_maxima": limits}))
 
 
 def _source(query):
@@ -75,10 +91,9 @@ class OpposingHandCreatureExileHandler:
                 intents=reveals,
                 reason="No revealed creatures can be exiled by the original source.",
             )
-        count = len({row.owner for row in candidates})
         return requested_preparation(
             prompt="Choose one revealed creature card per opponent who revealed one.",
-            choice=ReferenceSetChoice("cards", tuple(row.ref for row in candidates), minimum=count, maximum=count),
+            choice=_public_selection(candidates),
             public_context=FrozenMap({
                 "stack": context.stack_ref,
                 "objects": [{"id": row.ref, "name": row.printed_name, "owner": row.owner}

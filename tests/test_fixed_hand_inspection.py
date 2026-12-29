@@ -879,6 +879,35 @@ class OpposingHandLinkedExileNativeTests(InheritedNativeFixture, unittest.TestCa
         scenario.prepare_checkpoint(self, game, source, bounce)
         return game, source, bounce, (first, second, third)
 
+    def test_offer_groups_public_choices_by_opponent_for_both_local_pilots(self):
+        # CR 608.2c-d and 701.20a. Two eligible cards from B, none from C,
+        # and one from D allow B1+D or B2+D. B1+B2 is not a legal pair.
+        from quorune.local_ai import LocalPilot, enrich_observation
+        from quorune.local_ai_next import NextPilot
+        from quorune.pilot import PilotMemory
+
+        game, source, _, (first, second, third) = self._scenario(9234007)
+        self.cast(game, "A", source)
+        self.assertNotIn(first.ref, json.dumps(game.packet("pilot:A", full=True)))
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        for pilot in (LocalPilot(), NextPilot()):
+            packet = game.packet("pilot:A", full=True)
+            enrich_observation(packet, game.card_db, game.engine.semantics)
+            request = packet.pop("decision")
+            request.pop("cap")
+            field, = request["legal_actions"][0]["form"]["fields"]
+            self.assertEqual((2, 2), (field["minimum"], field["maximum"]))
+            self.assertEqual({(frozenset((first.ref, second.ref)), 1), (frozenset((third.ref,)), 1)}, {
+                (frozenset(group["refs"]), group["maximum"]) for group in field.get("subset_maxima", ())
+            })
+            answer = pilot.decide(packet, request, PilotMemory())
+            answer.validate()
+            self.assertFalse(answer.automatic_fallback)
+            self.assertIn(set(answer.choices["cards"]), ({first.ref, third.ref}, {second.ref, third.ref}))
+        result = game.act("pilot:A", {"action_id": answer.action_id, **answer.choices})
+        self.assertTrue(result.ok, result.summary)
+        self.replay(game, load=True)
+
     def test_public_reveal_precedes_one_per_opponent_choice_and_owner_return(self):
         from quorune.continuous_effect_model import ContinuousObjectIdentity
         from quorune.linked_ability_exile_model import OPPOSING_HAND_CREATURE_EXILE_PAIR
