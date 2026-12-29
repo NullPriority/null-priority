@@ -953,3 +953,308 @@ class PaidAttackingCounterTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual(before, authoritative_state_hash(game.state))
             self.assertEqual((1, name == self.ROC), finish(game))
             self.replay(game, load=True)
+
+
+class CombatEnergyBonusTests(InheritedNativeFixture, unittest.TestCase):
+    """CR 603.3d and 608.2b select the creature before the one resolution payment."""
+
+    cases = (
+        ("Smelted Chargebug", "creature.attacks", "menace"),
+        ("Conduit Goblin", "step.begin", "haste"),
+    )
+    _reject = PaidAttackingCounterTests._reject
+    _choose = PaidAttackingCounterTests._choose
+    _decision = PaidAttackingCounterTests._decision
+    _offer = PaidAttackingCounterTests._offer
+    _paid = PaidAttackingCounterTests._paid
+
+    @classmethod
+    def setUpClass(cls):
+        import json
+        import tempfile
+        from pathlib import Path
+        from common import ROOT
+        from fixture_db_support import write_fixture_card_subset
+        from native_database_fixture import finish_bound_native_database
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests" / "fixtures"
+        shared = {
+            "cmc": 2.0, "loyalty": None, "defense": None, "layout": "normal",
+            "released_at": "2024-06-14", "produced_mana": [], "faces": [],
+            "legalities": {
+                "alchemy": "not_legal", "brawl": "legal", "commander": "legal",
+                "competitivebrawl": "legal", "duel": "legal", "future": "not_legal",
+                "gladiator": "legal", "historic": "legal", "legacy": "legal",
+                "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+                "pauper": "legal", "paupercommander": "legal", "penny": "legal",
+                "pioneer": "not_legal", "predh": "not_legal", "premodern": "not_legal",
+                "standard": "not_legal", "standardbrawl": "not_legal", "timeless": "legal",
+                "tlr": "legal", "vintage": "legal",
+            },
+        }
+        cards = [
+            {
+                **shared, "oracle_id": "8bc30bd5-554e-4fcf-9dec-c7634921858a", "name": "Smelted Chargebug",
+                "mana_cost": "{1}{R}", "type_line": "Artifact Creature — Insect",
+                "power": "1", "toughness": "3", "keywords": ["Menace"],
+                "colors": ["R"], "color_identity": ["R"],
+                "oracle_text": (
+                    "Menace\nWhen this creature enters, you get {E}{E} (two energy counters).\n"
+                    "Whenever this creature attacks, you may pay {E}. If you do, another target attacking "
+                    "creature gets +1/+0 and gains menace until end of turn."
+                ),
+            },
+            {
+                **shared, "oracle_id": "0d3a38ff-4b75-4e97-9d8f-c54f441f8208", "name": "Conduit Goblin",
+                "mana_cost": "{R}{W}", "type_line": "Creature — Goblin Warrior",
+                "power": "2", "toughness": "2", "keywords": [],
+                "colors": ["R", "W"], "color_identity": ["R", "W"],
+                "oracle_text": (
+                    "When this creature enters, you get {E}{E} (two energy counters).\n"
+                    "At the beginning of combat on your turn, you may pay {E}. If you do, another target "
+                    "creature you control gets +1/+0 and gains haste until end of turn."
+                ),
+            },
+        ]
+        comments = (
+            "Energy counters are a kind of counter that a player may have. They're not associated with any "
+            "specific permanents.",
+            "Energy counters aren't mana. They don't go away as steps, phases, and turns end, and effects "
+            "that add mana \"of any type\" can't give you energy counters.",
+            "If a spell or ability with one or more targets states that you \"may pay\" some amount of {E}, "
+            "and each permanent that it targets has become an illegal target, the spell or ability won't "
+            "resolve. You can't pay any {E} even if you want to.",
+            "If an effect says you get one or more {E}, you get that many energy counters. To pay one or "
+            "more {E}, you lose that many energy counters. You can't pay more energy counters than you "
+            "have. Any effects that interact with counters a player gets, has, or loses can interact with "
+            "energy counters.",
+            "Keep track of how many energy counters each player has. Potential ways to track this include "
+            "writing theme down on paper or using dice, but any method that is clear and mutually "
+            "agreeable is fine. (At higher levels of tournament play, dice may not be allowed for tracking "
+            "counters that players have.)",
+            "Some spells and abilities that give you {E} may require targets. If each target chosen is an "
+            "illegal target as that spell or ability tries to resolve, it won't resolve. You won't get any "
+            "{E}.",
+            "Some triggered abilities state that you \"may pay\" a certain amount of {E}. You can't pay that "
+            "amount multiple times to multiply the effect. You simply choose whether or not to pay that "
+            "amount of {E} as the ability resolves.",
+            "Some triggered abilities that state that you \"may pay\" a certain amount of {E} describe an "
+            "effect that happens \"If you do.\" In that case, no player may take actions to try to stop the "
+            "ability's effect after you make your choice. If the payment is followed by the phrase \"When "
+            "you do,\" then you'll choose any targets for that reflexive triggered ability and put it on "
+            "the stack before players can take actions.",
+            "{E} is the energy symbol. It represents one energy counter.",
+        )
+        source = folder / "combat-energy.json"
+        source.write_text(json.dumps({
+            "schema_version": 1,
+            "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+            "cards": cards,
+            "rulings": [
+                {"oracle_id": card["oracle_id"], "source": "wotc", "published_at": "2024-06-07", "comment": comment}
+                for card in cards for comment in comments
+            ],
+        }), encoding="utf-8")
+        support = {
+            "activation-restriction-material-cards.json": {"Memnite", "Plains", "Cloudshift"},
+            "all-kind-counter-cards.json": {"Mountain"},
+            "attacking-token-result-cards.json": {"Fervor"},
+        }
+        path = folder / "combat-energy.sqlite3"
+        build_fixture_database([
+            fixtures / "bound-effect-program-cards.json", source,
+            *(write_fixture_card_subset(fixtures, folder, filename, names)
+              for filename, names in support.items()),
+        ], path)
+        finish_bound_native_database(cls, path, deck_name="Combat energy bonuses")
+
+    def test_pinned_events_prices_and_another_creature_roles_are_closed(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from test_controller_creature_keyword_absence import register_card
+
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+
+        def strict(program):
+            return bind_semantic_program_runtime(
+                program, capability_registry=self.registry, profile="commander_review",
+            )["strict"]
+
+        for name, event, keyword in self.cases:
+            with self.subTest(name=name):
+                card = self.db.lookup(name, fuzzy=False)
+                ir = compile_oracle_card(card, **options)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertFalse(ir.material_residuals)
+                face, = ir.faces
+                self.assertEqual(card.oracle_text.splitlines(), [
+                    card.oracle_text[node.span.start:node.span.end] for node in face.nodes
+                ])
+                report, registry = register_card(self.db, self.registry, name)
+                self.assertTrue(report["strict_capability_ready"], report["blockers"])
+                self.assertEqual("capability_closed", report["trust_basis"])
+                trigger, = [p for p in registry.programs_for_oracle(card.oracle_id) if p.event == event]
+                self.assertTrue(strict(trigger))
+                attacking = event == "creature.attacks"
+                role = {"combat_state": "attacking"} if attacking else {"controller_relation": "you"}
+                self.assertEqual({"zones": ["battlefield"], "categories": ["permanent"], "count": 1,
+                                  "types_any": ["creature"], "source_exclusion": True, **role},
+                                 trigger.target_schema)
+                wrapper, = trigger.effects
+                self.assertEqual(2, wrapper["schema_version"])
+                self.assertEqual(("offer_optional_mana_payment", "$controller", "energy", 1),
+                                 (wrapper["op"], wrapper["player"], wrapper["payment"]["kind"],
+                                  wrapper["payment"]["amount"]))
+                result, = wrapper["effects"]
+                self.assertEqual(("$targets", 1, 1, 0, [keyword.title()]),
+                                 (result["cards"], result["maximum_targets"], result["power"],
+                                  result["toughness"], result["keywords"]))
+                for cap in ("cost.energy.fixed_resolution_payment", "effect.choice.optional_fixed_mana_payment",
+                            "target.revalidate_resolution", "continuous.resolution.fixed_target_characteristic_set",
+                            "combat.block.menace" if attacking else "combat.attack.haste"):
+                    self.assertIn(cap, trigger.capability_dependencies)
+                    deps = [d for d in trigger.capability_dependencies if d != cap]
+                    closure = self.registry.closure(deps, profile="commander_review").to_dict()
+                    missing = replace(trigger, capability_dependencies=deps, capability_closure=closure)
+                    self.assertFalse(strict(missing))
+                for bad in (
+                    replace(trigger, event_condition=None),
+                    replace(trigger, target_schema={**trigger.target_schema, "source_exclusion": False}),
+                    replace(trigger, effects=[{**wrapper, "payment": {**wrapper["payment"], "amount": 2}}]),
+                    replace(trigger, effects=[{**wrapper, "effects": [{**result, "toughness": 1}]}]),
+                ):
+                    self.assertFalse(strict(bad))
+                for old, new in (("pay {E}.", "pay {E}{X}."), ("pay {E}.", "pay {E} any number of times."),
+                                 ("+1/+0", "+X/+0"), ("until end of turn", "until the end of combat")):
+                    neighbor = replace(card, oracle_text=card.oracle_text.replace(old, new))
+                    self.assertTrue(compile_oracle_card(neighbor, **options).material_residuals, neighbor.oracle_text)
+
+    def _announce(self, seed, name, event, *, cast=False, blink=False):
+        import json
+
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        attacking = event == "creature.attacks"
+        zone = "hand" if cast else "battlefield"
+        source = self.add(game.engine, name, zone=zone)
+        recipient = self.add(game.engine, "Memnite", zone=zone)
+        other = self.add(game.engine, "Grizzly Bears")
+        other.acquired_control_turn_count = -1
+        idle = self.add(game.engine, "Generic Bound Body")
+        enemy = self.add(game.engine, "Grizzly Bears", seat="B", ref="defending-bear")
+        self.add(game.engine, "Grizzly Bears", seat="B", ref="second-blocker")
+        hidden = self.add(game.engine, "Unsummon", seat="C", zone="hand", ref="other-private-spell")
+        self.add(game.engine, "Mountain")
+        self.add(game.engine, "Plains")
+        response = self.add(game.engine, "Cloudshift", zone="hand") if blink else None
+        if cast and attacking:
+            self.assert_closed(game, self.add(game.engine, "Fervor"))
+        if not cast:
+            source.acquired_control_turn_count = recipient.acquired_control_turn_count = -1
+            game.state.players["A"].energy = 2 if blink else 0
+        scenario.prepare_checkpoint(self, game, source)
+        if cast:
+            self.cast(game, "A", recipient)
+            self.assertIsNone(self.resolve(game))
+            self.cast(game, "A", source)
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual(2, game.state.players["A"].energy)
+            self.assertEqual(0, game.state.players["B"].energy)
+        if attacking:
+            self.assertIn("menace", game.engine._combat_keywords(game.state.cards[source.object_id]))
+            self.attack(game, [(source, "B"), (recipient, "B"), (other, "B")])
+        else:
+            self.until(game, lambda g: g.state.pending_decision.kind == "semantic.target")
+            self.assertEqual("beginning_combat", game.state.step)
+            self.assertFalse(game.state.combat.attackers)
+        ctx = self._decision(game, "semantic.target")
+        expected = [recipient.ref, other.ref] if attacking else [recipient.ref, other.ref, idle.ref]
+        self.assertCountEqual(expected, ctx["target_schema"]["legal_refs"])
+        for refs in ([], [source.ref], [enemy.ref], [recipient.ref, other.ref]):
+            self._reject(game, targets=refs)
+        if attacking:
+            self._reject(game, targets=[idle.ref])
+        for viewer in "ABD":
+            self.assertNotIn(hidden.ref, json.dumps(game.packet("pilot:" + viewer, full=True)))
+        self._reject(game, pay=True)
+        self._choose(game, targets=[recipient.ref])
+        trigger, = game.state.stack
+        self.assertEqual((source.object_id, [recipient.ref]), (trigger.source_object_id, trigger.targets))
+        return game, recipient, other, enemy, response
+
+    def _assert_bonus(self, game, creature, keyword, active):
+        card = game.state.cards[creature.object_id]
+        self.assertEqual((1 + int(active), 1), tuple(
+            game.engine._numeric_stat(card.object_id, stat) for stat in ("power", "toughness")
+        ))
+        self.assertEqual(active, keyword in game.engine._combat_keywords(card))
+
+    def test_cast_select_pay_or_decline_affects_real_combat_and_expires(self):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        for index, (name, event, keyword) in enumerate(self.cases):
+            game, recipient, other, enemy, _ = self._announce(7021300 + index, name, event, cast=True)
+            self._offer(game)
+            self.assertEqual(2, game.state.players["A"].energy)
+            self._reject(game, pay=True, targets=[other.ref])
+            for pay in (False, True):
+                with self.subTest(name=name, pay=pay):
+                    branch = self.replay(game, load=True)
+                    self._choose(branch, pay=pay)
+                    self.assertFalse(branch.state.stack)
+                    self._reject(branch, pay=True)
+                    self._paid(branch, *([1] if pay else []))
+                    self.assertEqual(2 - int(pay), branch.state.players["A"].energy)
+                    self._assert_bonus(branch, recipient, keyword, pay)
+                    self.assertEqual(2, branch.engine._numeric_stat(other.object_id, "power"))
+                    self.assertNotIn(keyword, branch.engine._combat_keywords(branch.state.cards[other.object_id]))
+                    if keyword == "haste":
+                        self.until(branch, lambda g: g.state.pending_decision.kind == "combat.attackers")
+                        if pay:
+                            self.attack(branch, [(recipient, "B")])
+                            self.assertIn(recipient.object_id, branch.state.combat.attackers)
+                        else:
+                            assert_rejected_action_preserves_state_hash(self, branch, "pilot:A", {
+                                "action_id": "attack", "attackers": {recipient.ref: "B"},
+                            })
+                    elif pay:
+                        self.until(branch, lambda g: g.state.pending_decision.kind == "combat.blockers")
+                        assert_rejected_action_preserves_state_hash(self, branch, "pilot:B", {
+                            "action_id": "block", "blocks": {enemy.ref: recipient.ref},
+                        })
+                    self.until(branch, lambda g: g.state.active_player == "B")
+                    self._assert_bonus(branch, recipient, keyword, False)
+                    self.assertEqual(2 - int(pay), branch.state.players["A"].energy)
+                    self.replay(branch, load=True)
+
+    def test_blinked_target_prevents_the_payment_even_with_energy_available(self):
+        for index, (name, event, keyword) in enumerate(self.cases):
+            with self.subTest(name=name):
+                game, recipient, _, _, blink = self._announce(7021310 + index, name, event, blink=True)
+                before = game.state.cards[recipient.object_id].logical_object_id
+                self.cast(game, "A", blink, [recipient.ref])
+                self.resolve_top(game)
+                self.assertNotEqual(before, game.state.cards[recipient.object_id].logical_object_id)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self._reject(game, pay=True)
+                self._paid(game)
+                self.assertEqual(2, game.state.players["A"].energy)
+                self._assert_bonus(game, recipient, keyword, False)
+                self.replay(game, load=True)
+
+    def test_mana_cannot_pay_for_energy_and_decline_preserves_the_target(self):
+        for index, (name, event, keyword) in enumerate(self.cases):
+            with self.subTest(name=name):
+                game, recipient, _, _, _ = self._announce(7021320 + index, name, event)
+                self._offer(game)
+                self.assertEqual(0, game.state.players["A"].energy)
+                self._reject(game, pay=True)
+                self._choose(game, pay=False)
+                self.assertIsNone(self.resolve(game))
+                self._paid(game)
+                self._assert_bonus(game, recipient, keyword, False)
+                self.replay(game, load=True)

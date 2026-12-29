@@ -83,6 +83,29 @@ def _controlled_permanent_keyword_grant(effect, singular, keywords):
     )
 
 
+def combat_bonus_trigger(effect, target_schema):
+    """A single other attacking or controlled creature gets both changes."""
+    if (not isinstance(target_schema, Mapping) or type(target_schema.get("count")) is not int
+            or target_schema.get("source_exclusion") is not True
+            or type(effect.get("maximum_targets")) is not int or effect["maximum_targets"] != 1
+            or (effect.get("power"), effect.get("toughness")) != (1, 0)
+            or NEXT_TURN_EFFECT_FIELD in effect or SOURCE_TAP_EFFECT_FIELD in effect):
+        return None
+    base = {"zones": ["battlefield"], "categories": ["permanent"], "count": 1,
+            "types_any": ["creature"], "source_exclusion": True}
+    schema = thaw_value(target_schema)
+    keywords = tuple(effect.get("keywords", ()))
+    if keywords == ("Menace",) and schema == {**base, "combat_state": "attacking"}:
+        from .attack_token_count_damage import ATTACK_CONDITION
+
+        return "creature.attacks", ATTACK_CONDITION
+    if keywords == ("Haste",) and schema == {**base, "controller_relation": "you"}:
+        from .condition_schema_common import controller_step_condition
+
+        return "step.begin", controller_step_condition("beginning_combat")
+    return None
+
+
 def target_characteristic_set_capabilities(*,effects:Sequence[Mapping[str,Any]],target_schema:Mapping[str,Any]|None,mechanic_ids):
     mechanics=set(mechanic_ids)
     if not {'cr-115-targets','cr-611-continuous-effects'}<=mechanics or len(effects)!=1:return ()
@@ -92,7 +115,10 @@ def target_characteristic_set_capabilities(*,effects:Sequence[Mapping[str,Any]],
     if effect['cards']!='$targets' or not isinstance(target_schema,Mapping):return ()
     from .fixed_homogeneous_target_set_capability_shapes import _singular_schema,_target_bounds
     from .permanent_predicate_capability_shapes import direct_permanent_target_schema_is_closed,direct_target_predicate_capabilities
-    if (NEXT_TURN_EFFECT_FIELD in effect or SOURCE_TAP_EFFECT_FIELD in effect) and type(target_schema.get('count')) is int and target_schema['count'] == 1:
+    if combat_bonus_trigger(effect, target_schema) is not None:
+        singular = thaw_value(target_schema)
+    elif ((NEXT_TURN_EFFECT_FIELD in effect or SOURCE_TAP_EFFECT_FIELD in effect)
+          and type(target_schema.get('count')) is int and target_schema['count'] == 1):
         if effect['maximum_targets'] != 1:
             return ()
         singular = target_schema
@@ -133,9 +159,46 @@ def is_closed_target_characteristic_set_program(program):
     return bool(required) and set(required)<=set(program.capability_dependencies)
 
 
+def _paid_combat_bonus_dependencies(program):
+    energy = "cost.energy.fixed_resolution_payment"
+    declared = getattr(program, "capability_dependencies", ())
+    if TARGET_CHARACTERISTIC_SET_CAPABILITY not in declared:
+        return ()
+    wrapper = program.effects[0] if len(program.effects) == 1 else {}
+    children = wrapper.get("effects", ())
+    payment = wrapper.get("payment")
+    if energy not in declared and not (isinstance(payment, Mapping) and payment.get("kind") == "energy"):
+        return ()
+    if not isinstance(children, (list, tuple)):
+        raise ValueError("A paid combat bonus requires ordered effects")
+    if not (program.target_schema or {}).get("count") and not any(
+        isinstance(child, Mapping) and child.get("maximum_targets") == 1
+        and child.get("power") == 1 and child.get("toughness") == 0
+        for child in children
+    ):
+        return ()
+    from ..fixed_effect_payment import FixedEffectPaymentSpec
+    from .fixed_effect_payment_shapes import fixed_effect_payment_node_capabilities
+
+    if len(children) != 1 or not isinstance(children[0], Mapping):
+        raise ValueError("A paid combat bonus requires one fixed characteristic instruction")
+    trigger = combat_bonus_trigger(children[0], program.target_schema)
+    if (trigger != (program.event, thaw_value(program.event_condition))
+            or program.active_zone != "battlefield" or program.handlers or program.trigger_limit is not None
+            or program.cost_schema is not None or "intervening_condition" in program.coverage
+            or FixedEffectPaymentSpec.from_dict(payment) != FixedEffectPaymentSpec("energy", amount=1)):
+        raise ValueError("A paid combat bonus lost its timing, single energy cost or other creature target")
+    required = fixed_effect_payment_node_capabilities(
+        effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+    )
+    if energy not in required or TARGET_CHARACTERISTIC_SET_CAPABILITY not in required:
+        raise ValueError("A paid combat bonus requires its original payment and complete result")
+    return required
+
+
 def characteristic_set_runtime_dependencies(program):
     """Payload-owned minimums also apply to composed and modal instructions."""
-    dependencies=set()
+    dependencies=set(_paid_combat_bonus_dependencies(program))
     def visit(value,target_schema,coverage):
         if isinstance(value,Mapping):
             definitions=value.get('modes')
