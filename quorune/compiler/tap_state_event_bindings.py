@@ -189,6 +189,44 @@ def final_saga_chapter_binding_spec(material_line: str, *, card_name: str | None
     )
 
 
+def _departure_token_binding(material_line: str) -> FixedPublicEventBindingSpec | None:
+    """Bind one token result per matching, committed battlefield departure."""
+    match = re.fullmatch(
+        r"Whenever (?:this artifact or another nontoken artifact you control is put into a graveyard "
+        r"from the battlefield or is put into exile from the battlefield, (?P<stone>create a tapped Powerstone token\.)"
+        r"|another permanent you control leaves the battlefield during your turn, "
+        r"(?P<creature>create a 1/1 white Ally creature token\.))",
+        material_line, re.I,
+    )
+    if match is None:
+        return None
+    from .fixed_public_event_trigger_bindings import _all_conditions, _has, _ne, _zone_spec
+    from .qualified_zone_event_bindings import QUALIFIED_ZONE_CAPABILITY, QUALIFIED_ZONE_VARIANT
+
+    identity = "card_object_identity"
+    other = (
+        {"field": identity, "op": "truthy", "value": True},
+        _ne(identity, "$source.logical_object_id"), _ne("card", "$source.ref"),
+        _field("previous_controller", "$source.controller"),
+    )
+    origin = _field("from", "battlefield")
+    if match["stone"]:
+        # CR 603.10a and 700.7. The source can be a token or have lost its artifact type.
+        subject = {"any": [
+            _all_conditions(_field("card", "$source.ref"), _field(identity, "$source.logical_object_id")),
+            _all_conditions(*other, _field("token", False), _has("types", "artifact")),
+        ]}
+        return _zone_spec(
+            "permanent.leave", "source_or_controlled_nontoken_artifact_to_graveyard_or_exile", match["stone"],
+            condition=_all_conditions(origin, subject, {"any": [_field("to", "graveyard"), _field("to", "exile")]}),
+        )
+    return _zone_spec(
+        "permanent.leave", QUALIFIED_ZONE_VARIANT, match["creature"],
+        condition=_all_conditions(origin, *other, _field("source_controller_is_active_player", True)),
+        capabilities=(QUALIFIED_ZONE_CAPABILITY,),
+    )
+
+
 def public_trigger_binding_spec(material_line: str, *, card_name: str | None):
     """Keep established public grammar precedence before the tap extension."""
     global _LAZY_IMPORTS_PUBLIC_TRIGGER_BINDING_SPEC
@@ -233,6 +271,8 @@ def public_trigger_binding_spec(material_line: str, *, card_name: str | None):
         return entry
     if points := _point_combat_spec(material_line):
         return points
+    if departure := _departure_token_binding(material_line):
+        return departure
 
     if aura_reattachment := entry_aura_reattachment_binding(material_line):
         return aura_reattachment
