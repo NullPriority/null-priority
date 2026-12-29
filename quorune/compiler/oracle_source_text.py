@@ -192,6 +192,20 @@ def is_nonexecuting_standalone_reminder(
     )
 
 
+_SHARED_MANA_COLOR_RESULTS = re.compile(
+    r"(?P<draw>Converge — Target player draws X cards), "
+    r"(?P<damage>(?P<source>[^.,\r\n]+) deals X damage to any target), and "
+    r"(?P<life>you gain X life)"
+    r"(?P<definition>, where X is the number of colors of mana spent to cast this spell\.)",
+    re.IGNORECASE,
+)
+
+
+def shared_mana_color_results(text: str):
+    """Recognize one definition shared by three ordered, independent spell clauses."""
+    return _SHARED_MANA_COLOR_RESULTS.fullmatch(text)
+
+
 def material_source_lines(
     text: str,
     *,
@@ -203,6 +217,15 @@ def material_source_lines(
 
     from ..rules.legendary_sorcery import is_legendary_sorcery
 
+    if layout in {"", "normal"} and type_line in {"Instant", "Sorcery"}:
+        if shared := shared_mana_color_results(text):
+            # Only the material used by the amount compiler inherits the definition.
+            # The source spans keep the printed words, with the definition on the last.
+            for role in ("draw", "damage", "life"):
+                start = shared.start(role)
+                end = shared.end() if role == "life" else shared.end(role)
+                yield text[start:end], shared[role] + shared["definition"], SourceSpan(start, end, 1)
+            return
     legendary_sorcery = is_legendary_sorcery(type_line)
     if text.startswith("Cast this spell only during combat.") and "Its controller sacrifices it" in text:
         from ..rules.combat_departure import RETURN, template

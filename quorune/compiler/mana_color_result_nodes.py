@@ -13,13 +13,18 @@ from ..scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountS
 from .declared_effect_amounts import declared_effect_amount_template
 from .dependency_gate import dependency_gate
 from .ir_model import OracleNode
+from .oracle_source_text import shared_mana_color_results
 from .token_templates import fixed_token_creation_effect_template
 
 
 def _defined_color_result(record, material, effect_template, amount):
     if 'X' in record.mana_cost:
         return None
-    source = SourceReferenceSpec(record.name).regex_pattern
+    reference = SourceReferenceSpec(record.name)
+    shared = shared_mana_color_results(record.oracle_text)
+    if shared is not None and not reference.matches(shared["source"]):
+        return None
+    source = reference.regex_pattern
     match = re.fullmatch(rf'(?P<body>.+?), where X is the number of colors of mana spent to cast '
         rf'(?:this spell|{source})\.(?P<tail>\s*(?:Then |That creature ).+)?', material, re.I)
     if match is None:
