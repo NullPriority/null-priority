@@ -393,10 +393,17 @@ def fixed_counted_library_search_effect_template(
         "search your library for an artifact or dragon card, put that card onto the battlefield, then shuffle."
     ):
         return artifact_or_dragon_battlefield_search()
-    if normalized.casefold() == ("search your library for up to two creature cards with different names, "
-                                  "reveal them, put them into your hand, then shuffle."):
+    distinct = re.fullmatch(
+        r"Search your library for up to (?P<scope>two creature|three Aura) cards with different names, "
+        r"reveal them, put them into your hand, then shuffle\.", normalized, re.I,
+    )
+    if distinct:
+        count, quality = distinct["scope"].split()
+        query = _search_query(quality, destination="hand")
+        if query is None:
+            return None
         return FixedCountedLibrarySearchTemplate(
-            2, True, FrozenMap({"types": ["creature"]}), "hand", True, different_names=True,
+            fixed_number(count), True, FrozenMap(_selector(query)), "hand", True, different_names=True,
         )
     if normalized.casefold() == ("search your library for up to two basic land cards that share a land type, "
                                   "put them onto the battlefield tapped, then shuffle."):

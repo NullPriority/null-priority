@@ -435,9 +435,9 @@ def counted_search_bound_dependencies(effect: Mapping[str, Any]) -> tuple[str, .
         if search.is_distinct_basic_or_town_search:
             return (FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID, DISJUNCTIVE_LIBRARY_SEARCH_CAPABILITY_ID,
                     DISTINCT_QUALIFIED_SEARCH_CAPABILITY)
-        capability = (DISTINCT_QUALIFIED_SEARCH_CAPABILITY if search.is_distinct_dragon_search
-                      else DIFFERENT_NAME_CREATURE_SEARCH_CAPABILITY)
-        return (FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID, capability)
+        if search.is_distinct_dragon_search or search.is_distinct_aura_search:
+            return (FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID, DISTINCT_QUALIFIED_SEARCH_CAPABILITY)
+        return (FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID, DIFFERENT_NAME_CREATURE_SEARCH_CAPABILITY)
     selector = effect.get("selector")
     if effect.get("schema_version") == 3 or isinstance(selector, Mapping) and SEARCH_ALTERNATIVES in selector:
         FixedCountedLibrarySearchTemplate.from_effect(effect)
@@ -478,6 +478,7 @@ def counted_search_bound_dependencies(effect: Mapping[str, Any]) -> tuple[str, .
     return (FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID, *dependencies)
 
 
+DISTINCT_AURA_SEARCH_SELECTOR = FrozenMap({"types": ["enchantment"], "subtypes_any": ["aura"]})
 _DISTINCT_BASIC_OR_TOWN_SELECTOR = FrozenMap({SEARCH_ALTERNATIVES: [
     {"types": ["land"], "supertypes": ["basic"]}, {"types": ["land"], "subtypes_any": ["town"]},
 ]})
@@ -564,7 +565,7 @@ class FixedCountedLibrarySearchTemplate:
             and not self.enters_tapped and FrozenMap(self.selector) == FrozenMap({"types": ["creature"]})
         )
         if self.different_names and not (is_distinct_creature_hand_search or self.is_distinct_dragon_search
-                                         or self.is_distinct_basic_or_town_search):
+                                         or self.is_distinct_aura_search or self.is_distinct_basic_or_town_search):
             raise ValueError("Different names require a complete reviewed distinct-card search")
         if type(self.paired_land_subtypes) is not bool or self.paired_land_subtypes and (
             self.count != 2 or not self.optional_count or self.destination != "battlefield"
@@ -596,6 +597,12 @@ class FixedCountedLibrarySearchTemplate:
                 and not (self._tapped_land_batch() or self.up_to_two_forest_batch
                          or self.shared_land_type or self.paired_land_subtypes or self._ordered_creature_graveyard_batch())):
             raise ValueError("Fixed search destination or cardinality is unsupported")
+
+    @property
+    def is_distinct_aura_search(self) -> bool:
+        return (self.different_names and self.count == 3 and self.optional_count
+                and self.destination == "hand" and self.reveal and not self.enters_tapped
+                and FrozenMap(self.selector) == DISTINCT_AURA_SEARCH_SELECTOR)
 
     @property
     def is_distinct_dragon_search(self) -> bool:
@@ -654,6 +661,8 @@ class FixedCountedLibrarySearchTemplate:
             value["enters_tapped_override"] = True
         if self.different_names:
             value[DIFFERENT_NAME_SEARCH_FIELD] = True
+            if self.is_distinct_aura_search:
+                value["instruction"] = "Choose up to three Aura cards with different names."
         if self.shared_land_type:
             value[SHARED_LAND_TYPE_SEARCH_FIELD] = True
         if self.paired_land_subtypes:
@@ -690,6 +699,7 @@ class FixedCountedLibrarySearchTemplate:
             not isinstance(effect, Mapping)
             or set(effect) not in (
                 fields, fields | {"enters_tapped_override"}, fields | {DIFFERENT_NAME_SEARCH_FIELD},
+                fields | {DIFFERENT_NAME_SEARCH_FIELD, "instruction"},
                 fields | {"enters_tapped_override", DIFFERENT_NAME_SEARCH_FIELD},
                 fields | {"enters_tapped_override", SHARED_LAND_TYPE_SEARCH_FIELD},
                 fields | {"enters_tapped_override", "paired_land_subtypes"},
@@ -741,7 +751,7 @@ __all__ = [
     "CREATURE_SUBSET_MANA_VALUE_SEARCH_VERSION", "CreatureSubsetManaValueSearch",
     "DIFFERENT_NAME_CREATURE_SEARCH_CAPABILITY", "DIFFERENT_NAME_SEARCH_FIELD",
     "DISJUNCTIVE_LIBRARY_SEARCH_CAPABILITY_ID", "DISJUNCTIVE_LIBRARY_SEARCH_MECHANIC_ID",
-    "DISTINCT_DRAGON_EXCLUDED_NAME_FIELD", "DISTINCT_PUBLIC_SEARCH_SPLIT_VERSION",
+    "DISTINCT_AURA_SEARCH_SELECTOR", "DISTINCT_DRAGON_EXCLUDED_NAME_FIELD", "DISTINCT_PUBLIC_SEARCH_SPLIT_VERSION",
     "DISTINCT_QUALIFIED_SEARCH_CAPABILITY", "DRAGON_GRAVEYARD_COPY_SEARCH_VERSION",
     "EMPTY_SHARED_COLOR_SEARCH_FIELD", "EMPTY_SOURCE_POWER_SEARCH_FIELD",
     "EXILED_TARGET_SEARCH_VERSION", "FETCH_ENTRY_PLACEMENT_FIELD",
