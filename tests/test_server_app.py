@@ -4473,9 +4473,18 @@ class ServerApplicationTests(unittest.TestCase):
         joined = self.client.post("/api/v1/rooms/join", headers=self.auth(guest), json={"invite_code": created["invite_code"], "seat": "B"})
         self.assertEqual(200, joined.status_code, joined.text)
         deck = {"name": "Rules check witness", "commander": "Yargle and Multani", "decklist": "99 Swamp"}
-        with patch("server.app.CardImageCache.prefetch", new_callable=AsyncMock):
+        warmed = Event()
+
+        async def accept_guest_prints(*args, **kwargs):
+            warmed.set()
+            return {}
+
+        # The accepted seat's warmup runs in the background. Keep its
+        # observer installed until it runs, even on a busy Windows worker.
+        with patch("server.app.CardImageCache.prefetch", side_effect=accept_guest_prints):
             ready = self.client.put(f"{room_path}/deck", headers=self.auth(guest), json=deck)
-        self.assertEqual(200, ready.status_code, ready.text)
+            self.assertEqual(200, ready.status_code, ready.text)
+            self.assertTrue(warmed.wait(15), "Accepted deck did not schedule its prints")
         with CardDatabase(self.settings.card_db) as card_db:
             oracle_id = card_db.lookup("Swamp", fuzzy=False).oracle_id
         reviewed = SemanticProgram(key="swamp-reviewed", label="Reviewed fixture", oracle_id=oracle_id, ability_id="ability:reviewed",
@@ -4486,10 +4495,14 @@ class ServerApplicationTests(unittest.TestCase):
         def conflict(*_args, **_kwargs):
             return card_program_from_semantic_programs([reviewed, generated])
 
-        with patch("server.deck_readiness.semantic_preflight", side_effect=conflict), patch(
-            "server.app.CardImageCache.prefetch", new_callable=AsyncMock,
-        ) as prefetch:
+        runtime = self.client.app.state.runtime
+        with (
+            patch("server.deck_readiness.semantic_preflight", side_effect=conflict),
+            patch.object(runtime, "warm_room_artwork", wraps=runtime.warm_room_artwork) as scheduled,
+            patch("server.app.CardImageCache.prefetch", new_callable=AsyncMock) as prefetch,
+        ):
             draft = self.client.put(f"{room_path}/deck", headers=self.auth(host), json=deck)
+        scheduled.assert_not_called()
         prefetch.assert_not_called()
         self.assertEqual(200, draft.status_code, draft.text)
         receipt = draft.json()
@@ -4735,9 +4748,14 @@ class ServerApplicationTests(unittest.TestCase):
             with self.subTest(options=options):
                 invalid = self.client.post(start_path, headers=self.auth(alice), json=options)
                 self.assertEqual(422, invalid.status_code, invalid.text)
-        # A warm or restored room must recheck the current programs before mutation.
-        with patch("server.app.assess_deck", return_value={"cards": [], "compatibility_ready": True}):
+        # Change the active reviewer after submission. Both the cached
+        # approval and Start must see the same new, rejecting policy.
+        with (
+            patch("server.room_rules.assess_deck", return_value={"cards": [], "compatibility_ready": True}) as review,
+            patch("server.app.assess_deck", review),
+        ):
             blocked = self.client.post(start_path, headers=self.auth(alice), json={"first_player": "B"})
+        review.assert_called()
         self.assertEqual(409, blocked.status_code, blocked.text)
         self.assertIn("trusted card programs", blocked.text)
         self.assertEqual([], list(self.settings.game_root.glob("*/manifest.json")))
