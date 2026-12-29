@@ -1,4 +1,4 @@
-"""Adapt native source-counter cast parsing to the compiler's binding model."""
+"""Bind source counters to native comparisons and fixed spell-cast predicates."""
 from ..native_rules import native
 parse_source_counter_cast = native.parse_source_counter_cast
 
@@ -6,10 +6,47 @@ from ..rules.source_counter_cast_value import SourceCounterCastValueSpec
 from .regex_working_set import fullmatch
 
 
+def _opponent_source_counter_binding(text):
+    event, _, body = text.partition(", ")
+    event = event.casefold()
+    if not event.startswith("whenever an opponent casts a "):
+        return None
+    from .public_event_binding_spec import public_event_all_conditions, public_event_binding
+    from .spell_cast_predicates import (
+        FixedSpellCastController, FixedSpellCastQuality, FixedSpellCastSubject, FixedSpellCastTurnRelation,
+        _spell_cast_characteristic_query, _spell_cast_characteristic_term,
+    )
+
+    opponent = FixedSpellCastController.OPPONENT
+    if (event == "whenever an opponent casts a nonartifact spell"
+            and body.casefold() == "put a charge counter on this artifact."):
+        artifact = _spell_cast_characteristic_term("artifact")
+        if artifact is None:
+            return None
+        caster = FixedSpellCastSubject(controller=opponent, quality=FixedSpellCastQuality.ANY)
+        condition = public_event_all_conditions(caster.event_condition, {"not": artifact.event_condition})
+        variant = "opponent_nonartifact_cast"
+    elif (event == "whenever an opponent casts a blue or black spell during your turn"
+          and body.casefold() == "put a +1/+1 counter on this creature."):
+        colors = _spell_cast_characteristic_query("blue or black")
+        if colors is None:
+            return None
+        subject = FixedSpellCastSubject(
+            controller=opponent, characteristic_query=colors, turn_relation=FixedSpellCastTurnRelation.SOURCE,
+        )
+        condition, variant = subject.event_condition, subject.variant
+    else:
+        return None
+    return public_event_binding(
+        "spell.cast", variant, body, "fixed-counter-spell-cast-characteristic-trigger-v1",
+        "trigger-event-normalized-spell-cast", condition=condition,
+    )
+
+
 def source_counter_cast_binding_spec(text, *, card_name=None):
     parsed = parse_source_counter_cast(text, fullmatch)
     if parsed is None:
-        return None
+        return _opponent_source_counter_binding(text)
     counter, body = parsed
     spec = SourceCounterCastValueSpec(counter)
     from .fixed_public_event_trigger_bindings import FixedPublicEventBindingSpec
