@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from common import DB_PATH, load_assets
+from inherited_composition_fixture import InheritedNativeFixture
 from damage_replacement_support import DamageReplacementPipelineBase
 from quorune.carddb import CardDatabase
 from quorune.compiler.damage_templates import (
@@ -691,6 +692,277 @@ class FixedMassDamageInteractionTests(DamageReplacementPipelineBase):
         self.assertEqual(12, result.dealt_amount)
         self.assertEqual(4, first.marked_damage)
         self.assertEqual(4, second.marked_damage)
+
+
+class TriggeredMassDamageTests(InheritedNativeFixture, unittest.TestCase):
+    """CR 120.4, 608.2h and 702.15. Select recipients now and retain the departed damage source."""
+
+    @classmethod
+    def setUpClass(cls):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from common import ROOT
+        from native_database_fixture import finish_bound_native_database
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        shared = json.loads((fixtures / "shared-card-records.json").read_bytes())["cards"]
+        support = ("Mountain", "Plains", "Swamp", "Island", "Darksteel Myr", "Isamaru, Hound of Konda",
+                   "Ashcoat Bear", "Act of Treason", "Cremate", "Gladecover Scout", "Safe Passage")
+        legalities = {
+            "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal", "competitivebrawl": "not_legal",
+            "duel": "legal", "future": "not_legal", "gladiator": "not_legal", "historic": "not_legal",
+            "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+            "pauper": "not_legal", "paupercommander": "not_legal", "penny": "legal", "pioneer": "not_legal",
+            "predh": "not_legal", "premodern": "not_legal", "standard": "not_legal", "standardbrawl": "not_legal",
+            "timeless": "not_legal", "tlr": "not_legal", "vintage": "legal",
+        }
+        piru = "dcd13eab-7ed7-4e95-bdae-d140c1ff84df"
+        caster = "f1352a81-6fd5-4c4d-ada4-b81d3a9f74c0"
+        cards = [
+            {
+                "oracle_id": piru, "name": "Piru, the Volatile", "mana_cost": "{2}{R}{R}{W}{W}{B}{B}", "cmc": 8.0,
+                "type_line": "Legendary Creature — Elder Dragon", "power": "7", "toughness": "7",
+                "oracle_text": "Flying, lifelink\nAt the beginning of your upkeep, sacrifice Piru unless you pay "
+                               "{R}{W}{B}.\nWhen Piru dies, it deals 7 damage to each nonlegendary creature.",
+                "colors": ["B", "R", "W"], "color_identity": ["B", "R", "W"], "keywords": ["Flying", "Lifelink"],
+                "layout": "normal", "produced_mana": [], "faces": [], "loyalty": None, "defense": None,
+                "released_at": "2021-06-18", "legalities": legalities,
+            },
+            {
+                "oracle_id": caster, "name": "Dagger Caster", "mana_cost": "{3}{R}", "cmc": 4.0,
+                "type_line": "Creature — Lizard Rogue", "power": "2", "toughness": "3",
+                "oracle_text": "When this creature enters, it deals 1 damage to each opponent and 1 damage to "
+                               "each creature your opponents control.",
+                "colors": ["R"], "color_identity": ["R"], "keywords": [], "layout": "normal",
+                "produced_mana": [], "faces": [], "loyalty": None, "defense": None, "released_at": "2019-01-25",
+                "legalities": {**legalities, "brawl": "legal", "competitivebrawl": "legal", "gladiator": "legal",
+                               "historic": "legal", "penny": "not_legal", "pioneer": "legal", "timeless": "legal"},
+            },
+        ]
+        rulings = [
+            {
+                "oracle_id": piru, "published_at": "2021-06-18", "source": "wotc",
+                "comment": "Because Piru had lifelink when it was on the battlefield, you will gain life equal to "
+                           "the damage it deals as its last triggered ability resolves.",
+            },
+            {
+                "oracle_id": caster, "published_at": "2019-01-25", "source": "wotc",
+                "comment": "In a Two-Headed Giant game, Dagger Caster’s ability causes the opposing team to lose 2 life.",
+            },
+        ]
+        fixture = folder / "triggered-mass-damage.json"
+        fixture.write_text(json.dumps({
+            "schema_version": 1, "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+            "cards": [*cards, *(shared[name] for name in support)], "rulings": rulings,
+        }), encoding="utf-8")
+        path = folder / "triggered-mass-damage.sqlite3"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", fixture], path)
+        finish_bound_native_database(cls, path, deck_name="Triggered mass damage")
+
+    def _reject(self, game, seat, command):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
+
+    def _finish(self, game, private):
+        self.assertFalse(game.state.stack)
+        before = authoritative_state_hash(game.state)
+        loaded = self.replay(game, load=True)
+        self.assertEqual(before, authoritative_state_hash(loaded.state))
+        for seat in "ABD":
+            self.assertNotIn(private.ref, json.dumps(loaded.packet("pilot:" + seat, full=True)))
+
+    def _batch(self, game, source, amount, count):
+        event, = (e for e in game.state.events if e.code == "effect.damage.fixed_set")
+        self.assertEqual((source.ref, amount, count),
+                         (event.details["source"], event.details["assigned_amount"], event.details["recipient_count"]))
+
+    def test_exact_self_triggers_and_independent_mass_damage_authority(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+
+        registry = self.registry
+        game = self.session(12014900)
+        for name, amount, original, unsupported in (
+            ("Piru, the Volatile", 7, "each nonlegendary creature", "each nonlegendary creature target player controls"),
+            ("Dagger Caster", 1, "and 1 damage", "and 2 damage"),
+        ):
+            with self.subTest(card=name):
+                record = self.db.lookup(name, fuzzy=False)
+                options = {"capability_registry": registry, "capability_profile": "commander_review"}
+                ir = compile_oracle_card(record, **options)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertEqual((), ir.material_residuals)
+                face, = ir.faces
+                node, = (n for n in face.nodes if any(e["op"] == "damage_fixed_set" for e in n.effects))
+                self.assertEqual(record.oracle_text.splitlines()[-1], node.text)
+                self.assertIsNone(node.target_schema)
+                effect, = node.effects
+                self.assertEqual(("$source", amount), (effect["source"], effect["amount"]))
+                spec = FixedDamageSetSpec.from_dict({"groups": effect["groups"]})
+                required = ["damage.batch.fixed_set"]
+                if amount == 7:
+                    self.assertEqual((PermanentDamageGroup(ObjectQuerySpec(
+                        zones=("battlefield",), types_all=("creature",), excluded_supertypes=("legendary",),
+                    )),), spec.groups)
+                    required.append("target.permanent.characteristic_predicate")
+                else:
+                    self.assertEqual((PlayerDamageGroup(PlayerDamageRelation.OPPONENTS), PermanentDamageGroup(
+                        ObjectQuerySpec(zones=("battlefield",), types_all=("creature",)),
+                        controller_relation=PermanentControllerRelation.OPPONENTS,
+                    )), spec.groups)
+                changed = replace(record, oracle_text=record.oracle_text.replace(original, unsupported))
+                self.assertNotEqual("exact", compile_oracle_card(changed, **options).status)
+                source = self.add(game.engine, name)
+                self.assert_closed(game, source)
+                programs = game.engine.semantics.programs_for_oracle(source.oracle_id)
+                self.assertTrue(all(game.engine.semantic_program_is_current_trusted(p) for p in programs))
+                program, = (p for p in programs if any(e["op"] == "damage_fixed_set" for e in p.effects))
+                binding = {"capability_registry": registry, "profile": "commander_review"}
+                bound = bind_semantic_program_runtime(program, **binding)
+                self.assertTrue(bound["strict"], bound)
+                if amount == 7:
+                    group, = effect["groups"]
+                    changed_query = {**group["query"], "excluded_supertypes": ["snow"]}
+                    forged = {**effect, "groups": [{**group, "query": changed_query}]}
+                    denied = bind_semantic_program_runtime(replace(program, effects=[forged]), **binding)
+                    self.assertFalse(denied["strict"], denied)
+                for cap in required:
+                    self.assertIn(cap, node.capability_dependencies)
+                    self.assertIn(cap, bound["required_registered_capabilities"])
+                    deps = tuple(c for c in program.capability_dependencies if c != cap)
+                    altered = replace(program, capability_dependencies=deps,
+                                      capability_closure=registry.closure(deps, profile="commander_review").to_dict())
+                    invalid = bind_semantic_program_runtime(altered, **binding)
+                    self.assertFalse(invalid["strict"], invalid)
+                    self.assertIn("capability:undeclared_runtime_dependency:" + cap, invalid["blockers"])
+
+    def test_upkeep_payment_or_sacrifice_preserves_departing_lifelink_and_excludes_legendary_creatures(self):
+        for index, outcome in enumerate(("paid", "exile", "prevent")):
+            with self.subTest(outcome=outcome):
+                game = self.session(12014910 + index)
+                game.state.config.semantic_policy = "trusted_only"
+                source = self.add(game.engine, "Piru, the Volatile")
+                own = self.add(game.engine, "Grizzly Bears")
+                myr = self.add(game.engine, "Darksteel Myr", seat="B")
+                legend = self.add(game.engine, "Isamaru, Hound of Konda", seat="C")
+                other = self.add(game.engine, "Generic Bound Body", seat="D")
+                private = self.add(game.engine, "Generic Bound Growth", seat="C", zone="hand")
+                third = "Forest" if outcome == "prevent" else "Swamp"
+                lands = [self.add(game.engine, land) for land in ("Mountain", "Plains", third)]
+                if outcome != "paid":
+                    prevent = outcome == "prevent"
+                    reply = self.add(game.engine, "Safe Passage" if prevent else "Cremate", seat="B", zone="hand")
+                    for i in range(3 if prevent else 1):
+                        self.add(game.engine, "Plains" if prevent else "Swamp", seat="B", ref=f"response-land-{i}")
+                self.assert_closed(game, source)
+                self.assertTrue({"flying", "lifelink"} <= set(game.engine._combat_keywords(source)))
+                self.enter_owner_upkeep(game)
+                choice = self.resolve(game)
+                self.assertEqual(("semantic.choice", ["A"]), (choice.kind, choice.actors))
+                command = {"action_id": "choose", "pay": outcome == "paid"}
+                self._reject(game, "B", command)
+                self._reject(game, "A", {"action_id": "choose", "pay": "yes"})
+                if third == "Forest":
+                    self._reject(game, "A", {"action_id": "choose", "pay": True})
+                game = self.replay(game, load=True)
+                result = game.act("pilot:A", command)
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual([outcome == "paid"] * 3, [game.state.cards[c.object_id].tapped for c in lands])
+                if outcome == "paid":
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+                    self.assertEqual(40, game.state.players["A"].life)
+                    self.assertFalse(any(e.code == "effect.damage.fixed_set" for e in game.state.events))
+                else:
+                    self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+                    death, = game.state.stack
+                    self.assertEqual((source.object_id, "A", []), (death.source_object_id, death.controller, death.targets))
+                    self.cast_for(game, "B", reply, [] if prevent else [source.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("graveyard" if prevent else "exile", game.state.cards[source.object_id].zone)
+                    game = self.replay(game, load=True)
+                    self.assertIsNone(self.resolve(game))
+                    self._batch(game, source, 7, 3)
+                    for creature in (own, other):
+                        self.assertEqual("graveyard", game.state.cards[creature.object_id].zone)
+                    self.assertEqual("battlefield", game.state.cards[myr.object_id].zone)
+                    self.assertEqual(0 if prevent else 7, game.state.cards[myr.object_id].marked_damage)
+                    self.assertEqual("battlefield", game.state.cards[legend.object_id].zone)
+                    self.assertEqual(0, game.state.cards[legend.object_id].marked_damage)
+                    gain = 14 if prevent else 21
+                    self.assertEqual((40 + gain, 40, 40, 40), tuple(game.state.players[s].life for s in "ABCD"))
+                    self.assertEqual([("A", source.ref, gain)], [
+                        (e.actor, e.details["source"], e.details["amount"])
+                        for e in game.state.events if e.code == "damage.lifelink"
+                    ])
+                self._finish(game, private)
+
+    def test_entry_batch_keeps_opponent_scope_after_control_change_late_entry_and_source_bounce(self):
+        from scenario_protocol_fixture import prepare_checkpoint
+
+        game = self.session(12014920)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Dagger Caster", zone="hand")
+        own = self.add(game.engine, "Generic Bound Body", ref="own-body")
+        borrowed = self.add(game.engine, "Grizzly Bears", seat="B")
+        theft = self.add(game.engine, "Act of Treason", zone="hand")
+        victim = self.add(game.engine, "Gladecover Scout", seat="B")
+        other = self.add(game.engine, "Generic Bound Body", seat="C", ref="other-body")
+        late = self.add(game.engine, "Ashcoat Bear", seat="D", zone="hand")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        private = self.add(game.engine, "Generic Bound Growth", seat="C", zone="hand")
+        for i in range(7):
+            self.add(game.engine, "Mountain", ref=f"cast-land-{i}")
+        self.add(game.engine, "Island", seat="B")
+        for i in range(2):
+            self.add(game.engine, "Forest", seat="D", ref=f"flash-land-{i}")
+        prepare_checkpoint(self, game, source)
+        self.cast_for(game, "A", theft, [borrowed.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("A", game.state.cards[borrowed.object_id].controller)
+        self._reject(game, "B", {"action_id": "cast:" + source.ref, "pay": "auto"})
+        self.cast_for(game, "A", source)
+        self.resolve_top(game)
+        entry, = game.state.stack
+        self.assertEqual((source.object_id, "A", []), (entry.source_object_id, entry.controller, entry.targets))
+        self.cast_for(game, "B", bounce, [source.ref])
+        self.resolve_top(game)
+        self.cast_for(game, "D", late)
+        self.resolve_top(game)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self._batch(game, source, 1, 6)
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[victim.object_id].zone)
+        self.assertEqual((40, 39, 39, 39), tuple(game.state.players[s].life for s in "ABCD"))
+        for card, amount in ((own, 0), (borrowed, 0), (other, 1), (late, 1)):
+            self.assertEqual(amount, game.state.cards[card.object_id].marked_damage)
+        self._finish(game, private)
+
+    def test_two_headed_giant_both_opponents_lose_one_from_the_shared_total(self):
+        from scenario_protocol_fixture import prepare_checkpoint
+
+        game = self.session(12014921)
+        source = self.add(game.engine, "Dagger Caster", zone="hand")
+        bodies = {s: self.add(game.engine, "Generic Bound Body", seat=s, ref=f"team-body-{s}") for s in "ABCD"}
+        for i in range(4):
+            self.add(game.engine, "Mountain", ref=f"team-land-{i}")
+        # Exercise the paired ledger below format admission on the same four-seat board.
+        game.state.config.format_name = "two_headed_giant"
+        game.state.config.giant_teams = dict(zip("ABCD", "xyxy"))
+        prepare_checkpoint(self, game, source)
+        offer = self.action(game, "A", source)
+        accepted = game.act("pilot:A", {"action_id": offer["id"], "targets": [], "pay": "auto"})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertIsNone(self.resolve(game))
+        self._batch(game, source, 1, 4)
+        self.assertEqual((40, 38, 40, 38), tuple(game.state.players[s].life for s in "ABCD"))
+        self.assertEqual([0, 1, 0, 1], [game.state.cards[bodies[s].object_id].marked_damage for s in "ABCD"])
+        self.assertEqual(0, game.state.cards[source.object_id].marked_damage)
+        self.replay(game, load=True)
 
 
 if __name__ == "__main__":

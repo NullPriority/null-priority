@@ -904,6 +904,16 @@ def _fixed_damage_instruction_template(
             spec=FixedDamageSetSpec((PermanentDamageGroup(nonwhite_creature_query()),)),
             source_kind=source_kind,
         )
+    if recipient_text == "each nonlegendary creature":
+        creatures = ObjectQuerySpec(
+            zones=("battlefield",), types_all=("creature",), excluded_supertypes=("legendary",),
+        )
+        return FixedMassDamageEffectTemplate(
+            amount=amount, spec=FixedDamageSetSpec((PermanentDamageGroup(creatures),)), source_kind=source_kind,
+        )
+    # One batch has one amount. An unequal second share needs a different contract.
+    if recipient_text == f"each opponent and {amount} damage to each creature your opponents control":
+        recipient_text = "each opponent and each creature your opponents control"
     fixed_set = _fixed_mass_damage_spec(recipient_text)
     if fixed_set is not None:
         spec, target_opponent, target_player = fixed_set

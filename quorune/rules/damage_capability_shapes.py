@@ -212,7 +212,7 @@ def source_relative_damage_runtime_dependencies(program):
 
     marked = {SOURCE_SELF_DAMAGE_TEMPLATE, LINKED_PLAYER_RECEIVED_DAMAGE_PROGRAM_TEMPLATE}.intersection(_template_ids(program))
     if not marked and not contains_nested_key((program.effects, program.handlers), SOURCE_RELATIVE_DAMAGE_VERSION_FIELD):
-        return ()
+        return _supertype_exclusion_damage_dependencies(program)
     if program.active_zone != "battlefield" or program.target_schema is not None or len(program.effects) != 1:
         raise ValueError("Source-relative damage requires one untargeted battlefield program")
     role = source_relative_damage_role(program.effects[0])
@@ -398,6 +398,14 @@ def _fixed_set_damage_capabilities(
     )
     if permanent_groups:
         dependencies.add("damage.result.multitype_permanent")
+    if any(group.query.excluded_supertypes for group in permanent_groups):
+        from ..object_predicate import ObjectQuerySpec
+
+        nonlegendary = ObjectQuerySpec(
+            zones=("battlefield",), types_all=("creature",), excluded_supertypes=("legendary",),
+        )
+        if spec.groups != (PermanentDamageGroup(nonlegendary),):
+            return ()
     if any(group.query.colors_none for group in permanent_groups):
         # The model admits only the standalone, all-controller nonwhite creature set.
         if effect["amount"] != 3 or target_schema is not None:
@@ -412,6 +420,23 @@ def _fixed_set_damage_capabilities(
     return tuple(sorted(dependencies))
 
 
+def _supertype_exclusion_damage_dependencies(program):
+    """Recheck a printed exclusion from the source instruction even without its declarations."""
+    if len(program.effects) != 1 or program.effects[0].get("op") != "damage_fixed_set":
+        return ()
+    effect, = program.effects
+    groups = effect.get("groups")
+    if not isinstance(groups, (list, tuple)) or not any(
+        isinstance(group, Mapping) and isinstance(group.get("query"), Mapping)
+        and group["query"].get("excluded_supertypes") for group in groups
+    ):
+        return ()
+    required = _fixed_set_damage_capabilities(effect, program.target_schema, {"cr-120-damage"})
+    if not required or "target.permanent.characteristic_predicate" not in required:
+        raise ValueError("Supertype exclusion requires the original nonlegendary creature damage group")
+    return required
+
+
 def _uses_characteristic_predicate(group: PermanentDamageGroup) -> bool:
     query = group.query
     return bool(
@@ -419,6 +444,7 @@ def _uses_characteristic_predicate(group: PermanentDamageGroup) -> bool:
         or query.subtypes_any
         or query.excluded_subtypes
         or query.supertypes_all
+        or query.excluded_supertypes
         or query.colors_all
         or query.colors_any
         or query.colors_none
