@@ -1,5 +1,5 @@
 import type { JsonValue, ManaColor, ManaRetentionWindow, PublicManaLot } from "./generated/protocol";
-import { asRecord } from "./CardSurface";
+import { asJsonRecord as asRecord } from "./jsonRecord.ts";
 
 export const MANA_COLOR_ORDER: readonly ManaColor[] = ["W", "U", "B", "R", "G", "C"];
 
