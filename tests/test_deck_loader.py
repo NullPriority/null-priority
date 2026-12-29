@@ -631,9 +631,12 @@ class CardAliasResolutionTests(unittest.TestCase):
                 self.assertEqual("commander_illegal", issue["code"])
 
     def test_exact_alias_prefers_deck_identity_before_format_validation(self):
+        from datetime import date
+
         name = "Boundary Crow"
         split = "Boundary Split // Boundary Other"
         banned = "Boundary Artifact"
+        preview = "Boundary Preview"
         art_uri = "https://cards.example/crow.png"
         rows = [
             (name, "normal", "2020-01-01", {"commander": "legal"}),
@@ -647,6 +650,7 @@ class CardAliasResolutionTests(unittest.TestCase):
             (banned, "emblem", "2025-01-01", {}),
             ("Boundary Tie", "normal", "2024-01-01", {}),
             ("Boundary Tie", "normal", "2024-01-01", {}),
+            (preview, "normal", "2030-09-14", {"commander": "not_legal"}),
         ]
         oracle_ids = [f"00000000-0000-4891-8060-{index:012d}" for index in range(len(rows))]
         cards = [
@@ -688,6 +692,23 @@ class CardAliasResolutionTests(unittest.TestCase):
                 self.assertEqual(oracle_ids[1], db.default_token_image(name, "normal")["oracle_id"])
                 self.assertEqual(art_uri, db.image_uris(oracle_ids[1])[0]["normal"])
 
+                deck.entries.append(DeckEntry(preview))
+                for day, confirmable in ((13, True), (14, False)):
+                    when = date(2030, 9, day)
+                    expected = loader.commander_legality_issues(deck, as_of=when)
+                    actual = loader.check_commander_deck(deck, as_of=when)[1]
+                    self.assertEqual(expected, actual)
+                    self.assertEqual([(banned, False), (preview, confirmable)],
+                                     [(row["card"], row["confirmable"]) for row in actual])
+                # A resolved ordinary slot is reusable only inside this check's read snapshot.
+                deck.entries[:] = [DeckEntry(name)]
+                self.assertEqual([], loader.check_commander_deck(deck)[1])
+                with db.connection as connection:
+                    connection.execute("UPDATE cards SET legalities_json = ? WHERE oracle_id = ?",
+                                       (json.dumps({"commander": "banned"}), oracle_ids[0]))
+                updated, = loader.check_commander_deck(deck)[1]
+                self.assertEqual(("banned", False), (updated["legality"], updated["confirmable"]))
+
 
 class DeckLoaderTests(unittest.TestCase):
     @classmethod
@@ -696,6 +717,62 @@ class DeckLoaderTests(unittest.TestCase):
         cls.loader = DeckLoader(cls.db)
 
     tearDownClass = native_database_teardown(temporary_attribute=None)
+
+    def test_combined_commander_review_preserves_diagnostics_and_overrides(self):
+        from datetime import date
+
+        leader = "Azami, Lady of Scrolls"
+        basic = [DeckEntry(leader, board="commander"), DeckEntry("Island", 99)]
+        today = date(2026, 1, 1)
+        for entries in (
+            basic, [*basic, DeckEntry("Island")], [*basic, DeckEntry("Sol Ring", board="companion")],
+            [*basic, DeckEntry("Sol Ring", board="sideboard")], [*basic, DeckEntry("Island", board="tokens")],
+            [basic[0], DeckEntry("Island", True)], [basic[0], DeckEntry("Mountain", 99)],
+            [basic[0], DeckEntry("island", 99)], [basic[0], DeckEntry("Sol Ring", 99)],
+        ):
+            deck = DeckDefinition("Review", entries, [leader])
+            with self.subTest(entries=entries):
+                original = deck.to_dict()
+                expected = (self.loader.validate_commander_deck(deck, check_legality=False),
+                            self.loader.commander_legality_issues(deck, as_of=today))
+                self.assertEqual(expected, self.loader.check_commander_deck(deck, as_of=today))
+                self.assertEqual(original, deck.to_dict())
+        deck = DeckDefinition("Review", basic, [leader])
+        with patch.object(DeckLoader, "commander_legality_issues", return_value=[{"code": "withheld"}]) as read:
+            self.assertEqual(([], [{"code": "withheld"}]), self.loader.check_commander_deck(deck))
+            read.assert_called_once_with(deck)
+        with patch.object(self.loader, "validate_commander_deck", return_value=["withheld"]) as read:
+            self.assertEqual((["withheld"], []), self.loader.check_commander_deck(deck))
+            read.assert_called_once_with(deck, check_legality=False)
+
+    def test_native_commander_review_requires_exact_physical_slots_and_catalog_permission(self):
+        from quorune import deck as owner
+
+        check = owner._INVENTORY_LEGAL
+        if check is None:
+            self.skipTest("Requires the native Commander inventory checker")
+        base = self.db.lookup("Island")
+        physical = (("mainboard", base.name, 99),)
+        submitted = [(*physical[0], ())]
+        records = {base.name: base}
+        self.assertTrue(check(submitted, physical, records))
+        leader = "Azami, Lady of Scrolls"
+        deck = DeckDefinition("Review", [DeckEntry(leader, board="commander"), DeckEntry(base.name, 99)], [leader])
+        with patch.object(owner, "_INVENTORY_LEGAL", wraps=check) as native:
+            self.assertEqual(([], []), self.loader.check_commander_deck(deck))
+            native.assert_called_once()
+        for status in ("banned", "not_legal", "restricted", None, "", True, 1, ["legal"]):
+            with self.subTest(status=status):
+                record = replace(base, legalities={"commander": status})
+                self.assertIsNot(check(submitted, physical, {base.name: record}), True)
+        for row in (
+            ("companion", base.name, 99, ()), ("mainboard", base.name.lower(), 99, ()),
+            ("mainboard", base.name, True, ()), ("mainboard", base.name, 98, ()),
+            ("mainboard", base.name, 99, ("W", "U")),
+        ):
+            self.assertIsNot(check([row], physical, records), True)
+        self.assertIsNot(check(submitted, (), records), True)
+        self.assertIsNot(check(submitted, physical, {}), True)
 
     def test_commander_size_counts_each_physical_designation_once(self):
         for leaders in (["Azami, Lady of Scrolls"], ["Kraum, Ludevic's Opus", "Tymna the Weaver"]):

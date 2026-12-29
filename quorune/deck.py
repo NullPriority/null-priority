@@ -13,7 +13,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Iterable, Iterator, Literal
 
-from .carddb import CardDatabase, CardRecord
+from .carddb import CardDatabase, CardRecord, catalog_read_epoch, pinned_catalog_reads
 from .commander_pairing_model import CommanderPairingKind, pairing_fields
 from .card_printing import CardPrinting, normalized_printing_name
 from .designated_construction import (
@@ -23,6 +23,7 @@ from .designated_construction import (
 from .https_fetch import (
     HttpsFetchBudget, HttpsFetchBudgetExpired, HttpsFetchPolicyError, open_public_https_get,
 )
+from .native_rules import native as _native
 from .util import stable_json, unique_preserving_order
 from .version import __version__
 
@@ -1399,6 +1400,33 @@ class DeckLoader:
             except ValueError as exc:
                 return [str(exc)]
             return []
+        issues, _ = self._commander_review(
+            deck, expected_size=expected_size, require_commander=require_commander,
+            check_color_identity=check_color_identity, check_legality=check_legality,
+        )
+        return issues
+
+    def check_commander_deck(
+        self, deck: DeckDefinition, *, as_of: date | None = None,
+    ) -> tuple[list[str], list[dict[str, Any]]]:
+        """Return construction and catalog issues separately from one snapshot."""
+        if _can_review_inventory(self, deck):
+            with pinned_catalog_reads(self.card_db):
+                issues, inventory = self._commander_review(deck, check_legality=False)
+                if inventory is not None and catalog_read_epoch(self.card_db) is not None:
+                    slots = [(e.board, e.name, e.quantity, e.circled) for e in deck.entries]
+                    if _INVENTORY_LEGAL(slots, inventory.physical_entries, inventory.records) is True:
+                        return issues, []
+                return issues, self.commander_legality_issues(deck, as_of=as_of)
+        issues = self.validate_commander_deck(deck, check_legality=False)
+        if as_of is None:
+            return issues, self.commander_legality_issues(deck)
+        return issues, self.commander_legality_issues(deck, as_of=as_of)
+
+    def _commander_review(
+        self, deck: DeckDefinition, *, expected_size: int = 100,
+        require_commander: bool = True, check_color_identity: bool = True, check_legality: bool,
+    ) -> tuple[list[str], CommanderDeckInventory | None]:
         issues: list[str] = []
         if issue := deck.commander_format_issue():
             issues.append(issue)
@@ -1407,7 +1435,7 @@ class DeckLoader:
         try:
             inventory = CommanderDeckInventory.resolve(self.card_db, deck, preview=True)
         except ValueError as exc:
-            return [*issues, str(exc)]
+            return [*issues, str(exc)], None
         counts, records = inventory.counts, inventory.records
         total = counts.total()
         try:
@@ -1447,7 +1475,7 @@ class DeckLoader:
                     f"Color identity warning: {card.name} has {sorted(card_identity)}, "
                     f"outside commander identity {identity}"
                 )
-        return issues
+        return issues, inventory
 
     def commander_legality_issues(
         self,
@@ -1521,3 +1549,28 @@ class DeckLoader:
                 }
             )
         return issues
+
+
+_INVENTORY_LEGAL = getattr(_native, "commander_inventory_legal", None)
+_REVIEW_METHODS = tuple(
+    (method, method.__code__) for method in (
+        DeckLoader.validate_commander_deck, DeckLoader.commander_legality_issues, DeckLoader._commander_review,
+    )
+)
+_CATALOG_LOOKUP = CardDatabase.lookup
+_CATALOG_LOOKUP_CODE = _CATALOG_LOOKUP.__code__
+
+
+def _can_review_inventory(loader: DeckLoader, deck: DeckDefinition) -> bool:
+    """Only the stock catalog and review methods can share the resolved slots."""
+    if (_INVENTORY_LEGAL is None or type(loader) is not DeckLoader or type(loader.card_db) is not CardDatabase
+            or getattr(loader.card_db.lookup, "__func__", None) is not _CATALOG_LOOKUP
+            or _CATALOG_LOOKUP.__code__ is not _CATALOG_LOOKUP_CODE
+            or type(deck) is not DeckDefinition or type(deck.entries) is not list
+            or not all(type(entry) is DeckEntry for entry in deck.entries)):
+        return False
+    for method, code in _REVIEW_METHODS:
+        if (getattr(getattr(loader, method.__name__), "__func__", None) is not method
+                or method.__code__ is not code):
+            return False
+    return True

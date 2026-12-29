@@ -385,6 +385,122 @@ def _capability_validation_snapshot():
         _VALIDATION_REGISTRY.reset(token)
 
 
+def _packed_fingerprint(registry, manifest_bytes, shard_entries):
+    """Use one metadata check per group and a native, ordered reference scan.
+
+    Accept only the exact compact v2 generated format. Any rejected shape or
+    noncanonical value is sent to the regular validator for its usual diagnostic.
+    Neither generated hashes nor caller-supplied counts establish trust alone.
+    """
+    encode = getattr(_native, "packed_evidence_rows", None)
+    if encode is None:
+        return None
+    manifest = evidence_storage._parse_evidence_manifest(manifest_bytes)
+    raw = {**manifest["document"], "declarations": []}
+    _checked_evidence_declarations(raw, registry)
+    if type(raw["declaration_source_fingerprint"]) is not str or type(raw["fingerprint"]) is not str:
+        return None
+    expected = raw.pop("fingerprint")
+    # Use the regular canonical encoder for the envelope. Stream only one
+    # shard of row bytes at a time, without materializing 87k Python records.
+    head, marker, tail = stable_json(raw).partition('"declarations":[]')
+    if not marker or not manifest["declaration_count"]:
+        return None
+    digest = hashlib.sha256((head + '"declarations":[').encode("utf8"))
+    capabilities = {row["id"]: row for row in registry.capabilities()}
+    rules = {
+        key: (frozenset(row["official_rules"]), frozenset(row["supported_profiles"]))
+        for key, row in capabilities.items()
+    }
+    profiles = frozenset(registry.profiles)
+    supplied = {}
+    covered = {}
+    valid_ids = set()
+    verified, sets = {}, {}
+    prior = None
+    for entry, text in evidence_storage._checked_shards(manifest, shard_entries):
+        shard = json.loads(text)
+        if (type(shard) is not dict or shard.keys() != {"document", "storage_schema_version", "test_ids", "groups"}
+                or type(shard["storage_schema_version"]) is not int or shard["storage_schema_version"] != 2
+                or shard["document"] != {} or type(shard["groups"]) is not list or type(shard["test_ids"]) is not list
+                or entry["count"] > 250_000):
+            return None
+        for test in shard["test_ids"]:
+            if type(test) is not str or (test not in valid_ids and _TEST_ID.fullmatch(test) is None):
+                return None
+            valid_ids.add(test)
+        packed = encode(shard["groups"], shard["test_ids"], entry["count"])
+        if packed is None:
+            return None
+        rows, first, last, classes = packed
+        if prior is not None:
+            if prior >= first:
+                return None
+            digest.update(b",")
+        prior = last
+        digest.update(rows)
+        del packed, rows
+        # Native checked exact keys, ordinals, references, identities, test
+        # table usage and order. Retain the Python owner's metadata policy.
+        for group, kinds in zip(shard["groups"], classes, strict=True):
+            if not EVIDENCE_CLASSES.issuperset(kinds):
+                return None
+            position, kind, test = group["references"][0]
+            row = {**group["common"], "evidence_class": kind, "test_id": shard["test_ids"][test]}
+            key, _, names, _, canonical = _validate_evidence_declaration_row(
+                position, row, declaration_fields=_DECLARATION_FIELDS, declaration_field_count=len(_DECLARATION_FIELDS),
+                capability_rules_profiles=rules, known_profiles=profiles, evidence_classes=EVIDENCE_CLASSES,
+                test_id_pattern=_TEST_ID, valid_test_ids=valid_ids, identities=set(), verified_strings=verified,
+                verified_sets=sets, previous_identity=None, canonical_order=True,
+            )
+            if not canonical:
+                return None
+            supplied.setdefault(key, set()).update(kinds)
+            for kind in kinds:
+                covered.setdefault((key, kind), set()).update(names)
+    _verify_trusted_capability_coverage(capabilities, supplied, covered)
+    digest.update(("]" + tail).encode("utf8"))
+    return expected if digest.hexdigest() == expected else None
+
+
+def _expanded_fingerprint(registry, manifest_bytes, shard_entries):
+    value = evidence_storage._decode_evidence_bundle(manifest_bytes, shard_entries, use_cache=False)
+    return validate_capability_evidence_index(value, registry=registry, _owns_document=True)
+
+
+def _validation_policy(registry_type):
+    from .. import util
+    from .capabilities import _json_decoder_policy
+
+    functions = (
+        validate_capability_evidence_index, _checked_evidence_declarations, _exact_fields, _verified_strings,
+        _validate_evidence_declaration_row, _verify_trusted_capability_coverage,
+        _strings, _hash, component_resolution.decode_utf8_source,
+        stable_json, util._python_stable_json, evidence_storage.unpack_evidence_document, evidence_storage._checked_shards,
+        evidence_storage._read_evidence_bundle, evidence_storage._decode_evidence_bundle,
+        evidence_storage._parse_evidence_manifest, evidence_storage._resolve_shard_path,
+        hashlib.sha256, registry_type.capabilities,
+        registry_type.profiles.fget, registry_type.fingerprint.fget, _packed_fingerprint, _expanded_fingerprint,
+        getattr(_native, "packed_evidence_rows", None), getattr(_native, "canonical_json", None),
+    )
+    return (
+        tuple((function, getattr(function, '__code__', None)) for function in functions),
+        _TEST_ID, Mapping,
+        CAPABILITY_EVIDENCE_SCHEMA_VERSION, frozenset(EVIDENCE_CLASSES),
+        frozenset(MINIMUM_TRUSTED_EVIDENCE), frozenset(_INDEX_FIELDS),
+        frozenset(_DECLARATION_FIELDS), registry_type, _json_decoder_policy(),
+    )
+
+
+def _stock_validation_policy():
+    from .capabilities import CapabilityRegistry
+
+    return _validation_policy(CapabilityRegistry)
+
+
+_PACKED_POLICY = _stock_validation_policy()
+
+
 class _VerifiedEvidenceFingerprintCache:
     """Bound successful validation to exact current bytes and policy, never mutable objects."""
 
@@ -396,26 +512,15 @@ class _VerifiedEvidenceFingerprintCache:
         self._lock = RLock()
 
     def fingerprint(self, registry, path):
-        from .capabilities import _json_decoder_policy
-
         path = Path(path)
         manifest_bytes, shard_entries = evidence_storage._read_evidence_bundle(path)
-        functions = (
-            validate_capability_evidence_index, _checked_evidence_declarations, _exact_fields, _verified_strings,
-            _strings, _hash, component_resolution.decode_utf8_source,
-            stable_json, evidence_storage.unpack_evidence_document,
-            evidence_storage._read_evidence_bundle, evidence_storage._decode_evidence_bundle,
-            evidence_storage._parse_evidence_manifest, evidence_storage._resolve_shard_path,
-            hashlib.sha256, type(registry).capabilities,
-            type(registry).profiles.fget, type(registry).fingerprint.fget,
-        )
-        policy = (
-            tuple((function, getattr(function, '__code__', None)) for function in functions),
-            _TEST_ID, Mapping,
-            CAPABILITY_EVIDENCE_SCHEMA_VERSION, frozenset(EVIDENCE_CLASSES),
-            frozenset(MINIMUM_TRUSTED_EVIDENCE), frozenset(_INDEX_FIELDS),
-            frozenset(_DECLARATION_FIELDS), type(registry), _json_decoder_policy(),
-        )
+        # A per-instance reader has no class-level policy identity. Never let
+        # it consume or populate a certificate shared by other registries.
+        reader = registry.capabilities
+        if (getattr(reader, "__self__", None) is not registry
+                or getattr(reader, "__func__", None) is not type(registry).capabilities):
+            return _expanded_fingerprint(registry, manifest_bytes, shard_entries)
+        policy = _validation_policy(type(registry))
         content_digest = hashlib.sha256(manifest_bytes)
         for rel_path, shard_bytes in shard_entries:
             content_digest.update(rel_path.encode('utf-8'))
@@ -429,10 +534,15 @@ class _VerifiedEvidenceFingerprintCache:
                 return self._entries[key]
             # Validate the same captured bytes that established identity; a
             # second path read could certify different content under this key.
-            value = evidence_storage._decode_evidence_bundle(
-                manifest_bytes, shard_entries, use_cache=False,
-            )
-            fingerprint = validate_capability_evidence_index(value, registry=registry, _owns_document=True)
+            fingerprint = None
+            if policy == _PACKED_POLICY:
+                try:
+                    fingerprint = _packed_fingerprint(registry, manifest_bytes, shard_entries)
+                except (TypeError, ValueError, OverflowError):
+                    # Use the ordinary decoder to preserve error type, ordering and text.
+                    pass
+            if fingerprint is None:
+                fingerprint = _expanded_fingerprint(registry, manifest_bytes, shard_entries)
             self._entries[key] = fingerprint
             while len(self._entries) > self.capacity:
                 self._entries.popitem(last=False)

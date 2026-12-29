@@ -19,6 +19,16 @@ Prospective characteristic reads check history requirements against their own
 state snapshot. The engine owns the shared program trust cache and clears it
 when the catalog version changes.
 
+The compact v2 evidence reader checks the digest of every shard before
+using native reference expansion. Rust checks ordinals, references and
+identity order and emits the canonical declaration bytes. Python retains
+the schema, metadata, required evidence and profile coverage checks and
+compares the final fingerprint. A different validator, malformed compact
+shape or unavailable native reader uses the full diagnostic path.
+Construction and legality can share a single resolved inventory during
+a pinned read. Special entries, companion rules and preview-card dates
+retain the complete Commander checks.
+
 ## Trust bases
 
 Every CardProgram V2 reports exactly one basis:

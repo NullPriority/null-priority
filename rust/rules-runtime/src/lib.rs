@@ -526,6 +526,10 @@ mod python_static_presence;
 
 #[cfg(feature = "python")]
 mod python_canonical_wire;
+#[cfg(feature = "python")]
+mod python_deck;
+#[cfg(feature = "python")]
+mod python_evidence;
 
 #[cfg(feature = "python")]
 mod python_cost_choice_wire;
@@ -1330,6 +1334,19 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("CAPABILITY_CLOSURE_ABI", 1)?;
     module.add_class::<capability_closure::CapabilityGraph>()?;
     module.add_class::<capability_closure::CapabilitySourceManifest>()?;
+    module.add_function(wrap_pyfunction!(
+        python_evidence::packed_evidence_rows,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_deck::commander_inventory_legal,
+        module
+    )?)?;
+    #[cfg(windows)]
+    module.add_function(wrap_pyfunction!(
+        python_deck::face_source_stamps_match,
+        module
+    )?)?;
     generated_intent_dispatch::install(module)?;
     module.add("PUBLIC_POWER_TOTALS_ABI", 3)?;
     module.add_function(wrap_pyfunction!(python::public_power_totals, module)?)?;

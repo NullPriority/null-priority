@@ -466,6 +466,29 @@ class NeutralFaceHandlerRegistryTests(unittest.TestCase):
         self.assertEqual((), partial_face.nodes)
         self.assertEqual((), partial_face.residuals)
 
+    def test_face_source_stamps_check_each_current_file_and_respect_stat_overrides(self) -> None:
+        import os
+
+        with tempfile.TemporaryDirectory() as directory:
+            paths = [Path(directory) / name for name in ("first.py", "second-Ω.json")]
+            for path in paths:
+                path.write_bytes(b"abc")
+            stamps = reg._file_stamps(paths)
+            self.assertTrue(reg._stamps_match(stamps))
+            if reg._MATCH_FACE_STAMPS:
+                self.assertTrue(reg._MATCH_FACE_STAMPS(stamps))
+            with patch.object(reg.os, "stat", side_effect=OSError("unreadable")):
+                self.assertFalse(reg._stamps_match(stamps))
+            changed = paths[-1]
+            stamp = changed.stat()
+            os.utime(changed, ns=(stamp.st_atime_ns, stamp.st_mtime_ns - 2_000_000_000))
+            self.assertFalse(reg._stamps_match(stamps))
+            changed.write_bytes(b"abcd")
+            os.utime(changed, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+            self.assertFalse(reg._stamps_match(stamps))
+            changed.unlink()
+            self.assertFalse(reg._stamps_match(stamps))
+
     def test_clear_manual_and_reset_cache_preserves_decorator_modules_and_fast_path(self) -> None:
         expected_decorator_sources = frozenset({
             "p2_wire_b25_burn_dmg",

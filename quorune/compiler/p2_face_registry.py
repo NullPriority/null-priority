@@ -52,6 +52,7 @@ from pathlib import Path
 import sys
 from typing import Any
 
+from ..native_rules import native as _native
 from .dependency_gate import explicit_capabilities_gate
 from .ir_model import OracleFaceIR, SourceSpan, append_residual
 
@@ -519,7 +520,16 @@ def _file_stamps(paths: Sequence[Path]) -> tuple[_FileStamp, ...] | None:
     return tuple(stamps)
 
 
+_STOCK_STAT = os.stat
+_MATCH_FACE_STAMPS = getattr(_native, "face_source_stamps_match", None)
+
+
 def _stamps_match(file_fp: tuple[_FileStamp, ...]) -> bool:
+    # Avoid releasing and reacquiring the GIL once per handler during deck
+    # compilation. Keep the original stat reader for overrides and reparse points.
+    if (_MATCH_FACE_STAMPS is not None and os.stat is _STOCK_STAT
+            and _MATCH_FACE_STAMPS(file_fp) is True):
+        return True
     for raw_path, mtime_ns, size in file_fp:
         try:
             st = os.stat(raw_path)
