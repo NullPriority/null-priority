@@ -264,7 +264,8 @@ def _infusion_keyword_append_capabilities(*, effects, target_schema, mechanic_id
         "target.revalidate_resolution",
         "combat.damage.assignment.trample",
         "permanent.indestructible.ordinary",
-        "counter.placement.fixed",
+        "counter.producer.fixed_effect",
+        "counter.placement.quantity_replacement",
     )
 
 

@@ -383,7 +383,12 @@ class SpellMasteryKeywordAppendTests(InheritedNativeFixture, unittest.TestCase):
                 spell = self.add(game.engine, "Efflorescence", zone="hand")
                 target = self.add(game.engine, "Grizzly Bears", ref="infusion-target")
                 if gained_life:
-                    game.state.players["A"].life_gained_this_turn = gained_life
+                    game.engine._record_turn_history(
+                        "player_gained_life",
+                        target="A",
+                        target_kind="player",
+                        amount=gained_life,
+                    )
                 self.assert_closed(game, spell)
                 scenario.prepare_checkpoint(self, game, mana={"C": 2, "G": 1})
                 self.cast_for(game, "A", spell, (target.ref,))
