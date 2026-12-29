@@ -150,7 +150,11 @@ def _load_temp_player_rule_resolvers():
     from .temporary_cast_restrictions import temporary_cast_node_capabilities
     from ..draw_redirect_model import temporary_draw_redirect_node_capabilities
     from .next_draw_replacement_shapes import next_draw_replacement_node_capabilities
-    from .event_spell_copy import next_cast_copy_node_capabilities, same_turn_cast_keyword_node_capabilities
+    from .event_spell_copy import (
+        next_cast_copy_node_capabilities,
+        same_turn_cast_counter_node_capabilities,
+        same_turn_cast_keyword_node_capabilities,
+    )
     from .temporary_cast_timing import temporary_cast_timing_node_capabilities
     from .land_play_permissions import turn_land_plays_node_capabilities
     from .library_top_turn_life_play import library_top_life_play_turn_node_capabilities
@@ -164,6 +168,7 @@ def _load_temp_player_rule_resolvers():
         temporary_draw_redirect_node_capabilities,
         next_draw_replacement_node_capabilities,
         next_cast_copy_node_capabilities,
+        same_turn_cast_counter_node_capabilities,
         same_turn_cast_keyword_node_capabilities,
         temporary_cast_timing_node_capabilities,
         turn_land_plays_node_capabilities,
@@ -199,7 +204,9 @@ def temporary_player_rule_covered_mechanics(supplied):
     from .next_cast_counter_protection import NEXT_CAST_PROTECTION_CAPABILITY, NEXT_CAST_PROTECTION_MECHANIC
 
     from ..event_spell_copy_model import (
-        NEXT_CAST_COPY_CAPABILITY, NEXT_CAST_COPY_MECHANIC, SAME_TURN_CAST_KEYWORD_CAPABILITY, SAME_TURN_CAST_KEYWORD_MECHANIC,
+        NEXT_CAST_COPY_CAPABILITY, NEXT_CAST_COPY_MECHANIC,
+        SAME_TURN_CAST_COUNTER_CAPABILITY, SAME_TURN_CAST_COUNTER_MECHANIC,
+        SAME_TURN_CAST_KEYWORD_CAPABILITY, SAME_TURN_CAST_KEYWORD_MECHANIC,
     )
     from .temporary_cast_timing import TEMPORARY_CAST_TIMING_CAPABILITY, TEMPORARY_CAST_TIMING_MECHANIC
     from .land_play_permissions import TURN_LAND_PLAY_ALLOWANCE_CAPABILITY, TURN_LAND_PLAY_ALLOWANCE_MECHANIC
@@ -214,6 +221,7 @@ def temporary_player_rule_covered_mechanics(supplied):
         (CAST_CASCADE_CAPABILITY, CAST_CASCADE_MECHANIC),
         (NEXT_CAST_PROTECTION_CAPABILITY, NEXT_CAST_PROTECTION_MECHANIC),
         (NEXT_CAST_COPY_CAPABILITY, NEXT_CAST_COPY_MECHANIC),
+        (SAME_TURN_CAST_COUNTER_CAPABILITY, SAME_TURN_CAST_COUNTER_MECHANIC),
         (SAME_TURN_CAST_KEYWORD_CAPABILITY, SAME_TURN_CAST_KEYWORD_MECHANIC),
         (DRAW_REDIRECT_CAPABILITY, DRAW_REDIRECT_MECHANIC),
         (NEXT_DRAW_REPLACEMENT_CAPABILITY, NEXT_DRAW_REPLACEMENT_MECHANIC),
