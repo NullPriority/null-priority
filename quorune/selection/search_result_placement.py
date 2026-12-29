@@ -84,6 +84,8 @@ def move_individual_search_results(
                 raise GameRuleError(
                     "This search result does not authorize an entry life payment"
                 )
+        from ..named_search_model import LITERAL_NAME_BATTLEFIELD_SEARCH_VERSION
+
         moved_card = move_card(
             card.object_id,
             destination,
@@ -92,6 +94,10 @@ def move_individual_search_results(
             tapped=tapped,
             entry_pay_life=pay_entry_life,
             position=position,
+            **({"aura_target_ref": response["_aura_target_ref"]}
+               if effect.get("schema_version") == LITERAL_NAME_BATTLEFIELD_SEARCH_VERSION
+               and destination == "battlefield" and isinstance(response, Mapping)
+               and response.get("_aura_target_ref") is not None else {}),
             **search_result_move_options(effect, seat=seat, viewers=host.seats, destination=destination, reveal=reveal),
             reason=f"{item.label} search",
             log=False,

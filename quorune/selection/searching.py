@@ -13,6 +13,7 @@ from ..model import CardInstance, StackItem
 from ..object_predicate import ObjectQuerySpec
 from ..object_query import object_query_result
 from ..replacement.immutable import FrozenMap, thaw_value
+from ..aura import AuraEntryChoiceRequired
 from ..replacement_effects import ReplacementChoiceRequired
 from ..zone_transition_model import HIDDEN_ZONES
 from ..zone_transitions import ZoneTransitionOwner
@@ -1369,6 +1370,7 @@ class HiddenSearchOwnerMixin:
             not in {
                 _SEARCH_COMPLETION_FIELD,
                 _REPLACEMENT_SELECTIONS_FIELD,
+                "_aura_target_ref",
             }
         }
         self._validate_counted_search_effect(base_effect)
@@ -1386,6 +1388,11 @@ class HiddenSearchOwnerMixin:
             self._semantic_search_destination(base_effect)
         )
         response: dict[str, Any] = {"search_cards": selected}
+        from ..named_search_model import LITERAL_NAME_BATTLEFIELD_SEARCH_VERSION
+
+        if (base_effect.get("schema_version") == LITERAL_NAME_BATTLEFIELD_SEARCH_VERSION
+                and resolved_destination == "battlefield" and "_aura_target_ref" in effect):
+            response["_aura_target_ref"] = effect["_aura_target_ref"]
         tapped_land_batch = base_effect.get("schema_version") == ANY_NUMBER_TAPPED_LAND_TYPE_VERSION
         if LAND_ENTRY_PENDING_PAID_REFS in raw_completion:
             if not tapped_land_batch:
@@ -1535,6 +1542,24 @@ class HiddenSearchOwnerMixin:
                 required=required,
             )
             return
+        except AuraEntryChoiceRequired as required:
+            from ..aura.decisions import issue_aura_entry_choice
+            from ..named_search_model import LITERAL_NAME_BATTLEFIELD_SEARCH_VERSION
+
+            if (effect.get("schema_version") != LITERAL_NAME_BATTLEFIELD_SEARCH_VERSION
+                    or resolved_destination != "battlefield" or len(values) != 1):
+                raise
+            issue_aura_entry_choice(
+                self,
+                item=item,
+                effect=effect,
+                remaining=remaining,
+                destination=destination,
+                note=note,
+                instruction_pointer=instruction_pointer,
+                required=required,
+            )
+            return
         self._record_semantic_search_result(
             choice_id,
             context,
@@ -1668,6 +1693,35 @@ class HiddenSearchOwnerMixin:
                 completion[_ENTRY_LIFE_CHOICE] = pay_life
             resume_effect[_SEARCH_COMPLETION_FIELD] = completion
             issue_replacement_order_choice(
+                self,
+                item=context.item,
+                effect=resume_effect,
+                remaining=[
+                    dict(value)
+                    for value in context.continuation.get("remaining", [])
+                ],
+                destination=context.continuation.get("destination"),
+                note=str(context.continuation.get("note") or ""),
+                instruction_pointer=int(
+                    context.frame.get("instruction_pointer", 0)
+                ),
+                required=required,
+            )
+            return
+        except AuraEntryChoiceRequired as required:
+            from ..aura.decisions import issue_aura_entry_choice
+            from ..named_search_model import LITERAL_NAME_BATTLEFIELD_SEARCH_VERSION
+
+            if (context.effect.get("schema_version") != LITERAL_NAME_BATTLEFIELD_SEARCH_VERSION
+                    or destination != "battlefield" or len(values) != 1):
+                raise
+            resume_effect = copy.deepcopy(dict(context.effect))
+            resume_effect[_SEARCH_COMPLETION_FIELD] = {
+                "actor": context.seat,
+                "choice_id": decision.decision_id,
+                "selected_refs": values,
+            }
+            issue_aura_entry_choice(
                 self,
                 item=context.item,
                 effect=resume_effect,

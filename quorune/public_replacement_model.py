@@ -42,7 +42,9 @@ def public_replacement_target_closed(effects, schema):
         effect_refs = _target_references(effect)
         if 'source' in effect and effect['source'] != '$source':return False
         if not effect_refs:
-            if effect.get('op') != 'damage_fixed_set':
+            if effect.get('op') != 'damage_fixed_set' and not (
+                effect.get('op') == 'scry' and effect.get('player') == '$controller'
+            ):
                 return False
             continue
         if (effect_refs == {'$target.current_controller.0'}

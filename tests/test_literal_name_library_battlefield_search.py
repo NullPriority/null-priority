@@ -68,7 +68,7 @@ class LiteralNameLibraryBattlefieldSearchTests(InheritedNativeFixture, unittest.
                 self.assertNotEqual("exact", ir.status)
 
         aura, _ = register_card(self.db, self.registry, "Gigantiform")
-        self.assertFalse(aura["strict_capability_ready"])
+        self.assertTrue(aura["strict_capability_ready"], aura["blockers"])
 
     def hide(self, game, name, ref, *, seat="A"):
         card = self.add(game.engine, name, seat=seat, zone="library", ref=ref)

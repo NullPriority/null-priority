@@ -358,6 +358,10 @@ def _single_effect_component_route(effects, target_schema, mechanics):
         )
     if effect.get("op") == "copy_all_tokens" and "schema_version" in effect:
         return _optional_controlled_token_copy_capabilities(effects, target_schema, mechanics)
+    if effect.get("op") == "manifest_card":
+        from .manifest_shapes import manifest_node_capabilities
+
+        return manifest_node_capabilities(effects=effects, target_schema=target_schema, mechanics=mechanics) or None
     from ..delayed_triggers import FIXED_NEXT_UPKEEP_PAYMENT_CAPABILITY, fixed_next_upkeep_payment_cost
 
     if ("cr-603-handling-triggered-abilities" in mechanics and target_schema is None
@@ -807,10 +811,6 @@ def _optional_nested_result_capabilities(wrapper, target_schema, mechanics, hist
         )
     nested_effect = _single_nested_effect(wrapper, {OPTIONAL_EFFECT_OPERATION})
     if nested_effect is None:
-        return ()
-    from ..named_search_model import LITERAL_NAME_BATTLEFIELD_SEARCH_VERSION
-    if (nested_effect.get("op") == "search"
-            and nested_effect.get("schema_version") == LITERAL_NAME_BATTLEFIELD_SEARCH_VERSION):
         return ()
     from .attachment_actions import is_targeted_equipment_attachment
 

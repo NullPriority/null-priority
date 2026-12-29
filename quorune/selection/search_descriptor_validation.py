@@ -516,7 +516,7 @@ def validate_semantic_search_descriptor(effect: Mapping[str, Any]) -> None:
     if effect.get("schema_version") in (LITERAL_NAME_ANY_NUMBER_SEARCH_VERSION, LITERAL_NAME_BATTLEFIELD_SEARCH_VERSION):
         try:
             decode_literal_library_search({key: value for key, value in effect.items()
-                if key not in {_SEARCH_COMPLETION_FIELD, _REPLACEMENT_SELECTIONS_FIELD}})
+                if key not in {_SEARCH_COMPLETION_FIELD, _REPLACEMENT_SELECTIONS_FIELD, "_aura_target_ref"}})
         except ValueError as exc:
             raise GameRuleError(str(exc)) from exc
         return
