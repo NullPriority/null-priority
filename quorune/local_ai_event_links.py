@@ -98,6 +98,81 @@ def _simple_activation(program, data):
             return
         data["sacrifice_outlet"] = True
         data["sacrifices"] = True
+        if len(program.effects) == 1 and not program.target_schema:
+            effect, = program.effects
+            if (effect.get("op") == "scry" and effect.get("player") == "$controller"
+                    or effect.get("op") == "place_counters" and effect.get("counter") == "+1/+1"
+                    and effect.get("card") == "$source.zone_object"):
+                data["repeatable_sacrifice"] = True
+
+
+def _trigger_scope(event, condition):
+    if event == "creature.dies.self" and not condition:
+        return "self"
+    if event not in ("permanent.sacrificed", "creature.dies"):
+        return None
+    if not condition:
+        return "any"
+    if condition == {"field": "card", "op": "ne", "value": "$source.ref"}:
+        return "other"
+    owner = "previous_controller" if event == "permanent.sacrificed" else "controller"
+    if condition == {"field": owner, "op": "eq", "value": "$source.controller"}:
+        return "own"
+    return None
+
+
+def _damage_payout(effect, schema):
+    # The projected trigger must allow a single unrestricted damageable
+    # target. Confirm the actual player again when its target grant arrives.
+    if (not isinstance(schema, Mapping) or set(schema) != {"categories", "zones", "count", "predicate"}
+            or "player" not in schema["categories"] or "player" not in schema["zones"]
+            or schema["count"] != 1 or schema["predicate"] != "damageable"):
+        return None
+    if (effect.get("op") == "offer_optional_effect" and effect.get("player") == "$controller"
+            and len(effect.get("effects", ())) == 1):
+        effect, = effect["effects"]
+    if effect.get("op") != "damage" or effect.get("target") != "$target.0" or effect.get("source") != "$source":
+        return None
+    amount = effect.get("amount")
+    if type(amount) is int and amount > 0:
+        return "aim", amount
+    if (isinstance(amount, Mapping) and amount.get("origin") == "source_characteristic"
+            and amount.get("characteristic") == "power" and amount.get("coefficient") == 1):
+        return "power", 1
+    return None
+
+
+def _loss_links(program, data):
+    """Retain lookback scope and self inclusion, which differ for trades and voluntary costs."""
+    if len(program.effects) != 1:
+        return
+    effect, = program.effects
+    condition = getattr(program, "event_condition", None) or {}
+    if not isinstance(condition, Mapping):
+        return
+    subscriptions = condition.get("event_subscriptions") or ({"event": program.event, "condition": condition},)
+    for row in subscriptions:
+        if not isinstance(row, Mapping):
+            continue
+        event = row.get("event")
+        scope = _trigger_scope(event, row.get("condition"))
+        if not scope:
+            continue
+        sacrifice = event == "permanent.sacrificed"
+        if (sacrifice and effect.get("op") == "place_counters" and effect.get("card") == "$source.zone_object"
+                and effect.get("counter") == "+1/+1" and not program.target_schema
+                and type(effect.get("amount")) is int and effect["amount"] > 0):
+            data["sacrifice_growth"] = effect["amount"]
+            return
+        if program.target_schema:
+            payout = _damage_payout(effect, program.target_schema)
+        else:
+            payout = _payout(effect)
+            if payout and effect.get("op") == "drain_each_opponent":
+                payout = "drain", payout[1]
+        if payout:
+            data["loss_trigger"] = ("sacrifice" if sacrifice else "death", scope, *payout)
+            return
 
 
 def event_links(program, data):
@@ -105,7 +180,10 @@ def event_links(program, data):
     if program.event == "activate":
         _simple_activation(program, data)
         return
-    if program.active_zone != "battlefield" or not program.effects or program.target_schema:
+    if program.active_zone != "battlefield" or not program.effects:
+        return
+    _loss_links(program, data)
+    if program.target_schema:
         return
     effects = [e for e in program.effects if not (e.get("op") == "life" and e.get("player") == "$controller"
                                                   and type(e.get("delta")) is int and e["delta"] > 0)]

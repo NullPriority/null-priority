@@ -7,6 +7,7 @@ from .local_ai_resources import resource_view
 from .local_ai_event_links import event_links
 from .local_ai_gameplan import counter_windows, program_signals
 from .local_ai_disruption import entry_answer
+from .local_ai_discounts import after_instant_or_sorcery
 from .local_ai_observation import SeatHistory, enrich_observation as _base_enrich
 from .rules.effect_shape_walkers import nested_effects
 
@@ -233,6 +234,17 @@ def _scalars(effects):
             query = (effect.get("set") or {}).get("query") or {}
             if query.get("types_all") == ["creature"] or query.get("types_any") == ["creature"]:
                 info["destroy_creatures"] = True
+                spec = effect["set"]
+                # A tapped-only, mana-value-limited or otherwise filtered set cannot
+                # be credited with removing every attacker in a forecast.
+                if (spec.get("controller_relation") not in ("any", "opponents")
+                        or spec.get("exclude_source") or spec.get("target_controller")
+                        or set(spec) - {"controller_relation", "target_controller", "exclude_source", "query"}
+                        or query.get("zones") != ["battlefield"]
+                        or any(query.get(k) not in (None, [], ["creature"]) for k in ("types_any", "types_all"))
+                        or any(v is not None and v != [] and not (k == "include_phased_out" and v is False)
+                               for k, v in query.items() if k not in ("zones", "types_all", "types_any"))):
+                    info["limited_destruction"] = True
         if (op == "create_token" and isinstance(effect.get("controller"), Mapping)
                 and effect["controller"].get("kind") == "target_controller_information"):
             token = effect.get("characteristics") or {}
@@ -336,6 +348,8 @@ def _read(program):
         data["free_attach"] = True
     if isinstance(modes, Mapping):
         data["modes"] = {m: _scalars(v.get("effects", ())) for m, v in modes.items() if isinstance(v, Mapping)}
+    if program.event == "cast.cost.modify" and (discount := after_instant_or_sorcery(program)):
+        data["after_instant_sorcery"] = discount
     if program.active_zone == "battlefield" and program.event not in ("activate", "resolve"):
         data["trigger"] = program.event
     return data

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .local_ai_cast_outcomes import temporary_cast
 from .local_ai_budget import resources
 from .local_ai_clock import Pressure, batch
 from .local_ai_damage import shield
@@ -183,6 +184,8 @@ class Horizon:
                 if benefit and engine in added:
                     self.ordered_trigger = True
                 immediate += benefit
+            if temporary_cast(self.board, play.candidate):
+                continue
             if any(t in card.get("t", "") for t in ("Artifact", "Creature", "Enchantment", "Planeswalker")):
                 added.append(card)
                 if self._engine(card):

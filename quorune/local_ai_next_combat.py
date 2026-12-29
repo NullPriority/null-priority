@@ -7,11 +7,12 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import replace
-from itertools import combinations, product
+from itertools import chain, combinations, product
 from math import prod
 
 from .local_ai_combat import _lethal_threshold
 from .local_ai_clock import next_burn
+from .local_ai_losses import LossTable
 from .local_ai_damage import on_declaration
 from .local_ai_exchange import Unit, exchange, intercept, on_attack
 from .local_ai_replies import exposure
@@ -38,6 +39,7 @@ class Combat:
         }
         self.return_risk = {}
         self.pivotal = pivotal_guards(board)
+        self.losses = LossTable(board)
         self.base_units = self.units
         self.bonus_sources = frozenset(
             c["id"] for c in board.boards[self.home]
@@ -78,9 +80,14 @@ class Combat:
         loss = benefit = infect = gained = 0
         dealt = self.declaration_hits
         dead = dealt >= life
+        fallen = set()
         for ref in attacks:
             result = self.pair(ref, by_attack[ref])
             attacker = self.units[ref]
+            if self.losses.events:
+                fallen.update(result.casualties)
+                if result.lost:
+                    fallen.add(ref)
             if "infect" in attacker.abilities:
                 infect += result.damage
             else:
@@ -95,6 +102,12 @@ class Combat:
             loss += result.killed + 18 * len(self.pivotal.intersection(result.casualties))
             benefit += result.lost - .55 * result.gain
         dead |= dealt >= life or infect >= poison
+        # Combat damage can end the game before triggers get a chance to resolve.
+        if not dead and fallen:
+            dealt += self.losses.combat_delta(seat, fallen)
+            dead = dealt >= life
+        if not dead and seat != self.home and self.losses.can_finish:
+            dead = self.losses.after_attack(seat, frozenset(fallen), life - dealt, self.budget)
         danger = (1.1 + 8 / max(4, life)) * dealt + 4 * infect
         return (1000 if dead else 0) + danger + loss - benefit, loss, benefit, dealt, bool(dead), gained
 
@@ -284,6 +297,30 @@ class Combat:
                         harm -= 16
         return harm - pressure - exposed * (.45 if len(self.enemies) > 1 else .3)
 
+    def _partial_attacks(self, lanes):
+        """Try intermediate groups without enumerating the token board's power set."""
+        ranked = []
+        for seat, refs in lanes:
+            if not self.budget.expand():
+                return
+
+            def order(ref):
+                unit = self.base_units[ref]
+                guards = sum(intercept(g, unit) for g in self.by_seat[seat])
+                if ref in self.free or guards == 1 and "menace" in unit.abilities:
+                    guards = 0
+                loses_block = unit.can_block and "vigilance" not in unit.abilities
+                return guards, loses_block, -unit.hit, unit.cost
+
+            group = sorted(refs, key=order)
+            ranked.append((seat, group))
+            yield dict.fromkeys(group[:(len(group) + 1) // 2], seat)
+        # Price one medium attack per rival before trying smaller reserves.
+        for reserve in (2, 1):
+            for seat, group in ranked:
+                if len(group) - reserve >= 2:
+                    yield dict.fromkeys(group[:-reserve], seat)
+
     def attack(self, domains, initial, valid):
         # Preserve the engine-constrained, complete baseline before any branching.
         best = self.attack_value(initial), initial
@@ -291,20 +328,23 @@ class Combat:
             return initial
         self._declare({})
         alternatives = [{}]
+        lanes, neighbors = [], []
         for enemy in sorted(self.enemies, key=lambda s: -self.threats.get(s, 0)):
             available = [r for r in domains if enemy in domains[r] and self.units[r].hit]
             alternatives.append(dict.fromkeys(available, enemy))
             alternatives.append({r: enemy for r in available if self.units[r].abilities &
                                  {"vigilance", "flying", "menace", "trample"} or r in self.free})
+            if len(domains) > 4 and len(available) >= 3:
+                lanes.append((enemy, available))
         if len(domains) <= 4:
             alternatives.extend({r: a for r, a in zip(domains, row) if a}
                                 for row in product(*[(None, *d) for d in domains.values()]))
         else:
             for r, choices in domains.items():
-                alternatives.append({k: v for k, v in initial.items() if k != r})
-                alternatives.extend({**initial, r: seat} for seat in choices)
+                neighbors.append({k: v for k, v in initial.items() if k != r})
+                neighbors.extend({**initial, r: seat} for seat in choices)
         seen = {tuple(sorted(initial.items()))}
-        for plan in alternatives:
+        for plan in chain(alternatives, self._partial_attacks(lanes), neighbors):
             key = tuple(sorted(plan.items()))
             if key in seen or not valid(plan):
                 continue

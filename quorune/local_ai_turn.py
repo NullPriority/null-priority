@@ -1,6 +1,7 @@
 """Conditional sequencing and action valuation for Navigator."""
 from __future__ import annotations
 
+from .local_ai_cast_outcomes import cast_outcome
 from .local_ai_branches import alternatives
 from .local_ai_combinations import burn_line, consumes_last_source, ritual_value
 from .local_ai_features import description
@@ -9,8 +10,10 @@ from .local_ai_hand import select_discard
 from .local_ai_clock import hold_for_haste, mistimed_boost, next_burn
 from .local_ai_damage import damage_engine
 from .local_ai_development import can_cash_attachment, deploy_value, land_timing, resource_value
+from .local_ai_disruption import bounce_value
 from .local_ai_objectives import finish_choice, objective
 from .local_ai_race import covers_return, preserve_life
+from .local_ai_losses import follow_damage, sacrifice_finish
 from .local_ai_recycle import recycle
 from .local_ai_reserve import compensation_cost, spare_response
 from .local_ai_resources import choose_land_pair, designate
@@ -94,7 +97,9 @@ def _remove(board, ops, refs, threats):
                     and not visible_ops(victim).get("_engine") and board.me["life"] > 5):
                 return -60
             gain -= 7
-        if victim.get("tok") and not _immediate(board, (r,)):
+        if LIFT.intersection(ops):
+            gain += bounce_value(board, victim)
+        elif victim.get("tok") and not _immediate(board, (r,)):
             gain -= 6
     return gain
 
@@ -193,6 +198,7 @@ class Evaluation:
         self.passing = None
         self.casts = []
         self.mana_actions = []
+        self.finish = None
         self.combinations = []
         self.refine = None
         self.history = None
@@ -238,9 +244,18 @@ class Evaluation:
                 finish_choice(board, candidate)
             if action in ("cast", "activate") or board.kind == "semantic.target":
                 target_alternative(board, candidate, self.threats, self.refine)
+            if board.kind == "semantic.target":
+                follow_damage(board, candidate, self.history)
         if board.kind == "semantic.search":
             choose_land_pair(board, candidate)
-        chosen = self._rated(board, candidate)
+        plan = (sacrifice_finish(board, candidate, self.history, self.refine)
+                if refine and action == "activate" and board.kind == "priority" else None)
+        if plan:
+            chosen = 370., candidate, "Convert sacrifices into enough damage to finish the game"
+            if not self.best or self.best[0] < chosen[0]:
+                self.finish = candidate.action["id"], plan
+        else:
+            chosen = self._rated(board, candidate)
         if (action in ("cast", "activate") and board.kind == "priority"
                 and refine and self.branches < 64 and chosen[0] < 340):
             for option in alternatives(board, candidate, self.threats, self.refine):
@@ -305,6 +320,9 @@ class Evaluation:
         life_change = life_delta(board, candidate, refs, ops, info) - penalty
         if life_change <= -board.me["life"] or penalty >= board.me["life"]:
             return -90., "Avoid a lethal life payment or cast trigger"
+        result = cast_outcome(board, candidate, card, ops, info, life_change)
+        if result is not None:
+            return result
         if action == "cast" and "mana" in ops and info.get("produce"):
             return ritual_value(board, candidate, info)
         if action == "activate" and "attach" in ops and len(refs) == 1:

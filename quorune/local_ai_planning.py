@@ -11,6 +11,7 @@ if TYPE_CHECKING:
 
 from .local_ai_forecast import counter_value
 from .local_ai_observation import keywords, number, power, value
+from .local_ai_cast_outcomes import temporary_cast
 from .local_ai_scoring import COUNTERS, PROTECTION, REMOVAL, selected_effects
 
 
@@ -153,7 +154,7 @@ def _board_swing(board, effects):
 
 def strategic_score(board, candidate, score, reason):
     """Improve the single-action estimate before considering compatible follow-ups."""
-    if score < 0 or score >= 100:
+    if score < 0 or score >= 100 or temporary_cast(board, candidate):
         return score, reason
     effects = selected_effects(candidate.effects, candidate.choices)
     targets = {r for group in candidate.choices.get("targets", {}).values() for r in group}

@@ -69,6 +69,28 @@ def _priority(board, card):
     return priority
 
 
+def bounce_value(board, target):
+    """Returning a token removes it. Returning a cheap entry payoff can give away its effect again."""
+    if target.get("zone") != "bf" or board.controller.get(target["id"]) == board.seat:
+        return 0.
+    if target.get("tok"):
+        return min(16., 4. * power(target)) + 2. * bool(keywords(target) & {"flying", "trample"})
+    cost = number(target.get("mv"), 4)
+    bonus = min(5., max(0., cost - 3))
+    if power(target) == 0 and "defender" in keywords(target):
+        attackers = [c for c in board.boards[board.seat] if power(c) and "defender" not in keywords(c)]
+        if ("reach" not in keywords(target) and "flying" not in keywords(target)
+                and all("flying" in keywords(c) for c in attackers)):
+            bonus -= 5.
+    for key, note in target.get("forecast", {}).items():
+        if note.get("trigger") != "permanent.enter.self":
+            continue
+        effects = target.get("effects", {}).get(key, {})
+        if effects.keys() & {"draw", "create_token", "search_basic_land", "destroy", "exile_permanent"}:
+            return bonus - max(4., 19. - 2 * cost)
+    return bonus
+
+
 def target_impact(board, ref):
     card = board.cards.get(ref, {})
     if card.get("zone") == "bf" and card.get("cmd") and board.controller.get(ref) != board.seat:

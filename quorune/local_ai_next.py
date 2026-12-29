@@ -15,7 +15,7 @@ from .local_ai_turn import Evaluation
 class NextPilot(LocalPilot):
     """Retain the Strategist form handlers, retry memory and priority machinery."""
 
-    implementation_id = "local-navigator-v20"
+    implementation_id = "local-navigator-v21"
 
     def __init__(self, *, cancelled=lambda: False, milliseconds=150, max_expansions=4096,
                  beam_width=12, use_model=True, look_ahead=True, native=True):
@@ -54,6 +54,10 @@ class NextPilot(LocalPilot):
             if self.cancelled():
                 raise InterruptedError("Seat control changed")
             if observation.get("principal") == f"pilot:{board.seat}":
+                if self.scorer.finish and self.scorer.finish[0] == reply.action_id and not reply.automatic_fallback:
+                    self.history.finish = self.scorer.finish[1]
+                elif not board.stack or observation.get("retry"):
+                    self.history.finish = None
                 remember_selection(self.history, board, reply)
                 remember_designation(self.history, board, reply)
                 if self.planner.pending and not reply.automatic_fallback:

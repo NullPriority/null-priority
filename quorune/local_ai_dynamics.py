@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from math import log
 
+from .local_ai_cast_outcomes import temporary_cast
 from .local_ai_damage import dealt, modifier, shield
 from .local_ai_features import description
 from .local_ai_forecast import visible_ops
@@ -135,7 +136,9 @@ class PublicTable:
         if candidate.kind in ("cast", "play_land"):
             if card.get("zone") == "hand":
                 me["hand_n"] = max(0, me.get("hand_n", 0)-1)
-            if ref and any(t in card.get("t", "") for t in (*PERMANENT, "Land")):
+            if temporary_cast(board, candidate):
+                ops = {}  # Its immediate reward is already priced by the selected option.
+            elif ref and any(t in card.get("t", "") for t in (*PERMANENT, "Land")):
                 self.replace(self.actor, ref, {**card, "zone": "bf"})
                 # Activated and future trigger effects are not cast effects.
                 ops = card.get("effects", {}).get("spell:front", {})

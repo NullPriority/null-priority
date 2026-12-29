@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 from collections import Counter
-from itertools import combinations
+from itertools import chain, combinations
 
 from .local_ai_budget import resources
+from .local_ai_discounts import discounted_pairs
 from .local_ai_dynamics import source, targets
 from .local_ai_features import description
 from .local_ai_horizon import Horizon, available_payments
@@ -230,13 +231,15 @@ class SequenceSearch:
         for play in offers[:6]:
             payment = available_payments(board, (play,), prices[id(play)])
             if payment is not None:
-                options.append(((play.score, play.candidate, play.reason), (play,), prices[id(play)], payment))
-        for plan, ordered in sequences(board, offers, prices, budget, self, horizon):
+                options.append(((play.score, play.candidate, play.reason), (play,), prices[id(play)], payment, False))
+        discounts = discounted_pairs(board, offers, prices, resources(board), budget) if horizon else ()
+        ordinary = sequences(board, offers, prices, budget, self, horizon)
+        for plan, ordered, adjusted in chain(discounts, ((line, fixed, None) for line, fixed in ordinary)):
             if self.visited >= 48 or not budget.expand():
                 return selected
             if not all(_compatible(a, b) for a, b in combinations(plan, 2)):
                 continue
-            price, enablers = _equipment_price(board, plan, prices)
+            price, enablers = _equipment_price(board, plan, prices) if adjusted is None else (adjusted, ())
             payment = available_payments(board, plan, price)
             if payment is None or (ordered and not verify(board, plan, price, self)):
                 continue
@@ -244,7 +247,9 @@ class SequenceSearch:
             score, reason = _followup_score(board, plan)
             score -= 6 * (len(plan) - 1)
             lead = plan[0] if ordered else enablers[0] if enablers else _lead(board, plan)
-            if enablers:
+            if adjusted is not None:
+                reason = "Cast the instant or sorcery first to unlock the lower price"
+            elif enablers:
                 reason = "Reduce the equipment cost before activating it"
             elif any(p.candidate.kind == "activate" for p in plan):
                 reason = "Leave room to equip and develop another permanent"
@@ -259,7 +264,7 @@ class SequenceSearch:
                 selected = row
                 self.payment = lead.candidate, prices[id(lead)], price - prices[id(lead)]
             if horizon:
-                options.append((row, sequence, price, payment))
+                options.append((row, sequence, price, payment, adjusted is not None))
         if not horizon or selected[0] >= 60 or not options:
             return selected
         return self._compare(board, selected, offers, prices, options, budget)
@@ -283,13 +288,13 @@ class SequenceSearch:
             else:
                 rest.append(item)
         best, intention = None, None
-        for row, plan, price, payment in (diverse + rest)[:8]:
+        for row, plan, price, payment, discounted in (diverse + rest)[:8]:
             if not budget.expand():
                 return incumbent
             change = horizon.evaluate(plan, price, payment)
             score = row[0] + change.value
             if best is None or score > best[0]:
-                best = score, row[1], change.purpose or row[2]
+                best = score, row[1], row[2] if discounted else change.purpose or row[2]
                 intention = change.partner
                 first = prices[id(plan[0])]
                 self.payment = row[1], first, price - first

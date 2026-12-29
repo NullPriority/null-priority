@@ -5,8 +5,8 @@ from collections import Counter
 from itertools import combinations
 
 from .local_ai_combinations import burn_line, finishes_from_hand
-from .local_ai_dynamics import body_value, operations
-from .local_ai_disruption import target_effect, target_impact
+from .local_ai_dynamics import LIFT, body_value, operations
+from .local_ai_disruption import bounce_value, target_effect, target_impact
 from .local_ai_forecast import payment_value, visible_ops
 from .local_ai_intent import gear_value, mana_source
 from .local_ai_objectives import tutor_priority
@@ -285,6 +285,8 @@ def _aim(board, ops, threats, ref):
     if card.get("zone") == "bf":
         score += 3 * bool(keywords(card) & {"lifelink", "double strike", "deathtouch", "trample"})
         score += 4 * bool(card.get("cmd")) + 2 * bool(card.get("at")) + target_impact(board, ref)
+        if LIFT.intersection(ops):
+            score += bounce_value(board, card)
         if any(ref in item.get("targets", ()) and REMOVAL.intersection(visible_ops(board.cards[item["id"]]))
                for item in board.stack):
             score -= 60
