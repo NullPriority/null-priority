@@ -454,3 +454,215 @@ class ArrowStormResolutionTests(unittest.TestCase):
                 before = authoritative_state_hash(session.state)
                 session = self.replay(session, load=True)
                 self.assertEqual(before, authoritative_state_hash(session.state))
+
+
+class WitheringCurseResolutionTests(unittest.TestCase):
+    register_fixture_cards_on_add = True
+    session = actions.SpreeModeCostRuntimeTests.session
+    add = actions.SpreeModeCostRuntimeTests.add
+    prepare = actions.SpreeModeCostRuntimeTests.prepare
+    checkpoint = actions.SpreeModeCostRuntimeTests.checkpoint
+    replay = actions.SpreeModeCostRuntimeTests.replay
+    resolve = actions.SpreeModeCostRuntimeTests.resolve
+    assert_closed = actions.SpreeModeCostRuntimeTests.assert_closed
+
+    WITHERING_CURSE = {
+        "oracle_id": "fddd1c39-bdf8-4aee-897c-666498cc4dd3",
+        "name": "Withering Curse",
+        "mana_cost": "{1}{B}{B}",
+        "cmc": 3.0,
+        "type_line": "Sorcery",
+        "oracle_text": (
+            "All creatures get -2/-2 until end of turn.\n"
+            "Infusion \u2014 If you gained life this turn, destroy all creatures instead."
+        ),
+        "power": None,
+        "toughness": None,
+        "loyalty": None,
+        "defense": None,
+        "colors": ["B"],
+        "color_identity": ["B"],
+        "keywords": ["Infusion"],
+        "produced_mana": [],
+        "layout": "normal",
+        "released_at": "2026-04-24",
+        "faces": [],
+    }
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        folder = Path(cls.temp.name)
+        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+        keep = [row for row in base["cards"] if row["name"] in {
+            "Generic Bound Commander", "Generic Bound Plains",
+        }]
+        legalities = keep[0]["legalities"]
+        big_creature = {
+            **keep[0],
+            "oracle_id": "00000000-0000-4000-8000-000000933101",
+            "name": "Test Big Five",
+            "mana_cost": "{3}{G}",
+            "cmc": 4.0,
+            "type_line": "Creature — Beast",
+            "oracle_text": "",
+            "power": "5",
+            "toughness": "5",
+            "colors": ["G"],
+            "color_identity": ["G"],
+            "keywords": [],
+            "faces": [],
+        }
+        cards = [
+            *keep,
+            {**cls.WITHERING_CURSE, "legalities": legalities},
+            big_creature,
+        ]
+        fixture = folder / "withering-curse.json"
+        fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
+        path = folder / "withering-curse.sqlite3"
+        build_fixture_database([fixture], path)
+        finish_bound_native_database(cls, path, deck_name="Withering Curse", land_count=20)
+
+    tearDownClass = native_database_teardown(temporary_attribute="temp")
+
+    def test_withering_curse_compiles_with_infusion_destroy_all_replacement(self):
+        from quorune.resolution_conditions import RESOLUTION_CONDITION_OPERATION
+
+        card = self.db.lookup("Withering Curse")
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual("public-source-self-replacement-v1", node.template_id)
+        wrapper, = node.effects
+        self.assertEqual(RESOLUTION_CONDITION_OPERATION, wrapper["op"])
+        self.assertEqual(9, wrapper["schema_version"])
+        self.assertEqual("destroy_all", wrapper["effects"][0]["op"])
+        self.assertEqual("modify_all_matching_permanents_until_end_of_turn", wrapper["otherwise_effects"][0]["op"])
+
+    def test_withering_curse_runtime_infusion_false_vs_true_and_replay(self):
+        from quorune.record import authoritative_state_hash
+
+        for gained_life, expected_zone, expected_pt in (
+            (False, "battlefield", (3, 3)),
+            (True, "graveyard", None),
+        ):
+            with self.subTest(gained_life=gained_life):
+                session = self.session(933100 + int(gained_life))
+                spell = self.add(session.engine, "Withering Curse", zone="hand")
+                big = self.add(session.engine, "Test Big Five", seat="B", ref="big-five")
+                if gained_life:
+                    session.engine._record_turn_history(
+                        "player_gained_life", target="A", target_kind="player", amount=2,
+                    )
+                scenario.prepare_checkpoint(self, session, mana={"C": 1, "B": 2})
+                self.assert_closed(session, spell)
+                accepted = session.act("pilot:A", {"action_id": "cast:" + spell.ref, "pay": "auto"})
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.resolve(session)
+                self.assertEqual(expected_zone, session.state.cards[big.object_id].zone)
+                if expected_pt is not None:
+                    self.assertEqual(expected_pt, (
+                        session.engine._numeric_stat(big.object_id, "power"),
+                        session.engine._numeric_stat(big.object_id, "toughness"),
+                    ))
+                before = authoritative_state_hash(session.state)
+                session = self.replay(session, load=True)
+                self.assertEqual(before, authoritative_state_hash(session.state))
+
+
+class DecodeTransmissionsResolutionTests(unittest.TestCase):
+    register_fixture_cards_on_add = True
+    session = actions.SpreeModeCostRuntimeTests.session
+    add = actions.SpreeModeCostRuntimeTests.add
+    prepare = actions.SpreeModeCostRuntimeTests.prepare
+    checkpoint = actions.SpreeModeCostRuntimeTests.checkpoint
+    replay = actions.SpreeModeCostRuntimeTests.replay
+    resolve = actions.SpreeModeCostRuntimeTests.resolve
+    assert_closed = actions.SpreeModeCostRuntimeTests.assert_closed
+
+    DECODE_TRANSMISSIONS = {
+        "oracle_id": "42510758-6167-420b-bb70-65f914b7a259",
+        "name": "Decode Transmissions",
+        "mana_cost": "{2}{B}",
+        "cmc": 3.0,
+        "type_line": "Sorcery",
+        "oracle_text": (
+            "You draw two cards and lose 2 life.\n"
+            "Void \u2014 If a nonland permanent left the battlefield this turn or a spell "
+            "was warped this turn, instead you draw two cards and each opponent loses 2 life."
+        ),
+        "power": None,
+        "toughness": None,
+        "loyalty": None,
+        "defense": None,
+        "colors": ["B"],
+        "color_identity": ["B"],
+        "keywords": ["Void"],
+        "produced_mana": [],
+        "layout": "normal",
+        "released_at": "2025-08-01",
+        "faces": [],
+    }
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        folder = Path(cls.temp.name)
+        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+        keep = [row for row in base["cards"] if row["name"] in {
+            "Generic Bound Commander", "Generic Bound Plains",
+        }]
+        legalities = keep[0]["legalities"]
+        cards = [
+            *keep,
+            {**cls.DECODE_TRANSMISSIONS, "legalities": legalities},
+        ]
+        fixture = folder / "decode-transmissions.json"
+        fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
+        path = folder / "decode-transmissions.sqlite3"
+        build_fixture_database([fixture], path)
+        finish_bound_native_database(cls, path, deck_name="Decode Transmissions", land_count=20)
+
+    tearDownClass = native_database_teardown(temporary_attribute="temp")
+
+    def test_decode_transmissions_compiles_with_void_replacement(self):
+        from quorune.resolution_conditions import RESOLUTION_CONDITION_OPERATION
+
+        card = self.db.lookup("Decode Transmissions")
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual("fixed-public-self-replacement-v1", node.template_id)
+        wrapper, = node.effects
+        self.assertEqual(RESOLUTION_CONDITION_OPERATION, wrapper["op"])
+        self.assertEqual(3, wrapper["schema_version"])
+        self.assertEqual(["draw", "lose_life_each_opponent"], [e["op"] for e in wrapper["effects"]])
+        self.assertEqual(["draw", "lose_life"], [e["op"] for e in wrapper["otherwise_effects"]])
+
+    def test_decode_transmissions_runtime_void_false_vs_true_and_replay(self):
+        from quorune.record import authoritative_state_hash
+
+        for void_active, expected_a_delta, expected_b_delta in ((False, -2, 0), (True, 0, -2)):
+            with self.subTest(void_active=void_active):
+                session = self.session(933200 + int(void_active))
+                spell = self.add(session.engine, "Decode Transmissions", zone="hand")
+                if void_active:
+                    session.engine._record_turn_history(
+                        "spell_cast", actor="A", target="fixture:warped", target_kind="card",
+                        details={"warped": True},
+                    )
+                hand_before = len(session.state.players["A"].zones["hand"])
+                a_life = session.state.players["A"].life
+                b_life = session.state.players["B"].life
+                scenario.prepare_checkpoint(self, session, mana={"C": 2, "B": 1})
+                self.assert_closed(session, spell)
+                accepted = session.act("pilot:A", {"action_id": "cast:" + spell.ref, "pay": "auto"})
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.resolve(session)
+                self.assertEqual(hand_before - 1 + 2, len(session.state.players["A"].zones["hand"]))
+                self.assertEqual(a_life + expected_a_delta, session.state.players["A"].life)
+                self.assertEqual(b_life + expected_b_delta, session.state.players["B"].life)
+                before = authoritative_state_hash(session.state)
+                session = self.replay(session, load=True)
+                self.assertEqual(before, authoritative_state_hash(session.state))

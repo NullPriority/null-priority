@@ -110,7 +110,9 @@ def fixed_public_self_replacement_template(text,*,source_name,compile_component)
             replacement=_replacement_component(alternative,normal,compile_component,source_name)
         if replacement is None:continue
         mandatory=compile_component(prefix) if prefix else (None,(),None,())
-        if (normal[0] is None or replacement[0] is None or len(normal[1])!=1 or not 1<=len(replacement[1])<=(3 if targeted else 1)
+        if (normal[0] is None or replacement[0] is None
+                or (len(normal[1])!=1 if targeted else not 1<=len(normal[1])<=2)
+                or not 1<=len(replacement[1])<=(3 if targeted else 2)
                 or replacement[2]!=normal[2] or targeted and prefix or prefix and mandatory[0] is None):continue
         source_result=not targeted and not all(cast_fact_result_is_fixed(value[1],value[3]) for value in (normal,replacement))
         fixed=public_replacement_result_is_fixed if targeted else public_source_replacement_result_is_fixed if source_result else cast_fact_result_is_fixed
