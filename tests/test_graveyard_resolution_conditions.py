@@ -433,7 +433,13 @@ class ArrowStormResolutionTests(unittest.TestCase):
                 session = self.session(932100 + int(attacked))
                 spell = self.add(session.engine, "Arrow Storm", zone="hand")
                 if attacked:
-                    session.state.turn_history.record_attack("A", "fixture:attacker", "B")
+                    session.engine._record_turn_history(
+                        "creature_attacked",
+                        actor="A",
+                        object_incarnation="fixture:attacker",
+                        target="B",
+                        target_kind="player",
+                    )
                 life_before = session.state.players["B"].life
                 scenario.prepare_checkpoint(self, session, mana={"C": 3, "R": 2})
                 self.assert_closed(session, spell)
