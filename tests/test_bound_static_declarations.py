@@ -753,3 +753,261 @@ class AttachedCreatureRestrictionTests(unittest.TestCase):
                 else:
                     self._check_recipient(game, aura, host)
                 self._reload(game)
+
+
+_ANTHEM_COMMON = {
+    "power": None, "toughness": None, "loyalty": None, "defense": None,
+    "layout": "normal", "produced_mana": [], "faces": [],
+}
+_ANTHEM_FIXTURE = {
+    "schema_version": 1,
+    "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+    "cards": [
+        {
+            **_ANTHEM_COMMON, "oracle_id": "4a09536e-dfc1-4b15-adc1-07ef866ebda0", "name": "Wall Crawl",
+            "mana_cost": "{3}{G}", "cmc": 4.0, "type_line": "Enchantment", "released_at": "2025-09-26",
+            "colors": ["G"], "color_identity": ["G"], "keywords": [],
+            "oracle_text": "When this enchantment enters, create a 2/1 green Spider creature token with reach, "
+                           "then you gain 1 life for each Spider you control.\n"
+                           "Spiders you control get +1/+1 and can't be blocked by creatures with defender.",
+            "legalities": {
+                "alchemy": "legal", "brawl": "legal", "commander": "legal", "competitivebrawl": "legal",
+                "duel": "legal", "future": "legal", "gladiator": "legal", "historic": "legal",
+                "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+                "pauper": "not_legal", "paupercommander": "not_legal", "penny": "not_legal", "pioneer": "legal",
+                "predh": "not_legal", "premodern": "not_legal", "standard": "legal", "standardbrawl": "legal",
+                "timeless": "legal", "tlr": "not_legal", "vintage": "legal",
+            },
+        },
+        {
+            **_ANTHEM_COMMON, "oracle_id": "df82b67f-f685-4278-a108-f3689a3a121b",
+            "name": "Infiltrator's Magemark", "mana_cost": "{2}{U}", "cmc": 3.0,
+            "type_line": "Enchantment — Aura", "released_at": "2005-08-22",
+            "colors": ["U"], "color_identity": ["U"], "keywords": ["Enchant"],
+            "oracle_text": "Enchant creature\nCreatures you control that are enchanted get +1/+1 "
+                           "and can't be blocked except by creatures with defender.",
+            "legalities": {
+                "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal", "competitivebrawl": "not_legal",
+                "duel": "legal", "future": "not_legal", "gladiator": "not_legal", "historic": "not_legal",
+                "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+                "pauper": "legal", "paupercommander": "legal", "penny": "legal", "pioneer": "not_legal",
+                "predh": "legal", "premodern": "not_legal", "standard": "not_legal", "standardbrawl": "not_legal",
+                "timeless": "not_legal", "tlr": "legal", "vintage": "legal",
+            },
+        },
+    ],
+    "rulings": [],
+}
+
+
+@bind_witness_methods(BoundStaticDeclarationNativeTests, "attack", "blockers")
+@bind_witness_methods(
+    AttachedCreatureRestrictionTests, "session", "add", "prepare", "cast_for", "action", "priority",
+    "checkpoint", "resolve", "replay", "assert_closed", "until", "stats", "_land", "_cast", "_reload",
+)
+class QueryAnthemDeclarationTests(unittest.TestCase):
+    register_fixture_cards_on_add = True
+    tearDownClass = native_database_teardown()
+
+    @classmethod
+    def setUpClass(cls):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from fixture_db_support import write_fixture_card_subset
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        source = folder / "query-anthems.json"
+        source.write_text(json.dumps(_ANTHEM_FIXTURE), encoding="utf-8")
+        support = [
+            write_fixture_card_subset(fixtures, folder, filename + "-cards.json", names)
+            for filename, names in (
+                ("attacking-player-quantity", {"Giant Spider", "Island", "Plains"}),
+                ("additional-continuous-carriers", {"Wall of Wood"}),
+                ("fixed-public-state-characteristics", {"Turn to Frog"}),
+                ("benevolent-blessing", {"Holy Strength"}), ("recipient-control", {"Donate"}),
+            )
+        ]
+        path = folder / "query-anthems.sqlite3"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", source, *support], path)
+        native_fixture.finish_bound_native_database(cls, path, deck_name="Query anthems")
+
+    def test_both_characteristic_and_bound_block_owners_require_the_same_public_query(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from test_controller_creature_keyword_absence import register_card
+
+        for row in _ANTHEM_FIXTURE["cards"]:
+            with self.subTest(name=row["name"]):
+                record = self.db.by_oracle_id(row["oracle_id"])
+                ir = compile_oracle_card(
+                    record, capability_registry=self.registry, capability_profile="commander_review",
+                )
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertFalse(ir.material_residuals)
+                node, = (n for n in ir.faces[0].nodes if CAPABILITY in n.capability_dependencies)
+                self.assertEqual(row["oracle_text"].splitlines()[1], record.oracle_text[node.span.start:node.span.end])
+                bound, semantics = register_card(self.db, self.registry, row["name"])
+                self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+                self.assertEqual("capability_closed", bound["trust_basis"])
+                programs = semantics.programs_for_oracle(record.oracle_id)
+                program, = (p for p in programs if CAPABILITY in p.capability_dependencies)
+                self.assertEqual(2, len(program.handlers))
+                anthem, = (h for h in program.handlers if "modifier" in h)
+                declaration, = (h for h in program.handlers if "fragment" in h)
+                self.assertEqual("continuous.anthem.fixed-query.v2", anthem["handler_id"])
+                self.assertEqual({"power": 1, "toughness": 1}, anthem["modifier"])
+                spec = ability_fragment_from_dict(declaration["fragment"])
+                self.assertIsInstance(spec, BoundStaticDeclarationRulesSpec)
+                self.assertEqual(("fixed_query", "source_controller", False),
+                                 (spec.scope, spec.controller, spec.exclude_source))
+                self.assertEqual({"target_controller": spec.controller, "predicate": spec.query.to_dict(),
+                                  "exclude_source": spec.exclude_source}, anthem["condition"])
+                rule, = spec.rules
+                self.assertEqual(("source_option", ("block",), "prohibit"), (rule.scope, rule.declarations, rule.mode))
+                if "Enchant" in row["keywords"]:
+                    self.assertTrue(any("attachment.aura.simple_object" in p.capability_dependencies for p in programs))
+                    self.assertEqual(("creature",), spec.query.types_all)
+                    self.assertIs(True, spec.query.state_predicate.enchanted)
+                    self.assertEqual(((), ("Defender",)), (rule.subject.keywords_any, rule.subject.keywords_none))
+                else:
+                    self.assertEqual(("spider",), spec.query.subtypes_all)
+                    self.assertEqual((("Defender",), ()), (rule.subject.keywords_any, rule.subject.keywords_none))
+                for dependency in (CAPABILITY, "continuous.power_toughness.fixed_anthem"):
+                    self.assertIn(dependency, program.capability_dependencies)
+                    deps = tuple(d for d in program.capability_dependencies if d != dependency)
+                    closure = self.registry.closure(deps, profile="commander_review").to_dict()
+                    missing = replace(program, capability_dependencies=deps, capability_closure=closure)
+                    denied = bind_semantic_program_runtime(
+                        missing, capability_registry=self.registry, profile="commander_review",
+                    )
+                    self.assertFalse(denied["strict"], denied)
+                    self.assertIn("capability:undeclared_runtime_dependency:" + dependency, denied["blockers"])
+                for old, new in (("defender.", "defender unless you pay {1}."),
+                                 ("+1/+1 and", "+1/+1 while tapped and")):
+                    unknown = replace(record, oracle_text=record.oracle_text.replace(old, new))
+                    self.assertTrue(compile_oracle_card(unknown, capability_registry=self.registry,
+                                                       capability_profile="commander_review").material_residuals)
+
+    def _recipient(self, game, source, card, stats, receives):
+        current = game.state.cards[card.object_id]
+        self.assertEqual(stats, self.stats(game, current))
+        rules = current_bound_declaration_rules(game.engine, current, error_type=ValueError)
+        self.assertEqual(int(receives), sum(giver.object_id == source.object_id for _, giver, _, _ in rules))
+
+    def test_spider_is_counted_after_creation_and_both_effects_follow_the_giver(self):
+        from inherited_composition_fixture import InheritedNativeFixture
+
+        game = self.session(611627001)
+        source = self.add(game.engine, "Wall Crawl", zone="hand")
+        ours = self.add(game.engine, "Giant Spider", ref="ours")
+        theirs = self.add(game.engine, "Giant Spider", seat="B", ref="theirs")
+        donate = self.add(game.engine, "Donate", zone="hand")
+        self._land(game, "Forest", 4)
+        self._land(game, "Island", 5)
+        scenario.prepare_checkpoint(self, game, source, donate)
+        life = game.state.players["A"].life
+        self.cast_for(game, "A", source)
+        InheritedNativeFixture.resolve_top(self, game)
+        self.assertEqual(1, InheritedNativeFixture.trigger_count(self, game, source))
+        self.assertEqual(life, game.state.players["A"].life)
+        self.assertFalse(any(c.is_token for c in game.state.cards.values()))
+        game = self._reload(game)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(life + 2, game.state.players["A"].life)
+        token, = (c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield")
+        self.assertEqual("A", token.controller)
+        self.assertEqual(({"creature"}, {"spider"}), game.engine._effective_type_parts(token)[:2])
+        self.assertEqual({"G"}, set(game.engine._public_object_query_result(token).colors))
+        self.assertIn("reach", game.engine._combat_keywords(token))
+        self._recipient(game, source, token, (3, 2), True)
+        self._recipient(game, source, ours, (3, 5), True)
+        self._recipient(game, source, theirs, (2, 4), False)
+        self.cast_for(game, "A", donate, ["B", game.state.cards[source.object_id].ref])
+        self.assertIsNone(self.resolve(game))
+        game = self._reload(game)
+        self.assertEqual("B", game.state.cards[source.object_id].controller)
+        self._recipient(game, source, token, (2, 1), False)
+        self._recipient(game, source, ours, (2, 4), False)
+        self._recipient(game, source, theirs, (3, 5), True)
+        self.assertEqual(life + 2, game.state.players["A"].life)
+
+    def test_magemark_checks_all_enchanted_creatures_even_when_attached_to_an_opponent(self):
+        game = self.session(611627002)
+        source = self.add(game.engine, "Infiltrator's Magemark", zone="hand")
+        ours = self.add(game.engine, "Grizzly Bears", ref="ours")
+        theirs = self.add(game.engine, "Grizzly Bears", seat="B", ref="theirs")
+        aura = self.add(game.engine, "Holy Strength", zone="hand")
+        destroy = self.add(game.engine, "Disenchant", zone="hand", seat="C")
+        self._land(game, "Island", 3)
+        self._land(game, "Plains", 4)
+        self._land(game, "Plains", 2, seat="C")
+        scenario.prepare_checkpoint(self, game, source, aura, destroy)
+        action = self.action(game, "A", source)
+        self.assertIn(theirs.ref, action["target_schema"]["legal_refs"])
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {
+            "action_id": action["id"], "targets": ["mana-A-Island-0"], "pay": "auto",
+        })
+        self._cast(game, source, theirs)
+        self.assertEqual(theirs.object_id, game.state.cards[source.object_id].attached_to)
+        self._recipient(game, source, theirs, (2, 2), False)
+        self._recipient(game, source, ours, (2, 2), False)
+        self._cast(game, aura, ours)
+        game = self._reload(game)
+        self._recipient(game, source, ours, (4, 5), True)
+        self._recipient(game, source, theirs, (2, 2), False)
+        self._cast(game, destroy, game.state.cards[aura.object_id], seat="C")
+        self.assertEqual("graveyard", game.state.cards[aura.object_id].zone)
+        self.assertEqual(theirs.object_id, game.state.cards[source.object_id].attached_to)
+        self._recipient(game, source, ours, (2, 2), False)
+        self._reload(game)
+
+    def test_defender_polarity_uses_current_blocker_abilities_at_declaration(self):
+        for index, (name, attacker, land, count, allows_defender) in enumerate((
+            ("Wall Crawl", "Giant Spider", "Forest", 4, False),
+            ("Infiltrator's Magemark", "Grizzly Bears", "Island", 3, True),
+        )):
+            with self.subTest(name=name):
+                game = self.session(611627010 + index)
+                source = self.add(game.engine, name, zone="hand")
+                body = self.add(game.engine, attacker, ref="recipient")
+                other = self.add(game.engine, "Grizzly Bears", ref="unaffected")
+                body.acquired_control_turn_count = other.acquired_control_turn_count = -1
+                wall = self.add(game.engine, "Wall of Wood", seat="B", ref="wall")
+                changed = self.add(game.engine, "Wall of Wood", seat="B", ref="changed")
+                bear = self.add(game.engine, "Grizzly Bears", seat="B", ref="ordinary")
+                frog = self.add(game.engine, "Turn to Frog", seat="C", zone="hand")
+                private = self.add(game.engine, "Generic Bound Growth", seat="D", zone="hand", ref="private-growth")
+                self._land(game, land, count)
+                self._land(game, "Island", 2, seat="C")
+                scenario.prepare_checkpoint(self, game, source, frog)
+                self.cast_for(game, "A", source, [body.ref] if allows_defender else [])
+                self.assertIsNone(self.resolve(game))
+                self._recipient(game, source, body, (3, 3) if allows_defender else (3, 5), True)
+                self._recipient(game, source, other, (2, 2), False)
+                self.attack(game, {body.ref: "B", other.ref: "B"}, seat="A")
+                self.assertIn("defender", game.engine._combat_keywords(game.state.cards[changed.object_id]))
+                self._cast(game, frog, changed, seat="C")
+                self.assertNotIn("defender", game.engine._combat_keywords(game.state.cards[changed.object_id]))
+                self.blockers(game)
+                game = self._reload(game)
+                legal = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal_blocks"]
+                for blocker, allowed in (
+                    (wall, allows_defender), (changed, not allows_defender), (bear, not allows_defender),
+                ):
+                    self.assertIn(other.ref, legal[blocker.ref])
+                    self.assertEqual(allowed, body.ref in legal[blocker.ref])
+                    if not allowed:
+                        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", {
+                            "action_id": "block", "blocks": {blocker.ref: body.ref},
+                        })
+                chosen = wall if allows_defender else changed
+                scenario.accepted_action(self, game.act, "pilot:B", {
+                    "action_id": "block", "blocks": {chosen.ref: body.ref, bear.ref: other.ref},
+                })
+                self.assertEqual([chosen.object_id], game.state.combat.blockers[body.object_id])
+                game = self._reload(game)
+                self.assertIn(private.ref, json.dumps(game.packet("pilot:D", full=True)))
+                for viewer in ("pilot:A", "pilot:B", "pilot:C", "spectator"):
+                    self.assertNotIn(private.ref, json.dumps(game.packet(viewer, full=True)))

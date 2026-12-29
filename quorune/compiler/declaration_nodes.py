@@ -33,6 +33,7 @@ from .continuous_templates import (
     _ATTACHED_SUBJECT,
     _TRAILING_REMINDER,
     attached_fixed_characteristics_handler,
+    fixed_power_toughness_anthem_handler,
     fixed_query_keyword_grant_handler,
 )
 from .public_state_queries import fixed_characteristic_battlefield_query_subject
@@ -811,42 +812,61 @@ def _attached_reverse_declaration_grant(
     )
 
 
-def _query_keyword_declaration_grant(
+def _query_characteristic_declaration_grant(
     text: str,
     *,
     source_name: str,
-) -> tuple[str, Mapping[str, Any], tuple[str, ...]] | None:
+) -> tuple[str, tuple[Mapping[str, Any], ...], tuple[str, ...]] | None:
+    """Both continuous effects must select exactly the same current recipients."""
     separators = tuple(re.finditer(r",?\s+and\s+", text, re.IGNORECASE))
     for separator in reversed(separators):
         characteristic_text = text[: separator.start()].rstrip(", ")
         rule_body = text[separator.end() :].rstrip(".")
         subject_match = re.fullmatch(
-            r"(?P<subject>.+?) ha(?:ve|s) .+",
+            r"(?P<subject>.+?) (?:ha(?:ve|s) .+|(?P<anthem>get [+-]\d+/[+-]\d+))",
             characteristic_text,
             re.IGNORECASE,
         )
         if subject_match is None:
             continue
-        fragments = _declaration_grant_fragments(
-            _self_declaration_rule(rule_body),
-            source_name=source_name,
-        )
-        keywords = fixed_query_keyword_grant_handler(characteristic_text + ".")
-        if not fragments or keywords is None:
+        parsed = fixed_characteristic_battlefield_query_subject(subject_match["subject"])
+        if parsed is None:
             continue
-        parsed = fixed_characteristic_battlefield_query_subject(
-            subject_match.group("subject")
-        )
-        if parsed is None or keywords[1]["condition"] != {
+        if subject_match["anthem"]:
+            if parsed[0] != "source_controller" or not re.fullmatch(
+                r"can['’]t be blocked (?:except )?by creatures with defender", rule_body, re.IGNORECASE,
+            ):
+                continue
+            characteristic = fixed_power_toughness_anthem_handler(
+                characteristic_text + ".", source_name=source_name,
+            )
+            template = "static-query-anthem-bound-rules-v1"
+        else:
+            characteristic = fixed_query_keyword_grant_handler(characteristic_text + ".")
+            template = "static-query-keywords-bound-rules-v1"
+        if characteristic is None or characteristic[1]["condition"] != {
             "target_controller": parsed[0],
             "predicate": parsed[1].to_dict(),
             "exclude_source": parsed[2],
         }:
             continue
+        fragments = _declaration_grant_fragments(
+            _self_declaration_rule(rule_body),
+            source_name=source_name,
+        )
+        if not fragments:
+            continue
         from .bound_declaration_rules import bound_rule_handler
-        rule=bound_rule_handler(scope='fixed_query',query=parsed[1],rules=fragments,controller=parsed[0],exclude_source=parsed[2])
-        if rule is None:continue
-        return ('static-query-keywords-bound-rules-v1',(keywords[1],rule[1]),tuple(sorted({*keywords[2],*rule[2]})))
+        rule = bound_rule_handler(
+            scope="fixed_query", query=parsed[1], rules=fragments,
+            controller=parsed[0], exclude_source=parsed[2],
+        )
+        if rule is None:
+            continue
+        required = characteristic[2]
+        if isinstance(required, str):
+            required = (required,)
+        return template, (characteristic[1], rule[1]), tuple(sorted({*required, *rule[2]}))
     return None
 
 
@@ -873,7 +893,7 @@ def fixed_static_declaration_grant_handler(
             text,
             source_name=source_name,
         )
-        or _query_keyword_declaration_grant(text, source_name=source_name)
+        or _query_characteristic_declaration_grant(text, source_name=source_name)
     )
 
 
