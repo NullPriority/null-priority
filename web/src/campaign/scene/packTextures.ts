@@ -8,7 +8,8 @@ import artwork from "../frontier.svg";
 function texture(canvas: HTMLCanvasElement) {
   const map = new CanvasTexture(canvas);
   map.colorSpace = SRGBColorSpace;
-  map.anisotropy = 2;
+  // The card is only oblique while in flight. Native-size inspection is a separate print.
+  map.anisotropy = 1;
   return map;
 }
 
@@ -42,20 +43,33 @@ function surface(w: number, h: number) {
   const canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;
-  const ctx = canvas.getContext("2d")!;
+  const ctx = canvas.getContext("2d",{willReadFrequently:true})!;
   return { map: texture(canvas), ctx };
 }
 
 /** The same fixed-size print stays active while artwork loads. Detach callbacks on replacement. */
 export function paintWhenReady(
   url: string | undefined, update: (image: HTMLImageElement) => void, invalidate: () => void,
+  fallback?: () => string,
 ) {
-  if (!url) return () => {};
-  const image = new Image();
-  image.decoding = "async";
-  image.onload = () => { update(image); invalidate(); };
-  image.src = url;
-  return () => { image.onload = null; };
+  let live = true;
+  const load = async (src: string | undefined) => {
+    if (!src || !live) return false;
+    const image = new Image();
+    image.decoding = "async";
+    image.src = src;
+    try { await image.decode(); }
+    catch { return false; }
+    if (!live) return false;
+    update(image);
+    invalidate();
+    return true;
+  };
+  void load(url).then(loaded => {
+    // Rasterizing five alternate SVGs alongside the five real prints blocked the first flip.
+    if (!loaded && live && fallback) void load(fallback());
+  });
+  return () => { live = false; };
 }
 
 function star(ctx: CanvasRenderingContext2D, x: number, y: number, size: number) {
@@ -181,13 +195,6 @@ export function cardPrint(card: CampaignCard) {
     ctx.drawImage(image,0,0,432,604);
     map.needsUpdate = true;
   };
-  return { map, load: (invalidate: () => void) => {
-    let printed = false;
-    const fallback = paintWhenReady(campaignPrint(card), image => { if (!printed) paint(image); },invalidate);
-    const art = paintWhenReady(printUrl(card), image => {
-      printed = true;
-      paint(image);
-    },invalidate);
-    return () => { fallback(); art(); };
-  } };
+  return { map, load: (invalidate: () => void) =>
+    paintWhenReady(printUrl(card),paint,invalidate,() => campaignPrint(card)) };
 }

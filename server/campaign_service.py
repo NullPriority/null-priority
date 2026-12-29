@@ -13,6 +13,7 @@ from quorune.runtime import BROWSER_RESUMABLE_PAUSE_KINDS
 
 from . import campaign_match as matches
 from . import campaign_state as chapter
+from .campaign_content import edition
 from . import campaign_store as saves
 from .game_stream_routes import GameRulesBuildRequired
 from .store import require_session
@@ -81,6 +82,7 @@ class CampaignService:
 
     @staticmethod
     def _view(current, content, fingerprint, issue=None):
+        content = edition(content, current.content_version)
         if not issue and current.catalog_hash and current.catalog_hash != fingerprint and not current.game:
             issue = "The catalog changed. Review the same cards under the installed catalog to continue."
         if not issue and current.game_status == "aborted":
@@ -98,7 +100,8 @@ class CampaignService:
         async with self._owners.setdefault(owner, asyncio.Lock()):
             current = await asyncio.to_thread(saves.read, self.store, owner, token)
             current.check(campaign_id, revision)
-            issue = await self._change(current, owner, token, action, content, fingerprint)
+            book = content if action["op"] == "new" else edition(content, current.content_version)
+            issue = await self._change(current, owner, token, action, book, fingerprint)
             after = await asyncio.to_thread(saves.read, self.store, owner, token)
             return self._view(after, content, fingerprint, issue)
 
@@ -129,13 +132,13 @@ class CampaignService:
             return None
         if op == "recruit":
             await self._admit_ally(proposed, content)
-        elif op in ("new", "save_loadout", "restore_starter", "select_loadout", "lead"):
+        elif op in ("new", "mentor", "save_loadout", "restore_starter", "select_loadout", "lead"):
             await matches.check(self.runtime, content, chapter.player_deck(proposed), proposed["campaign_id"])
         await asyncio.to_thread(_store_progress, self.store, owner, token, current, proposed, fingerprint)
         return None
 
     async def _admit_ally(self, proposed, content):
-        """Validate both builds before spending the chapter's only recruitment."""
+        """Validate the new ally's Field and any distinct Siege before spending a choice."""
         campaign_id = proposed["campaign_id"]
         await matches.check(self.runtime, content, proposed["loadouts"]["Field"]["deck"], campaign_id)
         if (siege := chapter.recruited_siege(proposed)) is None:

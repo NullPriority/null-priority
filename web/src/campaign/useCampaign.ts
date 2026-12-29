@@ -25,6 +25,7 @@ export function useCampaign(guest: Guest | null, onGuest?: (player: Guest) => vo
   const owner = useRef(guest);
   const connection = useRef<AbortController | null>(null);
   const [catalog, setCatalog] = useState<Catalog>();
+  const [retained, setRetained] = useState<Catalog>();
   const [save, setSave] = useState<CampaignSave>();
   const [problem, setProblem] = useState("");
   const [pending, setPending] = useState<Action["op"] | "load">("load");
@@ -42,6 +43,10 @@ export function useCampaign(guest: Guest | null, onGuest?: (player: Guest) => vo
         campaignApi.catalog(signal), owner.current ? loadSave(signal) : Promise.resolve(empty),
       ]);
       if (signal.aborted) return;
+      const version = current.state?.content_version;
+      const prior = version && version !== book.version ? await campaignApi.catalog(signal, version) : undefined;
+      if (signal.aborted) return;
+      setRetained(prior);
       setCatalog(book);
       setSave(current);
     } catch (error) {
@@ -105,5 +110,5 @@ export function useCampaign(guest: Guest | null, onGuest?: (player: Guest) => vo
       }
     }
   };
-  return { catalog, save, pending, busy, problem, refresh, apply };
+  return { catalog, retained, save, pending, busy, problem, refresh, apply };
 }

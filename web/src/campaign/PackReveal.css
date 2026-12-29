@@ -67,6 +67,28 @@
   text-align: center;
 }
 .ember-sealed > span:first-child { text-transform: uppercase; font-size: .62rem; font-weight: bold; letter-spacing: .15em; }
+.ember-pack[data-renderer=loading] .ember-sealed {
+  height: 69%;
+  top: 44%;
+  overflow: hidden;
+  border-block: 9px solid #daac6d;
+  animation: ember-settle 530ms cubic-bezier(.18,.73,.21,1) both;
+}
+.ember-pack[data-renderer=loading] .ember-sealed::after {
+  content: "";
+  position: absolute;
+  inset: -20%;
+  background: linear-gradient(118deg, transparent 36%, #fff6d354 46%, #fff3b724 51%, transparent 59%);
+  animation: ember-metal 1080ms ease-in-out infinite;
+}
+@keyframes ember-metal {
+  from { transform: translateX(-80%); }
+  to { transform: translateX(80%); }
+}
+@keyframes ember-settle {
+  from { transform: translate(18%,-94%) rotate(14deg); }
+  to { transform: translate(-50%,-50%) rotate(3.7deg); }
+}
 .ember-sealed strong { margin-top: auto; font: small-caps bold clamp(1rem, 2.3cqw, 1.6rem)/.94 Georgia, serif; }
 .ember-pack .ember-open,
 .ember-pack .ember-open:hover:not(:disabled),
@@ -174,6 +196,7 @@
   .ember-pack > footer > div { width: 100%; justify-content: space-between; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .ember-sealed, .ember-sealed::after { animation: none !important; }
   .ember-pack *, .ember-inspect * { transition: none !important; }
   .ember-rewards button:is(:hover,:focus-visible) .ember-print { scale: 1; }
 }

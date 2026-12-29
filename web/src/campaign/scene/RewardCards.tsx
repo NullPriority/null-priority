@@ -1,7 +1,7 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import { AdditiveBlending, Group, Mesh, MeshBasicMaterial, PlaneGeometry } from "three";
-import { createCardSlab, createCardSlabMaterial } from "../../tabletop/scene/boardCanvas/geometry";
+import { createCardSlab } from "../../tabletop/scene/boardCanvas/geometry";
 import type { CampaignPack } from "../presentation";
 import { cardPrint, sleeve } from "./packTextures";
 import { dealPose, ease } from "./packMotion";
@@ -13,13 +13,13 @@ export function RewardCards({ pack, progress, packWidth }: {
   progress: MutableRefObject<number>;
   packWidth: number;
 }) {
-  const { invalidate, size } = useThree();
+  const { invalidate, size, gl } = useThree();
   const models = useRef<Array<Group | null>>([]);
   const shadows = useRef<Array<Mesh | null>>([]);
   const border = useRef<MeshBasicMaterial>(null);
   const common = useMemo(() => ({
     slab: createCardSlab(["#a69777","#c4b69a","#152232","#152232","#a69777","#b9a377"]),
-    body: createCardSlabMaterial(),
+    body: new MeshBasicMaterial({ vertexColors:true }),
     face: new PlaneGeometry(.995, 88 / 63),
     back: sleeve(),
     shadow: surround(false),
@@ -32,12 +32,17 @@ export function RewardCards({ pack, progress, packWidth }: {
     common.shadow.dispose(); common.aureole.dispose();
   }, [common]);
   useEffect(() => {
-    const stops = prints.map(print => print.load(invalidate));
+    // Upload decoded faces while the wrapper is still closed. No full-size uploads at the flip.
+    const stops = prints.map(print => print.load(() => {
+      if (gl.getContext().isContextLost()) return;
+      gl.initTexture(print.map);
+      invalidate();
+    }));
     return () => {
       stops.forEach(stop => stop());
       prints.forEach(print => print.map.dispose());
     };
-  }, [prints, invalidate]);
+  }, [prints, invalidate, gl]);
   const featured = pack.cards.findIndex(card => card.signature);
   const highlight = featured < 0 && pack.boss ? Math.floor(prints.length / 2) : featured;
   const compact = size.width < 620;
@@ -49,7 +54,7 @@ export function RewardCards({ pack, progress, packWidth }: {
     for (const [i, model] of models.current.entries()) {
       if (!model) continue;
       const pose = dealPose(t,i,prints.length,highlight,compact);
-      model.visible = t > .15;
+      model.visible = t > .15 && (i === prints.length - 1 || t > .366);
       if (border.current && i === highlight) border.current.opacity = pose.hero * .94;
       const scale = (.88 + (target - .88) * pose.fan) * pose.scale;
       model.scale.setScalar(scale);
@@ -57,7 +62,7 @@ export function RewardCards({ pack, progress, packWidth }: {
       model.rotation.set(pose.tilt, pose.flip, pose.angle, "ZXY");
       const shade = shadows.current[i];
       if (shade) {
-        shade.visible = t > .36;
+        shade.visible = t > .4;
         shade.position.set(model.position.x + .011, model.position.y - .041 - .053*pose.lift,-.12);
         shade.rotation.z = pose.angle;
         shade.scale.set(scale*1.35,scale*1.255,1);
@@ -78,7 +83,7 @@ export function RewardCards({ pack, progress, packWidth }: {
           blending={AdditiveBlending} toneMapped={false} />
       </mesh>}
       <mesh geometry={common.slab} material={common.body} scale={[1,.007,88/63]} rotation-x={Math.PI / 2}
-        castShadow receiveShadow dispose={null} />
+        renderOrder={1} dispose={null} />
       <mesh geometry={common.face} position-z={.005}>
         <meshBasicMaterial map={print.map} toneMapped={false} onBeforeCompile={print.finish.compile} />
       </mesh>

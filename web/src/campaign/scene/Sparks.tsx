@@ -34,7 +34,6 @@ export function Sparks({ progress, boss }: { progress: MutableRefObject<number>;
   });
   return <instancedMesh ref={pieces} args={[undefined,undefined,count]} frustumCulled={false}>
     <octahedronGeometry args={[1]} />
-    <meshStandardMaterial metalness={.46} roughness={.28} color={boss ? "#ff8969" : "#ffe2a1"}
-      emissive="#934217" emissiveIntensity={.64} />
+    <meshBasicMaterial color={boss ? "#ff9968" : "#ffe3a5"} toneMapped={false} />
   </instancedMesh>;
 }

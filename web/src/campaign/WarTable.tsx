@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useState } from "react";
 import { townSites, type CampaignTown, type WarTableProps } from "./presentation";
 import { SceneBoundary, useReducedMotion } from "./scene/SceneSupport";
 import { CardInspect } from "./CardInspect";
+import { Icon } from "./CampaignIcons";
 import "./WarTable.css";
 
 export type { WarTableProps, CampaignTown } from "./presentation";
@@ -16,6 +17,8 @@ const sigils = {
 
 function stateOf(town: CampaignTown) {
   if (town.front) return town.occupied ? "Liberate" : "Defend";
+  if (town.expedition) return "Expedition";
+  if (town.liberated) return "Liberated";
   return town.occupied ? "Occupied" : town.protected ? "Protected" : "Friendly";
 }
 
@@ -26,13 +29,15 @@ function Landmark({ town }: { town: CampaignTown }) {
     </span>
     <span className="ember-town-ribbon">
       <span>{town.name}</span>
-      <small>{stateOf(town)}</small>
+      <small>{town.front && <Icon name={town.occupied ? "swords" : "shield"} size={12} />}
+        {stateOf(town)}</small>
     </span>
   </>;
 }
 
 export function WarTable(props: WarTableProps) {
   const { className, towns, selectedId, onSelect, commander, boss, finale, completed } = props;
+  const { onLandmark, raid } = props;
   const reduced = useReducedMotion();
   const [inspect, setInspect] = useState<"commander" | "boss">();
   const preview = inspect === "commander" ? commander : inspect === "boss" ? boss : undefined;
@@ -48,22 +53,31 @@ export function WarTable(props: WarTableProps) {
         </Suspense>
       </SceneBoundary>}
       {commander ? <button type="button" className="ember-refuge" title={commander.name}
-        aria-label={"Inspect your commander, " + commander.name} onClick={() => setInspect("commander")}>
+        aria-pressed={onLandmark ? selectedId === "refuge" : undefined}
+        aria-label={onLandmark ? "Emberwatch, safe refuge" : "Inspect your commander, " + commander.name}
+        onClick={() => onLandmark ? onLandmark("refuge") : setInspect("commander")}>
         <strong>Emberwatch</strong>
-        <span>{commander.name}</span>
+        <span>{onLandmark ? "Refuge" : commander.name}</span>
       </button> : <span className="ember-refuge">Emberwatch</span>}
       {boss ? <button type="button" className="ember-bastion" title={boss.name}
-        aria-label={"Inspect boss commander, " + boss.name} onClick={() => setInspect("boss")}>
-        <strong>{boss.name}</strong>
+        aria-pressed={onLandmark ? selectedId === "boss" : undefined}
+        aria-label={(onLandmark ? "Scout stronghold, " : "Inspect boss commander, ") + boss.name}
+        onClick={() => onLandmark ? onLandmark("boss") : setInspect("boss")}>
+        <strong>{boss.name.split(",")[0]}</strong>
         <span>{completed ? "Secured" : finale ? "Final assault" : "Stronghold"}</span>
       </button> : <span className="ember-bastion">Stronghold</span>}
+      {raid && onLandmark && <button type="button" className="ember-caravan"
+        aria-label="Supply caravan" aria-pressed={selectedId === "raid"} onClick={() => onLandmark("raid")}>
+        <span>Caravan</span>
+      </button>}
       {towns.map(town => {
         const site = townSites[town.role];
         const selected = town.id === selectedId;
         const details = {
           className: "ember-town", "data-town": town.id, "data-front": town.front || undefined,
           "data-occupied": town.occupied || undefined, "data-selected": selected || undefined,
-          "data-protected": town.protected || undefined,
+          "data-protected": town.protected || undefined, "data-liberated": town.liberated || undefined,
+          "data-risk": town.atRisk || undefined, "data-expedition": town.expedition || undefined,
           style: { left: site.x * 100 + "%", top: site.y * 100 + "%" },
         };
         return onSelect

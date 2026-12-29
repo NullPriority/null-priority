@@ -224,14 +224,14 @@ def _leader_stock(state: dict, content: dict) -> list[dict]:
 
 
 def shop_stock(state: dict, content: dict) -> list[dict]:
-    """Refresh only at milestones. Both leaders share each purchase and its stock ID."""
+    """Refresh only at milestones. Stock a shared card once, in recruitment order."""
     origin = state.get("origin", state["starter"])
     stock = _leader_stock({**state, "starter": origin}, content)
-    if state.get("recruits"):
-        ally, = state["recruits"]
-        compatible = set(content["starters"][origin]["compatible"])
+    compatible = set(content["starters"][origin]["compatible"])
+    for ally in state.get("recruits", ()):
         extra = _leader_stock({**state, "starter": ally}, content)
         stock.extend(item for item in extra if item["card"] not in compatible)
+        compatible.update(content["starters"][ally]["compatible"])
     return stock
 
 

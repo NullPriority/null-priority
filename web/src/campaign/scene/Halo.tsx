@@ -4,7 +4,7 @@ import { AdditiveBlending, CanvasTexture, Mesh, MeshBasicMaterial, SRGBColorSpac
 import { ease } from "./packMotion";
 
 const circle = 2*Math.PI;
-function plate(boss: boolean) {
+export function plate(boss: boolean) {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 768;
   const ctx = canvas.getContext("2d")!;

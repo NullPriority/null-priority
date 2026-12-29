@@ -18,7 +18,7 @@ Outcome = Literal["win", "loss", "draw", "surrender"]
 _ACTIONS = {
     "focus": {"focus"}, "buy": {"id"}, "claim": {"id", "cards"}, "present": {"id"},
     "save_loadout": {"name", "deck", "flex"}, "select_loadout": {"name"}, "restore_starter": set(),
-    "recruit": {"starter"}, "lead": {"starter"},
+    "mentor": {"starter"}, "recruit": {"starter"}, "lead": {"starter"},
 }
 
 
@@ -41,7 +41,7 @@ def new_campaign(content: dict, campaign_id: str, seed: int, starter: str) -> di
     state = {
         "schema_version": SCHEMA_VERSION, "campaign_id": campaign_id, "seed": seed,
         "content_version": content["version"], "chapter": content["chapter"], "rules": deepcopy(content["rules"]),
-        "starter": starter, "origin": starter, "recruits": [], "other_leaders": {},
+        "starter": starter, "origin": starter, "mentor": None, "recruits": [], "other_leaders": {},
         "step": 1, "gold": 60, "focus": "balanced", "towns": frontier.initial_towns(),
         "collection": rewards.starting_collection(content, starter),
         "loadouts": _loadouts(deck),
@@ -73,7 +73,7 @@ def _validate_loadout(state: dict, content: dict, deck: dict, flex: list[str]) -
         raise CampaignError(str(error)) from error
     commander = content["starters"][state["starter"]]["deck"]["commander"]
     if deck["commander"] != commander or state["collection"].get(commander, 0) != 1:
-        raise CampaignError("This loadout must use the chapter's starting commander.")
+        raise CampaignError("This loadout must use its own commander from your collection.")
     cards = deck["cards"]
     for card, count in cards.items():
         if content["cards"][card]["basic"] and card in content["basics"]:
@@ -104,31 +104,59 @@ def _edit(state: dict, content: dict, action: dict) -> None:
     state["selected"] = name
 
 
-def alliance_choices(state: dict, content: dict) -> list[str]:
-    """A single voluntary two-color alliance opens after the first two expeditions."""
-    if (state["step"] < 3 or state["complete"] or state["active"] or state["pending"]
-            or state.get("recruits")):
-        return []
+def _colors(content: dict, leader: str) -> frozenset[str]:
+    commander = content["starters"][leader]["deck"]["commander"]
+    return frozenset(content["cards"][commander]["colors"])
+
+
+def _open_origin(state: dict, content: dict, step: int) -> str | None:
+    if state["step"] < step or state["complete"] or state["active"] or state["pending"]:
+        return None
     origin = state.get("origin", state["starter"])
+    return origin if len(_colors(content, origin)) == 1 else None
 
-    def identity(key):
-        commander = content["starters"][key]["deck"]["commander"]
-        return set(content["cards"][commander]["colors"])
 
-    initial = identity(origin)
-    if len(initial) != 1:
+def mentor_choices(state: dict, content: dict) -> list[str]:
+    """A single peer of the starting color can join after the first expedition."""
+    origin = _open_origin(state, content, 2)
+    if origin is None or state.get("mentor") is not None:
         return []
-    return [
-        key for key, kit in content.get("allies", {}).items()
-        if origin in kit["origins"] and len(colors := identity(key)) == 2 and initial < colors
-    ]
+    color = _colors(content, origin)
+    commander = content["starters"][origin]["deck"]["commander"]
+    return [key for key in content.get("initial_starters", ())
+            if _colors(content, key) == color and content["starters"][key]["deck"]["commander"] != commander]
+
+
+def alliance_choices(state: dict, content: dict) -> list[str]:
+    """Each alliance adds a different color to the original mono identity."""
+    recruits = state.get("recruits", [])
+    origin = _open_origin(state, content, 6 if recruits else 3)
+    if origin is None or len(recruits) >= 2:
+        return []
+    color = _colors(content, origin)
+    allies = content.get("allies", {})
+    origins = {origin}
+    # Older catalogs list one starter per color. Preserve explicit restrictions
+    # whenever this origin already has its own registered alliances.
+    if not any(origin in kit["origins"] for kit in allies.values()):
+        origins = {key for key in content["starters"] if _colors(content, key) == color}
+    taken = {_colors(content, key) for key in recruits}
+    return [key for key, kit in allies.items()
+            if origins.intersection(kit["origins"]) and key not in recruits
+            and len(pair := _colors(content, key)) == 2 and color < pair and pair not in taken]
+
+
+def _collection_with_kit(state: dict, content: dict, target: str) -> dict:
+    """Leaders share owned copies. Joining never converts overlap to currency."""
+    collection = dict(state["collection"])
+    for card, count in rewards.starting_collection(content, target).items():
+        collection[card] = max(count, collection.get(card, 0))
+    return collection
 
 
 def _recruitment(state: dict, content: dict, target: str) -> tuple[dict, dict, dict]:
     # Preview and commitment share the same collection and substitution checks.
-    collection = dict(state["collection"])
-    for card, count in rewards.starting_collection(content, target).items():
-        collection[card] = max(count, collection.get(card, 0))
+    collection = _collection_with_kit(state, content, target)
     loadouts = _loadouts(content["starters"][target]["deck"])
     source = state["loadouts"][state["selected"]]
     try:
@@ -143,33 +171,28 @@ def _recruitment(state: dict, content: dict, target: str) -> tuple[dict, dict, d
     return collection, loadouts, info
 
 
-def _allied_loadouts(state: dict) -> dict | None:
-    if not state.get("recruits"):
-        return None
-    ally, = state["recruits"]
-    if not state.get("bridges", {}).get(ally, {}).get("available"):
-        return None
-    leader = state if state["starter"] == ally else state["other_leaders"][ally]
-    return leader["loadouts"]
+def _active_bridge(state: dict) -> dict | None:
+    leader = state["starter"]
+    info = state.get("bridges", {}).get(leader)
+    return info if leader in state.get("recruits", ()) and info and info["available"] else None
 
 
 def recruited_siege(state: dict) -> dict | None:
     """An additional deck requiring the server's trusted review before saving recruitment."""
-    slots = _allied_loadouts(state)
-    return deepcopy(slots["Siege"]["deck"]) if slots else None
+    return deepcopy(state["loadouts"]["Siege"]["deck"]) if _active_bridge(state) else None
 
 
 def drop_bridge(state: dict, content: dict) -> None:
     """Discard only the optional proposal if the match owner cannot certify it."""
     if state["active"] is not None:
         raise CampaignError("Finish the current duel before changing your preparation.")
-    slots = _allied_loadouts(state)
-    if slots is None:
+    info = _active_bridge(state)
+    if info is None:
         return
-    ally, = state["recruits"]
-    slots["Siege"] = {"deck": deepcopy(content["starters"][ally]["deck"]), "flex": []}
+    ally = state["starter"]
+    state["loadouts"]["Siege"] = {"deck": deepcopy(content["starters"][ally]["deck"]), "flex": []}
     state["bridges"][ally] = bridge.unavailable(
-        state["bridges"][ally]["origin_slot"],
+        info["origin_slot"],
         "The adapted deck did not pass the match review. The full ally deck is ready.",
     )
 
@@ -185,7 +208,12 @@ def _change_leader(state: dict, content: dict, action: dict) -> None:
     recruits = state.get("recruits", [])
     others = dict(state.get("other_leaders", {}))
     collection = state["collection"]
-    if action["op"] == "recruit":
+    if action["op"] == "mentor":
+        if target not in mentor_choices(state, content):
+            raise CampaignError("That mentor is not available for this chapter.")
+        collection = _collection_with_kit(state, content, target)
+        next_leader = {"selected": "Field", "loadouts": _loadouts(content["starters"][target]["deck"])}
+    elif action["op"] == "recruit":
         if target not in alliance_choices(state, content):
             raise CampaignError("That alliance is not available for this chapter.")
         collection, slots, info = _recruitment(state, content, target)
@@ -195,11 +223,11 @@ def _change_leader(state: dict, content: dict, action: dict) -> None:
         if selected == "Siege" and not info["available"]:
             raise CampaignError("This deck cannot be adapted. Review the full Field kit before recruiting.")
         next_leader = {"selected": selected, "loadouts": slots}
-        recruits = [target]
+        recruits = [*recruits, target]
     else:
         if target == current:
             return
-        if target not in (origin, *recruits) or target not in others:
+        if target not in (origin, state.get("mentor"), *recruits) or target not in others:
             raise CampaignError("That commander has not joined this chapter.")
         next_leader = others.pop(target)
     candidate = {**state, "starter": target, "collection": collection}
@@ -208,8 +236,10 @@ def _change_leader(state: dict, content: dict, action: dict) -> None:
     others[current] = {"loadouts": state["loadouts"], "selected": state["selected"]}
     state.update(starter=target, origin=origin, recruits=recruits, other_leaders=others,
                  collection=collection, **next_leader)
-    if action["op"] == "recruit":
-        state["bridges"] = {target: info}
+    if action["op"] == "mentor":
+        state["mentor"] = target
+    elif action["op"] == "recruit":
+        state["bridges"] = {**state.get("bridges", {}), target: info}
 
 
 def apply_action(state: dict, content: dict, action: dict) -> None:
@@ -235,7 +265,7 @@ def apply_action(state: dict, content: dict, action: dict) -> None:
         rewards.claim(state, content, action["id"], action["cards"])
     elif op == "buy":
         rewards.buy(state, content, action["id"])
-    elif op in ("recruit", "lead"):
+    elif op in ("mentor", "recruit", "lead"):
         _change_leader(state, content, action)
     else:
         _edit(state, content, action)
@@ -353,7 +383,7 @@ def view(state: dict, content: dict) -> dict:
     """Allow-list presentation fields. The locked decks, seeds and result identities stay private."""
     _check_version(state, content)
     public = {key: state[key] for key in (
-        "starter", "step", "gold", "focus", "towns", "collection", "loadouts", "selected", "choices",
+        "content_version", "starter", "step", "gold", "focus", "towns", "collection", "loadouts", "selected", "choices",
         "packs", "pending", "claimed", "history", "last_result", "complete", "assisted", "secured",
     )}
     active = None
@@ -370,6 +400,7 @@ def view(state: dict, content: dict) -> dict:
         phase=frontier.phase(state), boss=frontier.boss(state, content), practice=frontier.practice(state, content),
         shop=rewards.available_stock(state, content), active=active,
         origin=state.get("origin", state["starter"]), recruits=state.get("recruits", []),
+        mentor=state.get("mentor"), mentor_choices=mentor_choices(state, content),
         alliance_choices=offers, bridges=bridges,
     )
     return deepcopy(public)

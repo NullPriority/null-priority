@@ -11,6 +11,7 @@ from pydantic import Field
 from quorune.card_programs.adapters import CardProgramSourceMismatch
 from quorune.runtime import GameActorClosed, GameActorUnavailable, GameLifecycleConflict
 
+from .campaign_content import catalog, edition
 from .campaign_state import CampaignError
 from .request_auth import (
     HEX_ID_32_PATTERN, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error, private_no_store,
@@ -43,9 +44,14 @@ def register_campaign_routes(app: FastAPI) -> None:
         return RedirectResponse("/#/campaign", status_code=307)
 
     @app.get("/api/v1/campaign/catalog")
-    async def campaign_catalog(runtime=Depends(_runtime)):
-        _, catalog, _ = await _receive(runtime.campaign.load())
-        return catalog
+    async def campaign_catalog(version: str | None = None, runtime=Depends(_runtime)):
+        content, public, _ = await _receive(runtime.campaign.load())
+        if not version or version == content["version"]:
+            return public
+        try:
+            return catalog(edition(content, version))
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
 
     @app.get("/api/v1/campaign")
     async def campaign_save(request: Request, response: Response, guest=Depends(_guest), runtime=Depends(_runtime)):

@@ -8,6 +8,10 @@ export type CampaignTown = Readonly<{
   occupied: boolean;
   front?: boolean;
   protected?: boolean;
+  liberated?: boolean;
+  threatened?: boolean;
+  atRisk?: boolean;
+  expedition?: boolean;
 }>;
 
 export type CampaignCard = Readonly<{
@@ -38,9 +42,11 @@ export type WarTableProps = {
   towns: readonly CampaignTown[];
   selectedId?: string;
   onSelect?: (townId: string) => void;
+  onLandmark?: (site: "boss" | "refuge" | "raid") => void;
   commander?: CampaignCard;
   boss?: CampaignCard;
   finale?: boolean;
+  raid?: boolean;
   completed?: boolean;
   className?: string;
 };

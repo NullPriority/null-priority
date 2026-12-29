@@ -70,10 +70,11 @@ def prepare(state: dict, content: dict, ally: str, owned: dict) -> tuple[dict | 
     if kit["commander"] in library:
         return None, unavailable(slot, "Your active library already contains the new commander.")
     initial = set(cards[original["commander"]]["colors"])
-    added = set(cards[kit["commander"]]["colors"]) - initial
-    if len(initial) != 1 or len(added) != 1:
-        return None, unavailable(slot, "This deck needs a custom mana base for the new commander.")
-    color = next(iter(added))
+    destination = set(cards[kit["commander"]]["colors"])
+    if (deck["commander"] != original["commander"] or len(initial) != 1
+            or len(destination) != 2 or not initial < destination):
+        return None, unavailable(slot, "Lead with a one-color commander who shares a color with this ally.")
+    color = next(iter(destination - initial))
     outgoing = _basic(content, library, next(iter(initial)))
     incoming = _basic(content, kit["cards"], color)
     lands = sum(n for card, n in library.items() if cards[card]["role"] == "land")

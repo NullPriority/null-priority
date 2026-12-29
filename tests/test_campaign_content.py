@@ -15,8 +15,9 @@ class _IdentityFixture:
 
     def __init__(self):
         self.names = {}
-        for name, (oid, role, _) in json.loads((DATA / "cards.json").read_text(encoding="utf-8")).items():
-            self.names[oid] = name, role
+        for filename in ("cards.json", "starter_cards.json"):
+            for name, (oid, role, _) in json.loads((DATA / filename).read_text(encoding="utf-8")).items():
+                self.names[oid] = name, role
 
     def pinned_reads(self):
         return nullcontext()
@@ -49,10 +50,11 @@ class CampaignContentTests(unittest.TestCase):
         self.assertTrue(180 <= len(set(pool)) == len(pool) <= 240)
         self.assertFalse(set(pool).intersection(self.content["basics"]))
         self.assertEqual(set(self.content["initial_starters"]), {
-            "isamaru", "goreclaw", "talrand", "ayara", "torbran", "tatyova",
+            "sram", "goreclaw", "talrand", "ayara", "torbran", "tatyova", "alandra", "kemba",
+            "konrad", "adeline", "feldon", "krenko", "rishkar",
         })
         starters = self.content["starters"]
-        self.assertEqual(len({starters[k]["archetype"] for k in self.content["initial_starters"]}), 6)
+        self.assertEqual(len({starters[k]["archetype"] for k in self.content["initial_starters"]}), 13)
         for key in self.content["initial_starters"]:
             starter = starters[key]
             submitted = deck_definition(self.content, starter["deck"])
@@ -112,7 +114,7 @@ class CampaignContentTests(unittest.TestCase):
                 enemy_deck(self.content, enemy, selected)
 
     def test_bad_submissions_fail_without_changing_the_starter(self):
-        saved = self.content["starters"]["isamaru"]["deck"]
+        saved = self.content["starters"]["sram"]["deck"]
         basic = next(k for k in saved["cards"] if k in self.content["basics"])
         single = next(k for k in saved["cards"] if k != basic)
         for cards in (
@@ -126,7 +128,7 @@ class CampaignContentTests(unittest.TestCase):
 
     def test_color_and_card_specific_limits_apply_to_library_counts(self):
         source = deepcopy(self.content)
-        starter = source["starters"]["isamaru"]
+        starter = source["starters"]["sram"]
         deck = starter["deck"]
         basic = next(k for k in deck["cards"] if k in source["basics"])
         alternative = starter["reserves"][0]
@@ -145,6 +147,27 @@ class CampaignContentTests(unittest.TestCase):
         deck = self.content["starters"]["talrand"]["deck"]
         other = dict(deck, cards=dict(reversed(list(deck["cards"].items()))))
         self.assertEqual(deck_definition(self.content, deck), deck_definition(self.content, other))
+
+    def test_new_and_pinned_chapters_never_substitute_one_anothers_lists(self):
+        from server.campaign_content import edition
+        from server.review_brackets import bracket_issues
+        old = edition(self.content, "ember-march-v1")
+        self.assertIn("isamaru", old["starters"])
+        self.assertNotIn("isamaru", self.content["initial_starters"])
+        self.assertEqual("Isamaru, Hound of Konda", old["cards"][old["enemies"]["sanctuary"]["commander"]]["name"])
+        self.assertNotEqual(old["enemy_bases"]["boss"], self.content["enemy_bases"]["boss"])
+        self.assertNotIn("previous", catalog(self.content))
+        with self.assertRaises(ValueError):
+            edition(self.content, "future")
+        for name in self.content["initial_starters"]:
+            if name == "tatyova":
+                continue
+            kit = self.content["starters"][name]
+            self.assertIn(kit["bracket"], (1, 2))
+            self.assertEqual(3, len(set(kit["signatures"])))
+            self.assertTrue(set(kit["signatures"]).issubset(kit["deck"]["cards"]))
+            names = [self.content["cards"][ref]["name"] for ref in kit["deck"]["cards"]]
+            self.assertFalse(bracket_issues(names, kit["bracket"]))
 
     def test_oracle_name_mismatch_cannot_replace_a_card(self):
         db = _IdentityFixture()

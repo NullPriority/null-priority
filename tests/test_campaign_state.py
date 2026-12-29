@@ -96,19 +96,43 @@ def alliance_content():
     return data
 
 
+def mentor_content():
+    data = alliance_content()
+    for key, color in (("guide", "W"), ("warden", "W"), ("outsider", "U")):
+        data["cards"][key] = dict(data["cards"]["host"], name=key, colors=[color])
+        data["initial_starters"].append(key)
+        data["starters"][key] = {
+            "deck": {"name": key, "commander": key,
+                     "cards": {"plain": 97, "bench": 1, "squad": 1} if color == "W" else {"blue": 99}},
+            "reserves": [f"gift{i}" for i in range(12)] if color == "W" else [],
+            "compatible": list(data["starters"]["host"]["compatible"]) if color == "W" else [],
+        }
+    return data
+
+
+def siege_content():
+    data = mentor_content()
+    cards = data["cards"]
+    cards["red"] = dict(cards["plain"], colors=["R"])
+    data["basics"].append("red")
+    data["starters"]["forge"]["compatible"] = ["neutral", "ember"]
+    roles = ("draw", "interaction", "protection", "threat", "ramp")
+    for leader, lands, color in (("host", {"plain": 35}, "W"), ("guide", {"plain": 35}, "W"),
+                                 ("tides", {"plain": 20, "blue": 18}, "U"),
+                                 ("forge", {"plain": 20, "red": 18}, "R")):
+        deck = data["starters"][leader]["deck"]
+        deck["cards"] = dict(lands)
+        for i in range(99 - sum(lands.values())):
+            key = f"{leader}-{i}"
+            cards[key] = dict(cards["bench"], name=key, role=roles[i % len(roles)], colors=[color],
+                              mv=i % 5 + 1, mana_cost="{" + color + "}")
+            deck["cards"][key] = 1
+    return data
+
+
 class SiegeTests(unittest.TestCase):
     def setUp(self):
-        self.content = alliance_content()
-        cards = self.content["cards"]
-        roles = ("draw", "interaction", "protection", "threat", "ramp")
-        for leader, lands, color in (("host", {"plain": 35}, "W"), ("tides", {"plain": 20, "blue": 18}, "U")):
-            deck = self.content["starters"][leader]["deck"]
-            deck["cards"] = dict(lands)
-            for i in range(99 - sum(lands.values())):
-                key = f"{leader}-{i}"
-                cards[key] = dict(cards["bench"], name=key, role=roles[i % len(roles)], colors=[color],
-                                  mv=i % 5 + 1, mana_cost="{" + color + "}")
-                deck["cards"][key] = 1
+        self.content = siege_content()
         self.state = new_campaign(self.content, "edited", 75, "host")
         for kind in ("defense", "raid"):
             choice = next(c["id"] for c in self.state["choices"] if c["kind"] == kind)
@@ -117,6 +141,106 @@ class SiegeTests(unittest.TestCase):
 
     def action(self, op, **values):
         apply_action(self.state, self.content, dict(op=op, **values))
+
+    def test_second_alliance_preserves_four_leaders_and_never_crosses_two_color_decks(self):
+        def active_build():
+            return reload_save([self.state["selected"], self.state["loadouts"]])
+
+        self.action("select_loadout", name="Boss")
+        builds = {"host": active_build()}
+        self.action("mentor", starter="guide")
+        self.action("save_loadout", name="Siege", deck=dict(player_deck(self.state), name="My white deck"),
+                    flex=["guide-0", "plain"])
+        builds["guide"] = active_build()
+        self.action("recruit", starter="tides", loadout="Siege")
+        self.action("save_loadout", name="Boss", deck=dict(player_deck(self.state), name="My blue deck"),
+                    flex=["blue"])
+        builds["tides"] = active_build()
+        blue_bridge = reload_save(self.state["bridges"]["tides"])
+        self.assertTrue(blue_bridge["available"])
+        for step in (3, 4, 5):
+            self.assertEqual(step, self.state["step"])
+            self.assertEqual([], view(self.state, self.content)["alliance_choices"])
+            with self.assertRaises(CampaignError):
+                self.action("recruit", starter="forge")
+            lock = commit_encounter(self.state, self.content, self.state["choices"][0]["id"])
+            settle_encounter(self.state, self.content, lock["id"], f"loss-{step}", "loss")
+        self.assertEqual(6, self.state["step"])
+        # A new identity with the already chosen secondary color is never a second alliance.
+        self.content["starters"]["harbor"] = {
+            **self.content["starters"]["tides"],
+            "deck": dict(self.content["starters"]["tides"]["deck"], commander="harbor"),
+        }
+        self.content["allies"]["harbor"] = {"origins": ["host"]}
+        public = view(self.state, self.content)
+        self.assertEqual(["forge"], public["alliance_choices"])
+        self.assertFalse(public["bridges"]["forge"]["available"])
+        before = reload_save(self.state)
+        for target in ("tides", "forge", "harbor", "off-color"):
+            with self.assertRaises(CampaignError):
+                self.action("recruit", starter=target, loadout="Siege")
+        self.assertEqual(before, self.state)
+        full = reload_save(self.state)
+        apply_action(full, self.content, {"op": "recruit", "starter": "forge", "loadout": "Field"})
+        self.assertIsNone(recruited_siege(full))
+        self.assertTrue(all(row["deck"] == player_deck(full) for row in full["loadouts"].values()))
+        self.assertEqual(blue_bridge, full["bridges"]["tides"])
+
+        self.action("lead", starter="guide")
+        preview = view(self.state, self.content)["bridges"]["forge"]
+        self.assertTrue(preview["available"])
+        self.state = reload_save(self.state)
+        self.action("recruit", starter="forge", loadout="Siege")
+        self.assertEqual(["tides", "forge"], self.state["recruits"])
+        self.assertEqual([], view(self.state, self.content)["alliance_choices"])
+        self.assertEqual({"forge": preview, "tides": blue_bridge}, self.state["bridges"])
+        self.assertEqual(["guide-0", "plain"], self.state["loadouts"]["Siege"]["flex"])
+        self.assertEqual(12, len(saved_decks(self.state)))
+        self.assertTrue(all(set(self.content["cards"][c]["colors"]) <= {"W", "R"}
+                            for c in recruited_siege(self.state)["cards"]))
+        builds["forge"] = active_build()
+        for field in ("gold", "step", "stock", "packs", "choices", "towns", "history"):
+            self.assertEqual(before[field], self.state[field])
+        collection = reload_save(self.state["collection"])
+        for name in ("tides", "host", "guide", "forge"):
+            self.state = reload_save(self.state)
+            self.action("lead", starter=name)
+            self.assertEqual(builds[name], active_build())
+            self.assertEqual(collection, self.state["collection"])
+            self.assertEqual(before["stock"], self.state["stock"])
+        with self.assertRaises(CampaignError):
+            self.action("recruit", starter="harbor")
+
+        self.action("restore_starter")
+        self.assertEqual({"tides": blue_bridge}, self.state["bridges"])
+        lock = commit_encounter(self.state, self.content, self.state["choices"][0]["id"])
+        settle_encounter(self.state, self.content, lock["id"], "last-front", "loss")
+        stock = self.state["stock"]
+        self.assertEqual(len(stock), len({row["id"] for row in stock}))
+        red = next(row for row in view(self.state, self.content)["shop"] if row["card"] == "ember")
+        self.action("lead", starter="tides")
+        self.assertEqual(builds["tides"], active_build())
+        with self.assertRaises(CampaignError):
+            self.action("buy", id=red["id"])
+        self.action("lead", starter="forge")
+        self.action("buy", id=red["id"])
+        self.assertNotIn(red, self.state["stock"])
+
+    def test_pre_mentor_save_preserves_the_recruited_leader_and_manual_siege(self):
+        self.action("recruit", starter="tides", loadout="Field")
+        self.action("save_loadout", name="Siege", deck=dict(player_deck(self.state), name="Saved before update"),
+                    flex=["blue"])
+        self.state.pop("mentor")
+        before = reload_save(self.state)
+        self.assertIn("guide", view(self.state, self.content)["mentor_choices"])
+        self.assertEqual(before, self.state)
+        self.action("mentor", starter="guide")
+        self.state = reload_save(self.state)
+        self.action("lead", starter="tides")
+        for key in ("selected", "loadouts", "origin", "recruits", "stock", "bridges", "choices", "gold"):
+            self.assertEqual(before[key], self.state[key])
+        self.assertIsNone(recruited_siege(self.state))
+        self.assertEqual(9, len(saved_decks(self.state)))
 
     def test_exact_preview_keeps_edited_and_flexible_cards_and_preserves_the_full_kit(self):
         source = player_deck(self.state)
@@ -457,6 +581,97 @@ class ChapterTests(unittest.TestCase):
         with self.assertRaises(CampaignError):
             self.action("save_loadout", name="Field", deck=self.content["starters"]["host"]["deck"], flex=[])
         self.assertEqual(deck, player_deck(self.state))
+
+    def test_mentor_joins_after_one_scheduled_duel_and_never_rerolls_rewards(self):
+        self.content = mentor_content()
+        self.finish(self.commit("practice"))
+        self.assertEqual([], view(self.state, self.content)["mentor_choices"])
+        with self.assertRaises(CampaignError):
+            self.action("mentor", starter="guide")
+        self.finish(self.commit(), "loss")
+        first = {"name": "Held in reserve", "commander": "host", "cards": {"plain": 98, "squad": 1}}
+        self.action("save_loadout", name="Boss", deck=first, flex=["squad"])
+        # A pre-alliance save has no leader metadata and must not be rewritten by a read.
+        for key in ("origin", "mentor", "recruits", "other_leaders"):
+            self.state.pop(key)
+        before = reload_save(self.state)
+        offered = view(self.state, self.content)
+        self.assertEqual("test", offered["content_version"])
+        self.assertEqual(["guide", "warden"], offered["mentor_choices"])
+        self.assertIsNone(offered["mentor"])
+        self.assertEqual(before, self.state)
+        for target in ("host", "single", "tides", "outsider", "missing", 1, [], None):
+            with self.assertRaises(CampaignError):
+                self.action("mentor", starter=target)
+        for extra in ({"gold": 50}, {"loadout": "Siege"}, {"deck": first}):
+            with self.assertRaises(CampaignError):
+                self.action("mentor", starter="guide", **extra)
+        self.assertEqual(before, self.state)
+        self.action("mentor", starter="guide")
+        public = view(self.state, self.content)
+        self.assertEqual(("host", "guide", "guide", "Field"), tuple(public[k] for k in (
+            "origin", "mentor", "starter", "selected")))
+        self.assertEqual([], public["mentor_choices"])
+        self.assertEqual([], public["recruits"])
+        self.assertNotIn("other_leaders", public)
+        for field in ("gold", "stock", "packs", "history", "focus", "choices", "towns", "step"):
+            self.assertEqual(before[field], self.state[field])
+        self.assertEqual({**before["collection"], "guide": 1, **dict.fromkeys(
+            self.content["starters"]["guide"]["reserves"], 1)}, self.state["collection"])
+        self.assertEqual(6, len(saved_decks(self.state)))
+        self.assertEqual(self.content["starters"]["guide"]["deck"], player_deck(self.state))
+        new_deck = dict(player_deck(self.state), name="Alternate field")
+        self.action("save_loadout", name="Siege", deck=new_deck, flex=["bench"])
+        self.assertNotEqual(new_deck["name"], self.state["loadouts"]["Field"]["deck"]["name"])
+        owned = reload_save(self.state)
+        for target in ("guide", "warden"):
+            with self.assertRaises(CampaignError):
+                self.action("mentor", starter=target)
+        with self.assertRaises(CampaignError):
+            self.action("lead", starter="warden")
+        self.assertEqual(owned, self.state)
+        for _ in range(2):
+            self.state = reload_save(self.state)
+            self.action("lead", starter="host")
+            self.assertEqual(before["loadouts"], self.state["loadouts"])
+            self.assertEqual(("Boss", first), (self.state["selected"], player_deck(self.state)))
+            self.action("lead", starter="guide")
+            self.assertEqual(owned, self.state)
+
+    def test_mentor_is_blocked_during_duels_unclaimed_choices_and_after_victory(self):
+        self.content = mentor_content()
+        self.finish(self.commit())
+        locked = self.commit("liberation")
+        for status in ("active", "pending"):
+            if status == "pending":
+                self.finish(locked)
+            before = reload_save(self.state)
+            self.assertEqual([], view(self.state, self.content)["mentor_choices"])
+            with self.assertRaises(CampaignError):
+                self.action("mentor", starter="guide")
+            self.assertEqual(before, self.state)
+        pending = self.state["pending"]
+        self.action("claim", id=pending["id"], cards=pending["options"][:pending["count"]])
+        self.assertIn("guide", view(self.state, self.content)["mentor_choices"])
+        while self.state["step"] < 7:
+            self.finish(self.commit(), "loss")
+        self.finish(self.commit("boss", assisted=True))
+        pending = self.state["pending"]
+        self.action("claim", id=pending["id"], cards=pending["options"][:pending["count"]])
+        with self.assertRaises(CampaignError):
+            self.action("mentor", starter="guide")
+        self.assertEqual([], view(self.state, self.content)["mentor_choices"])
+
+    def test_legacy_mono_peers_inherit_only_the_registered_adjacent_colors(self):
+        self.content = mentor_content()
+        for origin in ("guide", "outsider", "tides"):
+            self.state = new_campaign(self.content, "legacy", 186, origin)
+            for _ in range(2):
+                self.finish(self.commit(), "loss")
+            public = view(self.state, self.content)
+            self.assertEqual({"forge", "tides"} if origin == "guide" else set(), set(public["alliance_choices"]))
+            if origin == "tides":
+                self.assertEqual([], public["mentor_choices"])
 
     def test_alliance_after_two_losses_preserves_leaders_stock_and_owned_copies(self):
         self.content = alliance_content()

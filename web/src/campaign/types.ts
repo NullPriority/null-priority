@@ -10,7 +10,7 @@ export type Card = {
   basic: boolean; limit: number | null; mv: number; mana_cost: string; type_line: string;
   text: string; power?: string | null; toughness?: string | null;
 };
-export type Starter = { id: string; name: string; archetype?: string; plan: string; deck: Deck; reserves: string[]; compatible: string[] };
+export type Starter = { bracket?: 1 | 2 | null; signatures?: string[]; id: string; name: string; archetype?: string; plan: string; deck: Deck; reserves: string[]; compatible: string[] };
 export type Town = {
   id: TownRole; name: string; specialty: string; doctrine: string; description: string; roles: Role[]; environment: string;
 };
@@ -43,6 +43,7 @@ export type Bridge = {
   swaps: { out: string; in: string; count: number }[];
 };
 export type Progress = {
+  content_version?: string; mentor?: string | null; mentor_choices?: string[];
   bridges?: Record<string, Bridge>;
   origin: string; recruits: string[]; alliance_choices: string[];
   starter: string; step: number; phase: "crisis" | "opportunity" | "boss" | "complete";
@@ -63,7 +64,7 @@ export type CampaignSave = {
 export type Action =
   | { op: "new"; starter: string; confirm?: boolean }
   | { op: "recruit"; starter: string; loadout?: "Field" | "Siege" }
-  | { op: "lead"; starter: string }
+  | { op: "lead" | "mentor"; starter: string }
   | { op: "sync" } | { op: "resume"; restart?: boolean }
   | { op: "commit"; choice_id: string; assisted?: boolean }
   | { op: "focus"; focus: Focus } | { op: "buy"; id: string }

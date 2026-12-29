@@ -89,10 +89,10 @@ def _packages(row, ids, deck, towns):
     return packages
 
 
-def load_content(card_db: CardDatabase) -> dict:
-    """Resolve only authored Oracle IDs. Compile and check decks separately at admission."""
-    raw = json.loads((DATA / "ember_march.json").read_text(encoding="utf-8"))
-    authored = json.loads((DATA / "cards.json").read_text(encoding="utf-8"))
+def _edition(card_db, chapter, profiles):
+    """Resolve the authored Oracle IDs for a single immutable content edition."""
+    raw = json.loads((DATA / chapter).read_text(encoding="utf-8"))
+    authored = json.loads((DATA / profiles).read_text(encoding="utf-8"))
     ids = {name: row[0] for name, row in authored.items()}
     if len(set(ids.values())) != len(ids):
         raise ValueError("Duplicate Oracle identity in campaign data")
@@ -120,11 +120,12 @@ def load_content(card_db: CardDatabase) -> dict:
         compatible = [oid for oid in rewards if colors.issuperset(cards[oid]["colors"])]
         content["starters"][key] = dict(
             id=key, name=row["name"], archetype=raw["archetypes"][key], plan=row["plan"],
-            deck=deck, reserves=reserves, compatible=compatible,
+            deck=deck, reserves=reserves, compatible=compatible, bracket=row.get("bracket"),
+            signatures=[ids[n] for n in row.get("signatures", ())],
         )
     for key, offer in raw.get("allies", {}).items():
         origins = offer["origins"]
-        if (len(origins) != 2 or len(set(origins)) != 2 or key in origins
+        if (len(origins) < 2 or len(set(origins)) != len(origins) or key in origins
                 or not set(origins).issubset(raw["starters"])):
             raise ValueError(f"Invalid alliance origins for {key}")
         content["allies"][key] = dict(content["starters"][key], origins=origins)
@@ -137,6 +138,36 @@ def load_content(card_db: CardDatabase) -> dict:
                                        environment=row["environment"], signature=[ids[n] for n in row["signature"]],
                                        counters=row["counters"], packages=packages)
     return content
+
+
+def load_content(card_db: CardDatabase) -> dict:
+    """A new chapter uses the latest lists. Locked encounters retain their original card pool."""
+    current = _edition(card_db, "starter_decks.json", "starter_cards.json")
+    previous = _edition(card_db, "ember_march.json", "cards.json")
+    if current["version"] == previous["version"]:
+        raise ValueError("Chapter editions must use distinct content versions")
+    # Old deck slots, packs and enemies are never regenerated. New same-color
+    # leaders are additive and draw future offers from the original reward pool.
+    for key, record in current["cards"].items():
+        previous["cards"].setdefault(key, record)
+    for name in current["initial_starters"]:
+        if name in previous["starters"]:
+            continue
+        kit = current["starters"][name]
+        colors = set(current["cards"][kit["deck"]["commander"]]["colors"])
+        compatible = [oid for oid in previous["rewards"] if colors.issuperset(previous["cards"][oid]["colors"])]
+        previous["starters"][name] = dict(kit, compatible=compatible)
+        previous["initial_starters"].append(name)
+    current["previous"] = previous
+    return current
+
+
+def edition(content: dict, version: str | None) -> dict:
+    if not version or version == content["version"]:
+        return content
+    if version == content.get("previous", {}).get("version"):
+        return content["previous"]
+    raise ValueError("The saved campaign edition is unavailable. Keep this save for recovery.")
 
 
 def catalog(content: dict) -> dict:

@@ -68,6 +68,7 @@ export function Chapter(props: Props) {
   const rewards = unviewed + Number(Boolean(state.pending));
   const [section, setSection] = useState<Section>(() => rewards && !state.active ? "rewards" : "map");
   const [choice, setChoice] = useState<Choice>();
+  const [place, setPlace] = useState<{ step: number; id: string }>();
   const [acquired, setAcquired] = useState<string[]>([]);
   const [dismissed, setDismissed] = useState<string>();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -106,10 +107,10 @@ export function Chapter(props: Props) {
     heading.current?.focus();
   };
   const commander = catalog.cards[catalog.starters[state.starter].deck.commander];
-  return <div className="em-stack em-chapter">
+  return <div className="em-chapter" data-section={locked ? "locked" : section}>
     <div className="em-row em-chapter-title">
       <div className="em-stack">
-        <span className="em-kicker">Commander Campaign · Chapter I</span>
+        <span className="em-kicker">Chapter I</span>
         <h1 ref={heading} tabIndex={-1}>{catalog.chapter}</h1>
       </div>
       <div className="em-inline">
@@ -128,7 +129,9 @@ export function Chapter(props: Props) {
       {section === "map" && <>
         {state.last_result && dismissed !== state.last_result.id &&
           <Result catalog={catalog} result={state.last_result} onDismiss={() => setDismissed(state.last_result?.id)} />}
-        <Frontier {...controls} onEncounter={setChoice} go={go} />
+        <Frontier {...controls} onEncounter={setChoice} go={go}
+          location={place?.step === state.step ? place.id : undefined}
+          setLocation={id => setPlace({ step: state.step, id })} />
       </>}
       {section === "scout" && <Scout {...controls} onEncounter={setChoice} go={go} />}
       {section === "deck" && <Suspense fallback={<p role="status">Opening your deck…</p>}>

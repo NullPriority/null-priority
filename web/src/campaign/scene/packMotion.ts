@@ -2,7 +2,7 @@ import { pitch } from "../../tabletop/scene/boardLayout/projection.ts";
 
 /** Times are normalized to a single monotonic clock. Backgrounding and skips can jump to 1. */
 export type Speed = "full" | "fast" | "still";
-export type Flight = { id: string; start: number; duration: number };
+export type Flight = { id: string; start?: number; duration: number; fraction: number };
 export const landingMs = 685;
 
 export function openingMs(boss: boolean, speed: Speed) {
@@ -31,8 +31,13 @@ export function landing(t: number) {
 }
 
 /** Widen the hold on the featured print for a boss pack without changing the final fan. */
+function ramp(t: number, pivot: number) {
+  const d = t - pivot;
+  return d <= -.055 ? 0 : d >= .055 ? d : (d + .055) ** 2 / .22;
+}
+
 export function phases(t: number, boss: boolean) {
-  const move = boss ? .66 * range(t,0,.44) + .1 * range(t,.44,.72) + .24 * range(t,.72,1) : t;
+  const move = boss ? clamp(1.5*t - (8/7)*ramp(t,.44) + .5*ramp(t,.72)) : t;
   return {
     seal: ease(move, .006, .185),
     tear: ease(move, .035, .276),

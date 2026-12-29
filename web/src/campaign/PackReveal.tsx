@@ -1,13 +1,16 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
+import { preload } from "react-dom";
 import { interfaceSound } from "../tabletop/audio/interfaceSound";
 import { CardInspect, CardPrint, CardTags } from "./CardInspect";
+import { printUrl } from "./campaignPrint";
 import type { PackRevealProps } from "./presentation";
 import { SceneBoundary, useReducedMotion } from "./scene/SceneSupport";
 import { clamp, openingMs, type Flight, type Speed } from "./scene/packMotion";
 import "./PackReveal.css";
 
 export type { PackRevealProps, CampaignPack, CampaignCard } from "./presentation";
-const Wrapper = lazy(() => import("./scene/Wrapper"));
+const loadStage = () => import("./scene/Wrapper");
+const Wrapper = lazy(loadStage);
 const motionKey = "np.campaign.pack-motion";
 function readSpeed(): Speed {
   try {
@@ -15,6 +18,16 @@ function readSpeed(): Speed {
     if (saved === "fast" || saved === "still") return saved;
   } catch { /* Private windows can disable preference storage. */ }
   return "full";
+}
+
+// This module is part of the lazy campaign route. Fetch code during an idle turn,
+// without opening a context, loading a private reward or delaying the starter gallery.
+if (typeof window !== "undefined" && "requestIdleCallback" in window) {
+  window.requestIdleCallback(() => {
+    if (!document.hidden && readSpeed() !== "still" && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      void loadStage().catch(() => {}); // The actual mount has its own failure boundary.
+    }
+  }, {timeout:900});
 }
 
 export function PackReveal({ pack, onContinue, onEditDeck, busy = false, preview, replay, className }: PackRevealProps) {
@@ -39,6 +52,10 @@ export function PackReveal({ pack, onContinue, onEditDeck, busy = false, preview
   const motion = reduced ? "still" : speed;
   const flat = graphics === "flat" || motion === "still";
   const opening = !revealed && !!active;
+  for (const card of pack.cards) {
+    const url = printUrl(card);
+    if (url) preload(url, { as:"image" });
+  }
   const finish = useCallback(() => {
     setFinished(pack.id);
     setFlight(undefined);
@@ -60,12 +77,26 @@ export function PackReveal({ pack, onContinue, onEditDeck, busy = false, preview
   useEffect(() => {
     if (!active) return;
     if (flat || document.hidden) { finish(); return; }
+    if (active.start === undefined && graphics === "ready") {
+      const start = performance.now() - active.duration * active.fraction;
+      setFlight(current => current === active ? { ...current,start } : current);
+      return;
+    }
     const hidden = () => { if (document.hidden) finish(); };
     document.addEventListener("visibilitychange", hidden);
-    const timer = window.setTimeout(finish, Math.max(0, active.start + active.duration - performance.now()));
+    const start = active.start;
+    if (start === undefined) {
+      // A driver that never paints must not block the already-saved cards.
+      const limit = window.setTimeout(finish, 4800);
+      return () => {
+        window.clearTimeout(limit);
+        document.removeEventListener("visibilitychange",hidden);
+      };
+    }
+    const timer = window.setTimeout(finish, Math.max(0, start + active.duration - performance.now()));
     const cue = (at: number, sound: "deal" | "shuffle") => window.setTimeout(() => {
       if (!document.hidden) interfaceSound(sound);
-    }, Math.max(0, active.start + active.duration * at - performance.now()));
+    }, Math.max(0, start + active.duration * at - performance.now()));
     const tear = cue(.145,"shuffle");
     const deal = cue(pack.boss ? .33 : .488,"deal");
     return () => {
@@ -74,7 +105,7 @@ export function PackReveal({ pack, onContinue, onEditDeck, busy = false, preview
       window.clearTimeout(tear);
       window.clearTimeout(deal);
     };
-  }, [active, finish, flat, pack.boss]);
+  }, [active, finish, flat, graphics, pack.boss]);
 
   useEffect(() => {
     if (revealed && focusCards.current) {
@@ -95,7 +126,9 @@ export function PackReveal({ pack, onContinue, onEditDeck, busy = false, preview
     }
     const duration = openingMs(!!pack.boss, speed);
     setFinished(undefined);
-    setFlight({ id: pack.id, start: performance.now() - fraction * duration, duration });
+    // Starting the clock before the driver paints used to discard the seal and peel on cold loads.
+    const start = graphics === "ready" ? performance.now() - fraction * duration : undefined;
+    setFlight({ id:pack.id, start, duration, fraction });
   }
 
   function drag(event: PointerEvent<HTMLButtonElement>) {
@@ -113,6 +146,7 @@ export function PackReveal({ pack, onContinue, onEditDeck, busy = false, preview
     replay ? "Replay only. No additional cards or gold." : "These rewards are already saved.";
   return <section className={["ember-pack", className].filter(Boolean).join(" ")} aria-label={pack.title}
     data-pack-view={revealed ? "revealed" : opening ? "opening" : "sealed"}
+    data-playback={opening ? active?.start === undefined ? "preparing" : "playing" : undefined}
     data-renderer={flat ? "flat" : graphics} data-boss={pack.boss || undefined} data-theme={pack.theme}
     data-preview={preview || undefined} data-replay={replay || undefined} data-speed={motion}>
     <header>

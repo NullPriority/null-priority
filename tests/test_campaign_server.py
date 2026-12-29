@@ -18,7 +18,7 @@ from quorune.protocol import PROTOCOL_VERSION
 from scripts.local_ai_eval import offline
 from server import ServerSettings, create_app
 from server.local_ai import _local_seats
-from test_campaign_state import fixture_content
+from test_campaign_state import fixture_content, siege_content
 
 
 def playable_fixture():
@@ -321,6 +321,82 @@ class BrowserCampaignTests(TestCase):
             self.assertEqual(["Full", "Adapted"], [c.args[2]["name"] for c in check.await_args_list])
             store.assert_not_called()
         self.assertEqual({"starter": "original"}, current.state)
+
+    def test_mentor_and_second_alliance_survive_reconnect_and_review_failures(self):
+        from server import campaign_state as chapter
+        from server.campaign_service import CampaignService
+        from server.store_errors import StoreConflict
+
+        # Use a disposable guest save at the fifth milestone. All requests, revisions
+        # and persistence use the ordinary authenticated campaign route.
+        content = siege_content()
+        content["rules"] = playable_fixture()["rules"]
+        create = chapter.new_campaign
+
+        def late_save(*args):
+            state = create(*args)
+            for i in range(5):
+                lock = chapter.commit_encounter(state, content, state["choices"][0]["id"])
+                chapter.settle_encounter(state, content, lock["id"], f"lost-{i}", "loss")
+            return state
+
+        self.enterContext(patch.object(CampaignService, "load", return_value=(content, {}, "catalog")))
+        check = self.enterContext(patch("server.campaign_match.check", new_callable=AsyncMock))
+        with patch.object(chapter, "new_campaign", side_effect=late_save):
+            original = self.change(self.empty, "new", starter="host")
+        self.assertEqual(["guide", "warden"], original["state"]["mentor_choices"])
+        self.assertEqual(content["version"], original["state"]["content_version"])
+        check.reset_mock()
+        self.change(original, "mentor", starter="outsider", expected=422)
+        self.change(original, "mentor", starter="guide", collection={}, expected=422)
+        check.assert_not_awaited()
+        check.side_effect = StoreConflict("The kit needs review.")
+        self.change(original, "mentor", starter="guide", expected=409)
+        self.assertEqual(original, self.client.get(URL, headers=self.headers).json())
+        check.side_effect = None
+        check.reset_mock()
+        mentor = self.change(original, "mentor", starter="guide")
+        check.assert_awaited_once()
+        self.assertEqual(content["starters"]["guide"]["deck"], check.await_args.args[2])
+        self.assertEqual(("guide", []), (mentor["state"]["mentor"], mentor["state"]["mentor_choices"]))
+        self.assertEqual(original["revision"] + 1, mentor["revision"])
+        self.change(original, "mentor", starter="warden", expected=409)
+        self.change(mentor, "mentor", starter="warden", expected=422)
+        self.assertEqual(mentor, self.change(mentor, "lead", starter="guide"))
+
+        check.reset_mock()
+        first = self.change(mentor, "recruit", starter="tides", loadout="Siege")
+        builds = first["state"]["loadouts"]
+        self.assertEqual([builds[s]["deck"] for s in ("Field", "Siege")],
+                         [call.args[2] for call in check.await_args_list])
+        self.assertEqual(["forge"], first["state"]["alliance_choices"])
+        self.change(first, "recruit", starter="forge", loadout="Siege", expected=422)
+        back = self.change(first, "lead", starter="guide")
+        self.assertEqual(mentor["state"]["loadouts"], back["state"]["loadouts"])
+        self.assertTrue(back["state"]["bridges"]["forge"]["available"])
+
+        for failures in ([StoreConflict("Field rejected")], [None, StoreConflict("Siege rejected")]):
+            check.side_effect = failures
+            self.change(back, "recruit", starter="forge", loadout="Siege", expected=409)
+            self.assertEqual(back, self.client.get(URL, headers=self.headers).json())
+        check.reset_mock()
+        check.side_effect = [None, StoreConflict("Optional Siege rejected")]
+        second = self.change(back, "recruit", starter="forge", loadout="Field")
+        self.assertEqual(2, check.await_count)
+        self.assertEqual(["tides", "forge"], second["state"]["recruits"])
+        self.assertFalse(second["state"]["bridges"]["forge"]["available"])
+        self.assertEqual(first["state"]["bridges"]["tides"], second["state"]["bridges"]["tides"])
+        self.assertEqual(second["state"]["loadouts"]["Field"], second["state"]["loadouts"]["Siege"])
+        self.assertEqual(original["state"]["gold"], second["state"]["gold"])
+        self.assertNotIn("other_leaders", second["state"])
+        self.reconnect()
+        self.assertEqual(second, self.client.get(URL, headers=self.headers).json())
+        self.change(back, "recruit", starter="forge", expected=409)
+        check.side_effect = None
+        for previous in (first, original, mentor, second):
+            second = self.change(second, "lead", starter=previous["state"]["starter"])
+            for field in ("selected", "loadouts"):
+                self.assertEqual(previous["state"][field], second["state"][field])
 
     def test_failed_launch_preserves_frozen_spec_and_resumes_once(self):
         first = self.change(self.empty, "new", starter="host")

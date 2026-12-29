@@ -1,8 +1,12 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { join } from "node:path";
 import { freemem } from "node:os";
+import { writeFile } from "node:fs/promises";
 
 const shots = process.env.MTG_CAMPAIGN_SHOTS;
+if (process.env.MTG_PACK_GPU === "1") {
+  test.use({ launchOptions: { args:["--enable-gpu","--use-gl=angle","--use-angle=d3d11"] } });
+}
 const rewards = (page: Page) => page.getByRole("list", { name: "Cards in this pack" });
 const open = (page: Page) => page.getByRole("button", { name: "Open pack", exact: true });
 const advance = (page: Page) => page.getByRole("button", { name: "Continue", exact: true });
@@ -159,15 +163,17 @@ test("boss flight, skip, fast reveal and repeated receipts share a bounded rende
     const sample = await canvas.evaluate((node, first) => {
       if (node !== first) throw Error("A pack created a replacement context");
       const stats = (node as HTMLCanvasElement).dataset;
+      if (stats.adapter) return [Number(stats.images)];
       return [Number(stats.textures),Number(stats.geometries),Number(stats.programs)];
     }, original);
     samples.push(sample);
   }
-  for (let i=0; i<3; i++) {
+  for (let i=0; i<samples[0].length; i++) {
     expect(samples.at(-1)![i]).toBeGreaterThan(0);
     expect(samples.at(-1)![i]).toBeLessThanOrEqual(samples[2][i]+2);
   }
-  console.log("Boss pack",JSON.stringify(profile),"GPU textures, geometries, programs",JSON.stringify(samples));
+  console.log("Boss pack",JSON.stringify(profile),
+    samples[0].length===1 ? "CPU canvas image count" : "GPU textures, geometries, programs",JSON.stringify(samples));
   await page.getByRole("button",{name:"Toggle route"}).click();
   await expect(canvas).toHaveCount(0);
   await expect.poll(() => original!.evaluate(node => (node as HTMLCanvasElement).getContext("webgl2")?.isContextLost() ?? true)).toBe(true);
@@ -384,7 +390,8 @@ if (reel && !process.env.MTG_CAMPAIGN_REEL_FPS) {
 if (reel && process.env.MTG_CAMPAIGN_REEL_FPS) for (const boss of [false,true]) {
   test("record the public campaign " + (boss ? "boss" : "defense") + " preview", async ({ page }) => {
     test.setTimeout(600_000);
-    const fps = Number(process.env.MTG_CAMPAIGN_REEL_FPS ?? "24");
+    const fps = Number(process.env.MTG_CAMPAIGN_REEL_FPS ?? "50");
+    if (!Number.isInteger(fps) || fps < 12 || fps > 60) throw Error("Choose 12–60 fixed samples per second");
     const label = boss ? "boss" : "defense";
     const writes: string[] = [];
     page.on("request", request => {
@@ -424,6 +431,14 @@ if (reel && process.env.MTG_CAMPAIGN_REEL_FPS) for (const boss of [false,true]) 
     const cx = point.x+point.width/2, cy = point.y+point.height*.46;
     const lead = Math.round(1.1*fps);
     const frames = lead + Math.round(((boss ? 6.2 : 3.65)+1.37)*fps);
+    const samples: { index:number; at:number; tick:number; draw:number; state:string }[] = [];
+    const canvas = pack.locator("canvas");
+    const adapter = await canvas.evaluate(node => {
+      const gl=(node as HTMLCanvasElement).getContext("webgl2");
+      const info=gl?.getExtension("WEBGL_debug_renderer_info");
+      return gl?.getParameter(info?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER) ?? (node as HTMLCanvasElement).dataset.adapter;
+    });
+    console.log("Sampling",label,"at",fps,"fps",adapter);
     let last=0;
     let free = freemem();
     for (let i=0; i<frames; i++) {
@@ -432,12 +447,22 @@ if (reel && process.env.MTG_CAMPAIGN_REEL_FPS) for (const boss of [false,true]) 
       if (i <= lead) await page.mouse.move(cx+Math.sin(i/lead*Math.PI*1.97)*71,cy);
       if (i === lead) await page.mouse.click(cx,cy);
       const time = Math.round(1000*(i+1)/fps);
-      await page.clock.fastForward(time-last-17);
-      await page.clock.runFor(17);
+      await page.clock.fastForward(time-last);
       last = time;
+      const sample = await page.evaluate(() => {
+        const section = document.querySelector<HTMLElement>("[data-pack-view]")!;
+        const stage = section.querySelector("canvas")!;
+        return {tick:performance.now(),draw:Number(stage.dataset.frame),state:section.dataset.packView!};
+      });
+      samples.push({ index:i, at:time, ...sample });
       await page.screenshot({path:join(reel,label+"-"+String(i).padStart(4,"0")+".jpg"),
         type:"jpeg", quality:97, clip});
+      if (i%100===99) console.log("Sampled",label,i+1,"of",frames);
     }
+    await writeFile(join(reel,label+"-timing.json"),JSON.stringify({fps,adapter,samples}));
+    const moving = samples.filter(row=>row.state==="opening");
+    expect(new Set(moving.map(row=>row.draw)).size).toBe(moving.length);
+    expect(moving.length).toBeGreaterThan((boss ? 6 : 3.45)*fps);
     await expect(rewards(page).getByRole("button")).toHaveCount(5);
     const loaded = await rewards(page).locator("img").evaluateAll(images =>
       images.filter(image => (image as HTMLImageElement).naturalWidth > 0).length);

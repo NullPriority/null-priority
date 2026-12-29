@@ -98,8 +98,6 @@
 .ember-chart .ember-town[data-protected] { --ribbon: #9be7e3; }
 .ember-chart .ember-town[data-occupied] { --ribbon: #ff9b72; }
 .ember-town[data-occupied] .ember-town-ribbon { background: linear-gradient(#5a2930,#311c2a); }
-.ember-town[data-front] .ember-town-ribbon small::before,
-.ember-town[data-front] .ember-town-ribbon small::after { content: " ✦ "; }
 .ember-chart .ember-town[data-selected] .ember-town-ribbon,
 .ember-chart .ember-town:hover .ember-town-ribbon,
 .ember-chart .ember-town:focus-visible .ember-town-ribbon {
@@ -161,4 +159,44 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .ember-town-ribbon { transition: none; }
+}
+
+/* Labels track the projected world anchors. Include the miniature in each hit area. */
+.ember-chart .ember-town[data-risk] { --ribbon: #ffaf87; }
+.ember-chart .ember-town[data-expedition]:not([data-front]) { --ribbon: #badbf9; }
+.ember-chart .ember-town[data-liberated] { --ribbon: #9bf9da; }
+.ember-chart .ember-town-ribbon small { display: inline-flex; align-items: center; gap: .24rem; }
+.ember-atlas button:is(.ember-bastion,.ember-refuge)::before {
+  content: ""; position: absolute; inset: auto 0 72% 0; height: 13cqw; max-height: 12rem;
+}
+.ember-atlas button.ember-bastion::before { height: 12cqw; }
+.ember-atlas button:is(.ember-bastion,.ember-refuge) { align-content: start; gap: .2rem; }
+.ember-atlas button:is(.ember-bastion,.ember-refuge)[aria-pressed=true] { color: #ffe796; }
+.ember-atlas button:is(.ember-bastion,.ember-refuge)[aria-pressed=true] strong {
+  color: #ffda82; border-bottom: 1px solid #ecc27a;
+}
+.ember-atlas button.ember-caravan {
+  position: absolute; left: 50%; top: 48%; translate: -50% -46%;
+  width: 23%; height: 24%; min-height: 44px; display: grid; align-items: end; justify-items: center;
+  background: none; padding: 0; border: 0; font: 600 clamp(11px,1.75cqw,18px) var(--em-serif);
+  z-index: 1; color: #fff0c9;
+}
+.ember-atlas button.ember-caravan span {
+  padding: .24em .65em; border: 1px solid #bf9b62; border-radius: 3px;
+  background: #0e2832f0; box-shadow: 0 3px 9px #07121699;
+}
+.ember-atlas button.ember-caravan:is([aria-pressed=true],:hover,:focus-visible) span {
+  color: #21191b; border-color: #ffdaa3; background: linear-gradient(#ffedbb,#e0a856);
+}
+@container (max-width: 560px) {
+  .ember-atlas button:is(.ember-bastion,.ember-refuge)::before { height: 16cqw; }
+  .ember-atlas .ember-town-ribbon small { font-size: 9px; gap: .16rem; }
+  .ember-chart button.ember-town { width: 35%; }
+  .ember-chart .ember-town-ribbon { max-width: 100%; }
+  .ember-chart .ember-bastion > span { font-size: 8px; letter-spacing: .08em; }
+}
+@container (max-width: 385px) {
+  .ember-chart .ember-town-ribbon { font-size: 11.5px; padding-inline: .28rem; }
+  .ember-chart .ember-town-ribbon small svg { width: .62rem; height: .62rem; }
+  .ember-chart .ember-refuge span { display: none; }
 }
