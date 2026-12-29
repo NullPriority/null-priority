@@ -112,11 +112,12 @@ def per_player_query_life_program_dependencies(program):
                 or FrozenMap(program.event_condition) != CONTROLLER_ATTACK_CONDITION):
             raise ValueError("Direct-attacker life loss needs the controller's attack declaration batch")
     elif history:
+        from .opponent_life_lost_turn import CONTROLLER_END_STEP_CONDITION
         if ((program.event, program.active_zone) != ('step.begin', 'battlefield')
                 or not str(program.ability_id).startswith('trigger:')
                 or not isinstance(program.event_condition, Mapping)
-                or FrozenMap(program.event_condition) != _EACH_END_STEP):
-            raise ValueError('Actual turn life loss requires its untargeted each-end-step frame')
+                or FrozenMap(program.event_condition) not in (_EACH_END_STEP, CONTROLLER_END_STEP_CONDITION)):
+            raise ValueError('Actual turn life loss requires its untargeted end-step frame')
     elif poison and not poison_spell:
         if ((program.event, program.active_zone) != ('permanent.tap', 'battlefield')
                 or program.event_condition != {'field': 'card', 'op': 'eq', 'value': '$source.ref'}):

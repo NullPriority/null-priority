@@ -62,6 +62,10 @@ def _battlefield_departure_entry_phase_out(body):
 
 
 def _entry_target_effect(body, *, card_name):
+    from ..rules.controlled_attachment_batch import controlled_attachment_set_entry_result
+
+    if (attachment_set := controlled_attachment_set_entry_result(body, event_phrase="enters")) is not None:
+        return attachment_set
     if " ".join(body.casefold().split()) == "you may tap it. if you do, proliferate.":
         from ..rules.optional_entry_tap_proliferate import INSTRUCTION
 

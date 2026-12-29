@@ -461,7 +461,10 @@ def fixed_bolster_node_capabilities(
         set(effect) != {"op", "player", "amount"}
         or effect.get("op") != "fixed_bolster"
         or effect.get("player") != "$controller"
-        or not _positive_int(effect.get("amount"))
+        or not (
+            _positive_int(effect.get("amount"))
+            or effect.get("amount") == "differently_named_artifact_tokens"
+        )
     ):
         return ()
     return ("counter.producer.bolster",)

@@ -196,4 +196,13 @@ def prepare_post_binding_stack_effect(
         return True, None
     if ENTRY_RETURN_PAYMENT_VERSION_FIELD in raw_effect:
         effect = bind_checked_entry_return_payment(host, scoped_item, raw_effect, effect)
+    from ..rules.animate_land_source_power import (
+        FIELD as ANIMATE_LAND_POWER_FIELD,
+        bind_animate_land_source_power,
+    )
+    if ANIMATE_LAND_POWER_FIELD in raw_effect:
+        try:
+            effect = bind_animate_land_source_power(host, scoped_item, effect)
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     return False, effect

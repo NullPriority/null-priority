@@ -289,6 +289,7 @@ _FIELD_CHARACTERISTIC_DISPATCH: tuple[tuple[str, str, str | None, str], ...] = (
     ("..rules.target_artifact_animation", "FIELD", "..rules.target_artifact_animation", "apply_target_artifact_animation"),
     ("..rules.p2_sa_12", "FORM_FIELD", "..rules.p2_sa_12", "apply_entry_form"),
     ("..rules.source_subtype_progression", "PROGRESSION_FIELD", None, "apply_source_subtype_progression"),
+    ("..rules.animate_land_source_power", "FIELD", "..rules.animate_land_source_power", "apply_animate_land_source_power"),
 )
 
 _VERSION_CHARACTERISTIC_DISPATCH = (

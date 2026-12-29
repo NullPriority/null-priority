@@ -285,6 +285,14 @@ def _independent_cohort_result_capabilities(effects, target_schema, mechanics, c
         _LAZY_IMPORTS__INDEPENDENT_COHORT_RESULT_CAPABILITIES = (COMBAT_SUBTYPE_MECHANIC, combat_subtype_capabilities, FIRST_MAIN_COPY_FIELD, first_main_copy_capabilities, OPPONENT_TOTAL_SCOPES, opponent_total_capabilities, SPHINX_MILL_FIELD, sphinx_mill_capabilities)
     (COMBAT_SUBTYPE_MECHANIC, combat_subtype_capabilities, FIRST_MAIN_COPY_FIELD, first_main_copy_capabilities, OPPONENT_TOTAL_SCOPES, opponent_total_capabilities, SPHINX_MILL_FIELD, sphinx_mill_capabilities) = _LAZY_IMPORTS__INDEPENDENT_COHORT_RESULT_CAPABILITIES
 
+    from .animate_land_source_power import (
+        FIELD as ANIMATE_LAND_FIELD,
+        animate_land_source_power_node_capabilities,
+    )
+    if any(ANIMATE_LAND_FIELD in effect for effect in effects):
+        return animate_land_source_power_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
     if any(isinstance(effect.get("followup"), MappingABC) and SPHINX_MILL_FIELD in effect["followup"]
            for effect in effects):
         owner = sphinx_mill_capabilities

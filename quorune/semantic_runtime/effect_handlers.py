@@ -505,11 +505,16 @@ def _domain_capabilities(operation):
         return ("stack.counter.opponent_abilities",)
     if operation == "bounce_power_counters":
         return (
+            "choice.controller.bounce_creature_lki_power_counters",
             "permanent.return.owner_hand",
             "counter.producer.fixed_effect",
             "counter.placement.quantity_replacement",
             "zone.change.destination_replacement",
         )
+    if operation == "exile_donate_source":
+        from ..rules.exile_donate_source import DEPENDENCIES as EXILE_DONATE_SOURCE_DEPS
+
+        return EXILE_DONATE_SOURCE_DEPS
     if operation == "return_uncast_random_hand_exile":
         from ..rules.random_hand_exile_cast import DEPENDENCIES
 

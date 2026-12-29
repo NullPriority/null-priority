@@ -142,6 +142,8 @@ def _collect_entry_and_death_source_information(
     result.update(capture_mirko_lki_power(host, source, program, source_characteristics))
     result.update(capture_taggerdy_lki_power(host, source, program, source_characteristics))
     result.update(capture_nacatl_copy_snapshot(host, source, program, source_characteristics))
+    from .animate_land_source_power import capture_animate_land_source_lki
+    result.update(capture_animate_land_source_lki(host, source, program, source_characteristics))
     result.update(source_equipment_trigger_context(program, source, event))
     result.update(original_entry_counter_source_power(program, source))
     result.update(linked_graveyard_mana_source_context(source, program, event))

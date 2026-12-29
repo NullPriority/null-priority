@@ -183,6 +183,9 @@ def _bound_trigger_combat_and_end_step_result(binding, body, *, card_name, effec
         return transform, True
     if combat_subtype := combat_source_power_subtype_result(binding, body, card_name=card_name):
         return combat_subtype
+    from .animate_land_source_power_templates import animate_land_source_power_trigger_template
+    if animated_land := animate_land_source_power_trigger_template(binding, body, card_name=card_name):
+        return animated_land
     return None
 
 

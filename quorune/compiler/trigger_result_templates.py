@@ -252,10 +252,12 @@ def binding_effect_template(
     from .per_player_query_life import (
         each_end_step_opponent_turn_life_loss_result, source_attack_opponent_subtype_absence_life_result,
     )
+    from .opponent_life_lost_turn_templates import opponent_life_lost_turn_result
     loss = (each_end_step_opponent_turn_life_loss_result(binding, body)
+            or opponent_life_lost_turn_result(binding, body)
             or source_attack_opponent_subtype_absence_life_result(binding, body))
     if loss is not None:
-        return loss, False
+        return loss if isinstance(loss, tuple) and len(loss) == 2 else (loss, False)
     from .event_player_target_results import event_player_target_result
     defending_target=event_player_target_result(binding,body,card_name=card_name,compile_result=lambda text: binding_effect_template(
         binding,text,card_name=card_name,effect_template=effect_template,_allow_payment=_allow_payment,

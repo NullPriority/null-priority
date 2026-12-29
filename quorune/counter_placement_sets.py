@@ -333,6 +333,9 @@ def scalar_counter_set_program_dependencies(program):
     from .rules.combat_source_power_subtype import runtime_dependencies
     if required := runtime_dependencies(program):
         return required
+    from .rules.animate_land_source_power import animate_land_source_power_runtime_dependencies
+    if required := animate_land_source_power_runtime_dependencies(program):
+        return required
     from .rules.source_death_legendary_counters import source_death_legendary_counter_program_dependencies
     from .rules.optional_life_counters import exact_life_counter_limit_program
     from .rules.trigger_limits import LIFE_GAIN_COUNTER_SET_LIMIT_VERSION, trigger_limit_capabilities

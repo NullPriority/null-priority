@@ -216,8 +216,19 @@ class PerPlayerQueryLifeCompilerTests(unittest.TestCase):
         self.assertEqual(expected, Spec.from_dict(effect['amount']))
         self.assertEqual(expected.to_dict(), effect['amount'])
         self.assertEqual('lose_life_each_opponent', effect['op'])
+        your_end_step = compile_text(text.replace('each end step', 'your end step'))
+        self.assertEqual('exact', your_end_step.status)
+        self.assertEqual(
+            'fixed-typed-effect-step-trigger-v1',
+            your_end_step.faces[0].nodes[0].template_id,
+        )
+        self.assertEqual(
+            {'all': [{'field': 'player', 'op': 'eq', 'value': '$source.controller'},
+                     {'field': 'step', 'op': 'eq', 'value': 'end_step'}]},
+            your_end_step.faces[0].nodes[0].event_condition,
+        )
         for oracle in (
-            text.replace('each end step', 'your end step'), text.replace('this turn', 'last turn'),
+            text.replace('this turn', 'last turn'),
             text.replace('each opponent', 'each player'), text.replace('they lost', 'you lost'),
             text.replace('each opponent', 'target opponent'), text.replace('each opponent', 'if you control a creature, each opponent'),
             text.replace(' (Damage causes loss of life.)', ' You draw a card.'),

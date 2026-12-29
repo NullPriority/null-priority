@@ -112,6 +112,7 @@ EFFECT_FAMILY_CONTRACTS = (
             {
                 "control_next_turn",
                 "bounce_power_counters",
+                "exile_donate_source",
                 "counter_opponent_abilities",
                 "counter_or_destroy_blue",
                 "counter_stack",

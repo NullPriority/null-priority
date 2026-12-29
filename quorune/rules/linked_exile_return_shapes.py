@@ -1028,7 +1028,13 @@ def _linked_exile_pair_capabilities(effects, target_schema, mechanics):
                 return (LINKED_EXILE_RETURN_CAPABILITY, "target.revalidate_resolution")
     except (TypeError, ValueError):
         return ()
+    revalidate = (
+        ("target.revalidate_resolution",)
+        if target_schema is not None and target_schema.get("controller_seat") is not None
+        else ()
+    )
     return tuple(sorted({LINKED_EXILE_RETURN_CAPABILITY,
+        *revalidate,
         *((LINKED_TRANSFORMED_RETURN_CAPABILITY,) if spec.transformed else ()),
         *((CONDITIONAL_EXILE_CAPABILITY,) if spec.timing=='source_departure' else ()),
         *(capability for keyword in spec.keywords for capability in FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES[keyword])}))

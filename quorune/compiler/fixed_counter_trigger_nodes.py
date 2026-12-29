@@ -1201,6 +1201,28 @@ def _extra_trigger_closure(*, binding, effects, target_schema, mechanics, truste
         }}
         if bpc_caps else set()
     )
+    from ..rules.exile_donate_source import (
+        MECHANIC as EXILE_DONATE_SOURCE_MECHANIC,
+        exile_donate_source_node_capabilities,
+    )
+    if eds_caps := exile_donate_source_node_capabilities(effects, target_schema):
+        eds_mechs = frozenset(trusted_mechanics) | {
+            m for m in mechanics if m in {
+                EXILE_DONATE_SOURCE_MECHANIC,
+                "cr-608-resolving-spells-and-abilities",
+            }
+        }
+        return eds_caps, eds_mechs
+    from ..rules.animate_land_source_power import (
+        MECHANIC as ANIMATE_LAND_POWER_MECHANIC,
+        animate_land_source_power_node_capabilities,
+    )
+    if ANIMATE_LAND_POWER_MECHANIC in mechanics and (
+        al_caps := animate_land_source_power_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+    ):
+        return al_caps, frozenset(trusted_mechanics) | {ANIMATE_LAND_POWER_MECHANIC}
     extra_mechs = (
         frozenset(trusted_mechanics) | tfu_mechs | bpc_mechs
         | ({TARGET_EACH_KIND_INCREMENT_MECHANIC} if each_kind_caps else set())

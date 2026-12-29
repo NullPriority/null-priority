@@ -827,6 +827,16 @@ def _temporary_characteristic_resolution_template(
         source_card_types=tuple(source_card_types), source_name=card_name)
     if protection_choice is not None:
         return protection_choice
+    from .untap_protection_choice_templates import untap_source_protection_choice_template
+
+    untap_protection_choice = untap_source_protection_choice_template(
+        text,
+        source_is_permanent=source_is_permanent,
+        source_card_types=tuple(source_card_types),
+        source_name=card_name,
+    )
+    if untap_protection_choice is not None:
+        return untap_protection_choice
     fixed_protection = source_fixed_protection_template(text, source_is_permanent=source_is_permanent,
         source_card_types=tuple(source_card_types), source_name=card_name)
     if fixed_protection is not None:

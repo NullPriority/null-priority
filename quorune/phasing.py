@@ -261,6 +261,8 @@ def _commit_phasing(host, transitions, *, tapped_returns=frozenset(), untap_plan
     pin_host_station_departures(host, outgoing, error_type=ValueError)
     pin_targeting_source_departures(host, outgoing, error_type=ValueError, phase_out=True)
     pin_scalar_characteristic_departures(host, outgoing, error_type=ValueError, phase_out=True)
+    from .rules.animate_land_source_power import pin_animate_land_source_departures
+    pin_animate_land_source_departures(host, outgoing, error_type=ValueError)
     pin_creature_power_damage_departures(host, outgoing, error_type=ValueError, phase_out=True)
     pin_stack_damage_departures(host, outgoing, error_type=ValueError, phase_out=True)
     pin_copy_characteristic_departures(host, outgoing, error_type=ValueError, phase_out=True)

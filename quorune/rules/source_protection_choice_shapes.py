@@ -93,6 +93,12 @@ def _fixed_borg_creation_dependencies(effect, mechanics):
 
 
 def source_protection_choice_capabilities(*, effects, target_schema, mechanic_ids):
+    from ..compiler.untap_protection_choice_templates import untap_source_protection_choice_capabilities
+
+    if untap_deps := untap_source_protection_choice_capabilities(
+        effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+    ):
+        return untap_deps
     for field in PROTECTION_COLOR_FIELDS:
         if contains_nested_key(effects, field):
             with_tokens = field == ARTIFACT_CREATURE_PROTECTION_FIELD

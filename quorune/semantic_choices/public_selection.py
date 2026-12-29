@@ -403,6 +403,10 @@ class PublicObjectChoiceHandler:
         if BOUNCE_POWER_COUNTERS_FIELD in effect:
             from ..rules.bounce_power_counters import complete_bounce_power_counters
             return complete_bounce_power_counters(continuation, response, query)
+        from ..rules.exile_donate_source import FIELD as EXILE_DONATE_SOURCE_FIELD
+        if EXILE_DONATE_SOURCE_FIELD in effect:
+            from ..rules.exile_donate_source import complete_exile_donate_source
+            return complete_exile_donate_source(continuation, response, query)
         if SPARE_PERMANENT_FIELD in effect:
             return _complete_spared_permanent(continuation, response, query)
         if uses_announced_linked_exile_copy(effect):
@@ -516,6 +520,12 @@ def _prepare_special_public_choice(
         from ..rules.bounce_power_counters import prepare_bounce_power_counters
 
         return prepare_bounce_power_counters(effect, context)
+    from ..rules.exile_donate_source import FIELD as EXILE_DONATE_SOURCE_FIELD
+
+    if EXILE_DONATE_SOURCE_FIELD in effect:
+        from ..rules.exile_donate_source import prepare_exile_donate_source
+
+        return prepare_exile_donate_source(effect, context)
     if SPARE_PERMANENT_FIELD in effect:
         return _prepare_spared_permanent(effect, context)
     if uses_announced_linked_exile_copy(effect):

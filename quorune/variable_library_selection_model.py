@@ -21,6 +21,7 @@ COMBAT_DAMAGE_CREATURE_LAND_VERSION = 6
 KICKED_LAND_COUNT_SELECTION_VERSION = 7
 COMBAT_DAMAGE_SUBTYPE_CREATURE_ENTRY_VERSION = 8
 PRIVATE_DAMAGE_WINDOW_TO_HAND_VERSION = 9
+COMBAT_DAMAGE_REVEAL_ARTIFACT_VERSION = 10
 DEVOTION_LIBRARY_WIN_CAPABILITY = "library.select.devotion_top_then_win"
 DEVOTION_LIBRARY_WIN_TEMPLATE = "devotion-library-top-then-win-v1"
 _FIELDS = {'op','schema_version','player','look_count','public_reveal','selected_reveal',
@@ -279,6 +280,9 @@ def validate_variable_library_selection(effect,*,resolved=False):
     if uses_combat_damage_creature_land_selection(effect):
         _validate_combat_damage_creature_land_selection(effect, resolved=resolved)
         return
+    if uses_combat_damage_reveal_artifact(effect):
+        _validate_combat_damage_reveal_artifact(effect, resolved=resolved)
+        return
     if uses_combat_damage_subtype_entry(effect):
         validate_combat_damage_subtype_entry(effect, resolved=resolved)
         return
@@ -340,6 +344,12 @@ def fixed_selection_for_resolved_count(effect):
         from .library_battlefield_model import revealed_creature_and_land_entry_effect
 
         return revealed_creature_and_land_entry_effect(count, player=effect["player"])
+    if uses_combat_damage_reveal_artifact(effect):
+        result = {key: deepcopy(value) for key, value in effect.items() if key != "schema_version"}
+        result["op"] = "fixed_library_selection"
+        result["minimum"] = min(result["minimum"], count)
+        result["maximum"] = min(result["maximum"], count)
+        return result
     if uses_combat_damage_subtype_entry(effect):
         return _fixed_combat_damage_subtype_entry(effect, count)
     if uses_devotion_library_win(effect):
@@ -389,6 +399,10 @@ def variable_library_selection_payload_dependencies(value):
 
         fixed = library_battlefield_payload_dependencies(revealed_creature_and_land_entry_effect(2))
         return tuple(dict.fromkeys((*exact, *fixed, SCALAR_AMOUNT_CAPABILITY)))
+    if uses_combat_damage_reveal_artifact(value):
+        from .scalar_effect_amount_model import SCALAR_AMOUNT_CAPABILITY
+
+        return (*exact, SCALAR_AMOUNT_CAPABILITY)
     if uses_combat_damage_subtype_entry(value):
         from .library_battlefield_model import library_battlefield_payload_dependencies
         from .scalar_effect_amount_model import SCALAR_AMOUNT_CAPABILITY
@@ -481,3 +495,47 @@ def _validate_combat_damage_creature_land_selection(effect, *, resolved):
             or value.get("public_reveal") is not True or value.get("selected_reveal") is not False
             or value.get("entry_tapped") is not False or value != expected):
         raise ValueError("Combat damage selection requires its exact committed amount and public entry partition")
+
+
+def uses_combat_damage_reveal_artifact(effect):
+    return isinstance(effect, Mapping) and (
+        effect.get("op"), effect.get("schema_version")
+    ) == (VARIABLE_LIBRARY_SELECTION_OPERATION, COMBAT_DAMAGE_REVEAL_ARTIFACT_VERSION)
+
+
+def combat_damage_reveal_artifact_effect(count=None, *, player="$controller"):
+    from .object_predicate import ObjectQuerySpec
+    from .scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
+
+    query = ObjectQuerySpec(zones=("library",), types_all=("artifact",))
+    return {
+        "op": VARIABLE_LIBRARY_SELECTION_OPERATION,
+        "schema_version": COMBAT_DAMAGE_REVEAL_ARTIFACT_VERSION,
+        "player": player,
+        "look_count": ScalarEffectAmountSpec(ScalarAmountOrigin.EVENT_AMOUNT).to_dict() if count is None else count,
+        "public_reveal": True,
+        "selected_reveal": True,
+        "selection_policy": "up_to_matching",
+        "minimum": 1,
+        "maximum": 1,
+        "predicate_groups": [[query.to_dict()]],
+        "remainder_destination": "graveyard",
+        "remainder_order": "chosen",
+    }
+
+
+def _validate_combat_damage_reveal_artifact(effect, *, resolved):
+    from .replacement.immutable import thaw_value
+
+    value = thaw_value(effect)
+    player, count = value.get("player"), value.get("look_count")
+    measured = type(count) is int
+    expected = combat_damage_reveal_artifact_effect(count if measured else None, player=player)
+    if (type(player) is not str or not player or player.strip() != player
+            or resolved and (not measured or player.startswith("$"))
+            or not resolved and player != "$controller"
+            or measured and count < 0
+            or any(type(value.get(field)) is not int for field in ("schema_version", "minimum", "maximum"))
+            or value.get("public_reveal") is not True or value.get("selected_reveal") is not True
+            or value != expected):
+        raise ValueError("Combat damage artifact reveal requires its exact committed amount and public partition")

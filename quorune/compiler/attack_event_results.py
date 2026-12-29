@@ -309,6 +309,9 @@ def qualified_attack_characteristic_result(binding, body, *, effect_template, ca
         if binding.event_condition == {"field": "card", "op": "eq", "value": "$source.ref"}:
             if result := _source_attacking_set(body):
                 return result, False
+            from .conditional_exile_templates import optional_attack_exile_until_leaves_result
+            if result := optional_attack_exile_until_leaves_result(binding, body, card_name=card_name):
+                return result
         flying_match = re.fullmatch(
             r"Other attacking creatures you control with flying get "
             r"(?P<power>[+-][0-9]+)/(?P<toughness>[+-][0-9]+) until end of turn\.?",

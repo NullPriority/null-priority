@@ -30,7 +30,9 @@ def combat_damage_creature_land_selection_template(binding, body):
     from ..rules.event_player_targets import is_source_combat_damage_player_binding
     from ..scalar_effect_amount_model import SCALAR_AMOUNT_MECHANIC
     from ..variable_library_selection_model import (
-        combat_damage_creature_land_selection_effect, combat_damage_subtype_entry_effect,
+        combat_damage_creature_land_selection_effect,
+        combat_damage_reveal_artifact_effect,
+        combat_damage_subtype_entry_effect,
     )
     from ..creature_subtypes import canonical_creature_subtype
 
@@ -44,6 +46,14 @@ def combat_damage_creature_land_selection_template(binding, body):
         "put the rest on the bottom in a random order."
     ):
         template, effect = "combat-damage-revealed-creature-land-v1", combat_damage_creature_land_selection_effect()
+    elif material == (
+        "you may reveal that many cards from the top of your library. "
+        "put an artifact card revealed this way into your hand and the rest into your graveyard."
+    ):
+        template, effect = (
+            "combat-damage-optional-reveal-artifact-hand-graveyard-v1",
+            combat_damage_reveal_artifact_effect(),
+        )
     else:
         match = re.fullmatch(
             r"reveal that many cards from the top of your library\. "

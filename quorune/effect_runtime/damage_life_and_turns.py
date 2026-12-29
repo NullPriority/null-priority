@@ -1369,6 +1369,14 @@ HANDLERS = {
         source_object_id=effect.get('source_object_id'),
         source_logical_object_id=effect.get('source_logical_object_id'), reason=reason,
     ),
+    'exile_donate_source': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.exile_donate_source', fromlist=('resolve_exile_donate_source',),
+    ).resolve_exile_donate_source(
+        host, effect, actor=actor, accept=effect.get('accept'),
+        target_ref=effect.get('target_ref'), target_schema=effect.get('target_schema'),
+        source_object_id=effect.get('source_object_id'),
+        source_logical_object_id=effect.get('source_logical_object_id'), reason=reason,
+    ),
     'control_next_turn': _apply_control_next_turn,
     'counter_opponent_abilities': lambda host, effect, *, actor, operation, reason: __import__(
         'quorune.rules.opponent_ability_sweep', fromlist=('apply_counter_opponent_abilities',),
