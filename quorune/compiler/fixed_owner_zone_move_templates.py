@@ -607,14 +607,20 @@ def fixed_owner_zone_move_effect_template(
     source_is_permanent: bool | None,
     source_attachment_relation: AttachmentReferenceKind | None,
 ) -> FixedOwnerZoneMoveTemplate | None:
-    if source_is_permanent is False and re.fullmatch(
-        r"Choose target artifact or enchantment[.] Its owner shuffles it into their library[.]",
-        " ".join(text.split()), re.IGNORECASE,
+    shuffle_subject = None
+    if source_is_permanent is True:
+        shuffle_subject = "creature or planeswalker an opponent controls"
+    elif source_is_permanent is False:
+        shuffle_subject = "artifact or enchantment"
+    if shuffle_subject and " ".join(text.casefold().split()) == (
+        f"choose target {shuffle_subject}. its owner shuffles it into their library."
     ):
+        schema = _battlefield_owner_zone_target_schema(shuffle_subject)
+        if schema is None:
+            return None
         return FixedOwnerZoneMoveTemplate(
             reference=FixedOwnerZoneMoveReference.TARGET, destination="library", shuffle=True,
-            subject_id="battlefield-artifact-or-enchantment",
-            target_schema=_battlefield_owner_zone_target_schema("artifact or enchantment"),
+            subject_id="battlefield-" + shuffle_subject.replace(" ", "-"), target_schema=schema,
         )
     return (
         _mixed_ordinal_library_move(text, source_is_permanent=source_is_permanent)
