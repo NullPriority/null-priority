@@ -511,13 +511,14 @@ class ControlledEntryHistoryTests(InheritedNativeFixture, unittest.TestCase):
 
         for name, subject, card_type, amount, event in (
             ("Wandering Troubadour", "a land", "land", 1, "step.begin"),
-            ("Park Heights Pegasus", "two or more creatures", "creature", 2, "damage.dealt"),
+            ("Park Heights Pegasus", "two or more creatures", "creature", 2, "damage.dealt.self"),
         ):
             with self.subTest(source=name):
                 card = self.db.lookup(name, fuzzy=False)
                 ir = self.assert_shared_capability_required(card.oracle_id, PUBLIC_HISTORY_QUERY_CAPABILITY)
                 self.assertEqual((), ir.material_residuals)
-                trigger, = (n for n in ir.faces[0].nodes if n.event == event)
+                trigger, = (n for n in ir.faces[0].nodes if n.kind == "triggered_ability")
+                self.assertEqual(event, trigger.event)
                 self.assertEqual(card.oracle_text.splitlines()[-1], card.oracle_text[trigger.span.start:trigger.span.end])
                 phrase = f"you had {subject} enter the battlefield under your control this turn"
                 condition = fixed_public_state_condition(phrase, source_name=name)
