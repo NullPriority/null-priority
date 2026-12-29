@@ -660,7 +660,19 @@ class ConditionalFightTimingTests(InheritedNativeFixture, unittest.TestCase):
                     self.finish(game, private)
 
     def test_creature_you_do_not_control_includes_a_teammates_creature(self):
+        import json
+        from common import packet_without_decision_capability
+
         game, own, ally, private = self._fight(7011440, "Savage Punch", teams=True)
         self.assertEqual(("A", "B"), (own.controller, ally.controller))
         self.assertEqual((2, 2), (own.marked_damage, ally.marked_damage))
-        self.finish(game, private)
+        for session in (game, self.replay(game, load=True)):
+            for principal, field in (("pilot:C", "hand"), ("pilot:D", "known_hand"),
+                                     ("pilot:A", None), ("pilot:B", None), ("spectator", None)):
+                packet = packet_without_decision_capability(session.packet(principal, full=True))
+                owner = packet["state"]["players"]["C"]
+                self.assertEqual({field} if field else set(), {"hand", "known_hand"} & owner.keys(), principal)
+                if field:
+                    self.assertIn(private.ref, {card["id"] for card in owner[field]}, principal)
+                else:
+                    self.assertNotIn(private.ref, json.dumps(packet), principal)
