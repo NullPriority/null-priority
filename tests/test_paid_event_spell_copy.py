@@ -240,15 +240,32 @@ class PermanentPaidEventCopyTests(fixtures.InheritedNativeFixture, unittest.Test
                 binding, _ = register_card(self.db, self.registry, name)
                 self.assertTrue(binding["strict_capability_ready"], binding)
                 self.assertEqual("capability_closed", binding["trust_basis"])
+                sentence = "copy that spell. You may choose new targets for the copy."
+                joined = "copy that spell and you may choose new targets for the copy."
+                before, after = (sentence, joined) if sentence in trigger else (joined, sentence)
+                self.assertIn(before, trigger)
+                alternate = replace(card, oracle_text=card.oracle_text.replace(before, after))
+                equivalent = compile_oracle_card(
+                    alternate, capability_registry=self.registry, capability_profile="commander_review",
+                )
+                self.assertEqual("exact", equivalent.status, equivalent.material_residuals)
+                self.assertEqual((), equivalent.material_residuals)
+                sibling, = (n for n in equivalent.faces[0].nodes if n.event == "spell.cast")
+                self.assertEqual(trigger.replace(before, after), alternate.oracle_text[sibling.span.start:sibling.span.end])
+                self.assertEqual(node.event_condition, sibling.event_condition)
+                self.assertIsNone(sibling.target_schema)
+                self.assertEqual(node.effects, sibling.effects)
+                self.assertEqual(set(node.capability_dependencies), set(sibling.capability_dependencies))
                 body = trigger.split(", ", 1)[1]
                 self.assertIsNone(fixed_effect_payment_template(body, compile_effect=self.fail, source_is_permanent=True))
                 for malformed in (
                     trigger.replace("Whenever you cast an instant or sorcery spell", "Whenever this creature attacks"),
                     trigger.replace("that spell", "each spell"), trigger + " Draw a card.",
-                    trigger.replace("you may choose new targets for the copy", "you may draw a card"),
+                    trigger.replace("choose new targets for the copy", "draw a card"),
                     trigger.replace("three untapped creatures", "X untapped creatures").replace(
                         "sacrifice an artifact", "sacrifice an artifact and pay {1}"),
                 ):
+                    self.assertNotEqual(trigger, malformed)
                     self.assertNotEqual("exact", compile_oracle_card(
                         query_record(malformed), capability_registry=self.registry,
                     ).status, malformed)
