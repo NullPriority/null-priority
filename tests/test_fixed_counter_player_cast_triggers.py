@@ -4042,7 +4042,13 @@ class TwoColorCastCharacteristicsTests(InheritedNativeFixture, unittest.TestCase
             self.assertIsNone(self.resolve(game))
         self.check_source(game, source, (5, 6), "flying")
         for index, spell in enumerate(casts):
-            self.cast_for(game, "A", spell)
+            self.priority(game, "A")
+            offer = self.action(game, "A", spell)
+            color = ("G", "U")[index]
+            price, = [row for row in offer["cost_options"] if row["requirements"].get(color) == 1]
+            scenario.accepted_action(self, game.act, "pilot:A", {
+                "action_id": offer["id"], "cost_option": price["id"], "pay": "auto",
+            })
             self.assertEqual(1, self.trigger_count(game, source))
             self.assertIsNone(self.resolve(game))
             self.check_source(game, source, (7, 9), "flying", "trample")
