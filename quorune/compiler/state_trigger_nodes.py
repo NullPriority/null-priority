@@ -176,10 +176,16 @@ def public_state_trigger_node(*,node_id,line,material_line,span,card_name,type_l
         spec = PublicStateTriggerSpec(condition, schema_version=version, opponent_power_at_least=opponent_power)
     except ValueError:
         return None
+    runtime_coverage = (
+        ("intervening_condition",)
+        if version in (OPPONENT_CREATURE_POWER_VERSION, ANY_PLAYER_EMPTY_HAND_VERSION)
+        else ()
+    )
     return build_gated_triggered_node(
         node_id=node_id, line=line, span=span, dependencies=state_trigger_capabilities(spec),
         capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
         event=STATE_TRIGGER_EVENT,
         reason='Public-state trigger lacks its trusted observation or source result owner',
         template_id=template, effects=(effect,), event_condition=spec.event_condition(), mechanics=mechanics,
+        runtime_coverage=runtime_coverage,
     )

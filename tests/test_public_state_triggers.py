@@ -1106,3 +1106,114 @@ class LatentEnchantmentStateTriggerNativeTests(actions.InheritedNativeFixture, u
         self.assertEqual(before, authoritative_state_hash(game.state))
         replayed = game.state.cards[source.object_id]
         self.assertEqual(({"creature"}, {"crocodile"}), game.engine._effective_type_parts(replayed)[:2])
+
+    @staticmethod
+    def _strip_enchantment(engine, source):
+        from quorune.continuous_effect_model import (
+            ContinuousEffect,
+            ContinuousEffectDuration,
+            ContinuousEffectOrigin,
+            ContinuousObjectIdentity,
+            ContinuousOperation,
+            Layer,
+        )
+        from quorune.object_predicate import ObjectQuerySpec
+
+        card = engine.state.cards[source.object_id]
+        engine.state.continuous_effect_clock += 1
+        engine.state.continuous_effects.append(
+            ContinuousEffect(
+                effect_id=f"test:strip-enchantment:{source.object_id}:{engine.state.continuous_effect_clock}",
+                source_id=source.object_id,
+                layer=Layer.TYPE,
+                sublayer="4",
+                timestamp=engine.state.continuous_effect_clock,
+                operations=(ContinuousOperation("set_types", ("Artifact",), field="types"),),
+                origin=ContinuousEffectOrigin.RESOLUTION,
+                duration=ContinuousEffectDuration.ZONE_OBJECT,
+                applies=ObjectQuerySpec(zones=("battlefield",)),
+                locked_objects=(ContinuousObjectIdentity(card.object_id, card.logical_object_id),),
+            )
+        )
+
+    def test_hidden_predators_cr6034_rechecks_enchantment_on_resolution(self):
+        # Negative: loses enchantment type while trigger is on the stack -> removed on resolution.
+        game = self.session(926103)
+        engine = game.engine
+        source = self.add(engine, "Hidden Predators")
+        self.assert_closed(game, source)
+        self.prepare(game)
+        self.add(engine, "Test Power 4 Creature", seat="B", ref="opp-power-4-neg")
+        engine.state.pending_decision = None
+        engine.turn_priority.grant_priority("A")
+        engine.pump()
+        self.assertEqual(1, self.trigger_count(game, source))
+        self._strip_enchantment(engine, source)
+        self.assertEqual(({"artifact"}, set()), engine._effective_type_parts(game.state.cards[source.object_id])[:2])
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(any(
+            event.code == "stack.trigger.removed"
+            and event.details.get("reason") == "intervening_condition_false"
+            for event in game.state.events
+        ))
+        self.assertEqual(({"artifact"}, set()), engine._effective_type_parts(game.state.cards[source.object_id])[:2])
+
+        # Positive: stays an enchantment even after opponent's 4/4 leaves -> still animates on resolution.
+        game = self.session(926104)
+        engine = game.engine
+        source = self.add(engine, "Hidden Predators")
+        self.assert_closed(game, source)
+        self.prepare(game)
+        opp_four = self.add(engine, "Test Power 4 Creature", seat="B", ref="opp-power-4-pos")
+        engine.state.pending_decision = None
+        engine.turn_priority.grant_priority("A")
+        engine.pump()
+        self.assertEqual(1, self.trigger_count(game, source))
+        engine.move_card(opp_four.object_id, "graveyard", log=False)
+        self.assertIsNone(self.resolve(game))
+        animated = game.state.cards[source.object_id]
+        self.assertEqual(({"creature"}, {"beast"}), engine._effective_type_parts(animated)[:2])
+        self.assertEqual((4, 4), (engine._numeric_stat(source.object_id, "power"),
+                                  engine._numeric_stat(source.object_id, "toughness")))
+
+    def test_veiled_crocodile_cr6034_rechecks_enchantment_on_resolution(self):
+        # Negative: loses enchantment type while trigger is on the stack -> removed on resolution.
+        game = self.session(926105)
+        engine = game.engine
+        source = self.add(engine, "Veiled Crocodile")
+        self.assert_closed(game, source)
+        self.prepare(game)
+        for oid in list(game.state.players["B"].zones["hand"]):
+            engine.move_card(oid, "library", log=False)
+        engine.state.pending_decision = None
+        engine.turn_priority.grant_priority("A")
+        engine.pump()
+        self.assertEqual(1, self.trigger_count(game, source))
+        self._strip_enchantment(engine, source)
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(any(
+            event.code == "stack.trigger.removed"
+            and event.details.get("reason") == "intervening_condition_false"
+            for event in game.state.events
+        ))
+        self.assertEqual(({"artifact"}, set()), engine._effective_type_parts(game.state.cards[source.object_id])[:2])
+
+        # Positive: stays an enchantment even after opponent B gets a card back -> still animates on resolution.
+        game = self.session(926106)
+        engine = game.engine
+        source = self.add(engine, "Veiled Crocodile")
+        self.assert_closed(game, source)
+        self.prepare(game)
+        moved = list(game.state.players["B"].zones["hand"])
+        for oid in moved:
+            engine.move_card(oid, "library", log=False)
+        engine.state.pending_decision = None
+        engine.turn_priority.grant_priority("A")
+        engine.pump()
+        self.assertEqual(1, self.trigger_count(game, source))
+        engine.move_card(moved[0], "hand", log=False)
+        self.assertIsNone(self.resolve(game))
+        animated = game.state.cards[source.object_id]
+        self.assertEqual(({"creature"}, {"crocodile"}), engine._effective_type_parts(animated)[:2])
+        self.assertEqual((4, 4), (engine._numeric_stat(source.object_id, "power"),
+                                  engine._numeric_stat(source.object_id, "toughness")))

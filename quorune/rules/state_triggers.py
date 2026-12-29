@@ -52,7 +52,14 @@ def state_trigger_capabilities(spec):
 
 
 def state_trigger_runtime_dependencies(program):
-    marked=isinstance(program.event_condition,Mapping) and program.event_condition.get('field')==STATE_TRIGGER_FIELD
+    condition = program.event_condition
+    marked = isinstance(condition, Mapping) and (
+        condition.get('field') == STATE_TRIGGER_FIELD
+        or (
+            isinstance(condition.get('all'), (list, tuple))
+            and any(isinstance(clause, Mapping) and clause.get('field') == STATE_TRIGGER_FIELD for clause in condition['all'])
+        )
+    )
     if program.event!=STATE_TRIGGER_EVENT:
         if marked:raise ValueError('State subscription requires its state event')
         return ()
@@ -147,7 +154,7 @@ def state_trigger_available(host,source,program,trigger_batch=None):
 
 
 def state_trigger_context(source,program):
-    return {STATE_TRIGGER_IDENTITY:source.logical_object_id,'source_logical_object_id':source.logical_object_id} if program.event==STATE_TRIGGER_EVENT else {}
+    return {STATE_TRIGGER_FIELD:True,STATE_TRIGGER_IDENTITY:source.logical_object_id,'source_logical_object_id':source.logical_object_id} if program.event==STATE_TRIGGER_EVENT else {}
 
 
 def has_public_state_trigger_subscribers(host) -> bool:

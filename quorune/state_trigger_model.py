@@ -28,6 +28,20 @@ def any_player_empty_hand_condition() -> FixedPublicStateConditionSpec:
     return FixedPublicStateConditionSpec(K.ANY_PLAYER_HAND_COUNT_AT_MOST, amount=0)
 
 
+def latent_enchantment_intervening_condition() -> dict:
+    from .continuous_conditions import FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD
+    return {
+        "field": FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD,
+        "op": "truthy",
+        "value": True,
+        "condition": FixedPublicStateConditionSpec(
+            K.SOURCE_MATCHES_QUERY,
+            schema_version=2,
+            predicate=ObjectQuerySpec(zones=("battlefield",), types_all=("enchantment",)),
+        ).to_dict(),
+    }
+
+
 def page_threshold():
     return FixedPublicStateConditionSpec(K.SOURCE_COUNTER_AT_LEAST, amount=4, counter_name="page")
 
@@ -164,10 +178,21 @@ class PublicStateTriggerSpec:
         return cls(FixedPublicStateConditionSpec.from_dict(value['condition']),value['schema_version'])
 
     def event_condition(self):
-        return {'field':STATE_TRIGGER_FIELD,'op':'truthy','value':True,'state_trigger':self.to_dict()}
+        base = {'field':STATE_TRIGGER_FIELD,'op':'truthy','value':True,'state_trigger':self.to_dict()}
+        if self.schema_version in (OPPONENT_CREATURE_POWER_VERSION, ANY_PLAYER_EMPTY_HAND_VERSION):
+            return {'all': [base, latent_enchantment_intervening_condition()]}
+        return base
 
     @classmethod
     def from_condition(cls,value):
+        if isinstance(value, Mapping) and set(value) == {'all'}:
+            clauses = value['all']
+            if (isinstance(clauses, (list, tuple)) and len(clauses) == 2
+                    and clauses[1] == latent_enchantment_intervening_condition()):
+                spec = cls.from_condition(clauses[0])
+                if spec.schema_version in (OPPONENT_CREATURE_POWER_VERSION, ANY_PLAYER_EMPTY_HAND_VERSION):
+                    return spec
+            raise ValueError('State trigger requires its exact public subscription')
         if (not isinstance(value,Mapping) or set(value)!={'field','op','value','state_trigger'}
                 or value['field']!=STATE_TRIGGER_FIELD or value['op']!='truthy' or value['value'] is not True):
             raise ValueError('State trigger requires its exact public subscription')

@@ -72,6 +72,7 @@ class StateTriggerModelTests(unittest.TestCase):
             ANY_PLAYER_EMPTY_HAND_VERSION,
             OPPONENT_CREATURE_POWER_VERSION,
             any_player_empty_hand_condition,
+            latent_enchantment_intervening_condition,
         )
 
         power_spec = PublicStateTriggerSpec(
@@ -85,7 +86,15 @@ class StateTriggerModelTests(unittest.TestCase):
         )
         for s in (power_spec, empty_spec):
             self.assertEqual(s, PublicStateTriggerSpec.from_dict(s.to_dict()))
-            self.assertEqual(s, PublicStateTriggerSpec.from_condition(s.event_condition()))
+            cond = s.event_condition()
+            self.assertEqual({"all"}, set(cond))
+            self.assertEqual(latent_enchantment_intervening_condition(), cond["all"][1])
+            self.assertEqual(s, PublicStateTriggerSpec.from_condition(cond))
+            # Tampered intervening-if wrapper must fail closed.
+            with self.assertRaises(ValueError):
+                PublicStateTriggerSpec.from_condition({"all": [cond["all"][0], {"field": "wrong", "op": "truthy", "value": True}]})
+            with self.assertRaises(ValueError):
+                PublicStateTriggerSpec.from_condition({"all": [cond["all"][0]]})
         self.assertEqual(
             {"schema_version": OPPONENT_CREATURE_POWER_VERSION, "opponent_power_at_least": 4},
             power_spec.to_dict(),
