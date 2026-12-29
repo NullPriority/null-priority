@@ -264,7 +264,11 @@ def binding_aware_optional_mana_payment_template(
 
     payment = fixed_optional_mana_payment_template(text, compile_effect=compile_body)
     if payment is None:
-        from .fixed_effect_payment_templates import fixed_effect_payment_template
+        from .fixed_effect_payment_templates import bound_cast_copy_payment, fixed_effect_payment_template
+        if source_is_permanent is True:
+            copy = bound_cast_copy_payment(text, compile_effect=compile_body)
+            if copy is not None:
+                return copy, requires_current_ability
         compiled = fixed_effect_payment_template(
             text, compile_effect=compile_body, source_is_permanent=source_is_permanent,
         )

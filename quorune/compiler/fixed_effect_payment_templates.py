@@ -245,6 +245,38 @@ def fixed_effect_payment_template(
         from .source_self_effect_templates import pin_source_result_incarnation
 
         template, effects, schema, mechanics = pin_source_result_incarnation((template, effects, schema, mechanics))
+    return _fixed_payment_result(cost, (template, effects, schema, mechanics),
+                                 declined=declined, mandatory_artifact=artifact is not None)
+
+
+def bound_cast_copy_payment(text: str, *, compile_effect: Callable[[str], Compiled]) -> Compiled | None:
+    """Retargeting belongs to the bound spell copy, never a second optional result."""
+    match = _PAYMENT.fullmatch(text.strip())
+    if match is None or not re.fullmatch(
+        r"copy that spell(?:\. | and )you may choose new targets for the copy\.", match["body"], re.I,
+    ):
+        return None
+    from .fixed_numbers import FIXED_COUNT_PATTERN
+
+    if not re.fullmatch(
+        rf"tap (?:an|{FIXED_COUNT_PATTERN}) untapped creatures? you control|sacrifice an artifact",
+        match["cost"], re.I,
+    ):
+        return None
+    cost = fixed_effect_payment_spec(match["cost"])
+    if cost is None or (cost.kind, cost.schema_version) not in {("tap", 3), ("sacrifice", 2)}:
+        return None
+    from ..event_spell_copy_model import EVENT_SPELL_COPY_MECHANIC, event_spell_copy_effect
+
+    result = compile_effect("Copy that spell. You may choose new targets for the copy.")
+    if result[1:] != ((event_spell_copy_effect(),), None, (EVENT_SPELL_COPY_MECHANIC,)):
+        return None
+    return _fixed_payment_result(cost, result)
+
+
+def _fixed_payment_result(cost: FixedEffectPaymentSpec, result: Compiled, *,
+                          declined: bool = False, mandatory_artifact: bool = False) -> Compiled | None:
+    template, effects, schema, mechanics = result
     if template is None or not 1<=len(effects)<=4 or not mechanics or any(
         effect.get('op') in {'offer_optional_effect',OPTIONAL_MANA_PAYMENT_OPERATION} for effect in effects
     ) or FIXED_EFFECT_PAYMENT_MECHANIC in mechanics:return None
@@ -258,7 +290,7 @@ def fixed_effect_payment_template(
     if declined:
         value["declined_effects"] = deepcopy(list(effects))
     if cost.kind=='mana':value['cost']=dict(cost.requirements)
-    if artifact is not None:
+    if mandatory_artifact:
         try:
             mandatory_artifact_sacrifice_result_parts(value)
         except (TypeError, ValueError):
