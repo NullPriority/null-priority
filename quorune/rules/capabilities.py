@@ -975,6 +975,22 @@ def capability_dependencies_for_node(
     if any(uses_paired_token_creators(effect) for effect in effects):
         return paired_token_node_capabilities(effects, target_schema, cost_schema)
 
+    if (
+        cost_schema is None
+        and target_schema is not None
+        and len(effects) == 2
+        and effects[0].get("op") == "destroy"
+        and effects[1].get("op") == "damage_fixed_set"
+    ):
+        first = capability_dependencies_for_node(
+            effects=(effects[0],), target_schema=target_schema, mechanic_ids=mechanic_values,
+        )
+        second = capability_dependencies_for_node(
+            effects=(effects[1],), target_schema=None, mechanic_ids=mechanic_values,
+        )
+        if first and second:
+            return tuple(sorted({*first, *second}))
+
     all_operations = _nested_effect_operations(effects)
     if (shape_context := _query.public_query_amount_shape_context(effects, mechanics,target_schema=target_schema)) is None: return ()
     shape_effects, shape_mechanics = shape_context

@@ -184,7 +184,7 @@ def public_replacement_result_is_fixed(effects, mechanic_ids):
         return True
     values=tuple({key:value for key,value in effect.items() if key!='source'}
         if effect.get('op')=='place_counters' and effect.get('source')=='$source' else effect for effect in effects)
-    return cast_fact_result_is_fixed(values,mechanic_ids,allow_targeted_damage_source=True)
+    return cast_fact_result_is_fixed(values,mechanic_ids,allow_targeted_damage_source=True,allow_fixed_damage_source=True)
 
 
 def public_source_replacement_result_is_fixed(effects,mechanic_ids,*,source_binding='$source'):
