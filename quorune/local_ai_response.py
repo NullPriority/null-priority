@@ -1,6 +1,7 @@
 """Score visible emergencies, finishes and combat tricks before ordinary development."""
 from __future__ import annotations
 
+from .local_ai_clock import wide_finish
 from .local_ai_dynamics import DESTROY, EXILE, LIFT, body_value, source, targets
 from .local_ai_features import description
 from .local_ai_forecast import visible_ops
@@ -132,6 +133,10 @@ def tactical_value(board, candidate, ops):
         paid = sum(number(board.cards.get(ref, {}).get("mv")) for ref in refs) * facts["pay_mana_value"]
         if paid >= life:
             return -90., "Avoid lethal life loss on resolution"
+        if ("reanimate" in ops and len(refs) == 1 and not board.stack
+                and len(board.players) == 2 and all(board.future_damage[s] < life - paid for s in board.players if s != board.seat)
+                and wide_finish(board, board.cards.get(refs[0], {}))):
+            return 55., "Bring back enough attackers to get past the visible blockers"
         recovery = max((body_value(board.cards.get(r, {})) +
                         payoff_value(board, board.cards.get(r, {}), spent=card.get("id"))
                         for r in refs), default=0)

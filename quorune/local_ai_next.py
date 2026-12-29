@@ -15,7 +15,7 @@ from .local_ai_turn import Evaluation
 class NextPilot(LocalPilot):
     """Retain the Strategist form handlers, retry memory and priority machinery."""
 
-    implementation_id = "local-navigator-v18"
+    implementation_id = "local-navigator-v20"
 
     def __init__(self, *, cancelled=lambda: False, milliseconds=150, max_expansions=4096,
                  beam_width=12, use_model=True, look_ahead=True, native=True):

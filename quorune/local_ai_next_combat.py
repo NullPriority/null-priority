@@ -6,6 +6,7 @@ seat's own offer can ever be submitted. No future random outcome is sampled.
 from __future__ import annotations
 
 from collections import defaultdict
+from dataclasses import replace
 from itertools import combinations, product
 from math import prod
 
@@ -202,12 +203,37 @@ class Combat:
             self.return_risk[key] = exposure(self, guards, defeated, gone)
         return self.return_risk[key]
 
+    def _fragile_defense(self, plan, gone, damage):
+        """An undefended clock can be safer than relying on that same creature as the only guard."""
+        if len(self.enemies) != 1 or damage <= 0:
+            return False
+        enemy = self.enemies[0]
+        remaining = self.b.players[enemy]["life"] - damage
+        if remaining <= 0:
+            return False
+        for ref in plan:
+            unit = self.base_units[ref]
+            if (ref in gone or unit.hit < remaining or "vigilance" in unit.abilities
+                    or "infect" in unit.abilities or not unit.can_block):
+                continue
+            # Include creatures that might untap. Do not depend on a one-use
+            # protection grant, a pump from this attack or an imagined draw.
+            if any(guard.ref not in gone and intercept(replace(guard, tapped=False), unit)
+                   for guard in self.by_seat[enemy]):
+                continue
+            if not self.budget.expand():
+                return False
+            if self.counterattack({}, set(), (ref,))[0] >= self.b.me["life"]:
+                return True
+        return False
+
     def attack_value(self, plan):
         self._declare(plan)
         harm = 0.
         healed = 0
         dead, gone = set(), set()
         follow_up = False
+        damage = 0
         covered = self.cover_attackers(plan)
         for s in self.enemies:
             refs = [r for r, target in plan.items() if target == s]
@@ -237,9 +263,14 @@ class Combat:
         elif follow_up:
             harm += 26
         elif exposed and margin <= 3 and not dead:
-            # Keep room for a trick or one more attacker if the race is not close.
             fastest = min((self.b.players[s]["life"] for s in self.enemies), default=20)
-            if fastest > self.b.future_damage[self.home]:
+            if len(self.enemies) == 1:
+                fastest -= damage
+            if self._fragile_defense(plan, gone, damage):
+                # Both lines lose to a missing guard. Prefer collecting the
+                # damage and life now, while keeping a smaller safety margin.
+                harm -= (4 - margin) * 2
+            elif fastest > self.b.future_damage[self.home]:
                 harm -= (4 - margin) * 6
             elif plan and any(self.b.players[s].get("hand_n", 0) > 0 for s in self.enemies):
                 # Stress the line without assuming the identity of a hidden

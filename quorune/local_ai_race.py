@@ -74,6 +74,27 @@ def next_attack(board, *, excluded=frozenset(), new_guard=None):
     return worst
 
 
+def covers_return(board, gear, ref):
+    """An otherwise idle equip can open the only safe block next turn."""
+    if (len(board.players) != 2 or board.stack or board.turn.get("active") != board.seat
+            or board.turn.get("phase") not in ("precombat_main", "postcombat_main")
+            or "Equipment" not in gear.get("t", "") or gear.get("at") == ref
+            or any(len(group) > 16 for group in board.boards.values())
+            or not next_attack(board)[0]):
+        return False
+    enemy = next(s for s in board.players if s != board.seat)
+    own = board.boards[board.seat]
+    guards = []
+    for unit in own:
+        if "p" not in unit or unit.get("tap"):
+            continue
+        if unit["id"] in (ref, gear.get("at")):
+            unit = _grant(unit, gear, board.lands, own, detach=unit["id"] != ref)
+        if number(unit.get("q")) > number(unit.get("dmg")):
+            guards.append(unit)
+    return not _repriced_attack(board, enemy, guards, frozenset())[0]
+
+
 def preserve_life(board, candidate, card, refs, ops, life_change=0):
     """Use an available answer before ordinary development would strand it."""
     if (len(board.players) != 2 or board.stack or board.turn.get("active") != board.seat
@@ -88,6 +109,16 @@ def preserve_life(board, candidate, card, refs, ops, life_change=0):
     if (candidate.action.get("cost_summary") or {}).get("tap"):
         excluded.add(card.get("id"))
     victim = False
+    hit = number(ops.get("damage_fixed_set"))
+    if hit > 0 and ops.get("_creature_sweep"):
+        for seat, group in board.boards.items():
+            if seat == board.seat and ops.get("_opponents_only"):
+                continue
+            for unit in group:
+                if ("p" in unit and hit >= number(unit.get("q")) - number(unit.get("dmg"))
+                        and not keywords(unit).intersection({"indestructible", "protection"})):
+                    excluded.add(unit["id"])
+                    victim |= seat != board.seat
     if (DESTROY | EXILE | LIFT | {"restrict_attached", "creature_power_damage", "damage"}).intersection(ops):
         for ref in refs:
             target = board.cards.get(ref, {})

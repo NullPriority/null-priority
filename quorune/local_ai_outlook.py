@@ -6,6 +6,8 @@ rebuilt from the next engine offer by the combat solver.
 from __future__ import annotations
 
 from .local_ai_dynamics import DESTROY, EXILE, LIFT
+from .local_ai_features import description
+from .local_ai_forecast import visible_ops
 from .local_ai_intent import facts
 from .local_ai_exchange import Unit, exchange, intercept
 from .local_ai_observation import keywords, number, power
@@ -105,6 +107,20 @@ def _commander_clock(board, seat, units, guards):
     return clock
 
 
+def risky_arrival(board, toughness):
+    """Do not promise a surviving body through an ambiguous entry-damage trigger."""
+    harm = 0
+    for seat, group in board.boards.items():
+        for permanent in group:
+            for step, note in permanent.get("forecast", {}).items():
+                if note.get("silences_creature_events") or note.get("silences_entry"):
+                    return False
+                if (note.get("trigger") == "creature.enter" and not note.get("targets_players")
+                        and not (note.get("controller_event") and seat != board.seat)):
+                    harm += number(permanent.get("effects", {}).get(step, {}).get("damage"))
+    return 0 < toughness <= harm
+
+
 def _cast_without(board, candidate):
     gone = set(candidate.choices.get("cost_cards", ())) | set(candidate.choices.get("sacrifice_cards", ()))
     cost = candidate.action.get("cost_summary") or {}
@@ -125,6 +141,24 @@ def _defend(board, candidate, refs, ops, life_change):
     guards = _cast_without(board, candidate)
     if len(units) > 15 or len(guards) > 15:
         return None
+    if board.stack:
+        # Only one opposing combat trick, aimed at one declared attacker.
+        # Re-evaluate the remaining attack with the trick still in flight.
+        top = board.stack[0]
+        if len(board.stack) != 1 or len(top.get("targets", ())) != 1:
+            return None
+        ref = top["targets"][0]
+        if attacked.get(ref) != board.seat or top.get("ctl") != board.controller.get(ref):
+            return None
+        trick = board.cards.get(top["id"], {})
+        info = description(trick)
+        amount = number(visible_ops(trick).get("modify_stats_until_end_of_turn"))
+        granted = info.get("granted")
+        if amount <= 0 and granted not in ("double strike", "first strike", "trample", "infect"):
+            return None
+        units = [{**u, "p": number(u.get("p")) + amount, "q": number(u.get("q")) + number(info.get("toughness"), amount),
+                  "k": keywords(u).union((granted,) if granted else ())}
+                 if u["id"] == ref else u for u in units]
     assigned = board.combat.get("blk", {}) if board.turn.get("step") == "declare_blockers" else None
     if not _hits(board, board.seat, units, guards, assigned=assigned)[0]:
         return None
@@ -137,10 +171,26 @@ def _defend(board, candidate, refs, ops, life_change):
 
 def combat_change(board, candidate, card, refs, ops, info, life_change=0):
     """Compare before/after attack coverage when a target or cost changes a lane."""
-    if not refs or board.stack:
-        return None
     if board.turn.get("active") != board.seat:
-        return _defend(board, candidate, refs, ops, life_change)
+        return _defend(board, candidate, refs, ops, life_change) if refs else None
+    if board.stack:
+        return None
+    if (candidate.kind == "cast" and "haste" in keywords(card) and _ready(card)
+            and board.turn.get("phase") == "precombat_main" and len(board.players) == 2
+            and not any(f.get("enters_tapped") for f in facts(card))
+            and ("indestructible" in keywords(card) or not risky_arrival(board, number(card.get("q"))))):
+        rival = next(s for s in board.players if s != board.seat)
+        # A mana creature used for the spell cannot attack as well.
+        used = set(board.mana_sources)
+        for field in ("convoke_cards", "improvise_cards", "tap_cost_cards"):
+            used.update(candidate.choices.get(field, ()))
+        allies = [u for u in _cast_without(board, candidate) if _ready(u) and u["id"] not in used]
+        guards = [g for g in board.boards[rival] if "p" in g and not g.get("tap")]
+        if (max(len(allies), len(guards)) <= 10 and not _hits(board, rival, allies, guards)[0]
+                and _hits(board, rival, [*allies, card], guards)[0]):
+            return 301., "Use haste to end the game before the return attack"
+    if not refs:
+        return None
     step = board.turn.get("step")
     if board.turn.get("phase") == "postcombat_main" or step in ("end_step", "combat_damage", "end_combat"):
         return None

@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from .local_ai_resources import resource_view
 from .local_ai_event_links import event_links
 from .local_ai_gameplan import counter_windows, program_signals
+from .local_ai_disruption import entry_answer
 from .local_ai_observation import SeatHistory, enrich_observation as _base_enrich
 from .rules.effect_shape_walkers import nested_effects
 
@@ -294,6 +295,8 @@ def _scalars(effects):
 def _read(program):
     data = _scalars(program.effects)
     event_links(program, data)
+    if answer := entry_answer(program):
+        data["entry_answer"] = answer
     if signals := program_signals(program):
         data["plan_signals"] = signals
     schema = program.target_schema or {}

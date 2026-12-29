@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from .local_ai_budget import resources
 from .local_ai_combinations import _price
+from .local_ai_disruption import entry_window
 from .local_ai_forecast import visible_ops
 from .local_ai_gameplan import signals as _roles, tags
 from .local_ai_observation import number
@@ -117,6 +118,8 @@ def objective(board, candidate, card, refs, ops):
     signals = _roles(card)
     if signals & {"empty_win", "name_exile", "repeated_exile"}:
         return _library_line(board, candidate, card, signals)
+    if choice := entry_window(board, card):
+        return choice
     if "blink" in signals and "linked_exile_return" in ops and len(refs) == 1 and board.controller.get(refs[0]) == board.seat:
         ally = board.cards.get(refs[0], {})
         if ally.get("tok"):

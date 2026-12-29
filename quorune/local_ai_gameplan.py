@@ -33,7 +33,7 @@ def program_signals(program):
             if isinstance(spec, Mapping) and spec.get("timing") in (
                     "immediate", "next_end_step", "owner_next_end_step", "next_combat"):
                 tags.add("blink")
-        if op == "create_token":
+        if op == "create_token" and effect.get("controller") == "$controller":
             token = effect.get("characteristics") or {}
             if isinstance(token, Mapping):
                 types = str(token.get("type_line") or "").casefold().split()
@@ -142,6 +142,10 @@ def tags(card):
         result.add("spell_payoff")
     for info in card.get("forecast", {}).values():
         result.update(info.get("plan_signals", ()))
+        if info.get("compensation") and not info.get("tokens"):
+            result.discard("tokens")
+        if info.get("entry_answer"):
+            result.add("answer")
         for field, role in (("sacrifice_outlet", "outlet"), ("return_price", "repeat"),
                             ("can_protect", "protect"), ("noncreature_cost", "restriction"),
                             ("damage_multiplier", "burn_payoff"), ("free_attach", "gear_payoff"),

@@ -7,13 +7,14 @@ from __future__ import annotations
 
 from .local_ai_budget import resources
 from .local_ai_combinations import _price, burn
+from .local_ai_damage import shield
 from .local_ai_dynamics import source, targets
 from .local_ai_exchange import Unit, intercept
 from .local_ai_features import description
 from .local_ai_forecast import visible_ops
 from .local_ai_intent import mana_source, matches
 from .local_ai_observation import keywords, number, power
-from .local_ai_outlook import _hits, _ready
+from .local_ai_outlook import _hits, _ready, risky_arrival
 
 
 def _direct(card, engines, available):
@@ -32,6 +33,45 @@ def _arrive(card):
     return sum(number(card.get("effects", {}).get(key, {}).get("damage"))
                for key, rule in card.get("forecast", {}).items()
                if rule.get("trigger") == "permanent.enter.self" and rule.get("targets_players"))
+
+
+def batch(card):
+    """Fixed creature tokens on resolution or on this permanent's own entry."""
+    for key, rule in card.get("forecast", {}).items():
+        if (key == "spell:front" or rule.get("trigger") == "permanent.enter.self") and (
+                number(rule.get("tokens")) > 0 and "creature" in rule.get("token_types", ())):
+            return rule
+    return {}
+
+
+def wide_finish(board, card, *, silenced=False):
+    """Conservative pressure from a single cohort, assuming every rival body blocks."""
+    wave = batch(card)
+    if (not wave or len(board.players) != 2 or (silenced and wave.get("trigger"))
+            or any(len(group) > 16 for group in board.boards.values())):
+        return False
+    rival = next(s for s in board.players if s != board.seat)
+    q = number(wave.get("token_toughness"))
+    p = number(wave.get("token_power"))
+    if min(p, q) <= 0 or "defender" in wave.get("token_keywords", ()):
+        return False
+    if not silenced and risky_arrival(board, q):
+        return False
+    for group in board.boards.values():
+        for unit in group:
+            for note in unit.get("forecast", {}).values():
+                trigger = note.get("trigger")
+                if trigger == "combat.declaration":
+                    return False
+                if wave.get("trigger") and (note.get("silences_creature_events") or note.get("silences_entry")):
+                    return False
+    guards = [u for u in board.boards[rival] if "p" in u]
+    gain = sum(power(u) for u in guards if "lifelink" in keywords(u))
+    attacks = [p] * min(8, number(wave["tokens"]))
+    if "p" in card and "defender" not in keywords(card):
+        attacks.append(power(card))
+    free = sorted(attacks)[:max(0, len(attacks) - len(guards))]
+    return sum(hit >> shield(board, rival) for hit in free) >= board.players[rival]["life"] + gain
 
 
 def _damage(board, rival, attackers, guards):
@@ -87,10 +127,14 @@ class Pressure:
             card = source(self.board, action)
             if refs and any(r != self.rival for r in refs):
                 return 0., ""
+            if wide_finish(self.board, card, silenced=silenced):
+                return 55., "Develop more attackers than the visible blockers can cover"
             if "p" not in card and refs:
                 immediate += max(0, number(action.effects.get("damage")))
                 immediate += max(0, number(action.effects.get("lose_life")))
             if "p" in card and not silenced:
+                if "indestructible" not in keywords(card) and risky_arrival(self.board, number(card.get("q"))):
+                    return 0., ""
                 immediate += _arrive(card)
             if card in added:
                 engine.append(card)

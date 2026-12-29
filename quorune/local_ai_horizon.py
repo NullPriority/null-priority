@@ -8,7 +8,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .local_ai_budget import resources
-from .local_ai_clock import Pressure
+from .local_ai_clock import Pressure, batch
+from .local_ai_damage import shield
 from .local_ai_combinations import _price as printed_price, burn
 from .local_ai_dynamics import DESTROY, EXILE, LIFT, source
 from .local_ai_features import description
@@ -63,16 +64,18 @@ def _event_value(engine, partner, silenced):
     for key, note in engine.get("forecast", {}).items():
         if note.get("self_only") or note.get("controller_event") is False:
             continue
+        copies = 1
         if note.get("own_cast"):
             if not matches(note, partner):
                 continue
-        elif (note.get("trigger") != "creature.enter" or silenced or
-              "Creature" not in partner.get("t", "")):
+        elif note.get("trigger") == "creature.enter" and not silenced:
+            copies = int("Creature" in partner.get("t", "")) + number(batch(partner).get("tokens"))
+        else:
             continue
         ops = engine.get("effects", {}).get(key, {})
-        gain += 5 * number(ops.get("draw")) + 4 * ("create_token" in ops)
-        gain += 3 * ("place_counters" in ops) + 3 * number(ops.get("damage_each_opponent"))
-        gain += 1.5 * number(note.get("controller_life"))
+        gain += copies * (5 * number(ops.get("draw")) + 4 * ("create_token" in ops)
+                          + 3 * ("place_counters" in ops) + 3 * number(ops.get("damage_each_opponent"))
+                          + 1.5 * number(note.get("controller_life")))
     return min(14., gain)
 
 
@@ -147,7 +150,17 @@ class Horizon:
             ready = c["id"] in self.board.castable
             rewards = [(self._reward(engine, c), engine["id"]) for engine in engines
                        if not ready or engine["id"] in fresh]
-            total = sum(gain for gain, _ in rewards)
+            total = min(12., sum(gain for gain, _ in rewards)) * .58
+            if total and self.race and self.race.safe and not self.silenced and (wave := batch(c)):
+                prevention = shield(self.board, self.race.rival)
+                per_entry = sum(
+                    number(e.get("effects", {}).get(k, {}).get("damage_each_opponent")) >> prevention
+                    for e in engines if not ready or e["id"] in fresh
+                    for k, rule in e.get("forecast", {}).items()
+                    if rule.get("trigger") == "creature.enter" and rule.get("controller_event") and not rule.get("self_only")
+                )
+                if per_entry * number(wave["tokens"]) >= self.race.life:
+                    total += 55.
             if not total or total <= best:
                 continue
             price = printed_price(c)
@@ -155,16 +168,21 @@ class Horizon:
                 price["GENERIC"] = max(0, price["GENERIC"] + self.tax)
             if self.funds.can_untap_into(price, spent, added):
                 best, pair = total, (max(rewards)[1], c["id"])
-        return min(12., best) * .58, pair
+        return best, pair
 
     def _engine_line(self, plan, spent):
         engines = [c for c in self.engines if c["id"] not in spent]
         added, immediate = [], 0.
+        self.ordered_trigger = False
         for play in plan:
             if play.candidate.kind != "cast":
                 continue
             card = source(self.board, play.candidate)
-            immediate += sum(self._reward(engine, card) for engine in engines)
+            for engine in engines:
+                benefit = self._reward(engine, card)
+                if benefit and engine in added:
+                    self.ordered_trigger = True
+                immediate += benefit
             if any(t in card.get("t", "") for t in ("Artifact", "Creature", "Enchantment", "Planeswalker")):
                 added.append(card)
                 if self._engine(card):
@@ -215,7 +233,8 @@ class Horizon:
         if defense > 0:
             purpose = "Leave an answer available for the return attack"
         elif immediate:
-            purpose = "Put the payoff in play before the spell that triggers it"
+            purpose = ("Put the payoff in play before the spell that triggers it" if self.ordered_trigger
+                       else "Use an ability already in play")
         elif pair:
             purpose = "Set up a matching spell for the next untap"
         bonus = 0.

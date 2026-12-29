@@ -7,6 +7,7 @@ from .local_ai_forecast import visible_ops
 from .local_ai_intent import facts, gear_value, mana_source, matches
 from .local_ai_observation import number
 from .local_ai_planning import _fits, _pool
+from .local_ai_reserve import develop_colors, guard_bonus, scarce_land
 from .local_ai_strategy import anthem_power, goals
 
 
@@ -62,7 +63,8 @@ def land_timing(board, candidate):
             candidate.choices["pay_life"] = True
             tapped = False
     if tapped:
-        return -9. if gain > 0 else (2. if not before else -1.)
+        bonus = develop_colors(board, card, tapped, pool, flex, _checked_tap)
+        return bonus + (-9. if gain > 0 else (2. if not before else -1.))
     return min(8., gain * 2.)
 
 
@@ -106,7 +108,7 @@ def resource_value(board, candidate, card, ops):
             and "Creature" not in card.get("t", "") and _known_payoff(board, card)):
         return -100., "Save a draw spell for an engine we can cast on the next land"
     if "Creature" not in card.get("t", ""):
-        return 0., ""
+        return scarce_land(board, card), ""
     x = number(candidate.choices.get("x"))
     increase = entry_size(board, card, x)
     if any("x_counters" in f for f in facts(card)):
@@ -115,12 +117,13 @@ def resource_value(board, candidate, card, ops):
             return -100., "Keep a creature that would enter with zero toughness"
         if x <= 1 and not goals(board).in_danger and board.lands <= 4:
             return -100., "Grow mana before committing a variable-size creature"
+    defense = guard_bonus(board, card, increase)
     payoff = sum("Creature" in actor.get("t", "") and actor.get("id") != card.get("id") for actor in board.hand)
     if any(note.get("entry_power") for note in facts(card)):
         increase += min(3, payoff) * 2
     if "ramp" in goals(board).hand and any(n.get("destination") == "battlefield" for n in facts(card)):
         increase += int(board.lands < goals(board).target_mana)
-    return min(15., increase * 1.9), ""
+    return min(15., increase * 1.9) + defense + scarce_land(board, card), ""
 
 
 def deploy_value(board, info, candidate):

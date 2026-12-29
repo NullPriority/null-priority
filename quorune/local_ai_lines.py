@@ -4,12 +4,14 @@ from __future__ import annotations
 from collections import Counter
 from itertools import combinations
 
+from .local_ai_budget import resources
 from .local_ai_dynamics import source, targets
 from .local_ai_features import description
 from .local_ai_horizon import Horizon, available_payments
 from .local_ai_interactions import cast_damage
 from .local_ai_intent import facts, matches
-from .local_ai_observation import number
+from .local_ai_observation import keywords, number
+from .local_ai_outlook import _hits, _ready
 from .local_ai_planning import Play, _compatible, _fits, _followup_score, _pool, _priority_order
 from .local_ai_strategy import goals
 from .local_ai_native import sequences, verify
@@ -129,6 +131,7 @@ class SequenceSearch:
     """Compare compatible lines, optionally ranking deeper sequences in Rust."""
 
     def __init__(self, evaluator, *, look_ahead=True, native=True):
+        self.after_combat = None
         self.native = native
         self.evaluator = evaluator
         self.look_ahead = look_ahead
@@ -143,6 +146,10 @@ class SequenceSearch:
 
     def select(self, board, best, shortlist, budget):
         top = self._select(board, best, shortlist, budget)
+        if (self.look_ahead and self.evaluator.passing and not budget.exhausted
+                and (pause := self._attack_first(board, top))):
+            self.pending = self.payment = None
+            return 1., self.evaluator.passing, pause
         funding = board.reserve_prices.get(top[1].action["id"])
         if self.payment and self.payment[0] is top[1]:
             funding = self.payment[1:]
@@ -152,6 +159,56 @@ class SequenceSearch:
                 self.pending = None
                 return top[0], mana, "Use spare mana first to preserve a color for the next payment"
         return top
+
+    def _attack_first(self, board, top):
+        """Keep mana through a free attack. Reconsider on a stack change or a new turn."""
+        score, move, _ = top
+        if (len(board.players) != 2 or board.turn.get("active") != board.seat or board.stack
+                or move.kind != "cast" or score > 301 or any(len(g) > 14 for g in board.boards.values())):
+            return None
+        phase = board.turn.get("phase")
+        history = getattr(self.evaluator, "history", None)
+        if not history:
+            return None
+        key = (history.identity, history.turn)
+        if phase == "combat" and self.after_combat and self.after_combat[0] == key and score < 100:
+            _, ref, reserve = self.after_combat
+            if any(c["id"] == ref for c in board.hand) and ref != move.action.get("card"):
+                funds = resources(board)
+                if funds.pay(reserve) is not None and funds.pay(reserve + _price(Play.describe(board, top))) is None:
+                    return "Save mana for the clearing spell after combat"
+        if phase != "precombat_main" or board.turn.get("step") != "main":
+            return None
+        self.after_combat = None
+        spell = source(board, move)
+        wipe = number(move.effects.get("damage_fixed_set")) if move.effects.get("_creature_sweep") else 0
+        if not wipe and "haste" not in keywords(spell):
+            return None
+        enemy = next(s for s in board.players if s != board.seat)
+        if any("p" in u and not u.get("tap") for u in board.boards[enemy]) or any(resources(board).pool.values()):
+            return None
+        ready = [c for c in board.boards[board.seat] if _ready(c) and number(c.get("p")) > 0
+                 and c["id"] not in board.mana_sources]
+        if wipe and spell.get("id") and not move.effects.get("_opponents_only"):
+            if any("indestructible" not in keywords(c) and wipe >= number(c.get("q")) - number(c.get("dmg"))
+                   for c in ready):
+                self.after_combat = key, spell["id"], _price(Play.describe(board, top))
+                return "Use the open attack before clearing both boards"
+        elif ready and any(note.get("trigger") == "combat.declaration"
+                           for group in board.boards.values() for c in group for note in facts(c)):
+            # A simple one-creature finish avoids depending on a group declaration.
+            for trick in self.evaluator.combinations:
+                amount = number(trick.effects.get("modify_stats_until_end_of_turn"))
+                if amount <= 0 or "Instant" not in source(board, trick).get("t", ""):
+                    continue
+                refs = targets(trick)
+                for attacker in ready:
+                    if refs != (attacker["id"],):
+                        continue
+                    stronger = {**attacker, "p": number(attacker["p"]) + amount}
+                    if _hits(board, enemy, [stronger], [])[0] and not _hits(board, enemy, [attacker], [])[0]:
+                        return "Save the finishing trick for a single attacker"
+        return None
 
     def _select(self, board, best, shortlist, budget):
         # The form adapter has an emergency answer. Prefer the offer with

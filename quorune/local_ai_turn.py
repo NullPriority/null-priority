@@ -10,8 +10,9 @@ from .local_ai_clock import hold_for_haste, mistimed_boost, next_burn
 from .local_ai_damage import damage_engine
 from .local_ai_development import can_cash_attachment, deploy_value, land_timing, resource_value
 from .local_ai_objectives import finish_choice, objective
-from .local_ai_race import preserve_life
+from .local_ai_race import covers_return, preserve_life
 from .local_ai_recycle import recycle
+from .local_ai_reserve import compensation_cost, spare_response
 from .local_ai_resources import choose_land_pair, designate
 from .local_ai_response import tactical_value
 from .local_ai_interactions import interaction
@@ -331,8 +332,11 @@ class Evaluation:
         resources, hold = resource_value(board, candidate, card, ops)
         if hold:
             return resources, hold
-        if not board.stack and board.turn.get("step") not in ("untap", "upkeep", "draw"):
+        if board.turn.get("step") not in ("untap", "upkeep", "draw"):
             combat = combat_change(board, candidate, card, refs, ops, info, life_change)
+            if (action == "activate" and "attach" in ops and len(refs) == 1
+                    and (not combat or combat[0] < 300) and covers_return(board, card, refs[0])):
+                return 136., "Equip a defender that can stop the return attack"
             if combat is not None:
                 if (combat[0] >= 300 and len(board.players) == 2 and len(refs) == 1
                         and info.get("life_to_target_controller") and board.controller.get(refs[0]) != board.seat):
@@ -374,6 +378,7 @@ class Evaluation:
                 p, q = info["compensation"]
                 for ref in refs:
                     target = board.cards.get(ref, {})
+                    timing -= compensation_cost(board, target, (p, q))
                     if (board.controller.get(ref) != board.seat and "p" in target and not target.get("cmd")
                             and number(target.get("p")) <= p and number(target.get("q")) <= q
                             and not keywords(target).intersection({"flying", "trample", "lifelink", "infect", "double strike"})
@@ -397,7 +402,7 @@ class Evaluation:
                                for k in entries):
                 timing -= 4
             if "Creature" in card.get("t", "") and not REMOVAL.intersection(ops):
-                timing += 3 + bool(card.get("cmd")) * 2
+                timing += 3 + bool(card.get("cmd")) * 2 + spare_response(board, candidate, card)
                 if keywords(card) & {"haste", "flying", "double strike"}:
                     timing += 2
             if "search" in ops and board.lands <= 4:

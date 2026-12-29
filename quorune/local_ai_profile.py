@@ -41,10 +41,11 @@ def roles(card):
         provide.add("spell")
         if "creature" not in types:
             provide.add("noncreature")
-    if "creature" in types or "create_token" in ops:
+    friendly_tokens = ("create_token" in ops and not any(note.get("compensation") for note in facts.values()))
+    if "creature" in types or friendly_tokens:
         provide.add("body")
         provide.update("key_" + k for k in keys if k in ("flying", "lifelink", "trample", "haste"))
-    if "create_token" in ops:
+    if friendly_tokens:
         provide.add("tokens")
     if keys.intersection({"flying", "trample", "menace", "double strike", "unblockable", "haste"}):
         provide.add("pressure")

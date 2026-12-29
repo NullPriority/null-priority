@@ -51,7 +51,7 @@ class RelationshipTests(TestCase):
         self.assertIn("land_ramp", program_signals(program({**search, "destination": "battlefield"})))
         self.assertNotIn("find", program_signals(program({**search, "destination": "hand"})))
         self.assertIn("find", program_signals(program({"op": "search", "destination": "hand"})))
-        token = {"op": "create_token", "characteristics": {"type_line": "Token Artifact",
+        token = {"op": "create_token", "controller": "$controller", "characteristics": {"type_line": "Token Artifact",
                                                           "activated_ability_profile": "tap_sac_any_color_mana_v1"}}
         self.assertEqual(("artifact_token", "mana"), program_signals(program(token)))
         token["characteristics"]["type_line"] += " Creature"

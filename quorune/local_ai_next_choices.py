@@ -6,6 +6,7 @@ from itertools import combinations
 
 from .local_ai_combinations import burn_line, finishes_from_hand
 from .local_ai_dynamics import body_value, operations
+from .local_ai_disruption import target_effect, target_impact
 from .local_ai_forecast import payment_value, visible_ops
 from .local_ai_intent import gear_value, mana_source
 from .local_ai_objectives import tutor_priority
@@ -283,7 +284,7 @@ def _aim(board, ops, threats, ref):
         return -100
     if card.get("zone") == "bf":
         score += 3 * bool(keywords(card) & {"lifelink", "double strike", "deathtouch", "trample"})
-        score += 4 * bool(card.get("cmd")) + 2 * bool(card.get("at"))
+        score += 4 * bool(card.get("cmd")) + 2 * bool(card.get("at")) + target_impact(board, ref)
         if any(ref in item.get("targets", ()) and REMOVAL.intersection(visible_ops(board.cards[item["id"]]))
                for item in board.stack):
             score -= 60
@@ -302,6 +303,8 @@ def target_alternative(board, candidate, threats, budget):
         effect = board.cards.get(stack, {}) if isinstance(stack, str) else {}
         if any(tag.get("granted") == "haste" for tag in effect.get("forecast", {}).values()):
             ops = {**ops, "_haste": True}
+        if op := target_effect(board):
+            ops = {op: 1}
     if not (_friendly(ops) or REMOVAL.intersection(ops)) or COUNTERS.intersection(ops):
         return
     form = candidate.action.get("form") or {}

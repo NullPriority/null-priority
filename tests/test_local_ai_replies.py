@@ -26,6 +26,41 @@ class Replies(TestCase):
         board = self.pilot.history.read(self.obs, req, True)
         return Combat(board, Budget(1000, 2048, lambda: False, False), {})
 
+    def test_two_turn_race_compares_survival_with_and_without_the_same_guard(self):
+        del self.state["players"]["C"]
+        self.me.update(life=15, bf=[creature("carrier", 5, 5, k=["Flying", "Lifelink", "First strike"]),
+                                    creature("guard", 1, 2), creature("second", 1, 2), creature("third", 1, 1)])
+        self.first.update(life=9, hand_n=2, bf=[
+            creature("giant", 13, 13, k=["Trample"]), creature("beast", 5, 6, k=["Trample"]),
+            creature("leader", 5, 4, k=["Trample"], tap=True)])
+        def prefers_attack():
+            battle = self.table()
+            return battle.attack_value({"carrier": "B"}) > battle.attack_value({})
+        self.assertTrue(prefers_attack())
+        self.first["life"] = 13
+        self.assertFalse(prefers_attack())
+        self.first["life"] = 9
+        self.me["bf"][0]["k"].remove("Lifelink")
+        self.assertFalse(prefers_attack())
+        self.me["bf"][0]["k"].append("Lifelink")
+        self.first["bf"][0]["p"] = 15
+        self.assertFalse(prefers_attack())
+
+    def test_tapped_reach_and_surplus_defense_change_the_next_attack(self):
+        del self.state["players"]["C"]
+        self.me["bf"][0].update(k=["Flying"])
+        self.first.update(life=4, bf=[creature("opponent", 5, 5, k=["Reach"], tap=True)])
+        def forced():
+            return self.table()._fragile_defense({"guard": "B"}, set(), 2)
+        self.assertFalse(forced())
+        self.first["bf"][0]["k"] = []
+        self.assertTrue(forced())
+        self.me["bf"].append(creature("extra", 1, 1))
+        self.assertFalse(forced())
+        self.me["bf"].pop()
+        self.state["players"]["C"] = self.other
+        self.assertFalse(forced())
+
     def test_distinguish_single_attack_from_stress_when_a_guard_dies(self):
         duel, pressure = self.table().counterattack({}, set())
         self.assertEqual(0, duel)
