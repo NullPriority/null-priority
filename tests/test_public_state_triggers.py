@@ -41,6 +41,68 @@ class StateTriggerCompilerTests(unittest.TestCase):
         witness()
         with patch('quorune.compiler.state_trigger_nodes.public_state_trigger_node',return_value=None),self.assertRaises(AssertionError):witness()
 
+    def test_latent_enchantment_state_triggers_compile_with_exact_animation_effect(self):
+        from quorune.resolution_characteristic_model import (
+            INDEFINITE_SOURCE_ANIMATION_CAPABILITY,
+            INDEFINITE_SOURCE_ANIMATION_VERSION,
+        )
+        from quorune.state_trigger_model import (
+            ANY_PLAYER_EMPTY_HAND_VERSION,
+            OPPONENT_CREATURE_POWER_VERSION,
+            PublicStateTriggerSpec,
+        )
+
+        registry = load_default_capability_registry()
+        cases = (
+            (
+                "When an opponent controls a creature with power 4 or greater, "
+                "if this permanent is an enchantment, it becomes a 4/4 Beast creature.",
+                OPPONENT_CREATURE_POWER_VERSION,
+                "opponent-creature-power-state-animation-v1",
+                ("Beast",),
+            ),
+            (
+                "When a player has no cards in hand, "
+                "if this permanent is an enchantment, it becomes a 4/4 Crocodile creature.",
+                ANY_PLAYER_EMPTY_HAND_VERSION,
+                "empty-hand-state-animation-v1",
+                ("Crocodile",),
+            ),
+        )
+        for text, expected_version, expected_template, expected_subtype in cases:
+            with self.subTest(template=expected_template):
+                record = replace(query_record(text), type_line="Enchantment")
+                ir = compile_oracle_card(record, capability_registry=registry)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                node = ir.faces[0].nodes[0]
+                self.assertEqual("state.condition", node.event)
+                self.assertEqual(expected_template, node.template_id)
+                self.assertIn("trigger.state.fixed_public_condition", node.capability_dependencies)
+                self.assertIn(INDEFINITE_SOURCE_ANIMATION_CAPABILITY, node.capability_dependencies)
+                spec = PublicStateTriggerSpec.from_condition(node.event_condition)
+                self.assertEqual(expected_version, spec.schema_version)
+                effect, = node.effects
+                self.assertEqual(INDEFINITE_SOURCE_ANIMATION_VERSION, effect["schema_version"])
+                self.assertEqual("$source.zone_object", effect["card"])
+                self.assertEqual(
+                    list(expected_subtype),
+                    effect["characteristics"]["settings"]["creature_subtypes"],
+                )
+
+                # Non-enchantment source must NOT compile this latent enchantment state trigger.
+                wrong_type = replace(record, type_line="Creature — Beast")
+                self.assertNotEqual("exact", compile_oracle_card(wrong_type, capability_registry=registry).status)
+
+        # Negative variants remain residual.
+        for bad_text in (
+            "When you control a creature with power 4 or greater, if this permanent is an enchantment, it becomes a 4/4 Beast creature.",
+            "When an opponent controls a creature with power 4 or greater, it becomes a 4/4 Beast creature.",
+            "When a player has no cards in hand, if this permanent is an enchantment, draw a card.",
+        ):
+            with self.subTest(bad_text=bad_text):
+                bad_record = replace(query_record(bad_text), type_line="Enchantment")
+                self.assertNotEqual("exact", compile_oracle_card(bad_record, capability_registry=registry).status)
+
 class PublicStateTriggerNativeTests(fixtures.StateTriggerFixture,unittest.TestCase):
 
     def test_actual_crocodile_queues_once_and_condition_relief_does_not_cancel_sacrifice(self):

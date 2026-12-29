@@ -20,6 +20,47 @@ SOURCE_CHARGE_WIN_VERSION = 5
 SOURCE_CHARGE_WIN_CAPABILITY = "trigger.state.source_charge_counter_win"
 NO_LEGENDARY_VAMPIRE_EXILE_VERSION = 6
 PAGE_EXILE_VERSION = 7
+OPPONENT_CREATURE_POWER_VERSION = 8
+ANY_PLAYER_EMPTY_HAND_VERSION = 9
+
+
+def opponent_creature_power_at_least(amount: int) -> FixedPublicStateConditionSpec:
+    if type(amount) is not int or amount < 0:
+        raise ValueError("Opponent creature power state trigger requires a nonnegative integer")
+    return FixedPublicStateConditionSpec(
+        K.QUERY_COUNT_AT_LEAST,
+        amount=1,
+        schema_version=2,
+        quantity=CharacteristicQuantitySpec(
+            scope=CharacteristicQuantityScope.OPPONENT_ZONES,
+            query=ObjectQuerySpec(
+                zones=("battlefield",),
+                types_all=("creature",),
+                numeric_characteristic=TargetNumericCharacteristicSpec(
+                    TargetNumericCharacteristic.POWER,
+                    TargetNumericComparison.AT_LEAST,
+                    amount,
+                ),
+            ),
+        ),
+    )
+
+
+def any_player_empty_hand_condition() -> FixedPublicStateConditionSpec:
+    return FixedPublicStateConditionSpec(K.ANY_PLAYER_HAND_COUNT_AT_MOST, amount=0)
+
+
+def _validate_opponent_creature_power_condition(condition) -> None:
+    quantity = getattr(condition, "quantity", None)
+    query = quantity.query if quantity is not None else None
+    numeric = query.numeric_characteristic if query is not None else None
+    if (
+        numeric is None
+        or numeric.characteristic is not TargetNumericCharacteristic.POWER
+        or numeric.comparison is not TargetNumericComparison.AT_LEAST
+        or condition != opponent_creature_power_at_least(numeric.value)
+    ):
+        raise ValueError("Opponent creature power state trigger requires a live battlefield power lower bound")
 
 
 def page_threshold():
@@ -108,6 +149,7 @@ class PublicStateTriggerSpec:
         if type(self.schema_version) is not int or self.schema_version not in (
             1, 2, SOURCE_COUNTER_EXILE_VERSION, SOURCE_POWER_SACRIFICE_VERSION,
             SOURCE_CHARGE_WIN_VERSION, NO_LEGENDARY_VAMPIRE_EXILE_VERSION, PAGE_EXILE_VERSION,
+            OPPONENT_CREATURE_POWER_VERSION, ANY_PLAYER_EMPTY_HAND_VERSION,
         ):
             raise ValueError('State trigger requires a represented condition version')
         if self.schema_version == 1:
@@ -125,6 +167,11 @@ class PublicStateTriggerSpec:
         elif self.schema_version == NO_LEGENDARY_VAMPIRE_EXILE_VERSION:
             if self.condition != no_legendary_vampire_condition():
                 raise ValueError("No-legendary-Vampire exile requires the exact zero-controlled query")
+        elif self.schema_version == OPPONENT_CREATURE_POWER_VERSION:
+            _validate_opponent_creature_power_condition(self.condition)
+        elif self.schema_version == ANY_PLAYER_EMPTY_HAND_VERSION:
+            if self.condition != any_player_empty_hand_condition():
+                raise ValueError("Empty-hand state trigger requires any player having zero cards in hand")
         elif self.condition != source_incarnation_threshold():
             raise ValueError("Source counter exile requires the live nine-incarnation threshold")
 

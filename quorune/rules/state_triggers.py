@@ -13,6 +13,13 @@ from ..state_trigger_model import (
     SOURCE_CHARGE_WIN_CAPABILITY,
     SOURCE_CHARGE_WIN_VERSION,
     NO_LEGENDARY_VAMPIRE_EXILE_VERSION,
+    OPPONENT_CREATURE_POWER_VERSION,
+    ANY_PLAYER_EMPTY_HAND_VERSION,
+)
+from ..resolution_characteristic_model import (
+    INDEFINITE_SOURCE_ANIMATION_CAPABILITY,
+    IndefiniteSourceAnimationSpec,
+    fixed_resolution_characteristic_instruction,
 )
 from ..source_maintenance import SourceMaintenanceSpec
 from ..state_trigger_model import PAGE_EXILE_VERSION
@@ -28,6 +35,8 @@ def source_charge_state_win_effect():
 
 
 def state_trigger_capabilities(spec):
+    if spec.schema_version in (OPPONENT_CREATURE_POWER_VERSION, ANY_PLAYER_EMPTY_HAND_VERSION):
+        return tuple(sorted({*spec.capabilities, INDEFINITE_SOURCE_ANIMATION_CAPABILITY}))
     if spec.schema_version == PAGE_EXILE_VERSION:
         return tuple(sorted({*spec.capabilities, PAGE_CAPABILITY, "life.gain.fixed_public_scope",
                              "permanent.exile.effect", "zone.change.destination_replacement"}))
@@ -48,6 +57,15 @@ def state_trigger_runtime_dependencies(program):
         if marked:raise ValueError('State subscription requires its state event')
         return ()
     spec=PublicStateTriggerSpec.from_condition(program.event_condition)
+    if spec.schema_version in (OPPONENT_CREATURE_POWER_VERSION, ANY_PLAYER_EMPTY_HAND_VERSION):
+        if (program.active_zone != 'battlefield' or program.target_schema is not None
+                or program.handlers or program.cost_schema is not None
+                or program.trigger_limit is not None or len(program.effects) != 1):
+            raise ValueError('Latent enchantment state trigger requires one battlefield animation effect')
+        animation, card = fixed_resolution_characteristic_instruction(program.effects[0])
+        if not isinstance(animation, IndefiniteSourceAnimationSpec) or card != '$source.zone_object':
+            raise ValueError('Latent enchantment state trigger requires indefinite source animation')
+        return state_trigger_capabilities(spec)
     if spec.schema_version == PAGE_EXILE_VERSION:
         expected = page_exile_effect()
         if (program.handlers or program.cost_schema is not None or program.trigger_limit is not None
@@ -85,6 +103,9 @@ def state_trigger_available(host,source,program,trigger_batch=None):
     if program.event!=STATE_TRIGGER_EVENT:return True
     spec=PublicStateTriggerSpec.from_condition(program.event_condition)
     if source.zone!='battlefield' or source.phased_out:return False
+    if spec.schema_version in (OPPONENT_CREATURE_POWER_VERSION, ANY_PLAYER_EMPTY_HAND_VERSION):
+        if 'enchantment' not in host._effective_type_parts(source)[0]:
+            return False
     if not host._fixed_public_state_condition_holds(source,spec.condition):return False
     for item in (*host.state.stack,*(trigger_batch or ())):
         if _same_occurrence(item.to_dict(),source,program):return False

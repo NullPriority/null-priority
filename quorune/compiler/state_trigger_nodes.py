@@ -9,6 +9,16 @@ from ..state_trigger_model import (
     SOURCE_POWER_SACRIFICE_VERSION, source_power_threshold,
     SOURCE_COUNTER_EXILE_VERSION, source_incarnation_threshold,
     SOURCE_CHARGE_WIN_VERSION, source_charge_win_threshold,
+    OPPONENT_CREATURE_POWER_VERSION, opponent_creature_power_at_least,
+    ANY_PLAYER_EMPTY_HAND_VERSION, any_player_empty_hand_condition,
+)
+from ..creature_subtypes import canonical_creature_subtype
+from ..resolution_characteristic_model import (
+    CHARACTERISTIC_OPERATION,
+    INDEFINITE_SOURCE_ANIMATION_MECHANIC,
+    INDEFINITE_SOURCE_ANIMATION_VERSION,
+    FixedResolutionCharacteristicsSpec,
+    IndefiniteSourceAnimationSpec,
 )
 from ..source_maintenance import SourceMaintenanceSpec
 from ..rules.state_triggers import state_trigger_capabilities, source_charge_state_win_effect, source_counter_state_exile_effect
@@ -48,6 +58,46 @@ def _source_power_sacrifice_threshold(text, source_name, type_line):
     if match["source"].casefold() != "this creature" and not SourceReferenceSpec(source_name).matches(match["source"]):
         return None
     return source_power_threshold(int(match["value"]))
+
+
+def _latent_enchantment_state_trigger(material_line: str, type_line: str):
+    if not re.search(r"\benchantment\b", type_line.split("—", 1)[0], re.I):
+        return None
+    match = re.fullmatch(
+        r"When (?P<condition>an opponent controls a creature with power (?P<power>[0-9]+) or greater"
+        r"|a player has no cards in hand), if this permanent is an enchantment, "
+        r"it becomes a (?P<p>[0-9]{1,2})/(?P<t>[0-9]{1,2}) (?P<subtype>[A-Za-z]+) creature\.",
+        material_line,
+        re.I,
+    )
+    if match is None:
+        return None
+    subtype = canonical_creature_subtype(match["subtype"])
+    if subtype is None:
+        return None
+    if match["power"] is not None:
+        condition = opponent_creature_power_at_least(int(match["power"]))
+        version = OPPONENT_CREATURE_POWER_VERSION
+        template = "opponent-creature-power-state-animation-v1"
+    else:
+        condition = any_player_empty_hand_condition()
+        version = ANY_PLAYER_EMPTY_HAND_VERSION
+        template = "empty-hand-state-animation-v1"
+    settings = FixedResolutionCharacteristicsSpec(
+        card_types=("Creature",),
+        creature_subtypes=(subtype,),
+        retain_types=False,
+        retain_creature_subtypes=False,
+        base_power=int(match["p"]),
+        base_toughness=int(match["t"]),
+    )
+    effect = {
+        "op": CHARACTERISTIC_OPERATION,
+        "schema_version": INDEFINITE_SOURCE_ANIMATION_VERSION,
+        "characteristics": IndefiniteSourceAnimationSpec(settings, None).to_dict(),
+        "card": "$source.zone_object",
+    }
+    return condition, version, template, effect
 
 
 def public_state_trigger_node(*,node_id,line,material_line,span,card_name,type_line,
@@ -94,6 +144,14 @@ def public_state_trigger_node(*,node_id,line,material_line,span,card_name,type_l
         template = "source-power-state-sacrifice-v1"
         effect = SourceMaintenanceSpec().effect()
         mechanics = (STATE_TRIGGER_MECHANIC, "fixed-source-maintenance", "cr-603-handling-triggered-abilities")
+    elif (latent := _latent_enchantment_state_trigger(material_line, type_line)) is not None:
+        condition, version, template, effect = latent
+        mechanics = (
+            STATE_TRIGGER_MECHANIC,
+            INDEFINITE_SOURCE_ANIMATION_MECHANIC,
+            "cr-603-handling-triggered-abilities",
+            "cr-611-continuous-effects",
+        )
     else:
         match = re.fullmatch(
             r"When (?P<condition>you control .+?|there are no .+? on the battlefield), sacrifice (?P<source>.+)\.",

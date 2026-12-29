@@ -59,3 +59,103 @@ class StateTriggerModelTests(unittest.TestCase):
         c=_state_condition('you control no other creatures','Generic State Source');self.assertTrue(c.quantity.exclude_source)
         c=_state_condition('you control no snow lands','Generic State Source');self.assertEqual(('snow',),c.quantity.query.supertypes_all)
         self.assertIsNone(_state_condition('you control no permanents of the chosen color','Generic State Source'))
+
+    def test_latent_enchantment_state_trigger_specs_and_intervening_if(self):
+        from quorune.resolution_characteristic_model import (
+            CHARACTERISTIC_OPERATION,
+            INDEFINITE_SOURCE_ANIMATION_CAPABILITY,
+            INDEFINITE_SOURCE_ANIMATION_VERSION,
+            FixedResolutionCharacteristicsSpec,
+            IndefiniteSourceAnimationSpec,
+        )
+        from quorune.state_trigger_model import (
+            ANY_PLAYER_EMPTY_HAND_VERSION,
+            OPPONENT_CREATURE_POWER_VERSION,
+            any_player_empty_hand_condition,
+            opponent_creature_power_at_least,
+        )
+
+        power_spec = PublicStateTriggerSpec(
+            opponent_creature_power_at_least(4),
+            schema_version=OPPONENT_CREATURE_POWER_VERSION,
+        )
+        empty_spec = PublicStateTriggerSpec(
+            any_player_empty_hand_condition(),
+            schema_version=ANY_PLAYER_EMPTY_HAND_VERSION,
+        )
+        for s in (power_spec, empty_spec):
+            self.assertEqual(s, PublicStateTriggerSpec.from_dict(s.to_dict()))
+            self.assertEqual(s, PublicStateTriggerSpec.from_condition(s.event_condition()))
+
+        # Negative: malformed/mismatched condition shapes fail closed.
+        for bad_condition, bad_version in (
+            (opponent_creature_power_at_least(4), ANY_PLAYER_EMPTY_HAND_VERSION),
+            (any_player_empty_hand_condition(), OPPONENT_CREATURE_POWER_VERSION),
+            (fixed_public_state_condition('you control no artifacts', source_name='S'), OPPONENT_CREATURE_POWER_VERSION),
+            (fixed_public_state_condition('you control no artifacts', source_name='S'), ANY_PLAYER_EMPTY_HAND_VERSION),
+        ):
+            with self.subTest(bad_version=bad_version), self.assertRaises(ValueError):
+                PublicStateTriggerSpec(bad_condition, schema_version=bad_version)
+        with self.assertRaises(ValueError):
+            opponent_creature_power_at_least(-1)
+        with self.assertRaises(ValueError):
+            opponent_creature_power_at_least(True)
+
+        # Runtime dependency check binds indefinite source animation effect.
+        animation_effect = {
+            "op": CHARACTERISTIC_OPERATION,
+            "schema_version": INDEFINITE_SOURCE_ANIMATION_VERSION,
+            "characteristics": IndefiniteSourceAnimationSpec(
+                FixedResolutionCharacteristicsSpec(
+                    card_types=("Creature",),
+                    creature_subtypes=("Beast",),
+                    retain_types=False,
+                    retain_creature_subtypes=False,
+                    base_power=4,
+                    base_toughness=4,
+                ),
+                None,
+            ).to_dict(),
+            "card": "$source.zone_object",
+        }
+        prog = SemanticProgram(
+            key="latent-predators",
+            label="Hidden Predators",
+            ability_id="trigger:front:n1",
+            active_zone="battlefield",
+            event=STATE_TRIGGER_EVENT,
+            event_condition=power_spec.event_condition(),
+            effects=[animation_effect],
+        )
+        deps = state_trigger_runtime_dependencies(prog)
+        self.assertIn("trigger.state.fixed_public_condition", deps)
+        self.assertIn(INDEFINITE_SOURCE_ANIMATION_CAPABILITY, deps)
+        # Wrong effect shape fails closed.
+        with self.assertRaises(ValueError):
+            state_trigger_runtime_dependencies(replace(prog, effects=[SourceMaintenanceSpec().effect()]))
+        # Target animation fails closed (must be $source.zone_object).
+        with self.assertRaises(ValueError):
+            state_trigger_runtime_dependencies(replace(prog, effects=[{**animation_effect, "card": "$target.0"}]))
+
+        # Intervening-if: enchantment triggers when condition holds, non-enchantment does not.
+        source = SimpleNamespace(zone="battlefield", phased_out=False, object_id="hp", logical_object_id="hp@0")
+        state = SimpleNamespace(stack=[], pending_trigger_batches=[])
+        enchantment_host = SimpleNamespace(
+            state=state,
+            _fixed_public_state_condition_holds=lambda *_: True,
+            _effective_type_parts=lambda _src: ({"enchantment"}, set()),
+        )
+        self.assertTrue(state_trigger_available(enchantment_host, source, prog))
+        creature_host = SimpleNamespace(
+            state=state,
+            _fixed_public_state_condition_holds=lambda *_: True,
+            _effective_type_parts=lambda _src: ({"creature"}, {"beast"}),
+        )
+        self.assertFalse(state_trigger_available(creature_host, source, prog))
+        # Condition false suppresses trigger even while still an enchantment.
+        false_host = SimpleNamespace(
+            state=state,
+            _fixed_public_state_condition_holds=lambda *_: False,
+            _effective_type_parts=lambda _src: ({"enchantment"}, set()),
+        )
+        self.assertFalse(state_trigger_available(false_host, source, prog))
