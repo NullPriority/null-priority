@@ -35,6 +35,7 @@ HAUNT_TEMPLATE = "permanent-haunt-linked-creature-v1"
 HAUNT_MOVE = "permanent_haunt_version"
 HAUNT_MODES_TEMPLATE = "haunt-entry-or-linked-death-modes-v1"
 HAUNT_MODES_CAPABILITY = "trigger.haunt.entry_or_linked_death_modes"
+HAUNT_EFFECT_TEMPLATE = "haunt-entry-or-linked-death-effect-v1"
 HAUNT_DEPARTURE = "haunted_permanent_departure"
 EXILE_LINK_COVERAGE = "identity_pinned_exiled_haunt_link"
 HAUNT_DEPENDENCIES = (
@@ -146,16 +147,20 @@ def haunt_program_dependencies(program):
     condition = program.event_condition
     keyword = (HAUNT_CAPABILITY in program.capability_dependencies or template == HAUNT_TEMPLATE
                or any(HAUNT_MOVE in effect for effect in program.effects))
+    linked_effect = template == HAUNT_EFFECT_TEMPLATE
     modal = (HAUNT_MODES_CAPABILITY in program.capability_dependencies or template == HAUNT_MODES_TEMPLATE
-             or EXILE_LINK_COVERAGE in program.coverage
-             or isinstance(condition, Mapping) and condition.get("field") == HAUNT_DEPARTURE)
-    if not keyword and not modal:
+             or (not linked_effect and (
+                 EXILE_LINK_COVERAGE in program.coverage
+                 or isinstance(condition, Mapping) and condition.get("field") == HAUNT_DEPARTURE
+             )))
+    if not keyword and not modal and not linked_effect:
         return ()
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..replacement.immutable import immutable_fingerprint
 
     current = CURRENT_ABILITY_FRAGMENT_COVERAGE in program.coverage
-    if (keyword and modal or not program.ability_id.startswith("trigger:") or program.handlers
+    if (sum((bool(keyword), bool(modal), bool(linked_effect))) != 1
+            or not program.ability_id.startswith("trigger:") or program.handlers
             or program.cost_schema is not None or program.trigger_limit is not None):
         raise ValueError("Haunt requires a single triggered ability with its original occurrence")
     if keyword:
@@ -165,6 +170,27 @@ def haunt_program_dependencies(program):
             raise ValueError("Haunt requires the departing permanent and one creature target")
         return required
     entry = program.active_zone == "battlefield"
+    if linked_effect:
+        if (not program.effects or program.active_zone not in {"battlefield", "exile"}
+                or program.event != ("permanent.enter.self" if entry else "permanent.graveyard")
+                or current != entry or (EXILE_LINK_COVERAGE in program.coverage) == entry
+                or immutable_fingerprint(condition) != immutable_fingerprint(None if entry else haunted_departure_condition())):
+            raise ValueError("Haunt effect requires self entry or the exact linked departure and a closed effect")
+        from .capabilities import capability_dependencies_for_node
+
+        leaf_deps = capability_dependencies_for_node(
+            effects=program.effects,
+            target_schema=program.target_schema,
+            mechanic_ids=program.coverage,
+        )
+        if not leaf_deps:
+            raise ValueError("Haunt effect requires closed capability dependencies")
+        return tuple(sorted({
+            *leaf_deps,
+            "trigger.effect.fixed_event",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+        }))
     if (program.effects or template != HAUNT_MODES_TEMPLATE or program.active_zone not in {"battlefield", "exile"}
             or program.event != ("permanent.enter.self" if entry else "permanent.graveyard")
             or current != entry or (EXILE_LINK_COVERAGE in program.coverage) == entry
