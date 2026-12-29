@@ -9,6 +9,8 @@ import json, unittest
 from unittest.mock import patch
 
 from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 from test_qualified_zone_event_queries import query_record
 import test_enchanted_player_statics as native
 from quorune.ability_fragments import ability_fragment_from_dict,ability_fragment_to_dict
@@ -357,3 +359,386 @@ class BoundStaticDeclarationNativeTests(unittest.TestCase):
         session.engine.change_control(body.object_id,'C',reason='Bound rule current controller fixture');self.assertFalse(current_bound_declaration_rules(session.engine,body,error_type=ValueError))
         session.engine.change_control(giver.object_id,'C',reason='Bound rule giver controller fixture');witness()
         giver=session.state.cards[giver.object_id];giver.phased_out=True;self.assertFalse(current_bound_declaration_rules(session.engine,body,error_type=ValueError));giver.phased_out=False;witness()
+
+
+class AttachedCreatureRestrictionTests(InheritedNativeFixture, unittest.TestCase):
+    """The Aura supplies the declaration rule, even when the creature loses its abilities."""
+
+    from test_attached_stat_activation_prohibition import AttachedStatActivationProhibitionTests as _actions
+    activation_offer = _actions.activation_offer
+    stats = _actions.stats
+
+    originals = (
+        ("66bee79a-7e47-4fc4-ba07-323cd2de6261", "Fog on the Barrow-Downs", "{2}{W}", 3.0,
+         "2026-08-14", "W", ["Enchant"],
+         "Enchant creature\nEnchanted creature is a Spirit and can't attack or block. (It loses all "
+         "other creature types.)",
+         {"alchemy", "future", "oldschool", "penny", "pioneer", "predh", "premodern",
+          "standard", "standardbrawl"}),
+        ("d8b5de6d-8654-4550-bccb-79de6cbef4d5", "Retro-Mutation", "{2}{U}", 3.0,
+         "2026-03-06", "U", ["Enchant", "Flash"],
+         "Flash\nEnchant creature\nEnchanted creature is a Turtle with base power and toughness 0/1. It "
+         "can't attack and loses all abilities. (It also loses all other creature types.)",
+         {"oldschool", "predh", "premodern"}),
+        ("ba11db54-149d-427e-b9ff-d1e29bbcbb11", "Stasis Cocoon", "{1}{W}", 2.0,
+         "2004-06-04", "W", ["Enchant"],
+         "Enchant artifact\nEnchanted artifact can't attack or block, and its activated abilities can't "
+         "be activated.",
+         {"alchemy", "brawl", "competitivebrawl", "future", "gladiator", "historic",
+          "oldschool", "pioneer", "premodern", "standard", "standardbrawl", "timeless"}),
+        ("663e120a-a74f-47fb-aa0a-9d1a75db626e", "De-evolve", "{1}{B}", 2.0,
+         "2026-11-13", "B", ["Enchant", "Threshold"],
+         "Enchant creature\nEnchanted creature gets -4/-0, can't block, and is a Salamander. (It loses "
+         "all other creature types.)\nThreshold — At the beginning of each upkeep, if there are seven or "
+         "more cards in your graveyard, exile enchanted creature.",
+         {"alchemy", "oldschool", "pauper", "paupercommander", "predh",
+          "premodern"}),
+    )
+    # Land, creature subtype, final stats and prohibited declarations on a Rabbit Battery.
+    results = {
+        "Fog on the Barrow-Downs": ("Plains", "spirit", (1, 1), ("attack", "block")),
+        "Retro-Mutation": ("Island", "turtle", (0, 1), ("attack",)),
+        "Stasis Cocoon": ("Plains", "rabbit", (1, 1), ("attack", "block")),
+        "De-evolve": ("Swamp", "salamander", (-3, 1), ("block",)),
+    }
+
+    @classmethod
+    def setUpClass(cls):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from fixture_db_support import write_fixture_card_subset
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        formats = ("alchemy brawl commander competitivebrawl duel future gladiator historic legacy modern "
+                   "oathbreaker oldschool pauper paupercommander penny pioneer predh premodern standard "
+                   "standardbrawl timeless tlr vintage").split()
+        cards = [
+            {"oracle_id": oid, "name": name, "mana_cost": mana, "cmc": cmc, "type_line": "Enchantment — Aura",
+             "oracle_text": text, "colors": [color], "color_identity": [color], "keywords": keywords,
+             "power": None, "toughness": None, "loyalty": None, "defense": None,
+             "layout": "normal", "released_at": date, "produced_mana": [], "faces": [],
+             "legalities": {fmt: "not_legal" if fmt in excluded else "legal" for fmt in formats}}
+            for oid, name, mana, cmc, date, color, keywords, text, excluded in cls.originals
+        ]
+        rulings = [
+            {"oracle_id": "d8b5de6d-8654-4550-bccb-79de6cbef4d5", "published_at": "2026-01-27", "source": "wotc",
+             "comment": "Effects that modify the creature's power and/or toughness, such as the effect of "
+                        "Karai's Technique, will apply to the creature no matter when they started to take "
+                        "effect. The same is true for counters that change its power and/or toughness and "
+                        "effects that switch its power and toughness."},
+            {"oracle_id": "d8b5de6d-8654-4550-bccb-79de6cbef4d5", "published_at": "2026-01-27", "source": "wotc",
+             "comment": "Retro-Mutation overwrites all previous effects that set the creature's base power "
+                        "and toughness to specific values. Any power- or toughness-setting effects that start "
+                        "to apply afterward will overwrite this effect."},
+            {"oracle_id": "ba11db54-149d-427e-b9ff-d1e29bbcbb11", "published_at": "2016-06-08", "source": "wotc",
+             "comment": "Activated abilities contain a colon. They’re generally written “[Cost]: [Effect].” "
+                        "Some keywords are activated abilities and will have colons in their reminder text."},
+            {"oracle_id": "663e120a-a74f-47fb-aa0a-9d1a75db626e", "published_at": "2026-10-07", "source": "wotc",
+             "comment": "De-evolve's threshold ability checks your graveyard at the moment it would trigger "
+                        "to see if there are seven or more cards in your graveyard. If there aren't, the "
+                        "ability won't trigger at all. If it does trigger, the ability will check again as it "
+                        "resolves. If there aren't seven or more cards in your graveyard at that time, the "
+                        "ability won't resolve and its effect won't happen."},
+        ]
+        source = folder / "attached-restrictions.json"
+        source.write_text(json.dumps({
+            "schema_version": 1, "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+            "cards": cards, "rulings": rulings,
+        }), encoding="utf-8")
+        support = [
+            write_fixture_card_subset(fixtures, folder, filename + "-cards.json", names)
+            for filename, names in (
+                ("bound-static-declaration", {"Island", "Plains", "Kasmina's Transmutation"}),
+                ("reconfigure", {"Rabbit Battery"}), ("madcap-jester", {"Giant Growth", "Swamp"}),
+                ("power-toughness-switch", {"Twisted Image"}), ("seeds-of-innocence", {"Gold Myr"}),
+                ("sepulchral-primordial", {"Tormod's Crypt"}),
+                ("controlled-attachment-batch", {"Ardenn, Intrepid Archaeologist"}),
+            )
+        ]
+        path = folder / "attached-restrictions.sqlite3"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", source, *support], path)
+        native_fixture.finish_bound_native_database(cls, path, deck_name="Attached restrictions")
+
+    def _land(self, game, name, count, *, seat="A"):
+        for index in range(count):
+            self.add(game.engine, name, seat=seat, ref=f"mana-{seat}-{name}-{index}")
+
+    def _scene(self, name, seed, *, seat="B", extra=0):
+        game = self.session(seed)
+        aura = self.add(game.engine, name, zone="hand")
+        host = self.add(game.engine, "Rabbit Battery", seat=seat, ref="recipient")
+        host.acquired_control_turn_count = -1
+        land, *_ = self.results[name]
+        self._land(game, land, int(self.db.lookup(name).mana_value) + extra)
+        return game, aura, host
+
+    def _cast(self, game, spell, target, *, seat="A"):
+        self.cast_for(game, seat, spell, [target.ref])
+        self.assertIsNone(self.resolve(game))
+
+    def _reload(self, game):
+        resumed = self.replay(game, load=True)
+        self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(resumed.state))
+        return resumed
+
+    def _check_recipient(self, game, aura, host):
+        current = game.state.cards[host.object_id]
+        self.assertEqual(host.object_id, game.state.cards[aura.object_id].attached_to)
+        self.assertIn(aura.object_id, current.attachments)
+        _, subtype, stats, _ = self.results[aura.printed_name]
+        kinds, subtypes, _ = game.engine._effective_type_parts(current)
+        self.assertEqual({"artifact", "creature"}, kinds)
+        self.assertEqual({"equipment", subtype}, subtypes)
+        self.assertEqual(stats, self.stats(game, current))
+        self.assertEqual(aura.printed_name != "Retro-Mutation", "haste" in game.engine._combat_keywords(current))
+
+    def test_printed_auras_keep_each_declaration_and_characteristic_owner(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.semantic_runtime.ability_fragments import DECLARATION_RESTRICTION_COMPONENT_HANDLER_ID
+        from test_controller_creature_keyword_absence import register_card
+
+        neighbors = {
+            "Fog on the Barrow-Downs": ("attack or block.", "attack or block unless you pay {2}."),
+            "Retro-Mutation": ("loses all abilities.", "loses all abilities except flying."),
+            "Stasis Cocoon": ("be activated.", "be activated unless they're mana abilities."),
+            "De-evolve": ("can't block,", "can't block creatures with flying,"),
+        }
+        for oid, name, *_ in self.originals:
+            with self.subTest(name=name):
+                record = self.db.lookup(name, fuzzy=False)
+                self.assertEqual(oid, record.oracle_id)
+                ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertFalse(ir.material_residuals)
+                node, = (row for row in ir.faces[0].nodes
+                         if "combat.declaration.typed_components" in row.capability_dependencies)
+                original = next(line for line in record.oracle_text.splitlines() if line.startswith("Enchanted "))
+                self.assertEqual(original, record.oracle_text[node.span.start:node.span.end])
+                bound, semantics = register_card(self.db, self.registry, name)
+                self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+                self.assertEqual("capability_closed", bound["trust_basis"])
+                programs = semantics.programs_for_oracle(oid)
+                self.assertTrue(any("attachment.aura.simple_object" in p.capability_dependencies for p in programs))
+                program, = (p for p in programs if "combat.declaration.typed_components" in p.capability_dependencies)
+                self.assertEqual("characteristics.evaluate", program.event)
+                restriction, = [h for h in program.handlers if h["handler_id"] == DECLARATION_RESTRICTION_COMPONENT_HANDLER_ID]
+                rule = ability_fragment_from_dict(restriction["fragment"])
+                self.assertEqual(("attached", self.results[name][3]), (rule.scope, rule.declarations))
+                sibling, = [h for h in program.handlers if h["handler_id"] != DECLARATION_RESTRICTION_COMPONENT_HANDLER_ID]
+                if name == "Stasis Cocoon":
+                    owner = "activation.restriction.attached_static_rule"
+                    activation = ability_fragment_from_dict(sibling["fragment"])
+                    self.assertEqual(("attached", "all"), (activation.relation, activation.scope))
+                else:
+                    owner = "continuous.characteristics.fixed_public_setting"
+                    self.assertEqual("attached", sibling["target"]["kind"])
+                    remove, add = sibling["modifier"]["type_operations"]
+                    self.assertEqual(("remove_types", "subtypes"), (remove["op"], remove["field"]))
+                    self.assertEqual(("add_types", "subtypes", [self.results[name][1].title()]),
+                                     (add["op"], add["field"], add["values"]))
+                for dependency in ("combat.declaration.typed_components", owner):
+                    self.assertIn(dependency, program.capability_dependencies)
+                    remaining = [d for d in program.capability_dependencies if d != dependency]
+                    missing = replace(program, capability_dependencies=remaining,
+                                      capability_closure=self.registry.closure(remaining, profile="commander_review").to_dict())
+                    denied = bind_semantic_program_runtime(missing, capability_registry=self.registry,
+                                                           profile="commander_review")
+                    self.assertFalse(denied["strict"], denied)
+                    self.assertIn("capability:undeclared_runtime_dependency:" + dependency, denied["blockers"])
+                before, after = neighbors[name]
+                unknown = replace(record, oracle_text=record.oracle_text.replace(before, after, 1))
+                self.assertTrue(compile_oracle_card(unknown, capability_registry=self.registry,
+                                                   capability_profile="commander_review").material_residuals)
+
+    def test_restrictions_follow_the_enchanted_attacker_on_each_printed_aura(self):
+        for index, (name, (_, _, _, prohibited)) in enumerate(self.results.items()):
+            with self.subTest(name=name):
+                active = "B" if name == "Retro-Mutation" else "A"
+                defender = "A" if active == "B" else "B"
+                game, aura, host = self._scene(name, 611626000 + index, seat=active)
+                other = self.add(game.engine, "Grizzly Bears", seat=active, ref="independent")
+                other.acquired_control_turn_count = -1
+                scenario.prepare_checkpoint(self, game, aura, host, active=active, actor=active)
+                self._cast(game, aura, host)
+                game = self._reload(game)
+                self._check_recipient(game, aura, host)
+                self.until(game, lambda current: current.state.pending_decision.kind == "combat.attackers")
+                pilot = "pilot:" + active
+                ctx = game.packet(pilot, full=True)["decision"]["ctx"]
+                domains = ctx["declaration_constraints"]["domains"]
+                self.assertIn(defender, domains[other.ref])
+                self.assertEqual("attack" not in prohibited, defender in domains.get(host.ref, ()))
+                command = {"action_id": "attack", "attackers": {host.ref: defender}}
+                if "attack" in prohibited:
+                    assert_rejected_action_preserves_state_hash(self, game, pilot, command)
+                    command["attackers"] = {other.ref: defender}
+                scenario.accepted_action(self, game.act, pilot, command)
+                chosen = other if "attack" in prohibited else host
+                self.assertEqual(defender, game.state.combat.attackers[chosen.object_id])
+                self._reload(game)
+
+    def test_no_block_is_independent_of_no_attack_and_losing_abilities(self):
+        for index, (name, (_, _, _, prohibited)) in enumerate(self.results.items()):
+            with self.subTest(name=name):
+                game, aura, host = self._scene(name, 611626010 + index)
+                attacker = self.add(game.engine, "Grizzly Bears", ref="attacker")
+                attacker.acquired_control_turn_count = -1
+                other = self.add(game.engine, "Grizzly Bears", seat="B", ref="other-blocker")
+                scenario.prepare_checkpoint(self, game, aura, host)
+                self._cast(game, aura, host)
+                self._check_recipient(game, aura, host)
+                self.attack(game, [(attacker, "B")])
+                self.until(game, lambda current: current.state.pending_decision.kind == "combat.blockers")
+                legal = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal_blocks"]
+                self.assertIn(attacker.ref, legal[other.ref])
+                self.assertEqual("block" not in prohibited, attacker.ref in legal.get(host.ref, ()))
+                command = {"action_id": "block", "blocks": {host.ref: attacker.ref}}
+                if "block" in prohibited:
+                    assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+                    command["blocks"] = {other.ref: attacker.ref}
+                scenario.accepted_action(self, game.act, "pilot:B", command)
+                chosen = other if "block" in prohibited else host
+                self.assertEqual([chosen.object_id], game.state.combat.blockers[attacker.object_id])
+                self._reload(game)
+
+    def test_illegal_announcement_and_departed_target_cannot_install_a_rule(self):
+        for index, name in enumerate(self.results):
+            with self.subTest(name=name):
+                game, aura, host = self._scene(name, 611626020 + index)
+                other = self.add(game.engine, "Grizzly Bears", ref="untouched")
+                bounce = self.add(game.engine, "Unsummon", zone="hand", seat="C", ref="private-response")
+                self._land(game, "Island", 1, seat="C")
+                scenario.prepare_checkpoint(self, game, aura, host, bounce)
+                action = self.action(game, "A", aura)
+                wrong = other.ref if name == "Stasis Cocoon" else "mana-C-Island-0"
+                self.assertNotIn(wrong, action["target_schema"]["legal_refs"])
+                self.assertNotIn(bounce.ref, json.dumps(game.packet("pilot:A", full=True)))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {
+                    "action_id": action["id"], "targets": [wrong], "pay": "auto",
+                })
+                self.cast_for(game, "A", aura, [host.ref])
+                self.cast_for(game, "C", bounce, [host.ref])
+                self.resolve_top(game)
+                game = self._reload(game)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("hand", game.state.cards[host.object_id].zone)
+                self.assertEqual("graveyard", game.state.cards[aura.object_id].zone)
+                self.assertIsNone(game.state.cards[aura.object_id].attached_to)
+                self.assertEqual((2, 2), self.stats(game, other))
+                self._reload(game)
+
+    def test_fog_follows_aura_reattachment_and_leaves_the_first_creature_free(self):
+        game, aura, original = self._scene("Fog on the Barrow-Downs", 611626030, seat="A")
+        ardenn = self.add(game.engine, "Ardenn, Intrepid Archaeologist")
+        new = self.add(game.engine, "Grizzly Bears", ref="second-host")
+        new.acquired_control_turn_count = -1
+        scenario.prepare_checkpoint(self, game, aura, original, ardenn)
+        self._cast(game, aura, original)
+        self._check_recipient(game, aura, original)
+        self.until(game, lambda current: current.state.pending_decision.kind == "semantic.target")
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [new.ref]})
+        self.resolve(game)
+        game = self._reload(game)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": [aura.ref]})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(new.object_id, game.state.cards[aura.object_id].attached_to)
+        self.assertEqual({"rabbit", "equipment"}, game.engine._effective_type_parts(game.state.cards[original.object_id])[1])
+        self.assertEqual({"spirit"}, game.engine._effective_type_parts(game.state.cards[new.object_id])[1])
+        self.until(game, lambda current: current.state.pending_decision.kind == "combat.attackers")
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {
+            "action_id": "attack", "attackers": {new.ref: "B"},
+        })
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "attack", "attackers": {original.ref: "B"}})
+        self._reload(game)
+
+    def test_retro_mutation_sets_base_by_timestamp_before_bonuses_counters_and_switching(self):
+        game, aura, host = self._scene("Retro-Mutation", 611626031, extra=4)
+        earlier = self.add(game.engine, "Kasmina's Transmutation", zone="hand", ref="earlier-base")
+        later = self.add(game.engine, "Kasmina's Transmutation", zone="hand", ref="later-base")
+        growth = self.add(game.engine, "Giant Growth", seat="C", zone="hand")
+        switch = self.add(game.engine, "Twisted Image", seat="B", zone="hand")
+        self._land(game, "Island", 1, seat="B")
+        self._land(game, "Forest", 1, seat="C")
+        host.counters["+1/+1"] = 1
+        scenario.prepare_checkpoint(self, game, aura, host, earlier, later, growth, switch)
+        self._cast(game, earlier, host)
+        self._cast(game, growth, host, seat="C")
+        self.assertEqual((5, 5), self.stats(game, host))
+        self._cast(game, aura, host)
+        self.assertEqual((4, 5), self.stats(game, host))
+        game = self._reload(game)
+        self._cast(game, switch, host, seat="B")
+        self.assertEqual((5, 4), self.stats(game, host))
+        self._cast(game, later, host)
+        self.assertEqual((5, 5), self.stats(game, host))
+        self._reload(game)
+
+    def test_stasis_blocks_mana_and_nonmana_activations_until_the_aura_leaves(self):
+        for index, name in enumerate(("Gold Myr", "Tormod's Crypt")):
+            with self.subTest(name=name):
+                game = self.session(611626040 + index)
+                aura = self.add(game.engine, "Stasis Cocoon", zone="hand")
+                remove = self.add(game.engine, "Disenchant", zone="hand")
+                host = self.add(game.engine, name, seat="B", ref="bound-artifact")
+                other = self.add(game.engine, name, seat="B", ref="free-artifact")
+                for card in (host, other):
+                    card.acquired_control_turn_count = -1
+                self._land(game, "Plains", 4)
+                scenario.prepare_checkpoint(self, game, aura, remove, host, actor="B", active="A")
+                original = self.activation_offer(game, "B", host)
+                self.assertIsNotNone(original)
+                command = {"action_id": original["id"], "pay": "auto"}
+                if name == "Gold Myr":
+                    command["mana_output"] = {"W": 1}
+                else:
+                    command["targets"] = ["A"]
+                self._cast(game, aura, host)
+                self.assertEqual(host.object_id, game.state.cards[aura.object_id].attached_to)
+                self.assertIsNone(self.activation_offer(game, "B", host))
+                self.assertIsNotNone(self.activation_offer(game, "B", other))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+                self.assertFalse(game.state.cards[host.object_id].tapped)
+                game = self._reload(game)
+                self._cast(game, remove, aura)
+                self.assertEqual(original["id"], self.activation_offer(game, "B", host)["id"])
+                scenario.accepted_action(self, game.act, "pilot:B", command)
+                if name == "Gold Myr":
+                    self.assertEqual(1, game.state.players["B"].mana_pool["W"])
+                    self.assertTrue(game.state.cards[host.object_id].tapped)
+                else:
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual("graveyard", game.state.cards[host.object_id].zone)
+                    self.assertEqual("exile", game.state.cards[aura.object_id].zone)
+                self._reload(game)
+
+    def test_de_evolve_checks_threshold_at_the_opponents_upkeep_and_again_on_resolution(self):
+        for index, (count, respond) in enumerate(((6, False), (7, False), (7, True))):
+            with self.subTest(graveyard=count, respond=respond):
+                game, aura, host = self._scene("De-evolve", 611626050 + index)
+                crypt = self.add(game.engine, "Tormod's Crypt", seat="B")
+                for i in range(count):
+                    self.add(game.engine, "Plains", zone="graveyard", ref=f"threshold-{i}")
+                scenario.prepare_checkpoint(self, game, aura, host, crypt)
+                self._cast(game, aura, host)
+                self._check_recipient(game, aura, host)
+                self.until(game, lambda current: current.state.active_player == "B" and current.state.step == "upkeep")
+                self.assertEqual(int(count >= 7), self.trigger_count(game, aura))
+                if respond:
+                    action = self.activation_offer(game, "B", crypt)
+                    scenario.accepted_action(self, game.act, "pilot:B", {
+                        "action_id": action["id"], "targets": ["A"], "pay": "auto",
+                    })
+                    self.resolve_top(game)
+                    self.assertFalse(game.state.players["A"].zones["graveyard"])
+                    self.assertEqual(1, self.trigger_count(game, aura))
+                game = self._reload(game)
+                self.assertIsNone(self.resolve(game))
+                if count == 7 and not respond:
+                    self.assertEqual("exile", game.state.cards[host.object_id].zone)
+                    self.assertEqual("graveyard", game.state.cards[aura.object_id].zone)
+                else:
+                    self._check_recipient(game, aura, host)
+                self._reload(game)

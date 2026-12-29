@@ -473,7 +473,7 @@ DeclarationGrantFragment = (
 
 
 _ATTACHED_RESTRAINT_COMPOSITION = re.compile(
-    r"^(?P<subject>Enchanted (?:creature|permanent)) can't "
+    r"^(?P<subject>Enchanted (?:creature|permanent|artifact)) can't "
     r"(?P<declarations>attack or block|block), and its activated abilities "
     r"can't be activated(?P<nonmana> unless they're mana abilities)?\.?$",
     re.IGNORECASE,
@@ -511,12 +511,18 @@ def _attached_restraint_composition(
     text: str,
     *,
     source_name: str,
-) -> tuple[str, Mapping[str, Any], tuple[str, ...]] | None:
+) -> tuple[str, tuple[Mapping[str, Any], ...], tuple[str, ...]] | None:
     match = _ATTACHED_RESTRAINT_COMPOSITION.fullmatch(text)
     if match is None:
         return None
+    subject = match["subject"]
+    if subject.casefold() == "enchanted artifact":
+        if match["nonmana"] or match["declarations"].casefold() != "attack or block":
+            return None
+        # Enchant artifact owns attachment legality. Both rules follow that same permanent.
+        subject = "Enchanted permanent"
     declaration = parse_declaration_restriction_line(
-        f"{match.group('subject')} can't {match.group('declarations')}.",
+        f"{subject} can't {match.group('declarations')}.",
         card_name=source_name,
     )
     if not declaration.exact or declaration.template is None:
@@ -694,6 +700,39 @@ def _direct_declaration_grant(
         controller=target_controller,exclude_source=exclude_source)
 
 
+def _attached_subtype_restriction(text, *, source_name):
+    """Keep the restriction on the Aura beside its layer 4 subtype setting."""
+    if not text.casefold().startswith("enchanted creature "):
+        return None
+    match = re.fullmatch(
+        r"Enchanted creature (?:"
+        r"(?P<simple>is (?:a|an) [A-Za-z]+) and (?P<both>can['’]t attack or block)|"
+        r"(?P<base>is (?:a|an) [A-Za-z]+ with base power and toughness \d+/\d+)\. "
+        r"It (?P<attack>can['’]t attack) and (?P<loss>loses all abilities)|"
+        r"(?P<delta>gets -\d+/-\d+), (?P<block>can['’]t block), and (?P<subtype>is (?:a|an) [A-Za-z]+)"
+        r")\.", text, re.I,
+    )
+    if match is None:
+        return None
+    from .fixed_characteristic_settings import SETTING_HANDLER, fixed_characteristic_setting_handler
+
+    setting = " and ".join(match[key] for key in ("simple", "base", "loss", "delta", "subtype") if match[key])
+    characteristics = fixed_characteristic_setting_handler(f"Enchanted creature {setting}.", source_name=source_name)
+    if characteristics is None or characteristics[1].get("handler_id") != SETTING_HANDLER:
+        return None
+    operations = characteristics[1]["modifier"]["type_operations"]
+    if [(op["op"], op["field"]) for op in operations] != [
+        ("remove_types", "subtypes"), ("add_types", "subtypes"),
+    ]:
+        return None
+    restriction = match["both"] or match["attack"] or match["block"]
+    fragments = fixed_declaration_fragment_sequence(f"Enchanted creature {restriction}.", card_name=source_name)
+    if (len(fragments) != 1 or not isinstance(fragments[0], DeclarationRestrictionTemplate)
+            or fragments[0].scope != "attached"):
+        return None
+    return _append_attached_declaration_fragments(characteristics, fragments)
+
+
 def _attached_characteristic_declaration_grant(
     text: str,
     *,
@@ -815,7 +854,7 @@ def fixed_static_declaration_grant_handler(
     oracle_line: str,
     *,
     source_name: str = "source",
-) -> tuple[str, Mapping[str, Any], tuple[str, ...]] | None:
+) -> tuple[str, Mapping[str, Any] | tuple[Mapping[str, Any], ...], tuple[str, ...]] | None:
     """Grant exact declaration fragments to an attached or queried set."""
 
     text = _TRAILING_REMINDER.sub("", oracle_line.strip()).strip()
@@ -824,6 +863,7 @@ def fixed_static_declaration_grant_handler(
         or power_maximum_blockers_handler(text)
         or _attached_restraint_composition(text, source_name=source_name)
         or _attached_stat_activation_prohibition(text, source_name=source_name)
+        or _attached_subtype_restriction(text, source_name=source_name)
         or _direct_declaration_grant(text, source_name=source_name)
         or _attached_reverse_declaration_grant(
             text,
