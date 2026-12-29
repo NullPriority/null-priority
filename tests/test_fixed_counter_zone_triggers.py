@@ -2801,5 +2801,372 @@ class SelfGraveyardTokenTriggerTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_tokens(self.reloaded(game), 0, "dog", {"W"})
 
 
+class PermanentHandReturnTriggerTests(InheritedNativeFixture, unittest.TestCase):
+    MAGE = "Azorius Aethermage"
+    JUSTICE = "Justice, Vance Astrovik"
+    PRIVATE_REF = "private-hand-return-d"
+    reloaded = SelfGraveyardTokenTriggerTests.reloaded
+    commands = SelfGraveyardTokenTriggerTests.commands
+    tap_for_mana = SelfGraveyardTokenTriggerTests.tap_for_mana
+
+    FIXTURE = {
+        "schema_version": 1,
+        "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+        "cards": [
+            {
+                "oracle_id": "12971527-aa8e-4517-9b00-71474caebfd0", "name": "Azorius Aethermage",
+                "mana_cost": "{1}{W}{U}", "type_line": "Creature \u2014 Human Wizard",
+                "oracle_text": (
+                    "Whenever a permanent is returned to your hand, you may pay {1}. If you do, draw a "
+                    "card."
+                ),
+                "power": "1", "toughness": "1", "loyalty": None, "defense": None, "layout": "normal",
+                "released_at": "2006-05-05", "colors": ["U", "W"], "color_identity": ["U", "W"],
+                "keywords": [], "produced_mana": [],
+                "legalities": {
+                    "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal",
+                    "competitivebrawl": "not_legal", "duel": "legal", "future": "not_legal",
+                    "gladiator": "not_legal", "historic": "not_legal", "legacy": "legal", "modern": "legal",
+                    "oathbreaker": "legal", "oldschool": "not_legal", "pauper": "not_legal",
+                    "paupercommander": "not_legal", "penny": "not_legal", "pioneer": "not_legal",
+                    "predh": "legal", "premodern": "not_legal", "standard": "not_legal",
+                    "standardbrawl": "not_legal", "timeless": "not_legal", "tlr": "legal", "vintage": "legal",
+                },
+                "faces": [], "cmc": 3.0,
+            },
+            {
+                "oracle_id": "184dba74-63ed-4820-9174-68adf26bfabf", "name": "Justice, Vance Astrovik",
+                "mana_cost": "{2}{U}", "type_line": "Legendary Creature \u2014 Mutant Hero",
+                "oracle_text": (
+                    "Flying\n"
+                    "When Justice enters, return up to one target nonland, nontoken permanent to its "
+                    "owner's hand.\n"
+                    "Whenever another nonland permanent you control is returned to its owner's hand, put a "
+                    "+1/+1 counter on Justice."
+                ),
+                "power": "2", "toughness": "2", "loyalty": None, "defense": None, "layout": "normal",
+                "released_at": "2026-06-26", "colors": ["U"], "color_identity": ["U"], "keywords": ["Flying"],
+                "produced_mana": [],
+                "legalities": {
+                    "alchemy": "legal", "brawl": "legal", "commander": "legal", "competitivebrawl": "legal",
+                    "duel": "legal", "future": "legal", "gladiator": "legal", "historic": "legal",
+                    "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+                    "pauper": "not_legal", "paupercommander": "not_legal", "penny": "not_legal",
+                    "pioneer": "legal", "predh": "not_legal", "premodern": "not_legal", "standard": "legal",
+                    "standardbrawl": "legal", "timeless": "legal", "tlr": "legal", "vintage": "legal",
+                },
+                "faces": [], "cmc": 3.0,
+            },
+        ],
+        "rulings": [
+            {
+                "oracle_id": "12971527-aa8e-4517-9b00-71474caebfd0", "published_at": "2006-05-01",
+                "source": "wotc",
+                "comment": (
+                    "This ability will trigger whenever any permanent, including a token creature or "
+                    "Azorius Aethermage itself, is returned to your hand. It doesn\u2019t matter who "
+                    "controlled the permanent or if it had ever actually been in your hand before."
+                ),
+            },
+        ],
+    }
+
+    @classmethod
+    def setUpClass(cls):
+        from pathlib import Path
+        from fixture_db_support import write_fixture_card_subset
+        from native_database_fixture import finish_bound_native_database
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        originals = folder / "permanent-hand-returns.json"
+        originals.write_text(json.dumps(cls.FIXTURE), encoding="utf-8")
+        fixtures = ROOT / "tests/fixtures"
+        path = folder / "permanent-hand-returns.sqlite3"
+        build_fixture_database([
+            originals,
+            write_fixture_card_subset(fixtures, folder, "bound-effect-program-cards.json",
+                                      {"Generic Bound Commander", "Generic Bound Plains", "Generic Bound Body",
+                                       "Forest", "Unsummon"}),
+            write_fixture_card_subset(fixtures, folder, "activation-result-views-cards.json",
+                                      {"Boomerang", "Island", "Plains"}),
+            write_fixture_card_subset(fixtures, folder, "activation-public-state-cards.json", {"Raise the Alarm"}),
+            write_fixture_card_subset(fixtures, folder, "attachment-source-return-cards.json", {"Regrowth"}),
+            write_fixture_card_subset(fixtures, folder, "special-restricted-mana-cards.json", {"Bonesplitter"}),
+        ], path)
+        finish_bound_native_database(cls, path, deck_name="Permanent hand returns")
+
+    def test_original_hand_returns_bind_the_owner_or_previous_controller_and_exact_results(self):
+        from quorune.oracle_ir import compile_oracle_card
+        from test_controller_creature_keyword_absence import register_card
+
+        for row in self.FIXTURE["cards"]:
+            with self.subTest(name=row["name"]):
+                card = self.db.by_oracle_id(row["oracle_id"])
+                self.assertEqual(row["oracle_text"], card.oracle_text)
+                ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertFalse(ir.material_residuals)
+                nodes = ir.faces[0].nodes
+                self.assertEqual(card.oracle_text.splitlines(), [node.text for node in nodes])
+                for node in nodes:
+                    self.assertEqual(node.text, card.oracle_text[node.span.start:node.span.end])
+                trigger, = [node for node in nodes if node.event == "permanent.leave"]
+                self.assertEqual("battlefield", trigger.active_zone)
+                self.assertIsNone(trigger.target_schema)
+                self.assertLessEqual({"trigger.event.normalized_zone_change", "trigger.event.qualified_zone_change"},
+                                     set(trigger.capability_dependencies))
+                self.assertIn("trigger.placement.apnap", trigger.capability_closure)
+                conditions = [{"field": "from", "op": "eq", "value": "battlefield"},
+                              {"field": "to", "op": "eq", "value": "hand"}]
+                effect, = trigger.effects
+                if card.name == self.MAGE:
+                    conditions.append({"field": "owner", "op": "eq", "value": "$source.controller"})
+                    self.assertIn("effect.choice.optional_fixed_mana_payment", trigger.capability_dependencies)
+                    self.assertEqual(("offer_optional_mana_payment", "$controller"), (effect["op"], effect["player"]))
+                    self.assertEqual({"GENERIC": 1}, {k: v for k, v in effect["cost"].items() if v})
+                    draw, = effect["effects"]
+                    self.assertEqual(("draw", "$controller", 1, True),
+                                     (draw["op"], draw["player"], draw["count"], draw["private"]))
+                else:
+                    conditions.extend([
+                        {"field": "previous_controller", "op": "eq", "value": "$source.controller"},
+                        {"field": "card", "op": "ne", "value": "$source.ref"},
+                        {"not": {"field": "types", "op": "contains_any", "value": ["land"]}},
+                    ])
+                    self.assertEqual({"op": "place_counters", "card": "$source.zone_object", "amount": 1,
+                                      "source": "$source", "counter": "+1/+1"}, effect)
+                    entry, = [node for node in nodes if node.event == "permanent.enter.self"]
+                    self.assertEqual("return_permanent_targets_to_owner_hand", entry.effects[0]["op"])
+                    self.assertEqual({"zones": ["battlefield"], "categories": ["permanent"], "up_to": 1,
+                                      "types_none": ["land"], "token": False}, entry.target_schema)
+                self.assertEqual({"all": conditions}, trigger.event_condition)
+                report, _ = register_card(self.db, self.registry, card.name)
+                self.assertTrue(report["strict_capability_ready"], report["blockers"])
+                self.assertEqual("capability_closed", report["trust_basis"])
+
+    def test_cards_aggregated_returns_and_different_recipients_remain_residual(self):
+        from dataclasses import replace
+        from quorune.oracle_ir import compile_oracle_card
+
+        for name, old, new in (
+            (self.MAGE, "a permanent is", "a card is"),
+            (self.MAGE, "a permanent is", "one or more permanents are"),
+            (self.MAGE, "your hand", "an opponent's hand"),
+            (self.JUSTICE, "you control", "you own"),
+            (self.JUSTICE, "its owner's hand, put", "your hand, put"),
+            (self.JUSTICE, "counter on Justice.", "counter on that permanent, then take another turn."),
+        ):
+            with self.subTest(name=name, change=new):
+                card = self.db.lookup(name)
+                self.assertIn(old, card.oracle_text)
+                altered = replace(card, oracle_text=card.oracle_text.replace(old, new))
+                ir = compile_oracle_card(altered, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertTrue(ir.material_residuals)
+
+    def session(self, seed):
+        game = super().session(seed)
+        self.add(game.engine, "Generic Bound Body", seat="D", zone="hand", ref=self.PRIVATE_REF)
+        self.add(game.engine, "Island", seat="B", ref="blue-b-one")
+        self.add(game.engine, "Island", seat="B", ref="blue-b-two")
+        return game
+
+    def _payment(self, game, *, available, pay):
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+        for viewer in ("pilot:B", "pilot:C", "pilot:D"):
+            self.assertIsNone(game.packet(viewer, full=True)["decision"])
+        command = {"action_id": "choose", "pay": pay}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+        if not available:
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {"action_id": "choose", "pay": True})
+        game = self.reloaded(game)
+        zones = game.state.players["A"].zones
+        before, top = set(zones["hand"]), zones["library"][-1]
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(before | ({top} if pay else set()), set(game.state.players["A"].zones["hand"]))
+        self.assertEqual(int(available) - int(pay), game.state.players["A"].mana_pool.get("G", 0))
+        if pay:
+            ref = game.state.cards[top].ref
+            self.assertIn(ref, str(game.packet("pilot:A", full=True)))
+            for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                self.assertNotIn(ref, str(game.packet(viewer, full=True)))
+        return self.reloaded(game)
+
+    def test_stolen_permanents_distinguish_the_hand_owner_from_the_previous_controller(self):
+        for index, (owner, controller) in enumerate((("A", "C"), ("C", "A"))):
+            with self.subTest(owner=owner):
+                game = self.session(608206100 + index)
+                mage = self.add(game.engine, self.MAGE)
+                justice = self.add(game.engine, self.JUSTICE)
+                subject = self.add(game.engine, "Generic Bound Body", seat=owner)
+                game.engine.change_control(subject.object_id, controller, reason="Borrow the returning creature")
+                bounce = self.add(game.engine, "Boomerang", seat="B", zone="hand")
+                payment = self.add(game.engine, "Forest")
+                self.add(game.engine, "Generic Bound Body", zone="library", ref="borrowed-return-private-draw")
+                scenario.prepare_checkpoint(self, game, mage, justice)
+                self.tap_for_mana(game, payment)
+                self.cast_for(game, "B", bounce, [subject.ref])
+                self.resolve_top(game)
+                self.assertIn(subject.object_id, game.state.players[owner].zones["hand"])
+                item, = game.state.stack
+                source = mage if owner == "A" else justice
+                self.assertEqual((source.object_id, "A", "permanent.leave"),
+                                 (item.source_object_id, item.controller, item.context["event"]))
+                self.assertEqual((owner, controller, "battlefield", "hand"), tuple(
+                    item.context[key] for key in ("owner", "previous_controller", "from", "to")
+                ))
+                if owner == "A":
+                    game = self._payment(game, available=True, pay=True)
+                    self.assertFalse(game.state.cards[justice.object_id].counters)
+                else:
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual({"+1/+1": 1}, game.state.cards[justice.object_id].counters)
+                    self.reloaded(game)
+
+    def test_aethermage_observes_itself_a_token_and_a_land_with_independent_payment_choices(self):
+        for index, (kind, available, pay) in enumerate((
+            ("self", True, True), ("token", False, False), ("land", True, False),
+        )):
+            with self.subTest(kind=kind):
+                game = self.session(608206110 + index)
+                mage = self.add(game.engine, self.MAGE)
+                target = mage
+                bounce = self.add(game.engine, "Boomerang", seat="B", zone="hand")
+                self.add(game.engine, "Generic Bound Body", zone="library", ref="mage-return-private-draw")
+                if available:
+                    payment = self.add(game.engine, "Forest")
+                if kind == "land":
+                    target = self.add(game.engine, "Plains")
+                    self.add(game.engine, self.JUSTICE)
+                if kind == "token":
+                    producer = self.add(game.engine, "Raise the Alarm", zone="hand")
+                    for i in range(2):
+                        self.add(game.engine, "Plains", ref=f"token-payment-{i}")
+                scenario.prepare_checkpoint(self, game, mage)
+                if available:
+                    self.tap_for_mana(game, payment)
+                if kind == "token":
+                    self.cast_for(game, "A", producer)
+                    self.assertIsNone(self.resolve(game))
+                    target, other = [card for card in game.state.cards.values() if card.is_token]
+                identity = target.logical_object_id
+                self.cast_for(game, "B", bounce, [target.ref])
+                self.resolve_top(game)
+                item, = game.state.stack
+                self.assertEqual((mage.object_id, identity, kind == "token"),
+                                 (item.source_object_id, item.context["card_object_identity"], item.context["token"]))
+                if kind == "token":
+                    self.assertNotIn(target.object_id, game.state.players["A"].zones["hand"])
+                    self.assertEqual("battlefield", game.state.cards[other.object_id].zone)
+                else:
+                    self.assertIn(target.object_id, game.state.players["A"].zones["hand"])
+                self._payment(game, available=available, pay=pay)
+
+    def test_justice_entry_can_choose_zero_itself_or_another_nonland_nontoken(self):
+        for index, choice in enumerate(("none", "self", "controlled", "opposing")):
+            with self.subTest(choice=choice):
+                game = self.session(608206120 + index)
+                source = self.add(game.engine, self.JUSTICE, zone="hand", ref="justice")
+                controlled = self.add(game.engine, "Bonesplitter", ref="friendly")
+                opposing = self.add(game.engine, "Generic Bound Body", seat="C", ref="opposing")
+                producer = self.add(game.engine, "Raise the Alarm", zone="hand")
+                for i, land in enumerate(("Plains", "Plains", "Island", "Island", "Island")):
+                    self.add(game.engine, land, ref=f"entry-payment-{i}")
+                scenario.prepare_checkpoint(self, game, source)
+                self.cast_for(game, "A", producer)
+                self.assertIsNone(self.resolve(game))
+                token = next(c for c in game.state.cards.values() if c.is_token)
+                self.cast_for(game, "A", source)
+                self.assertEqual("semantic.target", self.resolve(game).kind)
+                current = game.state.cards[source.object_id]
+                self.assertIn("flying", game.engine._combat_keywords(current))
+                schema = game.packet("pilot:A", full=True)["decision"]["ctx"]["target_schema"]
+                self.assertCountEqual([current.ref, controlled.ref, opposing.ref], schema["legal_refs"])
+                for illegal in ([token.ref], ["entry-payment-0"], [controlled.ref, opposing.ref]):
+                    assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {
+                        "action_id": "choose", "targets": illegal,
+                    })
+                chosen = {"none": None, "self": current, "controlled": controlled, "opposing": opposing}[choice]
+                self.target(game, "A", [chosen.ref] if chosen else [])
+                self.resolve_top(game)
+                self.assertEqual(int(choice == "controlled"), len(game.state.stack))
+                if chosen:
+                    self.assertIn(chosen.object_id, game.state.players[chosen.owner].zones["hand"])
+                else:
+                    for card in (source, controlled, opposing):
+                        self.assertEqual("battlefield", game.state.cards[card.object_id].zone)
+                self.assertIsNone(self.resolve(game))
+                current = game.state.cards[source.object_id]
+                self.assertEqual(int(choice == "controlled"), current.counters.get("+1/+1", 0))
+                self.reloaded(game)
+
+    def test_justice_counts_a_token_departure_and_the_counter_cannot_follow_a_bounced_source(self):
+        for index, respond in enumerate((False, True)):
+            with self.subTest(respond=respond):
+                game = self.session(608206130 + index)
+                source = self.add(game.engine, self.JUSTICE)
+                producer = self.add(game.engine, "Raise the Alarm", zone="hand")
+                bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+                response = self.add(game.engine, "Unsummon", seat="B", zone="hand", ref="bounce-justice")
+                for i in range(2):
+                    self.add(game.engine, "Plains", ref=f"token-payment-{i}")
+                scenario.prepare_checkpoint(self, game, source)
+                self.cast_for(game, "A", producer)
+                self.assertIsNone(self.resolve(game))
+                token = next(c for c in game.state.cards.values() if c.is_token)
+                self.cast_for(game, "B", bounce, [token.ref])
+                self.resolve_top(game)
+                trigger, = game.state.stack
+                self.assertEqual(source.object_id, trigger.source_object_id)
+                self.assertTrue(trigger.context["token"])
+                self.assertNotIn(token.object_id, game.state.players["A"].zones["hand"])
+                if respond:
+                    self.cast_for(game, "B", response, [source.ref])
+                    self.resolve_top(game)
+                    self.assertEqual([trigger.ref], [item.ref for item in game.state.stack])
+                game = self.reloaded(game)
+                self.assertIsNone(self.resolve(game))
+                live = game.state.cards[source.object_id]
+                self.assertEqual("hand" if respond else "battlefield", live.zone)
+                self.assertEqual({} if respond else {"+1/+1": 1}, live.counters)
+                self.reloaded(game)
+
+    def test_graveyard_return_and_replaced_commander_destination_do_not_trigger_either_observer(self):
+        game = self.session(608206140)
+        mage = self.add(game.engine, self.MAGE)
+        justice = self.add(game.engine, self.JUSTICE)
+        card = self.add(game.engine, "Generic Bound Body", zone="graveyard")
+        recover = self.add(game.engine, "Regrowth", zone="hand")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        commander, = game.state.players["A"].zones["command"]
+        self.add(game.engine, "Plains")
+        for i in range(2):
+            self.add(game.engine, "Forest", ref=f"regrowth-{i}")
+        scenario.prepare_checkpoint(self, game, mage, justice)
+        self.cast_for(game, "A", game.state.cards[commander])
+        self.assertIsNone(self.resolve(game))
+        self.cast_for(game, "A", recover, [card.ref])
+        self.resolve_top(game)
+        self.assertIn(card.object_id, game.state.players["A"].zones["hand"])
+        self.assertFalse(game.state.stack)
+        self.cast_for(game, "B", bounce, [game.state.cards[commander].ref])
+        pending = self.resolve(game)
+        self.assertEqual(("replacement.order", ["A"]), (pending.kind, pending.actors))
+        options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        selected, = [row["id"] for row in options if not row["id"].startswith("decline:")
+                     and "commander" in (row["id"] + row.get("label", "")).casefold()]
+        command = {"action_id": "choose", "replacement": selected}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
+        game = self.reloaded(game)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("command", game.state.cards[commander].zone)
+        self.assertFalse(game.state.cards[justice.object_id].counters)
+        self.reloaded(game)
+
+
 if __name__ == "__main__":
     unittest.main()

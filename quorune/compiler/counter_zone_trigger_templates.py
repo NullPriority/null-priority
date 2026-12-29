@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-"""Recognize closed battlefield entry and death trigger subjects."""
+"""Recognize closed battlefield entry and departure trigger subjects."""
 
 from . import regex_working_set as re
 from .source_self_effect_templates import named_source_union_candidate
@@ -39,6 +39,32 @@ def _source_graveyard_alias(material_line: str, card_name: str | None) -> FixedC
     return None
 
 
+def _hand_return_binding(material_line: str) -> FixedCounterTriggerBinding | None:
+    match = re.fullmatch(
+        r"Whenever (?:(?P<owned>a permanent is returned to your hand)|"
+        r"another nonland permanent you control is returned to its owner['’]s hand), (?P<body>.+)",
+        material_line, re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    from .fixed_counter_trigger_nodes import _public_binding
+    from .fixed_public_event_trigger_bindings import _all_conditions, _eq, _has, _ne, _zone_spec
+    from .qualified_zone_event_bindings import QUALIFIED_ZONE_CAPABILITY, QUALIFIED_ZONE_VARIANT
+
+    # The destination hand belongs to the owner. Control and types are
+    # battlefield facts from immediately before the committed departure.
+    subject = (_eq("owner", "$source.controller"),) if match["owned"] else (
+        _eq("previous_controller", "$source.controller"),
+        _ne("card", "$source.ref"),
+        {"not": _has("types", "land")},
+    )
+    return _public_binding(_zone_spec(
+        "permanent.leave", QUALIFIED_ZONE_VARIANT, match["body"],
+        condition=_all_conditions(_eq("from", "battlefield"), _eq("to", "hand"), *subject),
+        capabilities=(QUALIFIED_ZONE_CAPABILITY,),
+    ))
+
+
 def _zone_change_trigger_binding(
     material_line: str,
     *,
@@ -51,6 +77,8 @@ def _zone_change_trigger_binding(
 
     if material_line.startswith("When "):
         return _source_graveyard_alias(material_line, card_name)
+    if " is returned to " in material_line.casefold() and (returned := _hand_return_binding(material_line)):
+        return returned
     normalized_line = material_line
     if card_name and named_source_union_candidate(material_line):
         named_source = re.match(
