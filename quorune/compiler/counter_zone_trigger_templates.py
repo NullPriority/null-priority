@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from . import regex_working_set as re
 from .source_self_effect_templates import named_source_union_candidate
+from ..rules.source_references import SourceReferenceSpec
 
 from typing import TYPE_CHECKING
 
@@ -23,6 +24,21 @@ _ZONE_CHANGE_TRIGGER = re.compile(
 )
 
 
+def _source_graveyard_alias(material_line: str, card_name: str | None) -> FixedCounterTriggerBinding | None:
+    """Resolve a self descriptor or a CR 201.5c short name only in the trigger head."""
+    from .fixed_public_event_trigger_bindings import _NAMED_SOURCE_GRAVEYARD, _named_source_graveyard_spec
+    from .fixed_counter_trigger_nodes import _public_binding, _source_event_trigger_binding
+
+    if _NAMED_SOURCE_GRAVEYARD.fullmatch(material_line) is None:
+        return None
+    equipment = "When this Equipment "
+    if material_line.startswith(equipment):
+        return _source_event_trigger_binding("When this artifact " + material_line[len(equipment):])
+    if card_name and (short := SourceReferenceSpec(card_name).shortened_name):
+        return _public_binding(_named_source_graveyard_spec(material_line, card_name=short))
+    return None
+
+
 def _zone_change_trigger_binding(
     material_line: str,
     *,
@@ -33,6 +49,8 @@ def _zone_change_trigger_binding(
         FixedCounterZoneSubject, _SUBTYPE_ENTRY_TRIGGER, _ZONE_SUBJECT_TYPES,
     )
 
+    if material_line.startswith("When "):
+        return _source_graveyard_alias(material_line, card_name)
     normalized_line = material_line
     if card_name and named_source_union_candidate(material_line):
         named_source = re.match(

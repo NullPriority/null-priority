@@ -41,6 +41,8 @@ from quorune.rules.capabilities import (
 from quorune.trigger_processing import collect_trigger_items, enqueue_trigger_batch
 from quorune.turn_history import record_creature_attack_history
 from fixture_db_support import build_fixture_card_database
+from inherited_composition_fixture import InheritedNativeFixture
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 from common import assert_saved_fixture_replay
 from engine_advance_support import (
     clear_engine_priority,
@@ -2474,6 +2476,322 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
                 for item in engine.state.stack
             )
         )
+
+
+class SelfGraveyardTokenTriggerTests(InheritedNativeFixture, unittest.TestCase):
+    # CR 201.5c and 603.6c. A permanent's last controller controls its departure trigger.
+    EYE = "Gods' Eye, Gate to the Reikai"
+    HAUNCH = "Krovod Haunch"
+    FIXTURE = {
+        "schema_version": 1,
+        "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+        "cards": [
+            {
+                "oracle_id": "a66008c9-1ede-4dcf-8d35-6c0ed2390996", "name": "Gods' Eye, Gate to the Reikai",
+                "mana_cost": "", "type_line": "Legendary Land",
+                "oracle_text": (
+                    "{T}: Add {C}.\n"
+                    "When Gods' Eye is put into a graveyard from the battlefield, create a 1/1 colorless "
+                    "Spirit creature token."
+                ),
+                "power": None, "toughness": None, "loyalty": None, "defense": None, "layout": "normal",
+                "released_at": "2005-02-04", "colors": [], "color_identity": [], "keywords": [],
+                "produced_mana": ["C"],
+                "legalities": {
+                    "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal",
+                    "competitivebrawl": "not_legal", "duel": "legal", "future": "not_legal",
+                    "gladiator": "not_legal", "historic": "not_legal", "legacy": "legal", "modern": "legal",
+                    "oathbreaker": "legal", "oldschool": "not_legal", "pauper": "not_legal",
+                    "paupercommander": "not_legal", "penny": "not_legal", "pioneer": "not_legal",
+                    "predh": "legal", "premodern": "not_legal", "standard": "not_legal",
+                    "standardbrawl": "not_legal", "timeless": "not_legal", "tlr": "legal", "vintage": "legal",
+                },
+                "faces": [], "cmc": 0.0,
+            },
+            {
+                "oracle_id": "85fdfa3c-4912-496a-bbcb-1ae13a34e917", "name": "Krovod Haunch",
+                "mana_cost": "{W}", "type_line": "Artifact \u2014 Food Equipment",
+                "oracle_text": (
+                    "Equipped creature gets +2/+0.\n"
+                    "{2}, {T}, Sacrifice this Equipment: You gain 3 life.\n"
+                    "When this Equipment is put into a graveyard from the battlefield, you may pay {1}{W}. If "
+                    "you do, create two 1/1 white Dog creature tokens.\n"
+                    "Equip {2}"
+                ),
+                "power": None, "toughness": None, "loyalty": None, "defense": None, "layout": "normal",
+                "released_at": "2024-02-09", "colors": ["W"], "color_identity": ["W"], "keywords": ["Equip"],
+                "produced_mana": [],
+                "legalities": {
+                    "alchemy": "not_legal", "brawl": "legal", "commander": "legal", "competitivebrawl": "legal",
+                    "duel": "legal", "future": "not_legal", "gladiator": "legal", "historic": "legal",
+                    "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+                    "pauper": "not_legal", "paupercommander": "not_legal", "penny": "not_legal",
+                    "pioneer": "legal", "predh": "not_legal", "premodern": "not_legal", "standard": "legal",
+                    "standardbrawl": "legal", "timeless": "legal", "tlr": "legal", "vintage": "legal",
+                },
+                "faces": [], "cmc": 1.0,
+            },
+        ],
+        "rulings": [{
+            "oracle_id": "85fdfa3c-4912-496a-bbcb-1ae13a34e917", "published_at": "2024-02-02", "source": "wotc",
+            "comment": (
+                "If an effect refers to a Food, it means any Food artifact, not just a Food artifact token. "
+                "For example, you can tap Krovod Haunch to pay for Apothecary White's activated ability."
+            ),
+        }],
+    }
+
+    @classmethod
+    def setUpClass(cls):
+        from pathlib import Path
+        from fixture_db_support import write_fixture_card_subset
+        from native_database_fixture import finish_bound_native_database
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        originals = folder / "self-graveyard.json"
+        originals.write_text(json.dumps(cls.FIXTURE), encoding="utf-8")
+        fixtures = ROOT / "tests/fixtures"
+        path = folder / "self-graveyard.sqlite3"
+        build_fixture_database([
+            originals,
+            write_fixture_card_subset(fixtures, folder, "bound-effect-program-cards.json",
+                                      {"Generic Bound Commander", "Generic Bound Plains", "Generic Bound Body", "Forest"}),
+            write_fixture_card_subset(fixtures, folder, "activation-result-views-cards.json", {"Mountain", "Plains"}),
+            write_fixture_card_subset(fixtures, folder, "targeted-destruction-cards.json", {"Demolish"}),
+            write_fixture_card_subset(fixtures, folder, "special-restricted-mana-cards.json", {"Bonesplitter"}),
+            write_fixture_card_subset(fixtures, folder, "bounded-sacrifice-card-types-cards.json", {"Rest in Peace"}),
+            write_fixture_card_subset(fixtures, folder, "toughness-assignment-cards.json", {"Bill the Pony"}),
+        ], path)
+        finish_bound_native_database(cls, path, deck_name="Self graveyard triggers")
+
+    def test_short_name_and_equipment_use_the_original_self_bindings_and_effects(self):
+        from quorune.compiler.fixed_counter_trigger_nodes import fixed_counter_trigger_binding
+        from quorune.oracle_ir import compile_oracle_card
+        from test_controller_creature_keyword_absence import register_card
+
+        for name, alias, canonical, count in (
+            (self.EYE, "Gods' Eye", self.EYE, 1),
+            (self.HAUNCH, "this Equipment", "this artifact", 2),
+        ):
+            with self.subTest(name=name):
+                card = self.db.lookup(name, fuzzy=False)
+                ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertFalse(ir.material_residuals)
+                nodes = ir.faces[0].nodes
+                self.assertEqual(card.oracle_text.splitlines(), [node.text for node in nodes])
+                for node in nodes:
+                    self.assertEqual(node.text, card.oracle_text[node.span.start:node.span.end])
+                trigger, = [node for node in nodes if node.kind == "triggered_ability"]
+                self.assertEqual(("permanent.graveyard.self", "battlefield"), (trigger.event, trigger.active_zone))
+                self.assertIsNone(trigger.event_condition)
+                self.assertIsNone(trigger.target_schema)
+                self.assertEqual(
+                    fixed_counter_trigger_binding(trigger.text.replace(alias, canonical, 1), card_name=name),
+                    fixed_counter_trigger_binding(trigger.text, card_name=name),
+                )
+                self.assertLessEqual({"trigger.event.normalized_zone_change", "trigger.effect.fixed_event",
+                                      "token.creation.fixed_definition"}, set(trigger.capability_dependencies))
+                result, = trigger.effects
+                if count == 2:
+                    self.assertEqual("offer_optional_mana_payment", result["op"])
+                    self.assertEqual({"GENERIC": 1, "W": 1}, {k: v for k, v in result["cost"].items() if v})
+                    self.assertIn("effect.choice.optional_fixed_mana_payment", trigger.capability_dependencies)
+                    result, = result["effects"]
+                    activation, = [n for n in nodes if n.cost and n.cost.get("sacrifice_source")]
+                    self.assertTrue(activation.cost["tap_source"])
+                    self.assertEqual(2, activation.cost["mana"]["GENERIC"])
+                    self.assertEqual(3, activation.effects[0]["delta"])
+                self.assertEqual(("create_token", "$controller", count),
+                                 (result["op"], result["controller"], result["quantity"]))
+                binding, _ = register_card(self.db, self.registry, name)
+                self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+                self.assertEqual("capability_closed", binding["trust_basis"])
+
+    def test_different_subjects_transitions_and_unrepresented_results_stay_closed(self):
+        from dataclasses import replace
+        from quorune.oracle_ir import compile_oracle_card
+
+        for name, wrong_head in ((self.EYE, "When Gods is"), (self.HAUNCH, "When that Equipment is")):
+            card = self.db.lookup(name, fuzzy=False)
+            line = next(text for text in card.oracle_text.splitlines() if text.startswith("When "))
+            for changed in (
+                wrong_head + line.partition(" is")[2],
+                line.replace("a graveyard", "your graveyard"),
+                line.replace("from the battlefield", "from the stack"),
+                line + " Perform an unrepresented action.",
+            ):
+                with self.subTest(name=name, text=changed):
+                    altered = replace(card, oracle_text=card.oracle_text.replace(line, changed))
+                    ir = compile_oracle_card(altered, capability_registry=self.registry,
+                                             capability_profile="commander_review")
+                    self.assertNotEqual("exact", ir.status)
+                    self.assertTrue(ir.material_residuals)
+
+    def reloaded(self, game):
+        expected = authoritative_state_hash(game.state)
+        resumed = self.replay(game, load=True)
+        self.assertEqual(expected, authoritative_state_hash(resumed.state))
+        private = resumed.state.cards[resumed.state.players["D"].zones["hand"][0]].ref
+        for viewer in ("pilot:A", "pilot:B", "pilot:C", "spectator"):
+            self.assertNotIn(private, json.dumps(resumed.packet(viewer, full=True)))
+        return resumed
+
+    def commands(self, game, card):
+        self.priority(game, "A")
+        current = game.state.cards[card.object_id]
+        rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        return [row for row in rows if row["id"].startswith("activate:" + current.ref + ":")]
+
+    def tap_for_mana(self, game, land):
+        action, = self.commands(game, land)
+        command = {"action_id": action["id"], "pay": "auto"}
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertTrue(game.state.cards[land.object_id].tapped)
+
+    def assert_tokens(self, game, count, subtype, colors):
+        tokens = [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"]
+        self.assertEqual(count, len(tokens))
+        for token in tokens:
+            self.assertEqual(("A", "A", False), (token.owner, token.controller, token.tapped))
+            kinds, subtypes, _ = game.engine._effective_type_parts(token)
+            self.assertEqual({"creature"}, set(kinds))
+            self.assertEqual({subtype}, set(subtypes))
+            self.assertEqual(colors, set(game.engine._effective_card_data(token)["colors"]))
+            self.assertEqual((1, 1), tuple(game.engine._numeric_stat(token.object_id, k) for k in ("power", "toughness")))
+
+    def choose_dogs(self, game, *, pay, mana=2):
+        pending = self.resolve(game)
+        self.assertEqual("semantic.choice", pending.kind)
+        self.assertEqual(["A"], pending.actors)
+        for viewer in ("pilot:B", "pilot:C", "pilot:D"):
+            self.assertIsNone(game.packet(viewer, full=True)["decision"])
+        command = {"action_id": "choose", "pay": pay}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {"action_id": "choose", "pay": "yes"})
+        if mana < 2:
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {"action_id": "choose", "pay": True})
+        game = self.reloaded(game)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assert_tokens(game, 2 if pay else 0, "dog", {"W"})
+        self.assertEqual(mana - (2 if pay else 0), game.state.players["A"].mana_pool.get("W", 0))
+        return game
+
+    def test_borrowed_sources_trigger_only_for_their_own_committed_graveyard_move(self):
+        for index, name in enumerate((self.EYE, self.HAUNCH)):
+            for mode, outcome in enumerate(("other", "exile", "graveyard")):
+                with self.subTest(name=name, outcome=outcome):
+                    game = self.session(608205100 + index * 3 + mode)
+                    source = self.add(game.engine, name, seat="B")
+                    game.engine.change_control(source.object_id, "A", reason="Separate ownership and control")
+                    original = source.logical_object_id
+                    other = self.add(game.engine, "Forest" if name == self.EYE else "Bonesplitter", ref="other")
+                    removal = self.add(game.engine, "Demolish", zone="hand")
+                    if outcome == "exile":
+                        replacement = self.add(game.engine, "Rest in Peace", seat="C")
+                        self.assert_closed(game, replacement)
+                    mountains = [self.add(game.engine, "Mountain", ref=f"mountain-{i}")
+                                 for i in range(3 if name == self.EYE else 4)]
+                    plains = [self.add(game.engine, "Plains", ref=f"plains-{i}") for i in range(2)]
+                    scenario.prepare_checkpoint(self, game, source, removal)
+                    if name == self.EYE:
+                        self.tap_for_mana(game, source)
+                        self.assertEqual(1, game.state.players["A"].mana_pool["C"])
+                        self.assertFalse(game.state.stack)
+                    for land in mountains:
+                        self.tap_for_mana(game, land)
+                    self.cast(game, "A", removal, [other.ref if outcome == "other" else source.ref])
+                    self.resolve_top(game)
+                    if outcome == "graveyard":
+                        self.assertIn(source.object_id, game.state.players["B"].zones["graveyard"])
+                        trigger, = game.state.stack
+                        self.assertEqual(("A", source.object_id), (trigger.controller, trigger.source_object_id))
+                        self.assertEqual(("permanent.graveyard", original),
+                                         (trigger.context["event"], trigger.context["card_object_identity"]))
+                        game = self.reloaded(game)
+                        if name == self.HAUNCH:
+                            for land in plains:
+                                self.tap_for_mana(game, land)
+                            game = self.choose_dogs(game, pay=True)
+                        self.assertIsNone(self.resolve(game))
+                        self.assertEqual(40, game.state.players["A"].life)
+                        if name == self.EYE:
+                            self.assert_tokens(game, 1, "spirit", set())
+                        else:
+                            self.assert_tokens(game, 2, "dog", {"W"})
+                    else:
+                        self.assertFalse(game.state.stack)
+                        if outcome == "other":
+                            self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+                            self.assertEqual("graveyard", game.state.cards[other.object_id].zone)
+                        else:
+                            self.assertEqual("exile", game.state.cards[source.object_id].zone)
+                        self.assert_tokens(game, 0, "spirit", set())
+                    self.reloaded(game)
+
+    def test_equipping_then_sacrificing_orders_the_optional_payment_before_life_gain(self):
+        for pay in (False, True):
+            with self.subTest(pay=pay):
+                game = self.session(608205110 + pay)
+                meal = self.add(game.engine, self.HAUNCH, zone="hand")
+                bearer = self.add(game.engine, "Generic Bound Body", ref="bearer")
+                foreign = self.add(game.engine, "Generic Bound Body", seat="B", ref="foreign")
+                lands = [self.add(game.engine, "Plains", ref=f"land-{i}") for i in range(7)]
+                scenario.prepare_checkpoint(self, game, meal)
+                for land in lands:
+                    self.tap_for_mana(game, land)
+                self.cast(game, "A", meal)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(6, game.state.players["A"].mana_pool["W"])
+                equip, = [row for row in self.commands(game, meal) if row.get("target_schema")]
+                command = {"action_id": equip["id"], "pay": "auto", "targets": [bearer.ref]}
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**command, "targets": [foreign.ref]})
+                scenario.accepted_action(self, game.act, "pilot:A", command)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(4, game.state.players["A"].mana_pool["W"])
+                self.assertEqual((4, 6), tuple(game.engine._numeric_stat(bearer.object_id, k)
+                                               for k in ("power", "toughness")))
+                sacrifice, = [row for row in self.commands(game, meal) if not row.get("target_schema")]
+                consume = {"action_id": sacrifice["id"], "pay": "auto"}
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:B", consume)
+                scenario.accepted_action(self, game.act, "pilot:A", consume)
+                self.assertEqual("graveyard", game.state.cards[meal.object_id].zone)
+                self.assertEqual(2, game.engine._numeric_stat(bearer.object_id, "power"))
+                self.assertEqual(2, game.state.players["A"].mana_pool["W"])
+                self.assertEqual(40, game.state.players["A"].life)
+                self.assertEqual(2, len(game.state.stack))
+                self.assertEqual("permanent.graveyard", game.state.stack[-1].context["event"])
+                game = self.choose_dogs(game, pay=pay)
+                self.assertEqual(40, game.state.players["A"].life)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual([43, 40, 40, 40], [game.state.players[s].life for s in "ABCD"])
+                self.assert_tokens(self.reloaded(game), 2 if pay else 0, "dog", {"W"})
+
+    def test_nontoken_equipment_pays_an_independent_food_cost(self):
+        from quorune.toughness_assignment_rule import active_resolved_toughness_rule
+
+        game = self.session(608205120)
+        bill = self.add(game.engine, "Bill the Pony")
+        meal = self.add(game.engine, self.HAUNCH)
+        ordinary = self.add(game.engine, "Generic Bound Body")
+        nonfood = self.add(game.engine, "Bonesplitter")
+        land = self.add(game.engine, "Plains")
+        scenario.prepare_checkpoint(self, game, meal, bill)
+        self.assertFalse(meal.is_token)
+        self.assertEqual({"food", "equipment"}, set(game.engine._effective_type_parts(meal)[1]))
+        self.tap_for_mana(game, land)
+        ability, = self.commands(game, bill)
+        command = {"action_id": ability["id"], "targets": [ordinary.ref], "cost_objects": [meal.ref], "pay": "auto"}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**command, "cost_objects": [nonfood.ref]})
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertEqual("graveyard", game.state.cards[meal.object_id].zone)
+        game = self.choose_dogs(game, pay=False, mana=1)
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(active_resolved_toughness_rule(game.state, game.state.cards[ordinary.object_id]))
+        self.assertEqual(40, game.state.players["A"].life)
+        self.assert_tokens(self.reloaded(game), 0, "dog", {"W"})
 
 
 if __name__ == "__main__":
