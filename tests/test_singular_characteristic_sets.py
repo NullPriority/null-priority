@@ -1,4 +1,5 @@
 """CR 611.2c and 702.96: fixed singular grants lock one resolved set."""
+from dataclasses import replace
 import json
 from pathlib import Path
 import tempfile
@@ -7,13 +8,17 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import finish_bound_native_database
+from scenario_protocol_fixture import prepare_checkpoint
+from quorune.card_programs.binding import bind_semantic_program_runtime
+from quorune.object_predicate import ObjectQuerySpec
 from quorune.compiler.fixed_public_characteristic_sets import fixed_public_characteristic_set_effect_template
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_fixed_overload as overload
 import test_singular_public_permanent_sets as public_sets
-from fixture_db_support import attach_fixture_db_deck
+from fixture_db_support import attach_fixture_db_deck, write_fixture_card_subset
 
 
 class SingularCharacteristicCompilerTests(unittest.TestCase):
@@ -196,3 +201,235 @@ class SingularCharacteristicNativeTests(InheritedNativeFixture,unittest.TestCase
         self.assertNotIn('trample',session.engine._combat_keywords(session.state.cards[opposing.object_id]))
         self.assertTrue(any(item.card_object_id==arcane.object_id for item in session.state.stack))
         self.assertIsNone(self.resolve(session)); self.finish(session,private)
+
+
+class QualifiedCreatureSetActivationTests(InheritedNativeFixture, unittest.TestCase):
+    """CR 611.2c and 107.4h. Resolve against current creatures, then lock those objects."""
+
+    reject = SingularCharacteristicNativeTests.reject
+    cleanup = SingularCharacteristicNativeTests.cleanup
+    finish = SingularCharacteristicNativeTests.finish
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests" / "fixtures"
+        shared = json.loads((fixtures / "shared-card-records.json").read_bytes())["cards"]
+        support = (
+            "Mountain", "Snow-Covered Mountain", "Swamp", "Raging Goblin", "Lantern Kami",
+            "Boros Swiftblade", "Savannah Lions", "Hill Giant", "Centaur Courser", "Merfolk of the Pearl Trident",
+            "Gladecover Scout", "Counterspell", "Act of Treason", "Disfigure",
+        )
+        snow_creature = write_fixture_card_subset(fixtures, folder, "b11-w1-cards.json", {"Karplusan Wolverine"})
+        legalities = {
+            "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal",
+            "competitivebrawl": "not_legal", "duel": "legal", "future": "not_legal",
+            "gladiator": "not_legal", "historic": "not_legal", "legacy": "legal",
+            "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+            "pauper": "not_legal", "paupercommander": "not_legal", "penny": "legal",
+            "pioneer": "not_legal", "predh": "legal", "premodern": "not_legal",
+            "standard": "not_legal", "standardbrawl": "not_legal", "timeless": "not_legal",
+            "tlr": "not_legal", "vintage": "legal",
+        }
+        elder = "867379cb-a084-4c84-97ee-557fb60814cd"
+        document = {
+            "schema_version": 1,
+            "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+            "cards": [
+                {
+                    "oracle_id": elder, "name": "Pendelhaven Elder", "mana_cost": "{1}{G}", "cmc": 2.0,
+                    "type_line": "Creature \u2014 Elf Shaman", "power": "1", "toughness": "1",
+                    "oracle_text": "{T}: Each 1/1 creature you control gets +1/+2 until end of turn.",
+                    "colors": ["G"], "color_identity": ["G"], "keywords": [], "produced_mana": [],
+                    "loyalty": None, "defense": None, "faces": [], "layout": "normal",
+                    "released_at": "2006-10-06", "legalities": {**legalities, "tlr": "legal"},
+                },
+                {
+                    "oracle_id": "7a25ccf3-0fe1-447c-bdf4-57ec31b19a0f", "name": "Diamond Faerie",
+                    "mana_cost": "{2}{G}{W}{U}", "cmc": 5.0,
+                    "type_line": "Snow Creature \u2014 Faerie", "power": "3", "toughness": "3",
+                    "oracle_text": "Flying\n{1}{S}: Snow creatures you control get +1/+1 until end of turn. "
+                                   "({S} can be paid with one mana from a snow source.)",
+                    "colors": ["G", "U", "W"], "color_identity": ["G", "U", "W"],
+                    "keywords": ["Flying"], "produced_mana": [], "loyalty": None, "defense": None,
+                    "faces": [], "layout": "normal", "released_at": "2006-07-21", "legalities": legalities,
+                },
+                *(shared[name] for name in support),
+            ],
+            "rulings": [
+                {
+                    "oracle_id": elder, "published_at": "2021-03-19", "source": "wotc",
+                    "comment": "Pendelhaven Elder's ability affects only 1/1 creatures you control at the time it "
+                               "resolves. Creatures you begin to control later in the turn or that become 1/1 "
+                               "later in the turn won't get +1/+2.",
+                },
+                {
+                    "oracle_id": elder, "published_at": "2021-03-19", "source": "wotc",
+                    "comment": "Pendelhaven Elder's ability looks at each creature's actual power and toughness "
+                               "taking into account counters and effects that raise or lower its power and/or "
+                               "toughness, not just its base power and toughness.",
+                },
+            ],
+        }
+        file = folder / "qualified-creature-sets.json"
+        file.write_text(json.dumps(document), encoding="utf-8")
+        path = folder / "qualified-creature-sets.sqlite3"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", snow_creature, file], path)
+        finish_bound_native_database(cls, path, deck_name="Qualified creature sets")
+
+    def test_exact_untargeted_queries_costs_and_authority(self):
+        game = self.session(998040)
+        capability = "continuous.resolution.fixed_characteristics_until_end_of_turn"
+        for name, cost, delta, qualifier, unsupported in (
+            ("Pendelhaven Elder", "{T}", (1, 2), "Each 1/1 creature", "Each 1/2 creature"),
+            ("Diamond Faerie", "{1}{S}", (1, 1), "Snow creatures", "Snow creatures with ward"),
+        ):
+            with self.subTest(card=name):
+                record = self.db.lookup(name, fuzzy=False)
+                options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+                ir = compile_oracle_card(record, **options)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertEqual((), ir.material_residuals)
+                face, = ir.faces
+                node, = (n for n in face.nodes if n.event == "activate")
+                self.assertEqual(cost, node.cost["text"])
+                self.assertIsNone(node.target_schema)
+                self.assertIn(capability, node.capability_dependencies)
+                effect, = node.effects
+                self.assertEqual("modify_all_matching_permanents_until_end_of_turn", effect["op"])
+                self.assertEqual(delta, (effect["power"], effect["toughness"]))
+                query = ObjectQuerySpec.from_dict(effect["predicate"])
+                self.assertEqual((("battlefield",), "$controller", ("creature",)),
+                                 (query.zones, query.controller, query.types_all))
+                if cost == "{T}":
+                    self.assertTrue(node.cost["tap_source"])
+                    self.assertEqual({"characteristic": "power_and_toughness", "comparison": "equal", "value": 1},
+                                     query.numeric_characteristic.to_dict())
+                else:
+                    self.assertEqual(("snow",), query.supertypes_all)
+                    self.assertFalse(node.cost["tap_source"])
+                    price, = node.cost["mana_cost_options"]
+                    self.assertEqual((1, 1), (price["requirements"]["GENERIC"], price["snow_payment"]))
+                nearby = replace(record, oracle_text=record.oracle_text.replace(qualifier, unsupported))
+                self.assertNotEqual("exact", compile_oracle_card(nearby, **options).status)
+
+                card = self.add(game.engine, name)
+                self.assert_closed(game, card)
+                programs = game.engine.semantics.programs_for_oracle(card.oracle_id)
+                activation, = (p for p in programs if p.event == "activate")
+                for program in programs:
+                    self.assertTrue(game.engine.semantic_program_is_current_trusted(program))
+                    bound = bind_semantic_program_runtime(program, capability_registry=self.registry,
+                                                          profile="commander_review")
+                    self.assertTrue(bound["strict"], bound)
+                stripped = tuple(c for c in activation.capability_dependencies if c != capability)
+                closure = self.registry.closure(stripped, profile="commander_review").to_dict() if stripped else None
+                altered = replace(activation, capability_dependencies=stripped, capability_closure=closure)
+                denied = bind_semantic_program_runtime(altered, capability_registry=self.registry,
+                                                       profile="commander_review")
+                self.assertFalse(denied["strict"], denied)
+                self.assertIn("capability:undeclared_runtime_dependency:" + capability, denied["blockers"])
+
+    def _activate(self, game, source):
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = (row for row in actions if row["id"].startswith(f"activate:{source.ref}:"))
+        command = {"action_id": offer["id"], "pay": "auto"}
+        self.reject(game, "D", command)
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual([], game.state.stack[-1].targets)
+        return command
+
+    def _assert_stats(self, game, *rows):
+        for card, expected in rows:
+            actual = tuple(game.engine._numeric_stat(card.object_id, stat) for stat in ("power", "toughness"))
+            self.assertEqual(expected, actual, card.ref)
+
+    def test_elder_checks_both_current_stats_at_resolution_then_locks_control_and_membership(self):
+        game = self.session(998041)
+        source = self.add(game.engine, "Pendelhaven Elder")
+        source.acquired_control_turn_count = -1
+        plain = self.add(game.engine, "Lantern Kami")
+        reduced = self.add(game.engine, "Grizzly Bears")
+        reduced.counters["-1/-1"] = 1
+        enlarged = self.add(game.engine, "Gladecover Scout")
+        enlarged.counters["+1/+1"] = 1
+        one_power = self.add(game.engine, "Boros Swiftblade")
+        one_toughness = self.add(game.engine, "Savannah Lions")
+        changed_before = self.add(game.engine, "Hill Giant")
+        changed_after = self.add(game.engine, "Centaur Courser")
+        foreign = self.add(game.engine, "Merfolk of the Pearl Trident", seat="D")
+        late = self.add(game.engine, "Raging Goblin", zone="hand")
+        steal = self.add(game.engine, "Act of Treason", zone="hand")
+        private = self.add(game.engine, "Counterspell", seat="C", zone="hand")
+        for i in range(4):
+            self.add(game.engine, "Mountain", ref=f"late-land-{i}")
+        shrinks = []
+        for i in range(2):
+            self.add(game.engine, "Swamp", seat="B", ref=f"shrink-land-{i}")
+            shrinks.append(self.add(game.engine, "Disfigure", seat="B", zone="hand", ref=f"shrink-{i}"))
+        prepare_checkpoint(self, game, source)
+        command = self._activate(game, source)
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.cast_for(game, "B", shrinks[0], [changed_before.ref])
+        self.resolve_top(game)
+        self._assert_stats(game, (changed_before, (1, 1)), (reduced, (1, 1)), (enlarged, (2, 2)))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self._assert_stats(game, (source, (2, 3)), (plain, (2, 3)), (reduced, (2, 3)), (changed_before, (2, 3)),
+                           (changed_after, (3, 3)), (enlarged, (2, 2)), (one_power, (1, 2)),
+                           (one_toughness, (2, 1)), (foreign, (1, 1)))
+        self.priority(game, "A")
+        self.reject(game, "A", command)
+        self.cast_for(game, "B", shrinks[1], [changed_after.ref])
+        self.assertIsNone(self.resolve(game))
+        self.cast_for(game, "A", late)
+        self.assertIsNone(self.resolve(game))
+        self.cast_for(game, "A", steal, [foreign.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("A", game.state.cards[foreign.object_id].controller)
+        self._assert_stats(game, (changed_after, (1, 1)), (late, (1, 1)), (foreign, (1, 1)), (plain, (2, 3)))
+        self.cleanup(game)
+        self.assertEqual("D", game.state.cards[foreign.object_id].controller)
+        self._assert_stats(game, (source, (1, 1)), (plain, (1, 1)), (reduced, (1, 1)),
+                           (changed_before, (3, 3)), (changed_after, (3, 3)))
+        self.finish(game, private)
+
+    def test_faerie_requires_snow_mana_and_locks_only_controlled_snow_creatures(self):
+        for snow in (False, True):
+            with self.subTest(snow=snow):
+                game = self.session(998042 + snow)
+                source = self.add(game.engine, "Diamond Faerie")
+                ally = self.add(game.engine, "Karplusan Wolverine")
+                enemy = self.add(game.engine, "Karplusan Wolverine", seat="B", ref="foreign-wolverine")
+                ordinary = self.add(game.engine, "Savannah Lions")
+                private = self.add(game.engine, "Counterspell", seat="C", zone="hand")
+                first = self.add(game.engine, "Snow-Covered Mountain" if snow else "Mountain", ref="first-land")
+                lands = [self.add(game.engine, "Mountain", ref=f"plain-land-{i}") for i in range(2)]
+                if snow:
+                    late = self.add(game.engine, "Karplusan Wolverine", zone="hand", ref="late-wolverine")
+                prepare_checkpoint(self, game, source)
+                self.assertIn("flying", game.engine._combat_keywords(source))
+                if not snow:
+                    ability, = game.engine._activated_abilities(source)
+                    action = f"activate:{source.ref}:{ability.ability_id}"
+                    actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                    self.assertNotIn(action, {row["id"] for row in actions})
+                    self.reject(game, "A", {"action_id": action, "pay": "auto"})
+                    self.assertFalse(any(game.state.cards[c.object_id].tapped for c in (first, *lands)))
+                    self.finish(game, private)
+                    continue
+                self._activate(game, source)
+                self.assertTrue(game.state.cards[first.object_id].tapped)
+                self.assertEqual(1, sum(game.state.cards[c.object_id].tapped for c in lands))
+                self.assertFalse(game.state.cards[source.object_id].tapped)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self._assert_stats(game, (source, (4, 4)), (ally, (2, 2)), (enemy, (1, 1)), (ordinary, (2, 1)))
+                self.cast_for(game, "A", late)
+                self.assertIsNone(self.resolve(game))
+                self._assert_stats(game, (late, (1, 1)), (ally, (2, 2)))
+                self.cleanup(game)
+                self._assert_stats(game, (source, (3, 3)), (ally, (1, 1)), (late, (1, 1)))
+                self.finish(game, private)

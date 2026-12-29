@@ -32,11 +32,26 @@ def _supported_resolution_query(query):
 
 
 def _public_query(subject):
-    return native.characteristic_public_receiver(
-        subject, " ".join(subject.casefold().split()), ObjectQuerySpec,
+    normalized = " ".join(subject.casefold().split())
+    qualifier = None
+    if normalized == "each 1/1 creature you control":
+        qualifier = {"numeric_characteristic": TargetNumericCharacteristicSpec(
+            TargetNumericCharacteristic.POWER_AND_TOUGHNESS, TargetNumericComparison.EQUAL, 1,
+        )}
+    elif normalized == "snow creatures you control":
+        qualifier = {"supertypes_all": ("snow",)}
+    if qualifier is not None:
+        subject = normalized = "creatures you control"
+    scope = native.characteristic_public_receiver(
+        subject, normalized, ObjectQuerySpec,
         fixed_characteristic_battlefield_query_subject, _numeric_stat, replace,
         _supported_resolution_query, CONTROLLED_FLYING_CREATURES_QUERY,
     )
+    if scope is None or qualifier is None:
+        return scope
+    query, target = scope
+    qualified = replace(query, **qualifier)
+    return (qualified, target) if _supported_resolution_query(qualified) else None
 
 
 def controller_subtype_stat_untap_template(oracle_line: str, *, spell=False):
