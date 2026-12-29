@@ -1363,6 +1363,9 @@ def _apply_destroy_selected_and_reward_source(
 
 HANDLERS = {
     'control_next_turn': _apply_control_next_turn,
+    'counter_opponent_abilities': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.opponent_ability_sweep', fromlist=('apply_counter_opponent_abilities',),
+    ).apply_counter_opponent_abilities(host, effect, actor=actor, operation=operation, reason=reason),
     'counter_or_destroy_blue': _apply_counter_or_destroy_blue,
     'counter_stack': _apply_counter_stack,
     'create_emblem': _apply_create_emblem,

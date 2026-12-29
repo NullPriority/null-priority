@@ -820,6 +820,7 @@ def source_and_selection_recognizers():
     from ..rules.target_player_sequences import is_closed_target_player_sequence_program
     from ..rules.target_set_result_sequences import is_closed_target_set_result_sequence_program
     from ..rules.reanimation_entry_counters import is_closed_reanimation_entry_counter_program
+    from ..rules.keyword_counter_choice import is_closed_reanimation_keyword_counter_choice_program
     from ..rules.revealed_library_top import is_closed_public_library_top_result
     from ..rules.library_result_capability_shapes import is_closed_target_permanent_shuffle_reveal_program
     from ..rules.token_mill_repeat import is_closed_token_mill_repeat_program
@@ -866,6 +867,7 @@ def source_and_selection_recognizers():
         is_closed_target_player_sequence_program,
         is_closed_target_set_result_sequence_program,
         is_closed_reanimation_entry_counter_program,
+        is_closed_reanimation_keyword_counter_choice_program,
         paid_graveyard_copy_program_dependencies,
         artifact_copy_requirements,
         is_closed_public_library_top_result,

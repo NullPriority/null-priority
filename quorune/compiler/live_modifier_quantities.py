@@ -12,6 +12,18 @@ from .collection_quantity_templates import recipient_attachment_quantity
 from .descriptor_template_common import descriptor_envelope
 
 
+_OPPONENT_POISON_SINGULAR = re.compile(r'poison counter your opponents have', re.I)
+_OPPONENT_POISON_ANY_NUMBER = re.compile(r'poison counters? your opponents have', re.I)
+
+
+def opponent_poison_counter_quantity(text, *, singular=False):
+    normalized = ' '.join(text.strip().rstrip('.').split())
+    pattern = _OPPONENT_POISON_SINGULAR if singular else _OPPONENT_POISON_ANY_NUMBER
+    if pattern.fullmatch(normalized) is None:
+        return None
+    return CharacteristicQuantitySpec(Scope.OPPONENT_POISON_COUNTERS, schema_version=4)
+
+
 def source_modifier_quantity(text):
     text=' '.join(text.strip().rstrip('.').split())
     if text.casefold() == "creature and planeswalker card in your graveyard":
@@ -23,8 +35,8 @@ def source_modifier_quantity(text):
         return CharacteristicQuantitySpec(Scope.CONTROLLER_LIFE_TOTAL,schema_version=4)
     if text.casefold() == "opponent whose life total is less than half their starting life total":
         return CharacteristicQuantitySpec(Scope.OPPONENTS_BELOW_HALF_STARTING_LIFE, schema_version=4)
-    if re.fullmatch(r'poison counters? your opponents have',text,re.I):
-        return CharacteristicQuantitySpec(Scope.OPPONENT_POISON_COUNTERS,schema_version=4)
+    if (poison := opponent_poison_counter_quantity(text)) is not None:
+        return poison
     if re.fullmatch(r'Auras? and Equipment attached to (?:it|this creature)',text,re.I):
         return CharacteristicQuantitySpec(Scope.ATTACHED_TO_SOURCE,
             query=ObjectQuerySpec(zones=('battlefield',),types_any=('artifact','enchantment'),

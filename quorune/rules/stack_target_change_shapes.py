@@ -152,6 +152,9 @@ def single_stack_target_change_runtime_dependencies(program):
         return owned
     if source_redirect := source_directed_redirect_runtime_dependencies(program):
         return source_redirect
+    from ..compiler.turned_face_up_effect_templates import SOURCE_TURN_UP_RETARGET_FIELD
+    if any(SOURCE_TURN_UP_RETARGET_FIELD in effect for effect in nested_effects((program.effects, getattr(program, "handlers", ())))):
+        return ()
     schema = program.target_schema
     effects = (*program.effects, *getattr(program, "handlers", ()))
     markers = STACK_TARGET_CHANGE_FIELDS | {STACK_SPELL_CONTROL_FIELD, POWER_ADJUSTED_RETARGET_ROLL, COPY_AFTER_RETARGET}

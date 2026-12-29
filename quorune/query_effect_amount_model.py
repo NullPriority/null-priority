@@ -115,7 +115,8 @@ def _quantity_is_public_amount_closed(
     if isinstance(quantity, LiveBattlefieldQuantitySpec):
         return True
     if quantity.scope in {CharacteristicQuantityScope.CONTROLLER_OPPONENT_COUNT,
-                          CharacteristicQuantityScope.CONTROLLED_CREATURE_AURAS}:
+                          CharacteristicQuantityScope.CONTROLLED_CREATURE_AURAS,
+                          CharacteristicQuantityScope.OPPONENT_POISON_COUNTERS}:
         return True  # The versioned producer codec excludes object/hidden fields.
     if quantity.schema_version == 3:
         return all(_quantity_is_public_amount_closed(term) for term in quantity.terms)

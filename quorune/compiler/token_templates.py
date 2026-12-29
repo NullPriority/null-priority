@@ -420,6 +420,67 @@ def _created_token_haste_template(text):
     return FixedTokenCreationTemplate(base.template_id + "-then-haste-v1", effect, base.mechanics)
 
 
+_OPPONENT_POISON_FOR_EACH_TOKEN = re.compile(
+    r"^(?P<body>Create .+?) for each (?P<quantity>poison counters? your opponents have)\.?$",
+    re.IGNORECASE,
+)
+
+
+def _token_noun_for_fixed_sentence(body_sentence: str) -> str | None:
+    predefined_match = _FIXED_PREDEFINED_TOKEN.fullmatch(body_sentence)
+    if predefined_match is not None:
+        tail = body_sentence[predefined_match.end("name"):].lstrip()
+        return tail.split(None, 1)[0].rstrip(".").casefold() if tail else None
+    creature_match = _FIXED_CREATURE_TOKEN.fullmatch(body_sentence)
+    if creature_match is None:
+        return None
+    parts = body_sentence[creature_match.end("card_types"):].lstrip().split(None, 2)
+    if len(parts) < 2 or parts[0].casefold() != "creature":
+        return None
+    return parts[1].rstrip(".").casefold()
+
+
+def _opponent_poison_token_creation_template(
+    text: str,
+) -> FixedTokenCreationTemplate | None:
+    normalized = " ".join(text.split())
+    match = _OPPONENT_POISON_FOR_EACH_TOKEN.fullmatch(normalized)
+    if match is None:
+        return None
+    from .live_modifier_quantities import opponent_poison_counter_quantity
+    from .public_query_effect_amounts import PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC
+    from ..query_effect_amount_model import PublicQueryAmountError, PublicQueryAmountSpec
+
+    quantity = opponent_poison_counter_quantity(match.group("quantity"), singular=True)
+    if quantity is None:
+        return None
+    body_sentence = f"{match.group('body')}."
+    noun = _token_noun_for_fixed_sentence(body_sentence)
+    if noun is None:
+        return None
+    base = _single_fixed_token_creation_effect_template(body_sentence)
+    if (
+        base is None
+        or base.target_schema is not None
+        or base.effect.get("op") != "create_token"
+        or base.effect.get("controller") != "$controller"
+        or type(base.effect.get("quantity")) is not int
+    ):
+        return None
+    count = base.effect["quantity"]
+    if count < 1 or (count == 1) != (noun == "token"):
+        return None
+    try:
+        amount = PublicQueryAmountSpec(quantity=quantity, coefficient=count)
+    except PublicQueryAmountError:
+        return None
+    return FixedTokenCreationTemplate(
+        template_id="create-fixed-token-opponent-poison-v1",
+        effect={**base.effect, "quantity": amount.to_dict()},
+        mechanics=(PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC, *base.mechanics),
+    )
+
+
 def fixed_token_creation_effect_template(
     text: str,
 ) -> FixedTokenCreationTemplate | None:
@@ -451,9 +512,15 @@ def fixed_token_creation_effect_template(
         fixed_attacking_token_template(line, compile_fixed=_single_fixed_token_creation_effect_template))
     attacking = fixed_attacking_token_template(text, compile_fixed=_single_fixed_token_creation_effect_template)
     choice = fixed_token_choice_template(text, compile_fixed=_single_fixed_token_creation_effect_template)
-    return cleanup or scoped or attacking or choice or _single_fixed_token_creation_effect_template(
-        text
-    ) or _fixed_token_batch_creation_effect_template(text)
+    return (
+        cleanup
+        or scoped
+        or attacking
+        or choice
+        or _opponent_poison_token_creation_template(text)
+        or _single_fixed_token_creation_effect_template(text)
+        or _fixed_token_batch_creation_effect_template(text)
+    )
 
 
 def static_token_quantity_replacement_handler(text: str):

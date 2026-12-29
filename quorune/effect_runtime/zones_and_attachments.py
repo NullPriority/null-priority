@@ -999,9 +999,7 @@ def _apply_reanimate(
 ) -> Any:
     from ..event_card_return import current_death_source_return_effect
     from ..rules.reanimation_followup import reanimation_entry_handler
-    from ..rules.reanimation_subtype_counters import (
-        apply_reanimation_subtype_counters, uses_reanimation_subtype_counters,
-    )
+    from ..rules.keyword_counter_choice import dispatch_reanimation_special_handler
 
     from ..rules.ascent_of_the_worthy import (
         apply_reanimate_flying_angel_warrior,
@@ -1013,8 +1011,7 @@ def _apply_reanimate(
     from ..rules.linked_exile_counter_reanimate import COMMIT_FIELD, apply_linked_exile_reanimate
     if COMMIT_FIELD in effect:
         return apply_linked_exile_reanimate(host, effect, actor=actor, reason=reason)
-    if uses_reanimation_subtype_counters(effect):
-        return apply_reanimation_subtype_counters(host, effect, actor=actor, reason=reason)
+    if (choice_result := dispatch_reanimation_special_handler(host, effect, actor=actor, reason=reason)) is not None: return choice_result
     if (entry_handler := reanimation_entry_handler(effect)) is not None:
         return entry_handler(host, effect, actor=actor, reason=reason)
     if 'attachment_return' in effect or effect.get('schema_version') == 7:

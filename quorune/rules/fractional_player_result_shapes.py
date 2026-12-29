@@ -288,10 +288,11 @@ def bind_half_library_draw(state, item, effect):
 def standalone_fractional_result_capabilities(*, effects, target_schema, mechanics):
     """Route a standalone result while leaving composed leaves to their sequence owner."""
     from .closed_effect_program_shapes import CLOSED_EFFECT_PROGRAM_MECHANIC
+    from .fixed_effect_clause_shapes import FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC
 
     if not mechanics.isdisjoint({
         "fixed-nonrepeating-modal", "fixed-choose-one-modal-spell", CLOSED_EFFECT_PROGRAM_MECHANIC,
-        HALF_LIBRARY_DRAW_MECHANIC,
+        FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC, HALF_LIBRARY_DRAW_MECHANIC,
     }):
         return None
     if "third-current-player-life-loss" in mechanics:

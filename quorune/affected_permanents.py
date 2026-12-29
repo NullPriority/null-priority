@@ -55,6 +55,7 @@ TARGET_UNSPENT_MANA_FIELD = "target_unspent_mana_version"
 TARGET_PLAYER_CREATURE_UNTAP_SNAPSHOT_FIELD = "target_player_creature_untap_snapshot_version"
 TARGET_OPPONENT_NONLAND_UNTAP_SNAPSHOT_FIELD = "target_opponent_nonland_untap_snapshot_version"
 TARGET_OPPONENT_NONLAND_UNTAP_CAPABILITY = "permanent.tap_state.opponent_nonland_untap_snapshot"
+UNTARGETED_CONTROLLER_UNTAP_SNAPSHOT_FIELD = "untargeted_controller_untap_snapshot_version"
 COMBAT_PLAYER_LAND_TAP_FIELD = "combat_player_land_tap_version"
 COMBAT_DAMAGE_PLAYER_REFERENCE = "$context.target"
 
@@ -495,6 +496,80 @@ def decode_target_opponent_nonland_untap_snapshot(
     if (FrozenMap(effect) != FrozenMap(expected)
             or type(effect.get(TARGET_OPPONENT_NONLAND_UNTAP_SNAPSHOT_FIELD)) is not int):
         raise AffectedPermanentSetError("Nonland restraint follows only the original tapped permanent set")
+    return spec
+
+
+_UNTARGETED_CONTROLLER_UNTAP_NOUNS: dict[str, str] = {
+    "creature": "creatures",
+    "artifact": "artifacts",
+    "enchantment": "enchantments",
+    "land": "lands",
+    "planeswalker": "planeswalkers",
+    "battle": "battles",
+}
+
+
+def untargeted_controller_untap_snapshot_noun(query: ObjectQuerySpec) -> str | None:
+    if (
+        not isinstance(query, ObjectQuerySpec)
+        or query.zones != ("battlefield",)
+        or len(query.types_all) != 1
+        or query.types_any
+        or query.excluded_types
+        or query.subtypes_all
+        or query.subtypes_any
+        or query.excluded_subtypes
+        or query.any_of
+        or query.owner is not None
+        or query.controller is not None
+        or query.include_phased_out
+        or query.known_to_actor is not None
+        or query.exclude_ref is not None
+    ):
+        return None
+    return _UNTARGETED_CONTROLLER_UNTAP_NOUNS.get(query.types_all[0])
+
+
+def untargeted_controller_untap_snapshot_spec_valid(spec: AffectedPermanentSetSpec) -> bool:
+    return (
+        type(spec) is AffectedPermanentSetSpec
+        and spec.controller_relation is PermanentControllerRelation.ANY
+        and spec.target_controller is None
+        and not spec.exclude_source
+        and spec.mana_value_filter is None
+        and spec.missing_color_version is None
+        and spec.random_survivor is None
+        and untargeted_controller_untap_snapshot_noun(spec.query) is not None
+    )
+
+
+def decode_untargeted_controller_untap_snapshot(
+    effect: Mapping[str, Any], *, resolved: bool = False,
+) -> AffectedPermanentSetSpec:
+    source = effect.get("source")
+    if resolved:
+        if source is not None and (type(source) is not str or not source or source.startswith("$")):
+            raise AffectedPermanentSetError("Controller untap restraint requires a resolved or empty source")
+    elif source != "$source":
+        raise AffectedPermanentSetError("Controller untap restraint requires the symbolic source")
+    spec = AffectedPermanentSetSpec.from_dict(effect.get("set"))
+    if not untargeted_controller_untap_snapshot_spec_valid(spec):
+        raise AffectedPermanentSetError(
+            "Controller untap restraint requires a closed untargeted typed permanent set"
+        )
+    expected = {
+        "op": "set_public_tap_state",
+        "source": source,
+        "set": spec.to_dict(),
+        "tapped": True,
+        UNTARGETED_CONTROLLER_UNTAP_SNAPSHOT_FIELD: 1,
+    }
+    if (
+        FrozenMap(effect) != FrozenMap(expected)
+        or type(effect.get(UNTARGETED_CONTROLLER_UNTAP_SNAPSHOT_FIELD)) is not int
+        or effect.get("tapped") is not True
+    ):
+        raise AffectedPermanentSetError("Controller untap restraint follows only the complete original tapped set")
     return spec
 
 

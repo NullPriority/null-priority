@@ -73,7 +73,10 @@ def _equipped_counter_proliferate_result(binding, body):
 def _target_each_kind_increment_result(binding, body):
     if (
         (binding.event.value, binding.variant, binding.active_zone)
-        != ("damage.dealt.self", "source_combat_damage_player", "battlefield")
+        not in {
+            ("damage.dealt.self", "source_combat_damage_player", "battlefield"),
+            ("permanent.enter", "source_enters_or_dies", "battlefield"),
+        }
         or body != binding.body
         or " ".join(body.split()).casefold() != (
             "for each kind of counter on target permanent or player, "

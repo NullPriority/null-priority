@@ -512,14 +512,14 @@ def _battlefield_return_template(text: str) -> PublicZoneMoveSetTemplate | Islan
             )
         )
     exception = re.fullmatch(
-        r"return all creatures to their owners['’] hands except for "
-        r"(?P<subtypes>.+)",
+        r"return all (?P<subject>creatures|permanents) to their owners['’] hands except for "
+        r"(?P<exceptions>.+)",
         text.strip().rstrip("."),
         re.IGNORECASE,
     )
     if exception is not None:
         parsed = fixed_affected_permanent_query(
-            "creatures except for " + exception.group("subtypes")
+            f"{exception.group('subject')} except for {exception.group('exceptions')}"
         )
         if parsed is None:
             return None

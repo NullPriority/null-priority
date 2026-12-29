@@ -133,6 +133,13 @@ def special_or_modal_node_capabilities(
     flip = counter_end_step_flip_node_capabilities(effects=effects, target_schema=target_schema, mechanics=mechanics)
     if flip is not None:
         return special_trigger_envelope_capabilities(flip, mechanics)
+    from ..compiler.turned_face_up_effect_templates import source_turned_face_up_node_capabilities
+
+    turned_up = source_turned_face_up_node_capabilities(
+        effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema,
+    )
+    if turned_up is not None:
+        return special_trigger_envelope_capabilities(turned_up, mechanics)
     required = special_node_capabilities(
         effects=effects, target_schema=target_schema, mechanics=mechanics, cost_schema=cost_schema,
     )
@@ -1149,6 +1156,14 @@ def _zone_and_keyword_shape_capabilities(*, effects, target_schema, mechanics, c
         return airbend
     from ..compiler.reanimation_templates import RELATIVE_TARGET_REANIMATION_MECHANIC
     if RELATIVE_TARGET_REANIMATION_MECHANIC in mechanics:
+        from .keyword_counter_choice import (
+            REANIMATION_KEYWORD_COUNTER_CHOICE_MECHANIC,
+            reanimation_keyword_counter_choice_node_capabilities,
+        )
+        if REANIMATION_KEYWORD_COUNTER_CHOICE_MECHANIC in mechanics:
+            return reanimation_keyword_counter_choice_node_capabilities(
+                effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+            )
         from ..reanimation_entry_counters import REANIMATION_ENTRY_COUNTER_MECHANIC
         if REANIMATION_ENTRY_COUNTER_MECHANIC in mechanics:
             from .reanimation_entry_counters import reanimation_entry_counter_node_capabilities

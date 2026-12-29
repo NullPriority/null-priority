@@ -36,6 +36,7 @@ _LATE_DELAYED_HANDLERS: tuple[tuple[str, str, str, str, str | None], ...] = (
     ("..rules.delayed_counter_shapes", "WATCH_FIELD", "..rules.delayed_counter_shapes", "schedule_combat_counters", None),
     ("..received_damage_model", "RECEIVED_DAMAGE_WATCH_FIELD", "..rules.received_damage_watch", "schedule_watched_damage", None),
     ("..rules.combat_damage_controller_reflection", "FIELD", "..rules.combat_damage_controller_reflection", "schedule_reflection", None),
+    ("..rules.eot_subtype_combat_damage", "FIELD", "..rules.eot_subtype_combat_damage", "schedule_eot_subtype_combat_damage", None),
     ("..turn_creature_cast_draw_model", "TURN_CREATURE_CAST_DRAW_FIELD", "..delayed_triggers", "schedule_turn_creature_cast_draw", None),
     ("..rules.monarch_transition", "DEATH_MONARCH_FIELD", "..rules.monarch_transition", "schedule_death_monarch", None),
     ("..rules.same_turn_life_gain_loss", "FIELD", "..rules.same_turn_life_gain_loss", "schedule_life_gain_loss", None),

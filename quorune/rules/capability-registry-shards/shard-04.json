@@ -3,152 +3,6 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_63_all_cards_exact_with_caps, test_p2_wire_sa_63_fail_closed_without_caps_or_none, test_p2_wire_sa_63_rulings_angelic_aberration."
-        ],
-        "summary": "Hub-verified P2 wiring capability trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens (P2_wire_sa_63_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "combat.attack.vigilance",
-        "combat.block.flying",
-        "token.creation.fixed_definition",
-        "trigger.event.normalized_zone_change",
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (combat.attack.vigilance, combat.block.flying, token.creation.fixed_definition, trigger.event.normalized_zone_change, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_63_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_57_70",
-        "quorune.rules.p2_sa_63.is_angelic_aberration_sacrifice_eligible",
-        "quorune.rules.p2_sa_63.resolve_angelic_aberration_etb"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_63_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_sa_63_rulings_angelic_aberration"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_sa_63_rulings_angelic_aberration"
-      ],
-      "negative_tests": [
-        "test_p2_wire_sa_63_fail_closed_without_caps_or_none"
-      ],
-      "official_rules": [
-        "603.2",
-        "701.21a",
-        "111.1",
-        "208.4",
-        "208.4b"
-      ],
-      "positive_tests": [
-        "test_p2_wire_sa_63_all_cards_exact_with_caps",
-        "test_p2_wire_sa_63_rulings_angelic_aberration"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_sa_63_fail_closed_without_caps_or_none"
-      ],
-      "replay_tests": [
-        "test_p2_wire_sa_63_all_cards_exact_with_caps",
-        "test_p2_wire_sa_63_rulings_angelic_aberration"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by trigger.etb.secret_opponent_reveal_exile_attacker and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_b23_combat_util_stalking_leonin_exact_and_fail_closed, test_p2_wire_b23_combat_util_stalking_leonin_rulings."
-        ],
-        "summary": "Hub-verified P2 wiring capability trigger.etb.secret_opponent_reveal_exile_attacker (P2_wire_b23_combat_util_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "activation.usage.once_per_object",
-        "trigger.event.normalized_zone_change",
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (activation.usage.once_per_object, trigger.event.normalized_zone_change, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_b23_combat_util_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "trigger.etb.secret_opponent_reveal_exile_attacker",
-      "implementation_components": [
-        "quorune.rules.p2_b23_combat_util.StalkingLeoninState",
-        "quorune.rules.p2_b23_combat_util.record_stalking_leonin_entry_choice",
-        "quorune.rules.p2_b23_combat_util.stalking_leonin_public_view",
-        "quorune.rules.p2_b23_combat_util.can_activate_stalking_leonin",
-        "quorune.rules.p2_b23_combat_util.activate_and_resolve_stalking_leonin",
-        "quorune.compiler.p2_wire_specs.sb_1"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b23_combat_util_stalking_leonin_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_b23_combat_util_stalking_leonin_rulings"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_b23_combat_util_stalking_leonin_rulings"
-      ],
-      "negative_tests": [
-        "test_p2_wire_b23_combat_util_stalking_leonin_exact_and_fail_closed"
-      ],
-      "official_rules": [
-        "602.2",
-        "603.2",
-        "603.6a",
-        "701.1"
-      ],
-      "positive_tests": [
-        "test_p2_wire_b23_combat_util_stalking_leonin_rulings"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_b23_combat_util_stalking_leonin_exact_and_fail_closed"
-      ],
-      "replay_tests": [
-        "test_p2_wire_b23_combat_util_stalking_leonin_rulings"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
           "creatures attacking other players or removed from combat before resolution"
         ],
         "inputs": [
@@ -36719,6 +36573,164 @@
     {
       "applicability": {
         "exclusions": [
+          "activated or triggered abilities",
+          "playing lands (allow_land is strictly False)",
+          "spells not countered or redirected away from exile"
+        ],
+        "inputs": [
+          "permanent.turned_face_up event with card == $source.ref on battlefield and one target spell on the stack"
+        ],
+        "outputs": [
+          "counter_stack_target with exile destination replacement and one-shot free-cast permission (allow_land=False, allow_spell=True, without_mana_cost=True)"
+        ],
+        "summary": "Self turned-face-up trigger countering target spell, exiling it if countered, and allowing its card to be cast without paying its mana cost while exiled."
+      },
+      "blockers": [],
+      "dependencies": [
+        "casting.lifecycle.fixed_zone_cast",
+        "casting.permission.one_shot_exile_without_mana",
+        "stack.counter.effect",
+        "target.revalidate_resolution",
+        "trigger.effect.fixed_event",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap",
+        "zone.change.destination_replacement"
+      ],
+      "dependency_fail_closed_rationale": "Requires counter, exile replacement, one-shot free-cast permission, target revalidation, fixed trigger event, public action, and APNAP placement authorities.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.turn_face_up.counter_exile_free_cast",
+      "implementation_components": [
+        "quorune.compiler.turned_face_up_effect_templates",
+        "quorune.rules.p2_morph_flip_triggers"
+      ],
+      "implementation_mutation_rationale": "Fail-closed allow_land=True/marker/schema mutation checks and ability-target rollback verified.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralRuntimeTests.test_tfu_counter_exile_uncounterable_and_copy_interactions"
+      ],
+      "multiplayer_tests": [
+        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralRuntimeTests.test_tfu_counter_exile_free_cast_privacy_replay_and_rollback"
+      ],
+      "negative_tests": [
+        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralTemplateTests.test_tfu_neutral_rejects_negative_wordings_and_wrong_bindings",
+        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralTemplateTests.test_tfu_neutral_mutation_and_property_fail_closed_validation"
+      ],
+      "official_rules": [
+        "107.3b",
+        "400.7",
+        "603.2",
+        "603.3d",
+        "701.5a",
+        "702.37e",
+        "708.8"
+      ],
+      "positive_tests": [
+        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralTemplateTests.test_tfu_neutral_templates_match_exact_wordings_and_close_capabilities",
+        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralRuntimeTests.test_tfu_counter_exile_free_cast_privacy_replay_and_rollback"
+      ],
+      "privacy_tests": [
+        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralRuntimeTests.test_tfu_counter_exile_free_cast_privacy_replay_and_rollback"
+      ],
+      "replay_tests": [
+        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralRuntimeTests.test_tfu_counter_exile_free_cast_privacy_replay_and_rollback"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "mandatory (non-optional) control exchanges",
+          "non-creature permanents, phased-out creatures, or two creatures with the same controller"
+        ],
+        "inputs": [
+          "permanent.turned_face_up event with card == $source.ref on battlefield and distinct own creature + opponent creature targets"
+        ],
+        "outputs": [
+          "offer_optional_effect wrapping exchange_permanent_control via ExchangePermanentControlIntent"
+        ],
+        "summary": "Self turned-face-up trigger optionally exchanging control of target creature you control and target creature an opponent controls."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.control.fixed_resolution",
+        "continuous.control.permanent_exchange",
+        "effect.choice.optional_fixed",
+        "target.revalidate_resolution",
+        "trigger.effect.fixed_event",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Requires control exchange, optional effect, target revalidation, fixed trigger event, public action, and APNAP placement authorities.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.turn_face_up.optional_control_exchange",
+      "implementation_components": [
+        "quorune.compiler.turned_face_up_effect_templates",
+        "quorune.rules.p2_morph_flip_triggers"
+      ],
+      "implementation_mutation_rationale": "Fail-closed mutation/schema/marker checks and non-bool accept rollback verified.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralRuntimeTests.test_tfu_exchange_multiplayer_decline_and_revalidation_interaction"
+      ],
+      "multiplayer_tests": [
+        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralRuntimeTests.test_tfu_exchange_multiplayer_decline_and_revalidation_interaction"
+      ],
+      "negative_tests": [
+        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralTemplateTests.test_tfu_neutral_rejects_negative_wordings_and_wrong_bindings",
+        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralTemplateTests.test_tfu_neutral_mutation_and_property_fail_closed_validation"
+      ],
+      "official_rules": [
+        "603.2",
+        "603.3d",
+        "603.5",
+        "608.2b",
+        "701.10a",
+        "702.37e",
+        "708.8"
+      ],
+      "positive_tests": [
+        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralTemplateTests.test_tfu_neutral_templates_match_exact_wordings_and_close_capabilities",
+        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralRuntimeTests.test_tfu_exchange_multiplayer_decline_and_revalidation_interaction"
+      ],
+      "privacy_tests": [
+        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralRuntimeTests.test_tfu_exchange_multiplayer_decline_and_revalidation_interaction"
+      ],
+      "replay_tests": [
+        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralRuntimeTests.test_tfu_exchange_multiplayer_decline_and_revalidation_interaction"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Boltbender's own resolving triggered ability",
           "untargeted spells or abilities",
           "illegal targets, self-targeting (CR 115.5), or changing target counts / damage divisions"
@@ -36774,6 +36786,83 @@
       ],
       "replay_tests": [
         "test_boltbender_retargets_multiple_other_spells_and_replays_deterministically"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "spells or abilities with more than one target or zero targets",
+          "optional retarget wordings",
+          "self-targeting (CR 115.5) or leaving the target unchanged (CR 115.7a)"
+        ],
+        "inputs": [
+          "permanent.turned_face_up event with card == $source.ref on battlefield and one targeted stack spell or ability with a single target"
+        ],
+        "outputs": [
+          "retarget_stack_item changing the single target to a different legal target via RetargetStackItemIntent"
+        ],
+        "summary": "Self turned-face-up trigger changing the target of target spell or ability with a single target."
+      },
+      "blockers": [],
+      "dependencies": [
+        "target.revalidate_resolution",
+        "trigger.effect.fixed_event",
+        "trigger.event.normalized_public_action",
+        "trigger.event.normalized_target_announcement",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Requires target revalidation, fixed trigger event, public action, target announcement, and APNAP placement authorities.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.turn_face_up.retarget_single_target",
+      "implementation_components": [
+        "quorune.compiler.turned_face_up_effect_templates",
+        "quorune.rules.p2_morph_flip_triggers"
+      ],
+      "implementation_mutation_rationale": "Fail-closed mutation/schema/marker checks and rejected-retarget rollback verified.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralRuntimeTests.test_tfu_retarget_interaction_disappearing_stack_and_replay"
+      ],
+      "multiplayer_tests": [
+        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralRuntimeTests.test_tfu_retarget_multiplayer_privacy_and_rollback"
+      ],
+      "negative_tests": [
+        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralTemplateTests.test_tfu_neutral_rejects_negative_wordings_and_wrong_bindings",
+        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralTemplateTests.test_tfu_neutral_mutation_and_property_fail_closed_validation"
+      ],
+      "official_rules": [
+        "115.5",
+        "115.7a",
+        "115.7d",
+        "603.2",
+        "603.3d",
+        "702.37e",
+        "708.8"
+      ],
+      "positive_tests": [
+        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralTemplateTests.test_tfu_neutral_templates_match_exact_wordings_and_close_capabilities",
+        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralRuntimeTests.test_tfu_retarget_multiplayer_privacy_and_rollback"
+      ],
+      "privacy_tests": [
+        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralRuntimeTests.test_tfu_retarget_multiplayer_privacy_and_rollback"
+      ],
+      "replay_tests": [
+        "tests.test_turned_face_up_neutral_m28.TurnedFaceUpNeutralRuntimeTests.test_tfu_retarget_interaction_disappearing_stack_and_replay"
       ],
       "required_evidence": [
         "positive",
@@ -70168,6 +70257,84 @@
         "interaction",
         "multiplayer",
         "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "as-enters replacement counters",
+          "qualified keyword counter variants or non-keyword counters without opt-in leaf parsing",
+          "variable counter amounts or trailing independent clauses"
+        ],
+        "inputs": [
+          "one qualified scalar graveyard target card and optional incarnation snapshot",
+          "closed English 'or' list of N >= 2 distinct canonical ordinary keyword counters"
+        ],
+        "outputs": [
+          "CommittedQuantityFollowup emitting choose_option -> place_counters if entered, or empty follow-up if redirected or stale"
+        ],
+        "summary": "Targeted graveyard-to-battlefield return followed by an explicit N-way choice of canonical CR 122.1b keyword counters placed via canonical place_counters."
+      },
+      "blockers": [],
+      "dependencies": [
+        "zone.reanimate.fixed_target",
+        "counter.producer.fixed_effect",
+        "counter.placement.quantity_replacement",
+        "counter.characteristic.keyword"
+      ],
+      "dependency_fail_closed_rationale": "Requires canonical reanimation, counter placement, replacement, and keyword counter authorities.",
+      "dependency_fail_closed_status": "passed",
+      "id": "zone.reanimate.keyword_counter_choice",
+      "implementation_components": [
+        "quorune.rules.keyword_counter_choice.KeywordCounterChoiceSpec",
+        "quorune.rules.keyword_counter_choice.parse_keyword_counter_choice_clause",
+        "quorune.rules.keyword_counter_choice.apply_reanimate_keyword_counter_choice",
+        "quorune.compiler.reanimation_entry_counter_templates.fixed_reanimation_keyword_counter_choice_template"
+      ],
+      "implementation_mutation_rationale": "Dropping a keyword choice option from the compiled descriptor is caught and killed.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_keyword_counter_choice_m28.KeywordCounterChoiceNativeTests.test_kcc_m28_counter_replacement_doubling_and_prohibition",
+        "tests.test_keyword_counter_choice_m28.KeywordCounterChoiceNativeTests.test_kcc_m28_zone_redirect_and_stale_snapshot_skip_choice"
+      ],
+      "multiplayer_tests": [
+        "tests.test_keyword_counter_choice_m28.KeywordCounterChoiceNativeTests.test_kcc_m28_explicit_choice_all_branches_multiplayer_rollback_and_replay"
+      ],
+      "negative_tests": [
+        "tests.test_keyword_counter_choice_m28.KeywordCounterChoiceUnitTests.test_kcc_m28_parser_and_spec_fail_closed_on_malformed_inputs",
+        "tests.test_keyword_counter_choice_m28.KeywordCounterChoiceNativeTests.test_kcc_m28_zone_redirect_and_stale_snapshot_skip_choice"
+      ],
+      "official_rules": [
+        "122.1b",
+        "122.6",
+        "400.7",
+        "608.2",
+        "614.16",
+        "616.1"
+      ],
+      "positive_tests": [
+        "tests.test_keyword_counter_choice_m28.KeywordCounterChoiceUnitTests.test_kcc_m28_parser_accepts_compact_and_repeated_n_way_forms",
+        "tests.test_keyword_counter_choice_m28.KeywordCounterChoiceUnitTests.test_kcc_m28_template_compilation_closure_and_capabilities",
+        "tests.test_keyword_counter_choice_m28.KeywordCounterChoiceNativeTests.test_kcc_m28_pinned_db_cards_share_parser_leaf_and_saga_ch1_is_exact",
+        "tests.test_keyword_counter_choice_m28.KeywordCounterChoiceNativeTests.test_kcc_m28_explicit_choice_all_branches_multiplayer_rollback_and_replay"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "tests.test_keyword_counter_choice_m28.KeywordCounterChoiceNativeTests.test_kcc_m28_explicit_choice_all_branches_multiplayer_rollback_and_replay"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
         "replay"
       ],
       "status": "trusted",

@@ -1148,9 +1148,25 @@ def fixed_public_tap_state_set_node_capabilities(
             return ("permanent.tap_state.fixed_set", event_cap, *object_query_capabilities(group.query))
 
     from ..affected_permanents import (
-        TARGET_UNSPENT_MANA_FIELD, decode_target_unspent_mana_tap, target_unspent_mana_target_schema,
+        TARGET_UNSPENT_MANA_FIELD,
+        UNTARGETED_CONTROLLER_UNTAP_SNAPSHOT_FIELD,
+        decode_target_unspent_mana_tap,
+        decode_untargeted_controller_untap_snapshot,
+        target_unspent_mana_target_schema,
     )
 
+    if UNTARGETED_CONTROLLER_UNTAP_SNAPSHOT_FIELD in effects[0]:
+        if target_schema is not None or "cr-115-targets" in mechanics:
+            return ()
+        try:
+            spec = decode_untargeted_controller_untap_snapshot(effects[0])
+        except (TypeError, AffectedPermanentSetError):
+            return ()
+        return (
+            "permanent.tap_state.fixed_set",
+            "untap.step.prohibit_next_controller",
+            *object_query_capabilities(spec.query),
+        )
     if TARGET_OPPONENT_NONLAND_UNTAP_SNAPSHOT_FIELD in effects[0]:
         from .tap_state_capability_shapes import opponent_nonland_tap_capabilities
         return opponent_nonland_tap_capabilities(effects[0], target_schema, mechanics)

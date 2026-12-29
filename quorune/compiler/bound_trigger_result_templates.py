@@ -251,6 +251,13 @@ def bound_trigger_effect_template(binding, body, *, card_name, effect_template, 
                     None,
                     (TURNED_FACE_UP_PUMP_MECHANIC,),
                 ), False
+    if _is_binding(binding, body, TURN_FACE_UP_EVENT, "source_turned_face_up"):
+        from .turned_face_up_effect_templates import source_turned_face_up_effect_template
+        if turned_up := source_turned_face_up_effect_template(binding, body):
+            return turned_up, False
+        from .stack_and_choice_pump_templates import bound_source_turned_face_up_stack_or_choice_pump_result
+        if turned_up_extra := bound_source_turned_face_up_stack_or_choice_pump_result(binding, body):
+            return turned_up_extra
     if (_is_binding(binding, body) and _norm_quote(body) == (
             "you may reveal the top card of your library and put it into your hand. "
             "if you do, you lose life equal to its mana value."

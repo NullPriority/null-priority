@@ -294,7 +294,7 @@
       "mechanic_id": "vanishing"
     }
   ],
-  "capability_count": 4443,
+  "capability_count": 4450,
   "effective_date": "2026-11-06",
   "format": "sharded-v1",
   "profiles": [
@@ -307,39 +307,39 @@
   "shard_count": 5,
   "shards": [
     {
-      "count": 889,
+      "count": 890,
       "first_id": "ability.grant.attack_double_source_counter_power_draw",
-      "last_id": "continuous.characteristics.self_chosen_creature_type_addition",
+      "last_id": "continuous.characteristics.station_symbols",
       "path": "capability-registry-shards/shard-00.json",
-      "sha256": "d48c8e7aaf1a963f2cfdb24f7b9139973f3ea8b500ea21e794503998a2e2858f"
+      "sha256": "867d1fcdaa6a7918e9993a6ecec80a68a6ae118f61213edfc55b540596bb9e90"
     },
     {
-      "count": 889,
-      "first_id": "continuous.characteristics.station_symbols",
-      "last_id": "permanent.destroy.attached_set",
+      "count": 890,
+      "first_id": "continuous.color.all_cards_spells_permanents_colorless",
+      "last_id": "permanent.destroy.chosen_creature_type_set",
       "path": "capability-registry-shards/shard-01.json",
-      "sha256": "117b97407f24f259ce502c7b213211e61aeb08e0337677d184287c50a0e249e3"
+      "sha256": "b993ae3657783516356fd5e9b3cfe40fa73bc4f7dc4b4d7ff29a54690d339126"
     },
     {
-      "count": 889,
-      "first_id": "permanent.destroy.chosen_creature_type_set",
-      "last_id": "spell.turn_watcher.opponent_nontoken_creature_etb_token_copy",
+      "count": 890,
+      "first_id": "permanent.destroy.chosen_type_set",
+      "last_id": "spell.unlicensed_disintegration.destroy_and_conditional_damage",
       "path": "capability-registry-shards/shard-02.json",
-      "sha256": "fb73625b5ca8ec2502b5324ddbc1a2c5cb93b574b8a91431c7aa34e4b855c0ab"
+      "sha256": "0583a5496077ff0e3e0966865e41ad6d55ff087794347e5b0c0c37462cecf622"
     },
     {
-      "count": 888,
-      "first_id": "spell.turtle_tracks.any_number_players_search_basic_land",
-      "last_id": "trigger.etb.royal_guard_legendary_indestructible_while_controlled",
+      "count": 890,
+      "first_id": "spell.unseal_the_necropolis.each_player_mills_three_return_up_to_two_creatures",
+      "last_id": "trigger.etb.secret_opponent_reveal_exile_attacker",
       "path": "capability-registry-shards/shard-03.json",
-      "sha256": "e7ad58789e3ed5a045b7bdee4abde8652b0124a4005185f3ec29e0ce803eb2fe"
+      "sha256": "d2f9db9f5a99f8813e1570a4fbb8835b14e24672b24ff0997c7bf5451e2ec90b"
     },
     {
-      "count": 888,
-      "first_id": "trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens",
+      "count": 890,
+      "first_id": "trigger.etb.sentry_bot_energy_per_attacker",
       "last_id": "zone.turn_history.permanent_death",
       "path": "capability-registry-shards/shard-04.json",
-      "sha256": "83f9761c5e2b3254c728540456955c0223c0a7d635db26820b51cd73b7f2312e"
+      "sha256": "bf3e673f2f08af537eb00b093e7a46912dab2822b05e3008c8c4d44b41ce711c"
     }
   ],
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829"

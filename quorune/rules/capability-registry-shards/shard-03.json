@@ -6,130 +6,6 @@
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
-          "Stage B verified inputs for spell.turtle_tracks.any_number_players_search_basic_land"
-        ],
-        "outputs": [
-          "Canonical CommanderEngine execution for spell.turtle_tracks.any_number_players_search_basic_land"
-        ],
-        "summary": "Stage B verified capability spell.turtle_tracks.any_number_players_search_basic_land (p2_sb_222)."
-      },
-      "blockers": [],
-      "dependencies": [],
-      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_222.TestP2Sb222.test_turtle_tracks_apnap_search_and_decline_p2_sb_222.",
-      "dependency_fail_closed_status": "passed",
-      "id": "spell.turtle_tracks.any_number_players_search_basic_land",
-      "implementation_components": [
-        "quorune.semantic_runtime.damage_removal_08_runtime"
-      ],
-      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_222.TestP2Sb222.test_turtle_tracks_apnap_search_and_decline_p2_sb_222.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_turtle_tracks_apnap_search_and_decline_p2_sb_222"
-      ],
-      "multiplayer_tests": [
-        "test_turtle_tracks_apnap_search_and_decline_p2_sb_222"
-      ],
-      "negative_tests": [
-        "test_turtle_tracks_apnap_search_and_decline_p2_sb_222"
-      ],
-      "official_rules": [
-        "603.2",
-        "608.2"
-      ],
-      "positive_tests": [
-        "test_turtle_tracks_apnap_search_and_decline_p2_sb_222"
-      ],
-      "privacy_tests": [
-        "test_turtle_tracks_apnap_search_and_decline_p2_sb_222"
-      ],
-      "replay_tests": [
-        "test_turtle_tracks_apnap_search_and_decline_p2_sb_222"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Illegal targets, invalid costs, or phased-out/absent sources."
-        ],
-        "inputs": [
-          "Stage B verified inputs for spell.unlicensed_disintegration.destroy_and_conditional_damage"
-        ],
-        "outputs": [
-          "Canonical CommanderEngine execution for spell.unlicensed_disintegration.destroy_and_conditional_damage"
-        ],
-        "summary": "Destroy target creature. If you control an artifact, Unlicensed Disintegration deals 3 damage to that creature's controller."
-      },
-      "blockers": [],
-      "dependencies": [],
-      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_89.TestUnlicensedDisintegrationP2Sb89.test_destroy_without_artifact_deals_no_damage.",
-      "dependency_fail_closed_status": "passed",
-      "id": "spell.unlicensed_disintegration.destroy_and_conditional_damage",
-      "implementation_components": [
-        "quorune.semantic_runtime.static_control_03_runtime"
-      ],
-      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_89.TestUnlicensedDisintegrationP2Sb89.test_destroy_with_artifact_deals_3_damage.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_destroy_with_artifact_deals_3_damage",
-        "test_destroy_without_artifact_deals_no_damage",
-        "test_illegal_target_fizzles"
-      ],
-      "multiplayer_tests": [
-        "test_destroy_with_artifact_deals_3_damage"
-      ],
-      "negative_tests": [
-        "test_destroy_without_artifact_deals_no_damage"
-      ],
-      "official_rules": [
-        "603.2",
-        "608.2"
-      ],
-      "positive_tests": [
-        "test_destroy_with_artifact_deals_3_damage"
-      ],
-      "privacy_tests": [
-        "test_destroy_with_artifact_deals_3_damage"
-      ],
-      "replay_tests": [
-        "test_destroy_with_artifact_deals_3_damage"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Illegal targets, invalid costs, or phased-out/absent sources."
-        ],
-        "inputs": [
           "Stage B verified inputs for spell.unseal_the_necropolis.each_player_mills_three_return_up_to_two_creatures"
         ],
         "outputs": [
@@ -5717,6 +5593,76 @@
         "interaction",
         "multiplayer",
         "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "spells and spell copies",
+          "controller or teammate abilities",
+          "mana abilities",
+          "resolving items"
+        ],
+        "inputs": [
+          "resolving untargeted effect with controller actor seat"
+        ],
+        "outputs": [
+          "canonical counter_stack_item invocation for each eligible opponent ability on the stack inside a transaction"
+        ],
+        "summary": "Counter all activated and triggered abilities controlled by opponents on the stack without affecting spells, own/teammate abilities, or mana abilities."
+      },
+      "blockers": [],
+      "dependencies": [
+        "stack.counter.effect"
+      ],
+      "dependency_fail_closed_rationale": "Requires canonical stack countering and uncounterability checks.",
+      "dependency_fail_closed_status": "passed",
+      "id": "stack.counter.opponent_abilities",
+      "implementation_components": [
+        "quorune.compiler.stack_and_choice_pump_templates.opponent_ability_sweep_template",
+        "quorune.rules.opponent_ability_sweep.counter_all_opponent_abilities",
+        "quorune.rules.opponent_ability_sweep.apply_counter_opponent_abilities"
+      ],
+      "implementation_mutation_rationale": "Mutating descriptor fields, schema version, player token, or actor fails closed and preserves authoritative state hash.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_opponent_ability_and_alt_pump_m28.OpponentAbilitySweepTests.test_m28_opponent_ability_sweep_uncounterable_and_replacement_hook"
+      ],
+      "multiplayer_tests": [
+        "tests.test_opponent_ability_and_alt_pump_m28.OpponentAbilitySweepTests.test_m28_opponent_ability_sweep_team_isolation_leaves_teammate_untouched"
+      ],
+      "negative_tests": [
+        "tests.test_opponent_ability_and_alt_pump_m28.OpponentAbilitySweepTests.test_m28_opponent_ability_sweep_template_strict_and_fail_closed",
+        "tests.test_opponent_ability_and_alt_pump_m28.OpponentAbilitySweepTests.test_m28_opponent_ability_sweep_capabilities_and_descriptor_fail_closed",
+        "tests.test_opponent_ability_and_alt_pump_m28.OpponentAbilitySweepTests.test_m28_opponent_ability_sweep_wrong_actor_rejected_and_preserves_hash"
+      ],
+      "official_rules": [
+        "603.2",
+        "605.3b",
+        "608.2",
+        "701.5a",
+        "701.5b"
+      ],
+      "positive_tests": [
+        "tests.test_opponent_ability_and_alt_pump_m28.OpponentAbilitySweepTests.test_m28_opponent_ability_sweep_filters_spells_own_and_mana_abilities"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "tests.test_opponent_ability_and_alt_pump_m28.OpponentAbilitySweepTests.test_m28_opponent_ability_sweep_replay_load_hash_determinism"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
         "replay"
       ],
       "status": "trusted",
@@ -56364,6 +56310,92 @@
     {
       "applicability": {
         "exclusions": [
+          "noncombat damage",
+          "damage to planeswalkers or battles",
+          "non-canonical or plural subtypes",
+          "creatures without effective Layer 4 subtype",
+          "combat damage after end of turn"
+        ],
+        "inputs": [
+          "resolving untargeted spell or Saga chapter scheduling an EOT delayed trigger for one canonical CR 205.3m creature subtype"
+        ],
+        "outputs": [
+          "turn-bounded repeatable delayed trigger targeting one creature controlled by the damaged player and dealing that exact amount of noncombat damage from the damaging creature (current or LKI)"
+        ],
+        "summary": "Schedule a turn-bounded delayed trigger watching any creature with a canonical subtype deal combat damage to any player, dealing that much noncombat damage to target creature that player controls."
+      },
+      "blockers": [],
+      "dependencies": [
+        "damage.amount.positive",
+        "damage.result.creature_mark",
+        "damage.source.event_object_current_or_lki",
+        "target.permanent.characteristic_predicate",
+        "target.revalidate_resolution",
+        "trigger.event.normalized_damage",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Requires positive damage, creature mark, current/LKI event-object source, target characteristic predicate, target revalidation, normalized damage trigger event, and APNAP placement.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.delayed.eot_subtype_combat_damage",
+      "implementation_components": [
+        "quorune.compiler.eot_subtype_combat_damage_templates.eot_subtype_combat_damage_template",
+        "quorune.rules.eot_subtype_combat_damage.bind_eot_subtype_combat_damage_occurrence",
+        "quorune.rules.eot_subtype_combat_damage.collect_eot_subtype_combat_damage_triggers",
+        "quorune.rules.eot_subtype_combat_damage.schedule_eot_subtype_combat_damage"
+      ],
+      "implementation_mutation_rationale": "Non-canonical types, plurals, altered clauses, extra tails, noncombat damage, planeswalker/battle hits, wrong target controller, and expired turns all fail closed.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_eot_subtype_combat_damage_m28.EotSubtypeCombatDamageEngineTests.test_lki_after_departure_and_blink_eot_subtype_combat_damage"
+      ],
+      "multiplayer_tests": [
+        "tests.test_eot_subtype_combat_damage_m28.EotSubtypeCombatDamageEngineTests.test_multiplayer_any_player_and_target_revalidation_eot_subtype_combat_damage"
+      ],
+      "negative_tests": [
+        "tests.test_eot_subtype_combat_damage_m28.EotSubtypeCombatDamageEngineTests.test_negative_filters_and_turn_expiration_eot_subtype_combat_damage",
+        "tests.test_eot_subtype_combat_damage_m28.EotSubtypeCombatDamageUnitTests.test_program_and_delayed_trigger_invariants_eot_subtype_combat_damage"
+      ],
+      "official_rules": [
+        "120.3",
+        "205.3m",
+        "400.7",
+        "510.2",
+        "603.3d",
+        "603.7",
+        "603.7a",
+        "608.2b",
+        "608.2h",
+        "613.1d"
+      ],
+      "positive_tests": [
+        "tests.test_eot_subtype_combat_damage_m28.EotSubtypeCombatDamageEngineTests.test_schedule_layer4_subtype_and_live_noncombat_damage_eot_subtype_combat_damage",
+        "tests.test_eot_subtype_combat_damage_m28.EotSubtypeCombatDamageUnitTests.test_card_db_saga_chapters_eot_subtype_combat_damage"
+      ],
+      "privacy_tests": [
+        "tests.test_eot_subtype_combat_damage_m28.EotSubtypeCombatDamageEngineTests.test_replay_rollback_and_privacy_eot_subtype_combat_damage"
+      ],
+      "replay_tests": [
+        "tests.test_eot_subtype_combat_damage_m28.EotSubtypeCombatDamageEngineTests.test_replay_rollback_and_privacy_eot_subtype_combat_damage"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Immediate or targeted untap",
           "Recurring or conditional scheduling",
           "Other timed results"
@@ -73533,6 +73565,152 @@
         "test_p2_wire_b45_all_cards_exact_with_caps",
         "test_p2_wire_b45_preserves_already_exact_nodes",
         "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_63_all_cards_exact_with_caps, test_p2_wire_sa_63_fail_closed_without_caps_or_none, test_p2_wire_sa_63_rulings_angelic_aberration."
+        ],
+        "summary": "Hub-verified P2 wiring capability trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens (P2_wire_sa_63_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "combat.attack.vigilance",
+        "combat.block.flying",
+        "token.creation.fixed_definition",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (combat.attack.vigilance, combat.block.flying, token.creation.fixed_definition, trigger.event.normalized_zone_change, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_63_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.sa_57_70",
+        "quorune.rules.p2_sa_63.is_angelic_aberration_sacrifice_eligible",
+        "quorune.rules.p2_sa_63.resolve_angelic_aberration_etb"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_63_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_sa_63_rulings_angelic_aberration"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_sa_63_rulings_angelic_aberration"
+      ],
+      "negative_tests": [
+        "test_p2_wire_sa_63_fail_closed_without_caps_or_none"
+      ],
+      "official_rules": [
+        "603.2",
+        "701.21a",
+        "111.1",
+        "208.4",
+        "208.4b"
+      ],
+      "positive_tests": [
+        "test_p2_wire_sa_63_all_cards_exact_with_caps",
+        "test_p2_wire_sa_63_rulings_angelic_aberration"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_sa_63_fail_closed_without_caps_or_none"
+      ],
+      "replay_tests": [
+        "test_p2_wire_sa_63_all_cards_exact_with_caps",
+        "test_p2_wire_sa_63_rulings_angelic_aberration"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by trigger.etb.secret_opponent_reveal_exile_attacker and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_b23_combat_util_stalking_leonin_exact_and_fail_closed, test_p2_wire_b23_combat_util_stalking_leonin_rulings."
+        ],
+        "summary": "Hub-verified P2 wiring capability trigger.etb.secret_opponent_reveal_exile_attacker (P2_wire_b23_combat_util_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "activation.usage.once_per_object",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (activation.usage.once_per_object, trigger.event.normalized_zone_change, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_b23_combat_util_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.etb.secret_opponent_reveal_exile_attacker",
+      "implementation_components": [
+        "quorune.rules.p2_b23_combat_util.StalkingLeoninState",
+        "quorune.rules.p2_b23_combat_util.record_stalking_leonin_entry_choice",
+        "quorune.rules.p2_b23_combat_util.stalking_leonin_public_view",
+        "quorune.rules.p2_b23_combat_util.can_activate_stalking_leonin",
+        "quorune.rules.p2_b23_combat_util.activate_and_resolve_stalking_leonin",
+        "quorune.compiler.p2_wire_specs.sb_1"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b23_combat_util_stalking_leonin_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_b23_combat_util_stalking_leonin_rulings"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_b23_combat_util_stalking_leonin_rulings"
+      ],
+      "negative_tests": [
+        "test_p2_wire_b23_combat_util_stalking_leonin_exact_and_fail_closed"
+      ],
+      "official_rules": [
+        "602.2",
+        "603.2",
+        "603.6a",
+        "701.1"
+      ],
+      "positive_tests": [
+        "test_p2_wire_b23_combat_util_stalking_leonin_rulings"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_b23_combat_util_stalking_leonin_exact_and_fail_closed"
+      ],
+      "replay_tests": [
+        "test_p2_wire_b23_combat_util_stalking_leonin_rulings"
       ],
       "required_evidence": [
         "positive",

@@ -504,6 +504,9 @@ class DelayedTrigger:
             from .rules.delayed_counter_shapes import validate_combat_counter_trigger
 
             validate_combat_counter_trigger(self)
+        from .rules.eot_subtype_combat_damage import FIELD as EOT_SUBTYPE_FIELD, validate_eot_subtype_combat_damage_trigger
+        if isinstance(self.condition, dict) and EOT_SUBTYPE_FIELD in self.condition:
+            validate_eot_subtype_combat_damage_trigger(self)
         if isinstance(self.condition, dict) and "watched_combat_damage_draw" in self.condition:
             from .delayed_combat_draw_model import validate_watched_combat_draw_trigger
 

@@ -561,6 +561,17 @@ def effect_node_capabilities(
         )
         if found:
             update(found)
+    from .alternate_pt_pump import alternate_pt_pump_node_capabilities
+    from .eot_subtype_combat_damage import eot_subtype_combat_damage_node_capabilities
+    from .opponent_ability_sweep import opponent_ability_sweep_node_capabilities
+    if found := eot_subtype_combat_damage_node_capabilities(effects, target_schema):
+        update(found)
+    for resolver in (
+        alternate_pt_pump_node_capabilities,
+        opponent_ability_sweep_node_capabilities,
+    ):
+        if found := resolver(effects=effects, target_schema=target_schema, mechanic_ids=mechanics):
+            update(found)
     if dependencies:
         found = _finality_counter_dependencies(effects)
         if found:

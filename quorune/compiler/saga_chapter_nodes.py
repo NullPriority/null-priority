@@ -540,11 +540,35 @@ def ordinary_saga_chapter_nodes(
         SAGA_CHAPTER_TRIGGER_MECHANIC,
         *mechanics,
     )
+    extra_trusted_mechs: set[str] = set()
+    if recognized:
+        from ..rules.keyword_counter_choice import (
+            REANIMATION_KEYWORD_COUNTER_CHOICE_MECHANIC,
+            reanimation_keyword_counter_choice_node_capabilities,
+        )
+        from ..rules.eot_subtype_combat_damage import (
+            MECHANIC as EOT_SUBTYPE_COMBAT_DAMAGE_MECHANIC,
+            eot_subtype_combat_damage_node_capabilities,
+        )
+        if REANIMATION_KEYWORD_COUNTER_CHOICE_MECHANIC in mechanics:
+            if kcc_caps := reanimation_keyword_counter_choice_node_capabilities(
+                effects=effects, target_schema=target_schema, mechanic_ids=set(mechanics),
+            ):
+                grant_dependencies = (*grant_dependencies, *kcc_caps)
+                extra_trusted_mechs.update(m for m in mechanics if m in {
+                    "cr-115-targets", "fixed-target-reanimation", REANIMATION_KEYWORD_COUNTER_CHOICE_MECHANIC,
+                })
+        if EOT_SUBTYPE_COMBAT_DAMAGE_MECHANIC in mechanics:
+            if eot_caps := eot_subtype_combat_damage_node_capabilities(effects, target_schema):
+                grant_dependencies = (*grant_dependencies, *eot_caps)
+                extra_trusted_mechs.update(m for m in mechanics if m in {
+                    "cr-120-damage", EOT_SUBTYPE_COMBAT_DAMAGE_MECHANIC,
+                })
     gate = dependency_gate(
         mechanics=dependencies if recognized else (),
         effects=effects if recognized else (),
         target_schema=target_schema if recognized else None,
-        trusted_mechanics=trusted_mechanics,
+        trusted_mechanics=(frozenset(trusted_mechanics) | extra_trusted_mechs) if extra_trusted_mechs else trusted_mechanics,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
         explicit_capabilities=grant_dependencies,

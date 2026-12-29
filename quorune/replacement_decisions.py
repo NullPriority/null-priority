@@ -297,6 +297,7 @@ def _quantity_followup_plan(plan: IntentPlan) -> bool:
     from .rules.committed_mill_cards import uses_town_mill_hand_move
     from .rules.hand_entry_followup import uses_committed_hand_entry_life
     from .rules.reanimation_toughness_life import uses_returned_toughness_life
+    from .rules.keyword_counter_choice import uses_reanimation_keyword_counter_choice
     from .rules.reanimation_followup import CONDITIONAL_ELF_WARRIORS_VERSION, QUALITY_VERSION, REANIMATE_OPERATION
     from .phasing_model import uses_counted_creature_phase_hold
     from .public_zone_moves import FixedMixedZoneExileSpec, MixedZoneExileScope
@@ -316,6 +317,7 @@ def _quantity_followup_plan(plan: IntentPlan) -> bool:
             and OPTIONAL_DEATH_EXILE_FIELD in intent.effect)
         or isinstance(intent, DomainEffectIntent) and uses_committed_hand_entry_life(intent.effect)
         or isinstance(intent, DomainEffectIntent) and uses_returned_toughness_life(intent.effect)
+        or isinstance(intent, DomainEffectIntent) and uses_reanimation_keyword_counter_choice(intent.effect)
         or (isinstance(intent, DomainEffectIntent) and intent.operation == REANIMATE_OPERATION
             and "due_combat_departure_v1" in intent.effect)
         or (isinstance(intent, DomainEffectIntent) and intent.operation == REANIMATE_OPERATION

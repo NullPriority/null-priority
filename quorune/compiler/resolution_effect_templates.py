@@ -103,7 +103,10 @@ from .fixed_counter_controller_effect_sequences import (
 )
 from .proliferate_templates import single_proliferate_effect_template
 from .reanimation_templates import fixed_target_reanimation_effect_template, fixed_target_reanimation_mana_value_loss_template
-from .reanimation_entry_counter_templates import fixed_reanimation_entry_counter_template
+from .reanimation_entry_counter_templates import (
+    fixed_reanimation_entry_counter_template,
+    fixed_reanimation_keyword_counter_choice_template,
+)
 from .reanimation_followup_templates import fixed_reanimation_entry_subtype_template, fixed_reanimation_followup_template
 from .public_zone_move_templates import public_zone_move_effect_template
 from .return_to_hand_templates import (
@@ -219,6 +222,7 @@ _DIRECT_RESOLUTION_EFFECT_COMPILERS = (
     hand_library_redraw_template,
     fixed_reanimation_entry_subtype_template,
     fixed_reanimation_followup_template,
+    fixed_reanimation_keyword_counter_choice_template,
     fixed_reanimation_entry_counter_template,
     fixed_target_reanimation_mana_value_loss_template, fixed_target_reanimation_effect_template, public_zone_move_effect_template, temporary_target_interaction_effect_template,
     destruction_effect_template,
@@ -335,10 +339,12 @@ def _forced_block_status_template(text: str) -> CompiledEffectTemplate | None:
 
 def _turn_damage_resolution_template(text, *, card_name, source_is_permanent):
     from .damage_permission_templates import turn_damage_prevention_template, turn_received_damage_watch_template
+    from .eot_subtype_combat_damage_templates import eot_subtype_combat_damage_template
     from ..rules.combat_damage_controller_reflection import reflection_template
 
     return (
         reflection_template(text, source_is_permanent=source_is_permanent)
+        or eot_subtype_combat_damage_template(text, source_is_permanent=source_is_permanent)
         or turn_received_damage_watch_template(text, source_is_permanent=source_is_permanent)
         or turn_damage_prevention_template(text, card_name=card_name, source_is_permanent=source_is_permanent)
     )

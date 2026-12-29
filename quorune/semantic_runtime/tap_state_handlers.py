@@ -11,8 +11,10 @@ from ..affected_permanents import (
     TARGET_UNSPENT_MANA_FIELD,
     TARGET_PLAYER_CREATURE_UNTAP_SNAPSHOT_FIELD,
     TARGET_OPPONENT_NONLAND_UNTAP_SNAPSHOT_FIELD,
+    UNTARGETED_CONTROLLER_UNTAP_SNAPSHOT_FIELD,
     decode_target_player_creature_untap_snapshot,
     decode_target_opponent_nonland_untap_snapshot,
+    decode_untargeted_controller_untap_snapshot,
     PermanentControllerRelation,
     decode_combat_player_land_tap,
     decode_defending_player_creature_untap,
@@ -308,18 +310,26 @@ class SetPublicTapStateSetHandler:
             return IntentPlan(self.operation, self.handler_id, (intent,))
         lose_unspent_mana = TARGET_UNSPENT_MANA_FIELD in effect
         restrain_snapshot = TARGET_PLAYER_CREATURE_UNTAP_SNAPSHOT_FIELD in effect
-        restrain_controller_snapshot = TARGET_OPPONENT_NONLAND_UNTAP_SNAPSHOT_FIELD in effect
+        restrain_opponent_nonland_snapshot = TARGET_OPPONENT_NONLAND_UNTAP_SNAPSHOT_FIELD in effect
+        restrain_untargeted_controller_snapshot = UNTARGETED_CONTROLLER_UNTAP_SNAPSHOT_FIELD in effect
+        restrain_controller_snapshot = restrain_opponent_nonland_snapshot or restrain_untargeted_controller_snapshot
         if lose_unspent_mana or restrain_snapshot or restrain_controller_snapshot:
+            if sum((lose_unspent_mana, restrain_snapshot, restrain_opponent_nonland_snapshot,
+                    restrain_untargeted_controller_snapshot)) != 1:
+                raise SemanticNodeError("Public-set tap-state effect cannot combine multiple untap/mana riders")
             decode = decode_target_player_creature_untap_snapshot
             if lose_unspent_mana:
                 decode = decode_target_unspent_mana_tap
-            elif restrain_controller_snapshot:
+            elif restrain_opponent_nonland_snapshot:
                 decode = decode_target_opponent_nonland_untap_snapshot
+            elif restrain_untargeted_controller_snapshot:
+                decode = decode_untargeted_controller_untap_snapshot
             try:
                 spec = decode(effect, resolved=True)
             except AffectedPermanentSetError as exc:
                 raise SemanticNodeError(str(exc)) from exc
-            context.query.require_active_seat(spec.target_controller)
+            if spec.controller_relation is PermanentControllerRelation.TARGET_PLAYER:
+                context.query.require_active_seat(spec.target_controller)
             restraint = None
         elif (
             DEFENDING_PLAYER_UNTAP_SET_FIELD in effect

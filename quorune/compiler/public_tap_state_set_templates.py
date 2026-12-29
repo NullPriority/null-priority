@@ -12,12 +12,15 @@ from ..affected_permanents import (
     TARGET_OPPONENT_NONLAND_UNTAP_SNAPSHOT_FIELD,
     TARGET_PLAYER_CREATURE_UNTAP_SNAPSHOT_FIELD,
     TARGET_UNSPENT_MANA_FIELD,
+    UNTARGETED_CONTROLLER_UNTAP_SNAPSHOT_FIELD,
     target_player_creature_snapshot_spec,
     target_opponent_nonland_snapshot_spec,
     target_opponent_nonland_snapshot_target_schema,
     target_player_creature_snapshot_target_schema,
     target_unspent_mana_tap_spec,
     target_unspent_mana_target_schema,
+    untargeted_controller_untap_snapshot_noun,
+    untargeted_controller_untap_snapshot_spec_valid,
 )
 from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
 from .descriptor_template_common import player_target_schema
@@ -61,21 +64,33 @@ class FixedPublicTapStateSetTemplate(EffectTemplate[Mapping[str, Any] | None]):
             raise ValueError("Player-bound untap restraint requires the exact original creature set")
         if type(self.restrain_snapshot_on_controller_untap) is not bool or self.restrain_snapshot_on_controller_untap and (
             not self.tapped or self.lose_unspent_mana or self.restrain_snapshot_on_player_untap
-            or self.spec != target_opponent_nonland_snapshot_spec("$target.0")
-            or self.target_schema != target_opponent_nonland_snapshot_target_schema()
+            or not (
+                (self.spec == target_opponent_nonland_snapshot_spec("$target.0")
+                 and self.target_schema == target_opponent_nonland_snapshot_target_schema())
+                or (self.target_schema is None and untargeted_controller_untap_snapshot_spec_valid(self.spec))
+            )
         ):
-            raise ValueError("Controller untap restraint requires the exact original nonland set")
+            raise ValueError(
+                "Controller untap restraint requires the exact original nonland set "
+                "or an untargeted typed permanent set"
+            )
 
     @property
     def template_id(self) -> str:
         action = "tap" if self.tapped else "untap"
         if self.restrain_snapshot_on_controller_untap:
-            return f"{action}-fixed-public-set-{self.spec.fingerprint[:16]}-v4"
+            version = 4 if self.target_schema is not None else 5
+            return f"{action}-fixed-public-set-{self.spec.fingerprint[:16]}-v{version}"
         version = 3 if self.restrain_snapshot_on_player_untap else 2 if self.lose_unspent_mana else 1
         return f"{action}-fixed-public-set-{self.spec.fingerprint[:16]}-v{version}"
 
     @property
     def effects(self) -> tuple[Mapping[str, Any], ...]:
+        controller_snapshot_field = (
+            {TARGET_OPPONENT_NONLAND_UNTAP_SNAPSHOT_FIELD: 1}
+            if self.target_schema is not None
+            else {UNTARGETED_CONTROLLER_UNTAP_SNAPSHOT_FIELD: 1}
+        )
         return (
             {
                 "op": "set_public_tap_state",
@@ -84,7 +99,7 @@ class FixedPublicTapStateSetTemplate(EffectTemplate[Mapping[str, Any] | None]):
                 "tapped": self.tapped,
                 **({TARGET_UNSPENT_MANA_FIELD: 1} if self.lose_unspent_mana else {}),
                 **({TARGET_PLAYER_CREATURE_UNTAP_SNAPSHOT_FIELD: 1} if self.restrain_snapshot_on_player_untap else {}),
-                **({TARGET_OPPONENT_NONLAND_UNTAP_SNAPSHOT_FIELD: 1} if self.restrain_snapshot_on_controller_untap else {}),
+                **(controller_snapshot_field if self.restrain_snapshot_on_controller_untap else {}),
             },
         )
 
@@ -153,6 +168,31 @@ def fixed_public_tap_state_set_effect_template(
         return FixedPublicTapStateSetTemplate(
             target_unspent_mana_tap_spec("$target.0"), True, target_unspent_mana_target_schema(),
             lose_unspent_mana=True,
+        )
+    restraint_match = re.fullmatch(
+        r"Tap all (?P<subject>.+?)\. Those (?P<noun>[a-z]+) don['’]t untap during their controllers['’] next untap steps\.",
+        normalized,
+        re.IGNORECASE,
+    )
+    if restraint_match is not None:
+        parsed = fixed_affected_permanent_query(restraint_match.group("subject"), singular=False)
+        if parsed is None:
+            return None
+        query, exclude_source = parsed
+        noun = untargeted_controller_untap_snapshot_noun(query)
+        if exclude_source or noun is None or restraint_match.group("noun").casefold() != noun:
+            return None
+        spec = AffectedPermanentSetSpec(
+            query=query,
+            controller_relation=PermanentControllerRelation.ANY,
+        )
+        if not untargeted_controller_untap_snapshot_spec_valid(spec):
+            return None
+        return FixedPublicTapStateSetTemplate(
+            spec=spec,
+            tapped=True,
+            target_schema=None,
+            restrain_snapshot_on_controller_untap=True,
         )
     from ..native_rules import native
 

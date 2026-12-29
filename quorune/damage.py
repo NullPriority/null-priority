@@ -1598,6 +1598,7 @@ def _commit_damage_batch(host, prepared, log_replacements, collect_excess, disco
 def _collect_dealt_damage_triggers(host, context, *, sources, source_zones, trigger_batch):
     from .trigger_processing import (
         collect_combat_damage_controller_reflection_triggers,
+        collect_eot_subtype_combat_damage_triggers,
         collect_watched_combat_draw_triggers,
     )
 
@@ -1609,6 +1610,7 @@ def _collect_dealt_damage_triggers(host, context, *, sources, source_zones, trig
         collect_combat_counters(host, context, trigger_batch)
         collect_watched_combat_draw_triggers(host, context, trigger_batch)
         collect_combat_damage_controller_reflection_triggers(host, context, trigger_batch)
+        collect_eot_subtype_combat_damage_triggers(host, context, trigger_batch)
         from .semantic_runtime.tokens_counters_girl_master_runtime import collect_girl_in_fireplace_combat_damage_triggers
         collect_girl_in_fireplace_combat_damage_triggers(host, context, trigger_batch)
 

@@ -501,6 +501,8 @@ def effect_descriptor_capability_dependencies(effect, registered):
 
 def _domain_capabilities(operation):
     # Handler registration alone cannot authorize these descriptors.
+    if operation == "counter_opponent_abilities":
+        return ("stack.counter.opponent_abilities",)
     if operation == "return_uncast_random_hand_exile":
         from ..rules.random_hand_exile_cast import DEPENDENCIES
 

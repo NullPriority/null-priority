@@ -752,6 +752,9 @@ class TriggerProcessingOwner:
 
         if REFLECTION_FIELD in trigger.condition:
             bind_reflection_occurrence(self.host, trigger, item, event_context)
+        from .rules.eot_subtype_combat_damage import FIELD as EOT_SUBTYPE_FIELD, bind_eot_subtype_combat_damage_occurrence
+        if EOT_SUBTYPE_FIELD in trigger.condition:
+            bind_eot_subtype_combat_damage_occurrence(self.host, trigger, item, event_context)
         return item
 
     def issue_trigger_order(
@@ -1891,15 +1894,23 @@ def _delay_expired(expires_turn_sequence: int | None, turn_sequence: int, *, inc
 
 def expire_watched_combat_draw_triggers(host: TriggerProcessingHost, *, include_current_turn: bool = False) -> None:
     from .rules.combat_damage_controller_reflection import FIELD as REFLECTION_FIELD
+    from .rules.eot_subtype_combat_damage import FIELD as EOT_SUBTYPE_FIELD
     from .rules.watched_combat_draw import WATCHED_COMBAT_DRAW_FIELD
 
     for trigger in host.state.delayed_triggers:
         if (trigger.active
                 and (WATCHED_COMBAT_DRAW_FIELD in trigger.condition or REFLECTION_FIELD in trigger.condition
+                     or EOT_SUBTYPE_FIELD in trigger.condition
                      or "watched_attack_on_monarch" in trigger.condition)
                 and _delay_expired(trigger.expires_turn_sequence, host.state.turn_sequence,
                                    include_current_turn=include_current_turn)):
             trigger.active = False
+
+
+def collect_eot_subtype_combat_damage_triggers(host, context, trigger_batch):
+    from .rules.eot_subtype_combat_damage import collect_eot_subtype_combat_damage_triggers as _collect
+
+    _collect(host, context, trigger_batch)
 
 
 def collect_combat_damage_controller_reflection_triggers(host, context, trigger_batch):
