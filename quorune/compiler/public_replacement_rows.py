@@ -89,12 +89,17 @@ def _compile_public_replacement_rows(compile_effect, oracle_text, rows, source_n
                 result[-1] = (oracle_text[span.start:span.end], combined, span)
                 continue
 
-        if result and material.casefold().startswith("ferocious — that creature also gains "):
-            from ..rules.ferocious_keyword_append import FEROCIOUS_KEYWORD_TEMPLATE
+        if result and (
+            material.casefold().startswith("ferocious — that creature also gains ")
+            or material.casefold().startswith("spell mastery — if ")
+        ):
+            from ..rules.ferocious_keyword_append import FEROCIOUS_KEYWORD_TEMPLATE, SPELL_MASTERY_KEYWORD_TEMPLATE
 
             previous = result[-1]
             combined = previous[1] + " " + material
-            if compile_effect(combined, card_name=source_name)[0] == FEROCIOUS_KEYWORD_TEMPLATE:
+            if compile_effect(combined, card_name=source_name)[0] in (
+                FEROCIOUS_KEYWORD_TEMPLATE, SPELL_MASTERY_KEYWORD_TEMPLATE,
+            ):
                 span = SourceSpan(previous[2].start, row[2].end, previous[2].line)
                 result[-1] = (oracle_text[span.start:span.end], combined, span)
                 continue

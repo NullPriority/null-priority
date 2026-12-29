@@ -11,10 +11,28 @@ from ..target_numeric import TargetNumericCharacteristic, TargetNumericCharacter
 
 FEROCIOUS_KEYWORD_CAPABILITY = "resolution.effect.ferocious_same_target_keywords"
 FEROCIOUS_KEYWORD_TEMPLATE = "ferocious-same-target-keywords-v1"
+SPELL_MASTERY_KEYWORD_TEMPLATE = "spell-mastery-controlled-creatures-keyword-v1"
 _CHARACTERISTIC_MECHANICS = ("cr-611-continuous-effects", "cr-115-targets")
+_CONTROLLED_CREATURES_PREDICATE = FrozenMap(
+    ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), controller="$controller").to_dict()
+)
 _TARGET = FrozenMap({
     "zones": ["battlefield"], "categories": ["permanent"], "count": 1, "types_any": ["creature"],
 })
+
+
+def spell_mastery_condition():
+    from ..characteristic_fragments import CharacteristicQuantityScope, CharacteristicQuantitySpec
+
+    return FixedPublicStateConditionSpec(
+        FixedPublicStateConditionKind.QUERY_COUNT_AT_LEAST,
+        amount=2,
+        quantity=CharacteristicQuantitySpec(
+            scope=CharacteristicQuantityScope.CONTROLLER_ZONE,
+            query=ObjectQuerySpec(zones=("graveyard",), token=False, types_any=("instant", "sorcery")),
+        ),
+        schema_version=2,
+    )
 
 
 SUBTYPE_PUMP_CANTRIP_TEMPLATE = "same-target-subtype-pump-cantrip-v1"
@@ -113,7 +131,52 @@ def _keyword(keyword):
     return {"op": "grant_keyword_until_end_of_turn", "card": "$target.0", "keyword": keyword}
 
 
+def _spell_mastery_keyword_append_capabilities(*, effects, target_schema, mechanic_ids, cost_schema=None):
+    from ..characteristic_fragments import characteristic_quantity_capabilities
+
+    required_mechanics = {RESOLUTION_CONDITION_MECHANIC, "cr-611-continuous-effects", "vigilance"}
+    if (
+        len(effects) != 2 or target_schema is not None or cost_schema is not None
+        or not required_mechanics.issubset(mechanic_ids)
+    ):
+        return ()
+    prefix, wrapper = effects
+    if (
+        not isinstance(prefix, Mapping)
+        or prefix.get("op") != "modify_all_matching_permanents_until_end_of_turn"
+        or set(prefix) != {"op", "predicate", "power", "toughness"}
+        or FrozenMap(prefix["predicate"]) != _CONTROLLED_CREATURES_PREDICATE
+        or type(prefix["power"]) is not int or type(prefix["toughness"]) is not int
+    ):
+        return ()
+    condition = spell_mastery_condition().to_dict()
+    expected_child = {
+        "op": "modify_all_matching_permanents_until_end_of_turn",
+        "predicate": thaw_value(_CONTROLLED_CREATURES_PREDICATE),
+        "power": 0, "toughness": 0, "keywords": ["Vigilance"],
+    }
+    expected_wrapper = {
+        "op": RESOLUTION_CONDITION_OPERATION, "player": "$controller",
+        "condition": condition, "effects": [expected_child],
+        "mechanic_ids": ["cr-611-continuous-effects", "vigilance"],
+        "prefix_mechanic_ids": ["cr-611-continuous-effects"],
+    }
+    if FrozenMap(wrapper) != FrozenMap(expected_wrapper):
+        return ()
+    return (
+        FEROCIOUS_KEYWORD_CAPABILITY, RESOLUTION_CONDITION_CAPABILITY,
+        "continuous.resolution.fixed_characteristics_until_end_of_turn",
+        "combat.attack.vigilance",
+        *characteristic_quantity_capabilities(condition),
+    )
+
+
 def ferocious_keyword_append_capabilities(*, effects, target_schema, mechanic_ids, cost_schema=None):
+    spell_mastery = _spell_mastery_keyword_append_capabilities(
+        effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids, cost_schema=cost_schema,
+    )
+    if spell_mastery:
+        return spell_mastery
     required_mechanics = {
         RESOLUTION_CONDITION_MECHANIC, *_CHARACTERISTIC_MECHANICS,
         "double-strike", "trample",
@@ -137,7 +200,30 @@ def ferocious_keyword_append_capabilities(*, effects, target_schema, mechanic_id
     )
 
 
+def _uses_spell_mastery_keyword_append(effects):
+    if len(effects) != 2:
+        return False
+    prefix, wrapper = effects
+    if (
+        not isinstance(prefix, Mapping)
+        or prefix.get("op") != "modify_all_matching_permanents_until_end_of_turn"
+        or not isinstance(wrapper, Mapping)
+        or wrapper.get("op") != RESOLUTION_CONDITION_OPERATION
+        or "schema_version" in wrapper
+    ):
+        return False
+    children = wrapper.get("effects")
+    return (
+        isinstance(children, (list, tuple)) and len(children) == 1
+        and isinstance(children[0], Mapping)
+        and children[0].get("op") == "modify_all_matching_permanents_until_end_of_turn"
+        and children[0].get("keywords") == ["Vigilance"]
+    )
+
+
 def uses_ferocious_keyword_append(effects):
+    if _uses_spell_mastery_keyword_append(effects):
+        return True
     if len(effects) != 2 or FrozenMap(effects[0]) != FrozenMap(_keyword("Double Strike")):
         return False
     wrapper = effects[1]
@@ -151,8 +237,9 @@ def uses_ferocious_keyword_append(effects):
 
 
 def ferocious_keyword_append_program_dependencies(program):
+    template_id = program.provenance.get("template_id")
     marked = (FEROCIOUS_KEYWORD_CAPABILITY in program.capability_dependencies
-              or program.provenance.get("template_id") == FEROCIOUS_KEYWORD_TEMPLATE)
+              or template_id in (FEROCIOUS_KEYWORD_TEMPLATE, SPELL_MASTERY_KEYWORD_TEMPLATE))
     if not marked and not uses_ferocious_keyword_append(program.effects):
         return ()
     capabilities = ferocious_keyword_append_capabilities(
@@ -160,7 +247,7 @@ def ferocious_keyword_append_program_dependencies(program):
         cost_schema=program.cost_schema,
     )
     if (not capabilities or (program.event, program.active_zone) != ("resolve", "stack")
-            or program.provenance.get("template_id") != FEROCIOUS_KEYWORD_TEMPLATE
+            or template_id not in (FEROCIOUS_KEYWORD_TEMPLATE, SPELL_MASTERY_KEYWORD_TEMPLATE)
             or program.event_condition is not None or program.handlers):
-        raise ValueError("Ferocious keyword continuation requires the original resolving creature-target spell")
+        raise ValueError("Ferocious keyword continuation requires the original resolving spell")
     return capabilities
