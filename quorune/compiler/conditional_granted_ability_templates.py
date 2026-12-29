@@ -62,11 +62,46 @@ def _equipment_turn_keywords(text: str, *, source_name: str):
     return ("attached-turn-keywords-v1", (own[1], other[1]), tuple(sorted(set(own[2]) | set(other[2]))))
 
 
+def _land_subtype_self_grants(text: str, *, source_name: str):
+    """Keep each explicit self modifier paired with its own current land subtype."""
+    if not text.startswith("This creature ") or not text.endswith("."):
+        return None
+    clauses = text[len("This creature "):-1].split(", ")
+    if not 3 <= len(clauses) <= 5 or not clauses[-1].startswith("and "):
+        return None
+    clauses[-1] = clauses[-1][len("and "):]
+    handlers = []
+    required = set()
+    seen = set()
+    for clause in clauses:
+        match = re.fullmatch(
+            r"(?:gets [+-][0-9]+/[+-][0-9]+|has [a-z]+(?: [a-z]+)?) as long as you control "
+            r"(?P<land>a Plains|an Island|a Swamp|a Mountain|a Forest)", clause,
+        )
+        if match is None or match["land"] in seen:
+            return None
+        seen.add(match["land"])
+        compiled = fixed_public_state_characteristics_handler(
+            f"This creature {clause}.", source_name=source_name,
+        )
+        if compiled is None or compiled[1]["target"]["kind"] != "source":
+            return None
+        modifier = compiled[1]["modifier"]
+        if not (modifier["power"] or modifier["toughness"] or modifier["add_abilities"]):
+            return None
+        handlers.append(compiled[1])
+        required.update(compiled[2])
+    return "continuous-land-subtype-self-grants-v1", tuple(handlers), tuple(sorted(required))
+
+
 def conditional_typed_keyword_handler(text: str, *, source_name: str):
     """Gate an existing complete keyword modifier without discarding fragments."""
     from .public_state_queries import fixed_public_state_parts
     from .continuous_templates import _TRAILING_REMINDER, _conditional_target, bind_conditional_subject
     from ..continuous_conditions import FixedPublicStateConditionKind
+    if ", and " in text and text.count(" as long as you control ") > 1:
+        if grants := _land_subtype_self_grants(text, source_name=source_name):
+            return grants
     if text.casefold().startswith(("during your turn, as long as ", "equipped creature has ")):
         if equipment := _equipment_turn_keywords(_TRAILING_REMINDER.sub('', text.strip()), source_name=source_name):
             return equipment

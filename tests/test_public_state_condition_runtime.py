@@ -1834,3 +1834,227 @@ class TurnEquipmentKeywordTests(InheritedNativeFixture, unittest.TestCase):
         self.until(game, lambda s: s.state.phase == "postcombat_main")
         self.assertEqual("graveyard", game.state.cards[flyer.object_id].zone)
         self.replay(game, load=True)
+
+
+class LandSubtypeSelfGrantTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from pathlib import Path
+        from common import ROOT
+        from fixture_db_support import write_fixture_card_subset
+        from native_database_fixture import finish_bound_native_database
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        root = Path(cls.temporary.name)
+        fixtures = ROOT / "tests" / "fixtures"
+        path = root / "subtype-grants.json"
+        common = {
+            "loyalty": None, "defense": None, "layout": "normal", "colors": [], "produced_mana": [], "faces": [],
+            "legalities": {
+                **dict.fromkeys("commander duel legacy oathbreaker penny predh premodern vintage".split(), "legal"),
+                **dict.fromkeys((
+                    "alchemy brawl competitivebrawl future gladiator historic modern oldschool pauper "
+                    "paupercommander pioneer standard standardbrawl timeless tlr"
+                ).split(), "not_legal"),
+            },
+        }
+        cards = [
+            {
+                **common, "oracle_id": "f85aef9b-b6ad-4716-b48b-5e26b474a59d", "name": "Tek",
+                "mana_cost": "{5}", "cmc": 5, "type_line": "Artifact Creature — Dragon", "power": "2", "toughness": "2",
+                "released_at": "2020-09-01", "color_identity": [], "keywords": [],
+                "oracle_text": (
+                    "This creature gets +0/+2 as long as you control a Plains, has flying as long as you control "
+                    "an Island, gets +2/+0 as long as you control a Swamp, has first strike as long as you control "
+                    "a Mountain, and has trample as long as you control a Forest."
+                ),
+            },
+            {
+                **common, "oracle_id": "9027d519-2e89-404f-b357-22799aee1874", "name": "Tribal Golem",
+                "mana_cost": "{6}", "cmc": 6, "type_line": "Artifact Creature — Golem", "power": "4", "toughness": "4",
+                "released_at": "2002-10-07", "color_identity": ["B"], "keywords": ["Regenerate"],
+                "oracle_text": (
+                    "This creature has trample as long as you control a Beast, haste as long as you control a Goblin, "
+                    "first strike as long as you control a Soldier, flying as long as you control a Wizard, "
+                    'and "{B}: Regenerate this creature" as long as you control a Zombie.'
+                ),
+            },
+        ]
+        path.write_text(json.dumps({
+            "schema_version": 1, "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+            "cards": cards, "rulings": [],
+        }), encoding="utf-8")
+        witnesses = [
+            write_fixture_card_subset(fixtures, root, filename, names)
+            for filename, names in (
+                ("live-modifier-quantity-cards.json", ["Kird Ape", "Humble"]),
+                ("awaken-cards.json", ["Plains", "Island", "Swamp", "Mountain"]),
+                ("granted-swamp-characteristic-cards.json", ["Badlands", "Sea's Claim"]),
+                ("recipient-control-cards.json", ["Tundra", "Boomerang", "Counterspell"]),
+            )
+        ]
+        database = root / "subtype-grants.sqlite3"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", path, *witnesses], database)
+        finish_bound_native_database(cls, database, deck_name="Source land subtype grants")
+
+    def test_subtype_modifiers_bind_separate_current_controller_conditions_to_one_source(self):
+        from quorune.object_predicate import ObjectQuerySpec
+        from quorune.oracle_ir import compile_oracle_card
+        from test_controller_creature_keyword_absence import register_card
+
+        card = self.db.lookup("Tek", fuzzy=False)
+        ir = self.assert_shared_capability_required(card.oracle_id, "continuous.characteristics.fixed_public_state")
+        self.assertEqual((), ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(card.oracle_text, card.oracle_text[node.span.start:node.span.end])
+        self.assertEqual(card.oracle_text, node.text)
+        self.assertTrue({
+            "continuous.power_toughness.fixed_anthem", "continuous.ability.fixed_query_keyword_grant",
+            "combat.block.flying", "combat.damage.participation.strike_steps", "combat.damage.assignment.trample",
+        } <= set(node.capability_dependencies))
+        expected = (
+            ("plains", 0, 2, []), ("island", 0, 0, ["Flying"]), ("swamp", 2, 0, []),
+            ("mountain", 0, 0, ["First Strike"]), ("forest", 0, 0, ["Trample"]),
+        )
+        for descriptor, (land, power, toughness, keywords) in zip(node.handlers, expected, strict=True):
+            default_continuous_effect_component_registry().validate(descriptor)
+            self.assertEqual("source", descriptor["target"]["kind"])
+            self.assertEqual({"power": power, "toughness": toughness, "add_abilities": keywords}, descriptor["modifier"])
+            condition = FixedPublicStateConditionSpec.from_dict(descriptor["source_condition"])
+            self.assertEqual(FixedPublicStateConditionKind.QUERY_COUNT_AT_LEAST, condition.kind)
+            self.assertEqual((1, "controller_zone"), (condition.amount, condition.quantity.scope.value))
+            self.assertFalse(condition.quantity.exclude_source)
+            self.assertEqual(ObjectQuerySpec(zones=("battlefield",), types_all=("land",), subtypes_all=(land,)),
+                             condition.quantity.query)
+        for name in ("Tek", "Kird Ape"):
+            original = self.db.lookup(name, fuzzy=False)
+            actual = compile_oracle_card(original, capability_registry=self.registry, capability_profile="commander_review")
+            self.assertEqual("exact", actual.status, actual.material_residuals)
+            self.assertEqual((), actual.material_residuals)
+            binding, _ = register_card(self.db, self.registry, name)
+            self.assertTrue(binding["strict_capability_ready"], binding)
+            self.assertEqual("capability_closed", binding["trust_basis"])
+
+    def test_reordered_grants_stay_independent_and_incomplete_or_quoted_lists_stay_residual(self):
+        from dataclasses import replace
+        from quorune.oracle_ir import compile_oracle_card
+
+        def compile_card(card):
+            return compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+
+        tek = self.db.lookup("Tek", fuzzy=False)
+        changed = replace(tek, name="Generic Land Observer", oracle_text=(
+            "This creature has trample as long as you control a Mountain, gets +1/+3 as long as you control "
+            "an Island, and has flying as long as you control a Plains."
+        ))
+        ir = compile_card(changed)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual([["mountain"], ["island"], ["plains"]], [
+            h["source_condition"]["quantity"]["query"]["subtypes_all"] for h in node.handlers
+        ])
+        self.assertEqual({"power": 1, "toughness": 3, "add_abilities": []}, node.handlers[1]["modifier"])
+        for old, new in (
+            ("you control an Island", "an opponent controls an Island"),
+            ("+2/+0", "+X/+0"), ("a Swamp", "a basic Swamp"), ("has first strike", "has invented ability"),
+            ("has flying as long as you control an Island", "has flying"), ("a Forest.", "a Forest. Draw a card."),
+        ):
+            changed = tek.oracle_text.replace(old, new)
+            self.assertNotEqual(tek.oracle_text, changed)
+            self.assertTrue(compile_card(replace(tek, oracle_text=changed)).material_residuals, changed)
+        golem = self.db.lookup("Tribal Golem", fuzzy=False)
+        for text in (golem.oracle_text, golem.oracle_text.replace("Regenerate this creature", "Regenerate that creature"),
+                     "{B}: Regenerate this creature"):
+            self.assertTrue(compile_card(replace(golem, oracle_text=text)).material_residuals, text)
+
+    def characteristics(self, game, card, stats, *keywords):
+        current = game.state.cards[card.object_id]
+        self.assertEqual(stats, tuple(game.engine._numeric_stat(current.object_id, field) for field in ("power", "toughness")))
+        self.assertEqual(set(keywords), game.engine._combat_keywords(current))
+
+    def test_nonbasic_land_types_recompute_each_grant_after_type_change_and_last_forest_leaves(self):
+        game = self.session(6113071)
+        source = self.add(game.engine, "Tek")
+        ape = self.add(game.engine, "Kird Ape")
+        badlands = self.add(game.engine, "Badlands")
+        self.add(game.engine, "Tundra")
+        forests = [self.add(game.engine, "Forest", ref=f"forest-{i}") for i in range(2)]
+        claim = self.add(game.engine, "Sea's Claim", zone="hand")
+        spells = [self.add(game.engine, "Boomerang", seat="B", zone="hand", ref=f"remove-{i}") for i in range(2)]
+        for i in range(4):
+            self.add(game.engine, "Island", seat="B", ref=f"bounce-land-{i}")
+        self.add(game.engine, "Forest", seat="B", ref="foreign-forest")
+        private = self.add(game.engine, "Counterspell", zone="hand", seat="D", ref="hidden-response")
+        scenario.prepare_checkpoint(self, game, source, ape, claim, spells[0])
+        self.characteristics(game, source, (4, 4), "flying", "first strike", "trample")
+        self.characteristics(game, ape, (2, 3))
+        self.cast(game, "A", claim, [badlands.ref])
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.characteristics(game, source, (2, 4), "flying", "trample")
+        for index, (spell, land) in enumerate(zip(spells, forests, strict=True)):
+            self.cast(game, "B", spell, [land.ref])
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual("hand", game.state.cards[land.object_id].zone)
+            self.characteristics(game, source, (2, 4), "flying", *(("trample",) if index == 0 else ()))
+            self.characteristics(game, ape, (2, 3) if index == 0 else (1, 1))
+        for seat in "ABC":
+            self.assertNotIn(private.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+        self.replay(game, load=True)
+
+    def test_control_and_ability_loss_recompute_only_the_matching_source(self):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        game = self.session(6113072)
+        own = self.add(game.engine, "Tek", ref="own-dragon")
+        other = self.add(game.engine, "Tek", seat="B", ref="other-dragon")
+        control = self.add(game.engine, "Control Magic", zone="hand")
+        humble = self.add(game.engine, "Humble", seat="C", zone="hand")
+        for i in range(4):
+            self.add(game.engine, "Island", ref=f"island-{i}")
+        self.add(game.engine, "Forest")
+        self.add(game.engine, "Swamp", seat="B")
+        self.add(game.engine, "Mountain", seat="B")
+        for i in range(2):
+            self.add(game.engine, "Plains", seat="C", ref=f"plains-{i}")
+        scenario.prepare_checkpoint(self, game, own, other, control, humble)
+        self.characteristics(game, own, (2, 2), "flying", "trample")
+        self.characteristics(game, other, (4, 2), "first strike")
+        action = self.action(game, "A", control)
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:B", {"action_id": action["id"], "targets": [other.ref], "pay": "auto"})
+        self.cast(game, "A", control, [other.ref])
+        self.assertIsNone(self.resolve(game))
+        game = self.replay(game, load=True)
+        self.assertEqual("A", game.state.cards[other.object_id].controller)
+        for card in (own, other):
+            self.characteristics(game, card, (2, 2), "flying", "trample")
+        self.cast(game, "C", humble, [other.ref])
+        self.assertIsNone(self.resolve(game))
+        self.characteristics(game, other, (0, 1))
+        self.characteristics(game, own, (2, 2), "flying", "trample")
+        self.replay(game, load=True)
+
+    def test_full_land_set_prevents_ground_block_and_deals_four_combat_damage(self):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        game = self.session(6113073)
+        source = self.add(game.engine, "Tek")
+        companion = self.add(game.engine, "Grizzly Bears", ref="ground-attacker")
+        guard = self.add(game.engine, "Grizzly Bears", seat="B", ref="ground-blocker")
+        source.acquired_control_turn_count = companion.acquired_control_turn_count = -1
+        for name in ("Plains", "Island", "Swamp", "Mountain", "Forest"):
+            self.add(game.engine, name)
+        scenario.prepare_checkpoint(self, game, source)
+        self.attack(game, [(source, "B"), (companion, "B")])
+        self.until(game, lambda g: g.state.pending_decision.kind == "combat.blockers")
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:B", {"action_id": "block", "blocks": {guard.ref: source.ref}})
+        scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "block", "blocks": {guard.ref: companion.ref}})
+        self.until(game, lambda g: g.state.phase == "postcombat_main" and g.state.pending_decision.kind == "priority")
+        self.assertEqual(36, game.state.players["B"].life)
+        self.assertEqual("graveyard", game.state.cards[companion.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[guard.object_id].zone)
+        self.characteristics(game, source, (4, 4), "flying", "first strike", "trample")
+        self.replay(game, load=True)
