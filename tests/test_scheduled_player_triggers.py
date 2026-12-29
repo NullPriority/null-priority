@@ -967,6 +967,7 @@ class ScheduledPermanentDamageTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_pinned_upkeeps_bind_only_closed_public_damage_queries(self):
         from dataclasses import replace
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
         from quorune.card_programs.binding import bind_semantic_program_runtime
         from quorune.query_effect_amount_model import PUBLIC_QUERY_AMOUNT_CAPABILITY, PublicQueryAmountSpec
         from quorune.rules.scheduled_player_shapes import SCHEDULED_PLAYER_CAPABILITY
@@ -995,6 +996,7 @@ class ScheduledPermanentDamageTests(InheritedNativeFixture, unittest.TestCase):
                 report, semantics = register_card(self.db, self.registry, name)
                 self.assertTrue(report["strict_capability_ready"], report["blockers"])
                 program, = semantics.programs_for_oracle(record.oracle_id)
+                self.assertIn(CURRENT_ABILITY_FRAGMENT_COVERAGE, program.coverage)
                 for capability in (SCHEDULED_PLAYER_CAPABILITY, PUBLIC_QUERY_AMOUNT_CAPABILITY,
                                    "damage.source.stack_current_or_lki", "damage.result.player_life"):
                     self.assertIn(capability, program.capability_dependencies)
@@ -1004,6 +1006,7 @@ class ScheduledPermanentDamageTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertFalse(bind_semantic_program_runtime(missing, capability_registry=self.registry,
                                                                   profile=profile)["strict"])
                 for changed in (
+                    replace(program, coverage=[c for c in program.coverage if c != CURRENT_ABILITY_FRAGMENT_COVERAGE]),
                     replace(program, event_condition={"all": [{"field": "step", "op": "eq", "value": "draw"}]}),
                     replace(program, effects=[{**effect, "target": "$controller"}]),
                     replace(program, effects=[{**effect, "amount": {**effect["amount"], "coefficient": 2}}]),

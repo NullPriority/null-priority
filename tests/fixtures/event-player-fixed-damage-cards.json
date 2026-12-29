@@ -3470,7 +3470,7 @@
       "oracle_text": "At the beginning of each player's upkeep, this enchantment deals damage to that player equal to the number of Swamps they control.",
       "power": null,
       "produced_mana": [],
-      "released_at": "2003-07-28",
+      "released_at": "2022-11-28",
       "toughness": null,
       "type_line": "Enchantment"
     },
@@ -5221,7 +5221,7 @@
       "oracle_text": "At the beginning of each player's upkeep, this enchantment deals damage to that player equal to the number of nonbasic lands they control.",
       "power": null,
       "produced_mana": [],
-      "released_at": "2007-09-10",
+      "released_at": "1995-10-01",
       "toughness": null,
       "type_line": "Enchantment"
     },

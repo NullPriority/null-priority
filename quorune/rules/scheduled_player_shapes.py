@@ -165,6 +165,7 @@ def upkeep_damage_program_dependencies(program):
     if (SCHEDULED_PLAYER_MECHANIC not in program.coverage
             and SCHEDULED_PLAYER_CAPABILITY not in program.capability_dependencies):
         return ()
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..compiler.public_query_effect_amounts import PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC
     from ..query_effect_amount_model import PUBLIC_QUERY_AMOUNT_KIND
 
@@ -181,6 +182,7 @@ def upkeep_damage_program_dependencies(program):
             or thaw_value(program.event_condition) != _ALL_UPKEEPS
             or program.handlers or program.target_schema is not None or program.cost_schema is not None
             or program.trigger_limit is not None or "intervening_condition" in program.coverage
+            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
             or SCHEDULED_PLAYER_DEPARTURE_COVERAGE not in program.coverage):
         raise ValueError("Counted damage requires its original untargeted each-player upkeep")
     return required
