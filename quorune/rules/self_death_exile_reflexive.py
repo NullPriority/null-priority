@@ -121,7 +121,7 @@ def matches_return_clause(text: str, *, card_name: str) -> bool:
     import re
 
     match = re.fullmatch(
-        r"When (?P<source>.+?) dies, you may exile it\. When you do, "
+        r"When (?P<source>.+?) dies, you may exile (?:it|this card)\. When you do, "
         r"return target creature card from your graveyard to your hand\.",
         " ".join(text.split()), re.I,
     )

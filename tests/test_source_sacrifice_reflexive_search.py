@@ -319,3 +319,319 @@ class MillLandReturnReflexiveNativeTests(InheritedNativeFixture, unittest.TestCa
                 self.assertEqual("graveyard", game.state.cards[foreign.object_id].zone)
                 self.assertNotIn(private.ref, json.dumps(game.packet("pilot:C", full=True)))
                 self.replay(game, load=True)
+
+
+_DEATH_RETURN_FIXTURE = {
+    "schema_version": 1,
+    "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+    "cards": [
+        {
+            "oracle_id": "37042a3e-c377-4282-80f9-068e4955f8a1",
+            "name": "Doombot Harbinger",
+            "mana_cost": "{2}{B}",
+            "type_line": "Artifact Creature — Robot Villain",
+            "oracle_text": "Flying\nWhen this creature enters, you may mill four cards. (You may put the top four cards of your library into your graveyard.)\nWhen this creature dies, you may exile this card. When you do, return target creature card from your graveyard to your hand.",
+            "power": "2",
+            "toughness": "1",
+            "loyalty": None,
+            "defense": None,
+            "layout": "normal",
+            "released_at": "2026-06-26",
+            "colors": ["B"],
+            "color_identity": ["B"],
+            "keywords": ["Flying", "Mill"],
+            "produced_mana": [],
+            "legalities": {
+                "alchemy": "not_legal",
+                "brawl": "legal",
+                "commander": "legal",
+                "competitivebrawl": "legal",
+                "duel": "legal",
+                "future": "not_legal",
+                "gladiator": "legal",
+                "historic": "legal",
+                "legacy": "legal",
+                "modern": "not_legal",
+                "oathbreaker": "legal",
+                "oldschool": "not_legal",
+                "pauper": "not_legal",
+                "paupercommander": "not_legal",
+                "penny": "not_legal",
+                "pioneer": "not_legal",
+                "predh": "not_legal",
+                "premodern": "not_legal",
+                "standard": "not_legal",
+                "standardbrawl": "not_legal",
+                "timeless": "legal",
+                "tlr": "legal",
+                "vintage": "legal"
+            },
+            "faces": [],
+            "cmc": 3
+        },
+        {
+            "oracle_id": "426fa8e8-b0f9-4b6c-b22b-04ec2073187a",
+            "name": "Undead Butler",
+            "mana_cost": "{1}{B}",
+            "type_line": "Creature — Zombie",
+            "oracle_text": "When this creature enters, mill three cards. (Put the top three cards of your library into your graveyard.)\nWhen this creature dies, you may exile it. When you do, return target creature card from your graveyard to your hand.",
+            "power": "1",
+            "toughness": "2",
+            "loyalty": None,
+            "defense": None,
+            "layout": "normal",
+            "released_at": "2022-01-28",
+            "colors": ["B"],
+            "color_identity": ["B"],
+            "keywords": ["Mill"],
+            "produced_mana": [],
+            "legalities": {
+                "alchemy": "not_legal",
+                "brawl": "legal",
+                "commander": "legal",
+                "competitivebrawl": "legal",
+                "duel": "legal",
+                "future": "not_legal",
+                "gladiator": "legal",
+                "historic": "legal",
+                "legacy": "legal",
+                "modern": "legal",
+                "oathbreaker": "legal",
+                "oldschool": "not_legal",
+                "pauper": "not_legal",
+                "paupercommander": "not_legal",
+                "penny": "not_legal",
+                "pioneer": "legal",
+                "predh": "not_legal",
+                "premodern": "not_legal",
+                "standard": "not_legal",
+                "standardbrawl": "not_legal",
+                "timeless": "legal",
+                "tlr": "legal",
+                "vintage": "legal"
+            },
+            "faces": [],
+            "cmc": 2
+        }
+    ],
+    "rulings": []
+}
+
+
+class SelfDeathExileReturnTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixture = folder / "death-return.json"
+        fixture.write_text(json.dumps(_DEATH_RETURN_FIXTURE), encoding="utf-8")
+        path = folder / "death-return.sqlite3"
+        build_fixture_database([
+            ROOT / "tests/fixtures/bound-effect-program-cards.json",
+            ROOT / "tests/fixtures/attacking-card-entry-cards.json",
+            fixture,
+        ], path)
+        finish_bound_native_database(cls, path, deck_name="Self-exile and return")
+
+    def test_both_originals_bind_the_same_untargeted_death_and_targeted_consequence(self):
+        from quorune.rules import self_death_exile_reflexive as owner
+        from scripts.build_test_database import _card_payload
+
+        for expected in _DEATH_RETURN_FIXTURE["cards"]:
+            name = expected["name"]
+            with self.subTest(source=name):
+                card = self.db.lookup(name, fuzzy=False)
+                self.assertEqual(expected, {**_card_payload(card), "faces": list(card.faces)})
+                self.assertFalse(self.db.rulings(card))
+                ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile=PROFILE)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertFalse(ir.material_residuals)
+                for node in ir.faces[0].nodes:
+                    self.assertEqual(node.text, card.oracle_text[node.span.start:node.span.end])
+                self.assertEqual(owner.RETURN_TEMPLATE, ir.faces[0].nodes[-1].template_id)
+                report, semantics = register_card(self.db, self.registry, name)
+                self.assertTrue(report["strict_capability_ready"], report["blockers"])
+                self.assertEqual("capability_closed", report["trust_basis"])
+                programs = semantics.programs_for_oracle(card.oracle_id)
+                death, = [p for p in programs if p.event == owner.EVENT]
+                entry, = [p for p in programs if p.event == "permanent.enter.self"]
+                self.assertIsNone(entry.target_schema)
+                self.assertIsNone(death.target_schema)
+                self.assertEqual([owner.instruction(owner.RETURN_VERSION)], death.effects)
+                self.assertEqual(set(owner.RETURN_DEPENDENCIES), set(death.capability_dependencies))
+                for dependency in owner.RETURN_DEPENDENCIES:
+                    kept = tuple(key for key in death.capability_dependencies if key != dependency)
+                    closure = self.registry.closure(kept, profile=PROFILE)
+                    self.assertTrue(closure.trusted, closure.blockers)
+                    altered = replace(death, capability_dependencies=kept, capability_closure=closure.to_dict())
+                    denied = bind_semantic_program_runtime(altered, capability_registry=self.registry, profile=PROFILE)
+                    self.assertFalse(denied["strict"])
+                    self.assertIn("capability:undeclared_runtime_dependency:" + dependency, denied["blockers"])
+                self.assert_shared_capability_required(card.oracle_id, owner.RETURN_CAPABILITY)
+
+    def test_only_the_dying_source_and_exact_creature_return_are_accepted(self):
+        from quorune.rules import self_death_exile_reflexive as owner
+
+        card = self.db.lookup("Doombot Harbinger", fuzzy=False)
+        for old, new in (
+            ("this creature dies", "another creature dies"),
+            ("exile this card", "exile a card from your graveyard"),
+            ("exile this card", "exile target card"),
+            ("When you do", "If you do"),
+            ("target creature card", "target artifact card"),
+            ("your graveyard", "a graveyard"),
+            ("to your hand.", "to your hand. Rewrite history."),
+        ):
+            with self.subTest(change=new):
+                text = card.oracle_text.replace(old, new)
+                self.assertFalse(owner.matches_return_clause(text.splitlines()[-1], card_name=card.name))
+                ir = compile_oracle_card(replace(card, oracle_text=text), capability_registry=self.registry,
+                                         capability_profile=PROFILE)
+                self.assertNotEqual("exact", ir.status)
+                self.assertTrue(ir.material_residuals)
+        other = (f"When {card.name} dies, you may exile it. When you do, "
+                 "for each opponent, exile up to one target creature that player controls.")
+        self.assertTrue(owner.matches_clause(other, card_name=card.name))
+        changed = other.replace("exile it", "exile this card")
+        self.assertFalse(owner.matches_clause(changed, card_name=card.name))
+        self.assertFalse(owner.matches_return_clause(changed, card_name=card.name))
+
+    def _offer(self, game, choice):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertEqual(["pilot:A"], game.pending_principals())
+        ctx = game.packet("pilot:A", full=True)["decision"]["ctx"]
+        self.assertEqual("offer_optional_effect", ctx["operation"])
+        self.assertEqual({"apply", "decline"}, set(ctx["legal_actions"][0]["choice_schema"]["legal_values"]))
+        self.assertNotIn("target_schema", ctx)
+        command = {"action_id": "choose", "choice": choice}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+
+    def _kill(self, game, source, removal):
+        current = game.state.cards[source.object_id]
+        original = current.logical_object_id
+        self.cast_for(game, "A", removal, [current.ref])
+        self.resolve_top(game)
+        arrived = game.state.cards[source.object_id]
+        self.assertEqual("graveyard", arrived.zone)
+        self.assertNotEqual(original, arrived.logical_object_id)
+        parent, = game.state.stack
+        self.assertEqual(("triggered_ability", "creature.dies", "A", source.object_id),
+                         (parent.kind, parent.context["event"], parent.controller, parent.source_object_id))
+        self.assertEqual(original, parent.context["card_object_identity"])
+        self.assertEqual(arrived.zone_change_counter, parent.context["card_zone_change_counter"])
+        self.assertFalse(parent.targets)
+        return parent.ref
+
+    def _return_target(self, game, source, parent, target):
+        self.assertEqual("exile", game.state.cards[source.object_id].zone)
+        self.assertEqual("semantic.target", game.state.pending_decision.kind)
+        self.assertEqual(["pilot:A"], game.pending_principals())
+        self.target(game, "A", [target.ref])
+        child, = game.state.stack
+        self.assertNotEqual(parent, child.ref)
+        self.assertEqual(("trigger.reflexive", parent, "A", source.object_id, [target.ref]),
+                         (child.context["event"], child.context["reflexive_parent"], child.controller,
+                          child.source_object_id, list(child.targets)))
+        self.assertEqual(game.state.cards[source.object_id].logical_object_id, child.context["source_logical_object_id"])
+        self.assertEqual("priority", game.state.pending_decision.kind)
+
+    def test_entry_mill_then_self_exile_with_a_separate_target_for_each_original(self):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        for name, count in (("Doombot Harbinger", 4), ("Doombot Harbinger", 0), ("Undead Butler", 3)):
+            with self.subTest(source=name, milled=count):
+                game = self.session(60312300 + count)
+                game.state.config.semantic_policy = "trusted_only"
+                source = self.add(game.engine, name, zone="hand", ref="dying-source")
+                removal = self.add(game.engine, "Murder", zone="hand")
+                hidden = self.add(game.engine, "Forest", zone="hand", ref="unrevealed-private-forest")
+                foreign = self.add(game.engine, "Grizzly Bears", zone="graveyard", seat="B", ref="foreign-bears")
+                lands = [self.add(game.engine, "Forest", zone="library", ref=f"library-land-{i}") for i in range(4)]
+                target = self.add(game.engine, "Grizzly Bears", zone="library", ref="top-creature")
+                library = list(game.state.players["A"].zones["library"])
+                optional = name == "Doombot Harbinger"
+                scenario.prepare_checkpoint(self, game, source, removal, mana={"C": 3 if optional else 2, "B": 3})
+                self.cast_for(game, "A", source, reserve={"C": 1, "B": 2})
+                self.resolve_top(game)
+                entry, = game.state.stack
+                self.assertEqual(("permanent.enter", source.object_id), (entry.context["event"], entry.source_object_id))
+                self.assertFalse(entry.targets)
+                if optional:
+                    self._offer(game, "apply" if count else "decline")
+                self.assertIsNone(self.resolve(game))
+                zones = game.state.players["A"].zones
+                self.assertEqual(library[:len(library) - count], list(zones["library"]))
+                self.assertEqual(list(reversed(library[len(library) - count:])), list(zones["graveyard"]))
+                self.assertEqual(optional, "flying" in game.engine._combat_keywords(game.state.cards[source.object_id]))
+                parent = self._kill(game, source, removal)
+                self._offer(game, "apply")
+                if count:
+                    game = self.replay(game, load=True)
+                    for targets in ([], [source.ref], [foreign.ref], [lands[-1].ref], [target.ref, target.ref]):
+                        assert_rejected_action_preserves_state_hash(
+                            self, game, "pilot:A", {"action_id": "choose", "targets": targets},
+                        )
+                    self._return_target(game, source, parent, target)
+                self.assertIsNone(self.resolve(game))
+                game = self.replay(game, load=True)
+                self.assertEqual("exile", game.state.cards[source.object_id].zone)
+                self.assertEqual("hand" if count else "library", game.state.cards[target.object_id].zone)
+                self.assertEqual("graveyard", game.state.cards[foreign.object_id].zone)
+                self.assertFalse(game.state.pending_trigger_batches)
+                for principal in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                    packet = game.packet(principal, full=True)
+                    self.assertNotIn(hidden.ref, json.dumps(packet))
+                    self.assertNotIn("hand", packet["state"]["players"]["A"])
+                    if not count:
+                        self.assertNotIn(target.ref, json.dumps(packet))
+
+    def test_declining_or_moving_the_source_or_target_cannot_return_a_new_incarnation(self):
+        for index, branch in enumerate(("decline", "source", "target")):
+            with self.subTest(branch=branch):
+                game = self.session(60312310 + index)
+                game.state.config.semantic_policy = "trusted_only"
+                source = self.add(game.engine, "Doombot Harbinger")
+                target = self.add(game.engine, "Grizzly Bears", zone="graveyard")
+                removal = self.add(game.engine, "Murder", zone="hand")
+                exile = self.add(game.engine, "Cremate", zone="hand", seat="B")
+                restore = self.add(game.engine, "Pull from Eternity", zone="hand", seat="B")
+                game.state.players["B"].mana_pool.update({"B": 1, "W": 1})
+                scenario.prepare_checkpoint(self, game, source, removal, exile, restore, mana={"C": 1, "B": 2})
+                parent = self._kill(game, source, removal)
+                if branch == "decline":
+                    self._offer(game, "decline")
+                else:
+                    if branch == "target":
+                        self._offer(game, "apply")
+                        self._return_target(game, source, parent, target)
+                    moved = target if branch == "target" else source
+                    prior = game.state.cards[moved.object_id].logical_object_id
+                    self.cast_for(game, "B", exile, [moved.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("exile", game.state.cards[moved.object_id].zone)
+                    self.cast_for(game, "B", restore, [moved.ref])
+                    self.resolve_top(game)
+                    current = game.state.cards[moved.object_id]
+                    self.assertEqual("graveyard", current.zone)
+                    self.assertNotEqual(prior, current.logical_object_id)
+                self.assertIsNone(self.resolve(game))
+                game = self.replay(game, load=True)
+                self.assertFalse(game.state.stack)
+                self.assertFalse(game.state.pending_trigger_batches)
+                self.assertEqual("exile" if branch == "target" else "graveyard", game.state.cards[source.object_id].zone)
+                self.assertEqual("graveyard", game.state.cards[target.object_id].zone)
+
+    def test_flying_evades_an_ordinary_ground_blocker(self):
+        game = self.session(60312320)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Doombot Harbinger")
+        self.add(game.engine, "Grizzly Bears", seat="B")
+        scenario.prepare_checkpoint(self, game, source)
+        self.attack(game, [(source, "B")])
+        self.assertIn("flying", game.engine._combat_keywords(source))
+        self.until(game, lambda session: session.state.step == "combat_damage")
+        self.assertEqual(38, game.state.players["B"].life)
+        self.replay(game, load=True)
