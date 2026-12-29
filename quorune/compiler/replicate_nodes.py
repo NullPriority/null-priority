@@ -36,7 +36,10 @@ def printed_replicate_specs(record):
         if complex_symbols:
             return ()
         try:
-            specs.append(FixedManaReplicateSpec(f'front:replicate:line:{index}', requirements))
+            specs.append(FixedManaReplicateSpec(
+                f'front:replicate:line:{index}', requirements,
+                aura_spell='enchantment' in types and 'aura' in subtypes,
+            ))
         except ValueError:
             return ()
     return tuple(specs)
@@ -77,6 +80,6 @@ def replicate_static_node(*, record, node_id, line, material_line, span,
     descriptor = {'handler_id': REPLICATE_HANDLER, 'schema_version': 1, 'event': 'cast.cost',
         REQUIRES_COMPLETE_CARD_PROGRAM_FIELD: True, 'replicate': spec.to_dict()}
     return runtime_handler_node(node_id=node_id, line=line, span=span,
-        compiled=('fixed-mana-replicate-v1', descriptor, (REPLICATE_CAPABILITY,)), kind='keyword_ability',
+        compiled=('fixed-mana-replicate-v1', descriptor, spec.required_capabilities), kind='keyword_ability',
         event='cast.cost', active_zone='all', dependency_reason='Replicate requires complete paired cost and copy-trigger authority',
         capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)

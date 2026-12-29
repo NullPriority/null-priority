@@ -1427,6 +1427,8 @@ class ChandraLegacyLoyaltyTests(InheritedNativeFixture, unittest.TestCase):
         signet = self.add(game.engine, "Arcane Signet", ref="chandra-own-signet")
         foreign = self.add(game.engine, "Garruk Wildspeaker", seat="B", ref="chandra-foreign-walker")
         bare = self.add(game.engine, "Forest", ref="chandra-no-counter")
+        # Leave the exiled land as the unique green source for the later cast.
+        bare.tapped = signet.tapped = True
         for card, count in ((chandra, 1), (garruk, 3), (ring, 2), (signet, 1), (foreign, 3)):
             card.counters["loyalty"] = count
         for object_id in tuple(game.state.players["A"].zones["library"]):

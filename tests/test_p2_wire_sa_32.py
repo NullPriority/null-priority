@@ -182,8 +182,19 @@ class P2WireSA32CompilerTests(unittest.TestCase):
         cl_nodes = {n.node_id: n for n in cl_ir.faces[0].nodes}
         self.assertEqual(cl_nodes["front:n1:flash"].template_id, "printed-flash-cast-permission-v1")
         self.assertTrue(cl_nodes["front:n1:flash"].lowerable)
-        self.assertEqual(cl_nodes["front:n2"].template_id, "p2-sa-32-changing-loyalty-replicate-aura-v1")
-        self.assertFalse(cl_nodes["front:n2"].lowerable)
+        from wire_assertion_support import dispatch_unclaimed_nodes
+
+        primary = cl_nodes["front:n2"]
+        self.assertEqual("fixed-mana-replicate-v1", primary.template_id)
+        self.assertTrue(primary.exact and primary.lowerable)
+        self.assertEqual(set(CHANGING_LOYALTY_CAPS), set(primary.capability_dependencies))
+        self.assertIs(primary.handlers[0]["replicate"]["aura_spell"], True)
+        fallback = dispatch_unclaimed_nodes(
+            cl_ir.faces[0], (1,), registry=self.reg_with_caps, profile="commander_review",
+        ).nodes[1]
+        self.assertEqual(fallback.template_id, "p2-sa-32-changing-loyalty-replicate-aura-v1")
+        self.assertFalse(fallback.lowerable)
+        self.assertIn(CHANGING_LOYALTY_CAPABILITY, fallback.capability_dependencies)
         self.assertEqual(cl_nodes["front:n3"].template_id, "printed-keyword-list-v1")
         self.assertTrue(cl_nodes["front:n3"].lowerable)
         self.assertEqual(cl_nodes["front:n4"].template_id, "fixed-typed-effect-public-zone-trigger-v1")

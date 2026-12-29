@@ -6,6 +6,33 @@ from typing import Any
 import unittest
 
 
+def dispatch_unclaimed_nodes(face, indices, *, registry, profile):
+    """Exercise a wire on unclaimed printed rows independently of production precedence."""
+    from dataclasses import replace
+    from quorune.compiler.oracle_source_text import without_parenthetical_reminder
+    from quorune.compiler.p2_face_registry import dispatch_face_handlers
+    from quorune.oracle_ir import _material_residual_node
+
+    wanted = set(indices)
+    if not wanted or not wanted <= set(range(len(face.nodes))):
+        raise ValueError("Expected existing printed rows for the fallback probe")
+    retained = {rid for i, n in enumerate(face.nodes) if i not in wanted for rid in n.residual_ids}
+    residuals = [r for r in face.residuals if r.residual_id in retained]
+    rows = list(face.nodes)
+    for i in sorted(wanted):
+        old = rows[i]
+        rows[i] = _material_residual_node(
+            node_id=old.node_id, line=old.text, span=old.span,
+            permanent=old.kind != "spell_ability", residuals=residuals,
+        )
+    unclaimed = replace(face, nodes=tuple(rows), residuals=tuple(residuals))
+    result, = dispatch_face_handlers(
+        (unclaimed,), material_line_for=without_parenthetical_reminder,
+        capability_registry=registry, capability_profile=profile,
+    )
+    return result
+
+
 def assert_p2_handlers_discovered(
     test_case: unittest.TestCase,
     discover_fn: Callable[..., Iterable[Any]],

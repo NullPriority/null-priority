@@ -332,6 +332,10 @@ class FixedReplicateRuntimeTests(unittest.TestCase):
         self.assertEqual(2, replicate.span.line)
         spec = FixedManaReplicateSpec.from_dict(replicate.handlers[0]['replicate'])
         self.assertEqual(2, spec.requirements['GENERIC'])
+        self.assertTrue(spec.aura_spell)
+        self.assertEqual(set(spec.required_capabilities), set(replicate.capability_dependencies))
+        with self.assertRaises(ValueError):
+            FixedManaReplicateSpec.from_dict({**spec.to_dict(), "aura_spell": 1})
         death, = (node for node in face.nodes if node.event == 'creature.dies')
         self.assertIsNone(death.target_schema)
         self.assertEqual({'field': 'attachments', 'op': 'contains_any', 'value': ['$source.ref']},
@@ -344,6 +348,29 @@ class FixedReplicateRuntimeTests(unittest.TestCase):
         self.assertFalse(result['tapped'])
         invalid = replace(record, oracle_text=record.oracle_text.replace('Replicate {2}', 'Replicate {X}'))
         self.assertNotEqual('exact', compile_oracle_card(invalid, **options).status)
+
+    def test_aura_copy_binding_requires_the_extension_even_with_recomputed_closure(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.replicate_model import AURA_REPLICATE_CAPABILITY, REPLICATE_HANDLER
+        from test_controller_creature_keyword_absence import register_card
+
+        report, registry = register_card(self.db, self.registry, "Changing Loyalty")
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        program, = (p for p in registry.programs_for_oracle(report["oracle_id"])
+                    if any(h["handler_id"] == REPLICATE_HANDLER for h in p.handlers))
+        options = {"capability_registry": self.registry, "profile": "commander_review"}
+        original = bind_semantic_program_runtime(program, **options)
+        self.assertTrue(original["strict"], original)
+        for removed in (REPLICATE_CAPABILITY, AURA_REPLICATE_CAPABILITY, "trigger.placement.apnap"):
+            with self.subTest(removed=removed):
+                self.assertIn(removed, original["required_registered_capabilities"])
+                remaining = tuple(d for d in program.capability_dependencies if d != removed)
+                closure = self.registry.closure(remaining, profile="commander_review")
+                self.assertTrue(closure.trusted)
+                changed = replace(program, capability_dependencies=remaining, capability_closure=closure.to_dict())
+                rejected = bind_semantic_program_runtime(changed, **options)
+                self.assertFalse(rejected["strict"], rejected)
+                self.assertIn("capability:undeclared_runtime_dependency:" + removed, rejected["blockers"])
 
     def test_actual_changing_loyalty_replicates_aura_token_copies_and_retargets(self):
         session, source, first, second, private = self._replicated_aura_scene(70256009, 1)

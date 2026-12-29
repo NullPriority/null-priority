@@ -42,6 +42,12 @@ def _fixed_modifier_requirements(descriptor, registered):
 
 def registered_component_capabilities(descriptor,registered):
     """Bind direct capabilities for the validated descriptor variant."""
+    from ..replicate_model import REPLICATE_HANDLER
+    if descriptor.get("handler_id") == REPLICATE_HANDLER:
+        from ..semantic_runtime.replicate import FixedManaReplicateHandler
+
+        return FixedManaReplicateHandler().validate(descriptor).required_capabilities
+
     from ..semantic_runtime.ability_fragments import (
         TRIGGER_MULTIPLIER_FRAGMENT_HANDLER_ID, TriggerMultiplierAbilityFragmentHandler,
         WARD_SACRIFICE_FRAGMENT_HANDLER_ID, WardSacrificeAbilityFragmentHandler,
