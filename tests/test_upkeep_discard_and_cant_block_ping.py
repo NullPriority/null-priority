@@ -131,8 +131,61 @@ class UpkeepDiscardAndCantBlockPingTests(unittest.TestCase):
 
         gambit = db.lookup(SPARKMAGES_GAMBIT_NAME)
         self.assertEqual(gambit.oracle_id, SPARKMAGES_GAMBIT_ORACLE_ID)
-        gambit_compiled = compile_oracle_card(gambit, capability_registry=reg)
-        self.assertTrue(any(SPARKMAGES_GAMBIT_CAPABILITY in (n.capability_dependencies or ()) for n in gambit_compiled.faces[0].nodes))
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.compiler.oracle_source_text import without_parenthetical_reminder
+        from quorune.compiler.p2_face_registry import dispatch_face_handlers
+        from quorune.fixed_damage_role_model import FIXED_DAMAGE_ROLE_CAPABILITY
+        from quorune.oracle_ir import _material_residual_node, generated_programs
+        from quorune.rules.capabilities import load_default_capability_registry
+
+        registry = load_default_capability_registry()
+        options = {"capability_registry": registry, "capability_profile": "commander_review"}
+        compiled = compile_oracle_card(gambit, **options)
+        self.assertEqual("exact", compiled.status, compiled.material_residuals)
+        self.assertEqual((), compiled.material_residuals)
+        face, = compiled.faces
+        node, = face.nodes
+        self.assertEqual(("spell_ability", "damage-fixed-creature-group-cant-block-v1"),
+                         (node.kind, node.template_id))
+        self.assertEqual(gambit.oracle_text, node.text)
+        self.assertEqual(["damage_fixed_set", "grant_declaration_restriction_until_end_of_turn"],
+                         [effect["op"] for effect in node.effects])
+        self.assertNotIn(SPARKMAGES_GAMBIT_CAPABILITY, node.capability_dependencies)
+        self.assertNotIn("requires_effect_lowering", node.runtime_coverage)
+        self.assertEqual((face,), dispatch_face_handlers(
+            (face,), material_line_for=without_parenthetical_reminder, **options,
+        ))
+
+        program, = generated_programs(db, gambit, trust_level="trusted", **options)
+        binding = {"capability_registry": registry, "profile": "commander_review"}
+        bound = bind_semantic_program_runtime(program, **binding)
+        self.assertTrue(bound["strict"], bound)
+        for owner in (FIXED_DAMAGE_ROLE_CAPABILITY, "continuous.resolution.declaration_rules_until_end_of_turn"):
+            self.assertIn(owner, node.capability_dependencies)
+            self.assertIn(owner, bound["required_registered_capabilities"])
+            deps = tuple(cap for cap in program.capability_dependencies if cap != owner)
+            stripped = replace(program, capability_dependencies=deps,
+                               capability_closure=registry.closure(deps, profile="commander_review").to_dict())
+            denied = bind_semantic_program_runtime(stripped, **binding)
+            self.assertFalse(denied["strict"], denied)
+            self.assertIn("capability:undeclared_runtime_dependency:" + owner, denied["blockers"])
+
+        # Exercise the historical registration only on an unmatched spell row.
+        residuals = []
+        unmatched = _material_residual_node(
+            node_id=node.node_id, line=gambit.oracle_text, span=node.span, permanent=False, residuals=residuals,
+        )
+        unresolved = replace(face, nodes=(unmatched,), residuals=tuple(residuals))
+        self.assertFalse(unresolved.exact)
+        legacy, = dispatch_face_handlers(
+            (unresolved,), material_line_for=without_parenthetical_reminder,
+            capability_registry=reg, capability_profile="traditional",
+        )
+        self.assertTrue(any(SPARKMAGES_GAMBIT_CAPABILITY in (n.capability_dependencies or ()) for n in legacy.nodes))
+        fallback, = legacy.nodes
+        self.assertEqual(SPARKMAGES_GAMBIT_OP, fallback.effects[0]["op"])
+        self.assertIn("requires_effect_lowering", fallback.runtime_coverage)
 
     def test_creeping_dread_multiplayer_apnap_simultaneous_discard_and_life_loss(self) -> None:
         state = _make_state(("p1", "p2", "p3"), life=40)

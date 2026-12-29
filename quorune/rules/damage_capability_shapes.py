@@ -811,9 +811,14 @@ def fixed_damage_node_capabilities(
     if referenced:return referenced
 
     mechanics = {str(value).casefold() for value in mechanic_ids}
-    if "cr-120-damage" not in mechanics or len(effects) != 1:
+    if "cr-120-damage" not in mechanics or not effects:
         return ()
     effect = effects[0]
+    if "fixed_target_role_damage" in effect:
+        from .fixed_damage_roles import fixed_damage_role_node_capabilities
+        return fixed_damage_role_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
+    if len(effects) != 1:
+        return ()
     from .defending_artifact_damage import FIELD as DEFENDING_ARTIFACT_FIELD, damage_capabilities as artifact_damage
 
     if DEFENDING_ARTIFACT_FIELD in effect:
@@ -868,9 +873,6 @@ def fixed_damage_node_capabilities(
             return _source_relative_damage_dependencies(source_relative_damage_role(effect))
         except (TypeError, ValueError):
             return ()
-    if 'fixed_target_role_damage' in effect:
-        from .fixed_damage_roles import fixed_damage_role_node_capabilities
-        return fixed_damage_role_node_capabilities(effects=effects,target_schema=target_schema,mechanic_ids=mechanics)
     if 'fixed_target_controller_damage' in effect:
         from .fixed_dual_damage import fixed_dual_damage_node_capabilities
         return fixed_dual_damage_node_capabilities(effects=effects,target_schema=target_schema,mechanic_ids=mechanics)
