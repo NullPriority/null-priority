@@ -5,6 +5,7 @@ from collections.abc import Mapping
 
 from .local_ai_resources import resource_view
 from .local_ai_event_links import event_links
+from .local_ai_gameplan import counter_windows, program_signals
 from .local_ai_observation import SeatHistory, enrich_observation as _base_enrich
 from .rules.effect_shape_walkers import nested_effects
 
@@ -293,6 +294,8 @@ def _scalars(effects):
 def _read(program):
     data = _scalars(program.effects)
     event_links(program, data)
+    if signals := program_signals(program):
+        data["plan_signals"] = signals
     schema = program.target_schema or {}
     modes = schema.get("modes")
     categories = schema.get("categories", ())
@@ -379,7 +382,17 @@ class ForecastHistory(SeatHistory):
             self.life[seat] = current
         board.gained = self.gained.copy()
         board.profile = (observation.get("deck_profile") or {}) if observation.get("principal") == f"pilot:{board.seat}" else {}
+        board.castable = {a.get("card") for a in decision["legal_actions"] if a.get("action") == "cast"}
         board.can_play_land = any(a.get("action") == "play_land" for a in decision["legal_actions"])
+        # Some spells come from a revealed library card. Index only the
+        # current seat's explicitly projected, face-up, offered references.
+        if observation.get("principal") == f"pilot:{board.seat}":
+            granted = {a.get("card") for a in decision["legal_actions"]
+                       if a.get("from") == "library" and a.get("action") in ("cast", "play_land")}
+            for card in board.me.get("known_top", ()):
+                ref = card.get("id")
+                if ref and ref in granted and ref not in board.cards and not card.get("fd"):
+                    board._add(card, board.seat, self, "library")
         board.commitment = None
         board.follow_up = None
         if self.sequence and observation.get("principal") == f"pilot:{board.seat}":
@@ -410,6 +423,7 @@ class ForecastHistory(SeatHistory):
         if observation.get("principal") == f"pilot:{board.seat}":
             resource_view(self, board, previous[0] != self.identity or not hasattr(self, "chosen_colors"),
                           bool(observation.get("retry")))
+        counter_windows(board)
         if board.kind == "priority" and board.turn.get("step") == "beginning_combat":
             self.cover = _available_protection(board, decision)
         board.cover = getattr(self, "cover", {})

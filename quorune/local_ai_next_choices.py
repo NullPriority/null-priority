@@ -8,6 +8,8 @@ from .local_ai_combinations import burn_line, finishes_from_hand
 from .local_ai_dynamics import body_value, operations
 from .local_ai_forecast import payment_value, visible_ops
 from .local_ai_intent import gear_value, mana_source
+from .local_ai_objectives import tutor_priority
+from .local_ai_routes import hand_opportunity, send_to_grave
 from .local_ai_observation import keywords, number, power, value
 from .local_ai_scoring import COUNTERS, REMOVAL, target_score
 from .local_ai_targets import select_targets
@@ -80,6 +82,8 @@ def mulligan(board):
                 return True
     if not live and (free or lands >= 3):
         return True
+    if free and live and hand_opportunity(board, board.hand, commanders, lands) >= 3:
+        return False
     if free and (lands == 5 and not pressure or not early and not pressure):
         return True
     if lands == 2 and not early:
@@ -91,7 +95,7 @@ def _keep(board, chosen):
     cards = [c for c in board.hand if c["id"] not in chosen]
     commanders = [board.cards[c["id"]] for c in board.me.get("cmd", ()) if c.get("id") in board.cards]
     lands, live, early, pressure, value_sum = _curve(cards, commanders)
-    return (value_sum + 2 * min(live, 3) + 2 * min(early, 2) + 2 * min(pressure, 2)
+    return (value_sum + hand_opportunity(board, cards, commanders, lands) + 2 * min(live, 3) + 2 * min(early, 2) + 2 * min(pressure, 2)
             - 14 * max(0, 2 - lands) - 3 * abs(lands - min(3, (len(cards) + 1) // 2)))
 
 
@@ -104,6 +108,7 @@ def _search_score(board, card, destination):
         return 300.
     worth = body_value(card) + gear_value(board, card) + goals(board).affinity(card) + payoff_value(board, card)
     ops = visible_ops(card)
+    worth += tutor_priority(board, card, destination)
     if destination == "battlefield":
         return worth + (5 if "_engine" in ops else 0)
     live = max(board.available, board.lands) + 1
@@ -166,6 +171,8 @@ def _order_library(board, candidate, budget):
         return
     top = [r for r in options if scores[r] >= 3 or (
         "Land" in board.cards[r].get("t", "") and board.lands < goals(board).target_mana)]
+    if other == "graveyard":
+        top = [r for r in top if send_to_grave(board, board.cards[r], board.hand) < 5.]
     keep = set(top)
     candidate.choices["cards"] = {"top": top, other: [r for r in options if r not in keep]}
 

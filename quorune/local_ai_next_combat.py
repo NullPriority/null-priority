@@ -20,6 +20,7 @@ from .local_ai_horizon import pivotal_guards
 class Combat:
     def __init__(self, board, budget, threats):
         self.b = board
+        board.damage_previews = 0
         self.budget = budget
         self.threats = threats
         self.units = {c["id"]: Unit.read(c, board) for cards in board.boards.values() for c in cards if "p" in c}
@@ -58,7 +59,13 @@ class Combat:
     def pair(self, attack, group):
         key = self.signature, attack, tuple(sorted(group))
         if key not in self.memo:
-            self.memo[key] = exchange(self.units[attack], [self.units[b] for b in group])
+            from .local_ai_preview import projected_exchange
+            unit, guards = self.units[attack], [self.units[b] for b in group]
+            result = None
+            if guards and self.b.damage_previews < 20 and not self.budget.exhausted and self.budget.expand():
+                result = projected_exchange(unit, guards)
+                self.b.damage_previews += int(result is not None)
+            self.memo[key] = result if result is not None else exchange(unit, guards)
         return self.memo[key]
 
     def harm(self, seat, attacks, blocks):

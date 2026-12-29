@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from .local_ai_damage import dealt, modifier, shield
 from .local_ai_dynamics import body_value
 from .local_ai_observation import keywords, number
+from .local_ai_preview import can_reach
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,14 +23,27 @@ class Unit:
     extra: int = 0
     protection: int = 0
     defending: int = 0
+    colors: frozenset = frozenset()
+    artifact: bool = False
+    land_types: frozenset = frozenset()
+    marked: int = 0
 
     @classmethod
     def read(cls, card, board=None):
         change = (1, 0) if board is None else modifier(board, card, board.controller.get(card["id"]), combat=True)
         protection = defending = 0
+        lands = frozenset()
         if board is not None:
             seat = board.controller.get(card["id"])
             protection = shield(board, seat)
+            if not hasattr(board, "_defending_land_types"):
+                board._defending_land_types = {}
+            if seat not in board._defending_land_types:
+                board._defending_land_types[seat] = frozenset(
+                    word for land in board.boards.get(seat, ()) if "Land" in land.get("t", "")
+                    for word in land["t"].casefold().split() if word in {"plains", "island", "swamp", "mountain", "forest"}
+                )
+            lands = board._defending_land_types[seat]
             defender = board.combat.get("atk", {}).get(card["id"])
             if defender is None and len(board.players) == 2:
                 defender = next(s for s in board.players if s != seat)
@@ -40,7 +54,8 @@ class Unit:
                    not any(row.get("operation") == "restriction" and row.get("category") == "combat"
                            and row.get("match") in ("can't block", "can't attack or block")
                            for row in (card.get("display_v1") or {}).get("changes", ())), *change,
-                   protection, defending)
+                   protection, defending, frozenset(card.get("colors") or ()) & frozenset("WUBRG"),
+                   "Artifact" in card.get("t", ""), lands, max(0, number(card.get("dmg"))))
 
     def strikes(self, early):
         return ("double strike" in self.abilities or ("first strike" in self.abilities) == early)
@@ -73,11 +88,7 @@ def on_attack(attackers):
 
 
 def intercept(blocker, attacker):
-    return (not blocker.tapped and blocker.can_block and
-            ("flying" not in attacker.abilities or bool(blocker.abilities & {"flying", "reach"})) and
-            ("shadow" in attacker.abilities) == ("shadow" in blocker.abilities) and
-            not ("horsemanship" in attacker.abilities and "horsemanship" not in blocker.abilities) and
-            not ("skulk" in attacker.abilities and blocker.power > attacker.power))
+    return can_reach(blocker, attacker)
 
 
 @dataclass(frozen=True, slots=True)

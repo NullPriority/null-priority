@@ -8,6 +8,7 @@ from .local_ai_forecast import visible_ops
 from .local_ai_observation import number, value
 from .local_ai_scoring import COUNTERS, REMOVAL
 from .local_ai_strategy import goals
+from .local_ai_routes import library_pair, send_to_grave
 from .util import parse_mana_symbols
 
 
@@ -39,7 +40,7 @@ def _retention(board, card, rest, protected):
         worth += 3 + 5 * interaction + 3 * ("draw" in ops)
     if plan.in_danger and interaction:
         worth += 4
-    return worth - max(0, cost - mana - 1) * 2 - 2 * shortage
+    return worth - max(0, cost - mana - 1) * 2 - 2 * shortage - send_to_grave(board, card, rest)
 
 
 def select_discard(board, candidate, budget):
@@ -81,7 +82,7 @@ def select_discard(board, candidate, budget):
     if (len(hand) > 20 or not set(offered) <= set(hand) or not set(selected) <= set(offered)
             or len(set(offered)) != len(offered) or len(offered) <= len(selected)):
         return
-    protected = burn_line(board) or set()
+    protected = set(burn_line(board) or ()) | set(library_pair(board, list(hand.values())))
     result = []
     for _ in selected:
         prices = []

@@ -9,6 +9,7 @@ from .local_ai_hand import select_discard
 from .local_ai_clock import hold_for_haste, mistimed_boost, next_burn
 from .local_ai_damage import damage_engine
 from .local_ai_development import can_cash_attachment, deploy_value, land_timing, resource_value
+from .local_ai_objectives import finish_choice, objective
 from .local_ai_race import preserve_life
 from .local_ai_recycle import recycle
 from .local_ai_resources import choose_land_pair, designate
@@ -233,6 +234,7 @@ class Evaluation:
             if board.kind == "semantic.choice":
                 protection_choice(board, candidate)
                 group_color(board, candidate, self.history)
+                finish_choice(board, candidate)
             if action in ("cast", "activate") or board.kind == "semantic.target":
                 target_alternative(board, candidate, self.threats, self.refine)
         if board.kind == "semantic.search":
@@ -259,7 +261,9 @@ class Evaluation:
             linked_activation = (action == "activate" and "attach" in move.effects
                                  and "Equipment" in source(board, move).get("t", "")
                                  and not move.choices.get("cost_cards"))
-            if (action == "cast" or linked_activation) and score > 0:
+            # A valid offer may have an opaque source. Keep its complete
+            # single-action score but do not infer future effects for it.
+            if (action == "cast" or linked_activation) and score > 0 and source(board, move).get("id"):
                 self.casts.append(chosen)
                 self.casts.sort(key=lambda row: -row[0])
                 del self.casts[self.width:]
@@ -272,7 +276,7 @@ class Evaluation:
         option = Candidate(candidate.action, dict(candidate.choices), operations(board, candidate))
         score, reason = self._single(board, option)
         if (board.kind == "priority" and not board.stack and len(self.combinations) < 48
-                and option.kind == "cast" and score > -50
+                and option.kind == "cast" and score > -50 and source(board, option).get("id")
                 and option.effects.keys() & {"damage", "damage_fixed_set", "creature_power_damage",
                                              "modify_stats_until_end_of_turn", "lose_life"}):
             self.combinations.append(option)
@@ -306,7 +310,8 @@ class Evaluation:
             exchange = can_cash_attachment(board, card, refs[0])
             if exchange is not None:
                 return exchange
-        support = recycle(board, candidate, card, info) or interaction(board, candidate, card, refs, ops, info)
+        support = (recycle(board, candidate, card, info) or interaction(board, candidate, card, refs, ops, info)
+                   or objective(board, candidate, card, refs, ops))
         if support is not None:
             return support
         if action == "activate" or "Instant" in card.get("t", ""):

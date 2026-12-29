@@ -12,6 +12,7 @@ from .local_ai_intent import facts, matches
 from .local_ai_observation import number
 from .local_ai_planning import Play, _compatible, _fits, _followup_score, _pool, _priority_order
 from .local_ai_strategy import goals
+from .local_ai_native import sequences, verify
 from .local_ai_payment_order import tap_for_line
 
 
@@ -125,15 +126,19 @@ def _joint_finish(board, choices, budget):
 
 
 class SequenceSearch:
-    """Rank one- to three-spell lines using the same effects and payments as each single play."""
+    """Compare compatible lines, optionally ranking deeper sequences in Rust."""
 
-    def __init__(self, evaluator, *, look_ahead=True):
+    def __init__(self, evaluator, *, look_ahead=True, native=True):
+        self.native = native
         self.evaluator = evaluator
         self.look_ahead = look_ahead
         self.reset()
 
     def reset(self):
         self.visited = self.examined = 0
+        self.native_nodes = self.mana_previews = 0
+        self.native_ms = 0.
+        self.native_pruned = self.native_skipped = False
         self.pending = self.payment = None
 
     def select(self, board, best, shortlist, budget):
@@ -169,36 +174,35 @@ class SequenceSearch:
             payment = available_payments(board, (play,), prices[id(play)])
             if payment is not None:
                 options.append(((play.score, play.candidate, play.reason), (play,), prices[id(play)], payment))
-        for depth in (2, 3):
-            for plan in combinations(offers, depth):
-                if self.visited >= 48 or not budget.expand():
-                    return selected
-                if not all(_compatible(a, b) for a, b in combinations(plan, 2)):
+        for plan, ordered in sequences(board, offers, prices, budget, self, horizon):
+            if self.visited >= 48 or not budget.expand():
+                return selected
+            if not all(_compatible(a, b) for a, b in combinations(plan, 2)):
+                continue
+            price, enablers = _equipment_price(board, plan, prices)
+            payment = available_payments(board, plan, price)
+            if payment is None or (ordered and not verify(board, plan, price, self)):
+                continue
+            self.visited += 1
+            score, reason = _followup_score(board, plan)
+            score -= 6 * (len(plan) - 1)
+            lead = plan[0] if ordered else enablers[0] if enablers else _lead(board, plan)
+            if enablers:
+                reason = "Reduce the equipment cost before activating it"
+            elif any(p.candidate.kind == "activate" for p in plan):
+                reason = "Leave room to equip and develop another permanent"
+            sequence = (lead, *(p for p in plan if p is not lead))
+            if self.evaluator.use_model or len(board.players) > 2:
+                delta = self.evaluator.estimate.improvement(board, [p.candidate for p in sequence])
+                if delta <= -100:
                     continue
-                price, enablers = _equipment_price(board, plan, prices)
-                payment = available_payments(board, plan, price)
-                if payment is None:
-                    continue
-                self.visited += 1
-                score, reason = _followup_score(board, plan)
-                score -= 6 * (depth - 1)
-                lead = enablers[0] if enablers else _lead(board, plan)
-                if enablers:
-                    reason = "Reduce the equipment cost before activating it"
-                elif any(p.candidate.kind == "activate" for p in plan):
-                    reason = "Leave room to equip and develop another permanent"
-                sequence = (lead, *(p for p in plan if p is not lead))
-                if self.evaluator.use_model or len(board.players) > 2:
-                    delta = self.evaluator.estimate.improvement(board, [p.candidate for p in sequence])
-                    if delta <= -100:
-                        continue
-                    score += max(-8, min(8, delta * 6))
-                row = score, lead.candidate, reason
-                if score > selected[0]:
-                    selected = row
-                    self.payment = lead.candidate, prices[id(lead)], price - prices[id(lead)]
-                if horizon:
-                    options.append((row, sequence, price, payment))
+                score += max(-8, min(8, delta * 6))
+            row = score, lead.candidate, reason
+            if score > selected[0]:
+                selected = row
+                self.payment = lead.candidate, prices[id(lead)], price - prices[id(lead)]
+            if horizon:
+                options.append((row, sequence, price, payment))
         if not horizon or selected[0] >= 60 or not options:
             return selected
         return self._compare(board, selected, offers, prices, options, budget)

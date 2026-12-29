@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import Counter
 
 from .local_ai_forecast import visible_ops
+from .local_ai_gameplan import plan_value, tags
 from .local_ai_intent import facts, gear_value, matches
 from .local_ai_observation import keywords, number, power
 from .local_ai_profile import roles
@@ -76,6 +77,10 @@ class TurnGoals:
         self.hand, self.future = _tags([*board.hand, *_commander(board)])
         profile = getattr(board, "profile", {})
         self.links = profile.get("links", {})
+        self.plans = profile.get("plans", {})
+        self.board_tags = Counter()
+        self.hand_tags = Counter()
+        self.signals = {}
         self.supply = profile.get("supply", {})
         self.target_mana = profile.get("target_mana", 4)
         self.enemies = [s for s in board.players if s != board.seat]
@@ -112,6 +117,16 @@ class TurnGoals:
                 value += min(5., .4 * self.supply.get("ramp", 0) + 1.)
             else:
                 value -= min(6., self.board.lands - self.target_mana + 2.)
+        if self.plans:
+            if not self.signals:
+                for group, tally in ((self.own, self.board_tags), (self.board.hand, self.hand_tags)):
+                    for item in group:
+                        found = self.signals[item["id"]] = tags(item)
+                        tally.update(found)
+            attributes = self.signals.get(key)
+            if attributes is None:
+                attributes = tags(card)
+            value += plan_value(attributes, self.plans, self.board_tags, self.hand_tags, defensive=self.in_danger)
         if key:
             self._scores[key] = value
         return value

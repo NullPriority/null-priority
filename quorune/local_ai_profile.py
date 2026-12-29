@@ -6,6 +6,7 @@ from collections.abc import Mapping
 
 from .local_ai_features import _read, enrich_observation
 from .local_ai_forecast import visible_ops
+from .local_ai_gameplan import identify, tags
 from .local_ai_observation import _abilities, keywords, number
 from .local_ai_scoring import COUNTERS, REMOVAL
 
@@ -120,6 +121,9 @@ def compile_profile(roster, card_db, semantics):
     commanders = set(roster.get("commanders", ()))
     supply, demand, curve, colors = Counter(), Counter(), Counter(), Counter()
     windows = {}
+    mechanics = Counter()
+    singleton_spells = True
+    peak_cost = 0
     supported = 0
     for name in sorted(set(main) | commanders):
         try:
@@ -130,7 +134,12 @@ def compile_profile(roster, card_db, semantics):
         provided, wanted = roles(card)
         copies = main[name]
         supported += copies
+        for signal in tags(card):
+            mechanics[signal] += copies + 3 * (name in commanders)
+        if "land" not in provided and copies > 1:
+            singleton_spells = False
         if "land" not in provided and copies:
+            peak_cost = max(peak_cost, number(card["mv"]))
             curve[min(9, max(0, number(card["mv"])))] += copies
             for color in card["colors"]:
                 colors[color] += copies
@@ -147,7 +156,13 @@ def compile_profile(roster, card_db, semantics):
     target = next((v for v in range(10) if sum(curve[j] for j in range(v + 1)) >= playable * .70), 5)
     links = {key: round(min(1., supply[key] / 10) * min(1., demand[key] / 4), 3)
              for key in sorted(supply.keys() & demand.keys()) if supply[key] and demand[key]}
-    return dict(version=1, size=supported, curve=[curve[j] for j in range(10)], target_mana=max(3, target),
+    resolved = supported > 0 and supported == sum(main.values())
+    return dict(version=2, plans=identify(mechanics), spell_singletons=singleton_spells and resolved,
+                all_singletons=resolved and max(main.values(), default=0) == 1,
+                separate_commanders=resolved and bool(commanders) and not commanders.intersection(main),
+                maximum_cost=peak_cost if resolved else None,
+                cards_by_role=dict(sorted(mechanics.items())), size=supported,
+                curve=[curve[j] for j in range(10)], target_mana=max(3, target),
                 supply=dict(sorted(supply.items())), demand=dict(sorted(demand.items())),
                 colors=dict(sorted(colors.items())), links=links,
                 windows={k: tuple(windows[k]) for k in sorted(windows)})

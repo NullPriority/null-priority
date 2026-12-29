@@ -138,10 +138,15 @@ class Horizon:
 
     def _continuation(self, engines, added, spent):
         best, pair = 0., None
+        fresh = {card["id"] for card in added}
         for c in self.board.hand[:14]:
             if c["id"] in spent or "Land" in c.get("t", ""):
                 continue
-            rewards = [(self._reward(engine, c), engine["id"]) for engine in engines]
+            # Saving an offered spell for a trigger already in play creates
+            # no new opportunity. Count only the engines this line adds.
+            ready = c["id"] in self.board.castable
+            rewards = [(self._reward(engine, c), engine["id"]) for engine in engines
+                       if not ready or engine["id"] in fresh]
             total = sum(gain for gain, _ in rewards)
             if not total or total <= best:
                 continue

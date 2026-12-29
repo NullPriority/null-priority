@@ -72,6 +72,19 @@ class HorizonTests(TestCase):
         self.assertEqual((2.9, ("engine", "ally")),
                          Horizon(board, [], {})._continuation([self.engine], [], {"engine"}))
 
+    def test_deferring_a_live_pair_only_earns_the_new_trigger(self):
+        self.me.update(hand=[self.ally], bf=[self.engine, land("blue", "U")])
+        req = decision("priority", ["pass", issue("ally", price={"U": 1})])
+        board = self.pilot.history.read(self.obs, req, True)
+        horizon = Horizon(board, [], {})
+        self.assertEqual((0., None), horizon._continuation([self.engine], [], set()))
+        second = {**self.engine, "id": "second"}
+        self.assertEqual((2.9, ("second", "ally")),
+                         horizon._continuation([self.engine, second], [second], {"second"}))
+        self.me["bf"][-1]["tap"] = 1
+        self.assertEqual((2.9, ("engine", "ally")),
+                         Horizon(self.board(), [], {})._continuation([self.engine], [], set()))
+
     def test_avoid_tapping_the_only_guard_but_allow_an_equivalent_land(self):
         self.me.update(life=4, bf=[creature("guard", 2, 2, produced_mana=["U"])], hand=[self.ally])
         self.them["bf"] = [creature("power", 5, 5, k=["Trample"])]

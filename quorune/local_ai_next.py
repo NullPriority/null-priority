@@ -15,12 +15,12 @@ from .local_ai_turn import Evaluation
 class NextPilot(LocalPilot):
     """Retain the Strategist form handlers, retry memory and priority machinery."""
 
-    implementation_id = "local-navigator-v14"
+    implementation_id = "local-navigator-v18"
 
     def __init__(self, *, cancelled=lambda: False, milliseconds=150, max_expansions=4096,
-                 beam_width=12, use_model=True, look_ahead=True):
+                 beam_width=12, use_model=True, look_ahead=True, native=True):
         scorer = Evaluation(use_model=use_model, width=beam_width)
-        super().__init__(difficulty=4, scorer=scorer, planner=SequenceSearch(scorer, look_ahead=look_ahead),
+        super().__init__(difficulty=4, scorer=scorer, planner=SequenceSearch(scorer, look_ahead=look_ahead, native=native),
                          cancelled=cancelled, milliseconds=milliseconds,
                          max_expansions=max_expansions, beam_width=beam_width)
         self.history = ForecastHistory()
@@ -63,7 +63,9 @@ class NextPilot(LocalPilot):
             if hasattr(board, "_goals"):
                 stats["stance"] = board._goals.stance
             stats.update(difficulty=5, plans=self.planner.visited, forecasts=self.scorer.simulated,
-                         alternatives=self.scorer.branches,
+                         alternatives=self.scorer.branches, native_nodes=self.planner.native_nodes,
+                         native_ms=self.planner.native_ms, native_pruned=self.planner.native_pruned,
+                         native_skipped=self.planner.native_skipped, mana_previews=self.planner.mana_previews,
                          learned=self.scorer.use_model, latency_ms=(perf_counter() - start) * 1000)
             return reply
         finally:
@@ -87,7 +89,8 @@ class NextPilot(LocalPilot):
         plan = improve(board, fields[0], initial, budget, self.scorer.threats)
         self.last_metrics["expansions"] += budget.expansions
         self.last_metrics["planned"] += budget.expansions
-        self.last_metrics.update(combat_nodes=budget.expansions, combat_pruned=budget.exhausted)
+        self.last_metrics.update(combat_nodes=budget.expansions, combat_pruned=budget.exhausted,
+                                 damage_previews=getattr(board, "damage_previews", 0))
         if plan != initial:
             reply.choices = {name: plan}
             reply.reason = ("Compare blocks and the return attack" if name == "attackers"

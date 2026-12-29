@@ -228,6 +228,8 @@ pub mod mana_solver;
 mod mixed_stack_counter_target;
 mod monarch_upkeep_tokens;
 pub mod named_counter_activation_x;
+#[cfg(any(feature = "python", test))]
+mod navigator_search;
 mod noncombat_opponent_damage_draw;
 pub mod object_query;
 pub mod observer_interest;
@@ -573,6 +575,7 @@ fn native_counter_slots(total: u32, shares: Vec<u32>, live: Vec<bool>) -> Option
 #[pymodule]
 fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     use exiled_power::exiled_power_by_controller;
+    module.add_function(wrap_pyfunction!(navigator_search::python::rank, module)?)?;
     module.add_function(wrap_pyfunction!(exiled_power_by_controller, module)?)?;
     module.add_function(wrap_pyfunction!(native_paid_counter_price, module)?)?;
     module.add_function(wrap_pyfunction!(native_counter_slots, module)?)?;
