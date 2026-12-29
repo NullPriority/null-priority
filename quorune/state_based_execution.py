@@ -57,6 +57,10 @@ class _ObjectStateBasedFrontier:
 _OBJECT_FRONTIER = ContextVar("state_based_object_frontier", default=None)
 
 
+class _ConditionalReturnPending(Exception):
+    """Stop the stabilization loop before a new state-based choice can open."""
+
+
 def state_based_object_read_scope(stabilize):
     @wraps(stabilize)
     def scoped(host, *args, **kwargs):
@@ -68,6 +72,8 @@ def state_based_object_read_scope(stabilize):
         token = _OBJECT_FRONTIER.set(_ObjectStateBasedFrontier(host))
         try:
             return stabilize(host, *args, **kwargs)
+        except _ConditionalReturnPending:
+            return True
         finally:
             _OBJECT_FRONTIER.reset(token)
     return scoped
@@ -154,7 +160,6 @@ def _read_state_based_action_inputs(host) -> StateBasedActionRead:
 def prepare_state_based_pass(host) -> tuple[StateBasedActionBatch, StateBasedExecutionPlan | None] | None:
     """Synchronize observers and prepare one state-based pass before committing it."""
 
-    from .conditional_exile_return import conditional_return_choice_pending
     from .day_night import synchronize_day_night
     from .preparation import synchronize_preparation_copies
     from .rules.city_blessing import synchronize_citys_blessing
@@ -162,11 +167,6 @@ def prepare_state_based_pass(host) -> tuple[StateBasedActionBatch, StateBasedExe
     from .soulbond_state import reconcile_soulbond_pairs
     from .state_based_replacement_coordination import prepare_state_based_execution_or_choice
     from .transform_order_model import TransformTimestampOrderRequired
-
-    # CR 117.5. Finish the previous pass's return before taking another
-    # snapshot or placing triggers. Its continuation resumes stabilization.
-    if conditional_return_choice_pending(getattr(host.state, "pending_decision", None)):
-        return None
 
     synchronize_preparation_copies(host)
     reconcile_soulbond_pairs(host)
@@ -520,6 +520,15 @@ class PrincipalPass:
 
 
 def synchronize_principal_state(host: StateBasedPrincipalHost) -> bool:
+    # CR 117.5, 903.9a. The next commander check precedes object planning.
+    # Let the previous pass's one-shot return finish before either check.
+    decision = getattr(host.state, "pending_decision", None)
+    if decision is not None:
+        from .conditional_exile_return import conditional_return_choice_pending
+
+        frontier = _OBJECT_FRONTIER.get()
+        if frontier is not None and frontier.host is host and conditional_return_choice_pending(decision):
+            raise _ConditionalReturnPending
     return synchronize_control_effects(host, reason="control effect changed")
 
 

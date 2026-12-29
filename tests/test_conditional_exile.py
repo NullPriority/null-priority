@@ -15,7 +15,7 @@ from quorune.continuous_effect_model import ContinuousObjectIdentity
 from quorune.linked_exile_return_model import ExiledObjectIdentity
 from quorune.compiler.conditional_exile_templates import conditional_source_exile_template
 from quorune.model import CardInstance
-from inherited_composition_fixture import InheritedNativeFixture
+from inherited_composition_fixture import SelectedCatalogFixture
 from native_database_fixture import bound_native_database_setup, native_database_teardown
 from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 from scenario_protocol_fixture import accepted_action, prepare_checkpoint
@@ -749,9 +749,11 @@ class ConditionalExileZoneBoundaryTests(unittest.TestCase):
         finally:Actions.tearDownClass()
 
 
-class ConditionalExileEliminationTests(InheritedNativeFixture, unittest.TestCase):
+class ConditionalExileEliminationTests(SelectedCatalogFixture, unittest.TestCase):
     """CR 510.2, 704.5a, 800.4a, 610.3 and 117.5. Finish the return before priority."""
 
+    # The synthetic Aura control uses the class database. Both Riot cases
+    # select the active compact or pinned catalog on their own test instance.
     setUpClass = bound_native_database_setup(
         filename="elimination-return.sqlite3",
         sources=(
@@ -759,8 +761,6 @@ class ConditionalExileEliminationTests(InheritedNativeFixture, unittest.TestCase
             "same-name-conditional-exile-cards.json",
             "conditional-exile-cards.json",
             "controller-turn-player-and-source-hexproof-cards.json",
-            "siren-current-stack-target-cards.json",
-            "grouped-trample-damage-cards.json",
         ),
         deck_name="Conditional return during combat",
     )
@@ -784,6 +784,7 @@ class ConditionalExileEliminationTests(InheritedNativeFixture, unittest.TestCase
         from quorune.record import authoritative_state_hash
         from quorune.rules.controlled_subtype_damage_batch import TRAMPLE_EVENT
 
+        self.use_selected_catalog()
         game = self.session(39801)
         game.state.config.semantic_policy = "trusted_only"
         game.state.players["C"].life = 7
@@ -886,7 +887,51 @@ class ConditionalExileEliminationTests(InheritedNativeFixture, unittest.TestCase
                 assert_single_damage_and_loss(resumed.state)
                 assert_private(self.replay(resumed, load=True))
 
+    def test_riot_finishes_before_another_players_commander_zone_choice(self):
+        # CR 704.3, 903.9a. Losing C and destroying B's commander happen
+        # together. The commander did not occupy a graveyard until that pass.
+        self.use_selected_catalog()
+        game = self.session(39805)
+        game.state.config.semantic_policy = "trusted_only"
+        game.state.players["C"].life = 2
+        source, held = self.prior_hold(game, "Gruul Spellbreaker")
+        commander_id, = game.state.players["B"].zones["command"]
+        game.engine.move_card(commander_id, "battlefield", controller="B", log=False)
+        for index in range(3):
+            self.add(game.engine, "Mountain", ref=f"fallout-land-{index}")
+        spell = self.add(game.engine, "Volcanic Fallout", zone="hand")
+        prepare_checkpoint(self, game, source, held, spell)
+        self.cast_for(game, "A", spell)
+        riot = self.resolve(game)
+        self.assertEqual(("replacement.order", ["A"]), (riot.kind, riot.actors))
+        self.assertEqual(["C"], game.state.eliminated_players)
+        self.assertEqual("graveyard", game.state.cards[commander_id].zone)
+        self.assertEqual("exile", game.state.cards[held.object_id].zone)
+        self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
+        move = {"action_id": "command"}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", move)
+        game = self.replay(game, load=True)
+        options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        counter, = [row["id"] for row in options if not row["id"].startswith("decline:")]
+        choice = {"action_id": "choose", "replacement": counter}
+        accepted_action(self, game.act, "pilot:A", choice)
+        decision = game.state.pending_decision
+        self.assertEqual(("state.commander_zone", ["B"]), (decision.kind, decision.actors))
+        returned = game.state.cards[held.object_id]
+        self.assertEqual(("battlefield", 1, 0), (returned.zone, returned.counters["+1/+1"], returned.marked_damage))
+        self.assertIsNone(game.packet("pilot:A", full=True)["decision"])
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", choice)
+        game = self.replay(game, load=True)
+        accepted_action(self, game.act, "pilot:B", move)
+        self.assertEqual("command", game.state.cards[commander_id].zone)
+        self.assertEqual(("priority", ["A"]), (game.state.pending_decision.kind, game.state.pending_decision.actors))
+        self.assertEqual([38, 38, 38], [game.state.players[seat].life for seat in "ABD"])
+        self.assertEqual(1, sum(e.code == "player.eliminated" for e in game.state.events))
+        self.assertEqual(1, sum(e.code == "state.commander_zone" for e in game.state.events))
+        self.replay(game, load=True)
+
     def test_returning_aura_waits_for_monarch_transfer_and_only_after_lethal_damage(self):
+        self.assertIs(self.db, type(self).db)
         for life in (3, 2):
             with self.subTest(life=life):
                 game = self.session(39801 + life)
