@@ -55,7 +55,7 @@ def fixed_dual_damage_template(text,*,card_name,source_is_permanent):
             damage = fixed_damage_role_template(pair[1], card_name=card_name, source_is_permanent=False)
             return FixedDamageBlockTemplate(damage) if damage is not None else None
     match = re.fullmatch(r'(?P<target>.+? deals [1-9][0-9]* damage to .+?) and '
-        r'(?P<controller>[1-9][0-9]*) damage to (?P<recipient>you|that creature[\'’]s controller)\.',
+        r'(?P<controller>[1-9][0-9]*) damage to (?P<recipient>you|its controller|that creature[\'’]s controller)\.',
         normalized,re.I)
     if match is None:return None
     if source_is_permanent is True and match['recipient'].casefold() == 'you':
@@ -71,6 +71,11 @@ def fixed_dual_damage_template(text,*,card_name,source_is_permanent):
         targeted = source_pronoun_damage_effect_template(match['target']+'.')
     if (not isinstance(targeted,FixedDamageEffectTemplate) or targeted.target_schema is None
             or targeted.effects[0].get('op')!='damage' or targeted.effects[0].get('target')!='$target.0'):
+        return None
+    if match["recipient"].casefold() == "its controller" and (
+        source_is_permanent is not False or targeted.source_kind not in {"named", "spell"}
+        or not match["target"].casefold().endswith(" damage to target creature")
+    ):
         return None
     target_controller = match['recipient'].casefold() != 'you'
     if target_controller and tuple(targeted.target_schema.get('types_any') or ()) != ('creature',):

@@ -8,7 +8,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
+from common import ROOT, packet_without_decision_capability
+import scenario_protocol_fixture as scenario
+from native_database_fixture import finish_bound_native_database
+from quorune.preflight import card_semantic_status
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash as reject_unchanged
 from inherited_composition_fixture import InheritedNativeFixture
 from test_qualified_zone_event_queries import query_record
 from quorune.carddb import CardDatabase
@@ -406,3 +410,310 @@ class BellowingFiendNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(34, session.state.players["B"].life)
         self.assertEqual(37, session.state.players["A"].life)
         self.replay(session, load=True)
+
+
+_DAMAGE_AND_CARDS = {
+    "schema_version": 1,
+    "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+    "cards": [
+        {
+            "oracle_id": "721aeedc-1de5-40d0-a04c-a2ebc056d06a",
+            "name": "Neonate's Rush", "mana_cost": "{2}{R}", "cmc": 3.0, "type_line": "Instant",
+            "oracle_text": (
+                "This spell costs {1} less to cast if you control a Vampire.\n"
+                "Neonate's Rush deals 1 damage to target creature and 1 damage to its controller. Draw a "
+                "card."
+            ),
+            "power": None, "toughness": None, "loyalty": None, "defense": None,
+            "layout": "normal", "released_at": "2025-01-24", "faces": [],
+            "colors": ["R"], "color_identity": ["R"], "keywords": [], "produced_mana": [],
+            "legalities": {
+                "alchemy": "not_legal", "brawl": "legal", "commander": "legal",
+                "competitivebrawl": "legal", "duel": "legal", "future": "not_legal",
+                "gladiator": "legal", "historic": "legal", "legacy": "legal",
+                "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+                "pauper": "legal", "paupercommander": "legal", "penny": "not_legal",
+                "pioneer": "legal", "predh": "not_legal", "premodern": "not_legal",
+                "standard": "not_legal", "standardbrawl": "not_legal", "timeless": "legal",
+                "tlr": "legal", "vintage": "legal",
+            },
+        },
+        {
+            "oracle_id": "52124954-b0b6-492c-8d03-fe54c220facc",
+            "name": "Stress Dream", "mana_cost": "{3}{U}{R}", "cmc": 5.0, "type_line": "Instant",
+            "oracle_text": (
+                "Stress Dream deals 5 damage to up to one target creature. Look at the top two cards of "
+                "your library. Put one of those cards into your hand and the other on the bottom of your "
+                "library."
+            ),
+            "power": None, "toughness": None, "loyalty": None, "defense": None,
+            "layout": "normal", "released_at": "2026-04-24", "faces": [],
+            "colors": ["R", "U"], "color_identity": ["R", "U"], "keywords": [], "produced_mana": [],
+            "legalities": {
+                "alchemy": "legal", "brawl": "legal", "commander": "legal",
+                "competitivebrawl": "legal", "duel": "legal", "future": "legal",
+                "gladiator": "legal", "historic": "legal", "legacy": "legal",
+                "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+                "pauper": "not_legal", "paupercommander": "not_legal", "penny": "not_legal",
+                "pioneer": "legal", "predh": "not_legal", "premodern": "not_legal",
+                "standard": "legal", "standardbrawl": "legal", "timeless": "legal",
+                "tlr": "not_legal", "vintage": "legal",
+            },
+        },
+    ],
+    "rulings": [
+        {
+            "oracle_id": "52124954-b0b6-492c-8d03-fe54c220facc",
+            "published_at": "2026-03-20", "source": "wotc",
+            "comment": (
+                "If there is only one card in your library, you put it into your hand."
+            ),
+        },
+        {
+            "oracle_id": "52124954-b0b6-492c-8d03-fe54c220facc",
+            "published_at": "2026-03-20", "source": "wotc",
+            "comment": (
+                "You don't have to choose a target for Stress Dream. However, if you do and the target "
+                "creature is an illegal target as Stress Dream tries to resolve, it won't resolve and "
+                "none of its effects will happen. You won't look at any cards in your library."
+            ),
+        },
+    ],
+}
+
+
+class DamageThenCardTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        shared = json.loads((fixtures / "shared-card-records.json").read_bytes())["cards"]
+        support = [shared[name] for name in (
+            "Plains", "Mountain", "Island", "Flicker of Fate", "Reverberate", "Word of Seizing",
+            "Child of Night", "Colossal Dreadmaw",
+        )]
+        extra = folder / "damage-and-cards.json"
+        extra.write_text(json.dumps({
+            **_DAMAGE_AND_CARDS, "cards": [*_DAMAGE_AND_CARDS["cards"], *support],
+        }), encoding="utf-8")
+        path = folder / "damage-and-cards.sqlite3"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", extra], path)
+        finish_bound_native_database(cls, path, deck_name="Damage and cards")
+
+    def lands(self, game, seat, symbols):
+        basics = {"R": "Mountain", "U": "Island", "W": "Plains"}
+        return [self.add(game.engine, basics[symbol], seat=seat, ref=f"land-{seat}-{i}")
+                for i, symbol in enumerate(symbols)]
+
+    def test_exact_damage_and_card_components_require_their_original_target_and_result_owners(self):
+        from quorune.compiler.fixed_library_selection_templates import fixed_library_selection_effect_template
+
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        for index, name in enumerate(("Neonate's Rush", "Stress Dream")):
+            with self.subTest(name=name):
+                game = self.session(994300 + index)
+                spell = self.add(game.engine, name, zone="hand")
+                card = self.db.by_oracle_id(spell.oracle_id)
+                self.assertEqual(_DAMAGE_AND_CARDS["cards"][index]["oracle_id"], card.oracle_id)
+                ir = compile_oracle_card(card, **options)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertFalse(ir.material_residuals)
+                damage, acquire = (node for node in ir.faces[0].nodes if node.kind == "spell_ability")
+                self.assertEqual(card.oracle_text.splitlines()[-1], damage.text + " " + acquire.text)
+                for node in ir.faces[0].nodes:
+                    self.assertEqual(node.text, card.oracle_text[node.span.start:node.span.end])
+                self.assertIsNone(acquire.target_schema)
+                self.assertEqual(["creature"], damage.target_schema["types_any"])
+                effect, = damage.effects
+                result, = acquire.effects
+                if name == "Neonate's Rush":
+                    self.assertEqual(1, damage.target_schema["count"])
+                    self.assertEqual(FixedTargetControllerDamageSpec(1, 1, target_controller=True),
+                                     FixedTargetControllerDamageSpec.from_dict(effect[FIELD]))
+                    self.assertEqual(("damage_fixed_set", 2), (effect["op"], effect["amount"]))
+                    self.assertEqual({"op": "draw", "player": "$controller", "count": 1, "private": True}, result)
+                    equivalent = fixed_dual_damage_template(
+                        damage.text.replace("its controller", "that creature's controller"),
+                        card_name=name, source_is_permanent=False)
+                    self.assertEqual(equivalent.compiled()[1], damage.effects)
+                    owner = CAPABILITY
+                    malformed = card.oracle_text.replace("its controller", "its owner")
+                else:
+                    self.assertEqual(1, damage.target_schema["up_to"])
+                    self.assertEqual(("damage", "$source", "$target.0", 5),
+                                     tuple(effect[key] for key in ("op", "source", "target", "amount")))
+                    self.assertEqual(("fixed_library_selection", "$controller", 2, 1, 1, "library_bottom", False, False),
+                        tuple(result[key] for key in ("op", "player", "look_count", "minimum", "maximum",
+                                                      "remainder_destination", "public_reveal", "selected_reveal")))
+                    equivalent = fixed_library_selection_effect_template(
+                        acquire.text.replace("one of those cards", "one of them"))
+                    self.assertEqual(equivalent.compiled()[1], acquire.effects)
+                    owner = "library.select.fixed_controller"
+                    malformed = card.oracle_text.replace("the other on the bottom", "both on the bottom")
+                self.assert_closed(game, spell)
+                status = card_semantic_status(card, game.engine.semantics, db=self.db, **options)
+                self.assertEqual("fully_playable", status["status"], status["unresolved"])
+                program, = (p for p in game.engine.semantics.programs_for_oracle(spell.oracle_id) if p.event == "resolve")
+                self.assertEqual("composed-spell-effect-sequence-v1", program.provenance["template_id"])
+                self.assertIn(owner, program.capability_dependencies)
+                self.assertIn("target.revalidate_resolution", program.capability_dependencies)
+                self.assertTrue(compile_oracle_card(replace(card, oracle_text=malformed), **options).material_residuals)
+        for alternate in ("any target", "up to one target creature", "target creature or planeswalker"):
+            self.assertIsNone(fixed_dual_damage_template(
+                f"Generic Source deals 1 damage to {alternate} and 1 damage to its controller.",
+                card_name="Generic Source", source_is_permanent=False))
+
+    def test_rush_charges_only_for_the_casters_vampire_and_uses_the_live_controller_before_drawing(self):
+        for index, (discount, reply) in enumerate(((False, None), (True, None), (True, "Word of Seizing"),
+                                                   (False, "Flicker of Fate"))):
+            with self.subTest(discount=discount, reply=reply):
+                game = self.session(994310 + index)
+                spell = self.add(game.engine, "Neonate's Rush", zone="hand")
+                self.add(game.engine, "Child of Night", seat="A" if discount else "B")
+                initial = "A" if discount and not reply else "B"
+                target = self.add(game.engine, "Grizzly Bears", seat=initial)
+                original = target.logical_object_id
+                top = self.add(game.engine, "Generic Bound Growth", zone="library", ref="private-rush-card")
+                lands = self.lands(game, "A", "RRR")
+                if reply:
+                    answer = self.add(game.engine, reply, seat="C", zone="hand")
+                    self.lands(game, "C", "RRRRR" if reply == "Word of Seizing" else "WW")
+                scenario.prepare_checkpoint(self, game, spell)
+                offer = self.action(game, "A", spell)
+                for invalid in ([], ["B"], [lands[0].ref]):
+                    reject_unchanged(self, game, "pilot:A", {"action_id": offer["id"], "targets": invalid, "pay": "auto"})
+                self.cast_for(game, "A", spell, [target.ref])
+                self.assertEqual(2 if discount else 3, sum(game.state.cards[c.object_id].tapped for c in lands))
+                hand = len(game.state.players["A"].zones["hand"])
+                if reply:
+                    self.cast_for(game, "C", answer, [target.ref])
+                    self.resolve_top(game)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                fizzled = reply == "Flicker of Fate"
+                current = game.state.cards[target.object_id]
+                self.assertEqual("C" if reply == "Word of Seizing" else initial, current.controller)
+                if fizzled:
+                    self.assertNotEqual(original, current.logical_object_id)
+                self.assertEqual(0 if fizzled else 1, current.marked_damage)
+                for seat in "ABCD":
+                    self.assertEqual(39 if not fizzled and seat == current.controller else 40, game.state.players[seat].life)
+                self.assertEqual(hand + int(not fizzled), len(game.state.players["A"].zones["hand"]))
+                self.assertEqual("library" if fizzled else "hand", game.state.cards[top.object_id].zone)
+                for seat in "BCD":
+                    packet = packet_without_decision_capability(game.packet("pilot:" + seat, full=True))
+                    self.assertNotIn(top.ref, json.dumps(packet))
+                self.replay(game, load=True)
+
+    def private_pair(self, game, seat):
+        return [self.add(game.engine, name, seat=seat, zone="library", ref=f"secret-{seat}-{i}")
+                for i, name in enumerate(("Generic Bound Growth", "Generic Bound Body"))]
+
+    def choose_one(self, game, seat, cards):
+        self.assertEqual(("semantic.choice", ["pilot:" + seat]),
+                         (game.state.pending_decision.kind, game.pending_principals()))
+        chooser = "pilot:" + seat
+        refs = [row["id"] for row in game.packet(chooser, full=True)["decision"]["ctx"]["objects"]]
+        self.assertCountEqual([card.ref for card in cards], refs)
+        for observer in "ABCD":
+            if observer != seat:
+                packet = packet_without_decision_capability(game.packet("pilot:" + observer, full=True))
+                for ref in refs:
+                    self.assertNotIn(ref, json.dumps(packet))
+        selected, bottom = cards
+        command = {"action_id": "choose", "cards": {"hand": [selected.ref], "bottom": [bottom.ref]}}
+        reject_unchanged(self, game, "pilot:D", command)
+        reject_unchanged(self, game, chooser, {
+            "action_id": "choose", "cards": {"hand": [selected.ref], "bottom": [selected.ref]},
+        })
+        game = self.replay(game, load=True)
+        scenario.accepted_action(self, game.act, chooser, command)
+        self.assertIn(selected.object_id, game.state.players[seat].zones["hand"])
+        self.assertEqual(bottom.object_id, game.state.players[seat].zones["library"][0])
+        return game
+
+    def test_stress_dream_zero_targets_still_looks_but_losing_the_only_target_stops_everything(self):
+        for index, mode in enumerate(("none", "creature", "blink")):
+            with self.subTest(mode=mode):
+                game = self.session(994320 + index)
+                spell = self.add(game.engine, "Stress Dream", zone="hand")
+                target = self.add(game.engine, "Colossal Dreadmaw", seat="B")
+                second = self.add(game.engine, "Grizzly Bears")
+                cards = self.private_pair(game, "A")
+                self.lands(game, "A", "RRRUU")
+                if mode == "blink":
+                    answer = self.add(game.engine, "Flicker of Fate", seat="B", zone="hand")
+                    self.lands(game, "B", "WW")
+                scenario.prepare_checkpoint(self, game, spell)
+                offer = self.action(game, "A", spell)
+                for invalid in (["C"], [target.ref, second.ref]):
+                    reject_unchanged(self, game, "pilot:A", {"action_id": offer["id"], "pay": "auto", "targets": invalid})
+                targets = [] if mode == "none" else [target.ref]
+                self.cast_for(game, "A", spell, targets)
+                self.assertEqual(targets, game.state.stack[-1].targets)
+                hand = list(game.state.players["A"].zones["hand"])
+                library = list(game.state.players["A"].zones["library"])
+                if mode == "blink":
+                    original = target.logical_object_id
+                    self.cast_for(game, "B", answer, [target.ref])
+                    self.resolve_top(game)
+                    self.assertNotEqual(original, game.state.cards[target.object_id].logical_object_id)
+                pending = self.resolve(game)
+                self.assertEqual(5 if mode == "creature" else 0, game.state.cards[target.object_id].marked_damage)
+                if mode == "blink":
+                    self.assertIsNone(pending)
+                    self.assertEqual(hand, game.state.players["A"].zones["hand"])
+                    self.assertEqual(library, game.state.players["A"].zones["library"])
+                else:
+                    self.assertEqual("semantic.choice", pending.kind)
+                    game = self.choose_one(game, "A", cards)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(len(hand) + 1, len(game.state.players["A"].zones["hand"]))
+                self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+                self.replay(game, load=True)
+
+    def test_stress_dream_moves_the_only_available_card_to_hand(self):
+        game = self.session(994330)
+        spell = self.add(game.engine, "Stress Dream", zone="hand")
+        for oid in tuple(game.state.players["A"].zones["library"]):
+            game.engine.move_card(oid, "outside", log=False)
+        only = self.add(game.engine, "Generic Bound Growth", zone="library", ref="only-available")
+        self.lands(game, "A", "RRRUU")
+        scenario.prepare_checkpoint(self, game, spell)
+        self.cast_for(game, "A", spell)
+        pending = self.resolve(game)
+        if pending is not None:
+            self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+            scenario.accepted_action(self, game.act, "pilot:A",
+                {"action_id": "choose", "cards": {"hand": [only.ref], "bottom": []}})
+            self.assertIsNone(self.resolve(game))
+        self.assertIn(only.object_id, game.state.players["A"].zones["hand"])
+        self.assertEqual([], game.state.players["A"].zones["library"])
+        self.assertTrue(game.state.players["A"].in_game)
+        self.replay(game, load=True)
+
+    def test_retargeted_copy_and_original_each_finish_their_own_private_partition(self):
+        game = self.session(994331)
+        spell = self.add(game.engine, "Stress Dream", zone="hand")
+        copy = self.add(game.engine, "Reverberate", seat="B", zone="hand")
+        first = self.add(game.engine, "Colossal Dreadmaw", seat="C", ref="original-target")
+        other = self.add(game.engine, "Colossal Dreadmaw", seat="D", ref="copy-target")
+        cards = {seat: self.private_pair(game, seat) for seat in "AB"}
+        self.lands(game, "A", "RRRUU")
+        self.lands(game, "B", "RR")
+        scenario.prepare_checkpoint(self, game, spell, copy)
+        self.cast_for(game, "A", spell, [first.ref])
+        self.cast_for(game, "B", copy, [game.state.stack[-1].ref])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        command = {"action_id": "choose", "targets": [other.ref]}
+        reject_unchanged(self, game, "pilot:A", command)
+        scenario.accepted_action(self, game.act, "pilot:B", command)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertEqual([0, 5], [game.state.cards[c.object_id].marked_damage for c in (first, other)])
+        game = self.choose_one(game, "B", cards["B"])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertEqual([5, 5], [game.state.cards[c.object_id].marked_damage for c in (first, other)])
+        game = self.choose_one(game, "A", cards["A"])
+        self.assertIsNone(self.resolve(game))
+        self.replay(game, load=True)

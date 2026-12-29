@@ -67,7 +67,45 @@ def _condition_then_independent_result(rows, source_name, compile_effect):
     ]
 
 
+def _damage_then_card_result(rows, source_name, compile_effect):
+    """Split only the damage sentence, retaining a complete untargeted library procedure."""
+    if not 1 <= len(rows) <= 2:
+        return None
+    line, material, span = rows[-1]
+    if line != material or " damage to " not in material:
+        return None
+    if len(rows) == 2 and rows[0][1].startswith("This spell costs ") and material.endswith(" Draw a card."):
+        expected = ("damage-fixed-target-controller-v1", "draw-controller-v1")
+        damage = r"deals [1-9]\d* damage to target creature and [1-9]\d* damage to its controller\."
+        result = r"Draw a card\."
+    elif len(rows) == 1 and ". Look at the top two cards of your library." in material:
+        expected = ("damage-optional-creature-v1", "fixed-library-selection-v1")
+        damage = r"deals [1-9]\d* damage to up to one target creature\."
+        result = (r"Look at the top two cards of your library\. Put one of those cards into your hand "
+                  r"and the other on the bottom of your library\.")
+    else:
+        return None
+    from ..rules.source_references import SourceReferenceSpec
+
+    name = SourceReferenceSpec(source_name).regex_pattern
+    match = re.fullmatch(rf"(?P<first>{name} {damage}) (?P<last>{result})", material, re.I)
+    if match is None:
+        return None
+    first, last = match["first"], match["last"]
+    initial = compile_effect(first, card_name=source_name)
+    final = compile_effect(last, card_name=source_name)
+    if (initial[0], final[0]) != expected or initial[2] is None or final[2] is not None:
+        return None
+    return [
+        *rows[:-1],
+        (first, first, SourceSpan(span.start, span.start + len(first), span.line)),
+        (last, last, SourceSpan(span.start + match.start("last"), span.end, span.line)),
+    ]
+
+
 def public_replacement_material_rows(rows, *, oracle_text, source_name, compile_effect):
+    if split := _damage_then_card_result(rows, source_name, compile_effect):
+        return split
     if split := _condition_then_independent_result(rows, source_name, compile_effect):
         return split
     if len(rows) == 2 and rows[1][1].casefold().startswith("if x is "):
