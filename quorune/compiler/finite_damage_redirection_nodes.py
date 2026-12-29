@@ -4,6 +4,8 @@ from ..rules.finite_damage_redirection import (
     FINITE_DAMAGE_REDIRECTION_CAPABILITY,
     FINITE_DAMAGE_REDIRECTION_MECHANIC,
     FINITE_DAMAGE_REDIRECTION_TEMPLATE,
+    finite_damage_redirection_any_creature_target,
+    finite_damage_redirection_any_target,
     finite_damage_redirection_instruction,
     finite_damage_redirection_node_capabilities,
     finite_damage_redirection_target,
@@ -12,19 +14,35 @@ from ..rules.finite_damage_redirection import (
 from .dependency_gate import DependencyGate, explicit_capabilities_gate
 
 
-_BODY = (
-    "the next 1 damage that would be dealt to this creature this turn "
-    "is dealt to target creature you control instead"
-)
+_BODY_SPECS = {
+    (
+        "the next 1 damage that would be dealt to this creature this turn "
+        "is dealt to target creature you control instead"
+    ): ("$source", finite_damage_redirection_target),
+    (
+        "the next 1 damage that would be dealt to this creature this turn "
+        "is dealt to target creature instead"
+    ): ("$source", finite_damage_redirection_any_creature_target),
+    (
+        "the next 1 damage that would be dealt to this creature this turn "
+        "is dealt to any target instead"
+    ): ("$source", finite_damage_redirection_any_target),
+    (
+        "the next 1 damage that would be dealt to enchanted creature this turn "
+        "is dealt to any target instead"
+    ): ("$attached", finite_damage_redirection_any_target),
+}
 
 
 def finite_damage_redirection_template(text):
-    if text.strip().removesuffix(".").casefold() != _BODY:
+    spec = _BODY_SPECS.get(text.strip().removesuffix(".").casefold())
+    if spec is None:
         return None
+    subject, target_factory = spec
     return (
         FINITE_DAMAGE_REDIRECTION_TEMPLATE,
-        (finite_damage_redirection_instruction(),),
-        finite_damage_redirection_target(),
+        (finite_damage_redirection_instruction(subject=subject),),
+        target_factory(),
         (FINITE_DAMAGE_REDIRECTION_MECHANIC,),
     )
 

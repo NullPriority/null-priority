@@ -47,10 +47,13 @@ class FiniteDamageRedirectionStateTests(unittest.TestCase):
         self.assertEqual({**legacy_wire, "maximum_damage": 1}, finite.to_dict())
         self.assertEqual(finite, DamageRedirectionEffect.from_dict(finite.to_dict()))
         self.assertEqual(source, replace(finite, destination=source).destination)
+        finite_to_player = replace(finite, destination=DamageSubject("B", "player", "B"))
+        self.assertEqual(finite_to_player, DamageRedirectionEffect.from_dict(finite_to_player.to_dict()))
         for changed in (
             {"maximum_damage": True}, {"maximum_damage": None}, {"maximum_damage": 2},
             {"consume_on_application": False}, {"duration": "until_used"},
-            {"destination": DamageSubject("B", "player", "B").to_dict()},
+            {"destination": DamageSubject("B", "any", "B").to_dict()},
+            {"creature_destination_only": True, "destination": DamageSubject("B", "player", "B").to_dict()},
         ):
             with self.subTest(changed=changed), self.assertRaises(DamageModifierError):
                 DamageRedirectionEffect.from_dict({**finite.to_dict(), **changed})
@@ -481,3 +484,194 @@ class GrantorFiniteDamageRedirectionTests(InheritedNativeFixture, unittest.TestC
         self.assertNotEqual("exact", compile_oracle_card(original, capability_registry=disabled).status)
         self.assertEqual("exact", compile_oracle_card(self.db.lookup("Nomads en-Kor", fuzzy=False),
                                                       capability_registry=disabled).status)
+
+
+_PAID_FINITE_REDIRECTION_CARDS = (
+    {
+        "oracle_id": "e85f6251-8801-414b-adc9-5488794e7456",
+        "name": "Zealous Inquisitor",
+        "mana_cost": "{2}{W}",
+        "cmc": 3.0,
+        "type_line": "Creature \u2014 Human Cleric",
+        "oracle_text": "{1}{W}: The next 1 damage that would be dealt to this creature this turn is dealt to target creature instead.",
+        "power": "2",
+        "toughness": "2",
+        "loyalty": None,
+        "defense": None,
+        "colors": ["W"],
+        "color_identity": ["W"],
+        "keywords": [],
+        "produced_mana": [],
+        "layout": "normal",
+        "released_at": "2003-05-26",
+        "faces": [],
+        "legalities": {
+            "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal", "competitivebrawl": "not_legal",
+            "duel": "legal", "future": "not_legal", "gladiator": "not_legal", "historic": "not_legal",
+            "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+            "pauper": "legal", "paupercommander": "legal", "penny": "legal", "pioneer": "not_legal",
+            "predh": "legal", "premodern": "legal", "standard": "not_legal", "standardbrawl": "not_legal",
+            "timeless": "not_legal", "tlr": "legal", "vintage": "legal",
+        },
+    },
+    {
+        "oracle_id": "9e60c102-412e-4956-a7bb-a2cd737d6692",
+        "name": "Zhalfirin Crusader",
+        "mana_cost": "{1}{W}{W}",
+        "cmc": 3.0,
+        "type_line": "Creature \u2014 Human Knight",
+        "oracle_text": "Flanking (Whenever a creature without flanking blocks this creature, the blocking creature gets -1/-1 until end of turn.)\n{1}{W}: The next 1 damage that would be dealt to this creature this turn is dealt to any target instead.",
+        "power": "2",
+        "toughness": "2",
+        "loyalty": None,
+        "defense": None,
+        "colors": ["W"],
+        "color_identity": ["W"],
+        "keywords": ["Flanking"],
+        "produced_mana": [],
+        "layout": "normal",
+        "released_at": "1997-02-03",
+        "faces": [],
+        "legalities": {
+            "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal", "competitivebrawl": "not_legal",
+            "duel": "legal", "future": "not_legal", "gladiator": "not_legal", "historic": "not_legal",
+            "legacy": "legal", "modern": "not_legal", "oathbreaker": "legal", "oldschool": "not_legal",
+            "pauper": "not_legal", "paupercommander": "not_legal", "penny": "legal", "pioneer": "not_legal",
+            "predh": "legal", "premodern": "legal", "standard": "not_legal", "standardbrawl": "not_legal",
+            "timeless": "not_legal", "tlr": "legal", "vintage": "legal",
+        },
+    },
+    {
+        "oracle_id": "0fe4767b-2023-49fc-bc93-b73b43f70b76",
+        "name": "Ward of Piety",
+        "mana_cost": "{1}{W}",
+        "cmc": 2.0,
+        "type_line": "Enchantment \u2014 Aura",
+        "oracle_text": "Enchant creature\n{1}{W}: The next 1 damage that would be dealt to enchanted creature this turn is dealt to any target instead.",
+        "power": None,
+        "toughness": None,
+        "loyalty": None,
+        "defense": None,
+        "colors": ["W"],
+        "color_identity": ["W"],
+        "keywords": ["Enchant"],
+        "produced_mana": [],
+        "layout": "normal",
+        "released_at": "2005-02-04",
+        "faces": [],
+        "legalities": {
+            "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal", "competitivebrawl": "not_legal",
+            "duel": "legal", "future": "not_legal", "gladiator": "not_legal", "historic": "not_legal",
+            "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+            "pauper": "not_legal", "paupercommander": "not_legal", "penny": "legal", "pioneer": "not_legal",
+            "predh": "legal", "premodern": "not_legal", "standard": "not_legal", "standardbrawl": "not_legal",
+            "timeless": "not_legal", "tlr": "legal", "vintage": "legal",
+        },
+    },
+)
+
+
+class PaidFiniteDamageRedirectionTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        extra = Path(cls.temporary.name) / "paid-finite-redirection-cards.json"
+        extra.write_text(json.dumps({"schema_version": 1, "cards": list(_PAID_FINITE_REDIRECTION_CARDS)}),
+                         encoding="utf-8")
+        path = Path(cls.temporary.name) / "paid-finite-damage-redirection.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/finite-damage-redirection-cards.json", extra], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Paid one point", [DeckEntry(commander, 1, "commander"),
+                                                   DeckEntry("Plains", 30)], [commander])
+
+    def activation(self, game, source, target):
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        action, = (row for row in actions if row["id"].startswith(f"activate:{source.ref}:"))
+        return {"action_id": action["id"], "targets": [target], "pay": "auto"}
+
+    def reject(self, game, seat, command):
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
+
+    def test_zealous_inquisitor_redirects_one_damage_to_opposing_creature_and_replays(self):
+        game = self.session(6145601)
+        source = self.add(game.engine, "Zealous Inquisitor")
+        opponent = self.add(game.engine, "Grizzly Bears", seat="B", ref="zealous-opposing-bears")
+        land = self.add(game.engine, "Plains")
+        shock = self.add(game.engine, "Shock", seat="B", zone="hand", ref="zealous-shock-1")
+        second = self.add(game.engine, "Shock", seat="B", zone="hand", ref="zealous-shock-2")
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"C": 1, "W": 1})
+        game.state.players["B"].mana_pool["R"] = 2
+        self.checkpoint(game)
+        self.reject(game, "A", self.activation(game, source, land.ref))
+        self.reject(game, "A", self.activation(game, source, "B"))
+        scenario.accepted_action(self, game.act, "pilot:A", self.activation(game, source, opponent.ref))
+        self.assertIsNone(self.resolve(game))
+        self.cast_for(game, "B", shock, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((1, 1), (game.state.cards[source.object_id].marked_damage,
+                                  game.state.cards[opponent.object_id].marked_damage))
+        self.assertEqual([], game.state.damage_redirections)
+        self.cast_for(game, "B", second, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertEqual(1, game.state.cards[opponent.object_id].marked_damage)
+        self.replay(game, load=True)
+
+    def test_zhalfirin_crusader_redirects_one_damage_to_opponent_player_and_replays(self):
+        game = self.session(6145602)
+        source = self.add(game.engine, "Zhalfirin Crusader")
+        land = self.add(game.engine, "Plains")
+        shock = self.add(game.engine, "Shock", seat="B", zone="hand")
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"C": 1, "W": 1})
+        game.state.players["B"].mana_pool["R"] = 1
+        self.checkpoint(game)
+        self.reject(game, "A", self.activation(game, source, land.ref))
+        scenario.accepted_action(self, game.act, "pilot:A", self.activation(game, source, "B"))
+        self.assertIsNone(self.resolve(game))
+        self.cast_for(game, "B", shock, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(1, game.state.cards[source.object_id].marked_damage)
+        self.assertEqual(39, game.state.players["B"].life)
+        self.assertEqual([], game.state.damage_redirections)
+        self.replay(game, load=True)
+
+    def test_ward_of_piety_redirects_one_damage_from_enchanted_creature_to_player_and_replays(self):
+        game = self.session(6145603)
+        bearer = self.add(game.engine, "Grizzly Bears")
+        aura = self.add(game.engine, "Ward of Piety", zone="hand")
+        shock = self.add(game.engine, "Shock", seat="B", zone="hand")
+        self.assert_closed(game, aura)
+        self.prepare(game, mana={"C": 2, "W": 2})
+        game.state.players["B"].mana_pool["R"] = 1
+        self.checkpoint(game)
+        self.cast_for(game, "A", aura, [bearer.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(bearer.object_id, game.state.cards[aura.object_id].attached_to)
+        scenario.accepted_action(self, game.act, "pilot:A", self.activation(game, aura, "B"))
+        self.assertIsNone(self.resolve(game))
+        self.cast_for(game, "B", shock, [bearer.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(1, game.state.cards[bearer.object_id].marked_damage)
+        self.assertEqual(39, game.state.players["B"].life)
+        self.assertEqual([], game.state.damage_redirections)
+        self.replay(game, load=True)
+
+    def test_paid_finite_redirection_rejects_unrepresented_variants(self):
+        inquisitor = self.db.lookup("Zealous Inquisitor")
+        crusader = self.db.lookup("Zhalfirin Crusader")
+        self.assertEqual("exact", compile_oracle_card(inquisitor, capability_registry=self.registry).status)
+        self.assertEqual("exact", compile_oracle_card(crusader, capability_registry=self.registry).status)
+        for source, text in (
+            (inquisitor, inquisitor.oracle_text.replace("next 1", "next 2")),
+            (inquisitor, inquisitor.oracle_text.replace("{1}{W}", "{0}")),
+            (inquisitor, inquisitor.oracle_text.replace("{1}{W}", "{T}")),
+            (crusader, crusader.oracle_text.replace("{1}{W}", "{0}")),
+        ):
+            with self.subTest(name=source.name, text=text):
+                ir = compile_oracle_card(replace(source, oracle_text=text), capability_registry=self.registry)
+                self.assertNotEqual("exact", ir.status)
