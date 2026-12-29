@@ -516,6 +516,15 @@ def _compile_resolution_condition_candidate(
             r"^you(?:['’]ve| have)(?= gained .+ or more life this turn$)",
             "you", condition_text, flags=re.IGNORECASE,
         )
+    if re.fullmatch(
+        r"you control (?:a|an) (?P<state>tapped|untapped) (?P<type>artifact|creature|enchantment|land|permanent)",
+        condition_text, re.IGNORECASE,
+    ) is not None:
+        condition_text = re.sub(
+            r"^you control (?:a|an) (?P<state>tapped|untapped) (?P<type>artifact|creature|enchantment|land|permanent)$",
+            r"you control one or more \g<state> \g<type>s",
+            condition_text, flags=re.IGNORECASE,
+        )
     greatest_power = greatest_creature_power_control_condition(condition_text)
     greatest_power_discard = False
     if greatest_power is not None:

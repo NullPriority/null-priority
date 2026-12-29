@@ -240,3 +240,113 @@ class SwirlingSandstormResolutionTests(unittest.TestCase):
                 before = authoritative_state_hash(session.state)
                 session = self.replay(session, load=True)
                 self.assertEqual(before, authoritative_state_hash(session.state))
+
+
+class CalmingVerseResolutionTests(unittest.TestCase):
+    register_fixture_cards_on_add = True
+    session = actions.SpreeModeCostRuntimeTests.session
+    add = actions.SpreeModeCostRuntimeTests.add
+    replay = actions.SpreeModeCostRuntimeTests.replay
+    resolve = actions.SpreeModeCostRuntimeTests.resolve
+    assert_closed = actions.SpreeModeCostRuntimeTests.assert_closed
+
+    CALMING_VERSE = {
+        "oracle_id": "c70ae479-0bd1-481c-885f-16bfa096cf58",
+        "name": "Calming Verse",
+        "mana_cost": "{3}{G}",
+        "cmc": 4.0,
+        "type_line": "Sorcery",
+        "oracle_text": (
+            "Destroy all enchantments you don't control. "
+            "Then if you control an untapped land, destroy all enchantments you control."
+        ),
+        "power": None,
+        "toughness": None,
+        "loyalty": None,
+        "defense": None,
+        "colors": ["G"],
+        "color_identity": ["G"],
+        "keywords": [],
+        "produced_mana": [],
+        "layout": "normal",
+        "released_at": "2000-06-05",
+        "faces": [],
+    }
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        folder = Path(cls.temp.name)
+        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+        keep = [row for row in base["cards"] if row["name"] in {
+            "Generic Bound Commander", "Generic Bound Plains",
+        }]
+        legalities = keep[0]["legalities"]
+
+        def enchantment(index, name):
+            return {
+                **keep[0],
+                "oracle_id": f"00000000-0000-4000-8000-{929100 + index:012d}",
+                "name": name,
+                "mana_cost": "{W}",
+                "cmc": 1.0,
+                "type_line": "Enchantment",
+                "oracle_text": "",
+                "power": None,
+                "toughness": None,
+                "colors": ["W"],
+                "color_identity": ["W"],
+                "keywords": [],
+                "faces": [],
+            }
+
+        cards = [
+            *keep,
+            {**cls.CALMING_VERSE, "legalities": legalities},
+            enchantment(1, "Test Own Enchantment"),
+            enchantment(2, "Test Opp Enchantment"),
+        ]
+        fixture = folder / "calming-verse.json"
+        fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
+        path = folder / "calming-verse.sqlite3"
+        build_fixture_database([fixture], path)
+        finish_bound_native_database(cls, path, deck_name="Calming Verse", land_count=20)
+
+    tearDownClass = native_database_teardown(temporary_attribute="temp")
+
+    def test_calming_verse_compiles_with_prefix_and_untapped_land_condition(self):
+        from quorune.resolution_conditions import RESOLUTION_CONDITION_OPERATION
+
+        card = self.db.lookup("Calming Verse")
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual("fixed-resolution-public-condition-v1", node.template_id)
+        prefix, wrapper = node.effects
+        self.assertEqual("destroy_all", prefix["op"])
+        self.assertEqual(RESOLUTION_CONDITION_OPERATION, wrapper["op"])
+        child, = wrapper["effects"]
+        self.assertEqual("destroy_all", child["op"])
+        self.assertEqual(False, wrapper["condition"]["quantity"]["query"]["state_predicate"]["tapped"])
+
+    def test_calming_verse_runtime_tapped_vs_untapped_land_and_replay(self):
+        from quorune.record import authoritative_state_hash
+
+        for land_tapped, expected_own_zone in ((True, "battlefield"), (False, "graveyard")):
+            with self.subTest(land_tapped=land_tapped):
+                session = self.session(929100 + int(land_tapped))
+                spell = self.add(session.engine, "Calming Verse", zone="hand")
+                own_ench = self.add(session.engine, "Test Own Enchantment", seat="A", ref="own-ench")
+                opp_ench = self.add(session.engine, "Test Opp Enchantment", seat="B", ref="opp-ench")
+                land = self.add(session.engine, "Generic Bound Plains", seat="A", ref="cond-land")
+                land.tapped = land_tapped
+                scenario.prepare_checkpoint(self, session, mana={"C": 3, "G": 1})
+                self.assert_closed(session, spell)
+                accepted = session.act("pilot:A", {"action_id": "cast:" + spell.ref, "pay": "auto"})
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.resolve(session)
+                self.assertEqual("graveyard", session.state.cards[opp_ench.object_id].zone)
+                self.assertEqual(expected_own_zone, session.state.cards[own_ench.object_id].zone)
+                before = authoritative_state_hash(session.state)
+                session = self.replay(session, load=True)
+                self.assertEqual(before, authoritative_state_hash(session.state))
