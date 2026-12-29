@@ -403,6 +403,30 @@ class ControlledSubtypeGrantTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertTrue(report["strict_capability_ready"], report)
                 self.assertEqual("capability_closed", report["trust_basis"])
 
+    def test_rashel_aura_grant_requires_exalted_with_recomputed_closure(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+
+        profile = "commander_review"
+        capability = "combat.trigger.exalted"
+        report, semantics = register_card(self.db, self.registry, "Rashel, Fist of Torm")
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        grant, = (
+            program for program in semantics.programs_for_oracle(report["oracle_id"])
+            if any(handler.get("handler_id") == "continuous.ability.fixed-query-keyword-grant.v1"
+                   for handler in program.handlers)
+        )
+        self.assertIn(capability, grant.capability_dependencies)
+        original = bind_semantic_program_runtime(grant, capability_registry=self.registry, profile=profile)
+        self.assertTrue(original["strict"], original["blockers"])
+        remaining = tuple(key for key in grant.capability_dependencies if key != capability)
+        closure = self.registry.closure(remaining, profile=profile).to_dict()
+        self.assertTrue(closure["trusted"], closure)
+        stripped = replace(grant, capability_dependencies=remaining, capability_closure=closure)
+        rejected = bind_semantic_program_runtime(stripped, capability_registry=self.registry, profile=profile)
+        self.assertFalse(rejected["strict"], rejected)
+        self.assertIn(capability, rejected["required_registered_capabilities"])
+        self.assertEqual([f"capability:undeclared_runtime_dependency:{capability}"], rejected["blockers"])
+
     def test_unsupported_subtypes_qualifiers_and_standalone_spacecraft_amount_stay_residual(self):
         for index, text in enumerate((
             "Other Pilots, Contraptions, and Spacecraft creatures you control get +2/+2.",

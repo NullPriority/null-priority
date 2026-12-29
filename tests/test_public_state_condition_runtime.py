@@ -1936,6 +1936,37 @@ class LandSubtypeSelfGrantTests(InheritedNativeFixture, unittest.TestCase):
             self.assertTrue(binding["strict_capability_ready"], binding)
             self.assertEqual("capability_closed", binding["trust_basis"])
 
+    def test_tek_rebinding_requires_each_conditional_modifier_capability(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from test_controller_creature_keyword_absence import register_card
+
+        card = self.db.lookup("Tek", fuzzy=False)
+        admitted, semantics = register_card(self.db, self.registry, card.name)
+        self.assertTrue(admitted["strict_capability_ready"], admitted["blockers"])
+        program, = semantics.programs_for_oracle(card.oracle_id)
+        self.assertEqual(("characteristics.evaluate", 5), (program.event, len(program.handlers)))
+        profile = "commander_review"
+        original = bind_semantic_program_runtime(program, capability_registry=self.registry, profile=profile)
+        self.assertTrue(original["strict"], original["blockers"])
+        for owner in (
+            "continuous.power_toughness.fixed_anthem", "continuous.ability.fixed_query_keyword_grant",
+            "combat.block.flying", "combat.damage.participation.strike_steps", "combat.damage.assignment.trample",
+        ):
+            with self.subTest(omitted=owner):
+                self.assertIn(owner, program.capability_dependencies)
+                remaining = tuple(dep for dep in program.capability_dependencies if dep != owner)
+                closure = self.registry.closure(remaining, profile=profile)
+                self.assertTrue(closure.trusted, closure.blockers)
+                # Strike steps remain reachable through trample. First strike still needs a direct declaration.
+                self.assertEqual(set(program.capability_dependencies) - {owner}, set(closure.requested))
+                altered = replace(program, capability_dependencies=remaining, capability_closure=closure.to_dict())
+                rebound = bind_semantic_program_runtime(altered, capability_registry=self.registry, profile=profile)
+                self.assertEqual([f"capability:undeclared_runtime_dependency:{owner}"], rebound["blockers"])
+                self.assertFalse(rebound["strict"])
+                self.assertIn(owner, original["required_registered_capabilities"])
+                self.assertEqual(original["required_registered_capabilities"], rebound["required_registered_capabilities"])
+
     def test_reordered_grants_stay_independent_and_incomplete_or_quoted_lists_stay_residual(self):
         from dataclasses import replace
         from quorune.oracle_ir import compile_oracle_card

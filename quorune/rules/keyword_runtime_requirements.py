@@ -7,6 +7,39 @@ from ..ability_fragments import (ability_fragment_from_dict,ProtectionSpec,Toxic
 from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES,TRIGGERED_KEYWORD_GRANT_CAPABILITIES
 
 
+def _fixed_modifier_requirements(descriptor, registered):
+    """Recover consumers from the validated modifier, independent of declarations."""
+    from ..semantic_runtime.continuous_components import (
+        FixedQueryKeywordGrantHandler, _FIXED_QUERY_KEYWORD_GRANT_HANDLER_ID,
+    )
+    from ..semantic_runtime.conditional_continuous import (
+        FixedPublicStateCharacteristicsHandler, FIXED_PUBLIC_STATE_CHARACTERISTICS_HANDLER_ID,
+    )
+
+    kind = descriptor.get("handler_id")
+    if kind == _FIXED_QUERY_KEYWORD_GRANT_HANDLER_ID:
+        node = FixedQueryKeywordGrantHandler().validate(descriptor)
+        required = set(registered)
+    elif kind == FIXED_PUBLIC_STATE_CHARACTERISTICS_HANDLER_ID:
+        node = FixedPublicStateCharacteristicsHandler().validate(descriptor)
+        if node.target_kind != "source" or node.fragments:
+            return registered
+        required = set(registered)
+        if node.power or node.toughness:
+            required.add("continuous.power_toughness.fixed_anthem")
+        if node.abilities:
+            required.add("continuous.ability.fixed_query_keyword_grant")
+    else:
+        return registered
+
+    for keyword in node.abilities:
+        required.update(FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES.get(keyword, ()))
+        triggered = TRIGGERED_KEYWORD_GRANT_CAPABILITIES.get(keyword)
+        if triggered is not None:
+            required.add(triggered)
+    return tuple(sorted(required))
+
+
 def registered_component_capabilities(descriptor,registered):
     """Bind direct capabilities for the validated descriptor variant."""
     from ..semantic_runtime.ability_fragments import (
@@ -45,7 +78,7 @@ def registered_component_capabilities(descriptor,registered):
     if descriptor.get("handler_id") == SUBTYPE_COMPOSITE_GRANT_HANDLER:
         return FixedSubtypeCompositeGrantHandler().required_capabilities(descriptor)
 
-    dependencies=tuple(registered['capability_dependencies'])
+    dependencies = _fixed_modifier_requirements(descriptor, tuple(registered['capability_dependencies']))
     from ..semantic_runtime.attached_continuous import (
         ATTACHED_FIXED_CHARACTERISTICS_HANDLER_ID, ATTACHED_NAME_SETTING_CAPABILITY, AttachedFixedCharacteristicsHandler,
     )
