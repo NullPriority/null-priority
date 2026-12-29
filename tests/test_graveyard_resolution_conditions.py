@@ -754,9 +754,12 @@ class HymnOfTheFallerResolutionTests(unittest.TestCase):
                 accepted = session.act("pilot:A", {"action_id": "cast:" + spell.ref, "pay": "auto"})
                 self.assertTrue(accepted.ok, accepted.summary)
                 pending = self.resolve(session)
-                if pending is not None and pending.kind == "surveil":
-                    session.act("pilot:A", {"action_id": "choose", "graveyard": [], "top": []})
-                    self.resolve(session)
+                self.assertIsNotNone(pending)
+                self.assertEqual("semantic.choice", pending.kind)
+                top_ref = pending.payload_by_actor["A"]["legal_actions"][0]["choice_schema"]["legal_refs"][0]
+                chosen = session.act("pilot:A", {"action_id": "choose", "cards": {"top": [top_ref], "graveyard": []}})
+                self.assertTrue(chosen.ok, chosen.summary)
+                self.assertIsNone(self.resolve(session))
                 self.assertEqual(hand_before - 1 + expected_draws, len(session.state.players["A"].zones["hand"]))
                 self.assertEqual(life_before - 1, session.state.players["A"].life)
                 before = authoritative_state_hash(session.state)
