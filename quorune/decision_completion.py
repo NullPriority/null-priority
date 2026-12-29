@@ -33,6 +33,9 @@ def dispatch_completed_decision(host,decision):
     elif kind=='combat.block_payment':
         from .rules.opponent_block_control import complete_block_payment
         complete_block_payment(host,decision)
+    elif kind=='combat.choose_lone_blocker':
+        from .rules.opponent_choose_lone_blocker import complete_opponent_choose_lone_blocker
+        complete_opponent_choose_lone_blocker(host,decision)
     elif kind=='combat.damage':host._complete_combat_damage(decision)
     elif kind=='cleanup.discard':host._complete_cleanup_discard(decision)
     elif kind=='state.legend':host._complete_legend_choice(decision)

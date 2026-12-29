@@ -533,6 +533,9 @@ def return_from_departure_snapshots(host: Any, snapshots: Sequence[tuple[Any, An
         except ValueError as exc:
             raise GameRuleError(str(exc)) from exc
     return_held_phasing_after_departures(host, departures)
+    from .rules.etb_hand_exile_until_ltb import return_single_duration_hand_after_departures
+
+    return_single_duration_hand_after_departures(host, snapshots)
     if not bindings:
         return ()
     waiting = _DEFERRED_RETURNS.get()

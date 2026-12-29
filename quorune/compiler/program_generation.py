@@ -1060,6 +1060,17 @@ def _closed_effect_recognizers():
         _is_closed_fixed_public_zone_move_set_program,
         is_closed_death_exile_return_program,
         _is_closed_targeted_tap_state_program,
+        __import__("quorune.rules.opponent_exile_greatest_mv", fromlist=("is_closed_opponent_exile_greatest_mv_program",)).is_closed_opponent_exile_greatest_mv_program,
+        __import__("quorune.rules.activated_cant_be_regenerated", fromlist=("is_activated_cant_be_regenerated_program",)).is_activated_cant_be_regenerated_program,
+        lambda p: __import__("quorune.rules.reveal_hand_draw_per_match", fromlist=("reveal_hand_draw_per_match_runtime_dependencies",)).reveal_hand_draw_per_match_runtime_dependencies(p) != (),
+        lambda p: __import__("quorune.rules.each_player_draw_up_to_or_gain_life", fromlist=("each_player_draw_up_to_or_gain_life_runtime_dependencies",)).each_player_draw_up_to_or_gain_life_runtime_dependencies(p) != (),
+        lambda p: __import__("quorune.rules.tap_any_number_creatures_gain_life", fromlist=("tap_any_number_creatures_gain_life_runtime_dependencies",)).tap_any_number_creatures_gain_life_runtime_dependencies(p) != (),
+        __import__("quorune.rules.exile_self_and_nonflying_attacker", fromlist=("is_closed_exile_self_and_nonflying_attacker_program",)).is_closed_exile_self_and_nonflying_attacker_program,
+        __import__("quorune.rules.opponent_choose_lone_blocker", fromlist=("is_closed_opponent_choose_lone_blocker_program",)).is_closed_opponent_choose_lone_blocker_program,
+        __import__("quorune.rules.prevent_all_damage_loses_ability", fromlist=("is_prevent_all_damage_loses_ability_program",)).is_prevent_all_damage_loses_ability_program,
+        __import__("quorune.rules.mana_activation_limit_eot_sacrifice", fromlist=("is_mana_activation_limit_eot_sacrifice_program",)).is_mana_activation_limit_eot_sacrifice_program,
+        __import__("quorune.rules.search_opp_lib_onto_bf", fromlist=("is_closed_search_opp_lib_onto_bf_program",)).is_closed_search_opp_lib_onto_bf_program,
+        __import__("quorune.rules.search_lib_any_number_exile", fromlist=("is_closed_search_lib_any_number_exile_program",)).is_closed_search_lib_any_number_exile_program,
     )
 
 

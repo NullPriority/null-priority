@@ -361,6 +361,30 @@ def _zone_move_counter_and_return_resolvers():
     from ..rules.copy_single_target_all_others import runtime_dependencies as copy_single_target_runtime_dependencies
     from ..rules.cycling_gy_batch_return import cycling_gy_batch_return_runtime_dependencies
     from ..rules.dual_opponent_offering import dual_opponent_program_dependencies
+    from ..rules.enchanted_death_lesser_mv_hand import enchanted_death_lesser_mv_runtime_dependencies
+    from ..rules.opponent_attack_treasure_trigger import opponent_attack_treasure_program_dependencies
+    from ..rules.unplayed_opponent_land_entry import unplayed_opponent_land_entry_program_dependencies
+    from ..rules.planeswalker_entry_loyalty_counter import planeswalker_entry_loyalty_program_dependencies
+    from ..rules.graveyard_upkeep_die_roll import graveyard_upkeep_die_roll_runtime_dependencies
+    from ..rules.alone_combat_death_exile import alone_combat_death_exile_program_dependencies
+    from ..rules.nontoken_subtype_death_or_damage import nontoken_subtype_death_or_damage_program_dependencies
+    from ..rules.etb_hand_exile_until_ltb import (
+        etb_hand_exile_runtime_dependencies,
+        ltb_hand_return_runtime_dependencies,
+    )
+    from ..rules.etb_opponent_sacrifice_unless_pay import (
+        etb_opponent_sacrifice_unless_pay_runtime_dependencies,
+    )
+    from ..rules.etb_each_kind_counter_adjust import etb_each_kind_counter_adjust_runtime_dependencies
+    from ..rules.etb_sacrifice_unless_random_discard import etb_sacrifice_unless_random_discard_runtime_dependencies
+    from ..rules.reveal_hand_draw_per_match import reveal_hand_draw_per_match_runtime_dependencies
+    from ..rules.each_player_draw_up_to_or_gain_life import each_player_draw_up_to_or_gain_life_runtime_dependencies
+    from ..rules.tap_any_number_creatures_gain_life import tap_any_number_creatures_gain_life_runtime_dependencies
+    from ..rules.exile_self_and_nonflying_attacker import exile_self_and_nonflying_attacker_program_dependencies
+    from ..rules.end_step_damaged_opponent_counter import register_end_step_damaged_opponent_counter_capabilities
+    from ..rules.opponent_choose_lone_blocker import opponent_choose_lone_blocker_program_dependencies
+    from ..rules.search_opp_lib_onto_bf import search_opp_lib_onto_bf_runtime_dependencies
+    from ..rules.search_lib_any_number_exile import search_lib_any_number_exile_runtime_dependencies
     from ..rules.dynamic_punisher_sacrifice import dynamic_punisher_sacrifice_runtime_dependencies
     from ..rules.each_player_reveal_mv_loss import each_player_reveal_mv_loss_runtime_dependencies
     from ..rules.extra_turn_player_protection import extra_turn_player_protection_runtime_dependencies
@@ -461,6 +485,26 @@ def _zone_move_counter_and_return_resolvers():
         (gy_free_spell_cast_exile_runtime_dependencies, 'gy_free_spell_cast_exile'),
         (copy_single_target_runtime_dependencies, 'copy_single_target_all_others'),
         (dual_opponent_program_dependencies, 'dual_opponent_offering'),
+        (enchanted_death_lesser_mv_runtime_dependencies, 'enchanted_death_lesser_mv_hand'),
+        (opponent_attack_treasure_program_dependencies, 'opponent_attack_treasure_trigger'),
+        (unplayed_opponent_land_entry_program_dependencies, 'unplayed_opponent_land_entry'),
+        (planeswalker_entry_loyalty_program_dependencies, 'planeswalker_entry_loyalty_counter'),
+        (graveyard_upkeep_die_roll_runtime_dependencies, 'graveyard_upkeep_die_roll'),
+        (alone_combat_death_exile_program_dependencies, 'alone_combat_death_exile'),
+        (nontoken_subtype_death_or_damage_program_dependencies, 'nontoken_subtype_death_or_damage'),
+        (etb_opponent_sacrifice_unless_pay_runtime_dependencies, 'etb_opponent_sacrifice_unless_pay'),
+        (etb_hand_exile_runtime_dependencies, 'etb_hand_exile_until_ltb'),
+        (ltb_hand_return_runtime_dependencies, 'ltb_hand_return_linked'),
+        (etb_each_kind_counter_adjust_runtime_dependencies, 'etb_each_kind_counter_adjust'),
+        (etb_sacrifice_unless_random_discard_runtime_dependencies, 'etb_sacrifice_unless_random_discard'),
+        (reveal_hand_draw_per_match_runtime_dependencies, 'reveal_hand_draw_per_match'),
+        (each_player_draw_up_to_or_gain_life_runtime_dependencies, 'each_player_draw_up_to_or_gain_life'),
+        (tap_any_number_creatures_gain_life_runtime_dependencies, 'tap_any_number_creatures_gain_life'),
+        (exile_self_and_nonflying_attacker_program_dependencies, 'exile_self_and_nonflying_attacker'),
+        (register_end_step_damaged_opponent_counter_capabilities, 'end_step_damaged_opponent_counter'),
+        (opponent_choose_lone_blocker_program_dependencies, 'opponent_choose_lone_blocker'),
+        (search_opp_lib_onto_bf_runtime_dependencies, 'search_opp_lib_onto_bf'),
+        (search_lib_any_number_exile_runtime_dependencies, 'search_lib_any_number_exile'),
         (landfall_return_runtime_dependencies, 'landfall_plains_graveyard_return'),
         (sacrifice_return_dependencies, 'sacrifice_battlefield_return'),
         (commander_return_runtime_dependencies, 'commander_return'),

@@ -182,8 +182,10 @@ def death_battlefield_return_context(host, context, occurrence, parts, *, perman
     from .linked_death_cast import CAPABILITY as LINKED_DEATH_CAST_CAPABILITY
 
     from .attached_death_reattachment import CAPABILITY as ATTACHED_DEATH_REATTACHMENT
+    from .alone_combat_death_exile import CAPABILITY as ALONE_COMBAT_DEATH_CAPABILITY
     from .liliana_heretical_healer import LILIANA_EMBLEM_CAPABILITY
     watched = (
+        ("creature.dies", ALONE_COMBAT_DEATH_CAPABILITY),
         ("creature.dies", ATTACHED_DEATH_REATTACHMENT),
         ("creature.dies", LINKED_DEATH_TOKEN_COPY_CAPABILITY),
         ("creature.dies", LINKED_DEATH_CAST_CAPABILITY),

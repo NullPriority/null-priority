@@ -9,6 +9,10 @@ from ...convoke import ConvokeError
 from ...target_source import spell_targeting_source
 from ...targets import available_modes
 from ..action_proposals import CastCostOption
+from ..corrupted_opponent_check import (
+    SCHEMA_FIELD as CORRUPTED_SCHEMA_FIELD,
+    bind_corrupted_opponent_target_schema,
+)
 from ..opponent_graveyard_trigger_return import ARRIVAL_SCHEMA, bind_opponent_arrival_targets
 from ..modal_selection import (
     COMMANDER_CAST_MODE_LIMIT_FIELD,
@@ -32,6 +36,9 @@ def _cast_mode_selection_schema(host, seat, card, schema):
     """Use the same live 601.2b bounds for offers and accepted commands."""
     if isinstance(schema, Mapping) and ARRIVAL_SCHEMA in schema:
         return bind_opponent_arrival_targets(host, seat, schema)
+    if isinstance(schema, Mapping) and CORRUPTED_SCHEMA_FIELD in schema:
+        bound, _snapshot = bind_corrupted_opponent_target_schema(host, seat, schema)
+        return bound
     if not isinstance(schema, Mapping) or COMMANDER_CAST_MODE_LIMIT_FIELD not in schema:
         return schema
     if wizard_cast_mode_limit_matches(schema):
@@ -95,6 +102,19 @@ def _cast_targets_and_tap_costs(
         host, request.actor, card, target_schema if target_schema is not None else getattr(program, "target_schema", None),
     )
     submitted = request.response().get("targets")
+    if isinstance(getattr(program, "target_schema", None), Mapping) and CORRUPTED_SCHEMA_FIELD in program.target_schema:
+        if target_schema is not None:
+            raise CastProposalError(
+                "Corrupted opponent graveyard roles cannot be overridden",
+                reason="invalid_target_roles",
+            )
+        # The generic normalizer drops empty arrays. Reject invented roles even when unoccupied.
+        if isinstance(submitted, Mapping) and set(submitted) - {group["id"] for group in announced_schema["groups"]}:
+            raise CastProposalError(
+                "Unknown corrupted opponent graveyard target group",
+                reason="invalid_target_roles",
+            )
+        target_schema = announced_schema
     if isinstance(getattr(program, "target_schema", None), Mapping) and ARRIVAL_SCHEMA in program.target_schema:
         if target_schema is not None:
             raise CastProposalError("Opponent graveyard roles cannot be overridden", reason="invalid_target_roles")
@@ -142,6 +162,11 @@ def _cast_targets_and_tap_costs(
     from .additional_tap_costs import validate_fixed_tap_payment
     try:validate_fixed_tap_payment(host,request.actor,card,selected_dict)
     except ValueError as exc:raise CastProposalError(str(exc),status='unpayable',reason='stale_fixed_tap_cost') from exc
+    from ..tap_creatures_flash_cost import validate_tap_permanents_flash_payment
+    try:
+        validate_tap_permanents_flash_payment(host, request.actor, card, selected_dict)
+    except ValueError as exc:
+        raise CastProposalError(str(exc), status='unpayable', reason='stale_tap_flash_cost') from exc
     tap_refs: list[str] = []
     for tap_ref in selected_dict.get("selected_tap_cost_cards", []):
         tap_card = host._resolve_object(

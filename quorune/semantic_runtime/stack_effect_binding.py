@@ -1162,9 +1162,29 @@ def _bind_trailing_resolution_results(host, scoped_item, raw_effect):
         from ..rules.source_power_self_counters import bind as bind_source_power_self_counters
         return bind_source_power_self_counters(h, it, eff)
 
+    def _bind_opponent_attack_treasure_lazy(h, it, eff):
+        from ..rules.opponent_attack_treasure_trigger import (
+            FIELD as OPPONENT_ATTACK_TREASURE_FIELD,
+            bind_opponent_attack_treasure_token,
+        )
+        if OPPONENT_ATTACK_TREASURE_FIELD not in eff:
+            return eff
+        bound = bind_opponent_attack_treasure_token(h, it, eff)
+        if bound is None:
+            return None
+        return {
+            **bound,
+            "_opponent_attack_treasure_context": {
+                "trigger_controller": it.controller,
+                "attacking_player": it.context["player"],
+                "defender": it.context["defender"],
+            },
+        }
+
     for binder in (
         bind_death_opponent_result,
         bind_attacking_opponent_token,
+        _bind_opponent_attack_treasure_lazy,
         _bind_attack_discard_lazy,
         bind_attacking_opponent_draw,
         _bind_attacking_opponent_untap_lazy,

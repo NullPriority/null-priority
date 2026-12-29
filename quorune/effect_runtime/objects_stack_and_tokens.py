@@ -193,6 +193,18 @@ def _apply_create_token(
                 effect.get("_replacement_selections") or ()
             ),
         )
+    if "_opponent_attack_treasure_context" in effect:
+        from ..rules.opponent_attack_treasure_trigger import apply_opponent_attack_treasure_token
+
+        treasure_ctx = effect["_opponent_attack_treasure_context"]
+        return apply_opponent_attack_treasure_token(
+            host,
+            trigger_controller=treasure_ctx["trigger_controller"],
+            attacking_player=treasure_ctx["attacking_player"],
+            defender=treasure_ctx["defender"],
+            reason=reason,
+            replacement_selections=tuple(effect.get("_replacement_selections") or ()),
+        ).created
     copy_source = effect.get("copy_of")
     token_name = (
         str(effect["name"])

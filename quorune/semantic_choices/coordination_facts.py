@@ -81,6 +81,13 @@ class SemanticChoiceFactsQueryMixin:
             }).payment
             if payment is not None and payment.kind == 'mana':
                 cost_value = payment.requirements
+        elif effect.get("op") == "etb_opponent_sacrifice_unless_pay":
+            from ..rules.etb_opponent_sacrifice_unless_pay import parse_etb_opponent_sacrifice_unless_pay_effect
+
+            spec = parse_etb_opponent_sacrifice_unless_pay_effect(
+                {k: v for k, v in effect.items() if not k.startswith("_") and k != "player"}
+            )
+            cost_value = {"GENERIC": spec.generic_mana_cost}
         elif str(effect.get("op") or "") == "remora_tax":
             cost_value = {"GENERIC": 4}
         elif (

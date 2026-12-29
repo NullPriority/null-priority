@@ -58,6 +58,27 @@ def bind_most_lands_sacrifice_players(host, effect, continuation):
     return {**effect, "players": list(players)}
 
 
+def opponent_exile_greatest_mv_players(host, effect, continuation):
+    from ..rules.opponent_exile_greatest_mv import (
+        FIELD as OPP_EXILE_MV_FIELD,
+        parse_opponent_exile_greatest_mv_effect,
+        require_resolving_opponent,
+    )
+
+    if OPP_EXILE_MV_FIELD not in effect:
+        return None
+    stack_ref = continuation.get("stack_ref")
+    item = next((candidate for candidate in host.state.stack if candidate.ref == stack_ref), None)
+    if (item is None or item.controller not in host.active_seats
+            or item.context.get("currently_resolving") is not True):
+        raise GameRuleError("Greatest-mana-value exile requires its current resolving source")
+    try:
+        spec = parse_opponent_exile_greatest_mv_effect(effect, actor=item.controller)
+        return [require_resolving_opponent(host, item, spec.target_player)]
+    except (ValueError, TypeError, KeyError) as exc:
+        raise GameRuleError(str(exc)) from exc
+
+
 def greatest_power_sacrifice_players(host, effect, continuation):
     if GREATEST_POWER_SACRIFICE_FIELD not in effect:
         return None
@@ -231,6 +252,8 @@ def revalidate_sacrifice_incarnations(host, state, player_order):
     elif effect.get("players") == OTHER_PLAYER_SACRIFICE_SCOPE:
         controller = _require_other_player_sacrifice(host, effect, state["resume"])
         players = [seat for seat in host.apnap_order() if seat != controller]
+    elif "opponent_exile_greatest_mv" in effect:
+        players = opponent_exile_greatest_mv_players(host, effect, state["resume"])
     else:
         players = greatest_power_sacrifice_players(host, effect, state["resume"])
     if players is None:
@@ -518,6 +541,9 @@ def _validate_apnap_choice_contract(host, effect, continuation):
         if (scope == "land" and (item.kind != "triggered_ability" or item.context.get("event") != "permanent.enter")
                 or scope == "permanent" and item.kind not in {"spell", "spell_copy"}):
             raise GameRuleError("Keep-three sacrifice requires its admitted resolution kind")
+        return
+    if "opponent_exile_greatest_mv" in effect:
+        opponent_exile_greatest_mv_players(host, effect, continuation)
         return
     if GREATEST_POWER_SACRIFICE_FIELD in effect:
         greatest_power_sacrifice_players(host, effect, continuation)

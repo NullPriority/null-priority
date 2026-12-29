@@ -38,6 +38,7 @@ def revalidate_resources_after_mana(host, proposal, card, option, details):
     from .offering_costs import validate_offering_after_mana_payment
     from .mixed_tap_payment import revalidate_mixed_tap_payment
     from .waterbend_costs import validate_cast_waterbend
+    from ..tap_creatures_flash_cost import validate_tap_permanents_flash_after_mana_payment
 
     _revalidate_granted_payment(host, proposal, card, option, details)
     try:
@@ -51,6 +52,7 @@ def revalidate_resources_after_mana(host, proposal, card, option, details):
         (conspire_tap_cards, "stale_conspire_after_mana"),
         (validate_fixed_tap_payment, "stale_fixed_tap_after_mana"),
         (validate_cast_waterbend, "stale_waterbend_after_mana"),
+        (validate_tap_permanents_flash_after_mana_payment, "stale_tap_flash_after_mana"),
     ):
         try:
             paid = validate(host, proposal.seat, card, option)

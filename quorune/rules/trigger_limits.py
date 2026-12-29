@@ -112,6 +112,13 @@ def supported_optional_result_limit(program: Any) -> bool:
     if program.target_schema is not None or len(program.effects) != 1:
         return False
     effect = program.effects[0]
+    if isinstance(effect, Mapping) and effect.get('op') == 'unplayed_opponent_land_entry':
+        from .unplayed_opponent_land_entry import unplayed_opponent_land_entry_program_dependencies
+
+        try:
+            return bool(unplayed_opponent_land_entry_program_dependencies(program))
+        except ValueError:
+            return False
     children = effect.get('effects')
     if (effect.get('op') != 'offer_optional_effect' or set(effect) != {'op', 'player', 'effects'}
             or effect['player'] != '$controller' or not isinstance(children, (list, tuple))

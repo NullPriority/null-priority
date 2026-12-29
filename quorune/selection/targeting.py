@@ -1410,11 +1410,13 @@ class TargetSelectionOwnerMixin:
         schema = bind_attached_graveyard_target_schema(self, schema, item, program)
         schema = bound_creature_role_schema(schema, item.context, self.seats)
         schema = bind_entry_exchange_target_schema(self, item, program, schema)
+        from ..rules.corrupted_opponent_check import validate_corrupted_opponent_stack_schema
         from ..rules.opponent_graveyard_trigger_return import (
             bind_opponent_graveyard_target_schema, validate_opponent_arrival_stack_schema,
         )
 
         try:
+            validate_corrupted_opponent_stack_schema(program, item, schema, self.seats)
             validate_opponent_arrival_stack_schema(program, item, schema, self.seats)
         except (TypeError, ValueError, KeyError) as exc:
             raise GameRuleError(str(exc)) from exc

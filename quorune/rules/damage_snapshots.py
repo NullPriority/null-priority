@@ -59,6 +59,24 @@ def _source_any_counter_presence(host, source, card_types):
 def _source_creature_token(host, source, card_types):
     if _subscribes_to_creature_damage_fact(host, source, card_types, CREATURE_TOKEN_DAMAGE_CAPABILITY):
         return source.is_token
+    from .nontoken_subtype_death_or_damage import CAPABILITY_ID as NONTOKEN_SUBTYPE_CAPABILITY
+
+    registry = getattr(host, "semantics", None)
+    if (
+        registry is not None
+        and source.zone == "battlefield"
+        and not source.phased_out
+        and "creature" in card_types
+        and any(
+            program.trust_level == "trusted"
+            and NONTOKEN_SUBTYPE_CAPABILITY in program.capability_dependencies
+            for program in (
+                *registry.programs_for_event("damage.dealt"),
+                *registry.programs_for_event("creature.dies"),
+            )
+        )
+    ):
+        return source.is_token
     return None
 
 

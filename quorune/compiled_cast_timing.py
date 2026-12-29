@@ -142,6 +142,7 @@ def conditional_flash_authorship(host,card, *, face_name=None):
     from .semantic_runtime.conditional_flash import CONDITIONAL_FLASH_PERMISSION_HANDLER
     from .semantic_runtime.cast_permissions import FLASH_CAST_PERMISSION_HANDLER_ID
     from .cast_timing import SURCHARGE_FLASH_HANDLER
+    from .rules.tap_creatures_flash_cost import TAP_FLASH_HANDLER
     record=host.card_record(card)
     if record is None:return False,False
     conditional=printed=False
@@ -150,7 +151,7 @@ def conditional_flash_authorship(host,card, *, face_name=None):
         if not host.semantic_program_is_current_trusted(program) or not program_matches_face(
                 record,program,card,prospective_name=face_name):continue
         ids={value.get('handler_id') for value in program.handlers}
-        conditional |= bool({CONDITIONAL_FLASH_PERMISSION_HANDLER, SURCHARGE_FLASH_HANDLER, COMMANDER_TARGET_FLASH_HANDLER} & ids)
+        conditional |= bool({CONDITIONAL_FLASH_PERMISSION_HANDLER, SURCHARGE_FLASH_HANDLER, COMMANDER_TARGET_FLASH_HANDLER, TAP_FLASH_HANDLER} & ids)
         printed |= FLASH_CAST_PERMISSION_HANDLER_ID in ids
     return conditional,printed
 

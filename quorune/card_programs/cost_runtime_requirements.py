@@ -78,4 +78,14 @@ def _cost_metric_runtime_requirements(program):
         required.update(activation_fractional_life_runtime_dependencies(program))
     except (TypeError, ValueError) as exc:
         blockers.add(f"runtime_fractional_life_cost:invalid:{exc}")
+    from ..rules.creature_type_cost_reduction import creature_type_cost_reduction_runtime_dependencies
+    from ..rules.first_face_down_cast_discount import first_face_down_cast_discount_runtime_dependencies
+    for resolver, label in (
+        (first_face_down_cast_discount_runtime_dependencies, "runtime_first_face_down_cast_discount"),
+        (creature_type_cost_reduction_runtime_dependencies, "runtime_creature_type_cost_reduction"),
+    ):
+        try:
+            required.update(resolver(program))
+        except (TypeError, ValueError) as exc:
+            blockers.add(f"{label}:invalid:{exc}")
     return required, blockers

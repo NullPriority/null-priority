@@ -203,6 +203,20 @@ def _permanent_static_runtime_node(
         residuals=residuals, source_is_permanent=True,
     ):
         return cycling_grant[0] if isinstance(cycling_grant, tuple) else cycling_grant
+    from .first_face_down_cast_discount_templates import compile_first_face_down_cast_discount_nodes
+    if fd_discount := compile_first_face_down_cast_discount_nodes(
+        node_id=node_id, line=line, material_line=material_line, span=span,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, source_is_permanent=True,
+    ):
+        return fd_discount[0] if isinstance(fd_discount, tuple) else fd_discount
+    from .creature_type_cost_reduction_templates import compile_creature_type_cost_reduction_nodes
+    if ct_discount := compile_creature_type_cost_reduction_nodes(
+        node_id=node_id, line=line, material_line=material_line, span=span,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals,
+    ):
+        return ct_discount[0] if isinstance(ct_discount, tuple) else ct_discount
     from .devotion_templates import fixed_devotion_increase_handler
     from .token_templates import static_token_creation_replacement_handler
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE

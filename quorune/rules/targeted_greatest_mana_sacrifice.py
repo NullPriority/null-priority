@@ -60,6 +60,8 @@ def runtime_dependencies(program):
             for candidate in definition.get('effects',()):
                 if isinstance(candidate,dict) and isinstance(candidate.get(GREATEST_POWER_SACRIFICE_FIELD),dict) and candidate[GREATEST_POWER_SACRIFICE_FIELD].get('schema_version')==VERSION:
                     found.append((definition,candidate))
+    if any(isinstance(e, Mapping) and "opponent_exile_greatest_mv" in e for e in getattr(program, "effects", ())):
+        return ()
     if not found and CAPABILITY not in getattr(program,'capability_dependencies',()):return ()
     if (not is_unconditional_direct_spell_program(program) or program.effects
             or not isinstance(schema,dict) or type(schema.get('mode_count')) is not int or schema.get('mode_count')!=1 or len(found)!=1):

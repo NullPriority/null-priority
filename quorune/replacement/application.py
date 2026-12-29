@@ -982,9 +982,19 @@ def _apply_set_field_operation(
     effect_id: str,
 ) -> EntryReplacementScope | None:
     _validate_set_field(event, payload, operation, effect_id)
+    from ..rules.chosen_basic_land_type_aura import (
+        ENTRY_HANDLER_ID as AURA_BASIC_LAND_ENTRY_HANDLER_ID,
+        validate_entry_aura_replacement_field,
+    )
     from .chosen_basic_land_entry import validate_basic_land_entry_field
 
-    validate_basic_land_entry_field(event, payload, operation, effect_id)
+    if (
+        operation.field == "entry_chosen_basic_land_type"
+        and f"{AURA_BASIC_LAND_ENTRY_HANDLER_ID}:{payload.get('object_ref')}:" in effect_id
+    ):
+        validate_entry_aura_replacement_field(event, payload, operation, effect_id)
+    else:
+        validate_basic_land_entry_field(event, payload, operation, effect_id)
     if operation.field=='destination' and 'commander_components' in payload and payload.get('destination')!=operation.value:
         from ..composition_commander_replacement_model import payload_commander_components,EPOCH_FIELD
         try:payload_commander_components(payload)

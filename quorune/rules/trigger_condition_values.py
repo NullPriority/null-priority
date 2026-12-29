@@ -96,6 +96,13 @@ def _source_designation_condition_actual(field, condition, *, source, context):
         from ..counter_snapshot import permanent_counter_total
 
         return True, source.zone == "battlefield" and not source.phased_out and permanent_counter_total(source.counters) > 0
+    from .planeswalker_entry_loyalty_counter import (
+        SOURCE_HAS_LOYALTY_COUNTERS,
+        source_has_loyalty_counters,
+    )
+
+    if field == SOURCE_HAS_LOYALTY_COUNTERS:
+        return True, source_has_loyalty_counters(source, context=context)
     return None
 
 

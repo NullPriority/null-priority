@@ -120,15 +120,67 @@ def _lazy_family_covered_mechanics(supplied: set[str]) -> set[str]:
         subtype_sacrifice_reflexive as _m_ssrf,
         turn_died_gy_batch_return as _m_tdbr,
         variable_mv_gy_exile_token as _m_vmge,
+        enchanted_death_lesser_mv_hand as _m_edlm,
+        opponent_attack_treasure_trigger as _m_oatt,
+        unplayed_opponent_land_entry as _m_uole,
+        planeswalker_entry_loyalty_counter as _m_pelc,
+        reveal_top_split_hand_graveyard as _m_rtsh,
+        graveyard_upkeep_die_roll as _m_gudr,
+        corrupted_opponent_check as _m_coro,
+        alone_combat_death_exile as _m_acde,
+        nontoken_subtype_death_or_damage as _m_nsdd,
+        soulbond_death_return as _m_sbdr,
+        opponent_exile_greatest_mv as _m_oegm,
+        etb_look_top_keep_one_mill_rest as _m_elkm,
+        etb_opponent_sacrifice_unless_pay as _m_eosp,
+        etb_hand_exile_until_ltb as _m_ehel,
     )
     for mod in (
         _m_bounty, _m_crev, _m_cpys, _m_cycb, _m_dual, _m_puns, _m_epmv, _m_etpp,
         _m_gyfr, _m_lrec, _m_lgpt, _m_oglr, _m_opxs, _m_prwl, _m_sacp, _m_ssrf,
-        _m_tdbr, _m_vmge,
+        _m_tdbr, _m_vmge, _m_edlm, _m_oatt, _m_uole,
+        _m_pelc, _m_rtsh, _m_gudr, _m_coro, _m_acde, _m_nsdd, _m_sbdr,
+        _m_oegm, _m_elkm, _m_eosp, _m_ehel,
     ):
         cap = getattr(mod, "CAPABILITY", getattr(mod, "CAPABILITY_ID", None))
         mech = getattr(mod, "MECHANIC", None)
         if cap and mech and cap in supplied:
+            covered.add(mech)
+    from .etb_each_kind_counter_adjust import DEPENDENCIES as ETB_EACH_KIND_DEPS, MECHANIC as ETB_EACH_KIND_MECH
+    from .etb_sacrifice_unless_random_discard import DEPENDENCIES as ETB_SAC_RAND_DEPS, MECHANIC as ETB_SAC_RAND_MECH
+    if set(ETB_EACH_KIND_DEPS) <= supplied:
+        covered.add(ETB_EACH_KIND_MECH)
+    if set(ETB_SAC_RAND_DEPS) <= supplied:
+        covered.add(ETB_SAC_RAND_MECH)
+    from .reveal_hand_draw_per_match import DEPENDENCIES as RH_DRAW_DEPS, MECHANIC as RH_DRAW_MECH
+    from .prevent_all_damage_loses_ability import DEPENDENCIES as PAD_DEPS, MECHANIC as PAD_MECH
+    from .mana_activation_limit_eot_sacrifice import DEPENDENCIES as MAL_DEPS, MECHANIC as MAL_MECH
+    from .each_player_draw_up_to_or_gain_life import DEPENDENCIES as EPD_DEPS, MECHANIC as EPD_MECH
+    from .tap_any_number_creatures_gain_life import DEPENDENCIES as TAN_DEPS, MECHANIC as TAN_MECH
+    from .blocked_shrink_beyond_first import DEPENDENCIES as BSB_DEPS, MECHANIC as BSB_MECH
+    from .etb_any_player_sac_land_top_library import DEPENDENCIES as ESL_DEPS, MECHANIC as ESL_MECH
+    from .upkeep_destroy_least_power_self_sac import DEPENDENCIES as ULP_DEPS, MECHANIC as ULP_MECH
+    from .exile_self_and_nonflying_attacker import DEPENDENCIES as ESN_DEPS, MECHANIC as ESN_MECH
+    from .end_step_damaged_opponent_counter import DEPENDENCIES as EDC_DEPS, MECHANIC as EDC_MECH
+    from .opponent_choose_lone_blocker import DEPENDENCIES as OCLB_DEPS, MECHANIC as OCLB_MECH
+    from .search_opp_lib_onto_bf import DEPENDENCIES as SOLB_DEPS, MECHANIC as SOLB_MECH
+    from .search_lib_any_number_exile import DEPENDENCIES as SLNE_DEPS, MECHANIC as SLNE_MECH
+    for deps, mech in (
+        (RH_DRAW_DEPS, RH_DRAW_MECH),
+        (PAD_DEPS, PAD_MECH),
+        (MAL_DEPS, MAL_MECH),
+        (EPD_DEPS, EPD_MECH),
+        (TAN_DEPS, TAN_MECH),
+        (BSB_DEPS, BSB_MECH),
+        (ESL_DEPS, ESL_MECH),
+        (ULP_DEPS, ULP_MECH),
+        (ESN_DEPS, ESN_MECH),
+        (EDC_DEPS, EDC_MECH),
+        (OCLB_DEPS, OCLB_MECH),
+        (SOLB_DEPS, SOLB_MECH),
+        (SLNE_DEPS, SLNE_MECH),
+    ):
+        if set(deps) <= supplied:
             covered.add(mech)
     return covered
 

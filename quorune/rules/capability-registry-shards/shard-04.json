@@ -3,147 +3,6 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by trigger.etb.secret_opponent_reveal_exile_attacker and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_b23_combat_util_stalking_leonin_exact_and_fail_closed, test_p2_wire_b23_combat_util_stalking_leonin_rulings."
-        ],
-        "summary": "Hub-verified P2 wiring capability trigger.etb.secret_opponent_reveal_exile_attacker (P2_wire_b23_combat_util_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "activation.usage.once_per_object",
-        "trigger.event.normalized_zone_change",
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (activation.usage.once_per_object, trigger.event.normalized_zone_change, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_b23_combat_util_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "trigger.etb.secret_opponent_reveal_exile_attacker",
-      "implementation_components": [
-        "quorune.rules.p2_b23_combat_util.StalkingLeoninState",
-        "quorune.rules.p2_b23_combat_util.record_stalking_leonin_entry_choice",
-        "quorune.rules.p2_b23_combat_util.stalking_leonin_public_view",
-        "quorune.rules.p2_b23_combat_util.can_activate_stalking_leonin",
-        "quorune.rules.p2_b23_combat_util.activate_and_resolve_stalking_leonin",
-        "quorune.compiler.p2_wire_specs.sb_1"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b23_combat_util_stalking_leonin_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_b23_combat_util_stalking_leonin_rulings"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_b23_combat_util_stalking_leonin_rulings"
-      ],
-      "negative_tests": [
-        "test_p2_wire_b23_combat_util_stalking_leonin_exact_and_fail_closed"
-      ],
-      "official_rules": [
-        "602.2",
-        "603.2",
-        "603.6a",
-        "701.1"
-      ],
-      "positive_tests": [
-        "test_p2_wire_b23_combat_util_stalking_leonin_rulings"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_b23_combat_util_stalking_leonin_exact_and_fail_closed"
-      ],
-      "replay_tests": [
-        "test_p2_wire_b23_combat_util_stalking_leonin_rulings"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "creatures attacking other players or removed from combat before resolution"
-        ],
-        "inputs": [
-          "resolving Sentry Bot ETB triggered ability stack item"
-        ],
-        "outputs": [
-          "canonical player energy counter gain matching current attacker count"
-        ],
-        "summary": "When Sentry Bot enters, controller gets {E} equal to the number of creatures attacking them as the ability resolves (ruling 66166)."
-      },
-      "blockers": [],
-      "dependencies": [
-        "counter.producer.fixed_player_effect",
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_60.P2Sb60SentryBotTests.test_combat_energy_auto_continues_when_below_3_p2_sb_60.",
-      "dependency_fail_closed_status": "passed",
-      "id": "trigger.etb.sentry_bot_energy_per_attacker",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_specs.p2_b2_53",
-        "quorune.semantic_runtime.tokens_counters_12_runtime.SentryBotEtbEnergyHandler",
-        "quorune.semantic_runtime.tokens_counters_12_runtime.SentryBotEtbEnergyIntent",
-        "quorune.semantic_runtime.tokens_counters_12_runtime.execute_sentry_bot_etb_energy_intent"
-      ],
-      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_60.P2Sb60SentryBotTests.test_etb_energy_counts_attackers_at_resolution_p2_sb_60.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_combat_energy_pay_decline_non_repeatable_and_replay_p2_sb_60"
-      ],
-      "multiplayer_tests": [
-        "test_etb_energy_counts_attackers_at_resolution_p2_sb_60"
-      ],
-      "negative_tests": [
-        "test_combat_energy_auto_continues_when_below_3_p2_sb_60"
-      ],
-      "official_rules": [
-        "107.14",
-        "122.1c",
-        "603.2",
-        "608.2h"
-      ],
-      "positive_tests": [
-        "test_etb_energy_counts_attackers_at_resolution_p2_sb_60"
-      ],
-      "privacy_tests": [
-        "test_wire_spec_oracle_hashes_and_registry_registration_p2_sb_60"
-      ],
-      "replay_tests": [
-        "test_combat_energy_pay_decline_non_repeatable_and_replay_p2_sb_60"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
@@ -7241,6 +7100,92 @@
         "interaction",
         "multiplayer",
         "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "token permanents",
+          "non-combat damage",
+          "damage to non-players",
+          "invalid wordings or non-permanents"
+        ],
+        "inputs": [
+          "multi-event subscription over creature.dies and damage.dealt",
+          "nontoken subtype and controller filter",
+          "fixed token result effect"
+        ],
+        "outputs": [
+          "fixed token creation triggered on qualifying death or combat damage event"
+        ],
+        "summary": "Whenever source or another nontoken permanent of a given subtype you control dies or deals combat damage to a player, create a fixed token."
+      },
+      "blockers": [],
+      "dependencies": [
+        "token.creation.fixed_definition",
+        "trigger.effect.fixed_event",
+        "trigger.event.normalized_damage",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "trigger.subscription.fixed_multi_event"
+      ],
+      "dependency_fail_closed_rationale": "Requires fixed multi-event subscription, normalized damage and zone-change events, fixed event trigger effect, fixed token creation, and APNAP placement authorities.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.event.nontoken_subtype_death_or_combat_damage",
+      "implementation_components": [
+        "quorune.compiler.nontoken_subtype_death_or_damage_templates.parse_nontoken_subtype_death_or_damage_text",
+        "quorune.compiler.nontoken_subtype_death_or_damage_templates.nontoken_subtype_death_or_damage_template",
+        "quorune.compiler.nontoken_subtype_death_or_damage_templates.nontoken_subtype_death_or_damage_result",
+        "quorune.compiler.nontoken_subtype_death_or_damage_templates.nontoken_subtype_death_or_damage_node",
+        "quorune.rules.nontoken_subtype_death_or_damage.nontoken_subtype_death_condition",
+        "quorune.rules.nontoken_subtype_death_or_damage.nontoken_subtype_combat_damage_condition",
+        "quorune.rules.nontoken_subtype_death_or_damage.nontoken_subtype_death_or_damage_subscriptions",
+        "quorune.rules.nontoken_subtype_death_or_damage.matches_nontoken_subtype_death_or_damage_event"
+      ],
+      "implementation_mutation_rationale": "Subscription schema round-trip, program validation, result adapter, and missing-capability gate fail closed.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_nontoken_subtype_death_or_damage.NontokenSubtypeDeathOrDamageTests.test_death_event_predicate_edges_nontoken_subtype_death_dmg",
+        "tests.test_nontoken_subtype_death_or_damage.NontokenSubtypeDeathOrDamageTests.test_combat_damage_predicate_edges_nontoken_subtype_death_dmg",
+        "tests.test_nontoken_subtype_death_or_damage.NontokenSubtypeDeathOrDamageTests.test_program_validation_and_result_adapter_nontoken_subtype_death_dmg"
+      ],
+      "multiplayer_tests": [],
+      "negative_tests": [
+        "tests.test_nontoken_subtype_death_or_damage.NontokenSubtypeDeathOrDamageTests.test_rejects_invalid_wording_and_non_permanents_nontoken_subtype_death_dmg",
+        "tests.test_nontoken_subtype_death_or_damage.NontokenSubtypeDeathOrDamageTests.test_gated_node_blocks_missing_capability_nontoken_subtype_death_dmg"
+      ],
+      "official_rules": [
+        "111.1",
+        "111.3",
+        "120.1",
+        "205.3m",
+        "400.7",
+        "510.2",
+        "603.10a",
+        "603.2",
+        "603.3",
+        "700.7"
+      ],
+      "positive_tests": [
+        "tests.test_nontoken_subtype_death_or_damage.NontokenSubtypeDeathOrDamageTests.test_parses_named_short_and_self_forms_nontoken_subtype_death_dmg",
+        "tests.test_nontoken_subtype_death_or_damage.NontokenSubtypeDeathOrDamageTests.test_subscription_schema_round_trip_nontoken_subtype_death_dmg"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "tests.test_nontoken_subtype_death_or_damage.NontokenSubtypeDeathOrDamageReplayTests.test_replay_roundtrip_nontoken_subtype_death_or_damage"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
         "replay"
       ],
       "status": "trusted",
@@ -19897,6 +19842,103 @@
       ],
       "replay_tests": [
         "test_two_permanent_ward_payer_can_pay_both_or_decline"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "lands played as normal land drop",
+          "controller's own lands",
+          "second search in same turn on same incarnation",
+          "wrong-actor choices"
+        ],
+        "inputs": [
+          "opponent unplayed land-entry event batch",
+          "per-turn per-incarnation usage availability",
+          "private library subtype search candidates"
+        ],
+        "outputs": [
+          "optional tapped land-subtype search spending once-per-turn usage on search/fail-to-find while preserving usage on decline"
+        ],
+        "summary": "Whenever an unplayed land enters the battlefield under an opponent's control, optionally search your library for a matching land subtype card and put it onto the battlefield tapped, usable once each turn."
+      },
+      "blockers": [],
+      "dependencies": [
+        "effect.choice.optional_fixed",
+        "library.search.fixed_counted",
+        "library.shuffle.fixed_controller",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "trigger.usage.once_per_turn_optional_result",
+        "zone.change.destination_replacement"
+      ],
+      "dependency_fail_closed_rationale": "Requires optional fixed choice, counted library search, shuffle, normalized zone change, APNAP placement, once-per-turn optional usage tracking, and destination replacement authorities.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.land_entry.unplayed_opponent_optional_subtype_search_once",
+      "implementation_components": [
+        "quorune.compiler.unplayed_opponent_land_entry_templates.unplayed_opponent_land_entry_body_template",
+        "quorune.compiler.unplayed_opponent_land_entry_templates.unplayed_opponent_land_entry_template",
+        "quorune.compiler.unplayed_opponent_land_entry_templates.unplayed_opponent_land_entry_trigger_template",
+        "quorune.rules.unplayed_opponent_land_entry.unplayed_opponent_land_entry_condition",
+        "quorune.rules.unplayed_opponent_land_entry.unplayed_opponent_land_entry_effect",
+        "quorune.rules.unplayed_opponent_land_entry.qualifying_unplayed_opponent_land_batches",
+        "quorune.rules.unplayed_opponent_land_entry.resolve_unplayed_opponent_land_entry",
+        "quorune.rules.unplayed_opponent_land_entry.prepare_unplayed_opponent_land_entry",
+        "quorune.rules.unplayed_opponent_land_entry.complete_unplayed_opponent_land_entry"
+      ],
+      "implementation_mutation_rationale": "Program/spec mutation invariants, prohibition checks, wrong-actor rejection, and rollback hash checks fail closed.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_unplayed_opponent_land_entry.UnplayedOpponentLandEntryEngineTests.test_decline_keeps_use_while_fail_to_find_spends_and_new_incarnation_resets_unplayed_opp_land_entry"
+      ],
+      "multiplayer_tests": [
+        "tests.test_unplayed_opponent_land_entry.UnplayedOpponentLandEntryEngineTests.test_event_matching_and_multiplayer_batching_unplayed_opp_land_entry"
+      ],
+      "negative_tests": [
+        "tests.test_unplayed_opponent_land_entry.UnplayedOpponentLandEntryEngineTests.test_prohibition_rollback_wrong_actor_and_replay_unplayed_opp_land_entry"
+      ],
+      "official_rules": [
+        "101.2",
+        "205.3i",
+        "207.2c",
+        "305.1",
+        "305.4",
+        "400.7",
+        "603.2",
+        "603.2h",
+        "603.5",
+        "608.2c",
+        "701.23",
+        "701.23a",
+        "701.23b",
+        "701.24"
+      ],
+      "positive_tests": [
+        "tests.test_unplayed_opponent_land_entry.UnplayedOpponentLandEntryUnitTests.test_template_compilation_and_negative_wordings_unplayed_opp_land_entry",
+        "tests.test_unplayed_opponent_land_entry.UnplayedOpponentLandEntryEngineTests.test_search_tapped_privacy_and_nonbasic_subtype_unplayed_opp_land_entry",
+        "tests.test_unplayed_opponent_land_entry.UnplayedOpponentLandEntryEngineTests.test_prepare_and_complete_private_choice_contract_unplayed_opp_land_entry"
+      ],
+      "privacy_tests": [
+        "tests.test_unplayed_opponent_land_entry.UnplayedOpponentLandEntryEngineTests.test_search_tapped_privacy_and_nonbasic_subtype_unplayed_opp_land_entry",
+        "tests.test_unplayed_opponent_land_entry.UnplayedOpponentLandEntryEngineTests.test_prepare_and_complete_private_choice_contract_unplayed_opp_land_entry"
+      ],
+      "replay_tests": [
+        "tests.test_unplayed_opponent_land_entry.UnplayedOpponentLandEntryEngineTests.test_prohibition_rollback_wrong_actor_and_replay_unplayed_opp_land_entry"
       ],
       "required_evidence": [
         "positive",
@@ -69099,6 +69141,96 @@
     {
       "applicability": {
         "exclusions": [
+          "equal or greater mana value candidates",
+          "wrong-owner or wrong-type cards",
+          "non-public mana values"
+        ],
+        "inputs": [
+          "enchanted creature death event with LKI public mana value",
+          "eligible graveyard candidates with strict < mana value",
+          "optional controller choice"
+        ],
+        "outputs": [
+          "selected graveyard card moved to owner's hand with privacy preserved, or clean decline"
+        ],
+        "summary": "When enchanted creature dies, optionally return a matching graveyard card with strictly lesser mana value than the enchanted creature's LKI mana value to hand, or support command-zone reattach handling."
+      },
+      "blockers": [],
+      "dependencies": [
+        "attachment.aura.simple_object",
+        "attachment.reference.current_or_lki",
+        "trigger.delayed.fixed_object_action",
+        "trigger.effect.fixed_event",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "zone.change.destination_replacement"
+      ],
+      "dependency_fail_closed_rationale": "Requires aura attachment and LKI reference, normalized zone-change trigger, delayed object action, APNAP placement, and destination replacement authorities.",
+      "dependency_fail_closed_status": "passed",
+      "id": "zone.put.enchanted_death_lesser_mv_hand_or_command_reattach",
+      "implementation_components": [
+        "quorune.compiler.enchanted_death_lesser_mv_hand_templates.enchanted_death_lesser_mv_hand_body",
+        "quorune.compiler.enchanted_death_lesser_mv_hand_templates.enchanted_death_lesser_mv_hand_template",
+        "quorune.compiler.enchanted_death_lesser_mv_hand_templates.enchanted_death_lesser_mv_hand_result",
+        "quorune.rules.enchanted_death_lesser_mv_hand.is_public_mana_value",
+        "quorune.rules.enchanted_death_lesser_mv_hand.enchanted_death_condition",
+        "quorune.rules.enchanted_death_lesser_mv_hand.enchanted_death_lesser_mv_effect",
+        "quorune.rules.enchanted_death_lesser_mv_hand.enchanted_death_lesser_mv_node_capabilities",
+        "quorune.rules.enchanted_death_lesser_mv_hand.enchanted_death_lesser_mv_runtime_dependencies"
+      ],
+      "implementation_mutation_rationale": "Closed spec roundtrip, program mutation invariants, LKI mana value capture, and strict less-than validation fail closed.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_enchanted_death_lesser_mv_hand.EnchantedDeathLesserMvHandUnitTests.test_reused_capabilities_trusted_across_all_profiles"
+      ],
+      "multiplayer_tests": [],
+      "negative_tests": [
+        "tests.test_enchanted_death_lesser_mv_hand.EnchantedDeathLesserMvHandUnitTests.test_template_body_and_binding_adapter_fail_closed_on_neighbors",
+        "tests.test_enchanted_death_lesser_mv_hand.EnchantedDeathLesserMvHandRuntimeTests.test_real_session_rejects_illegal_execution_and_replays"
+      ],
+      "official_rules": [
+        "101.2",
+        "202.3",
+        "303.4",
+        "303.4f",
+        "400.7",
+        "400.7f",
+        "603.2",
+        "603.6c",
+        "603.7",
+        "608.2b",
+        "608.2h",
+        "903.3"
+      ],
+      "positive_tests": [
+        "tests.test_enchanted_death_lesser_mv_hand.EnchantedDeathLesserMvHandUnitTests.test_oracle_db_record_matches_neutral_template_enchanted_death_lesser_mv_hand",
+        "tests.test_enchanted_death_lesser_mv_hand.EnchantedDeathLesserMvHandUnitTests.test_lki_mana_value_capture_and_strict_less_than_validation",
+        "tests.test_enchanted_death_lesser_mv_hand.EnchantedDeathLesserMvHandRuntimeTests.test_eligible_candidates_enforce_strict_less_than_and_owner_and_type"
+      ],
+      "privacy_tests": [
+        "tests.test_enchanted_death_lesser_mv_hand.EnchantedDeathLesserMvHandRuntimeTests.test_prepare_and_decline_preserve_hand_privacy"
+      ],
+      "replay_tests": [
+        "tests.test_enchanted_death_lesser_mv_hand.EnchantedDeathLesserMvHandRuntimeTests.test_real_session_rejects_illegal_execution_and_replays"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Opponent-only payment",
           "Any physical card the resolving controller just sacrificed",
           "Targets chosen at casting"
@@ -75646,6 +75778,96 @@
         "negative",
         "interaction",
         "multiplayer",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "stale incarnations",
+          "departed owners",
+          "missing graveyard arrival",
+          "tampered responses or payloads"
+        ],
+        "inputs": [
+          "self-death event with graveyard arrival",
+          "controller optional accept/decline decision",
+          "delayed upkeep trigger bound to dead card incarnation"
+        ],
+        "outputs": [
+          "delayed return to battlefield under owner's control on accept, or no-op on decline/stale incarnation/departed owner"
+        ],
+        "summary": "Paired soulbond-granted death trigger offering an optional delayed return of this creature from graveyard to battlefield under its owner's control at the beginning of the next upkeep."
+      },
+      "blockers": [],
+      "dependencies": [
+        "attachment.aura.typed_restriction",
+        "continuous.soulbond.paired_grant",
+        "effect.choice.optional_fixed",
+        "trigger.delayed.fixed_object_action",
+        "trigger.effect.fixed_event",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "zone.change.destination_replacement",
+        "zone.composition.destination_result"
+      ],
+      "dependency_fail_closed_rationale": "Requires soulbond paired grant, optional fixed choice, delayed fixed object action, normalized zone change, APNAP placement, and destination replacement authorities.",
+      "dependency_fail_closed_status": "passed",
+      "id": "zone.return.self_death_optional_next_upkeep",
+      "implementation_components": [
+        "quorune.compiler.soulbond_death_return_templates.self_death_next_upkeep_return_body",
+        "quorune.compiler.soulbond_death_return_templates.self_death_next_upkeep_return_template",
+        "quorune.compiler.soulbond_death_return_templates.paired_death_return_quoted_text",
+        "quorune.rules.soulbond_death_return.upkeep_return_condition",
+        "quorune.rules.soulbond_death_return.self_death_next_upkeep_return_effect",
+        "quorune.rules.soulbond_death_return.is_self_death_next_upkeep_return_effect",
+        "quorune.rules.soulbond_death_return.self_death_next_upkeep_return_node_capabilities",
+        "quorune.rules.soulbond_death_return.self_death_next_upkeep_return_runtime_dependencies"
+      ],
+      "implementation_mutation_rationale": "Spec codec, dependency validators, and tampered-response rejection fail closed.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_soulbond_death_return.SelfDeathNextUpkeepReturnModelTests.test_grant_detection_and_upkeep_condition_soulbond_death_return",
+        "tests.test_soulbond_death_return.SelfDeathNextUpkeepReturnRuntimeTests.test_stale_incarnation_and_departed_owner_do_not_return_soulbond_death_return"
+      ],
+      "multiplayer_tests": [],
+      "negative_tests": [
+        "tests.test_soulbond_death_return.SelfDeathNextUpkeepReturnCompilerTests.test_template_rejects_altered_clauses_and_nonpermanents_soulbond_death_return",
+        "tests.test_soulbond_death_return.SelfDeathNextUpkeepReturnRuntimeTests.test_decline_and_missing_arrival_schedule_nothing_soulbond_death_return",
+        "tests.test_soulbond_death_return.SelfDeathNextUpkeepReturnRuntimeTests.test_tampered_responses_and_payloads_reject_soulbond_death_return"
+      ],
+      "official_rules": [
+        "110.2a",
+        "111.7",
+        "400.7",
+        "603.10a",
+        "603.2",
+        "603.5",
+        "603.6c",
+        "603.7",
+        "608.2b",
+        "700.4"
+      ],
+      "positive_tests": [
+        "tests.test_soulbond_death_return.SelfDeathNextUpkeepReturnCompilerTests.test_template_accepts_exact_and_typographic_variants_soulbond_death_return",
+        "tests.test_soulbond_death_return.SelfDeathNextUpkeepReturnCompilerTests.test_paired_quoted_text_matches_self_and_source_name_only_soulbond_death_return",
+        "tests.test_soulbond_death_return.SelfDeathNextUpkeepReturnRuntimeTests.test_accept_schedules_controller_upkeep_and_returns_under_owner_soulbond_death_return"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "tests.test_soulbond_death_return.SelfDeathNextUpkeepReturnReplayTests.test_replay_roundtrip_soulbond_death_return"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
         "replay"
       ],
       "status": "trusted",

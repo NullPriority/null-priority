@@ -1039,6 +1039,10 @@ def _referenced_resolution_template(text, *, card_name, source_is_permanent, sou
                   or opponent_block_control_template(text) or mythos_template(text) or narset_plus_template(text)
                   or narset_discard_template(text) or ultimatum_search_template(text)
                   or targeted_greatest_mana_template(text) or _budgeted_hand_graveyard_cast(text)
+                  or __import__("quorune.compiler.opponent_exile_greatest_mv_templates", fromlist=("opponent_exile_greatest_mv_template",)).opponent_exile_greatest_mv_template(text, source_is_permanent=source_is_permanent)
+                  or __import__("quorune.compiler.reveal_hand_draw_per_match_templates", fromlist=("reveal_hand_draw_per_match_template",)).reveal_hand_draw_per_match_template(text, source_is_permanent=source_is_permanent)
+                  or __import__("quorune.compiler.each_player_draw_up_to_or_gain_life_templates", fromlist=("each_player_draw_up_to_or_gain_life_template",)).each_player_draw_up_to_or_gain_life_template(text)
+                  or __import__("quorune.compiler.tap_any_number_creatures_gain_life_templates", fromlist=("tap_any_number_creatures_gain_life_template",)).tap_any_number_creatures_gain_life_template(text, source_is_permanent=source_is_permanent)
                   or owner_library_position_template(text) or _source_reference_resolution_template(
                       text, card_name=card_name, source_is_permanent=source_is_permanent,
                       attachment=source_attachment_relation))
@@ -1297,6 +1301,18 @@ def _typed_zone_and_action_effect(
     )
     if temporary_declaration_restriction is not None:
         return temporary_declaration_restriction.compiled()
+    from .opponent_choose_lone_blocker_templates import opponent_choose_lone_blocker_template
+    lone_blocker = opponent_choose_lone_blocker_template(text)
+    if lone_blocker is not None:
+        return lone_blocker
+    from .search_opp_lib_onto_bf_templates import search_opp_lib_onto_bf_template
+    opp_lib = search_opp_lib_onto_bf_template(text, source_is_permanent=source_is_permanent)
+    if opp_lib is not None:
+        return opp_lib
+    from .search_lib_any_number_exile_templates import search_lib_any_number_exile_template
+    lib_exile = search_lib_any_number_exile_template(text, source_is_permanent=source_is_permanent)
+    if lib_exile is not None:
+        return lib_exile
     return _fixed_source_and_target_sequences(card_name, source_is_permanent, text)
 
 

@@ -959,6 +959,12 @@ def public_state_intervening_actual(
         if is_death_keyword_absence(raw_condition):
             death_condition = DeathKeywordAbsence.from_dict(raw_condition)
             return death_condition.holds(context, controller=context.get("intervening_condition_controller", source.controller))
+        from .end_step_damaged_opponent_counter import (
+            is_damaged_opponent_condition,
+            source_dealt_damage_to_opponent_this_turn,
+        )
+        if is_damaged_opponent_condition(raw_condition):
+            return source_dealt_damage_to_opponent_this_turn(host, source, raw_condition)
         public_condition = FixedPublicStateConditionSpec.from_dict(raw_condition)
     except ValueError as exc:
         raise GameRuleError(str(exc)) from exc

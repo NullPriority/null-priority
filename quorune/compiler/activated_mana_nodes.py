@@ -328,7 +328,7 @@ def _activated_effect_residuals(
                 reason="activated effect has no exact generic template",
             )
         )
-    if ability.mana_ability:
+    if ability.mana_ability and template != "activated-mana-limit-eot-sacrifice-v1":
         residual_ids.append(
             unresolved_activated_mana_residual(
                 ability, span, residuals, source_line=line
@@ -514,6 +514,33 @@ def _activated_effect_dependency_gate(
             if not search.valid_shape(effects, target_schema, cost_schema, active_zone):
                 return DependencyGate(blockers=(f"capability:{search.CAPABILITY}",))
             return explicit_capabilities_gate(search.DEPENDENCIES, capability_registry=capability_registry,
+                                              capability_profile=capability_profile)
+    from ..rules import exile_self_and_nonflying_attacker as _exile_nonflying
+
+    if _exile_nonflying.MECHANIC in mechanics:
+        deps = _exile_nonflying.exile_self_and_nonflying_attacker_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
+        )
+        if deps:
+            return explicit_capabilities_gate(deps, capability_registry=capability_registry,
+                                              capability_profile=capability_profile)
+    from ..rules import prevent_all_damage_loses_ability as _pad_loses
+    if _pad_loses.MECHANIC in mechanics and target_schema is None:
+        try:
+            deps = _pad_loses.prevent_all_damage_loses_ability_dependencies(effects)
+        except ValueError:
+            deps = ()
+        if deps:
+            return explicit_capabilities_gate(deps, capability_registry=capability_registry,
+                                              capability_profile=capability_profile)
+    from ..rules import mana_activation_limit_eot_sacrifice as _mal_sac
+    if _mal_sac.MECHANIC in mechanics and target_schema is None:
+        try:
+            deps = _mal_sac.mana_activation_limit_eot_sacrifice_dependencies(effects)
+        except ValueError:
+            deps = ()
+        if deps:
+            return explicit_capabilities_gate(deps, capability_registry=capability_registry,
                                               capability_profile=capability_profile)
 
     from ..rules.revealed_library_cast import ENERGY_LOOK_DEPENDENCIES, energy_library_look_instruction, uses_energy_library_look
@@ -783,6 +810,14 @@ def _compiled_activated_effect(
             subject_id="battlefield-creature", target_schema=_battlefield_owner_zone_target_schema("creature"),
         )
         return move.template_id, move.effects, move.target_schema, move.mechanics
+    from .activated_cant_be_regenerated_templates import activated_cant_be_regenerated_effect_template
+
+    if no_regen := activated_cant_be_regenerated_effect_template(text, source_is_permanent=True):
+        return no_regen
+    from .exile_self_and_nonflying_attacker_templates import exile_self_and_nonflying_attacker_body
+
+    if exile_nonflying := exile_self_and_nonflying_attacker_body(text):
+        return exile_nonflying
     from .directional_control import directional_control_template
     from ..rules.next_turn_attack_restrictions import directional_attack_template
     from .untargeted_untap_templates import draw_then_next_end_step_untap_template
@@ -1022,6 +1057,28 @@ def _compiled_activation_payload(ability, *, card_name, type_line, effect_templa
         from ..rules.opponents_only_activations import compile_result as compile_opponents_only
         if (opp_result := compile_opponents_only(ability.effect_text, public_timing=public_timing)) is not None:
             return ability, *opp_result, ()
+    if ability.zones == ("battlefield",) and not ability.mana_ability and public_timing is not None and not public_timing.opponents_only:
+        from .prevent_all_damage_loses_ability_templates import prevent_all_damage_loses_ability_binding
+        if (pad_binding := prevent_all_damage_loses_ability_binding(source_line)) is not None:
+            return (
+                ability,
+                pad_binding["template_id"],
+                pad_binding["effects"],
+                None,
+                pad_binding["mechanics"],
+                (),
+            )
+    if ability.zones == ("battlefield",) and ability.mana_ability and public_timing is None:
+        from .mana_activation_limit_eot_sacrifice_templates import mana_activation_limit_eot_sacrifice_binding
+        if (mal_binding := mana_activation_limit_eot_sacrifice_binding(source_line, source_name=card_name)) is not None:
+            return (
+                ability,
+                mal_binding["template_id"],
+                mal_binding["effects"],
+                None,
+                mal_binding["mechanics"],
+                (),
+            )
     if source_is_land and public_timing is None and (result := collective_search_template(ability)):
         return ability, *result, ()
     if public_timing is None and (result := equipment_search_template(ability)):

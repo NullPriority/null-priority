@@ -32,7 +32,7 @@ from ..activation_condition_model import (
 
 
 _PUBLIC_ACTIVATION_TAIL = re.compile(
-    r"(?P<body>[^:\n]+:\s*.+?\.)\s+Any player may activate this ability"
+    r'(?P<body>[^:\n]+:\s*.+?[\."\u201d])\s+Any player may activate this ability'
     r"(?: but only (?P<window>as a sorcery|during any upkeep step|during their draw step))?\.",
     re.IGNORECASE,
 )

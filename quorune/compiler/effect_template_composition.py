@@ -702,6 +702,7 @@ def _destruction_and_followup_composition(
         if junk := _optional_legendary_junk_token(text):
             return junk
     from .dual_opponent_offering_templates import dual_opponent_offering_template
+    from .corrupted_opponent_check_templates import corrupted_opponent_check_template
     from .modal_command_leaves_templates import (
         mill_then_return_graveyard_card_template,
         noncreature_nonland_destroy_template,
@@ -709,6 +710,7 @@ def _destruction_and_followup_composition(
     )
     if leaf := (
         dual_opponent_offering_template(text)
+        or corrupted_opponent_check_template(text, source_is_permanent=False)
         or mill_then_return_graveyard_card_template(text)
         or noncreature_nonland_destroy_template(text)
         or power_damage_then_sacrifice_template(text, card_name=source_name)

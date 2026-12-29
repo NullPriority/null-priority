@@ -568,10 +568,12 @@ def _apply_declared_spell_wrappers(
         if 'X' not in symbols:
             selected = _cast_locked_draw_life_compiler(selected)
     if is_spell:
+        from .corrupted_opponent_check_templates import corrupted_opponent_check_spell_compiler
         from .dual_opponent_offering_templates import dual_opponent_offering_spell_compiler
         from .legendary_sorcery_damage import legendary_sorcery_reanimate_destroy_compiler
         from .ordered_graveyard_reanimation_templates import compile_ordered_graveyard_reanimation
         selected = dual_opponent_offering_spell_compiler(selected)
+        selected = corrupted_opponent_check_spell_compiler(selected)
         selected = legendary_sorcery_reanimate_destroy_compiler(selected, record=record)
         selected = partial(compile_ordered_graveyard_reanimation, fallback=selected)
     return selected
@@ -589,6 +591,16 @@ def _terminal_spell_effect_compiler(
                     return planar
                 return terminal(text, **context)
             return compile_planar_vote
+    from .corrupted_opponent_check_templates import corrupted_opponent_check_template
+    if is_spell and not record.faces and (corrupted := corrupted_opponent_check_template(oracle_text, source_is_permanent=False)) is not None:
+        pinned_corrupted = " ".join(oracle_text.split()).casefold()
+
+        def compile_corrupted_reanimate(text, **context):
+            if " ".join(text.split()).casefold() == pinned_corrupted:
+                return corrupted
+            return terminal(text, **context)
+
+        return compile_corrupted_reanimate
     from .fame_fortune import fame_fortune_template
     if is_spell and not record.faces and (fame_fortune := fame_fortune_template(oracle_text)) is not None:
         pinned = " ".join(oracle_text.split()).casefold()

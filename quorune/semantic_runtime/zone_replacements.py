@@ -186,6 +186,7 @@ from .zone_replacement_subjects import (
 def default_zone_change_replacement_registry(
 ) -> ZoneChangeReplacementRegistry:
     from .chosen_basic_land_entry import ChosenBasicLandEntryHandler
+    from ..rules.chosen_basic_land_type_aura import ChosenBasicLandTypeAuraEntryHandler
     from .conditional_entry_counters import VariableBloodthirstHandler
 
     capabilities = load_default_capability_registry()
@@ -226,6 +227,7 @@ def default_zone_change_replacement_registry(
             CountedCreatureTypeEntryDesignationHandler(),
             SelfChosenSubtypeEntryHandler(),
             ChosenBasicLandEntryHandler(),
+            ChosenBasicLandTypeAuraEntryHandler(),
             EntryCopyHandler(),
             *(entry_copy_handler(version) for version in range(2, 18)),
             *LINKED_GRAVEYARD_ENTRY_HANDLERS,

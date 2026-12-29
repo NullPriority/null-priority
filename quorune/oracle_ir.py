@@ -1213,11 +1213,13 @@ def _material_residual_node(
 
 def _single_face_spell_rows(record, material_rows):
     from .compiler.announced_mana_value_target import prepare_announced_target_spell_rows
+    from .compiler.corrupted_opponent_check_templates import prepare_corrupted_opponent_check_spell_rows
     from .compiler.paid_alternative_cast_results import prepare_paid_opponent_draw_exile_rows
 
     from .rules.planar_vote import join_rows
     if record.type_line == "Sorcery":
         material_rows = join_rows(material_rows, record.mana_cost or "")
+    material_rows = prepare_corrupted_opponent_check_spell_rows(material_rows)
     material_rows = prepare_paid_opponent_draw_exile_rows(material_rows)
     material_rows = prepare_announced_target_spell_rows(material_rows, record.mana_cost)
     return material_rows

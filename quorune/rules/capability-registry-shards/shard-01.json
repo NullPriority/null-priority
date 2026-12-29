@@ -3,92 +3,6 @@
     {
       "applicability": {
         "exclusions": [
-          "Other recipients, subtype replacement, other zones, duplicate or unlinked choices, and unrepresented printed siblings"
-        ],
-        "inputs": [
-          "an intact same-face plain entry choice and exact self subtype addition",
-          "entering creature and its prospective current creature types",
-          "retained canonical subtype and current source incarnation"
-        ],
-        "outputs": [
-          "one controller-authorized designation through ordinary replacement processing",
-          "prospective creature subtype for subsequent entry replacements",
-          "one additive live subtype while the source applies and exact saved replay"
-        ],
-        "summary": "One linked creature-type entry designation adds the selected subtype to the prospective source creature, then applies the same retained subtype to that live source incarnation in layer four."
-      },
-      "blockers": [],
-      "dependencies": [
-        "zone.entry.public_designation"
-      ],
-      "dependency_fail_closed_rationale": "Both exact descriptors require the independent self subtype capability. Without a linked, complete source the old entry guard remains.",
-      "dependency_fail_closed_status": "passed",
-      "id": "continuous.characteristics.self_chosen_creature_type_addition",
-      "implementation_components": [
-        "quorune.compiler.entry_designation_templates._compose_self_chosen_subtype_entry",
-        "quorune.semantic_runtime.cross_zone_type_additions.SelfChosenCreatureSubtypeHandler",
-        "quorune.semantic_runtime.entry_designations.SelfChosenSubtypeEntryHandler",
-        "quorune.replacement.application._apply_sequence_operation",
-        "quorune.card_programs.reviewed_overlay.shadowed_reviewed_self_chosen_subtype_keys"
-      ],
-      "implementation_mutation_rationale": "Explicit omission and genuine withdrawal restore unsupported entry authority for both originals, while the ordinary Warrior result retains its original owner.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce",
-        "test_paid_throne_retains_printed_type_and_its_independent_trigger_envelope"
-      ],
-      "multiplayer_tests": [
-        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce",
-        "test_paid_throne_retains_printed_type_and_its_independent_trigger_envelope"
-      ],
-      "negative_tests": [
-        "test_unrepresented_sibling_and_unlinked_or_duplicate_choices_still_fail_closed",
-        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce"
-      ],
-      "official_rules": [
-        "205.1b",
-        "205.3d",
-        "205.3m",
-        "400.7",
-        "607.2d",
-        "611.3b",
-        "613.1d",
-        "614.12",
-        "614.12a",
-        "616.1"
-      ],
-      "positive_tests": [
-        "test_both_originals_bind_the_exact_prospective_and_live_type_owners",
-        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce",
-        "test_paid_throne_retains_printed_type_and_its_independent_trigger_envelope"
-      ],
-      "privacy_tests": [
-        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce",
-        "test_paid_throne_retains_printed_type_and_its_independent_trigger_envelope"
-      ],
-      "replay_tests": [
-        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce",
-        "test_paid_throne_retains_printed_type_and_its_independent_trigger_envelope"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
           "Ambiguous P/T placement or malformed symbols",
           "Unrepresented child abilities",
           "Unowned characteristic applicability cycles",
@@ -15362,6 +15276,89 @@
         "commander_review"
       ],
       "version": 2
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "opponent planeswalkers",
+          "non-planeswalker permanents",
+          "source lacking loyalty counters",
+          "mutated template wordings"
+        ],
+        "inputs": [
+          "controlled planeswalker battlefield entry event",
+          "source loyalty-counter intervening-if check",
+          "optional move/decline intent"
+        ],
+        "outputs": [
+          "loyalty counter movement intent from source to entering planeswalker, or clean decline"
+        ],
+        "summary": "When a planeswalker enters the battlefield under your control, if source has loyalty counters, optionally move a loyalty counter from source onto that planeswalker."
+      },
+      "blockers": [],
+      "dependencies": [
+        "counter.placement.quantity_replacement",
+        "counter.producer.fixed_effect",
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Requires counter producer, counter quantity replacement, fixed event trigger effect, and APNAP placement authorities.",
+      "dependency_fail_closed_status": "passed",
+      "id": "counter.movement.planeswalker_entry_loyalty",
+      "implementation_components": [
+        "quorune.compiler.planeswalker_entry_loyalty_counter_templates.planeswalker_entry_loyalty_body",
+        "quorune.compiler.planeswalker_entry_loyalty_counter_templates.planeswalker_entry_loyalty_template",
+        "quorune.compiler.planeswalker_entry_loyalty_counter_templates.planeswalker_entry_loyalty_binding",
+        "quorune.compiler.planeswalker_entry_loyalty_counter_templates.planeswalker_entry_loyalty_result",
+        "quorune.rules.planeswalker_entry_loyalty_counter.planeswalker_entry_loyalty_condition",
+        "quorune.rules.planeswalker_entry_loyalty_counter.planeswalker_entry_loyalty_effect",
+        "quorune.rules.planeswalker_entry_loyalty_counter.source_has_loyalty_counters",
+        "quorune.rules.planeswalker_entry_loyalty_counter.entrant_is_controlled_planeswalker"
+      ],
+      "implementation_mutation_rationale": "Binding/result round-trip, mutated-template rejection, and program closure checks fail closed.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_planeswalker_entry_loyalty_counter.PlaneswalkerEntryLoyaltyCounterTests.test_intervening_condition_requires_loyalty_counters_pw_entry_loyalty_counter",
+        "tests.test_planeswalker_entry_loyalty_counter.PlaneswalkerEntryLoyaltyCounterTests.test_entrant_predicate_checks_controller_and_type_pw_entry_loyalty_counter",
+        "tests.test_planeswalker_entry_loyalty_counter.PlaneswalkerEntryLoyaltyCounterTests.test_program_closure_and_dependencies_pw_entry_loyalty_counter"
+      ],
+      "multiplayer_tests": [],
+      "negative_tests": [
+        "tests.test_planeswalker_entry_loyalty_counter.PlaneswalkerEntryLoyaltyCounterTests.test_template_fails_closed_on_mutations_pw_entry_loyalty_counter"
+      ],
+      "official_rules": [
+        "122.1",
+        "122.5",
+        "306.5b",
+        "400.7",
+        "603.2",
+        "603.4",
+        "608.2c",
+        "614.1",
+        "702.26b"
+      ],
+      "positive_tests": [
+        "tests.test_planeswalker_entry_loyalty_counter.PlaneswalkerEntryLoyaltyCounterTests.test_template_matches_exact_self_and_named_forms_pw_entry_loyalty_counter",
+        "tests.test_planeswalker_entry_loyalty_counter.PlaneswalkerEntryLoyaltyCounterTests.test_binding_and_result_round_trip_pw_entry_loyalty_counter",
+        "tests.test_planeswalker_entry_loyalty_counter.PlaneswalkerEntryLoyaltyCounterTests.test_resolve_intent_handles_move_decline_and_guards_pw_entry_loyalty_counter"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "tests.test_planeswalker_entry_loyalty_counter.PlaneswalkerEntryLoyaltyCounterReplayTests.test_replay_roundtrip_planeswalker_entry_loyalty_counter"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
     },
     {
       "applicability": {
@@ -65085,6 +65082,88 @@
     {
       "applicability": {
         "exclusions": [
+          "wrong-actor selections",
+          "malformed splits",
+          "bonus life when destination replacement redirects hand entry or life gain is prohibited"
+        ],
+        "inputs": [
+          "controller identity",
+          "library top-N reveal window and hand/graveyard split counts",
+          "optional bonus-life condition"
+        ],
+        "outputs": [
+          "public reveal, private hand transfer, graveyard placement, and conditional life gain"
+        ],
+        "summary": "Reveal the top N cards of your library, split them between hand and graveyard, and optionally gain life when the chosen hand card matches a condition."
+      },
+      "blockers": [],
+      "dependencies": [
+        "library.select.fixed_controller",
+        "life.change.effect",
+        "zone.change.destination_replacement"
+      ],
+      "dependency_fail_closed_rationale": "Requires fixed-controller library selection, life change effect, and destination replacement authorities.",
+      "dependency_fail_closed_status": "passed",
+      "id": "library.select.reveal_top_split_hand_graveyard_life",
+      "implementation_components": [
+        "quorune.compiler.reveal_top_split_hand_graveyard_templates.reveal_top_split_hand_graveyard_body_template",
+        "quorune.compiler.reveal_top_split_hand_graveyard_templates.reveal_top_split_hand_graveyard_template",
+        "quorune.compiler.reveal_top_split_hand_graveyard_templates.reveal_top_split_hand_graveyard_trigger_template",
+        "quorune.rules.reveal_top_split_hand_graveyard.reveal_top_split_hand_graveyard_effect",
+        "quorune.rules.reveal_top_split_hand_graveyard.parse_reveal_top_split_hand_graveyard_effect",
+        "quorune.rules.reveal_top_split_hand_graveyard.resolve_reveal_top_split_hand_graveyard"
+      ],
+      "implementation_mutation_rationale": "Program/spec invariants, wrong-actor rejection, invalid selection rejection, and rollback hash checks fail closed.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_reveal_top_split_hand_graveyard.RevealTopSplitHandGraveyardEngineTests.test_short_libraries_zero_and_one_card",
+        "tests.test_reveal_top_split_hand_graveyard.RevealTopSplitHandGraveyardEngineTests.test_life_prohibition_and_replaced_hand_destination_suppress_bonus_life"
+      ],
+      "multiplayer_tests": [],
+      "negative_tests": [
+        "tests.test_reveal_top_split_hand_graveyard.RevealTopSplitHandGraveyardEngineTests.test_top_two_nonartifact_to_hand_grants_no_life",
+        "tests.test_reveal_top_split_hand_graveyard.RevealTopSplitHandGraveyardEngineTests.test_wrong_actor_invalid_selection_and_rollback_hash"
+      ],
+      "official_rules": [
+        "119.1",
+        "119.3",
+        "400.2",
+        "400.7",
+        "401.4",
+        "404.1",
+        "608.2c",
+        "701.16a"
+      ],
+      "positive_tests": [
+        "tests.test_reveal_top_split_hand_graveyard.RevealTopSplitHandGraveyardUnitTests.test_template_compilation_generalization_and_negative_wordings",
+        "tests.test_reveal_top_split_hand_graveyard.RevealTopSplitHandGraveyardUnitTests.test_oracle_db_text_matches_template_reveal_top_split_hand_graveyard",
+        "tests.test_reveal_top_split_hand_graveyard.RevealTopSplitHandGraveyardEngineTests.test_top_two_artifact_to_hand_grants_life_with_public_reveal_and_private_hand",
+        "tests.test_reveal_top_split_hand_graveyard.RevealTopSplitHandGraveyardEngineTests.test_generalized_top_four_split_one_hand_three_graveyard"
+      ],
+      "privacy_tests": [
+        "tests.test_reveal_top_split_hand_graveyard.RevealTopSplitHandGraveyardEngineTests.test_top_two_artifact_to_hand_grants_life_with_public_reveal_and_private_hand"
+      ],
+      "replay_tests": [
+        "tests.test_reveal_top_split_hand_graveyard.RevealTopSplitHandGraveyardEngineTests.test_top_two_artifact_to_hand_grants_life_with_public_reveal_and_private_hand"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -82179,6 +82258,163 @@
       "replay_tests": [
         "test_actual_extinction_destroys_matching_players_creatures_and_regeneration_applies",
         "test_actual_kindred_dominance_uses_live_creature_types_and_one_choice_before_death_triggers"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "other card types",
+          "target announcements",
+          "exile effects"
+        ],
+        "inputs": [
+          "the resolving controller's chosen represented permanent type"
+        ],
+        "outputs": [
+          "one current battlefield query and simultaneous destruction"
+        ],
+        "summary": "Choose artifact or enchantment during resolution and destroy all matching current permanents through the ordinary simultaneous destruction owner."
+      },
+      "blockers": [],
+      "dependencies": [
+        "permanent.destroy.fixed_set"
+      ],
+      "dependency_fail_closed_rationale": "The compiler and stored payload validator require the complete typed choice and result.",
+      "dependency_fail_closed_status": "passed",
+      "id": "permanent.destroy.chosen_type_set",
+      "implementation_components": [
+        "quorune.rules.permanent_resolution_choices.permanent_type_destruction_choice",
+        "quorune.rules.permanent_resolution_choices.permanent_type_destruction_result",
+        "quorune.semantic_choices.scalar.ChooseOptionHandler"
+      ],
+      "implementation_mutation_rationale": "Using the artifact filter for the second actual choice leaves the selected enchantment in play.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_repeated_type_choices_use_separate_destructions_and_keep_indestructible"
+      ],
+      "multiplayer_tests": [
+        "test_repeated_type_choices_use_separate_destructions_and_keep_indestructible"
+      ],
+      "negative_tests": [
+        "test_original_and_separate_choices_have_exact_owned_shapes",
+        "test_repeated_type_choices_use_separate_destructions_and_keep_indestructible"
+      ],
+      "official_rules": [
+        "205.2a",
+        "608.2c",
+        "608.2d",
+        "701.8a"
+      ],
+      "positive_tests": [
+        "test_original_and_separate_choices_have_exact_owned_shapes",
+        "test_repeated_type_choices_use_separate_destructions_and_keep_indestructible"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "test_repeated_type_choices_use_separate_destructions_and_keep_indestructible"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Noncombat, prevented or permanent damage, other source incarnations, and mismatched current control or mana value"
+        ],
+        "inputs": [
+          "The original source incarnation and announced mana X",
+          "Committed positive combat damage to players from this turn",
+          "Current permanent controllers, types and mana values"
+        ],
+        "outputs": [
+          "One canonical simultaneous untargeted destruction set",
+          "Ordinary replacement choices for its controllers"
+        ],
+        "summary": "A once-per-turn X activation destroys one untargeted set of exact-value nonland permanents using committed combat damage to players by the original source incarnation."
+      },
+      "blockers": [],
+      "dependencies": [
+        "activation.mana_cost.announced_x",
+        "activation.usage.once_per_turn",
+        "condition.history.fixed_public_query",
+        "permanent.destroy.fixed_set",
+        "quantity_expression.declared_effect_amount",
+        "state_query.permanent.mana_value_filter"
+      ],
+      "dependency_fail_closed_rationale": "The typed binders require the exact unrestricted-timing once-per-turn X activation, the original unbound set and its committed resolving context.",
+      "dependency_fail_closed_status": "passed",
+      "id": "permanent.destroy.combat_damaged_controller_mana_value",
+      "implementation_components": [
+        "quorune.compiler.mana_value_destruction.combat_damaged_controller_destruction_template",
+        "quorune.damage_turn_history.players_dealt_combat_damage_by_this_turn",
+        "quorune.rules.qualified_destruction.bind_combat_damaged_controller_destruction",
+        "quorune.rules.qualified_destruction.combat_damaged_controller_destruction_runtime_dependencies",
+        "quorune.affected_permanents.select_affected_permanents"
+      ],
+      "implementation_mutation_rationale": "Withdrawing the bounded compiler restores the original activated residual.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_hellkite_unites_combat_steps_and_players_for_one_x_zero_destruction",
+        "test_hellkite_original_ability_survives_a_blink_and_uses_current_controller_at_x_two",
+        "test_hellkite_allows_an_empty_activation_and_excludes_prevented_and_noncombat_damage"
+      ],
+      "multiplayer_tests": [
+        "test_hellkite_unites_combat_steps_and_players_for_one_x_zero_destruction"
+      ],
+      "negative_tests": [
+        "test_hellkite_allows_an_empty_activation_and_excludes_prevented_and_noncombat_damage",
+        "test_combat_damaged_set_requires_unbound_original_activation_and_exact_wire_shape"
+      ],
+      "official_rules": [
+        "113.7a",
+        "120.2a",
+        "202.3",
+        "202.3e",
+        "400.7",
+        "602.2",
+        "608.2c",
+        "608.2h",
+        "701.8"
+      ],
+      "positive_tests": [
+        "test_hellkite_unites_combat_steps_and_players_for_one_x_zero_destruction",
+        "test_hellkite_original_ability_survives_a_blink_and_uses_current_controller_at_x_two",
+        "test_hellkite_allows_an_empty_activation_and_excludes_prevented_and_noncombat_damage"
+      ],
+      "privacy_tests": [
+        "test_hellkite_unites_combat_steps_and_players_for_one_x_zero_destruction"
+      ],
+      "replay_tests": [
+        "test_hellkite_unites_combat_steps_and_players_for_one_x_zero_destruction",
+        "test_hellkite_original_ability_survives_a_blink_and_uses_current_controller_at_x_two",
+        "test_hellkite_allows_an_empty_activation_and_excludes_prevented_and_noncombat_damage"
       ],
       "required_evidence": [
         "positive",

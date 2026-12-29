@@ -115,7 +115,11 @@ def default_cast_permission_registry() -> CastPermissionRegistry:
     registry = CastPermissionRegistry((FlashCastPermissionHandler(),ConditionalFlashPermissionHandler(),
         SelfCastRestrictionHandler(), DeclareAttackCastRestrictionHandler(), ClassicFlashPermissionHandler(),
         ManaSurchargeFlashPermissionHandler(), CommanderTargetFlashPermissionHandler()))
-    return registry.freeze_with_capabilities(load_default_capability_registry())
+    capabilities = load_default_capability_registry()
+    from ..rules.tap_creatures_flash_cost import TAP_FLASH_CAPABILITY, TapPermanentsFlashPermissionHandler
+    if capabilities.capability(TAP_FLASH_CAPABILITY) is not None:
+        registry.register(TapPermanentsFlashPermissionHandler())
+    return registry.freeze_with_capabilities(capabilities)
 
 
 __all__ = [

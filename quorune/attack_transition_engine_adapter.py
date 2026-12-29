@@ -415,10 +415,43 @@ def attack_transition_stack_items(engine: Any) -> tuple[Any, ...]:
         from .rules.attacking_opponent_library_exile import dispatch_player_or_walker_attacked
 
         semantic_trigger_refs.extend(dispatch_player_or_walker_attacked(engine, event, semantic_sources, stack_items))
-        if engine.semantics.programs_for_event(DIRECT_PLAYER_ATTACK_EVENT):
+        if direct_programs := engine.semantics.programs_for_event(DIRECT_PLAYER_ATTACK_EVENT):
+            from .rules.opponent_attack_treasure_trigger import (
+                is_opponent_attack_treasure_program,
+                qualifying_attacking_players,
+            )
+            from .team import TeamLedger
+
+            has_opp_treasure = any(is_opponent_attack_treasure_program(program) for program in direct_programs)
+            only_opp_treasure = has_opp_treasure and all(
+                is_opponent_attack_treasure_program(program) for program in direct_programs
+            )
+            ledger = TeamLedger.read(engine.state) if has_opp_treasure else None
+            qualifying_by_controller = (
+                {
+                    ctrl: frozenset(qualifying_attacking_players(groups, controller=ctrl, team_ledger=ledger))
+                    for ctrl in {getattr(src, "controller", None) for src in semantic_sources}
+                    if type(ctrl) is str and ctrl
+                }
+                if ledger is not None
+                else {}
+            )
             for facts in direct_player_attack_facts(groups, getattr(engine.state, "initiative", None)):
+                attacker = facts.get("player")
+                defender = facts.get("defender")
+                if only_opp_treasure and ledger is not None:
+                    scoped_sources = tuple(
+                        src
+                        for src in semantic_sources
+                        if attacker in qualifying_by_controller.get(getattr(src, "controller", None), ())
+                        and ledger.are_opponents(getattr(src, "controller", None), defender)
+                    )
+                    if not scoped_sources:
+                        continue
+                else:
+                    scoped_sources = semantic_sources
                 semantic_trigger_refs.extend(engine._dispatch_semantic_event(
-                    DIRECT_PLAYER_ATTACK_EVENT, facts, sources=semantic_sources, trigger_batch=stack_items,
+                    DIRECT_PLAYER_ATTACK_EVENT, facts, sources=scoped_sources, trigger_batch=stack_items,
                 ))
         from .rules.attack_trigger_copy import append_attack_trigger_observers
 

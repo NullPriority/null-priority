@@ -1247,6 +1247,11 @@ def _expand_cast_cost_candidates(
     from .surcharge_flash_costs import mana_surcharge_flash_variants
     expanded=mana_surcharge_flash_variants(host,seat,card,expanded,
         suppress_source_costs=suppress_source_costs,ignore_timing=ignore_timing)
+    from ..tap_creatures_flash_cost import tap_permanents_flash_variants
+    expanded = tap_permanents_flash_variants(
+        host, seat, card, expanded,
+        suppress_source_costs=suppress_source_costs, ignore_timing=ignore_timing,
+    )
     expanded = offering_cost_variants(host, seat, card, expanded,
         suppress_source_costs=suppress_source_costs, ignore_timing=ignore_timing)
     from ..death_cast_permissions import with_qualified_death_choices

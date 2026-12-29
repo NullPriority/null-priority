@@ -66,7 +66,11 @@ def scope_entry_designation_faces(
     for original in faces:
         face = _scope_entry_player_pair(_scope_entry_opponent_pair(_compose_self_chosen_subtype_entry(original)))
         face = _scope_restricted_name_writer(face)
-        face = scope_basic_land_entry_pair(_scope_resolving_land_name(_scope_entry_card_name(face)))
+        from .chosen_basic_land_type_aura_templates import scope_chosen_basic_land_type_aura_pair
+
+        face = scope_chosen_basic_land_type_aura_pair(
+            scope_basic_land_entry_pair(_scope_resolving_land_name(_scope_entry_card_name(face)))
+        )
         from .entry_pay_life_counters import linked_life_face_nodes
         face = linked_life_face_nodes(face)
         face = _scope_chosen_entry_token_copy(_scope_entry_number_cast_pair(face))
@@ -537,9 +541,11 @@ def source_chosen_creature_type_target_template(text: str):
 
 
 def entry_designation_handler(text: str, *, source_name: str):
+    from .chosen_basic_land_type_aura_templates import basic_land_type_aura_entry_handler
     from .entry_color_composition import composed_entry_color_designation_handler
 
     return (basic_land_entry_choice_handler(text)
+            or basic_land_type_aura_entry_handler(text, source_name=source_name)
             or _entry_faction_handler(text)
             or composed_entry_color_designation_handler(text, source_name=source_name)
             or _counted_entry_opponent_handler(text)

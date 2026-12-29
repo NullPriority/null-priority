@@ -49,13 +49,23 @@ def departure_zone_event_characteristics(host, card, characteristics):
         return captured
 
     from .bounty_counter_death_reward import ANNOTATION_KEY, read_card_death_reward_grants
+    from .alone_combat_death_exile import (
+        CAPABILITY as _ALONE_COMBAT_DEATH_CAPABILITY,
+        SNAPSHOT_FIELD as _ALONE_COMBAT_DEATH_SNAPSHOT,
+        capture_alone_combat_departure,
+    )
+    from .event_subscriptions import event_has_capability_subscriber
 
-    if not isinstance(card.annotations, Mapping) or ANNOTATION_KEY not in card.annotations:
-        return captured
-    grants = read_card_death_reward_grants(card)
-    if not grants:
-        return captured
-    return {**captured, ANNOTATION_KEY: tuple(grant.to_dict() for grant in grants)}
+    if isinstance(card.annotations, Mapping) and ANNOTATION_KEY in card.annotations:
+        grants = read_card_death_reward_grants(card)
+        if grants:
+            captured = {**captured, ANNOTATION_KEY: tuple(grant.to_dict() for grant in grants)}
+    if event_has_capability_subscriber(host, "creature.dies", _ALONE_COMBAT_DEATH_CAPABILITY):
+        captured = {
+            **captured,
+            _ALONE_COMBAT_DEATH_SNAPSHOT: capture_alone_combat_departure(host, card).to_dict(),
+        }
+    return captured
 
 
 @characteristic_read_method

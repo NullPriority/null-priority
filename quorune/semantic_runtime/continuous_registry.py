@@ -58,6 +58,7 @@ def default_continuous_effect_component_registry(
     )
     from .basic_type_setting import FixedBasicTypeSettingHandler
     from .chosen_basic_land_entry import ChosenBasicLandTypeHandler
+    from ..rules.chosen_basic_land_type_aura import EnchantedChosenBasicLandTypeHandler
     from .chosen_characteristics import ChosenCharacteristicsHandler, LinkedColorProtectionHandler, LinkedPlayerProtectionHandler
     from .chosen_characteristics import LinkedCardTypeProtectionHandler
     from .conditional_chosen_characteristics import ConditionalChosenCharacteristicsHandler
@@ -122,6 +123,7 @@ def default_continuous_effect_component_registry(
             SelfChosenCreatureSubtypeHandler(),
             FixedBasicTypeSettingHandler(),
             ChosenBasicLandTypeHandler(),
+            EnchantedChosenBasicLandTypeHandler(),
             FixedQueryAbilityGrantHandler(),
             FixedQueryKeywordGrantHandler(),
             NontokenRiotGrantHandler(),
@@ -158,6 +160,8 @@ def default_continuous_effect_component_registry(
             ConditionalDeclarationGrantHandler(),
             *_graveyard_grant_components(),
             *_hand_grant_components(),
+            *((__import__("quorune.rules.first_face_down_cast_discount", fromlist=("FirstFaceDownCastDiscountStaticHandler",)).FirstFaceDownCastDiscountStaticHandler(),)
+              if load_default_capability_registry().capability(__import__("quorune.rules.first_face_down_cast_discount", fromlist=("CAPABILITY_ID",)).CAPABILITY_ID) is not None else ()),
             CompositeAbilityGrantHandler(),
             FixedTypeReplacementGrantHandler(),
             FixedSubtypeCompositeGrantHandler(),

@@ -160,6 +160,9 @@ def _collect_entry_and_death_source_information(
     result.update(end_step_source_owner_shuffle_context(source, program))
     result.update(entry_x_support_trigger_context(program, source, stack_context))
     result.update(enchanted_departure_observer_context(source, program, event, occurrence_context))
+    from .enchanted_death_lesser_mv_hand import capture_enchanted_death_context
+
+    result.update(capture_enchanted_death_context(source, program, event, occurrence_context))
     result.update(opposing_death_observer_context(source, program))
     result.update(linked_death_token_leave_context(source, program, event, occurrence_context))
     from .event_subscriptions import (

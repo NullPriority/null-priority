@@ -48,7 +48,25 @@ If compiler, binding, trust, diagnostic or readiness evidence disagrees, record 
 
 ## Gate 5: legal behavior, replay and privacy
 
-Prove behavior from normal legal `CommanderEngine` actions to independently expected state changes. The expected result must follow Oracle text and rulings, not be copied from the implementation. Require a witness for every material clause, including the working sibling alongside a newly added ability.
+Every newly accepted card must satisfy the mandatory 6-point end-to-end bar:
+1. Start from the **real printed card** (exact pinned Oracle fields and rulings; never a synthetic stand-in for the target card).
+2. Obtain a **real engine offer** from `packet["decision"]["ctx"]["legal"]["actions"]` and **submit it** (no bypassing via internal `_cast` or private engine helpers).
+3. Assert **what opponents can see** (hidden-info redaction using a **unique** sentinel — never `Generic Bound Plains` or `00000000`) **and when they can respond** (priority/timing windows).
+4. Verify the **result** and **`replay(load=True)`** authoritative state hash match.
+5. Include a **negative case that catches a plausible mistake** (wrong target, type, seat, timing, condition, or unpaid cost, asserting the rollback `authoritative_state_hash` is unchanged).
+6. Register new production modules, test files, and fixtures cleanly in **`platform/rules-subsystems.json`**, **`platform/test-shards.json`**, and **`tests/fixtures/compact-ci-fixtures.json`** where applicable.
+
+Prove behavior from normal legal `CommanderEngine` actions to independently expected state changes. The expected result must follow Oracle text and rulings, not be copied from the implementation. Require a witness for every material clause, including the working sibling alongside a newly added ability. Verify every new rule/choice/cost/permission/trigger entrypoint has live callers outside its owner module and `HANDLERS` forwarding strips runtime keys cleanly without dropping mandatory kwargs. **Zero test-local compiler/rules hooks (`NP016`):** never use `patch.object`, `_hub_hooks`, `_hooked_*`, or `"pending hub integration"` to fake missing positive production behavior in any test; wire the real production owner directly in `quorune/` (reduced-closure negative tests withdrawing a capability via a blocked `CapabilityRegistry` remain required).
+
+### Per-card evidence classification & hook-removal remediation
+Classify every cited test selector before counting coverage or accepting any card (do not rely on `git grep <card name>` in `tests/*.py` alone):
+- **`e2e_catalog_action` (required for `ACCEPT`):** loads the actual catalog card (exact Oracle ID + pinned rulings), obtains an unmodified legal engine offer (`packet["decision"]["ctx"]["legal"]["actions"]`), submits it through the normal game action path, verifies opponent visibility & timing window, checks the game effect + `replay(load=True)` hash match, and runs a plausible-mistake negative case asserting rollback `authoritative_state_hash` is unchanged.
+- **`helper_only` (diagnostic only — never counts as `ACCEPT`):** calls an internal rules helper, compiler shape, template, or synthetic stand-in directly without driving the actual catalog card through an unmodified game action. Record as **`evidence_gap`** (missing attached E2E proof), never as `broken_card` and never toward accepted-card totals.
+- **`hooked_temp` (prohibited — `NP016`):** supplies, patches, or shims missing compiler/rules behavior inside a test file (`_hub_hooks`, `_hooked_*`, `patch.object` on templates/shapes/compiler/registry).
+
+**Hook-removal remediation (`NP016`):** whenever a test file contains a temporary compiler/rules hook, strip the hook completely, wire any genuinely missing behavior in its real `quorune/` owner (never in `tests/`), run the unmodified test directly against production code to confirm it passes, and still require an `e2e_catalog_action` witness before marking the card `ACCEPT`.
+
+Every author handoff and verifier receipt must record `evidence_class` (`e2e_catalog_action` | `helper_only` | `blocked`) alongside the exact selector proving the real catalog card traversed an unmodified game action. Use `python .agents/skills/null-priority-card-throughput/scripts/card_precheck.py --repo . --require-e2e <tests>` as a fast first-pass gate verifying `e2e_catalog_action` and zero `NP016` hooks (still review semantics directly), and record verified accepts via `python .agents/skills/null-priority-card-throughput/scripts/record_accept.py --apply` (dry-run by default). Keep `e2e_catalog_action`, `helper_only` (`evidence_gap`), and genuine `broken_card` failures strictly separate in progress reports and pruning/recensus audits.
 
 Cover official rulings, positive and negative cases, legal responses, malformed inputs, source departure, attack timing, multiplayer interactions and hidden state as applicable. Preserve deterministic hashes, exact Game Record v3 replay, transactional rollback and principal-scoped visibility. Confirm failure leaves no partial mutation. Keep gameplay, enforcement, CI and releases deterministic without a live model; derive principal identity from transport authentication.
 

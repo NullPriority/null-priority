@@ -1448,7 +1448,7 @@ def collect_damage_replacement_effects(
             requires_current_ability = (
                 CURRENT_ABILITY_FRAGMENT_COVERAGE in program.coverage
                 or any(handler.get("handler_id") in {
-                    _UNTAPPED_PREVENTION_HANDLER_ID, *_ATTACHED_REDIRECTION_DESTINATIONS,
+                    _UNTAPPED_PREVENTION_HANDLER_ID, _ALL_PREVENTION_HANDLER_ID, *_ATTACHED_REDIRECTION_DESTINATIONS,
                     EQUIPPED_PREVENTION_HANDLER, SELF_THRESHOLD_PREVENTION_HANDLER,
                 } for handler in program.handlers)
             )

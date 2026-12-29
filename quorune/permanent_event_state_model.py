@@ -223,6 +223,8 @@ def _singular_combat_draw_dependencies(program, condition, capability, *, once=F
 
 def state_qualified_damage_runtime_dependencies(program):
     declared = getattr(program, "capability_dependencies", ())
+    if "trigger.event.nontoken_subtype_death_or_combat_damage" in declared:
+        return ()
     if (CREATURE_TOKEN_DAMAGE_CAPABILITY in declared
             or _uses_damage_source_fact(program.event_condition, field=CREATURE_TOKEN_DAMAGE_FIELD)):
         return _singular_combat_draw_dependencies(program, creature_token_combat_damage_condition(),

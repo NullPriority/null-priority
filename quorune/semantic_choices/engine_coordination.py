@@ -533,10 +533,11 @@ class SemanticChoiceCoordinationMixin(
                     auto_continue=AutoContinue("No card from this death remains in its graveyard"),
                 )
             elif unpaid is None:
-                preparation = handler.prepare(
-                    effect,
-                    self._semantic_choice_context(item, seat, effect),
-                )
+                context = self._semantic_choice_context(item, seat, effect)
+                if hasattr(handler, "prepare_with_host"):
+                    preparation = handler.prepare_with_host(self, effect, context)
+                else:
+                    preparation = handler.prepare(effect, context)
             else:
                 preparation = SemanticChoicePreparation(
                     request=None, continuation_effect=effect,
@@ -760,7 +761,11 @@ class SemanticChoiceCoordinationMixin(
             if conceding and unpaid is None:
                 raise GameRuleError("Concession did not remove the bound payer")
             if unpaid is None:
-                completion = handler.complete(continuation, response, query_for(response))
+                query = query_for(response)
+                if hasattr(handler, "complete_with_host"):
+                    completion = handler.complete_with_host(self, continuation, response, query)
+                else:
+                    completion = handler.complete(continuation, response, query)
             else:
                 response = {}
                 completion = SemanticChoiceCompletion(prepend_effects=unpaid)

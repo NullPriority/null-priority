@@ -744,6 +744,12 @@ def default_cast_cost_component_registry() -> CastCostComponentRegistry:
         from .optional_life_costs import BlackToPhyrexianLifeHandler
 
         registry.register(BlackToPhyrexianLifeHandler())
+    from ..rules.creature_type_cost_reduction import (
+        CAPABILITY_ID as CREATURE_TYPE_COST_REDUCTION_CAPABILITY,
+        CreatureTypeCostReductionStaticHandler,
+    )
+    if capabilities.capability(CREATURE_TYPE_COST_REDUCTION_CAPABILITY) is not None:
+        registry.register(CreatureTypeCostReductionStaticHandler())
     return registry.freeze_with_capabilities(capabilities)
 
 
@@ -1157,6 +1163,7 @@ def active_fixed_spell_cost_reductions(
                     spec = replace(spec, **resolved_fields)
                 reductions.append(spec)
     from ..rules.eminence_subtype_costs import active_reductions as active_eminence_reductions
+    from ..rules.first_face_down_cast_discount import active_first_face_down_cast_discounts
     from .mana_casting_obscuring_panoptic_runtime import active_p2_b2_06_face_down_cost_reductions
     from .static_cast_rules import active_first_creature_cost_reductions
 
@@ -1166,6 +1173,9 @@ def active_fixed_spell_cost_reductions(
         + active_next_spell_cost_reductions(host, seat, card, cast_type_line, face_down_method)
         + active_first_creature_cost_reductions(host, seat, row)
         + active_p2_b2_06_face_down_cost_reductions(
+            host, seat, card, cast_type_line=cast_type_line, face_down_method=face_down_method,
+        )
+        + active_first_face_down_cast_discounts(
             host, seat, card, cast_type_line=cast_type_line, face_down_method=face_down_method,
         )
     )

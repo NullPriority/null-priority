@@ -453,6 +453,12 @@ class ApnapChoiceOwnerMixin:
         from ..semantic_runtime.triggered_token_movement import capture_triggered_token_move_cause, denies_triggered_token_move
         from ..zone_trigger_events import ZoneTransitionKind
 
+        from ..rules.opponent_exile_greatest_mv import (
+            FIELD as OPP_EXILE_MV_FIELD,
+            select_greatest_mv_candidates,
+        )
+        if OPP_EXILE_MV_FIELD in effect:
+            return list(select_greatest_mv_candidates(self, seat)[0])
         if uses_opponent_blight(effect):
             return list(opponent_blight_candidates(self, seat))
         sacrifice = (effect.get("then") == "sacrifice"
@@ -732,6 +738,10 @@ class ApnapChoiceOwnerMixin:
 
     def _apnap_round_players(self, effect, continuation) -> list[str]:
         players_spec = effect.get("players", "all")
+        from .apnap_contract import opponent_exile_greatest_mv_players
+        opp_exile_players = opponent_exile_greatest_mv_players(self, effect, continuation)
+        if opp_exile_players is not None:
+            return list(opp_exile_players)
         greatest_players = greatest_power_sacrifice_players(self, effect, continuation)
         if uses_caster_discard_payment(effect):
             caster = caster_discard_player_for_choice(self, effect, continuation)
@@ -1007,6 +1017,7 @@ class ApnapChoiceOwnerMixin:
             TARGET_SACRIFICE_TOUGHNESS_FIELD, COUNTED_SACRIFICE_TOKEN_FIELD, ANY_NUMBER_SACRIFICE_FIELD,
             SHARED_TYPE_SACRIFICE,
             ORDER_GRAVEYARD_ARRIVALS,
+            "opponent_exile_greatest_mv",
         ))
         if (is_typed_hand_exile(effect) or hand_top or DECLINED_LIFE_LOSS in effect or seal_sacrifice
                 or _retention_cohort_field(effect) is not None

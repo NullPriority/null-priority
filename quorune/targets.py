@@ -565,7 +565,14 @@ class TargetGroup:
                     and not self.owner_seat.startswith('$')
                 )
             )
-            or self.owner_relation not in {"any", "opponent"}
+            or (
+                self.owner_relation not in {"any", "opponent"}
+                and not (
+                    self.owner_relation == "you"
+                    and (self.zones, self.categories) == (("graveyard",), ("card",))
+                    and not self.owner_seat.startswith("$")
+                )
+            )
         ):
             raise ValueError("Exact owner seat targets require one represented public graveyard")
         if self.entry_exchange_target is not None and (

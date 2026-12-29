@@ -172,6 +172,10 @@ def apply_static_reductions(
         option.setdefault("cost_reductions", []).append(
             {"kind": "self_public", "reduction": applied_self}
         )
+    from ..creature_type_cost_reduction import apply_creature_type_cost_reductions
+    apply_creature_type_cost_reductions(
+        host, seat, card, option, program=program, face_down_method=face_down_method,
+    )
     from .optional_life_costs import apply_optional_life_reduction
     apply_optional_life_reduction(option)
     from .declared_cost_reductions import apply_declared_cost_reductions

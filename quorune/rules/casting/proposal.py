@@ -395,18 +395,21 @@ def _timed_prices(host, seat, card, face, type_line, options, *, skip):
     from ...compiled_cast_timing import compiled_mana_surcharge_flash_spec
     from ...cast_timing import cast_timing_is_legal
     from .offering_costs import compiled_offering_spec
+    from ..tap_creatures_flash_cost import compiled_tap_permanents_flash_spec
 
     surcharge = compiled_mana_surcharge_flash_spec(host, card) is not None
     offering = compiled_offering_spec(host, card) is not None
+    tap_flash = compiled_tap_permanents_flash_spec(host, card) is not None
     # Match the provisional permission in _combined_cast_timing_permissions.
     # Zone authority is independent of the price supplying this timing.
     sneak = bool(compiled_sneak_timing_permissions(host, card, actor=seat))
-    if not (surcharge or offering or sneak):
+    if not (surcharge or offering or sneak or tap_flash):
         return options
     independent = _combined_cast_timing_permissions(
         host, seat, card, face=face, face_down=False,
         face_name=str(face.get("name") or "") if face else None,
         include_surcharge=False, include_offering=False, include_sneak=False,
+        include_tap_flash=False,
     )
     if cast_timing_is_legal(host.state, seat, type_line, independent):
         return options
@@ -419,7 +422,8 @@ def _timed_prices(host, seat, card, face, type_line, options, *, skip):
         paid = _paid_timing_sources(data)
         return ((surcharge and paid["include_surcharge"])
                 or (offering and paid["include_offering"])
-                or (sneak and paid["include_sneak"]))
+                or (sneak and paid["include_sneak"])
+                or (tap_flash and paid["include_tap_flash"]))
 
     return tuple(option for option in options if eligible(option))
 
@@ -464,10 +468,12 @@ def _combined_cast_timing_permissions(
     include_surcharge: bool=True,
     include_offering: bool=True,
     include_sneak: bool=True,
+    include_tap_flash: bool=True,
 ) -> tuple[Any, ...]:
     from ...cast_timing import CLASSIC_FLASH_HANDLER,SURCHARGE_FLASH_HANDLER
     from ...compiled_cast_timing import owned_off_battlefield_flash_permissions
     from .offering_costs import offering_timing_permissions
+    from ..tap_creatures_flash_cost import TAP_FLASH_HANDLER, tap_permanents_flash_permission
     printed = (
         ()
         if face_down
@@ -477,7 +483,8 @@ def _combined_cast_timing_permissions(
             face_name=face_name,
             actor=actor,
             exclude_handler_ids=(() if include_classic else (CLASSIC_FLASH_HANDLER,))
-                +(() if include_surcharge else (SURCHARGE_FLASH_HANDLER,)),
+                +(() if include_surcharge else (SURCHARGE_FLASH_HANDLER,))
+                +(TAP_FLASH_HANDLER,),
         )
     )
     from ...cast_timing import canonical_cast_timing_permissions
@@ -491,6 +498,7 @@ def _combined_cast_timing_permissions(
             else compiled_sneak_timing_permissions(host, card, actor=actor)
         ),
         *(() if face_down or not include_offering else offering_timing_permissions(host, actor, card)),
+        *(() if face_down or not include_tap_flash else tap_permanents_flash_permission(host, actor, card, face_name=face_name)),
         *static_cast_timing_permissions(host, actor, card, face=face),
         *_temporary_spell_permissions(host, actor, card, face, face_down),
     ))
@@ -499,12 +507,14 @@ def _combined_cast_timing_permissions(
 def _paid_timing_sources(option):
     from ...cast_timing import SURCHARGE_FLASH_OPTION_FIELD
     from .offering_costs import OFFERING_FIELD
+    from ..tap_creatures_flash_cost import has_tap_permanents_flash_option
 
     from ...compiled_cast_lifecycles import selected_sneak_cost
 
     return dict(include_sneak=selected_sneak_cost(option),
                 include_surcharge=SURCHARGE_FLASH_OPTION_FIELD in option,
-                include_offering=OFFERING_FIELD in option)
+                include_offering=OFFERING_FIELD in option,
+                include_tap_flash=has_tap_permanents_flash_option(option))
 
 
 def _static_cast_rule_state(

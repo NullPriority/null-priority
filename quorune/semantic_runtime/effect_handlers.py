@@ -601,6 +601,171 @@ def _domain_capabilities(operation):
     if operation == CAST_ENTRY_COUNTER: return (CAST_ENTRY_COUNTER_CAPABILITY,)
     if operation == CAST_CASCADE_OPERATION:
         return (CAST_CASCADE_CAPABILITY, "trigger.keyword.cascade")
+    if operation in {"enchanted_death_lesser_mv_hand_put", "enchanted_death_lesser_mv_reattach_aura"}:
+        return (
+            "zone.put.enchanted_death_lesser_mv_hand_or_command_reattach",
+            "attachment.aura.simple_object",
+            "attachment.reference.current_or_lki",
+            "trigger.delayed.fixed_object_action",
+            "trigger.effect.fixed_event",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement",
+        )
+    if operation == "unplayed_opponent_land_entry":
+        return (
+            "trigger.land_entry.unplayed_opponent_optional_subtype_search_once",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+            "trigger.usage.once_per_turn_optional_result",
+            "library.search.fixed_counted",
+            "library.shuffle.fixed_controller",
+            "effect.choice.optional_fixed",
+            "zone.change.destination_replacement",
+        )
+    if operation == "move_planeswalker_entry_loyalty_counter":
+        from ..rules.planeswalker_entry_loyalty_counter import DEPENDENCIES
+
+        return DEPENDENCIES
+    if operation == "reveal_top_split_hand_graveyard":
+        from ..rules.reveal_top_split_hand_graveyard import DEPENDENCIES
+
+        return DEPENDENCIES
+    if operation == "etb_look_top_keep_one_mill_rest":
+        from ..rules.etb_look_top_keep_one_mill_rest import DEPENDENCIES
+
+        return DEPENDENCIES
+    if operation == "etb_opponent_sacrifice_unless_pay":
+        return (
+            "choice.affected_player.fixed_sacrifice",
+            "effect.choice.optional_fixed_mana_payment",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement",
+        )
+    if operation in {"etb_hand_exile_until_ltb", "etb_hand_exile_until_ltb_return"}:
+        return (
+            "choice.target_hand.fixed_inspection_move",
+            "zone.exile.linked_ability_pair",
+            "zone.exile_until_source_departure.fixed",
+            "target.revalidate_resolution",
+            "trigger.effect.fixed_event",
+            "trigger.placement.apnap",
+            "trigger.event.normalized_zone_change",
+            "zone.change.destination_replacement",
+        )
+    if operation == "adjust_each_counter_kind_on_target":
+        from ..rules.etb_each_kind_counter_adjust import DEPENDENCIES
+
+        return DEPENDENCIES
+    if operation == "etb_sacrifice_unless_random_discard":
+        from ..rules.etb_sacrifice_unless_random_discard import DEPENDENCIES
+
+        return DEPENDENCIES
+    if operation == "reveal_hand_draw_per_match":
+        return (
+            "choice.target_hand.fixed_inspection_move",
+            "zone.draw.library_to_hand",
+            "target.revalidate_resolution",
+        )
+    if operation == "remove_ability_fragment":
+        return (
+            "damage.prevention.static_fixed",
+            "continuous.resolution.fixed_characteristics_until_end_of_turn",
+        )
+    if operation == "mana_activation_limit_eot_sacrifice":
+        return (
+            "mana.activated.fixed_output",
+            "trigger.delayed.fixed_object_action",
+            "permanent.sacrifice.fixed_source",
+        )
+    if operation == "each_player_draw_up_to_or_gain_life":
+        return (
+            "zone.draw.library_to_hand",
+            "life.change.effect",
+        )
+    if operation == "tap_any_number_creatures_gain_life":
+        return (
+            "permanent.tap.effect",
+            "life.change.effect",
+        )
+    if operation == "modify_pt_per_blocker_beyond_first_eot":
+        return (
+            "continuous.resolution.fixed_characteristics_until_end_of_turn",
+            "trigger.effect.fixed_event",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+        )
+    if operation == "etb_any_player_sac_land_top_library":
+        return (
+            "choice.affected_player.fixed_sacrifice",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement",
+        )
+    if operation == "upkeep_destroy_least_power_self_sac":
+        return (
+            "permanent.destroy.effect",
+            "permanent.destroy.fixed_set",
+            "permanent.destroy.regeneration_prohibition",
+            "trigger.effect.fixed_event",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement",
+        )
+    if operation == "exile_self_and_nonflying_attacker":
+        return (
+            "permanent.exile.effect",
+            "target.revalidate_resolution",
+            "zone.change.destination_replacement",
+        )
+    if operation == "put_self_counter_if_damaged_opponent_this_turn":
+        return (
+            "trigger.condition.fixed_public_state",
+            "trigger.effect.fixed_event",
+            "trigger.placement.apnap",
+            "counter.producer.fixed_effect",
+        )
+    if operation == "opponent_choose_lone_blocker":
+        return (
+            "continuous.resolution.declaration_rules_until_end_of_turn",
+            "combat.declaration.typed_components",
+            "target.revalidate_resolution",
+        )
+    if operation == "search_opp_lib_onto_bf":
+        return (
+            "library.search.fixed_to_battlefield",
+            "library.search.opponent_control_and_exile",
+            "library.shuffle.fixed_controller",
+            "target.revalidate_resolution",
+            "zone.change.destination_replacement",
+        )
+    if operation == "search_lib_any_number_exile":
+        return (
+            "library.search.fixed_counted",
+            "library.search.restriction.static",
+            "library.shuffle.fixed_controller",
+            "zone.change.destination_replacement",
+        )
+    if operation == "graveyard_upkeep_die_roll_return":
+        from ..rules.graveyard_upkeep_die_roll import BATTLEFIELD_DEPENDENCIES
+
+        return BATTLEFIELD_DEPENDENCIES
+    if operation == "corrupted_opponent_reanimate":
+        return (
+            "target.graveyard.corrupted_opponent_reanimate",
+            "target.set.one_per_player",
+            "target.revalidate_resolution",
+            "zone.reanimate.fixed_target",
+            "zone.change.destination_replacement",
+        )
+    if operation == "exile_dead_creature_and_investigate":
+        from ..rules.alone_combat_death_exile import DEPENDENCIES
+
+        return DEPENDENCIES
+    if operation in {"schedule_self_death_next_upkeep_return", "resolve_self_death_next_upkeep_return"}:
+        from ..rules.soulbond_death_return import DEPENDENCIES
+
+        return DEPENDENCIES
     if operation in {LINKED_EXILE_RETURN_OPERATION,LINKED_RETURN_OPERATION}:return (LINKED_EXILE_RETURN_CAPABILITY,)
     return ()
 
@@ -633,5 +798,17 @@ DOMAIN_EFFECT_HANDLERS = tuple(
     for operation, contract in effect_operation_contracts()
     # These bespoke handlers send only their bound commits through the domain sink.
     if operation not in {"bounce", "destroy", "mill", "create_compiled_emblem", "exchange_text_boxes_duration",
-                         "reverse_turn_order"}
+                         "reverse_turn_order",
+                         "etb_look_top_keep_one_mill_rest",
+                         "etb_opponent_sacrifice_unless_pay",
+                         "etb_hand_exile_until_ltb",
+                         "adjust_each_counter_kind_on_target",
+                         "etb_sacrifice_unless_random_discard",
+                         "each_player_draw_up_to_or_gain_life",
+                         "tap_any_number_creatures_gain_life",
+                         "etb_any_player_sac_land_top_library",
+                         "upkeep_destroy_least_power_self_sac",
+                         "opponent_choose_lone_blocker",
+                         "search_opp_lib_onto_bf",
+                         "search_lib_any_number_exile"}
 )

@@ -73,9 +73,19 @@ class SemanticChoiceCandidateQueryMixin:
         }
         inspected_hand_owner = (
             str(choice_effect.get("target") or "")
-            if choice_effect.get("op") == FIXED_HAND_INSPECTION_OPERATION
+            if choice_effect.get("op") in {FIXED_HAND_INSPECTION_OPERATION, "etb_hand_exile_until_ltb"}
             else ""
         )
+        if (
+            inspected_hand_owner not in self.active_seats
+            and choice_effect.get("op") == "etb_hand_exile_until_ltb"
+            and stack_item is not None
+            and getattr(stack_item, "controller", None) == actor
+            and getattr(stack_item, "targets", ())
+        ):
+            candidate = str(stack_item.targets[0])
+            if candidate in self.active_seats:
+                inspected_hand_owner = candidate
         if inspected_hand_owner not in self.active_seats:
             inspected_hand_owner = damaged_player_hand_inspection_owner(
                 self, item=stack_item, actor=actor, effect=choice_effect,

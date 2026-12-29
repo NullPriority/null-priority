@@ -294,7 +294,7 @@
       "mechanic_id": "vanishing"
     }
   ],
-  "capability_count": 4475,
+  "capability_count": 4488,
   "effective_date": "2026-11-06",
   "format": "sharded-v1",
   "profiles": [
@@ -307,39 +307,39 @@
   "shard_count": 5,
   "shards": [
     {
-      "count": 895,
+      "count": 898,
       "first_id": "ability.grant.attack_double_source_counter_power_draw",
-      "last_id": "continuous.characteristics.query_power_toughness_definition",
+      "last_id": "continuous.characteristics.self_chosen_creature_type_addition",
       "path": "capability-registry-shards/shard-00.json",
-      "sha256": "c1a990742d3a9745f079864c64bd5726d878c11ec0fffa714c97f02f13efa02f"
+      "sha256": "e1182391163b03cca32dcb88561213fab97abccfcb684dd997cdc3a3d38db7bb"
     },
     {
-      "count": 895,
-      "first_id": "continuous.characteristics.self_chosen_creature_type_addition",
-      "last_id": "permanent.destroy.chosen_creature_type_set",
+      "count": 898,
+      "first_id": "continuous.characteristics.station_symbols",
+      "last_id": "permanent.destroy.combat_damaged_controller_mana_value",
       "path": "capability-registry-shards/shard-01.json",
-      "sha256": "16117d3bc46ece3a5446940d1395b32ed2fe94327f418c29ec215a9f14d51ec8"
+      "sha256": "e109b04240e518bbba9dfbfbbbbbbfd4d87236f675e298de6b8a16626bc09767"
     },
     {
-      "count": 895,
-      "first_id": "permanent.destroy.chosen_type_set",
-      "last_id": "spell.up_to_x_targets_counter_flying_draw",
+      "count": 898,
+      "first_id": "permanent.destroy.committed_zombie_return",
+      "last_id": "spell.villainous_choice.great_intelligences_plan",
       "path": "capability-registry-shards/shard-02.json",
-      "sha256": "3aa57ef4d73abb68844a6b1a3c58263e80c356ca9dc9246325903fa37e0959ca"
+      "sha256": "691c220e07a396103099980fad445c8d2679db08cfe8c0e34cab53295fab793d"
     },
     {
-      "count": 895,
-      "first_id": "spell.vengeful_rebirth.regrowth_damage_self_exile",
-      "last_id": "trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens",
+      "count": 897,
+      "first_id": "spell.villainous_choice.hunted_by_the_family",
+      "last_id": "trigger.etb.sentry_bot_energy_per_attacker",
       "path": "capability-registry-shards/shard-03.json",
-      "sha256": "ec5fa9f7400d3f8abed10a143e2d8ab9dfacb305ced8dc95eac8c7f3244bea48"
+      "sha256": "7211e657a797c9741b46f4dfa870505761d4275ff9abb75f43be0f4c935bb72e"
     },
     {
-      "count": 895,
-      "first_id": "trigger.etb.secret_opponent_reveal_exile_attacker",
+      "count": 897,
+      "first_id": "trigger.etb.splinter_leo_choose_one_or_both_distinct_players",
       "last_id": "zone.turn_history.permanent_death",
       "path": "capability-registry-shards/shard-04.json",
-      "sha256": "7467c628e029021a9704df6493835cd0f33854db5102476a49bcc2b09d15fc94"
+      "sha256": "ff45153101fde946d75f28b6a18c20f74193bdd4467f8b27c41789072611af4a"
     }
   ],
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829"

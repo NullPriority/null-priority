@@ -37442,6 +37442,89 @@
     {
       "applicability": {
         "exclusions": [
+          "second or later face-down casts this turn",
+          "face-up spells",
+          "prior casts before source entered battlefield",
+          "colored mana reduction"
+        ],
+        "inputs": [
+          "actor per-turn face-down creature cast counter",
+          "spell face-down status and creature type",
+          "generic reduction amount"
+        ],
+        "outputs": [
+          "reduced total generic mana cost for first qualifying cast per turn only"
+        ],
+        "summary": "Static cost modifier reducing the generic mana cost of the first face-down creature spell you cast each turn (morph, megamorph, disguise), flooring at zero."
+      },
+      "blockers": [],
+      "dependencies": [
+        "casting.cost.modifier.fixed_query",
+        "casting.cost.static_face_down_creature_reduction"
+      ],
+      "dependency_fail_closed_rationale": "Requires fixed-query casting cost modifier and static face-down creature reduction authorities.",
+      "dependency_fail_closed_status": "passed",
+      "id": "casting.cost.first_face_down_creature_reduction",
+      "implementation_components": [
+        "quorune.compiler.first_face_down_cast_discount_templates.parse_first_face_down_cast_discount",
+        "quorune.compiler.first_face_down_cast_discount_templates.first_face_down_cast_discount_template",
+        "quorune.compiler.first_face_down_cast_discount_templates.compile_first_face_down_cast_discount_nodes",
+        "quorune.rules.first_face_down_cast_discount.build_first_face_down_cast_discount_descriptor",
+        "quorune.rules.first_face_down_cast_discount.validate_first_face_down_cast_discount_descriptor",
+        "quorune.rules.first_face_down_cast_discount.face_down_creature_spells_cast_this_turn",
+        "quorune.rules.first_face_down_cast_discount.record_face_down_creature_spell_cast",
+        "quorune.rules.first_face_down_cast_discount.active_first_face_down_cast_discounts"
+      ],
+      "implementation_mutation_rationale": "Descriptor, handler, program mutations, and corrupted turn counters fail closed.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_first_face_down_cast_discount.FirstFaceDownCastDiscountEngineTests.test_turn_reset_multiplayer_isolation_and_source_invalidation"
+      ],
+      "multiplayer_tests": [
+        "tests.test_first_face_down_cast_discount.FirstFaceDownCastDiscountEngineTests.test_turn_reset_multiplayer_isolation_and_source_invalidation"
+      ],
+      "negative_tests": [
+        "tests.test_first_face_down_cast_discount.FirstFaceDownCastDiscountUnitTests.test_compile_nodes_respects_capability_registry",
+        "tests.test_first_face_down_cast_discount.FirstFaceDownCastDiscountUnitTests.test_corrupted_turn_counter_fails_closed",
+        "tests.test_first_face_down_cast_discount.FirstFaceDownCastDiscountEngineTests.test_second_cast_blocked_face_up_ignored_and_prior_cast_before_entry_blocks"
+      ],
+      "official_rules": [
+        "601.2f",
+        "702.168a",
+        "702.37a",
+        "708.2",
+        "708.4"
+      ],
+      "positive_tests": [
+        "tests.test_first_face_down_cast_discount.FirstFaceDownCastDiscountUnitTests.test_template_parses_general_generic_amounts_and_rejects_near_misses",
+        "tests.test_first_face_down_cast_discount.FirstFaceDownCastDiscountUnitTests.test_oracle_db_text_matches_template_first_face_down_cast_discount",
+        "tests.test_first_face_down_cast_discount.FirstFaceDownCastDiscountEngineTests.test_first_discount_applies_to_morph_megamorph_disguise_and_floors_at_zero"
+      ],
+      "privacy_tests": [
+        "tests.test_first_face_down_cast_discount.FirstFaceDownCastDiscountEngineTests.test_privacy_rollback_hash_and_replay_load"
+      ],
+      "replay_tests": [
+        "tests.test_first_face_down_cast_discount.FirstFaceDownCastDiscountEngineTests.test_privacy_rollback_hash_and_replay_load"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "tapped or absent provider",
           "early increase before reductions",
           "changed printed mana value",
@@ -38737,6 +38820,88 @@
       ],
       "replay_tests": [
         "test_actual_heroic_return_prices_only_current_attacks_at_its_caster"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "non-creature permanents",
+          "non-creature subtypes",
+          "phased-out permanents",
+          "opponent creatures",
+          "colored mana costs"
+        ],
+        "inputs": [
+          "controlled phased-in battlefield creatures and their creature subtypes",
+          "optional cap",
+          "spell mana cost"
+        ],
+        "outputs": [
+          "generic mana cost reduction floored at zero colored pips unaffected"
+        ],
+        "summary": "Self cost reduction reducing generic mana cost by 1 for each distinct creature type among controlled phased-in battlefield creatures, with optional cap and colored-mana floor."
+      },
+      "blockers": [],
+      "dependencies": [
+        "casting.cost.self_public_reduction"
+      ],
+      "dependency_fail_closed_rationale": "Builds on canonical self public casting cost reduction authority.",
+      "dependency_fail_closed_status": "passed",
+      "id": "casting.cost.self_creature_type_reduction",
+      "implementation_components": [
+        "quorune.compiler.creature_type_cost_reduction_templates.parse_creature_type_cost_reduction",
+        "quorune.compiler.creature_type_cost_reduction_templates.creature_type_cost_reduction_template",
+        "quorune.compiler.creature_type_cost_reduction_templates.compile_creature_type_cost_reduction_nodes",
+        "quorune.rules.creature_type_cost_reduction.build_creature_type_cost_reduction_descriptor",
+        "quorune.rules.creature_type_cost_reduction.validate_creature_type_cost_reduction_descriptor",
+        "quorune.rules.creature_type_cost_reduction.distinct_controlled_creature_types",
+        "quorune.rules.creature_type_cost_reduction.evaluate_creature_type_cost_reduction",
+        "quorune.rules.creature_type_cost_reduction.apply_creature_type_cost_reductions"
+      ],
+      "implementation_mutation_rationale": "Spec, descriptor, handler, and program mutations fail closed; capability registry gate enforced during compilation.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_creature_type_cost_reduction.CreatureTypeCostReductionEngineTests.test_distinct_counting_cap_and_colored_mana_floor_creature_type_cost_reduction"
+      ],
+      "multiplayer_tests": [
+        "tests.test_creature_type_cost_reduction.CreatureTypeCostReductionEngineTests.test_noncreatures_noncreature_subtypes_phasing_and_multiplayer_creature_type_cost_reduction"
+      ],
+      "negative_tests": [
+        "tests.test_creature_type_cost_reduction.CreatureTypeCostReductionUnitTests.test_compile_nodes_respects_capability_registry_creature_type_cost_reduction",
+        "tests.test_creature_type_cost_reduction.CreatureTypeCostReductionEngineTests.test_noncreatures_noncreature_subtypes_phasing_and_multiplayer_creature_type_cost_reduction"
+      ],
+      "official_rules": [
+        "205.3m",
+        "601.2f",
+        "601.2h",
+        "702.26b",
+        "702.73a"
+      ],
+      "positive_tests": [
+        "tests.test_creature_type_cost_reduction.CreatureTypeCostReductionUnitTests.test_template_parses_capped_and_uncapped_and_rejects_near_misses_creature_type_cost_reduction",
+        "tests.test_creature_type_cost_reduction.CreatureTypeCostReductionUnitTests.test_oracle_db_text_matches_template_creature_type_cost_reduction",
+        "tests.test_creature_type_cost_reduction.CreatureTypeCostReductionEngineTests.test_distinct_counting_cap_and_colored_mana_floor_creature_type_cost_reduction"
+      ],
+      "privacy_tests": [
+        "tests.test_creature_type_cost_reduction.CreatureTypeCostReductionEngineTests.test_privacy_rollback_hash_and_replay_load_creature_type_cost_reduction"
+      ],
+      "replay_tests": [
+        "tests.test_creature_type_cost_reduction.CreatureTypeCostReductionEngineTests.test_privacy_rollback_hash_and_replay_load_creature_type_cost_reduction"
       ],
       "required_evidence": [
         "positive",
@@ -82647,6 +82812,92 @@
         "commander_review"
       ],
       "version": 10
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Other recipients, subtype replacement, other zones, duplicate or unlinked choices, and unrepresented printed siblings"
+        ],
+        "inputs": [
+          "an intact same-face plain entry choice and exact self subtype addition",
+          "entering creature and its prospective current creature types",
+          "retained canonical subtype and current source incarnation"
+        ],
+        "outputs": [
+          "one controller-authorized designation through ordinary replacement processing",
+          "prospective creature subtype for subsequent entry replacements",
+          "one additive live subtype while the source applies and exact saved replay"
+        ],
+        "summary": "One linked creature-type entry designation adds the selected subtype to the prospective source creature, then applies the same retained subtype to that live source incarnation in layer four."
+      },
+      "blockers": [],
+      "dependencies": [
+        "zone.entry.public_designation"
+      ],
+      "dependency_fail_closed_rationale": "Both exact descriptors require the independent self subtype capability. Without a linked, complete source the old entry guard remains.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.characteristics.self_chosen_creature_type_addition",
+      "implementation_components": [
+        "quorune.compiler.entry_designation_templates._compose_self_chosen_subtype_entry",
+        "quorune.semantic_runtime.cross_zone_type_additions.SelfChosenCreatureSubtypeHandler",
+        "quorune.semantic_runtime.entry_designations.SelfChosenSubtypeEntryHandler",
+        "quorune.replacement.application._apply_sequence_operation",
+        "quorune.card_programs.reviewed_overlay.shadowed_reviewed_self_chosen_subtype_keys"
+      ],
+      "implementation_mutation_rationale": "Explicit omission and genuine withdrawal restore unsupported entry authority for both originals, while the ordinary Warrior result retains its original owner.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce",
+        "test_paid_throne_retains_printed_type_and_its_independent_trigger_envelope"
+      ],
+      "multiplayer_tests": [
+        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce",
+        "test_paid_throne_retains_printed_type_and_its_independent_trigger_envelope"
+      ],
+      "negative_tests": [
+        "test_unrepresented_sibling_and_unlinked_or_duplicate_choices_still_fail_closed",
+        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce"
+      ],
+      "official_rules": [
+        "205.1b",
+        "205.3d",
+        "205.3m",
+        "400.7",
+        "607.2d",
+        "611.3b",
+        "613.1d",
+        "614.12",
+        "614.12a",
+        "616.1"
+      ],
+      "positive_tests": [
+        "test_both_originals_bind_the_exact_prospective_and_live_type_owners",
+        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce",
+        "test_paid_throne_retains_printed_type_and_its_independent_trigger_envelope"
+      ],
+      "privacy_tests": [
+        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce",
+        "test_paid_throne_retains_printed_type_and_its_independent_trigger_envelope"
+      ],
+      "replay_tests": [
+        "test_paid_automaton_adds_before_an_external_warrior_counter_and_rechooses_after_bounce",
+        "test_paid_throne_retains_printed_type_and_its_independent_trigger_envelope"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
     }
   ]
 }

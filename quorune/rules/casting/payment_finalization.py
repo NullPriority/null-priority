@@ -149,8 +149,39 @@ def _finalize_option_payment(host,seat,card,option,program,mandatory_costs,mecha
     selected_cards = conspire_payment_cards(host, seat, card, option, selected_cards)
     if selected_cards is None:
         return None
+    from ..tap_creatures_flash_cost import (
+        TAP_FLASH_CHOICE_FIELD,
+        TapPermanentsFlashError,
+        finalize_tap_permanents_flash_selection,
+        has_tap_permanents_flash_option,
+        validate_tap_permanents_flash_payment,
+    )
+    tap_flash_cards: tuple[Any, ...] = ()
+    if has_tap_permanents_flash_option(option):
+        finalized_tap = finalize_tap_permanents_flash_selection(
+            host, seat, card, option, response, hint=hint,
+        )
+        if finalized_tap is None:
+            return None
+        try:
+            tap_flash_cards = validate_tap_permanents_flash_payment(
+                host, seat, card, finalized_tap,
+            )
+        except TapPermanentsFlashError:
+            return None
+        reserved_ids = {payment_card.object_id for payment_card in selected_cards}
+        if any(flash_card.object_id in reserved_ids for flash_card in tap_flash_cards):
+            return None
+        option = finalized_tap
+        tap_choice_entry = (option.get("choice_schema") or {}).get(TAP_FLASH_CHOICE_FIELD)
+        if isinstance(tap_choice_entry, Mapping):
+            choice_schema[TAP_FLASH_CHOICE_FIELD] = dict(tap_choice_entry)
     from .assist_costs import ASSIST_OPTION_FIELD, select_assist_cost
-    excluded = {payment_card.object_id for payment_card in selected_cards} | hand_credit_reserved_ids(option)
+    excluded = (
+        {payment_card.object_id for payment_card in selected_cards}
+        | {flash_card.object_id for flash_card in tap_flash_cards}
+        | hand_credit_reserved_ids(option)
+    )
     if option.get(ASSIST_OPTION_FIELD) == 1:
         if not select_assist_cost(host, seat, option, response, card=card, hint=hint, choice_schema=choice_schema,
                                   spend_context=spend_context, exclude_sources=excluded):
@@ -199,7 +230,7 @@ def _finalize_option_payment(host,seat,card,option,program,mandatory_costs,mecha
             mechanics,
             spend_context=spend_context,
             minimum=minimum_x,
-            reserved_cards=reserved_cards,
+            reserved_cards=(*reserved_cards, *tap_flash_cards),
             targeted_cost=target_cost_for_x_preview(option),
             generic_credit=option.get(HAND_CREDIT_AMOUNT, 0) + harmonize_generic_reduction(option),
             reserved_credit_sources=hand_credit_reserved_ids(option),
@@ -221,7 +252,9 @@ def _finalize_option_payment(host,seat,card,option,program,mandatory_costs,mecha
         hint=hint,
         choice_schema=choice_schema,
         spend_context=spend_context,
-        exclude_sources={payment_card.object_id for payment_card in selected_cards},
+        exclude_sources={
+            payment_card.object_id for payment_card in (*selected_cards, *tap_flash_cards)
+        },
     ):
         return None
     if not finalize_emerge_selection(host, seat, card, option, response, choice_schema, hint=hint):

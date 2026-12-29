@@ -3,163 +3,6 @@
     {
       "applicability": {
         "exclusions": [
-          "other card types",
-          "target announcements",
-          "exile effects"
-        ],
-        "inputs": [
-          "the resolving controller's chosen represented permanent type"
-        ],
-        "outputs": [
-          "one current battlefield query and simultaneous destruction"
-        ],
-        "summary": "Choose artifact or enchantment during resolution and destroy all matching current permanents through the ordinary simultaneous destruction owner."
-      },
-      "blockers": [],
-      "dependencies": [
-        "permanent.destroy.fixed_set"
-      ],
-      "dependency_fail_closed_rationale": "The compiler and stored payload validator require the complete typed choice and result.",
-      "dependency_fail_closed_status": "passed",
-      "id": "permanent.destroy.chosen_type_set",
-      "implementation_components": [
-        "quorune.rules.permanent_resolution_choices.permanent_type_destruction_choice",
-        "quorune.rules.permanent_resolution_choices.permanent_type_destruction_result",
-        "quorune.semantic_choices.scalar.ChooseOptionHandler"
-      ],
-      "implementation_mutation_rationale": "Using the artifact filter for the second actual choice leaves the selected enchantment in play.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_repeated_type_choices_use_separate_destructions_and_keep_indestructible"
-      ],
-      "multiplayer_tests": [
-        "test_repeated_type_choices_use_separate_destructions_and_keep_indestructible"
-      ],
-      "negative_tests": [
-        "test_original_and_separate_choices_have_exact_owned_shapes",
-        "test_repeated_type_choices_use_separate_destructions_and_keep_indestructible"
-      ],
-      "official_rules": [
-        "205.2a",
-        "608.2c",
-        "608.2d",
-        "701.8a"
-      ],
-      "positive_tests": [
-        "test_original_and_separate_choices_have_exact_owned_shapes",
-        "test_repeated_type_choices_use_separate_destructions_and_keep_indestructible"
-      ],
-      "privacy_tests": [],
-      "replay_tests": [
-        "test_repeated_type_choices_use_separate_destructions_and_keep_indestructible"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Noncombat, prevented or permanent damage, other source incarnations, and mismatched current control or mana value"
-        ],
-        "inputs": [
-          "The original source incarnation and announced mana X",
-          "Committed positive combat damage to players from this turn",
-          "Current permanent controllers, types and mana values"
-        ],
-        "outputs": [
-          "One canonical simultaneous untargeted destruction set",
-          "Ordinary replacement choices for its controllers"
-        ],
-        "summary": "A once-per-turn X activation destroys one untargeted set of exact-value nonland permanents using committed combat damage to players by the original source incarnation."
-      },
-      "blockers": [],
-      "dependencies": [
-        "activation.mana_cost.announced_x",
-        "activation.usage.once_per_turn",
-        "condition.history.fixed_public_query",
-        "permanent.destroy.fixed_set",
-        "quantity_expression.declared_effect_amount",
-        "state_query.permanent.mana_value_filter"
-      ],
-      "dependency_fail_closed_rationale": "The typed binders require the exact unrestricted-timing once-per-turn X activation, the original unbound set and its committed resolving context.",
-      "dependency_fail_closed_status": "passed",
-      "id": "permanent.destroy.combat_damaged_controller_mana_value",
-      "implementation_components": [
-        "quorune.compiler.mana_value_destruction.combat_damaged_controller_destruction_template",
-        "quorune.damage_turn_history.players_dealt_combat_damage_by_this_turn",
-        "quorune.rules.qualified_destruction.bind_combat_damaged_controller_destruction",
-        "quorune.rules.qualified_destruction.combat_damaged_controller_destruction_runtime_dependencies",
-        "quorune.affected_permanents.select_affected_permanents"
-      ],
-      "implementation_mutation_rationale": "Withdrawing the bounded compiler restores the original activated residual.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_hellkite_unites_combat_steps_and_players_for_one_x_zero_destruction",
-        "test_hellkite_original_ability_survives_a_blink_and_uses_current_controller_at_x_two",
-        "test_hellkite_allows_an_empty_activation_and_excludes_prevented_and_noncombat_damage"
-      ],
-      "multiplayer_tests": [
-        "test_hellkite_unites_combat_steps_and_players_for_one_x_zero_destruction"
-      ],
-      "negative_tests": [
-        "test_hellkite_allows_an_empty_activation_and_excludes_prevented_and_noncombat_damage",
-        "test_combat_damaged_set_requires_unbound_original_activation_and_exact_wire_shape"
-      ],
-      "official_rules": [
-        "113.7a",
-        "120.2a",
-        "202.3",
-        "202.3e",
-        "400.7",
-        "602.2",
-        "608.2c",
-        "608.2h",
-        "701.8"
-      ],
-      "positive_tests": [
-        "test_hellkite_unites_combat_steps_and_players_for_one_x_zero_destruction",
-        "test_hellkite_original_ability_survives_a_blink_and_uses_current_controller_at_x_two",
-        "test_hellkite_allows_an_empty_activation_and_excludes_prevented_and_noncombat_damage"
-      ],
-      "privacy_tests": [
-        "test_hellkite_unites_combat_steps_and_players_for_one_x_zero_destruction"
-      ],
-      "replay_tests": [
-        "test_hellkite_unites_combat_steps_and_players_for_one_x_zero_destruction",
-        "test_hellkite_original_ability_survives_a_blink_and_uses_current_controller_at_x_two",
-        "test_hellkite_allows_an_empty_activation_and_excludes_prevented_and_noncombat_damage"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
           "Targeted returns",
           "Earlier graveyard cards",
           "Tokens"
@@ -17186,6 +17029,93 @@
         "interaction",
         "multiplayer",
         "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "failing intervening-if condition skips die roll",
+          "untrusted programs or tampered spec fields",
+          "malformed die sizes or unsupported wordings"
+        ],
+        "inputs": [
+          "owner upkeep intervening-if graveyard condition",
+          "die size and hit threshold",
+          "destination zone (hand or battlefield tapped/untapped)"
+        ],
+        "outputs": [
+          "die-roll pause/result binding and self-return zone move on hit, or no-op on miss"
+        ],
+        "summary": "At the beginning of your upkeep, if this card is in your graveyard, roll a die and return this card from your graveyard to hand or battlefield (optionally tapped) on a hit."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.condition.fixed_public_state",
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap",
+        "zone.change.destination_replacement",
+        "zone.return.triggered_self_graveyard_battlefield",
+        "zone.return.triggered_self_graveyard_hand",
+        "zone.self_move.activated"
+      ],
+      "dependency_fail_closed_rationale": "Requires fixed public-state trigger condition, fixed event trigger effect, APNAP placement, destination replacement, and self graveyard return authorities.",
+      "dependency_fail_closed_status": "passed",
+      "id": "random.die.graveyard_upkeep_self_return",
+      "implementation_components": [
+        "quorune.compiler.graveyard_upkeep_die_roll_templates.parse_die_sides_phrase",
+        "quorune.compiler.graveyard_upkeep_die_roll_templates.graveyard_upkeep_die_roll_template",
+        "quorune.compiler.graveyard_upkeep_die_roll_templates.graveyard_upkeep_die_roll_node",
+        "quorune.rules.graveyard_upkeep_die_roll.graveyard_upkeep_die_roll_condition",
+        "quorune.rules.graveyard_upkeep_die_roll.graveyard_upkeep_die_roll_effect",
+        "quorune.rules.graveyard_upkeep_die_roll.graveyard_upkeep_die_roll_dependencies",
+        "quorune.rules.graveyard_upkeep_die_roll.graveyard_upkeep_die_roll_declared",
+        "quorune.rules.graveyard_upkeep_die_roll.graveyard_upkeep_die_roll_runtime_dependencies"
+      ],
+      "implementation_mutation_rationale": "Spec codec, tampered-field rejection, exact dependency envelope, and untrusted-program rejection fail closed.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_graveyard_upkeep_die_roll.GraveyardUpkeepDieRollCompilerTests.test_node_builder_emits_owner_upkeep_intervening_if_node_gy_upkeep_die_roll",
+        "tests.test_graveyard_upkeep_die_roll.GraveyardUpkeepDieRollOwnerTests.test_runtime_dependencies_require_exact_envelope_and_admission_gy_upkeep_die_roll",
+        "tests.test_graveyard_upkeep_die_roll.GraveyardUpkeepDieRollOwnerTests.test_bind_skips_die_roll_when_intervening_if_fails_gy_upkeep_die_roll"
+      ],
+      "multiplayer_tests": [],
+      "negative_tests": [
+        "tests.test_graveyard_upkeep_die_roll.GraveyardUpkeepDieRollCompilerTests.test_template_rejects_malformed_or_unsupported_wordings_gy_upkeep_die_roll",
+        "tests.test_graveyard_upkeep_die_roll.GraveyardUpkeepDieRollOwnerTests.test_bind_propagates_die_pause_and_rejects_untrusted_program_gy_upkeep_die_roll"
+      ],
+      "official_rules": [
+        "109.5",
+        "113.6m",
+        "400.3",
+        "400.7",
+        "603.3a",
+        "603.4",
+        "608.2c",
+        "706.1",
+        "706.2",
+        "706.4"
+      ],
+      "positive_tests": [
+        "tests.test_graveyard_upkeep_die_roll.GraveyardUpkeepDieRollCompilerTests.test_exact_template_matches_and_parses_die_sizes_gy_upkeep_die_roll",
+        "tests.test_graveyard_upkeep_die_roll.GraveyardUpkeepDieRollCompilerTests.test_template_supports_self_labels_hand_and_tapped_variants_gy_upkeep_die_roll",
+        "tests.test_graveyard_upkeep_die_roll.GraveyardUpkeepDieRollOwnerTests.test_bind_returns_self_move_on_hit_and_none_on_miss_gy_upkeep_die_roll"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "tests.test_graveyard_upkeep_die_roll.GraveyardUpkeepDieRollReplayTests.test_replay_roundtrip_graveyard_upkeep_die_roll"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
         "replay"
       ],
       "status": "trusted",
@@ -71986,6 +71916,282 @@
       "replay_tests": [
         "test_p2_wire_sa_36_all_cards_exact_with_caps",
         "test_p2_wire_sa_36_ruling_run_the_play_targets_and_draw"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for spell.vengeful_rebirth.regrowth_damage_self_exile"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for spell.vengeful_rebirth.regrowth_damage_self_exile"
+        ],
+        "summary": "Stage B verified capability spell.vengeful_rebirth.regrowth_damage_self_exile (p2_sb_181)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_181.TestP2Sb181.test_vengeful_rebirth_nonland_damage_and_self_exile_p2_sb_181.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.vengeful_rebirth.regrowth_damage_self_exile",
+      "implementation_components": [
+        "quorune.semantic_runtime.damage_removal_03_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_181.TestP2Sb181.test_vengeful_rebirth_land_no_damage_and_player_damage_p2_sb_181.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_vengeful_rebirth_land_no_damage_and_player_damage_p2_sb_181",
+        "test_vengeful_rebirth_nonland_damage_and_self_exile_p2_sb_181"
+      ],
+      "multiplayer_tests": [
+        "test_vengeful_rebirth_land_no_damage_and_player_damage_p2_sb_181"
+      ],
+      "negative_tests": [
+        "test_vengeful_rebirth_nonland_damage_and_self_exile_p2_sb_181"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_vengeful_rebirth_land_no_damage_and_player_damage_p2_sb_181"
+      ],
+      "privacy_tests": [
+        "test_vengeful_rebirth_land_no_damage_and_player_damage_p2_sb_181"
+      ],
+      "replay_tests": [
+        "test_vengeful_rebirth_land_no_damage_and_player_damage_p2_sb_181"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for spell.vigor_mortis.reanimate_creature_green_plus_one_counter"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for spell.vigor_mortis.reanimate_creature_green_plus_one_counter"
+        ],
+        "summary": "Stage B verified capability spell.vigor_mortis.reanimate_creature_green_plus_one_counter (p2_sb_339)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_339.TestP2Sb339.test_vigor_mortis_with_green_adds_counter_p2_sb_339.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.vigor_mortis.reanimate_creature_green_plus_one_counter",
+      "implementation_components": [
+        "quorune.semantic_runtime.combat_triggers_vigor_agrus_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_339.TestP2Sb339.test_vigor_mortis_fizzles_when_target_not_in_graveyard_p2_sb_339.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_vigor_mortis_fizzles_when_target_not_in_graveyard_p2_sb_339",
+        "test_vigor_mortis_with_green_adds_counter_p2_sb_339",
+        "test_vigor_mortis_without_green_p2_sb_339"
+      ],
+      "multiplayer_tests": [
+        "test_vigor_mortis_fizzles_when_target_not_in_graveyard_p2_sb_339"
+      ],
+      "negative_tests": [
+        "test_vigor_mortis_with_green_adds_counter_p2_sb_339"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_vigor_mortis_fizzles_when_target_not_in_graveyard_p2_sb_339"
+      ],
+      "privacy_tests": [
+        "test_vigor_mortis_fizzles_when_target_not_in_graveyard_p2_sb_339"
+      ],
+      "replay_tests": [
+        "test_vigor_mortis_fizzles_when_target_not_in_graveyard_p2_sb_339"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "departed opponents"
+        ],
+        "inputs": [
+          "active opponents in APNAP order"
+        ],
+        "outputs": [
+          "exiled cards per choice, optional free cast from exile by spell controller, or noncombat damage equal to total mana value of exiled top cards"
+        ],
+        "summary": "Sorcery where each opponent in APNAP order faces a villainous choice, performing the entire chosen option before the next opponent chooses: exile until nonland (controller may cast free) or exile top four and take damage equal to total mana value."
+      },
+      "blockers": [],
+      "dependencies": [
+        "damage.amount.positive",
+        "damage.result.player_life",
+        "zone.change.destination_replacement"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_28.P2Sb28EnsnaredByTheMaraTests.test_option_a_decline_and_all_land_library.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.villainous_choice.ensnared_by_the_mara",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_13",
+        "quorune.semantic_runtime.damage_removal_01_runtime.EnsnaredMaraExileUntilNonlandIntent",
+        "quorune.semantic_runtime.damage_removal_01_runtime.EnsnaredMaraExileTopDamageIntent",
+        "quorune.semantic_runtime.damage_removal_01_runtime.EnsnaredMaraFreeCastIntent",
+        "quorune.semantic_choices.damage_removal_05_choices.EnsnaredMaraVillainousChoiceHandler",
+        "quorune.semantic_choices.damage_removal_05_choices.EnsnaredMaraCastChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_28.P2Sb28EnsnaredByTheMaraTests.test_option_a_exile_until_nonland_and_free_cast_vs_option_b_damage_in_apnap.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_option_a_exile_until_nonland_and_free_cast_vs_option_b_damage_in_apnap"
+      ],
+      "multiplayer_tests": [
+        "test_option_a_exile_until_nonland_and_free_cast_vs_option_b_damage_in_apnap"
+      ],
+      "negative_tests": [
+        "test_option_a_decline_and_all_land_library"
+      ],
+      "official_rules": [
+        "202.3e",
+        "400.7j",
+        "608.2g",
+        "701.55a",
+        "701.55b",
+        "701.55c"
+      ],
+      "positive_tests": [
+        "test_option_a_exile_until_nonland_and_free_cast_vs_option_b_damage_in_apnap"
+      ],
+      "privacy_tests": [
+        "test_option_a_exile_until_nonland_and_free_cast_vs_option_b_damage_in_apnap"
+      ],
+      "replay_tests": [
+        "test_option_b_deterministic_replay_hash"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "fizzles if target opponent is illegal at resolution"
+        ],
+        "inputs": [
+          "one target opponent"
+        ],
+        "outputs": [
+          "controller draws three cards, then either opponent discards up to three cards or controller casts a spell from hand for free"
+        ],
+        "summary": "Targeted sorcery that draws three cards, then target opponent faces a villainous choice: discard three cards (actor-private) or controller may cast a spell from hand without paying its mana cost (actor-private)."
+      },
+      "blockers": [],
+      "dependencies": [
+        "zone.draw.library_to_hand",
+        "choice.affected_player.fixed_discard",
+        "casting.resolution.fixed_bounded_hand",
+        "target.revalidate_resolution"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_28.P2Sb28GreatIntelligencesPlanTests.test_option_a_auto_discards_when_hand_at_most_three.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.villainous_choice.great_intelligences_plan",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_13",
+        "quorune.semantic_runtime.damage_removal_01_runtime.GreatIntelligenceDiscardIntent",
+        "quorune.semantic_runtime.damage_removal_01_runtime.GreatIntelligenceFreeCastIntent",
+        "quorune.semantic_choices.damage_removal_05_choices.GreatIntelligenceVillainousChoiceHandler",
+        "quorune.semantic_choices.damage_removal_05_choices.GreatIntelligenceDiscardChoiceHandler",
+        "quorune.semantic_choices.damage_removal_05_choices.GreatIntelligenceHandCastChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_28.P2Sb28GreatIntelligencesPlanTests.test_draw_three_then_opponent_discards_three_private.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_option_b_free_hand_cast_private_and_decline"
+      ],
+      "multiplayer_tests": [
+        "test_draw_three_then_opponent_discards_three_private"
+      ],
+      "negative_tests": [
+        "test_option_a_auto_discards_when_hand_at_most_three",
+        "test_fizzles_when_target_opponent_leaves_before_resolution"
+      ],
+      "official_rules": [
+        "608.2b",
+        "608.2g",
+        "701.8",
+        "701.55a",
+        "701.55b"
+      ],
+      "positive_tests": [
+        "test_draw_three_then_opponent_discards_three_private",
+        "test_option_b_free_hand_cast_private_and_decline"
+      ],
+      "privacy_tests": [
+        "test_draw_three_then_opponent_discards_three_private",
+        "test_option_b_free_hand_cast_private_and_decline"
+      ],
+      "replay_tests": [
+        "test_draw_three_then_opponent_discards_three_private"
       ],
       "required_evidence": [
         "positive",

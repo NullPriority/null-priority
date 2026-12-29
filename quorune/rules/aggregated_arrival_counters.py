@@ -128,6 +128,18 @@ def capture_trigger_aggregation_context(stack_context, program, source, event, c
                 stack_context.update(declared_attack_counter_context(program, source, context))
             except (ValueError, TypeError) as exc:
                 raise GameRuleError(str(exc)) from exc
+        if event == "combat.player_attacked":
+            from .opponent_attack_treasure_trigger import opponent_attack_treasure_aggregation_scope
+            try:
+                aggregation_scope = opponent_attack_treasure_aggregation_scope(program, context)
+            except (ValueError, TypeError) as exc:
+                raise GameRuleError(str(exc)) from exc
+        if event == "permanent.enter":
+            from .unplayed_opponent_land_entry import unplayed_opponent_land_entry_aggregation_scope
+            try:
+                aggregation_scope = unplayed_opponent_land_entry_aggregation_scope(program, context)
+            except (ValueError, TypeError) as exc:
+                raise GameRuleError(str(exc)) from exc
         stack_context["one_or_more_aggregation_id"] = hashlib.sha256(
             stable_json(
                 {

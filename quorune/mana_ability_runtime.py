@@ -219,6 +219,9 @@ def mana_modes_for_ability(
         return ()
     if doubles_unspent_mana(ability):
         return (ManaMode(normalize_mana_bundle(None), double_unspent=True),)
+    from .rules.mana_activation_limit_eot_sacrifice import mana_activation_limit_eot_sacrifice_spec
+    if (limit_spec := mana_activation_limit_eot_sacrifice_spec(host, source, ability)) is not None:
+        return (ManaMode(normalize_mana_bundle({limit_spec["mana_color"]: 1})),)
 
     from .artifact_hand_mana_model import is_artifact_hand_mana
     if is_artifact_hand_mana(ability):

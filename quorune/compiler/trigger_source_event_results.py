@@ -263,6 +263,11 @@ def _extended_binding_effect_template(binding, body):
     from .sac_power_loss_or_penalty_templates import sac_power_loss_or_penalty_trigger_template
     from .subtype_sacrifice_reflexive_templates import subtype_sacrifice_reflexive_trigger_template
     from .turn_died_gy_batch_return_templates import turn_died_gy_batch_return_trigger_template
+    from .enchanted_death_lesser_mv_hand_templates import enchanted_death_lesser_mv_hand_result
+    from .opponent_attack_treasure_trigger_templates import opponent_attack_treasure_result
+    from .unplayed_opponent_land_entry_templates import unplayed_opponent_land_entry_trigger_template
+    from .etb_hand_exile_until_ltb_templates import etb_hand_exile_until_ltb_trigger_template
+    from .etb_opponent_sacrifice_unless_pay_templates import etb_opponent_sacrifice_unless_pay_trigger_template
 
     for fn in (
         each_player_reveal_mv_loss_trigger_template,
@@ -279,6 +284,11 @@ def _extended_binding_effect_template(binding, body):
         colored_hand_reveal_shrink_trigger_template,
         subtype_sacrifice_reflexive_trigger_template,
         gy_free_spell_cast_exile_trigger_template,
+        enchanted_death_lesser_mv_hand_result,
+        opponent_attack_treasure_result,
+        unplayed_opponent_land_entry_trigger_template,
+        etb_opponent_sacrifice_unless_pay_trigger_template,
+        etb_hand_exile_until_ltb_trigger_template,
     ):
         res = fn(binding, body)
         if res is not None:
@@ -437,11 +447,15 @@ def _extended_trigger_closure(effects, target_schema, mechanics, trusted_mechani
     from ..rules.subtype_sacrifice_reflexive import MECHANIC as SUBTYPE_SAC_MECH
     from ..rules.turn_died_gy_batch_return import MECHANIC as TURN_DIED_BATCH_MECH
 
+    from ..rules.enchanted_death_lesser_mv_hand import MECHANIC as ENCHANTED_DEATH_MECH
+    from ..rules.opponent_attack_treasure_trigger import MECHANIC as OPP_ATTACK_TREASURE_MECH
+    from ..rules.unplayed_opponent_land_entry import MECHANIC as UNPLAYED_OPP_LAND_MECH
     owned_mechs = {
         BOUNTY_MECH, COLORED_REVEAL_MECH, COPY_SINGLE_MECH, CYCLING_BATCH_MECH,
         PUNISHER_SAC_MECH, REVEAL_MV_LOSS_MECH, EXTRA_TURN_PROT_MECH, GY_FREE_CAST_MECH,
         LAND_RECIPIENT_MECH, LIFE_GAIN_TOKEN_MECH, OPP_GY_LIB_MECH, PAY_X_SEARCH_MECH,
         SAC_POWER_MECH, SUBTYPE_SAC_MECH, TURN_DIED_BATCH_MECH,
+        ENCHANTED_DEATH_MECH, OPP_ATTACK_TREASURE_MECH, UNPLAYED_OPP_LAND_MECH,
     }
     if not owned_mechs.intersection(mechanics):
         return None

@@ -163,6 +163,7 @@ def complete_mana_activation(
         **({"treasure_source": True} if source_was_treasure else {}),
     )
     selected_mode = _commit_mana_activation_results(host, seat, source, ability, response, base_bundle)
+    _record_mana_activation_limit_if_applicable(host, seat, source, ability)
     host._log(
         seat,
         "mana.ability",
@@ -250,6 +251,23 @@ def complete_mana_activation(
         clear_mana_undo_stack(host.state.players[seat].stats)
         return
     host.turn_priority.retain_priority_after_action(seat)
+
+
+def _record_mana_activation_limit_if_applicable(host, seat, source, ability) -> None:
+    from .rules.mana_activation_limit_eot_sacrifice import (
+        activate_mana_limit_eot_sacrifice,
+        mana_activation_limit_eot_sacrifice_spec,
+    )
+    if (limit_spec := mana_activation_limit_eot_sacrifice_spec(host, source, ability)) is not None:
+        activate_mana_limit_eot_sacrifice(
+            host,
+            source.object_id,
+            actor=seat,
+            mana_color=limit_spec["mana_color"],
+            threshold=limit_spec["threshold"],
+            ability_id=ability.ability_id,
+            add_mana=False,
+        )
 
 
 def _commit_mana_activation_results(host, seat, source, ability, response, base_bundle):

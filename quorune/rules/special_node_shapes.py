@@ -23,6 +23,29 @@ def special_or_modal_node_capabilities(
 ):
     """Dispatch complete owned shapes, including a closed rejection for an invalid Saga grant."""
     from .extra_turn_shapes import turn_reversal_dependencies
+    from .activated_cant_be_regenerated import (
+        MECHANIC as ACTIVATED_CANT_BE_REGEN_MECHANIC,
+        activated_cant_be_regenerated_dependencies,
+    )
+
+    if ACTIVATED_CANT_BE_REGEN_MECHANIC in mechanics:
+        if cost_schema is not None:
+            return ()
+        try:
+            return activated_cant_be_regenerated_dependencies(
+                effects, target_schema=target_schema,
+            )
+        except ValueError:
+            return ()
+    from .exile_self_and_nonflying_attacker import (
+        MECHANIC as EXILE_NONFLYING_TOP_MECH,
+        exile_self_and_nonflying_attacker_node_capabilities as _exile_nonflying_top_caps,
+    )
+
+    if EXILE_NONFLYING_TOP_MECH in mechanics:
+        return _exile_nonflying_top_caps(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
+        )
 
     reversal = turn_reversal_dependencies(effects, target_schema, mechanic_values, cost_schema)
     if reversal is not None:
@@ -998,6 +1021,10 @@ def _special_node_bindings():
 
 
 def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
+    from .corrupted_opponent_check import (
+        MECHANIC as CORRUPTED_REANIMATE_MECH,
+        node_dependencies as corrupted_reanimate_node_capabilities,
+    )
     from .dual_opponent_offering import (
         MECHANIC as DUAL_OFFERING_MECH,
         dual_opponent_node_capabilities,
@@ -1006,11 +1033,209 @@ def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
         MECHANIC as VAR_MV_EXILE_MECH,
         variable_mv_gy_exile_token_node_capabilities,
     )
+    from .enchanted_death_lesser_mv_hand import (
+        MECHANIC as ENCHANTED_DEATH_MECH,
+        enchanted_death_lesser_mv_node_capabilities,
+    )
+    from .opponent_attack_treasure_trigger import (
+        MECHANIC as OPP_ATTACK_TREASURE_MECH,
+        opponent_attack_treasure_node_capabilities,
+    )
+    from .unplayed_opponent_land_entry import (
+        MECHANIC as UNPLAYED_OPP_LAND_MECH,
+        unplayed_opponent_land_entry_node_capabilities,
+    )
+    from .planeswalker_entry_loyalty_counter import (
+        MECHANIC as PW_ENTRY_LOYALTY_MECH,
+        planeswalker_entry_loyalty_node_capabilities,
+    )
+    from .reveal_top_split_hand_graveyard import (
+        MECHANIC as REVEAL_SPLIT_MECH,
+        reveal_top_split_hand_graveyard_node_capabilities,
+    )
+    from .graveyard_upkeep_die_roll import (
+        MECHANIC as GY_DIE_ROLL_MECH,
+        graveyard_upkeep_die_roll_node_capabilities,
+    )
+    from .alone_combat_death_exile import (
+        MECHANIC as ALONE_DEATH_EXILE_MECH,
+        alone_combat_death_exile_node_capabilities,
+    )
+    from .soulbond_death_return import (
+        MECHANIC as SELF_DEATH_UPKEEP_MECH,
+        self_death_next_upkeep_return_node_capabilities,
+    )
+    from .etb_look_top_keep_one_mill_rest import (
+        MECHANIC as ETB_LOOK_KEEP_MILL_MECH,
+        etb_look_top_keep_one_mill_rest_node_capabilities,
+    )
+    from .opponent_exile_greatest_mv import (
+        MECHANIC as OPP_EXILE_MV_MECH,
+        node_capabilities as opp_exile_mv_node_capabilities,
+    )
+    from .etb_opponent_sacrifice_unless_pay import (
+        MECHANIC as ETB_OPP_SAC_PAY_MECH,
+        etb_opponent_sacrifice_unless_pay_node_capabilities,
+    )
+    from .etb_hand_exile_until_ltb import (
+        MECHANIC as ETB_HAND_EXILE_MECH,
+        etb_hand_exile_node_capabilities,
+        ltb_hand_return_node_capabilities,
+    )
+    from .etb_each_kind_counter_adjust import (
+        MECHANIC as ETB_EACH_KIND_ADJUST_MECH,
+        etb_each_kind_counter_adjust_node_capabilities,
+    )
+    from .etb_sacrifice_unless_random_discard import (
+        MECHANIC as ETB_SAC_RAND_DISCARD_MECH,
+        etb_sacrifice_unless_random_discard_node_capabilities,
+    )
+    from .reveal_hand_draw_per_match import (
+        MECHANIC as REVEAL_HAND_DRAW_MECH,
+        reveal_hand_draw_per_match_node_capabilities,
+    )
+    from .prevent_all_damage_loses_ability import (
+        MECHANIC as PREVENT_LOSES_MECH,
+        prevent_all_damage_loses_ability_dependencies,
+    )
+    from .mana_activation_limit_eot_sacrifice import (
+        MECHANIC as MANA_LIMIT_SAC_MECH,
+        mana_activation_limit_eot_sacrifice_dependencies,
+    )
+    from .each_player_draw_up_to_or_gain_life import (
+        MECHANIC as EACH_DRAW_LIFE_MECH,
+        each_player_draw_up_to_or_gain_life_node_capabilities,
+    )
+    from .tap_any_number_creatures_gain_life import (
+        MECHANIC as TAP_ANY_LIFE_MECH,
+        tap_any_number_creatures_gain_life_node_capabilities,
+    )
+    from .blocked_shrink_beyond_first import (
+        MECHANIC as BLOCKED_SHRINK_MECH,
+        blocked_shrink_beyond_first_node_capabilities,
+    )
+    from .etb_any_player_sac_land_top_library import (
+        MECHANIC as ETB_ANY_SAC_LAND_MECH,
+        etb_any_player_sac_land_top_library_node_capabilities,
+    )
+    from .upkeep_destroy_least_power_self_sac import (
+        MECHANIC as UPKEEP_LEAST_POWER_MECH,
+        upkeep_destroy_least_power_node_capabilities,
+    )
+    from .exile_self_and_nonflying_attacker import (
+        MECHANIC as EXILE_NONFLYING_MECH,
+        exile_self_and_nonflying_attacker_node_capabilities,
+    )
+    from .end_step_damaged_opponent_counter import (
+        DEPENDENCIES as END_STEP_DMG_CTR_DEPS,
+        MECHANIC as END_STEP_DMG_CTR_MECH,
+        validate_effect_dict as validate_end_step_dmg_ctr_effect,
+    )
+    from .opponent_choose_lone_blocker import (
+        MECHANIC as OCLB_MECH,
+        opponent_choose_lone_blocker_node_capabilities,
+    )
+    from .search_opp_lib_onto_bf import (
+        MECHANIC as SEARCH_OPP_LIB_MECH,
+        search_opp_lib_onto_bf_node_capabilities,
+    )
+    from .search_lib_any_number_exile import (
+        MECHANIC as SEARCH_LIB_EXILE_MECH,
+        search_lib_any_number_exile_node_capabilities,
+    )
 
     if DUAL_OFFERING_MECH in mechanics:
         return dual_opponent_node_capabilities(effects, target_schema, cost_schema)
     if VAR_MV_EXILE_MECH in mechanics:
         return variable_mv_gy_exile_token_node_capabilities(effects=effects, target_schema=target_schema)
+    if OPP_ATTACK_TREASURE_MECH in mechanics:
+        return opponent_attack_treasure_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
+        )
+    if UNPLAYED_OPP_LAND_MECH in mechanics:
+        return unplayed_opponent_land_entry_node_capabilities(
+            effects, target_schema, cost_schema=cost_schema, mechanic_ids=mechanics
+        )
+    if PW_ENTRY_LOYALTY_MECH in mechanics:
+        return planeswalker_entry_loyalty_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
+        )
+    if GY_DIE_ROLL_MECH in mechanics:
+        return graveyard_upkeep_die_roll_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
+        )
+    if ALONE_DEATH_EXILE_MECH in mechanics:
+        return alone_combat_death_exile_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
+        )
+    if SELF_DEATH_UPKEEP_MECH in mechanics:
+        return self_death_next_upkeep_return_node_capabilities(effects, target_schema, mechanics) if cost_schema is None else ()
+    if OPP_EXILE_MV_MECH in mechanics:
+        return (
+            opp_exile_mv_node_capabilities(
+                effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+            )
+            if cost_schema is None else ()
+        )
+    if ETB_EACH_KIND_ADJUST_MECH in mechanics:
+        return etb_each_kind_counter_adjust_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
+        )
+    if ETB_SAC_RAND_DISCARD_MECH in mechanics:
+        return etb_sacrifice_unless_random_discard_node_capabilities(effects, target_schema) if cost_schema is None else ()
+    if REVEAL_HAND_DRAW_MECH in mechanics:
+        return reveal_hand_draw_per_match_node_capabilities(effects, target_schema) if cost_schema is None else ()
+    if PREVENT_LOSES_MECH in mechanics:
+        return prevent_all_damage_loses_ability_dependencies(effects) if target_schema is None else ()
+    if MANA_LIMIT_SAC_MECH in mechanics:
+        return mana_activation_limit_eot_sacrifice_dependencies(effects) if target_schema is None else ()
+    if EACH_DRAW_LIFE_MECH in mechanics:
+        return each_player_draw_up_to_or_gain_life_node_capabilities(effects, target_schema) if cost_schema is None else ()
+    if TAP_ANY_LIFE_MECH in mechanics:
+        return tap_any_number_creatures_gain_life_node_capabilities(effects, target_schema) if cost_schema is None else ()
+    if BLOCKED_SHRINK_MECH in mechanics:
+        return blocked_shrink_beyond_first_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
+        )
+    if ETB_ANY_SAC_LAND_MECH in mechanics:
+        return etb_any_player_sac_land_top_library_node_capabilities(effects, target_schema) if cost_schema is None else ()
+    if UPKEEP_LEAST_POWER_MECH in mechanics:
+        return upkeep_destroy_least_power_node_capabilities(effects, target_schema) if cost_schema is None else ()
+    if EXILE_NONFLYING_MECH in mechanics:
+        return exile_self_and_nonflying_attacker_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
+        )
+    if END_STEP_DMG_CTR_MECH in mechanics:
+        if cost_schema is not None or target_schema is not None or len(effects) != 1:
+            return ()
+        try:
+            validate_end_step_dmg_ctr_effect(effects[0])
+            return END_STEP_DMG_CTR_DEPS
+        except (TypeError, ValueError, KeyError):
+            return ()
+    if OCLB_MECH in mechanics:
+        return opponent_choose_lone_blocker_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
+        )
+    if SEARCH_OPP_LIB_MECH in mechanics:
+        return search_opp_lib_onto_bf_node_capabilities(
+            effects, target_schema=target_schema, cost_schema=cost_schema, mechanics=mechanics
+        )
+    if SEARCH_LIB_EXILE_MECH in mechanics:
+        return (
+            search_lib_any_number_exile_node_capabilities(effects, target_schema)
+            if cost_schema is None else ()
+        )
+    for mech, fn in (
+        (CORRUPTED_REANIMATE_MECH, corrupted_reanimate_node_capabilities),
+        (ENCHANTED_DEATH_MECH, enchanted_death_lesser_mv_node_capabilities),
+        (REVEAL_SPLIT_MECH, reveal_top_split_hand_graveyard_node_capabilities),
+        (ETB_LOOK_KEEP_MILL_MECH, etb_look_top_keep_one_mill_rest_node_capabilities),
+        (ETB_OPP_SAC_PAY_MECH, etb_opponent_sacrifice_unless_pay_node_capabilities),
+        (ETB_HAND_EXILE_MECH, lambda e, ts: etb_hand_exile_node_capabilities(e, ts) or ltb_hand_return_node_capabilities(e, ts)),
+    ):
+        if mech in mechanics:
+            return fn(effects, target_schema) if cost_schema is None else ()
     from .event_outcome_shapes import bound_trigger_result_capabilities
 
     return bound_trigger_result_capabilities(effects, target_schema, mechanics, cost_schema)

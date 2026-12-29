@@ -58,6 +58,10 @@ def cross_zone_type_addition_handler(text):
     material = " ".join(text.strip().replace("’", "'").split())
     if chosen_basic_land := chosen_basic_land_handler(material):
         return chosen_basic_land
+    from .chosen_basic_land_type_aura_templates import enchanted_chosen_basic_land_type_handler
+
+    if chosen_basic_land_aura := enchanted_chosen_basic_land_type_handler(material):
+        return chosen_basic_land_aura
     if material.casefold() == "this creature is the chosen type in addition to its other types.":
         return ("static-self-chosen-subtype-v1", descriptor_envelope(
             SELF_CHOSEN_SUBTYPE_CONTINUOUS_HANDLER_ID,

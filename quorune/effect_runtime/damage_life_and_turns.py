@@ -30,7 +30,7 @@ from ..effect_contracts import effect_family_contract
 from ..semantic_runtime.intents import PlaceCountersIntent
 from ..trigger_processing import schedule_delayed_trigger
 from ..zone_trigger_events import ZoneTransitionKind
-from .triggered_effects import RESOLUTION_HANDLERS
+from .triggered_effects import RESOLUTION_HANDLERS, _strip_runtime_keys
 
 
 OPERATIONS = effect_family_contract("damage-life-and-turns.v1").operations
@@ -1362,6 +1362,87 @@ def _apply_destroy_selected_and_reward_source(
     ]
 
 
+
+def _dispatch_corrupted_opponent_reanimate(host, effect, *, actor, reason):
+    from ..rules.corrupted_opponent_check import (
+        SNAPSHOT_FIELD,
+        CorruptedCastSnapshot,
+        CorruptedOpponentReanimateSpec,
+        resolve_corrupted_opponent_reanimate,
+    )
+
+    stack_item = effect.get('stack_item')
+    raw_spec = effect.get('corrupted_opponent_reanimate')
+    spec = (
+        raw_spec
+        if isinstance(raw_spec, CorruptedOpponentReanimateSpec)
+        else CorruptedOpponentReanimateSpec.from_dict(raw_spec)
+    )
+    raw_snapshot = effect.get('cast_snapshot')
+    if raw_snapshot is None and stack_item is not None:
+        item_ctx = getattr(stack_item, 'context', None) or {}
+        override = item_ctx.get('target_schema_override') if isinstance(item_ctx, Mapping) else None
+        if isinstance(override, Mapping):
+            raw_snapshot = override.get(SNAPSHOT_FIELD)
+    if raw_snapshot is None:
+        raise GameRuleError('Corrupted opponent reanimate requires a cast-time poison snapshot')
+    cast_snapshot = (
+        raw_snapshot
+        if isinstance(raw_snapshot, CorruptedCastSnapshot)
+        else CorruptedCastSnapshot.from_dict(raw_snapshot)
+    )
+    target_groups = effect.get('target_groups')
+    if target_groups is None and stack_item is not None:
+        item_ctx = getattr(stack_item, 'context', None)
+        if isinstance(item_ctx, Mapping):
+            target_groups = item_ctx.get('target_groups')
+    return resolve_corrupted_opponent_reanimate(
+        host,
+        actor=actor,
+        spec=spec,
+        cast_snapshot=cast_snapshot,
+        target_groups={} if target_groups is None else target_groups,
+        expected_logical_object_ids=effect.get('expected_logical_object_ids') or {},
+        reason=reason,
+        replacement_selections=effect.get('replacement_selections') or (),
+        stack_item=stack_item,
+    )
+
+
+def _dispatch_graveyard_upkeep_die_roll_return(host, effect, *, actor, reason):
+    from ..rules.graveyard_upkeep_die_roll import bind_graveyard_upkeep_die_roll
+    from ..self_zone_move import SelfZoneMoveIntent, resolve_self_zone_move
+
+    stack_item = effect.get('stack_item')
+    if stack_item is None:
+        raise GameRuleError('Graveyard upkeep die-roll return requires a resolving stack item')
+    move_effect = bind_graveyard_upkeep_die_roll(
+        host,
+        stack_item,
+        _strip_runtime_keys(effect, ('stack_item', 'instruction_pointer', 'replacement_selections')),
+        instruction_pointer=effect.get('instruction_pointer'),
+    )
+    if move_effect is None:
+        return None
+    card = host.state.cards.get(stack_item.source_object_id)
+    if card is None:
+        return None
+    intent = SelfZoneMoveIntent(
+        actor=actor,
+        object_id=card.object_id,
+        card_ref=card.ref,
+        logical_object_id=card.logical_object_id,
+        origin=move_effect['origin'],
+        destination=move_effect['destination'],
+        tapped=bool(move_effect.get('tapped', False)),
+        source_form=move_effect.get('source_form', 'card'),
+        stack_ref=getattr(stack_item, 'ref', None),
+        replacement_selections=tuple(effect.get('replacement_selections') or ()),
+    )
+    return resolve_self_zone_move(host, intent)
+
+
+
 HANDLERS = {
     **RESOLUTION_HANDLERS,
     'control_next_turn': _apply_control_next_turn,
@@ -1389,4 +1470,337 @@ HANDLERS = {
     'protection_from_everything_until_next_turn': _apply_protection_from_everything_until_next_turn,
     'return_transformed': _apply_return_transformed,
     'sacrifice_if_present': _apply_sacrifice_if_present,
+    'enchanted_death_lesser_mv_hand_put': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.enchanted_death_lesser_mv_hand', fromlist=('execute_enchanted_death_lesser_mv_hand',),
+    ).execute_enchanted_death_lesser_mv_hand(host, effect, actor=actor, operation=operation, reason=reason),
+    'enchanted_death_lesser_mv_reattach_aura': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.enchanted_death_lesser_mv_hand', fromlist=('execute_delayed_reattach_aura',),
+    ).execute_delayed_reattach_aura(host, effect, actor=actor, operation=operation, reason=reason),
+    'unplayed_opponent_land_entry': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.unplayed_opponent_land_entry', fromlist=('resolve_unplayed_opponent_land_entry',),
+    ).resolve_unplayed_opponent_land_entry(
+        host,
+        _strip_runtime_keys(
+            effect,
+            (
+                'source_logical_object_id',
+                'program_key',
+                'accept',
+                'selected_ref',
+                'source_ref',
+                'replacement_selections',
+                'stack_item',
+            ),
+        ),
+        actor=actor,
+        source_logical_object_id=effect['source_logical_object_id'],
+        program_key=effect['program_key'],
+        accept=True if effect.get('accept') is None else effect.get('accept'),
+        selected_ref=effect.get('selected_ref'),
+        source_ref=effect.get('source_ref'),
+        replacement_selections=(
+            ()
+            if effect.get('replacement_selections') is None
+            else effect.get('replacement_selections')
+        ),
+        stack_item=effect.get('stack_item'),
+        reason=reason,
+    ),
+    'reveal_top_split_hand_graveyard': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.reveal_top_split_hand_graveyard', fromlist=('resolve_reveal_top_split_hand_graveyard',),
+    ).resolve_reveal_top_split_hand_graveyard(
+        host,
+        _strip_runtime_keys(
+            effect,
+            (
+                'selected_hand_ref',
+                'source_card',
+                'source_ref',
+                'stack_item',
+                'zone_replacement_selections',
+                'life_replacement_selections',
+            ),
+        ),
+        actor=actor,
+        selected_hand_ref=effect.get('selected_hand_ref'),
+        source_card=effect.get('source_card'),
+        source_ref=effect.get('source_ref'),
+        reason=reason,
+        stack_item=effect.get('stack_item'),
+        zone_replacement_selections=effect.get('zone_replacement_selections') or (),
+        life_replacement_selections=effect.get('life_replacement_selections') or (),
+    ),
+    'etb_look_top_keep_one_mill_rest': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.etb_look_top_keep_one_mill_rest', fromlist=('resolve_etb_look_top_keep_one_mill_rest',),
+    ).resolve_etb_look_top_keep_one_mill_rest(
+        host,
+        _strip_runtime_keys(effect, ('kept_ref', 'stack_item', 'zone_replacement_selections', '_runtime_source')),
+        actor=actor,
+        kept_ref=effect.get('kept_ref'),
+        reason=reason,
+        stack_item=effect.get('stack_item'),
+        zone_replacement_selections=effect.get('zone_replacement_selections'),
+    ),
+    'etb_opponent_sacrifice_unless_pay': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.etb_opponent_sacrifice_unless_pay', fromlist=('resolve_etb_opponent_sacrifice_unless_pay',),
+    ).resolve_etb_opponent_sacrifice_unless_pay(
+        host,
+        _strip_runtime_keys(effect, ('decisions', 'affected_player', 'source_card', 'source_ref', 'stack_item')),
+        actor=actor,
+        decisions=effect.get('decisions'),
+        affected_player=effect.get('affected_player'),
+        source_card=effect.get('source_card'),
+        source_ref=effect.get('source_ref'),
+        stack_item=effect.get('stack_item'),
+        reason=reason,
+    ),
+    'etb_hand_exile_until_ltb': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.etb_hand_exile_until_ltb', fromlist=('resolve_etb_hand_exile',),
+    ).resolve_etb_hand_exile(
+        host,
+        _strip_runtime_keys(effect, ('target_player', 'selected_ref', 'source_object_id', 'source_logical_object_id', 'stack_ref', 'replacement_selections')),
+        actor=actor,
+        target_player=effect['target_player'],
+        source_identity=__import__('quorune.continuous_effect_model', fromlist=('ContinuousObjectIdentity',)).ContinuousObjectIdentity(
+            effect['source_object_id'], effect['source_logical_object_id'],
+        ),
+        selected_ref=effect.get('selected_ref'),
+        stack_ref=effect.get('stack_ref'),
+        reason=reason,
+        replacement_selections=effect.get('replacement_selections') or (),
+    ),
+    'etb_hand_exile_until_ltb_return': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.etb_hand_exile_until_ltb', fromlist=('resolve_ltb_linked_hand_return',),
+    ).resolve_ltb_linked_hand_return(
+        host,
+        _strip_runtime_keys(effect, ('source_object_id', 'source_logical_object_id', 'replacement_selections', '_runtime_source')),
+        actor=actor,
+        source_identity=__import__('quorune.continuous_effect_model', fromlist=('ContinuousObjectIdentity',)).ContinuousObjectIdentity(
+            effect.get('source_object_id') or (effect.get('_runtime_source') or {})['object_id'],
+            effect.get('source_logical_object_id') or (effect.get('_runtime_source') or {})['logical_object_id'],
+        ),
+        reason=reason,
+        replacement_selections=effect.get('replacement_selections') or (),
+    ),
+    'adjust_each_counter_kind_on_target': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.etb_each_kind_counter_adjust', fromlist=('resolve_etb_each_kind_counter_adjust',),
+    ).resolve_etb_each_kind_counter_adjust(
+        host,
+        actor=actor,
+        target=effect['target'],
+        source_ref=effect.get('source'),
+        reason=reason,
+        choices=effect.get('counter_kind_choices'),
+        replacement_selections=effect.get('_replacement_selections') or effect.get('replacement_selections') or (),
+    ),
+    'etb_sacrifice_unless_random_discard': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.etb_sacrifice_unless_random_discard', fromlist=('resolve_etb_sacrifice_unless_random_discard',),
+    ).resolve_etb_sacrifice_unless_random_discard(
+        host,
+        _strip_runtime_keys(
+            effect,
+            (
+                'choose_discard', 'source_card', 'source_object_id', 'source_logical_object_id',
+                'randomization_key', 'replacement_selections', '_replacement_selections', 'stack_item', 'reason', '_runtime_source',
+            ),
+        ),
+        actor=actor,
+        choose_discard=effect['choose_discard'],
+        source_card=effect.get('source_card'),
+        source_object_id=effect.get('source_object_id'),
+        source_logical_object_id=effect.get('source_logical_object_id'),
+        randomization_key=effect.get('randomization_key'),
+        reason=reason,
+        replacement_selections=effect.get('_replacement_selections') or effect.get('replacement_selections') or (),
+        stack_item=effect.get('stack_item'),
+    ),
+    'reveal_hand_draw_per_match': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.reveal_hand_draw_per_match', fromlist=('resolve_reveal_hand_draw_per_match',),
+    ).resolve_reveal_hand_draw_per_match(
+        host,
+        _strip_runtime_keys(effect, ('target_player', 'source_card', 'source_ref', 'stack_item', 'reason', '_runtime_source')),
+        actor=actor,
+        target_player=effect.get('target_player'),
+        source_card=effect.get('source_card'),
+        source_ref=effect.get('source_ref'),
+        reason=reason,
+        stack_item=effect.get('stack_item'),
+    ),
+    'remove_ability_fragment': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.prevent_all_damage_loses_ability', fromlist=('apply_remove_self_prevention_until_end_of_turn',),
+    ).apply_remove_self_prevention_until_end_of_turn(
+        host,
+        _strip_runtime_keys(effect, ('reason', '_runtime_source')),
+        actor=actor,
+        operation=operation,
+        reason=reason,
+    ),
+    'mana_activation_limit_eot_sacrifice': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.mana_activation_limit_eot_sacrifice', fromlist=('resolve_mana_activation_limit_eot_sacrifice',),
+    ).resolve_mana_activation_limit_eot_sacrifice(
+        host,
+        source_object_id=effect.get('source_object_id') or (effect.get('_runtime_source') or {})['object_id'],
+        source_logical_object_id=effect.get('source_logical_object_id') or (effect.get('_runtime_source') or {})['logical_object_id'],
+        reason=reason,
+    ),
+    'each_player_draw_up_to_or_gain_life': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.each_player_draw_up_to_or_gain_life', fromlist=('resolve_each_player_draw_up_to_or_gain_life',),
+    ).resolve_each_player_draw_up_to_or_gain_life(
+        host,
+        _strip_runtime_keys(effect, ('draw_counts_by_player', 'source_card', 'source_ref', 'stack_item', 'life_replacement_selections', 'reason', '_runtime_source')),
+        actor=actor,
+        draw_counts_by_player=effect.get('draw_counts_by_player'),
+        source_card=effect.get('source_card'),
+        source_ref=effect.get('source_ref'),
+        reason=reason,
+        stack_item=effect.get('stack_item'),
+        life_replacement_selections=effect.get('life_replacement_selections'),
+    ),
+    'tap_any_number_creatures_gain_life': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.tap_any_number_creatures_gain_life', fromlist=('resolve_tap_any_number_creatures_gain_life',),
+    ).resolve_tap_any_number_creatures_gain_life(
+        host,
+        _strip_runtime_keys(effect, ('selected_refs', 'source_card', 'source_ref', 'stack_item', 'life_replacement_selections', 'reason', '_runtime_source')),
+        actor=actor,
+        selected_refs=effect.get('selected_refs'),
+        source_card=effect.get('source_card'),
+        source_ref=effect.get('source_ref'),
+        reason=reason,
+        stack_item=effect.get('stack_item'),
+        life_replacement_selections=effect.get('life_replacement_selections') or (),
+    ),
+    'modify_pt_per_blocker_beyond_first_eot': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.blocked_shrink_beyond_first', fromlist=('BlockedShrinkSpec', 'resolve_blocked_shrink_beyond_first'),
+    ).resolve_blocked_shrink_beyond_first(
+        host,
+        controller=actor,
+        source=effect.get('source') or __import__('quorune.continuous_effect_state', fromlist=('ResolutionEffectSource',)).ResolutionEffectSource(
+            stack_ref=effect['_runtime_source']['stack_ref'],
+            object_id=effect['_runtime_source'].get('object_id'),
+            logical_object_id=effect['_runtime_source'].get('logical_object_id'),
+            card_ref=effect['_runtime_source'].get('card_ref'),
+        ),
+        spec=__import__('quorune.rules.blocked_shrink_beyond_first', fromlist=('BlockedShrinkSpec',)).BlockedShrinkSpec.from_dict(
+            effect['blocked_shrink_beyond_first']
+        ),
+        reason=reason,
+    ),
+    'etb_any_player_sac_land_top_library': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.etb_any_player_sac_land_top_library', fromlist=('resolve_etb_any_player_sac_land_top_library',),
+    ).resolve_etb_any_player_sac_land_top_library(
+        host,
+        _strip_runtime_keys(effect, ('decisions', 'source_card', 'source_object_id', 'source_logical_object_id', 'source_replacement_selections', 'stack_item', '_runtime_source')),
+        actor=actor,
+        decisions=effect.get('decisions'),
+        source_card=effect.get('source_card'),
+        source_object_id=effect.get('source_object_id') or (effect.get('_runtime_source') or {}).get('object_id'),
+        source_logical_object_id=effect.get('source_logical_object_id') or (effect.get('_runtime_source') or {}).get('logical_object_id'),
+        source_replacement_selections=effect.get('source_replacement_selections') or (),
+        reason=reason,
+        stack_item=effect.get('stack_item'),
+    ),
+    'upkeep_destroy_least_power_self_sac': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.upkeep_destroy_least_power_self_sac', fromlist=('resolve_upkeep_destroy_least_power',),
+    ).resolve_upkeep_destroy_least_power(
+        host,
+        controller=actor,
+        chosen_ref=effect.get('chosen_ref'),
+        reason=reason,
+        replacement_selections=effect.get('replacement_selections') or (),
+    ),
+    'exile_self_and_nonflying_attacker': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.exile_self_and_nonflying_attacker', fromlist=('resolve_exile_self_and_nonflying_attacker',),
+    ).resolve_exile_self_and_nonflying_attacker(
+        host,
+        {
+            **_strip_runtime_keys(effect, ('target_ref', 'target', 'source_object_id', 'source_ref', 'source_zcc', 'replacement_selections', '_runtime_source')),
+            'exile_self_and_nonflying_attacker': {'source': '$source.zone_object', 'target': '$target.0'},
+        },
+        actor=actor,
+        target_ref=effect.get('target_ref') or effect.get('target') or (effect.get('exile_self_and_nonflying_attacker') or {}).get('target'),
+        source_object_id=effect.get('source_object_id') or (effect.get('_runtime_source') or {}).get('object_id'),
+        source_ref=effect.get('source_ref') or (effect.get('_runtime_source') or {}).get('card_ref') or (effect.get('exile_self_and_nonflying_attacker') or {}).get('source'),
+        source_zcc=effect.get('source_zcc'),
+        reason=reason,
+        replacement_selections=effect.get('replacement_selections') or (),
+    ),
+    'put_self_counter_if_damaged_opponent_this_turn': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.end_step_damaged_opponent_counter', fromlist=('EndStepDamagedOpponentCounterSpec', 'resolve_end_step_damaged_opponent_counter'),
+    ).resolve_end_step_damaged_opponent_counter(
+        host,
+        source=host.state.cards.get(effect.get('source_object_id') or (effect.get('_runtime_source') or {}).get('object_id')),
+        controller=actor,
+        spec=__import__('quorune.rules.end_step_damaged_opponent_counter', fromlist=('EndStepDamagedOpponentCounterSpec',)).EndStepDamagedOpponentCounterSpec.from_mapping(
+            effect['end_step_damaged_opponent_counter']
+        ),
+        reason=reason,
+    ),
+    'search_opp_lib_onto_bf': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.search_opp_lib_onto_bf', fromlist=('apply_search_opp_lib_onto_bf_host',),
+    ).apply_search_opp_lib_onto_bf_host(
+        host,
+        effect,
+        actor=actor,
+        target_opponent=effect.get('target_opponent'),
+        selected_ref=effect.get('selected_ref'),
+        reason=reason,
+        replacement_selections=effect.get('replacement_selections') or (),
+    ),
+    'search_lib_any_number_exile': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.search_lib_any_number_exile', fromlist=('resolve_search_lib_any_number_exile',),
+    ).resolve_search_lib_any_number_exile(
+        host,
+        _strip_runtime_keys(effect, ('selected_refs', 'source_ref', '_runtime_source')),
+        actor=actor,
+        selected_refs=effect.get('selected_refs'),
+        source_ref=effect.get('source_ref') or (effect.get('_runtime_source') or {}).get('card_ref'),
+        reason=reason,
+    ),
+    'exile_dead_creature_and_investigate': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.alone_combat_death_exile', fromlist=('resolve_alone_combat_death_exile',),
+    ).resolve_alone_combat_death_exile(
+        host,
+        _strip_runtime_keys(effect, ('context', 'replacement_selections')),
+        actor=actor,
+        context=effect.get('context'),
+        reason=reason,
+        replacement_selections=effect.get('replacement_selections') or (),
+    ),
+    'move_planeswalker_entry_loyalty_counter': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.planeswalker_entry_loyalty_counter', fromlist=('apply_planeswalker_entry_loyalty_move',),
+    ).apply_planeswalker_entry_loyalty_move(
+        host,
+        actor=actor,
+        source_ref=effect['source_ref'],
+        source_identity=effect['source_identity'],
+        recipient_ref=effect['recipient_ref'],
+        recipient_identity=effect['recipient_identity'],
+        choice=effect['choice'],
+        stack_ref=effect.get('stack_ref'),
+        replacement_selections=effect.get('replacement_selections') or (),
+    ),
+    'corrupted_opponent_reanimate': lambda host, effect, *, actor, operation, reason: (
+        _dispatch_corrupted_opponent_reanimate(host, effect, actor=actor, reason=reason)
+    ),
+    'graveyard_upkeep_die_roll_return': lambda host, effect, *, actor, operation, reason: (
+        _dispatch_graveyard_upkeep_die_roll_return(host, effect, actor=actor, reason=reason)
+    ),
+    'schedule_self_death_next_upkeep_return': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.soulbond_death_return', fromlist=('execute_schedule_self_death_next_upkeep_return',),
+    ).execute_schedule_self_death_next_upkeep_return(
+        host,
+        effect,
+        actor=actor,
+        operation=operation,
+        reason=reason,
+    ),
+    'resolve_self_death_next_upkeep_return': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.soulbond_death_return', fromlist=('execute_delayed_self_death_next_upkeep_return',),
+    ).execute_delayed_self_death_next_upkeep_return(
+        host,
+        effect,
+        actor=actor,
+        operation=operation,
+        reason=reason,
+    ),
 }
