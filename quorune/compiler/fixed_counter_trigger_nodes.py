@@ -1220,6 +1220,12 @@ def _early_trigger_node(*, material_line, **kwargs):
     if "destroy the creature with the least power" in folded:
         if node := _upkeep_destroy_least_power_node(material_line=material_line, **kwargs):
             return node
+    if "at the beginning of your upkeep, you may put a feather counter on target creature" in folded and "base power and toughness 3/1 and has flying" in folded:
+        if node := _upkeep_counter_set_pt_keyword_node(material_line=material_line, **kwargs):
+            return node
+    if "at the beginning of your upkeep, each player mills three cards" in folded and "exile a creature card from among the cards milled this way" in folded and "becomes a copy of that card, except it has this ability" in folded:
+        if node := _upkeep_each_mill_exile_copy_node(material_line=material_line, **kwargs):
+            return node
     if "at the beginning of each end step, if" in folded and "dealt damage to an opponent this turn" in folded:
         from .end_step_damaged_opponent_counter_templates import end_step_damaged_opponent_counter_node
         if node := end_step_damaged_opponent_counter_node(
@@ -1250,6 +1256,9 @@ def _early_trigger_node(*, material_line, **kwargs):
     ):
         if node := _etb_each_opponent_effect_node(material_line=material_line, **kwargs):
             return node
+    if "this creature enters or attacks" in folded:
+        if node := _etb_or_attack_triggers_node(material_line=material_line, **kwargs):
+            return node
 
 
 def _etb_each_opponent_effect_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals, **_unused):
@@ -1269,6 +1278,83 @@ def _etb_each_opponent_effect_node(*, node_id, line, material_line, span, capabi
         compiled=compiled, dependencies=deps,
         capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
         reason="ETB each-opponent effect requires its trusted runtime",
+    )
+
+
+def _etb_or_attack_triggers_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals, **_unused):
+    from ..rules.etb_or_attack_triggers import (
+        ACTIVE_ZONE,
+        DISTINCT_POWERS_DOUBLE_STRIKE_DEPENDENCIES,
+        DRAW_EXILE_FORETELL_DEPENDENCIES,
+        EVENT,
+        EVENT_SUBSCRIPTIONS,
+        compile_etb_or_attack_distinct_powers_double_strike,
+        compile_etb_or_attack_draw_exile_foretell,
+    )
+    compiled = compile_etb_or_attack_distinct_powers_double_strike(material_line, source_is_permanent=True)
+    deps = DISTINCT_POWERS_DOUBLE_STRIKE_DEPENDENCIES
+    if compiled is None:
+        compiled = compile_etb_or_attack_draw_exile_foretell(material_line, source_is_permanent=True)
+        deps = DRAW_EXILE_FORETELL_DEPENDENCIES
+    if compiled is None:
+        return None
+    return _build_simple_trigger_node(
+        node_id=node_id, line=line, span=span, active_zone=ACTIVE_ZONE, event=EVENT,
+        event_condition={"event_subscriptions": [dict(sub) for sub in EVENT_SUBSCRIPTIONS]},
+        compiled=compiled, dependencies=deps,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        reason="ETB-or-attack trigger requires its trusted runtime",
+    )
+
+
+def _upkeep_counter_set_pt_keyword_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals, **_unused):
+    from ..rules.upkeep_counter_and_mill_copy import (
+        ACTIVE_ZONE,
+        AVEN_DEPENDENCIES,
+        AVEN_MECHANIC,
+        AVEN_TEMPLATE,
+        CONTROLLER_UPKEEP,
+        EVENT,
+        upkeep_counter_set_pt_keyword_effect,
+        upkeep_counter_set_pt_keyword_target_schema,
+    )
+    del material_line
+    compiled = (
+        AVEN_TEMPLATE,
+        (upkeep_counter_set_pt_keyword_effect(),),
+        upkeep_counter_set_pt_keyword_target_schema(),
+        (AVEN_MECHANIC,),
+    )
+    return _build_simple_trigger_node(
+        node_id=node_id, line=line, span=span, active_zone=ACTIVE_ZONE, event=EVENT,
+        event_condition=CONTROLLER_UPKEEP, compiled=compiled, dependencies=AVEN_DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        reason="Upkeep counter set P/T and keyword requires its trusted runtime",
+    )
+
+
+def _upkeep_each_mill_exile_copy_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals, **_unused):
+    from ..rules.upkeep_counter_and_mill_copy import (
+        ACTIVE_ZONE,
+        CONTROLLER_UPKEEP,
+        EVENT,
+        SHADOW_KIN_DEPENDENCIES,
+        SHADOW_KIN_MECHANIC,
+        SHADOW_KIN_TEMPLATE,
+        upkeep_each_mill_exile_copy_effect,
+    )
+    del material_line
+    compiled = (
+        SHADOW_KIN_TEMPLATE,
+        (upkeep_each_mill_exile_copy_effect(),),
+        None,
+        (SHADOW_KIN_MECHANIC,),
+    )
+    return _build_simple_trigger_node(
+        node_id=node_id, line=line, span=span, active_zone=ACTIVE_ZONE, event=EVENT,
+        event_condition=CONTROLLER_UPKEEP, compiled=compiled, dependencies=SHADOW_KIN_DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        reason="Upkeep each-player mill exile copy requires its trusted runtime",
     )
 
 

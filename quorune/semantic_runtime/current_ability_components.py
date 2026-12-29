@@ -29,12 +29,20 @@ def program_has_current_ability_fragments(
     if granted_trigger is not None:
         if granted_trigger.semantic_key != program.key or granted_trigger.event != program.event:
             return False
-        if not program.provenance.get("granted_only") and not (
-            granted_trigger.ability_id == program.ability_id
-            and PERSISTENT_SELF_COPY_TRIGGER_CAPABILITY in program.capability_dependencies
-            and is_closed_persistent_self_copy_trigger(program)
-        ):
-            return False
+        if not program.provenance.get("granted_only"):
+            from ..rules.upkeep_counter_and_mill_copy import (
+                is_closed_upkeep_each_mill_exile_copy_program,
+            )
+
+            if not (
+                granted_trigger.ability_id == program.ability_id
+                and (
+                    (PERSISTENT_SELF_COPY_TRIGGER_CAPABILITY in program.capability_dependencies
+                     and is_closed_persistent_self_copy_trigger(program))
+                    or is_closed_upkeep_each_mill_exile_copy_program(program)
+                )
+            ):
+                return False
     required = (granted_trigger or StaticComponentSpec(program.key), *fragments_from_descriptors(program.handlers))
     available = list(
         canonical_ability_fragments(

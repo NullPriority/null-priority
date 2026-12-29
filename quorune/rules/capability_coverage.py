@@ -169,6 +169,12 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
     from .blocked_shrink_beyond_first import DEPENDENCIES as BSB_DEPS, MECHANIC as BSB_MECH
     from .etb_any_player_sac_land_top_library import DEPENDENCIES as ESL_DEPS, MECHANIC as ESL_MECH
     from .upkeep_destroy_least_power_self_sac import DEPENDENCIES as ULP_DEPS, MECHANIC as ULP_MECH
+    from .upkeep_counter_and_mill_copy import (
+        AVEN_DEPENDENCIES as UCPK_DEPS,
+        AVEN_MECHANIC as UCPK_MECH,
+        SHADOW_KIN_DEPENDENCIES as SKMC_DEPS,
+        SHADOW_KIN_MECHANIC as SKMC_MECH,
+    )
     from .exile_self_and_nonflying_attacker import DEPENDENCIES as ESN_DEPS, MECHANIC as ESN_MECH
     from .end_step_damaged_opponent_counter import DEPENDENCIES as EDC_DEPS, MECHANIC as EDC_MECH
     from .opponent_choose_lone_blocker import DEPENDENCIES as OCLB_DEPS, MECHANIC as OCLB_MECH
@@ -191,6 +197,8 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
         (BSB_DEPS, BSB_MECH),
         (ESL_DEPS, ESL_MECH),
         (ULP_DEPS, ULP_MECH),
+        (UCPK_DEPS, UCPK_MECH),
+        (SKMC_DEPS, SKMC_MECH),
         (ESN_DEPS, ESN_MECH),
         (EDC_DEPS, EDC_MECH),
         (OCLB_DEPS, OCLB_MECH),

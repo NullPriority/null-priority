@@ -1560,6 +1560,25 @@ HANDLERS = {
         hand_replacement_selections=effect.get('hand_replacement_selections') or (),
         counter_replacement_selections=effect.get('counter_replacement_selections') or (),
     ),
+    'etb_or_attack_distinct_powers_double_strike': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.etb_or_attack_triggers', fromlist=('apply_etb_or_attack_distinct_powers_double_strike',),
+    ).apply_etb_or_attack_distinct_powers_double_strike(
+        host,
+        _strip_runtime_keys(effect, ('chosen_refs', 'stack_item', '_runtime_source')),
+        actor=actor,
+        chosen_refs=effect.get('chosen_refs') or (),
+        reason=reason,
+    ),
+    'etb_or_attack_draw_exile_foretell': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.etb_or_attack_triggers', fromlist=('apply_etb_or_attack_draw_exile_foretell',),
+    ).apply_etb_or_attack_draw_exile_foretell(
+        host,
+        _strip_runtime_keys(effect, ('exile_ref', 'skip_draw', 'stack_item', '_runtime_source')),
+        actor=actor,
+        exile_ref=effect.get('exile_ref'),
+        skip_draw=bool(effect.get('skip_draw')),
+        reason=reason,
+    ),
     'etb_opponent_sacrifice_unless_pay': lambda host, effect, *, actor, operation, reason: __import__(
         'quorune.rules.etb_opponent_sacrifice_unless_pay', fromlist=('resolve_etb_opponent_sacrifice_unless_pay',),
     ).resolve_etb_opponent_sacrifice_unless_pay(
@@ -1726,6 +1745,44 @@ HANDLERS = {
         chosen_ref=effect.get('chosen_ref'),
         reason=reason,
         replacement_selections=effect.get('replacement_selections') or (),
+    ),
+    'upkeep_counter_set_pt_keyword': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.upkeep_counter_and_mill_copy',
+        fromlist=('UpkeepCounterSetPtKeywordSpec', 'resolve_upkeep_counter_set_pt_keyword'),
+    ).resolve_upkeep_counter_set_pt_keyword(
+        host,
+        source_id=effect.get('source_id') or (effect.get('_runtime_source') or {}).get('object_id') or '',
+        target_ref=effect.get('target_ref') or effect.get('target') or '',
+        actor=actor,
+        accept=bool(effect.get('accept', True)),
+        reason=reason,
+        spec=(
+            __import__('quorune.rules.upkeep_counter_and_mill_copy', fromlist=('UpkeepCounterSetPtKeywordSpec',)).UpkeepCounterSetPtKeywordSpec.from_dict(effect['upkeep_counter_set_pt_keyword_spec'])
+            if 'upkeep_counter_set_pt_keyword_spec' in effect
+            else __import__('quorune.rules.upkeep_counter_and_mill_copy', fromlist=('UpkeepCounterSetPtKeywordSpec',)).UpkeepCounterSetPtKeywordSpec()
+        ),
+        counter_selections=effect.get('counter_selections') or (),
+    ),
+    'upkeep_each_mill_exile_copy': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.upkeep_counter_and_mill_copy',
+        fromlist=('UpkeepEachMillExileCopySpec', 'resolve_upkeep_each_mill_exile_copy'),
+    ).resolve_upkeep_each_mill_exile_copy(
+        host,
+        source_id=effect.get('source_id') or (effect.get('_runtime_source') or {}).get('object_id') or '',
+        source_logical_object_id=effect.get('source_logical_object_id') or (effect.get('_runtime_source') or {}).get('logical_object_id') or '',
+        actor=actor,
+        semantic_key=effect.get('semantic_key') or (effect.get('_runtime_source') or {}).get('semantic_key') or operation,
+        chosen_ref=effect.get('chosen_ref'),
+        reason=reason,
+        spec=(
+            __import__('quorune.rules.upkeep_counter_and_mill_copy', fromlist=('UpkeepEachMillExileCopySpec',)).UpkeepEachMillExileCopySpec.from_dict(effect['upkeep_each_mill_exile_copy_spec'])
+            if 'upkeep_each_mill_exile_copy_spec' in effect
+            else __import__('quorune.rules.upkeep_counter_and_mill_copy', fromlist=('UpkeepEachMillExileCopySpec',)).UpkeepEachMillExileCopySpec()
+        ),
+        replacement_selections=effect.get('replacement_selections') or (),
+        graveyard_orders=effect.get('graveyard_orders'),
+        stage=effect.get('_stage'),
+        eligible_cards=effect.get('_eligible_cards'),
     ),
     'exile_self_and_nonflying_attacker': lambda host, effect, *, actor, operation, reason: __import__(
         'quorune.rules.exile_self_and_nonflying_attacker', fromlist=('resolve_exile_self_and_nonflying_attacker',),

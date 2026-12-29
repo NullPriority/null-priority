@@ -1174,6 +1174,8 @@ class ApnapChoiceOwnerMixin:
         return counter_keep, cohort, kept_refs, selected_refs
 
     def _apply_apnap_choices(self, state: dict[str, Any]) -> None:
+        from ..rules.combat_damage_linked_exile_play import prepend_linked_play_after_exile
+        state = prepend_linked_play_after_exile(state)
         if "scheduled_draw_result" in state["resume"]:
             from ..drawing.scheduled_draw_coordination import complete_scheduled_apnap_result
 

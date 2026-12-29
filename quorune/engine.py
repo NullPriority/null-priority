@@ -4248,29 +4248,6 @@ class CommanderEngine(
     def _semantic_value(self, value: Any, item: StackItem) -> Any:
         return resolve_semantic_value(self, value, item)
 
-    def _apply_apnap_choices(self, state: dict[str, Any]) -> None:
-        resume = state.get("resume") or {}
-        grant_actor = resume.get("grant_linked_normal_play_actor")
-        if grant_actor:
-            selected_refs = [
-                ref
-                for seat in (state.get("player_order") or state.get("selected", {}).keys())
-                for ref in state.get("selected", {}).get(seat, ())
-            ]
-            updated_resume = dict(resume)
-            updated_resume.pop("grant_linked_normal_play_actor", None)
-            if selected_refs:
-                updated_resume["effects"] = [
-                    {
-                        "op": "grant_linked_normal_play_after_exile",
-                        "actor": grant_actor,
-                        "object_refs": selected_refs,
-                    },
-                    *(dict(entry) for entry in updated_resume.get("effects", ())),
-                ]
-            state = {**state, "resume": updated_resume}
-        super()._apply_apnap_choices(state)
-
     def _continue_resolution(
         self,
         *,
@@ -4283,28 +4260,18 @@ class CommanderEngine(
             str | Mapping[str, Any]
         ] = (),
     ) -> None:
+        from .rules.combat_damage_linked_exile_play import (
+            GRANT_LINKED_NORMAL_PLAY_OP,
+            apply_linked_play_after_exile,
+            prepare_apnap_linked_play,
+        )
         from .stack_resolution import live_resolution_item
         item = live_resolution_item(self, stack_ref)
         item.context["currently_resolving"] = True
         index = 0
         while index < len(effects):
-            if effects[index].get("op") == "grant_linked_normal_play_after_exile":
-                from .impulse_access import grant_linked_normal_play
-
-                grant_actor = str(effects[index].get("actor") or "")
-                if grant_actor in self.active_seats:
-                    for ref in effects[index].get("object_refs") or ():
-                        card = next(
-                            (candidate for candidate in self.state.cards.values() if candidate.ref == ref),
-                            None,
-                        )
-                        if (
-                            card is not None
-                            and card.zone == "exile"
-                            and not card.face_down
-                            and card.is_card_object
-                        ):
-                            grant_linked_normal_play(self, card=card, actor=grant_actor)
+            if effects[index].get("op") == GRANT_LINKED_NORMAL_PLAY_OP:
+                apply_linked_play_after_exile(self, effects[index])
                 index += 1
                 continue
             effect = prepare_resolution_instruction(self, item, effects, index=index,
@@ -4343,23 +4310,20 @@ class CommanderEngine(
                         entry.to_dict() for entry in resolved_order
                     ]
             if effect.get("op") == "choose_cards_apnap":
-                grant_linked = effect.get("grant_linked_normal_play") is True
-                issued_effect = (
-                    {k: v for k, v in effect.items() if k != "grant_linked_normal_play"}
-                    if grant_linked else effect
+                issued_effect, continuation = prepare_apnap_linked_play(
+                    effect,
+                    {
+                        "stack_ref": stack_ref,
+                        "effects": effects[index + 1 :],
+                        "destination": destination,
+                        "note": note,
+                        "semantic_frame": self._semantic_frame(
+                            item,
+                            instruction_pointer=instruction_pointer + index,
+                        ),
+                    },
+                    controller=item.controller,
                 )
-                continuation = {
-                    "stack_ref": stack_ref,
-                    "effects": effects[index + 1 :],
-                    "destination": destination,
-                    "note": note,
-                    "semantic_frame": self._semantic_frame(
-                        item,
-                        instruction_pointer=instruction_pointer + index,
-                    ),
-                }
-                if grant_linked:
-                    continuation["grant_linked_normal_play_actor"] = item.controller
                 self._issue_apnap_choice(
                     effect=issued_effect,
                     continuation=continuation,

@@ -105,6 +105,16 @@ def special_or_modal_node_capabilities(
             return ()
         return etb_each_opponent_effect_node_capabilities(effects, target_schema)
 
+    from .etb_or_attack_triggers import (
+        MECHANIC as ETB_OR_ATTACK_MECH,
+        etb_or_attack_node_capabilities,
+    )
+
+    if ETB_OR_ATTACK_MECH in mechanics:
+        return etb_or_attack_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
+        )
+
     reversal = turn_reversal_dependencies(effects, target_schema, mechanic_values, cost_schema)
     if reversal is not None:
         return reversal
@@ -275,10 +285,12 @@ def special_result_trigger_runtime_dependencies(program):
     required.update(haunt_program_dependencies(program))
     required.update(grouped_zone_event_dependencies(program))
     from .crew_capability_shapes import resolved_crew_runtime_dependencies, vehicle_animation_runtime_dependencies
+    from .etb_or_attack_triggers import etb_or_attack_runtime_dependencies
 
     required.update(vehicle_animation_runtime_dependencies(program))
     required.update(resolved_crew_runtime_dependencies(program))
     required.update(coin_runtime_dependencies(program))
+    required.update(etb_or_attack_runtime_dependencies(program))
     from .unpaid_creature_entry import graveyard_copy_program_dependencies
 
     required.update(graveyard_copy_program_dependencies(program))
@@ -1193,6 +1205,12 @@ def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
         MECHANIC as UPKEEP_LEAST_POWER_MECH,
         upkeep_destroy_least_power_node_capabilities,
     )
+    from .upkeep_counter_and_mill_copy import (
+        AVEN_MECHANIC as UPKEEP_COUNTER_PT_KW_MECH,
+        SHADOW_KIN_MECHANIC as UPKEEP_MILL_COPY_MECH,
+        upkeep_counter_set_pt_keyword_node_capabilities,
+        upkeep_each_mill_exile_copy_node_capabilities,
+    )
     from .exile_self_and_nonflying_attacker import (
         MECHANIC as EXILE_NONFLYING_MECH,
         exile_self_and_nonflying_attacker_node_capabilities,
@@ -1272,6 +1290,22 @@ def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
         return etb_any_player_sac_land_top_library_node_capabilities(effects, target_schema) if cost_schema is None else ()
     if UPKEEP_LEAST_POWER_MECH in mechanics:
         return upkeep_destroy_least_power_node_capabilities(effects, target_schema) if cost_schema is None else ()
+    if UPKEEP_COUNTER_PT_KW_MECH in mechanics:
+        return (
+            upkeep_counter_set_pt_keyword_node_capabilities(
+                effects=effects, target_schema=target_schema, mechanic_ids=mechanics
+            )
+            if cost_schema is None
+            else ()
+        )
+    if UPKEEP_MILL_COPY_MECH in mechanics:
+        return (
+            upkeep_each_mill_exile_copy_node_capabilities(
+                effects=effects, target_schema=target_schema, mechanic_ids=mechanics
+            )
+            if cost_schema is None
+            else ()
+        )
     if EXILE_NONFLYING_MECH in mechanics:
         return exile_self_and_nonflying_attacker_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema

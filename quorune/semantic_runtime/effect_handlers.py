@@ -639,6 +639,26 @@ def _domain_capabilities(operation):
         from ..rules.etb_mill_return_type_or_counter import DEPENDENCIES
 
         return DEPENDENCIES
+    if operation == "etb_or_attack_distinct_powers_double_strike":
+        return (
+            "trigger.effect.fixed_event",
+            "trigger.event.normalized_zone_change",
+            "trigger.event.normalized_self_attack",
+            "trigger.placement.apnap",
+            "combat.damage.participation.strike_steps",
+            "continuous.resolution.fixed_characteristics_until_end_of_turn",
+        )
+    if operation == "etb_or_attack_draw_exile_foretell":
+        return (
+            "trigger.effect.fixed_event",
+            "trigger.event.normalized_zone_change",
+            "trigger.event.normalized_self_attack",
+            "trigger.placement.apnap",
+            "zone.draw.library_to_hand",
+            "zone.change.destination_replacement",
+            "casting.lifecycle.fixed_zone_cast",
+            "zone.move.fixed_private_hand_choice",
+        )
     if operation == "etb_each_opponent_declaration_token":
         return (
             "token.creation.fixed_distributed",
@@ -722,6 +742,20 @@ def _domain_capabilities(operation):
             "permanent.destroy.effect",
             "permanent.destroy.fixed_set",
             "permanent.destroy.regeneration_prohibition",
+            "trigger.effect.fixed_event",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement",
+        )
+    if operation == "upkeep_counter_set_pt_keyword":
+        return (
+            "counter.producer.fixed_effect",
+            "target.revalidate_resolution",
+            "trigger.effect.fixed_event",
+            "trigger.placement.apnap",
+        )
+    if operation == "upkeep_each_mill_exile_copy":
+        return (
+            "continuous.resolution.graveyard_exile_self_copy",
             "trigger.effect.fixed_event",
             "trigger.placement.apnap",
             "zone.change.destination_replacement",
@@ -815,6 +849,8 @@ DOMAIN_EFFECT_HANDLERS = tuple(
                          "reverse_turn_order",
                          "etb_look_top_keep_one_mill_rest",
                          "etb_mill_return_type_or_counter",
+                         "etb_or_attack_distinct_powers_double_strike",
+                         "etb_or_attack_draw_exile_foretell",
                          "etb_opponent_sacrifice_unless_pay",
                          "etb_hand_exile_until_ltb",
                          "adjust_each_counter_kind_on_target",
@@ -823,6 +859,8 @@ DOMAIN_EFFECT_HANDLERS = tuple(
                          "tap_any_number_creatures_gain_life",
                          "etb_any_player_sac_land_top_library",
                          "upkeep_destroy_least_power_self_sac",
+                         "upkeep_counter_set_pt_keyword",
+                         "upkeep_each_mill_exile_copy",
                          "opponent_choose_lone_blocker",
                          "search_opp_lib_onto_bf",
                          "search_lib_any_number_exile"}
