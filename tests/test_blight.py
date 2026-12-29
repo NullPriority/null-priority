@@ -319,7 +319,7 @@ class FixedBlightRuntimeTests(unittest.TestCase):
         session = self.session(734130)
         engine = session.engine
         source = self.add(engine, "Chaos Spewer", zone="hand")
-        payer = self.add(engine, "Ancient Brontodon")
+        payer = self.add(engine, "Generic Bound Body")
         season = self.add(engine, "Doubling Season")
         for card in (source, payer, season):
             self.assert_normal_admission(session, card)
@@ -372,7 +372,7 @@ class FixedBlightRuntimeTests(unittest.TestCase):
         session = self.session(734135)
         engine = session.engine
         source = self.add(engine, "Chaos Spewer", zone="hand")
-        payer = self.add(engine, "Ancient Brontodon")
+        payer = self.add(engine, "Generic Bound Body")
         private = self.add(engine, "Generic Bound Growth", zone="hand", ref="hidden-growth")
         # Successive opposing halves reduce two counters to one, then zero.
         self.add(engine, "Vorinclex, Monstrous Raider", seat="B", ref="halver-b")
@@ -489,7 +489,7 @@ class FixedBlightRuntimeTests(unittest.TestCase):
         session = self.session(734136)
         engine = session.engine
         source = self.add(engine, "Chaos Spewer", zone="hand")
-        payer = self.add(engine, "Ancient Brontodon")
+        payer = self.add(engine, "Generic Bound Body")
         scenario.prepare_checkpoint(self, session, mana={"C": 20, "B": 4, "R": 4})
         self._cast(session, source)
         self.assertEqual("semantic.choice", self.resolve(session).kind)
@@ -660,7 +660,7 @@ class FixedBlightRuntimeTests(unittest.TestCase):
         session = self.session(737101)
         engine = session.engine
         source = self.add(engine, "Sting-Slinger")
-        payer = self.add(engine, "Ancient Brontodon")
+        payer = self.add(engine, "Generic Bound Body")
         foreign = self.add(engine, "Generic Bound Body", seat="B")
         private = self.add(engine, "Generic Bound Growth", seat="C", zone="hand")
         doc = self.add(engine, "Doc Samson, Super Psychiatrist")
@@ -944,7 +944,7 @@ class FixedBlightRuntimeTests(unittest.TestCase):
         session = self.session(740104)
         engine = session.engine
         spell = self.add(engine, "Wild Unraveling", zone="hand")
-        payer = self.add(engine, "Ancient Brontodon")
+        payer = self.add(engine, "Generic Bound Body")
         reef = self.add(engine, "Shivan Reef")
         doc = self.add(engine, "Doc Samson, Super Psychiatrist")
         self.add(engine, "Vorinclex, Monstrous Raider")
@@ -1211,13 +1211,19 @@ class SpiralIntoSolitudeTests(unittest.TestCase):
 
         choice = CostChoice(BLIGHT_ACTIVATION_COST_KIND, card_type="creature", counter_amount=1)
         battlefield_ability = ActivatedAbility(
-            ability_id="test_bf", line_index=0, cost_text="{1}{W}, Blight 1, Sacrifice this Aura",
-            effect_text="Exile enchanted creature.", zones=("battlefield",), sacrifice_source=True,
+            ability_id="test_bf", line_index=0,
+            oracle_line="{1}{W}, Blight 1, Sacrifice this Aura: Exile enchanted creature.",
+            cost_text="{1}{W}, Blight 1, Sacrifice this Aura",
+            effect_text="Exile enchanted creature.", zones=("battlefield",),
+            mana={"GENERIC": 1, "W": 1}, sacrifice_source=True,
             choices=(choice,),
         )
         graveyard_ability = ActivatedAbility(
-            ability_id="test_gy", line_index=0, cost_text="{1}{W}, Blight 1, Sacrifice this Aura",
-            effect_text="Exile enchanted creature.", zones=("graveyard",), sacrifice_source=True,
+            ability_id="test_gy", line_index=0,
+            oracle_line="{1}{W}, Blight 1, Sacrifice this Aura: Exile enchanted creature.",
+            cost_text="{1}{W}, Blight 1, Sacrifice this Aura",
+            effect_text="Exile enchanted creature.", zones=("graveyard",),
+            mana={"GENERIC": 1, "W": 1}, sacrifice_source=True,
             choices=(choice,),
         )
         self.assertTrue(blight_activation_cost_is_closed(battlefield_ability))
@@ -1233,8 +1239,8 @@ class SpiralIntoSolitudeTests(unittest.TestCase):
         session = self.session(741201)
         engine = session.engine
         aura = self.add(engine, "Spiral into Solitude", zone="hand")
-        payer = self.add(engine, "Ancient Brontodon")
-        enemy = self.add(engine, "Generic Bound Body", seat="B")
+        payer = self.add(engine, "Generic Bound Body", ref="spiral-payer")
+        enemy = self.add(engine, "Generic Bound Body", seat="B", ref="spiral-enemy")
         for card in (aura, payer, enemy):
             self.assert_normal_admission(session, card)
         scenario.prepare_checkpoint(self, session, mana={"C": 2, "W": 2})
@@ -1271,7 +1277,7 @@ class SpiralIntoSolitudeTests(unittest.TestCase):
         scenario.prepare_checkpoint(self, session, mana={"C": 2, "W": 2})
         self._cast_aura(session, aura, enemy)
         self.assertIsNone(self._activation_offer(session, aura))
-        payer = self.add(engine, "Ancient Brontodon")
+        payer = self.add(engine, "Generic Bound Body", ref="spiral-solemnity-payer")
         self.add(engine, "Solemnity", seat="B")
         engine.permissions.invalidate_current()
         scenario.prepare_checkpoint(self, session, mana={"C": 1, "W": 1})
