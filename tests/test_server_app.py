@@ -35,8 +35,8 @@ from server.spectator_delay import SpectatorDelayBuffer
 
 
 class SavedGameLoadConcurrencyTests(unittest.IsolatedAsyncioTestCase):
-    async def test_slow_game_does_not_block_another_game_or_duplicate_its_own_actor(self):
-        from unittest.mock import AsyncMock, Mock, call
+    def _runtime(self):
+        from unittest.mock import Mock
 
         from server.app import ServerRuntime
 
@@ -54,11 +54,38 @@ class SavedGameLoadConcurrencyTests(unittest.IsolatedAsyncioTestCase):
         runtime.turn_clocks = SimpleNamespace(observe=lambda _: None)
         runtime.game_response_times = SimpleNamespace(observe=lambda _: None)
         runtime.game_performance = SimpleNamespace(sampler=None, observe=None)
-        runtime.store = SimpleNamespace(game_codex_seats=lambda _: ())
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        runtime.store = ServerStore(folder / "server.sqlite3")
         runtime.codex_lobby = SimpleNamespace(restore=AsyncMock())
         runtime.spectator_delay = SimpleNamespace(activate=lambda _: None)
         actors = {}
         runtime._game_actor = actors.get
+
+        async def add(service, **kwargs):
+            game_id = service.session.state.game_id
+            self.assertNotIn(game_id, actors)
+            actors[game_id] = SimpleNamespace(
+                game_id=game_id, requires_recovery=False, release_writer=kwargs["release_writer"],
+            )
+            self.addCleanup(actors[game_id].release_writer)
+            return actors[game_id]
+
+        async def remove(game_id):
+            actors.pop(game_id).release_writer()
+
+        runtime.manager = SimpleNamespace(add=add, remove=AsyncMock(side_effect=remove))
+        return runtime, actors
+
+    @staticmethod
+    def _loaded_service(game_id):
+        state = SimpleNamespace(game_id=game_id, turn_order=("A", "B"))
+        return SimpleNamespace(session=SimpleNamespace(state=state, commands=[]))
+
+    async def test_slow_game_does_not_block_another_game_or_duplicate_its_own_actor(self):
+        from unittest.mock import call
+        from server.local_ai import _local_seats
+
+        runtime, actors = self._runtime()
         entered, release = Event(), Event()
         loads = []
 
@@ -68,18 +95,13 @@ class SavedGameLoadConcurrencyTests(unittest.IsolatedAsyncioTestCase):
                 entered.set()
                 if not release.wait(10):
                     raise AssertionError("Slow match was never released")
-            state = SimpleNamespace(game_id=game_id, turn_order=("A", "B"))
-            return SimpleNamespace(session=SimpleNamespace(state=state, commands=[]))
-
-        async def add(service, **kwargs):
-            game_id = service.session.state.game_id
-            self.assertNotIn(game_id, actors)
-            actors[game_id] = SimpleNamespace(game_id=game_id, requires_recovery=False)
-            return actors[game_id]
+            return self._loaded_service(game_id)
 
         runtime._load_game_service = load
-        runtime.manager = SimpleNamespace(add=add)
-        with patch("server.app.attach_practice_runner", new_callable=AsyncMock):
+        with (
+            patch("server.app.attach_practice_runner", new_callable=AsyncMock),
+            patch("server.local_ai._local_seats", wraps=_local_seats) as seats,
+        ):
             first = asyncio.create_task(runtime.actor("slow"))
             duplicate = asyncio.create_task(runtime.actor("slow"))
             try:
@@ -100,6 +122,37 @@ class SavedGameLoadConcurrencyTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(first_result, duplicate_result)
         self.assertCountEqual(runtime.priority_policies.restore.call_args_list, [call("fast", None), call("slow", None)])
         self.assertEqual({}, runtime._game_loads)
+        self.assertIs(actors["slow"], first_result)
+        self.assertIs(actors["fast"], other)
+        self.assertCountEqual(seats.call_args_list, [call(runtime.store, "fast"), call(runtime.store, "slow")])
+        runtime.manager.remove.assert_not_awaited()
+
+    async def test_local_seat_failure_releases_the_writer_and_allows_a_clean_reload(self):
+        runtime, actors = self._runtime()
+        runtime._load_game_service = lambda game_id, *, recovering: self._loaded_service(game_id)
+        leases = []
+
+        def acquire(game_id):
+            self.assertEqual("saved", game_id)
+            leases.append(BytesIO())
+            return leases[-1]
+
+        runtime._acquire_game_writer = acquire
+        with patch("server.app.attach_practice_runner", new_callable=AsyncMock):
+            with patch("server.local_ai._local_seats", side_effect=sqlite3.OperationalError("seat lookup failed")):
+                with self.assertRaisesRegex(sqlite3.OperationalError, "seat lookup failed"):
+                    await runtime.actor("saved")
+            runtime.manager.remove.assert_awaited_once_with("saved")
+            self.assertTrue(leases[0].closed)
+            self.assertEqual({}, actors)
+            self.assertEqual({}, runtime._game_loads)
+            restored = await runtime.actor("saved")
+            self.assertIs(actors["saved"], restored)
+            self.assertIs(await runtime.actor("saved"), restored)
+            self.assertEqual(2, len(leases))
+            self.assertFalse(leases[1].closed)
+            runtime.manager.remove.assert_awaited_once_with("saved")
+            self.assertEqual({}, runtime._game_loads)
 
 
 class GameDirectoryTrustTests(unittest.TestCase):
