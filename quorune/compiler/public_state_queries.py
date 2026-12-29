@@ -161,10 +161,8 @@ _PRIMARY_EXACT_FIELDS: dict[str, dict[str, Any]] = {
         "artifact", "artifacts", "battle", "battles", "creature", "creatures",
         "enchantment", "enchantments", "land", "lands", "planeswalker", "planeswalkers",
     )},
-    **{k: {"types_all": ("land",), "subtypes_all": (v,)} for k, v in (
-        ("plains", "plains"), ("islands", "island"), ("swamps", "swamp"),
-        ("mountains", "mountain"), ("forests", "forest"),
-    )},
+    **{word: {"types_all": ("land",), "subtypes_all": (subtype,)}
+       for word, subtype in _BASIC_LAND_SUBTYPES.items() if word.endswith("s")},
     "permanent": {}, "permanents": {},
     "snow permanents": {"supertypes_all": ("snow",)},
     "nonland permanents": {"excluded_types": ("land",)},
@@ -176,9 +174,10 @@ _PRIMARY_EXACT_FIELDS: dict[str, dict[str, Any]] = {
     "nonartifact creatures": {"types_all": ("creature",), "excluded_types": ("artifact",)},
     "artifact creatures": {"types_all": ("artifact", "creature")},
     "enchantment creatures": {"types_all": ("creature", "enchantment")},
-    "attraction": {"types_all": ("artifact",), "subtypes_all": ("attraction",)},
-    "attractions": {"types_all": ("artifact",), "subtypes_all": ("attraction",)},
-    "equipment": {"types_all": ("artifact",), "subtypes_all": ("equipment",)},
+    "noncreature artifacts": {"types_all": ("artifact",), "excluded_types": ("creature",)},
+    **{word: {"types_all": ("artifact",), "subtypes_all": (word.removesuffix("s"),)}
+       for word in ("attraction", "attractions", "equipment", "spacecraft")},
+    "plan": {"types_all": ("enchantment",), "subtypes_all": ("plan",)},
 }
 _OUTLAW_QUERY_WORDS = frozenset({"outlaw", "outlaws", "outlaw creature", "outlaw creatures"})
 _NEGATIVE_COLOR_CREATURE = re.compile(r"non(?P<color>white|blue|black|red|green) creatures?")

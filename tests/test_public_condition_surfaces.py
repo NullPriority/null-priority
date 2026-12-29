@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
+from common import ROOT, packet_without_decision_capability
 from inherited_composition_fixture import InheritedNativeFixture
 from runtime_assertion_support import assert_rejected_action_preserves_state_hash as reject_unchanged
 import test_dungeon_progress as dungeon
@@ -19,6 +19,7 @@ from quorune.haste import summoning_sickness_prohibits_attack
 from quorune.compiler.public_state_queries import fixed_public_state_condition
 from quorune.compiler.public_condition_surfaces import fixed_condition_subject_extension
 from quorune.oracle_ir import compile_oracle_card
+from quorune.preflight import card_semantic_status
 from quorune.continuous_conditions import FixedPublicStateConditionSpec
 from quorune.object_predicate import ObjectQuerySpec
 from test_granted_skulk import record
@@ -659,6 +660,340 @@ class ControlledEntryHistoryTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIsNone(self.resolve(pending))
         self.assertEqual(1, pending.state.players["A"].dungeon_journey.completed)
         self.replay(pending, load=True)
+
+
+_ARTIFACT_CONDITIONS = {
+    "schema_version": 1,
+    "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+    "cards": [
+        {
+            "oracle_id": "87d734bc-4e4d-4013-91ed-c6bf1dde824e",
+            "name": "Spectral Guardian", "mana_cost": "{2}{W}{W}", "cmc": 4.0,
+            "type_line": "Creature — Spirit",
+            "oracle_text": (
+                "As long as this creature is untapped, noncreature artifacts have shroud. (They can't be "
+                "the targets of spells or abilities.)"
+            ),
+            "power": "2", "toughness": "3", "loyalty": None, "defense": None,
+            "layout": "normal", "released_at": "1996-10-08", "faces": [],
+            "colors": ["W"], "color_identity": ["W"], "keywords": [], "produced_mana": [],
+            "legalities": {
+                "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal",
+                "competitivebrawl": "not_legal", "duel": "legal", "future": "not_legal",
+                "gladiator": "not_legal", "historic": "not_legal", "legacy": "legal",
+                "modern": "not_legal", "oathbreaker": "legal", "oldschool": "not_legal",
+                "pauper": "not_legal", "paupercommander": "not_legal", "penny": "not_legal",
+                "pioneer": "not_legal", "predh": "legal", "premodern": "legal",
+                "standard": "not_legal", "standardbrawl": "not_legal", "timeless": "not_legal",
+                "tlr": "not_legal", "vintage": "legal",
+            },
+        },
+        {
+            "oracle_id": "83d8e98d-ab97-40b1-820a-2d193a5ed261",
+            "name": "Hemmer, Fixing What Is Broken", "mana_cost": "{W}{U}", "cmc": 2.0,
+            "type_line": "Legendary Creature — Aenar Artificer",
+            "oracle_text": (
+                "During your turn, Spacecraft you control have hexproof. (They can't be the targets of "
+                "spells or abilities your opponents control.)\n"
+                "Whenever Hemmer becomes tapped, draw a card, then discard a card."
+            ),
+            "power": "2", "toughness": "3", "loyalty": None, "defense": None,
+            "layout": "normal", "released_at": "2026-11-13", "faces": [],
+            "colors": ["U", "W"], "color_identity": ["U", "W"], "keywords": [], "produced_mana": [],
+            "legalities": {
+                "alchemy": "not_legal", "brawl": "legal", "commander": "legal",
+                "competitivebrawl": "legal", "duel": "legal", "future": "legal",
+                "gladiator": "legal", "historic": "legal", "legacy": "legal",
+                "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+                "pauper": "not_legal", "paupercommander": "not_legal", "penny": "legal",
+                "pioneer": "legal", "predh": "not_legal", "premodern": "not_legal",
+                "standard": "legal", "standardbrawl": "legal", "timeless": "legal",
+                "tlr": "legal", "vintage": "legal",
+            },
+        },
+        {
+            "oracle_id": "9e4fa592-71f8-4c71-8c91-78e6326cd736",
+            "name": "Doctor Doom", "mana_cost": "{4}{B}{B}", "cmc": 6.0,
+            "type_line": "Legendary Creature — Human Scientist Villain",
+            "oracle_text": (
+                "When Doctor Doom enters, create two 3/3 colorless Robot Villain artifact creature tokens "
+                "named Doombot.\n"
+                "As long as you control an artifact creature or a Plan, Doctor Doom has indestructible.\n"
+                "At the beginning of your end step, you draw a card and lose 1 life."
+            ),
+            "power": "3", "toughness": "3", "loyalty": None, "defense": None,
+            "layout": "normal", "released_at": "2026-06-26", "faces": [],
+            "colors": ["B"], "color_identity": ["B"], "keywords": [], "produced_mana": [],
+            "legalities": {
+                "alchemy": "legal", "brawl": "legal", "commander": "legal",
+                "competitivebrawl": "legal", "duel": "legal", "future": "legal",
+                "gladiator": "legal", "historic": "legal", "legacy": "legal",
+                "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+                "pauper": "not_legal", "paupercommander": "not_legal", "penny": "legal",
+                "pioneer": "legal", "predh": "not_legal", "premodern": "not_legal",
+                "standard": "legal", "standardbrawl": "legal", "timeless": "legal",
+                "tlr": "not_legal", "vintage": "legal",
+            },
+        },
+    ],
+    "rulings": [],
+}
+
+
+class ConditionalArtifactGrantTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from fixture_db_support import write_fixture_card_subset
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        root = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        shared = json.loads((fixtures / "shared-card-records.json").read_bytes())["cards"]
+        support = [shared[name] for name in (
+            "Plains", "Island", "Swamp", "Icy Manipulator", "Sol Ring", "Ornithopter",
+            "Steal Artifact", "Ensoul Artifact", "Humble", "Glorious Anthem",
+        )]
+        source = root / "artifact-conditions.json"
+        source.write_text(json.dumps({
+            **_ARTIFACT_CONDITIONS, "cards": [*_ARTIFACT_CONDITIONS["cards"], *support],
+        }), encoding="utf-8")
+        craft = write_fixture_card_subset(fixtures, root, "mixed-permanent-target-cards.json",
+                                          ["Generic Mixed Target Spacecraft"])
+        plan = write_fixture_card_subset(fixtures, root, "p2-support-catalog.json", ["Claim the Kingdom"])
+        path = root / "artifact-conditions.sqlite3"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", source, craft, plan], path)
+        finish_bound_native_database(cls, path, deck_name="Conditional artifact grants")
+
+    def test_pinned_abilities_bind_their_live_queries_and_reject_adjacent_unowned_grammar(self):
+        cases = (
+            ("Spectral Guardian", "source_matches_query", "target.protection.shroud_permanent",
+             "noncreature artifacts", "noncreature artifacts with secret counters"),
+            ("Hemmer, Fixing What Is Broken", "controller_turn", "target.protection.hexproof_permanent",
+             "Spacecraft you control", "Spacecraft you controlled last turn"),
+            ("Doctor Doom", "any", "permanent.indestructible.ordinary",
+             "or a Plan", "or a Plan card in your hand"),
+        )
+        for index, (name, kind, capability, phrase, neighbor) in enumerate(cases):
+            with self.subTest(name=name):
+                game = self.session(61135300 + index)
+                source = self.add(game.engine, name)
+                card = self.db.by_oracle_id(source.oracle_id)
+                self.assertEqual(_ARTIFACT_CONDITIONS["cards"][index]["oracle_id"], card.oracle_id)
+                compiled = compile_oracle_card(card, capability_registry=self.registry,
+                                               capability_profile="commander_review")
+                self.assertEqual("exact", compiled.status, compiled.material_residuals)
+                self.assertFalse(compiled.material_residuals)
+                face, = compiled.faces
+                self.assertEqual(card.oracle_text.splitlines(), [node.text for node in face.nodes])
+                for node in face.nodes:
+                    self.assertEqual(node.text, card.oracle_text[node.span.start:node.span.end])
+                static, = (node for node in face.nodes if "continuous.characteristics.fixed_public_state"
+                           in node.capability_dependencies)
+                self.assertIn(capability, static.capability_dependencies)
+                descriptor, = static.handlers
+                condition = FixedPublicStateConditionSpec.from_dict(descriptor["source_condition"])
+                self.assertEqual(kind, condition.kind.value)
+                target = descriptor["target"]
+                if kind == "any":
+                    self.assertEqual("source", target["kind"])
+                    self.assertEqual([1, 1], [term.amount for term in condition.terms])
+                    self.assertEqual([(("artifact", "creature"), ()), (("enchantment",), ("plan",))],
+                                     [(term.quantity.query.types_all, term.quantity.query.subtypes_all)
+                                      for term in condition.terms])
+                else:
+                    query = ObjectQuerySpec.from_dict(target["predicate"])
+                    self.assertEqual(("artifact",), query.types_all)
+                    if kind == "controller_turn":
+                        self.assertEqual("source_controller", target["target_controller"])
+                        self.assertEqual(("spacecraft",), query.subtypes_all)
+                        self.assertFalse(query.excluded_types)
+                    else:
+                        self.assertIs(False, condition.predicate.state_predicate.tapped)
+                        self.assertEqual("any", target["target_controller"])
+                        self.assertEqual(("creature",), query.excluded_types)
+                self.assert_closed(game, source)
+                status = card_semantic_status(card, game.engine.semantics, db=self.db,
+                    capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("fully_playable", status["status"], status["unresolved"])
+                changed = replace(card, oracle_text=card.oracle_text.replace(phrase, neighbor))
+                rejected = compile_oracle_card(changed, capability_registry=self.registry,
+                                               capability_profile="commander_review")
+                self.assertTrue(rejected.material_residuals)
+
+    def lands(self, game, seat, symbols):
+        basics = {"W": "Plains", "U": "Island", "B": "Swamp", "G": "Forest"}
+        for i, color in enumerate(symbols):
+            self.add(game.engine, basics[color], seat=seat, ref=f"payment-{seat}-{i}")
+
+    def cast_resolved(self, game, seat, spell, *targets):
+        self.cast_for(game, seat, spell, [target.ref for target in targets])
+        self.assertIsNone(self.resolve(game))
+
+    def check_targets(self, game, seat, spell, *, legal, denied):
+        self.priority(game, seat)
+        offer = self.action(game, seat, game.state.cards[spell.object_id])
+        refs = offer["target_schema"]["legal_refs"]
+        for card in legal:
+            self.assertIn(card.ref, refs)
+        for card in denied:
+            self.assertNotIn(card.ref, refs)
+            reject_unchanged(self, game, "pilot:" + seat, {
+                "action_id": offer["id"], "pay": "auto", "targets": [card.ref],
+            })
+
+    def tap_with_manipulator(self, game, device, target):
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        ability, = (row for row in actions if row["id"].startswith("activate:" + device.ref + ":"))
+        scenario.accepted_action(self, game.act, "pilot:A", {
+            "action_id": ability["id"], "pay": "auto", "targets": [target.ref],
+        })
+
+    def test_untapped_guardian_shrouds_all_noncreature_artifacts_as_tap_type_and_abilities_change(self):
+        game = self.session(61135310)
+        guardian = self.add(game.engine, "Spectral Guardian")
+        device = self.add(game.engine, "Icy Manipulator")
+        ring = self.add(game.engine, "Sol Ring", seat="B")
+        creature = self.add(game.engine, "Ornithopter", seat="B")
+        removal = self.add(game.engine, "Disenchant", zone="hand")
+        reply = self.add(game.engine, "Disenchant", seat="B", zone="hand", ref="other-removal")
+        animate = self.add(game.engine, "Ensoul Artifact", zone="hand")
+        wake = self.add(game.engine, "Generic Bound Growth", zone="hand")
+        suppress = self.add(game.engine, "Humble", zone="hand")
+        self.lands(game, "A", "WWWWWWUUUGGGG")
+        self.lands(game, "B", "WW")
+        scenario.prepare_checkpoint(self, game, guardian)
+        self.check_targets(game, "A", removal, legal=[creature], denied=[device, ring])
+        self.tap_with_manipulator(game, device, guardian)
+        self.check_targets(game, "B", reply, legal=[creature], denied=[device, ring])
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(game.state.cards[guardian.object_id].tapped)
+        self.check_targets(game, "A", removal, legal=[device, ring, creature], denied=[])
+        self.cast_resolved(game, "A", animate, ring)
+        self.cast_resolved(game, "A", wake, guardian)
+        game = self.replay(game, load=True)
+        self.assertFalse(game.state.cards[guardian.object_id].tapped)
+        self.assertIn("Creature", game.engine._effective_card_data(game.state.cards[ring.object_id])["type_line"])
+        self.check_targets(game, "A", removal, legal=[ring, creature], denied=[device])
+        self.cast_resolved(game, "A", suppress, guardian)
+        self.assertFalse(game.state.cards[guardian.object_id].tapped)
+        self.check_targets(game, "A", removal, legal=[device, ring, creature], denied=[])
+        self.cast_resolved(game, "A", removal, device)
+        self.assertEqual("graveyard", game.state.cards[device.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_hemmer_tracks_current_spacecraft_control_turn_and_private_tap_looting(self):
+        game = self.session(61135311)
+        source = self.add(game.engine, "Hemmer, Fixing What Is Broken", zone="hand")
+        own = self.add(game.engine, "Generic Mixed Target Spacecraft", ref="own-craft")
+        other = self.add(game.engine, "Generic Mixed Target Spacecraft", seat="B", ref="foreign-craft")
+        device = self.add(game.engine, "Icy Manipulator")
+        theft = self.add(game.engine, "Steal Artifact", zone="hand")
+        animate = self.add(game.engine, "Ensoul Artifact", zone="hand")
+        top = self.add(game.engine, "Generic Bound Growth", zone="library", ref="private-hemmer-draw")
+        answer = self.add(game.engine, "Disenchant", seat="B", zone="hand")
+        self.lands(game, "A", "WUUUUUUUU")
+        self.lands(game, "B", "WW")
+        scenario.prepare_checkpoint(self, game, source)
+        self.cast_resolved(game, "A", source)
+        self.assertNotIn("Creature", game.engine._effective_card_data(own)["type_line"])
+        self.check_targets(game, "A", theft, legal=[own, other], denied=[])
+        self.cast_for(game, "A", theft, [other.ref])
+        self.check_targets(game, "B", answer, legal=[other, device], denied=[own])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("A", game.state.cards[other.object_id].controller)
+        self.cast_resolved(game, "A", animate, own)
+        self.assertIn("Creature", game.engine._effective_card_data(game.state.cards[own.object_id])["type_line"])
+        before = set(game.state.players["A"].zones["hand"])
+        self.tap_with_manipulator(game, device, source)
+        self.check_targets(game, "B", answer, legal=[device], denied=[own, other])
+        self.resolve_top(game)
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertEqual(1, self.trigger_count(game, source))
+        decision = self.resolve(game)
+        self.assertEqual(("choice.apnap", ["pilot:A"]), (decision.kind, game.pending_principals()))
+        drawn, = set(game.state.players["A"].zones["hand"]) - before
+        self.assertEqual(top.object_id, drawn)
+        game = self.replay(game, load=True)
+        private = game.state.cards[drawn].ref
+        for seat in "ABCD":
+            packet = packet_without_decision_capability(game.packet("pilot:" + seat, full=True))
+            self.assertEqual(seat == "A", private in json.dumps(packet))
+        command = {"action_id": "choose", "cards": [private]}
+        reject_unchanged(self, game, "pilot:B", command)
+        reject_unchanged(self, game, "pilot:A", {"action_id": "choose", "cards": []})
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(before, set(game.state.players["A"].zones["hand"]))
+        self.assertEqual("graveyard", game.state.cards[drawn].zone)
+        self.assertIn("hexproof", game.engine._combat_keywords(game.state.cards[other.object_id]))
+        self.until(game, lambda s: s.state.active_player == "B" and s.state.step == "upkeep")
+        self.check_targets(game, "B", answer, legal=[own, other, device], denied=[])
+        self.cast_resolved(game, "B", answer, own)
+        self.assertEqual("graveyard", game.state.cards[own.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_doom_uses_one_artifact_creature_both_named_tokens_and_its_own_end_step(self):
+        game = self.session(61135312)
+        source = self.add(game.engine, "Doctor Doom", zone="hand")
+        self.add(game.engine, "Sol Ring")
+        self.add(game.engine, "Grizzly Bears")
+        self.add(game.engine, "Ornithopter", seat="B")
+        self.add(game.engine, "Claim the Kingdom", seat="B")
+        destroy = self.add(game.engine, "Murder", seat="B", zone="hand")
+        bounce = [self.add(game.engine, "Unsummon", seat="B", zone="hand", ref=f"bounce-{i}") for i in range(2)]
+        self.lands(game, "A", "BBBBBB")
+        self.lands(game, "B", "BBBUUU")
+        scenario.prepare_checkpoint(self, game, source)
+        self.cast_for(game, "A", source)
+        self.resolve_top(game)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertNotIn("indestructible", game.engine._combat_keywords(game.state.cards[source.object_id]))
+        self.assertIsNone(self.resolve(game))
+        bots = [c for c in game.state.cards.values() if c.zone == "battlefield" and c.is_token]
+        self.assertEqual(2, len(bots))
+        self.assertEqual(1, len({bot.zone_timestamp for bot in bots}))
+        for bot in bots:
+            self.assertEqual(("Doombot", "A", "A"), (bot.printed_name, bot.owner, bot.controller))
+            data = game.engine._copyable_characteristics(bot)
+            self.assertEqual("Token Artifact Creature — Robot Villain", data["type_line"])
+            self.assertEqual(("3", "3", []), (data["power"], data["toughness"], list(data["colors"])))
+        self.assertIn("indestructible", game.engine._combat_keywords(game.state.cards[source.object_id]))
+        self.cast_resolved(game, "B", destroy, source)
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        game = self.replay(game, load=True)
+        for i, (spell, bot) in enumerate(zip(bounce, bots, strict=True)):
+            self.cast_resolved(game, "B", spell, bot)
+            self.assertNotIn(bot.object_id, game.state.players["A"].zones["battlefield"])
+            self.assertEqual(i == 0, "indestructible" in game.engine._combat_keywords(game.state.cards[source.object_id]))
+        hand = len(game.state.players["A"].zones["hand"])
+        self.until(game, lambda s: s.state.step == "end_step")
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(hand + 1, len(game.state.players["A"].zones["hand"]))
+        self.assertEqual([39, 40, 40, 40], [game.state.players[seat].life for seat in "ABCD"])
+        self.replay(game, load=True)
+
+    def test_doom_controlled_plan_alone_protects_until_departure_and_foreign_end_step_does_not_draw(self):
+        game = self.session(61135313)
+        source = self.add(game.engine, "Doctor Doom")
+        plan = self.add(game.engine, "Claim the Kingdom")
+        self.add(game.engine, "Glorious Anthem")
+        destroy_plan = self.add(game.engine, "Disenchant", seat="B", zone="hand")
+        destroy_creature = self.add(game.engine, "Murder", seat="B", zone="hand")
+        self.lands(game, "B", "WWWBBBB")
+        scenario.prepare_checkpoint(self, game, source, actor="B", active="B")
+        self.assertIn("indestructible", game.engine._combat_keywords(game.state.cards[source.object_id]))
+        hand = len(game.state.players["A"].zones["hand"])
+        self.until(game, lambda s: s.state.step == "end_step")
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.assertEqual((hand, 40), (len(game.state.players["A"].zones["hand"]), game.state.players["A"].life))
+        self.cast_resolved(game, "B", destroy_plan, plan)
+        self.assertEqual("graveyard", game.state.cards[plan.object_id].zone)
+        self.assertNotIn("indestructible", game.engine._combat_keywords(game.state.cards[source.object_id]))
+        self.cast_resolved(game, "B", destroy_creature, source)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.replay(game, load=True)
 
 
 if __name__ == '__main__':
