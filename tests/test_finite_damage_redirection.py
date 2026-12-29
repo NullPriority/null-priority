@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 import unittest
 
-from common import ROOT
+from common import ROOT, packet_without_decision_capability
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
@@ -25,7 +25,7 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.rules.finite_damage_redirection import FINITE_DAMAGE_REDIRECTION_CAPABILITY
-from scripts.build_test_database import build_fixture_database
+from scripts.build_test_database import _card_payload, build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
@@ -630,8 +630,12 @@ class PaidFiniteDamageRedirectionTests(InheritedNativeFixture, unittest.TestCase
     def setUpClass(cls):
         cls.temporary = TemporaryDirectory()
         extra = Path(cls.temporary.name) / "paid-finite-redirection-cards.json"
-        extra.write_text(json.dumps({"schema_version": 1, "cards": list(_PAID_FINITE_REDIRECTION_CARDS)}),
-                         encoding="utf-8")
+        extra.write_text(json.dumps({
+            "schema_version": 1,
+            "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+            "cards": list(_PAID_FINITE_REDIRECTION_CARDS),
+            "rulings": [],
+        }), encoding="utf-8")
         path = Path(cls.temporary.name) / "paid-finite-damage-redirection.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/finite-damage-redirection-cards.json", extra], path)
         cls.db = CardDatabase(path)
@@ -742,20 +746,74 @@ class PaidFiniteDamageRedirectionTests(InheritedNativeFixture, unittest.TestCase
         source = self.add(game.engine, "Daughter of Autumn")
         white_target = self.add(game.engine, "Isamaru, Hound of Konda", seat="B", ref="autumn-white-target")
         green_target = self.add(game.engine, "Grizzly Bears", ref="autumn-green-target")
+        plains = self.add(game.engine, "Plains")
         shock = self.add(game.engine, "Shock", seat="B", zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"W": 1})
-        game.state.players["B"].mana_pool["R"] = 1
-        self.checkpoint(game)
+        second = self.add(game.engine, "Shock", seat="B", zone="hand", ref="second-shock")
+        for i in range(2):
+            self.add(game.engine, "Mountain", seat="B", ref=f"red-{i}")
+        scenario.prepare_checkpoint(self, game, source)
         self.reject(game, "A", self.activation(game, source, green_target.ref))
-        scenario.accepted_action(self, game.act, "pilot:A", self.activation(game, source, white_target.ref))
+        self.reject(game, "A", self.activation(game, source, plains.ref))
+        command = self.activation(game, source, white_target.ref)
+        self.reject(game, "B", command)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertTrue(game.state.cards[plains.object_id].tapped)
         self.assertIsNone(self.resolve(game))
+        game = self.replay(game, load=True)
+        redirect, = game.state.damage_redirections
+        self.assertEqual((white_target.logical_object_id, source.logical_object_id, 1,
+                          DamageModifierDuration.UNTIL_END_OF_TURN),
+                         (redirect.subject.logical_object_id, redirect.destination.logical_object_id,
+                          redirect.maximum_damage, redirect.duration))
+        for seat in "ABCD":
+            packet = packet_without_decision_capability(game.packet("pilot:" + seat, full=True))
+            self.assertEqual(seat == "B", second.ref in json.dumps(packet))
         self.cast_for(game, "B", shock, [white_target.ref])
         self.assertIsNone(self.resolve(game))
         self.assertEqual((1, 1), (game.state.cards[white_target.object_id].marked_damage,
                                   game.state.cards[source.object_id].marked_damage))
         self.assertEqual([], game.state.damage_redirections)
+        self.cast_for(game, "B", second, [white_target.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[white_target.object_id].zone)
+        self.assertEqual(1, game.state.cards[source.object_id].marked_damage)
         self.replay(game, load=True)
+
+    def test_white_creature_redirection_does_not_follow_a_blink_or_survive_the_turn(self):
+        for index, change in enumerate(("target in response", "target", "source", "next turn")):
+            with self.subTest(change=change):
+                game = self.session(6145610 + index)
+                source = self.add(game.engine, "Daughter of Autumn")
+                target = self.add(game.engine, "Lancers en-Kor")
+                self.add(game.engine, "Plains")
+                shock = self.add(game.engine, "Shock", seat="B", zone="hand")
+                self.add(game.engine, "Mountain", seat="B")
+                if change != "next turn":
+                    blink = self.add(game.engine, "Flicker of Fate", seat="B", zone="hand")
+                    self.add(game.engine, "Plains", seat="B", ref="blink-white")
+                    self.add(game.engine, "Mountain", seat="B", ref="blink-generic")
+                scenario.prepare_checkpoint(self, game, source)
+                scenario.accepted_action(self, game.act, "pilot:A", self.activation(game, source, target.ref))
+                if change != "target in response":
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(1, len(game.state.damage_redirections))
+                if change == "next turn":
+                    turn = game.state.turn_sequence
+                    self.until(game, lambda current: current.state.turn_sequence > turn)
+                    self.assertEqual([], game.state.damage_redirections)
+                else:
+                    changed = source if change == "source" else target
+                    before = changed.logical_object_id
+                    self.cast_for(game, "B", blink, [changed.ref])
+                    self.assertIsNone(self.resolve(game))
+                    self.assertNotEqual(before, game.state.cards[changed.object_id].logical_object_id)
+                    if change == "target in response":
+                        self.assertEqual([], game.state.damage_redirections)
+                game = self.replay(game, load=True)
+                self.cast_for(game, "B", shock, [game.state.cards[target.object_id].ref])
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual((2, 0), tuple(game.state.cards[c.object_id].marked_damage for c in (target, source)))
+                self.replay(game, load=True)
 
     def test_paid_finite_redirection_rejects_unrepresented_variants(self):
         inquisitor = self.db.lookup("Zealous Inquisitor")
@@ -766,6 +824,17 @@ class PaidFiniteDamageRedirectionTests(InheritedNativeFixture, unittest.TestCase
         self.assertEqual("exact", compile_oracle_card(crusader, capability_registry=self.registry).status)
         self.assertEqual("exact", compile_oracle_card(vassal, capability_registry=self.registry).status)
         self.assertEqual("exact", compile_oracle_card(daughter, capability_registry=self.registry).status)
+        expected, = (row for row in _PAID_FINITE_REDIRECTION_CARDS if row["name"] == daughter.name)
+        self.assertEqual(expected, {**_card_payload(daughter), "faces": list(daughter.faces)})
+        self.assertFalse(list(self.db.rulings(daughter)))
+        compiled = compile_oracle_card(daughter, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", compiled.status, compiled.material_residuals)
+        self.assertFalse(compiled.material_residuals)
+        node, = compiled.faces[0].nodes
+        self.assertEqual("activate", node.event)
+        self.assertEqual(node.text, daughter.oracle_text[node.span.start:node.span.end])
+        self.assertIn(FINITE_DAMAGE_REDIRECTION_CAPABILITY, node.capability_dependencies)
+        self.assertIn("target.revalidate_resolution", node.capability_dependencies)
         for source, text in (
             (inquisitor, inquisitor.oracle_text.replace("next 1", "next 2")),
             (inquisitor, inquisitor.oracle_text.replace("{1}{W}", "{0}")),
@@ -773,6 +842,8 @@ class PaidFiniteDamageRedirectionTests(InheritedNativeFixture, unittest.TestCase
             (crusader, crusader.oracle_text.replace("{1}{W}", "{0}")),
             (vassal, vassal.oracle_text.replace("{1}", "{0}")),
             (daughter, daughter.oracle_text.replace("{W}", "{0}")),
+            (daughter, daughter.oracle_text.replace("next 1", "next 2")),
+            (daughter, daughter.oracle_text.replace("white creature", "green creature")),
         ):
             with self.subTest(name=source.name, text=text):
                 ir = compile_oracle_card(replace(source, oracle_text=text), capability_registry=self.registry)
