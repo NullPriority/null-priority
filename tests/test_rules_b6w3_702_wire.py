@@ -14,13 +14,16 @@ Covers:
 
 from __future__ import annotations
 
+import json
 import unittest
 from copy import deepcopy
 from dataclasses import replace
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import test_created_entry_aura_attachment as aura_fixture
-from common import keep_all, load_assets, make_session
+from common import ROOT, keep_all, load_assets, make_session
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -69,7 +72,9 @@ from quorune.rules.transfigure import (
     transfigure_candidate_ids,
 )
 from quorune.util import normalize_mana_bundle
-from native_database_fixture import native_database_teardown
+from native_database_fixture import finish_bound_native_database, native_database_teardown
+from scenario_protocol_fixture import prepare_checkpoint
+from scripts.build_test_database import build_fixture_database
 from session_fixture_support import make_filler_deck, make_kept_session_engine
 
 
@@ -633,6 +638,218 @@ class HauntTriggerTests(InheritedNativeFixture, unittest.TestCase):
             schema["modes"][mode]["effects"][0]["power"] = 0
             with patch.object(haunt, "haunt_modes", return_value=schema):
                 self.assert_mutation_detected(type(self)(witness))
+
+
+class HauntLinkedEffectTests(InheritedNativeFixture, unittest.TestCase):
+    """CR 702.55a–c and 400.7. Only the linked incarnation can repeat the entry effect."""
+
+    _choice = HauntTriggerTests._choice
+    _reject = HauntTriggerTests._reject
+    _stats = HauntTriggerTests._stats
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests" / "fixtures"
+        support = json.loads((fixtures / "shared-card-records.json").read_bytes())["cards"]
+        legalities = {
+            "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal",
+            "competitivebrawl": "not_legal", "duel": "legal", "future": "not_legal",
+            "gladiator": "not_legal", "historic": "not_legal", "legacy": "legal",
+            "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+            "pauper": "not_legal", "paupercommander": "not_legal", "penny": "legal",
+            "pioneer": "not_legal", "predh": "legal", "premodern": "not_legal",
+            "standard": "not_legal", "standardbrawl": "not_legal", "timeless": "not_legal",
+            "tlr": "not_legal", "vintage": "legal",
+        }
+        common = {
+            "layout": "normal", "keywords": ["Flying", "Haunt"], "produced_mana": [],
+            "loyalty": None, "defense": None, "faces": [],
+        }
+        prefix = ("Flying\nHaunt (When this creature dies, exile it haunting target creature.)\n"
+                  "When this creature enters or the creature it haunts dies, ")
+        document = {
+            "schema_version": 1,
+            "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+            "cards": [
+                {
+                    **common, "name": "Blind Hunter", "oracle_id": "a731f5bc-892c-4857-9590-4fa31c1caf00",
+                    "oracle_text": prefix + "target player loses 2 life and you gain 2 life.",
+                    "type_line": "Creature \u2014 Bat", "mana_cost": "{2}{W}{B}", "cmc": 4.0,
+                    "power": "2", "toughness": "2", "colors": ["B", "W"], "color_identity": ["B", "W"],
+                    "released_at": "2024-01-12",
+                    "legalities": {**legalities, "pauper": "legal", "paupercommander": "legal"},
+                },
+                {
+                    **common, "name": "Belfry Spirit", "oracle_id": "c171065f-7947-4161-a481-1ea2d3ce8422",
+                    "oracle_text": prefix + "create two 1/1 black Bat creature tokens with flying.",
+                    "type_line": "Creature \u2014 Spirit", "mana_cost": "{3}{W}{W}", "cmc": 5.0,
+                    "power": "1", "toughness": "1", "colors": ["W"], "color_identity": ["W"],
+                    "released_at": "2006-02-03", "legalities": legalities,
+                },
+                *(support[name] for name in ("Mountain", "Plains", "Swamp", "Lightning Bolt", "Cloudshift", "Counterspell")),
+            ],
+            "rulings": [],
+        }
+        cards = folder / "linked-haunt.json"
+        cards.write_text(json.dumps(document), encoding="utf-8")
+        path = folder / "linked-haunt.sqlite3"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", cards], path)
+        finish_bound_native_database(cls, path, deck_name="Haunt linked effects")
+
+    def test_flying_haunt_and_both_trigger_zones_have_distinct_trusted_nodes(self):
+        game = self.session(70255500)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        for name in ("Blind Hunter", "Belfry Spirit"):
+            with self.subTest(card=name):
+                record = self.db.lookup(name, fuzzy=False)
+                ir = compile_oracle_card(record, **options)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertEqual((), ir.material_residuals)
+                face, = ir.faces
+                flying, keyword, entry, linked = face.nodes
+                self.assertEqual(4, len({node.node_id for node in face.nodes}))
+                self.assertEqual("Flying", flying.text)
+                self.assertEqual("front:n2", keyword.node_id)
+                self.assertEqual(haunt.HAUNT_EVENT, keyword.event)
+                self.assertEqual(haunt.haunt_target_schema(), keyword.target_schema)
+                self.assertEqual(entry.span, linked.span)
+                self.assertEqual(record.oracle_text.splitlines()[2], entry.text)
+                self.assertEqual(entry.effects, linked.effects)
+                self.assertEqual(entry.target_schema, linked.target_schema)
+                for node, zone, event in ((entry, "battlefield", "permanent.enter.self"),
+                                          (linked, "exile", "permanent.graveyard")):
+                    self.assertEqual(f"front:n3:active-zone:{zone}", node.node_id)
+                    self.assertEqual((zone, event), (node.active_zone, node.event))
+                    self.assertEqual(haunt.HAUNT_EFFECT_TEMPLATE, node.template_id)
+                self.assertIsNone(entry.event_condition)
+                self.assertEqual(haunt.haunted_departure_condition(), linked.event_condition)
+                for before, after in (("Haunt ", "Haunt 2 "), ("it haunts", "it enchants")):
+                    variant = replace(record, oracle_text=record.oracle_text.replace(before, after))
+                    self.assertNotEqual("exact", compile_oracle_card(variant, **options).status)
+
+                source = self.add(game.engine, name, zone="hand")
+                self.assert_closed(game, source)
+                programs = game.engine.semantics.programs_for_oracle(source.oracle_id)
+                self.assertEqual(4, len({program.ability_id for program in programs}))
+                for program in programs:
+                    self.assertTrue(game.engine.semantic_program_is_current_trusted(program))
+                    binding = bind_semantic_program_runtime(program, capability_registry=self.registry,
+                                                            profile="commander_review")
+                    self.assertTrue(binding["strict"], binding)
+                exiled, = (program for program in programs if program.active_zone == "exile")
+                denied = bind_semantic_program_runtime(replace(exiled, event_condition=None),
+                                                       capability_registry=self.registry, profile="commander_review")
+                self.assertFalse(denied["strict"], denied)
+
+    def _player_choice(self, game, player, creature):
+        self.assertEqual(set("ABCD"), set(self._choice(game, "A")["legal_refs"]))
+        self._reject(game, "A", targets=[creature.ref])
+        self._reject(game, "A", targets=["C", "D"])
+        self.target(game, "A", [player])
+
+    def _assert_results(self, game, *, life, bats):
+        self.assertEqual(life, tuple(game.state.players[seat].life for seat in "ABCD"))
+        tokens = [card for card in game.state.cards.values() if card.zone == "battlefield" and card.is_token]
+        self.assertEqual(bats, len(tokens))
+        for token in tokens:
+            self.assertEqual(("A", "A"), (token.owner, token.controller))
+            self.assertIn("creature", game.engine._effective_type_parts(token)[0])
+            self.assertIn("bat", game.engine._effective_type_parts(token)[1])
+            self.assertEqual({"B"}, set(game.engine._effective_card_data(token)["colors"]))
+            self.assertEqual((1, 1), self._stats(game, token))
+            self.assertIn("flying", game.engine._combat_keywords(token))
+        return {card.ref for card in tokens}
+
+    def _play(self, seed, name, *, lands, targeted, blink=None):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, name, zone="hand")
+        victim = self.add(game.engine, "Grizzly Bears", seat="B", ref="haunt-target")
+        other = self.add(game.engine, "Grizzly Bears", seat="D", ref="unlinked-bear")
+        private = self.add(game.engine, "Counterspell", seat="D", zone="hand", ref="hidden-response")
+        mana = [self.add(game.engine, land, ref=f"source-land-{i}") for i, land in enumerate(lands)]
+        bolts = []
+        for i in range(3):
+            self.add(game.engine, "Mountain", seat="C", ref=f"bolt-land-{i}")
+            bolts.append(self.add(game.engine, "Lightning Bolt", seat="C", zone="hand", ref=f"bolt-{i}"))
+        if blink:
+            self.add(game.engine, "Plains", seat="B", ref="blink-land")
+            shift = self.add(game.engine, "Cloudshift", seat="B", zone="hand")
+        prepare_checkpoint(self, game, source)
+        self.cast_for(game, "A", source)
+        self.assertTrue(all(game.state.cards[land.object_id].tapped for land in mana))
+        if targeted:
+            self._player_choice(game, "D", victim)
+        self.assertIsNone(self.resolve(game))
+        entered = game.state.cards[source.object_id]
+        self.assertEqual("battlefield", entered.zone)
+        self.assertIn("flying", game.engine._combat_keywords(entered))
+        self.assertEqual((2, 2) if targeted else (1, 1), self._stats(game, entered))
+        initial = {"life": (42, 40, 40, 38), "bats": 0} if targeted else {"life": (40,) * 4, "bats": 2}
+        tokens = self._assert_results(game, **initial)
+
+        self.cast_for(game, "C", bolts[0], [entered.ref])
+        choices = self._choice(game, "A")
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertEqual({victim.ref, other.ref, *tokens}, set(choices["legal_refs"]))
+        self._reject(game, "A", targets=["B"])
+        self._reject(game, "A", targets=[victim.ref, other.ref])
+        self.target(game, "A", [victim.ref])
+        original = game.state.cards[victim.object_id].logical_object_id
+        if blink == "before":
+            self.cast_for(game, "B", shift, [victim.ref])
+        self.assertIsNone(self.resolve(game))
+        game = self.replay(game, load=True)
+        haunting = game.state.cards[source.object_id]
+        link = current_haunt_link(game.state, haunting)
+        if blink == "before":
+            self.assertEqual("graveyard", haunting.zone)
+            self.assertIsNone(link)
+        else:
+            self.assertEqual("exile", haunting.zone)
+            self.assertIsNotNone(link)
+            self.assertEqual(haunting.logical_object_id, link.haunting_card.logical_object_id)
+            self.assertEqual((victim.object_id, original),
+                             (link.haunted_target.object_id, link.haunted_target.logical_object_id))
+        if blink == "after":
+            self.cast_for(game, "B", shift, [victim.ref])
+            self.assertIsNone(self.resolve(game))
+            self.assertIsNone(haunted_object(game.state, link))
+        if blink:
+            self.assertNotEqual(original, game.state.cards[victim.object_id].logical_object_id)
+
+        self.cast_for(game, "C", bolts[1], [other.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[other.object_id].zone)
+        self.assertEqual(tokens, self._assert_results(game, **initial))
+        self.cast_for(game, "C", bolts[2], [game.state.cards[victim.object_id].ref])
+        if targeted and not blink:
+            self._player_choice(game, "C", victim)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[victim.object_id].zone)
+        if blink:
+            self.assertEqual(tokens, self._assert_results(game, **initial))
+        elif targeted:
+            self._assert_results(game, life=(44, 40, 38, 38), bats=0)
+        else:
+            self.assertLess(tokens, self._assert_results(game, life=(40,) * 4, bats=4))
+        for seat in "ABC":
+            self.assertNotIn(private.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+        self.replay(game, load=True)
+
+    def test_entry_and_linked_death_drain_different_players_or_create_two_more_flying_bats(self):
+        with self.subTest(card="Blind Hunter"):
+            self._play(70255501, "Blind Hunter", lands=["Plains"] * 3 + ["Swamp"], targeted=True)
+        with self.subTest(card="Belfry Spirit"):
+            self._play(70255502, "Belfry Spirit", lands=["Plains"] * 5, targeted=False)
+
+    def test_blink_before_haunt_resolution_or_after_exile_prevents_the_second_effect(self):
+        with self.subTest(card="Blind Hunter", blink="before"):
+            self._play(70255503, "Blind Hunter", lands=["Plains"] * 3 + ["Swamp"], targeted=True, blink="before")
+        with self.subTest(card="Belfry Spirit", blink="after"):
+            self._play(70255504, "Belfry Spirit", lands=["Plains"] * 5, targeted=False, blink="after")
 
 
 class B6w3AuraSwapDispatchTests(unittest.TestCase):

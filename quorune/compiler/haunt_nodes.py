@@ -64,7 +64,7 @@ def _add_linked_effect_haunt_nodes(
     haunt_residuals = []
     haunt_span = rows[haunt_index][2]
     haunt_node = build_gated_triggered_node(
-        node_id=f"{face_id}:n1", line=oracle_text[haunt_span.start:haunt_span.end],
+        node_id=f"{face_id}:n{haunt_index + 1}", line=oracle_text[haunt_span.start:haunt_span.end],
         span=haunt_span, residuals=haunt_residuals,
         capability_registry=capability_registry, capability_profile=capability_profile,
         reason="Haunt requires its committed exile link and the original entry and departure effect",
@@ -80,7 +80,7 @@ def _add_linked_effect_haunt_nodes(
     for zone in ("battlefield", "exile"):
         entry = zone == "battlefield"
         node = build_gated_triggered_node(
-            node_id=f"{face_id}:n2:active-zone:{zone}",
+            node_id=f"{face_id}:n{trigger_index + 1}:active-zone:{zone}",
             line=oracle_text[span.start:span.end], span=span, residuals=pair_residuals,
             capability_registry=capability_registry, capability_profile=capability_profile,
             reason="Haunt requires its committed exile link and the original entry and departure effect",
